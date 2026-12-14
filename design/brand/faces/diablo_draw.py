@@ -13,7 +13,7 @@ ASSETS = Path(__file__).resolve().parents[3] / "assets/faces"
 SKIN, INK, SHINE = (250, 233, 224), (43, 27, 46), (255, 255, 255)
 SKIN_LINE = (214, 170, 158)
 BONE, COAL = (246, 238, 222), (58, 52, 74)
-# hair and beard, its lines, the horns
+# the hair, its lines, the horns
 LOOKS = {
     "charcoal": ((50, 47, 62), (108, 103, 132), BONE),
     "midnight": ((66, 52, 112), (126, 108, 186), BONE),
@@ -80,8 +80,11 @@ def flip(points):
 
 
 # ---- the head -------------------------------------------------------------------------------
-FACE = [(110, 240), (112, 300), (122, 352), (148, 388), (196, 406), (256, 410), (316, 406), (364, 388), (390, 352), (400, 300), (402, 240),
-        (380, 170), (320, 120), (256, 106), (192, 120), (132, 170)]
+SKULL = [(402, 240), (380, 170), (320, 120), (256, 106), (192, 120), (132, 170), (110, 240)]
+JAWS = {
+    "pointed": [(112, 288), (128, 336), (166, 378), (214, 408), (256, 422), (298, 408), (346, 378), (384, 336), (400, 288)],
+    "sharp": [(113, 284), (130, 326), (174, 374), (222, 414), (256, 434, 1), (290, 414), (338, 374), (382, 326), (399, 284)],
+}
 EAR = [(116, 252), (96, 246), (82, 262), (84, 290), (98, 310), (118, 310)]
 EAR_LINE = [(106, 266), (96, 272), (98, 290)]
 # The two cuts are short at the sides: a fringe of blunt points, or everything brushed up.
@@ -92,17 +95,18 @@ CUTS = {
                 (202, 204), (190, 188, 1), (176, 208), (144, 218, 1), (130, 246)],
                [([(308, 176), (300, 146), (280, 120)], 6), ([(246, 182), (246, 148), (264, 116)], 6), ([(190, 188), (192, 152), (214, 122)], 6), ([(374, 208), (370, 170), (350, 134)], 6),
                 ([(120, 238), (124, 204), (138, 178)], 6)]),
+    "points": ([(114, 296, 1), (104, 262), (96, 226), (70, 208, 1), (95, 186), (103, 150), (94, 116, 1), (130, 120), (158, 92), (166, 58, 1), (198, 80),
+                (238, 72), (268, 40, 1), (280, 73), (320, 79), (358, 62, 1), (358, 95), (386, 122), (422, 118, 1), (409, 152), (417, 188), (444, 212, 1), (416, 228), (408, 262), (398, 296, 1),
+                (388, 256), (384, 224), (368, 262, 1), (362, 222), (344, 194, 1), (340, 208), (326, 226, 1), (318, 198), (302, 168, 1), (302, 214), (272, 270, 1), (268, 224), (254, 188, 1),
+                (246, 216), (222, 234, 1), (222, 206), (208, 180, 1), (200, 206), (174, 226, 1), (174, 206), (164, 192, 1), (158, 232), (138, 266, 1), (130, 248)],
+               [([(302, 168), (294, 138), (272, 112)], 5), ([(254, 188), (254, 150), (272, 116)], 5), ([(208, 180), (210, 146), (234, 116)], 5), ([(164, 192), (170, 156), (194, 126)], 5),
+                ([(344, 194), (340, 156), (318, 124)], 5), ([(384, 224), (384, 190), (372, 156)], 5), ([(118, 240), (120, 206), (134, 174)], 5), ([(240, 206), (238, 180), (240, 160)], 4)]),
     "up": ([(116, 292, 1), (104, 262), (98, 222), (76, 196, 1), (98, 180), (102, 144), (90, 104, 1), (128, 114), (146, 84), (146, 46, 1), (186, 70), (214, 54), (224, 20, 1), (254, 52),
             (290, 46), (318, 22, 1), (324, 62), (350, 74), (388, 56, 1), (382, 100), (404, 124), (432, 124, 1), (412, 154), (416, 188), (438, 206, 1), (414, 228), (406, 262), (396, 292, 1),
             (390, 250), (380, 208), (352, 178), (310, 166), (268, 184, 1), (226, 166), (170, 172), (136, 204), (124, 250)],
            [([(268, 182), (272, 140), (258, 100)], 6), ([(222, 168), (210, 130), (186, 106)], 6), ([(314, 168), (328, 132), (326, 100)], 6), ([(166, 174), (148, 154), (130, 144)], 6), ([(356, 180), (376, 158), (388, 140)], 6)]),
 }
-BEARDS = {
-    "none": [],
-    "goatee": [[(222, 384, 1), (238, 376), (256, 374), (274, 376), (290, 384, 1), (286, 412), (272, 432), (254, 452, 1), (240, 432), (226, 412)]],
-    "full": [[(104, 270, 1), (106, 320), (116, 362), (140, 396), (192, 418), (232, 426), (258, 446, 1), (282, 426), (322, 418), (372, 396), (396, 362), (406, 320), (408, 270, 1),
-              (386, 306), (372, 344), (340, 370), (296, 378), (256, 372), (216, 378), (172, 370), (140, 344), (126, 306)]],
-}
+
 
 def horns(colour, grow=1.3, rise=46):
     drawn = Image.open(ASSETS / "horns/1.png").convert("RGBA")
@@ -113,22 +117,13 @@ def horns(colour, grow=1.3, rise=46):
     return out
 
 
-def skin(look="charcoal", beard="none"):
-    """His head without hair: ears, face, beard."""
+def skin(jaw="pointed"):
+    """His head without hair: ears and face."""
     image = blank()
     for points, line in ((EAR, EAR_LINE), (flip(EAR), flip(EAR_LINE))):
         fill(image, points, SKIN)
         stroke(image, line, 6, SKIN_LINE, 0.6, 0.5)
-    fill(image, FACE, SKIN)
-    out = down(image)
-    out.alpha_composite(chin(look, beard))
-    return out
-
-
-def chin(look, beard):
-    image = blank()
-    for points in BEARDS[beard]:
-        fill(image, points, LOOKS[look][0])
+    fill(image, SKULL + JAWS[jaw], SKIN)
     return down(image)
 
 
@@ -243,19 +238,19 @@ FACES = {
 }
 
 
-def head(look="charcoal", kind="fringe", beard="goatee", horn=True):
+def head(look="charcoal", kind="points", jaw="pointed", horn=True):
     """(everything behind the features, everything in front of them)"""
     front = Image.new("RGBA", (CELL, CELL))
     for image in hair(look, kind):
         front.alpha_composite(image)
     if horn:
         front.alpha_composite(horns(LOOKS[look][2] if horn is True else horn))
-    return skin(look, beard), front
+    return skin(jaw), front
 
 
-def whole(face, look="charcoal", kind="fringe", beard="goatee", horn=True, state=(127, 179, 212), mouth=None, shine=SHINE, shared={}):
+def whole(face, look="charcoal", kind="points", jaw="pointed", horn=True, state=(127, 179, 212), mouth=None, shine=SHINE, shared={}):
     """The face as the orb lays it: haze, rim, head, eyes, mouth, hair, brows."""
-    key = look, kind, beard, horn
+    key = look, kind, jaw, horn
     if key not in shared:
         behind, front = head(*key)
         shared[key] = behind, front, milim.glow(behind, front)
@@ -286,7 +281,7 @@ def at_double(draw_it):
         down = once
 
 
-def sheet(path, look="charcoal", kind="fringe", beard="goatee"):
+def sheet(path, look="charcoal", kind="points", jaw="pointed"):
     """A new OpenRaster sheet: the head large, then every face once. What another face already shows is locked."""
     import io
     import zipfile
@@ -296,15 +291,15 @@ def sheet(path, look="charcoal", kind="fringe", beard="goatee"):
     if path.exists():
         sys.exit(f"{path} exists: never written over")
     empty = lambda: Image.new("RGBA", (SHEET, SHEET))
-    names = ["add-ons", "eyebrows", "eyes", "mouths", "horns", "hair lines", "hair colour", "same mouth again", "hair and horns", "beard", "face",
+    names = ["add-ons", "eyebrows", "eyes", "mouths", "horns", "hair lines", "hair colour", "same mouth again", "hair and horns", "face",
              "labels", "lines", "paper"]
-    open_ones = {"add-ons", "eyebrows", "eyes", "mouths", "hair lines", "hair colour", "beard"}
+    open_ones = {"add-ons", "eyebrows", "eyes", "mouths", "hair lines", "hair colour"}
     made = {name: empty() for name in names}
     colour, lines = at_double(lambda: hair(look, kind))
-    for name, image in {"hair colour": colour, "hair lines": lines, "face": at_double(skin), "beard": at_double(lambda: chin(look, beard)),
+    for name, image in {"hair colour": colour, "hair lines": lines, "face": at_double(lambda: skin(jaw)),
                         "horns": horns(LOOKS[look][2]).resize((BIG, BIG), Image.LANCZOS)}.items():
         made[name].paste(image, (0, 0))
-    _, front = head(look, kind, beard)
+    _, front = head(look, kind, jaw)
     spots = [(x, y) for y in range(4) for x in range(4) if x > 1 or y > 1]
     font = ImageFont.load_default(30)
     write, rule = ImageDraw.Draw(made["labels"]), ImageDraw.Draw(made["lines"])
@@ -319,7 +314,7 @@ def sheet(path, look="charcoal", kind="fringe", beard="goatee"):
         made["eyebrows"].paste(brows, spot)
         made["same mouth again" if said in used else "mouths"].paste(MOUTHS[said](), spot)
         used.add(said)
-        made["face"].paste(skin(look, beard), spot)
+        made["face"].paste(skin(jaw), spot)
         made["hair and horns"].paste(front, spot)
         write.text((spot[0] + 20, spot[1] + 14), face, fill=(90, 90, 100, 255), font=font)
         rule.rectangle([*spot, spot[0] + CELL, spot[1] + CELL], outline=(190, 190, 196, 255), width=2)
