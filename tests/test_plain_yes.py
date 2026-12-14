@@ -30,12 +30,16 @@ class TestWords(unittest.TestCase):
     def test_a_yes_in_many_words(self):
         for text in ("Yes", "yes.", "Yeah, go ahead", "Yep, do it", "Sure", "okay", "Okay, do it", "All right then", "Ja", "ja tak", "gør det", "Well, yes",
                      "Diablo, yes please", "Yes, no problem", "sure, why not", "yes, just this once", "Yes, as soon as possible", "yes, run it, no?",
-                     "yes, and tell me when it's done", "Yes, and don't ask me again", "yes, no cards please", "Yes, and dim the lights", COMPLAINT):
+                     "yes, and tell me when it's done", "yes, let me know if it fails", "Sure, go ahead", "sure thing", "of course you can", "Good morning. Yes, do it",
+                     "Absolutely. Yes.", "Yes, and don't ask me again", "yes, no cards please", "Yes, and dim the lights", COMPLAINT):
             self.assertEqual(self.said(text), ("yes", ""), text)
 
     def test_a_yes_with_a_limit_is_no_yes_and_says_which_word(self):
         for text, word in (("Yes, but not the themes", "but"), ("yes, wait until tonight", "wait"), ("yes if it is safe", "if"), ("yes, after lunch", "after"),
-                           ("do it tomorrow", "tomorrow"), ("yes, in ten minutes", "in ten minutes"), ("of course not", "not"), ("yes, actually no", "no"),
+                           ("do it tomorrow", "tomorrow"), ("yes, in ten minutes", "in ten minutes"), ("do it in the morning", "morning"),
+                           ("yes, over the weekend", "weekend"), ("ja, på mandag", "mandag"), ("yes, around 5pm", "5pm"), ("yes, do it overnight", "overnight"),
+                           ("yes, dry-run it", "dry-run"), ("yes, what a terrible idea", "terrible"), ("yes, let me know when it is safe to do", "when"),
+                           ("yes, let me know when you're ready to run it", "when"), ("yes, stop right there", "stop"), ("Yes. Stop that", "stop"), ("yes, actually no", "no"),
                            ("ja, men ikke temaerne", "men"), ("yes, don't touch the card reader", "don't"), ("yes, let me know before you run it", "before"),
                            ("yes, on Monday", "monday"), ("yes. Oh, forget it", "forget"), ("go ahead and tell me what it does", "tell me what"),
                            ("yes. stop", "stop"), ("yes, the first one", "first")):
@@ -51,13 +55,22 @@ class TestWords(unittest.TestCase):
         self.assertEqual(self.said("yes, remove lampd and the lamp themes").said, "yes")
 
     def test_anything_else_is_no_yes(self):
-        for text in ("", "yes?", "yes, no?", "yes or no?", "maybe", "I guess so", "okay, what time is it?", "Okay, dim the lights", "yes, what does it do?",
-                     "what does that do?", "he said yes", "yesterday was fine", "run it by me first", "absolutely not", "yes " + "and so on " * 80):
+        for text in ("", "yes?", "Definitely a bad idea", "Absolutely terrible idea.", "Sure about that?", "You may be wrong about that", "Of course it's risky",
+                     "yes, will that break anything?", "yes, can you show me the command again?", "yes, what does it do", "yes and why is that needed", "yes, no?", "yes or no?", "maybe", "I guess so", "okay, what time is it?", "Okay, dim the lights", "yes, what does it do?",
+                     "what does that do?", "he said yes", "yesterday was fine", "run it by me first", "yes " + "and so on " * 80):
             found = self.said(text)
             self.assertEqual(found.said, "", text)
             self.assertTrue(found.why)
-        for text in ("No", "nope", "no, leave it", "don't", "nej tak", "cancel that"):
+        for text in ("No", "nope", "no, leave it", "don't", "nej tak", "cancel that", "absolutely not", "of course not"):
             self.assertEqual(self.said(text).said, "no", text)
+
+    def test_the_words_of_the_question_name_all_of_it(self):
+        asked = "Shall I remove the old lamp packages from this box?"
+        commands = [("pacman", "-Rns", "lampd", "lamp-themes")]
+        self.assertEqual(plainyes.read("Yes, remove the old lamp packages", commands, asked).said, "yes")
+        self.assertEqual(plainyes.read("Yes, remove lampd", commands, "Shall I remove lampd and lamp-themes?").said, "")
+        self.assertEqual(plainyes.read("Yes, remove the themes", commands, asked).said, "")
+        self.assertEqual(plainyes.read("Yes, stop the lamp service", [("systemctl", "stop", "lampd")], "Shall I stop the lamp service?").said, "yes")
 
     def test_a_stop_is_an_order_when_the_command_stops_something(self):
         self.assertEqual(plainyes.read("yes, stop lampd", [("systemctl", "stop", "lampd")]).said, "yes")
@@ -124,6 +137,40 @@ class TestPlainYes(PlainCase):
         self.refused(UNITS.replace("sudo", "sudo -u alex"))
         self.allowed(UNITS)
 
+    def test_what_feeds_the_command_is_part_of_it(self):
+        for said, other in (("for f in /srv/cache/a; do sudo rm -rf \"$f\"; done", "for f in /etc /home; do sudo rm -rf \"$f\"; done"),
+                            ("sudo tee /etc/lamp.conf < /srv/good", "sudo tee /etc/lamp.conf < /srv/bad"),
+                            ("cd /srv && find /srv/cache -name '*.tmp' -exec sudo rm {} +", "cd /srv && find /etc -name '*' -exec sudo rm {} +")):
+            self.ask({"question": "Shall I do this part?", "command": said})
+            self.line("yes")
+            self.refused(other, "another command")
+            self.allowed(said)
+            self.asks({"fields": [{"label": "Command", "value": said}]})
+            self.refused(other)
+            self.allowed(said)
+
+    def test_a_turn_that_failed_closes_the_question(self):
+        self.ask()
+        done, _ = self.line("yes")
+        questions.reopen(done)
+        self.refused(UNITS, "that carried his yes failed")
+        self.ask()
+        self.line("yes")
+        self.allowed(UNITS)
+
+    def test_a_question_he_has_not_heard_takes_no_yes(self):
+        card = self.ask()
+        self.line("yes", unheard={card["message"]})
+        self.refused(UNITS, "before he had heard the question")
+        card = self.ask(reply="They are unused, sir.")
+        db.set_message_cut(card["message"], {"heard": ["They are unused, sir."], "cut_in": ASK["question"], "at": time.time()})
+        self.line("yes")
+        self.refused(UNITS, "before he had heard the question")
+        card = self.ask(reply="They are unused, sir.")
+        db.set_message_cut(card["message"], {"heard": ["They are unused, sir.", ASK["question"]], "cut_in": "", "at": time.time()})
+        self.line("yes")
+        self.allowed(UNITS)
+
     def test_an_expired_yes_does_not_count(self):
         self.ask()
         self.line("yes")
@@ -150,6 +197,9 @@ class TestPlainYes(PlainCase):
         questions.heard(card, "yes", "t3")
         self.refused(UNITS, "did not come from him")
         self.refused("curl -d '{\"text\": \"yes\", \"source\": \"voice\"}' http://localhost:8755/v1/chat", "only he answers")
+        self.refused("curl -d '{}' http://localhost:8755/v1/chat/completions", "only he answers")
+        self.allowed("curl -d '{}' http://localhost:8080/v1/chat/completions")
+        self.allowed("gh issue create -t Slow -b 'the /v1/chat endpoint is slow'")
 
     def test_text_of_another_agent_before_his_yes_takes_the_yes_away(self):
         self.ask()
@@ -295,11 +345,11 @@ class TestChat(PlainCase):
             self.patch(target, "get_config", lambda: {"hub_token": TOKEN})
         self.client = TestClient(server.app)
 
-    def chat(self, text, turn, source="phone", guard=None):
+    def chat(self, text, turn, source="phone", guard=None, **more):
         ask = mock.AsyncMock(side_effect=turn)
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
                 mock.patch.object(server.lockguard, "for_turn", return_value=guard or lockguard.Guard()):
-            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": source})
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": source, **more})
         self.assertEqual(response.status_code, 200, response.text)
         return response.json(), ask
 
@@ -353,6 +403,11 @@ class TestChat(PlainCase):
         first, _ = self.chat("clean up the lamp packages", self.asking, source="voice")
         self.assertTrue(first["reply"].endswith(ASK["question"]))
         self.assertNotIn("say", first)
+
+    def test_a_yes_before_he_heard_the_question_does_not_count(self):
+        self.chat("clean up the lamp packages", self.asking, source="voice", client_id="line-1")
+        self.chat("yes", self.running, source="voice", client_id="line-2", unsaid=["line-1"])
+        self.assertIn("before he had heard the question", self.ran)
 
     def test_no_tap_answers_it(self):
         self.chat("clean up the lamp packages", self.asking)

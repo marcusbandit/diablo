@@ -31,7 +31,9 @@ MODE = re.compile(r"^\d+$")
 PULL_URL = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 WORKTREES = re.compile(r"/\.t3/(worktrees|projects)(?:/|$)")
-OWN_ANSWER = re.compile(r"/v1/questions/[^/\s'\"]+/answer|/v1/chat\b")
+OWN_ANSWER = re.compile(r"/v1/questions/[^/\s'\"]+/answer|/v1/chat\b(?!/completions)")
+COMPLETIONS = re.compile(r"/v1/chat/completions")
+HUB = re.compile(r":8755\b|diablo|\$", re.I)
 AS_ROOT = re.compile(r"\b(?:sudo\w*|doas|pkexec|run0|su|systemd-run|machinectl)\b|\broot@")
 READERS = {"grep", "rg", "egrep", "fgrep", "ag", "echo", "printf", "cat", "sed", "awk", "head", "tail", "less", "man", "git"}
 
@@ -109,10 +111,29 @@ def in_shell(text, host="", cwd=""):
     return out
 
 
+def line_of(arguments):
+    """The whole command line of a shell call and the machine it is given to, "" for this one."""
+    from . import fleet
+
+    host = str(arguments.get("host") or "").split(".")[0].lower()
+    return str(arguments.get("command") or "").replace("\r\n", "\n").strip(), "" if host in {name.lower() for name in fleet.LOCAL} else host
+
+
+def speaks_for_him(name, words, line):
+    """Whether this command talks to the hub as if it were him: his answer to a question, or a line in the
+    chat. Other model servers have a chat completions path too, so that one counts only at the hub."""
+    if name in READERS or name == "gh" and words[1:2] != ["api"]:
+        return False
+    if OWN_ANSWER.search(line):
+        return True
+    own = os.environ.get("DIABLO_HUB_URL", "").partition("://")[2].rstrip("/")
+    return bool(COMPLETIONS.search(line) and (HUB.search(line) or own and own in line))
+
+
 def in_command(command):
     out = []
     if command.root:
-        fed = ("<", command.stdin or command.fed) if command.stdin or command.fed else ()
+        fed = ("<", *filter(None, (command.stdin or command.fed, *command.reads))) if command.stdin or command.fed or command.reads else ()
         words = (*command.under, *command.words, *fed)
         folder = command.cwd or "the folder it starts in" if names_here(command) else ""
         out.append(Action("root", shlex.join(words), command.host, words=words, folder=folder))
@@ -126,7 +147,7 @@ def in_command(command):
         raise Unclear("delete", "use the T3 tool itself, so it is clear what goes")
     if name not in READERS and "pull_request_merge" in line:
         raise Unclear("merge", "use gh pr merge with the number and -R owner/name")
-    if OWN_ANSWER.search(line) and name not in READERS:
+    if speaks_for_him(name, words, line):
         raise Unclear("answer", "only he answers a question or speaks in his own name; wait for his answer")
     if name.startswith("t3") and len(words) > 1:
         thing = next((word.rstrip("s") for word in words if word.rstrip("s") in ("project", "thread", "worktree")), "")

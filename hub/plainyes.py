@@ -1,13 +1,13 @@
 """Whether words of his are a clear yes to a command as root, and what in them takes the yes back.
 
-read() judges a whole line of his that answers a question asked in plain words. limit() judges the words he
-added to a yes he already gave, such as beside a picked option. Both follow the same rule: what he says about
+read() judges a whole line of his that answers a question asked in plain words. A word such as "sure" or
+"definitely" opens many lines that are no yes, so it only counts alone. limit() judges the words he added to a yes he already gave, such as beside a picked option. Both follow the same rule: what he says about
 other things leaves the yes alone, and a word that could limit it, put it off or withdraw it makes it no yes.
 
 Only a few turns of phrase with a no in them are known to be about something else: a closing "no?" or
 "right?", "no problem", "so you don't have to ...", "don't ask me again", "without the cards", "tell me when
 it is done". They are set aside first, unless they name something the command names. Whatever is left with a
-"not", a "but" or an "after" in it counts as a limit. So a doubt refuses, and the reason says which word it was.
+"not", a "but", an "after" or a time of day in it counts as a limit, and so does a question back. So a doubt refuses, and the reason says which word it was.
 """
 
 import re
@@ -17,16 +17,16 @@ TEXT_MAX = 600
 SNIPPET = 160
 
 YES = re.compile(
-    r"(?:yes|yeah|yea|yep|yup|yah|sure(?: thing)?|absolutely|definitely|certainly|of course|by all means|go ahead|go for it"
-    r"|do it|do that|do so|please do|run it(?! by)|run them(?! by)|make it so|approved|affirmative|you may|permission granted"
-    r"|ja|jo|jep|jeps|javel|selvfølgelig|gerne|gør det|kør|kør det|kør bare)\b(?!')", re.I)
-SOFT_YES = re.compile(r"(?:ok|okay|okey|alright|all right|fine|that's fine|that is fine|sounds good|no problem|be my guest|det er fint|fint)\b(?!')", re.I)
-LEAD = re.compile(r"(?:oh|ah|um+|uh+|er|hmm*|well|so|right|good|great|perfect|and|then|now|sir|please|diablo|milim|hey|nå|så|altså)\b(?!')", re.I)
-POLITE = re.compile(r"(?:then|now|right now|sir|please|thanks|thank you|diablo|milim|by me|with me|tak|nu|så|bare)\b", re.I)
+    r"(?:yes|yeah|yea|yep|yup|yah|go ahead|go for it|do it|do that|do so|please do|run it(?! (?:by|past))|run them(?! (?:by|past))"
+    r"|make it so|approved|affirmative|permission granted|ja|jo|jep|jeps|gør det|kør|kør det|kør bare)\b(?!')", re.I)
+SOFT_YES = re.compile(r"(?:ok|okay|okey|alright|all right|fine|that's fine|that is fine|sounds good|no problem|be my guest"
+                      r"|sure(?: thing)?|absolutely|definitely|certainly|of course|by all means|you may|javel|selvfølgelig|gerne|det er fint|fint)\b(?!')", re.I)
+LEAD = re.compile(r"(?:good (?:morning|evening|afternoon)|godmorgen|godaften|oh|ah|um+|uh+|er|hmm*|well|so|right|good|great|perfect|and|then|now|sir|please|diablo|milim|hey|nå|så|altså)\b(?!')", re.I)
+POLITE = re.compile(r"(?:then|now|right now|sir|please|thanks|thank you|diablo|milim|by me|with me|why not|no problem|no worries|you (?:can|may|should)|just this once|tak|nu|så|bare)\b", re.I)
+BACK = re.compile(r"(?:(?:and|but|so|oh|um|uh|well|og|men) )*(?:what|what's|whats|why|how|who|where|which|will (?:that|it|this|they|there|you)|would|does|did|is (?:it|that|this|there)"
+                  r"|are (?:you|there|they|we)|can (?:it|that|we|they|you (?:show|tell|explain|say|check|read|first))|could|should|shall|any|hvad|hvorfor|hvordan|hvem|hvor|hvilken|kan (?:det|du|vi))\b", re.I)
 NO = re.compile(r"(?:no|nope|nah|not|never|don't|dont|do not|stop|cancel|abort|leave (?:it|that|them)|skip (?:it|that)|forget (?:it|that|about it)"
                 r"|hell no|no way|absolutely not|nej|næ|ikke|aldrig|lad være)\b", re.I)
-ASKING = re.compile(r"(?:(?:and|but|so|oh|um|uh|well|og|men) )*(?:should|shall|do|does|did|is|are|was|were|has|have|am|what|what's|whats|why|how|who|where|which|when|will it|would it"
-                    r"|could it|can it|skal|er|har|hvad|hvorfor|hvordan|hvem|hvor|hvilken)\b", re.I)
 
 REST = r"[^,.;:!?\n]*"
 NEGATED = r"(?:don't|dont|do not|never|stop|without|needn't|no need to|no need for|no more|no|instead of|ikke|uden)"
@@ -42,8 +42,12 @@ ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"(?: (?:me|mig|again|igen|about|it|this|that|these|those|every|time|each|for|permission|next|anymore|any more|lov))*" + END,
     r"\b" + NEGATED + BETWEEN + r" (?:cards?|buttons?|multiple choice|pop-?ups?)\b" + END,
     r"\bas soon as (?:possible|you can)\b",
-    r"\b(?:tell me|let me know|say so|report back|ping me|notify me|text me|message me|sig til|giv besked)\b(?! (?:what|why|how|which|about|more|hvad|hvorfor|hvordan)\b)"
-    r"(?:(?!\b(?:before|until|till|unless|but|not|don't|only|wait|first|før|inden|men|kun|først)\b)[^,.;:!?\n])*",
+    r"\b(?:tell me|let me know|say so|report back|ping me|notify me|text me|message me)"
+    r"(?: (?:when|once|after|as soon as) (?:it|they|that|you|everything|all|it's|it is|it has|they're|they are|they have|that's|that is|you're|you are|everything is|all is)"
+    r"(?: all)?(?: been)? (?:done|finished|finishes|completes?|completed|removed|gone|over|through)"
+    r"| if (?:it|anything|something|that) (?:fails|failed|breaks|broke|goes wrong|went wrong)| how (?:it|that) (?:went|goes)|(?=\s*(?:$|[,.;:!?\n])))",
+    r"\b(?:sig til|giv besked)(?: når (?:det|den|de|du) er (?:færdige?|færdigt|ovre|gjort|klaret)|(?=\s*(?:$|[,.;:!?\n])))",
+    r"\b(?:good (?:morning|evening|afternoon)|godmorgen|godaften)\b",
 ))
 
 AMOUNT = r"(?:a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|half|some|couple|few|et|en|to|tre|fem|ti|\d+)"
@@ -52,8 +56,12 @@ LIMIT = re.compile(
     r"|until|till|before|later|soon|tomorrow|tonight|maybe|perhaps|almost|said|says|ask|asks|but|only|first|last|leave|keep|skip|cancel|abort"
     r"|instead|rather|apart|aside|minus|although|though|however|provided|assuming|or|guess|think|suppose|probably|possibly|unsure|kidding|joking"
     r"|(?:tell|show) me (?:what|why|how|which|about|more)|explain|run it by|forget|nevermind|scratch that|undo|myself|manually|hang on"
-    r"|changed my mind|take (?:it|that) back|let me (?:think|check|see|look|read)|(?:a|one) (?:moment|minute|second|sec)\b|glem|fortryd|half|partly|partially|dry run|back ?up|other than|as long as|in case|(?:one|some|part|most|half) of"
+    r"|changed my mind|take (?:it|that) back|let me (?:think|check|see|look|read)|(?:a|one) (?:moment|minute|second|sec)\b|glem|fortryd|half|partly|partially|dry[- ]run|sandbox|simulate|back ?up|other than|as long as|in case|(?:one|some|part|most|half) of"
     r"|just (?:the|one|this one|that one|two|three|some|a)"
+    r"|bad|terrible|awful|horrible|stupid|risky|dangerous|wrong|worried|afraid|scared|crazy|insane|yeah,? right(?! now| away)"
+    r"|mornings?|afternoon|evening|night|overnight|noon|midnight|weekends?|eventually|some ?day|one day|some ?time|another time|some point|while|during"
+    r"|(?:around|by|from|past|kl\.?|klokken) \d+|\d+ ?(?:am|pm)|\d+ o'?clock|\d{1,2}:\d\d|(?:in|until) (?:january|february|march|april|may|june|july|august|september|october|november|december)"
+    r"|(?:man|tirs|ons|tors|fre|lør|søn)dag|morgen(?:en)?|aften(?:en)?|nat(?:ten)?|formiddag|eftermiddag|middag|weekenden|mens|imens|en dag|en anden gang"
     r"|next (?:time|week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
     r"|(?:mon|tues|wednes|thurs|fri|satur|sun)day|this (?:evening|afternoon|weekend)|at (?:\d\S*|noon|midnight|night)"
     r"|in (?:" + AMOUNT + r" )+(?:of )?(?:seconds?|minutes?|mins?|hours?|days?|weeks?|while|bit|moment)"
@@ -104,9 +112,21 @@ def targets(commands):
     return out
 
 
-def limit(text, commands=()):
+def partial(said, commands, asked=""):
+    """The words of his that name only part of what the commands touch, or []. Saying the question's own
+    words back names all it asked about."""
+    touched = targets(commands)
+    everything = set().union(*touched)
+    used = everything & said
+    from_question = everything & set(words(asked))
+    if not used or used <= from_question <= said:
+        return []
+    return sorted(used) if any(not one & said for one in touched) else []
+
+
+def limit(text, commands=(), asked=""):
     """What in these words of his limits, puts off or withdraws a yes, as a reason, or "" when nothing does.
-    commands is what would run, each as its words."""
+    commands is what would run, each as its words, and asked the question he answered."""
     text = plain(text)
     if not text:
         return ""
@@ -122,17 +142,20 @@ def limit(text, commands=()):
         rest = aside.sub(" ", rest)
     for found in LIMIT.finditer(rest):
         word = found[0].lower()
-        if word in OWN_VERBS and any(word in words(" ".join(command)) for command in commands) and re.match(r"\s+\w", rest[found.end():]):
+        if word in OWN_VERBS and any(word in words(" ".join(command)) for command in commands) and orders(rest[found.end():], commands, asked):
             continue
         return f'his answer has a condition or a no in it, "{word}": {quoted(text)}'
-    for sentence in re.findall(r"[^.!?\n]+\?", rest):
-        if ASKING.match(opened(sentence)[1]):
-            return f"he asked something back: {quoted(text)}"
-    said, touched = set(words(text)), targets(commands)
-    picked = [one for one in touched if one & said]
-    if picked and len(picked) < len(touched):
-        return f"he named only part of what it touches, {', '.join(sorted(set().union(*picked) & said))}: {quoted(text)}"
-    return ""
+    if "?" in rest or any(BACK.match(opened(clause)[1]) for clause in re.split(r"[,.;:!\n]+|\band\b|\bog\b", rest)):
+        return f"he asked something back: {quoted(text)}"
+    part = partial(set(words(text)), commands, asked)
+    return f"he named only part of what it touches, {', '.join(part)}: {quoted(text)}" if part else ""
+
+
+def orders(after, commands, asked):
+    """Whether the words after a verb such as stop name what the commands work on, so the verb is the order itself."""
+    said = set(words(re.split(r"[,.;:!?\n]", after)[0]))
+    touched = set().union(*targets(commands))
+    return bool(said & (touched | {word for word in words(asked) if len(word) > 2 and word not in COMMON and any(word in one or one in word for one in touched)}))
 
 
 def opened(text):
@@ -153,8 +176,8 @@ def opened(text):
         rest = rest[found.end():]
 
 
-def read(text, commands=()):
-    """What a whole line of his says to "shall I run this?"."""
+def read(text, commands=(), asked=""):
+    """What a whole line of his says to "shall I run this?", where asked is how it was asked."""
     text = plain(text)
     kind, rest = opened(text)
     if not kind:
@@ -166,5 +189,5 @@ def read(text, commands=()):
             return Heard("no", f"he said no: {quoted(text)}") if NO.match(rest) else Heard("", f"his answer was no clear yes: {quoted(text)}")
     if text.endswith("?") and (not words(rest) or re.fullmatch(r"(?:no|right|okay|ok|nej|ikke)\s*\?+", rest, re.I)):
         return Heard("", f"he asked rather than said yes: {quoted(text)}")
-    why = limit(text, commands)
+    why = limit(text, commands, asked)
     return Heard("", why) if why else Heard("yes")

@@ -208,10 +208,10 @@ async def judge(question, text, spoken=False):
     return verdict
 
 
-async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None):
+async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=()):
     """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
     conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
-    for lines that are not his, like another agent's. about, to and skip tell whether his line can be meant
+    for lines that are not his, like another agent's. about, to, skip and unheard tell whether his line can be meant
     for a question in plain words (questions.astray)."""
     found = open_in(conv)
     if not found:
@@ -221,17 +221,17 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
             if question.get("plain"):
                 questions.close(question, "he was asked something else before he answered it")
     if found[0].get("plain"):
-        return found[0], settle(found[0], text, about, to or personas.named(text), skip) if judged else Verdict("other", by="unjudged")
+        return found[0], settle(found[0], text, about, to or personas.named(text), skip, unheard) if judged else Verdict("other", by="unjudged")
     if not judged:
         verdict = by_rule(found[0], text)
         return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
     return found[0], await judge(found[0], text, spoken)
 
 
-def settle(question, text, about="", to=None, skip=None):
+def settle(question, text, about="", to=None, skip=None, unheard=()):
     """The verdict on his line after a plain question: plain when it is a clear yes or no to it, else the
     question is closed here with the reason."""
-    why = questions.astray(question, about, to, skip)
+    why = questions.astray(question, about, to, skip, unheard)
     heard = questions.hears(question, text)
     if not why and heard.said:
         return Verdict("plain")

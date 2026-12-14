@@ -946,18 +946,22 @@ def hears(question, text):
     """What a line of his says to a plain question (hub/plainyes.py), held against what its command touches."""
     from . import approval
 
-    return approval.reads(text, [json.loads(key) for key in question.get("runs") or []])
+    return approval.reads(text, [json.loads(key) for key in question.get("runs") or []], question["question"])
 
 
-def astray(question, about="", to=None, skip=None):
+def astray(question, about="", to=None, skip=None, unheard=()):
     """Why a line of his cannot be meant for this plain question, or "". about is the text it replies to or
-    the question it was heard after, to the persona he spoke to, skip the id the line is already stored under."""
+    the question it was heard after, to the persona he spoke to, skip the id the line is already stored under,
+    unheard the ids of replies that are stored but not said to him yet."""
     from . import proactive
 
     asker = asked_by(question)
     reply = db.get_message(question["message"]) if question.get("message") else None
     if reply is None or not asks_it(reply["text"], question):
         return "he spoke before the question had reached him"
+    cut = (reply.get("meta") or {}).get("cut_off")
+    if reply["id"] in unheard or isinstance(cut, dict) and not asks_it(" ".join(cut.get("heard") or []), question):
+        return "he spoke before he had heard the question to its end"
     if to and asker and personas.valid(to) not in (None, asker):
         return "he was talking to the other one of you"
     if about and not asks_it(about, question) and " ".join(about.split()) not in " ".join(full_line(question).split()):
@@ -979,7 +983,8 @@ def close(question, why, now=None):
 
 def reopen(question, now=None):
     """Put an answer back to pending when the turn that carried it failed, unless its time ran out. An
-    Always that came with it is taken back too."""
+    Always that came with it is taken back too. A question in plain words is over then, since only the line
+    right after it counts."""
     current = get(question["id"], now)
     if current is None or current["state"] != "answered":
         return current
@@ -991,6 +996,8 @@ def reopen(question, now=None):
     current.pop("answer", None)
     current.pop("why", None)
     forget_answer(current["id"])
+    if current.get("plain"):
+        return _change(current, "cancelled", now, expect="answered", why="the turn that carried his yes failed, so he has to be asked again") or get(question["id"], now)
     state = "expired" if is_stale(current, now) else "pending"
     return _change(current, state, now, expect="answered") or get(question["id"], now)
 

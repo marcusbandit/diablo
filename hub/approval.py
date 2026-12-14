@@ -63,8 +63,9 @@ def database():
     return conn
 
 
-def given(action, conv, now=None):
-    """The yes that covers this action and is not used yet, as a short name for it, or None."""
+def given(action, conv, now=None, line=None):
+    """The yes that covers this action and is not used yet, as a short name for it, or None. line is the whole
+    command line it is part of and its machine (risky.line_of)."""
     now = time.time() if now is None else now
     talk, _, key = str(conv or "main").partition("|")
     conn = database()
@@ -74,7 +75,7 @@ def given(action, conv, now=None):
         for source in his_words(conn, talk, key or "main", action, now):
             if not used(source, action):
                 return source
-        for source in his_answers(conn, talk, action, now):
+        for source in his_answers(conn, talk, action, now, line):
             if not used(source, action):
                 return source
     finally:
@@ -233,7 +234,7 @@ def deletes(said, action):
 
 def runs(sentence, action):
     said = words(sentence)
-    if not {"sudo", "root"} & set(said) and "as admin" not in sentence.lower():
+    if loose(action) or not {"sudo", "root"} & set(said) and "as admin" not in sentence.lower():
         return False
     wanted = [word for word in action.words if not HARMLESS.match(word)]
     if not wanted or any(mark in " ".join(wanted) for mark in (";", "|", "&", "$(", "\n", ">", "<")):
@@ -262,7 +263,7 @@ def elsewhere(said, host, command=()):
     return None
 
 
-def his_answers(conn, talk, action, now):
+def his_answers(conn, talk, action, now, line=None):
     """The cards he said yes to that showed this action."""
     rows = conn.execute("SELECT id, data FROM questions WHERE conv = ? AND state = 'answered' AND updated > ? ORDER BY updated DESC LIMIT 40",
                         (talk, now - HOUR_S)).fetchall()
@@ -271,15 +272,30 @@ def his_answers(conn, talk, action, now):
             card = json.loads(row["data"])
         except ValueError:
             continue
-        if not no_yes(card, action, now) and asked_for(card, action):
+        if not no_yes(card, action, now) and asked_for(card, action, line):
             yield f"question {row['id']}"
 
 
-def asked_for(card, action):
-    """Whether this question was about exactly this action."""
+def asked_for(card, action, line=None):
+    """Whether this question was about exactly this action. A question in plain words covers only the whole
+    line it kept, so what a loop or a pipe feeds the command is held against it too. A card has to show the
+    whole line when the command gets its words from elsewhere in it."""
     if card.get("plain"):
-        return action.key in (card.get("runs") or [])
-    return isinstance(card.get("approval"), dict) and shows(card, action)
+        return action.key in (card.get("runs") or []) and line is not None and tuple(line) == (card.get("command"), card.get("machine") or "")
+    if not isinstance(card.get("approval"), dict) or not shows(card, action):
+        return False
+    return not loose(action) or line is not None and line[0] in shown_texts(card)
+
+
+def loose(action):
+    """Whether a command as root takes words from a variable, a loop or find, which its own words do not tell."""
+    return action.kind == "root" and any(mark in word for word in action.words for mark in ("$", "`", "{}"))
+
+
+def shown_texts(card):
+    approval = card["approval"]
+    full = approval.get("whole") or approval
+    return {str(text or "").strip().strip("`") for text in (full.get("body"), *(field.get("value") for field in full.get("fields") or []))}
 
 
 def no_yes(card, action, now):
@@ -310,7 +326,7 @@ def no_yes(card, action, now):
     if action.kind != "root":
         return f"his answer has more to it: {plainyes.quoted(added)}" if NOTHING.search(added) else ""
     runs = [json.loads(action.key)]
-    return plainyes.limit(added, asked_words(card, runs)) or strange(added, runs)
+    return plainyes.limit(added, asked_words(card, runs), str(card.get("question") or "")) or strange(added, runs)
 
 
 def asked_words(card, runs):
@@ -326,9 +342,9 @@ def asked_words(card, runs):
     return out or [shlex.split(run[3]) for run in runs]
 
 
-def reads(text, runs):
+def reads(text, runs, asked=""):
     """hub/plainyes.py on a whole line of his about these commands, each as its action's key holds it."""
-    found = plainyes.read(text, [shlex.split(run[3]) for run in runs])
+    found = plainyes.read(text, [shlex.split(run[3]) for run in runs], asked)
     other = strange(text, runs) if found.said == "yes" else ""
     return plainyes.Heard("", other) if other else found
 
@@ -347,7 +363,7 @@ ENDED = {"pending": "he has not answered yet", "expired": "the question ran out 
          "superseded": "a newer question took its place before he answered", "cancelled": "that question was withdrawn"}
 
 
-def why(action, conv, now=None):
+def why(action, conv, now=None, line=None):
     """What stands between his last answers and this command as root, in a few words, or "" when nothing like it was asked."""
     now = time.time() if now is None else now
     conn = database()
@@ -362,7 +378,7 @@ def why(action, conv, now=None):
             card = json.loads(row["data"])
         except ValueError:
             continue
-        if not asked_for(card, action):
+        if not asked_for(card, action, line):
             other = other or differs(card, action, row["state"], now)
         elif row["state"] != "answered":
             return card.get("why") or ENDED.get(row["state"], "")

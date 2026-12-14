@@ -113,7 +113,7 @@ def _refusal(name, conv, arguments, cwd, where, now):
     private = _private(name, arguments, cwd, where, conv) if shell or PRIVATE_T3.match(name) else None
     if private or not actions:
         return private
-    return _unapproved(name, conv, actions, where, now)
+    return _unapproved(name, conv, actions, where, now, risky.line_of(arguments) if shell else None)
 
 
 def _private(name, arguments, cwd, where, conv):
@@ -130,7 +130,7 @@ def _private(name, arguments, cwd, where, conv):
     return PRIVATE.format(kind=held[0], where=held[1])
 
 
-def _unapproved(name, conv, actions, where, now):
+def _unapproved(name, conv, actions, where, now, line=None):
     """The refusal for the first action without a yes. A yes is used up only when every action has one."""
     from . import approval
 
@@ -138,15 +138,15 @@ def _unapproved(name, conv, actions, where, now):
     for action in actions:
         if action.kind == "delete" and action.thing != "worktree" and not action.title:
             action = action._replace(title=title(action))
-        source = approval.given(action, conv, now)
+        source = approval.given(action, conv, now, line)
         if source is None:
             log(action.kind, "refused", name, about(action), where, conv)
-            return asked(action, name, conv, now)
+            return asked(action, name, conv, now, line)
         yes.append((source, action))
     for source, action in yes:
         if not approval.spend(source, action, now):
             log(action.kind, "refused", name, about(action), where, conv)
-            return asked(action, name, conv, now)
+            return asked(action, name, conv, now, line)
         log(action.kind, "approved by " + source.split()[0], name, about(action), where, conv)
     return None
 
@@ -160,23 +160,23 @@ def about(action):
     return action.thing
 
 
-def asked(action, name="", conv="main", now=None):
+def asked(action, name="", conv="main", now=None, line=None):
     field = f", and machine, {action.where}" if action.where and name.split("__")[-1] == "fleet_run" else ""
     if action.folder:
         field += f". Write whole paths in it or start it with cd {action.folder if action.folder.startswith(('/', '~')) else '/the/folder'} &&"
     return ASK[action.kind].format(
         on=f" on {action.where}" if action.where else "", repo=action.where, number=action.what, thing=action.thing, what=action.what,
-        shown=action.thing.capitalize(), field=field, why=reason(action, conv, now))
+        shown=action.thing.capitalize(), field=field, why=reason(action, conv, now, line))
 
 
-def reason(action, conv, now):
+def reason(action, conv, now, line=None):
     """What kept his answer from covering a command as root, for the refusal."""
     from . import approval
 
     if action.kind != "root":
         return ""
     try:
-        found = approval.why(action, conv, now)
+        found = approval.why(action, conv, now, line)
     except Exception as error:
         print(f"diablo.rules could not say why: {error}", file=sys.stderr, flush=True)
         return ""
