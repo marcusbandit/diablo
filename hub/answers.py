@@ -179,7 +179,7 @@ _SAYS_IT = re.compile(
     r"i (?:just |already )?(?:did )?)\s*(?:say|said|saying|repeat|repeated|pronounce|read)(?: (?:it|that|this|the word))?"
     r"(?: (?:again|once more|right|correctly|out loud|after you|now|just now|already|in japanese|many times|ten times))*$"
 )
-_NOT_KNOWN = re.compile(r"\b(?:(?:do|did|can) not (?:know|remember|recall)|no (?:idea|clue)|i forgot|i have forgotten|not sure|give up|tell me the answer)\b(?! (?:if|whether|why|because)\b)")
+_NOT_KNOWN = re.compile(r"\b(?:(?:do|did|can) not (?:know|remember|recall)|no (?:idea|clue)|i forgot|i have forgotten|not sure|give up|tell me the answer)\b")
 _HINT = re.compile(r"^(?:(?:can|could|may) (?:i|you) (?:have|get|give me) |give me |i (?:need|want) )?(?:a |another |the )?"
                    r"(?:hint|clue)(?: (?:please|peace))?$")
 _IN_JAPANESE = (
@@ -559,11 +559,12 @@ def _a_little_like(heard, accepted):
     return any(difflib.SequenceMatcher(None, heard, sound(answer), autojunk=False).ratio() >= FAR_SOUND for answer in accepted or ())
 
 
-def gives_up(text):
-    """Whether he says he does not know, or wants to be told, also inside a longer line. "I don't know if it is the
-    microphone" is about something else."""
-    words = plain(text, fold=False)
-    return tells(text) or control(text) == GIVE_UP or bool(_NOT_KNOWN.search(words))
+def gives_up(text, word="", missed=()):
+    """Whether he says he does not know the word, or wants to be told. Inside a longer line that may be about something
+    else, the microphone or what to say to it, so there the word has to be among those the tutor calls missed."""
+    if tells(text) or control(text) == GIVE_UP:
+        return True
+    return bool(_NOT_KNOWN.search(plain(text, fold=False))) and sound(word) in map(sound, missed)
 
 
 def holds_word(text, word, reading=""):

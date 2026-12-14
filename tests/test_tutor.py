@@ -222,8 +222,13 @@ class TalkCase(Case):
                 self.asks(THREE)
                 self.he_says(line, answer="none", say="My ears, not you. 三つ it is.", moves=True)
                 self.assertEqual((self.tries("三つ"), self.state["missed"]), ([], 0))
-        for line, gives_up in (("I don't know.", True), ("I'm not sure what that is", True), ("I don't know why you ask that", False), ("no idea, tell me", True)):
-            self.assertEqual(answers.gives_up(line), gives_up, line)
+                self.asks(THREE)
+                self.he_says(line, answer="none", say="My ears, not you.", moves=False)
+                self.assertFalse(self.state["item"].get("guessing"))
+        self.assertFalse(answers.gives_up("I don't know how the microphone works", "三つ", []))
+        for line, missed in (("I don't know.", []), ("No idea.", []), ("I give up because this is too hard", ["三つ"]),
+                             ("I don't remember if it was futatsu or the other one", ["みっつ"])):
+            self.assertTrue(answers.gives_up(line, "三つ", missed), line)
 
     def test_not_knowing_is_a_miss_once_he_is_told(self):
         item = self.asks(THREE)

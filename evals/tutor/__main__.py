@@ -45,6 +45,9 @@ def problems(entry, found):
     out = [] if found["answer"] in entry["answer"] else [f"called {found['answer']}, is {' or '.join(entry['answer'])}"]
     if entry["used"] and answers.sound(entry["used"]) not in map(answers.sound, found["used"]):
         out.append(f"no credit for {entry['used']}")
+    word = item(entry["word"], entry["kind"])["reading"]
+    if entry["missed"] is not None and entry["missed"] != (answers.sound(word) in map(answers.sound, found["missed"])):
+        out.append("the word is not among the missed" if entry["missed"] else "the word is among the missed")
     return out
 
 

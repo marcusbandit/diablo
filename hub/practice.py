@@ -71,7 +71,6 @@ KINDS = ("answer", "unclear", "sentence", "explain", "lost", "tell", "repeat", "
 FAILS = 2
 ROUNDS = 4
 TALKS = 8
-PLAIN_WORDS = 12
 OPEN_S = 180
 PAUSE_RESUME_S = 600
 PAUSE_END_S = 1800
@@ -1188,7 +1187,7 @@ def _tutor_says(state, found, text, readings, now, rng):
     """Moves the session along by what the tutor made of his line: (verdict, what to say). The tutor says what his
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
-    speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text)
+    speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text, item["target"] or item["line"], found["missed"])
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
     talk = verdict == tutor.NONE and not gave_up and not moving
@@ -1215,7 +1214,7 @@ def _tutor_says(state, found, text, readings, now, rng):
         moving = moving or bool(item.get("unclear"))
     else:
         verdict = answers.GIVE_UP if gave_up else "explain"
-        missed = gave_up and (moving or last) and (len(text.split()) <= PLAIN_WORDS or item["target"] in found["missed"])
+        missed = gave_up and (moving or last)
     if verdict == UNCLEAR:
         item["unclear"] = True
     moving = moving or last
