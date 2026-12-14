@@ -44,6 +44,7 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
   private var at = 0L
   private var turnAt = 0L
   private var spoke = LONG_AGO
+  private var due: Want? = null
   private var down = -1L
   private var round = 0
   private val worn = HashMap<String, Int>()
@@ -82,7 +83,7 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
       return rig.mouth
     }
     if (quietSince < 0) quietSince = now
-    return if (now - quietSince >= table.timing.pause) "" else "rest"
+    return if (drawn?.shut == true || now - quietSince >= table.timing.quiet) "" else "rest"
   }
 
   private fun want(now: Long, sig: Signal): Want? {
@@ -140,9 +141,21 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
       down = now
       return choose(now, sig)
     }
-    if (w == null) return max(1, spoke + t.after - now)
+    val waiting = due
+    due = null
+    if (w == null) {
+      // Her last sentence was over before its face had its turn: it is the one that stays.
+      if (waiting != null) {
+        key = waiting.key
+        wear(now, pick(waiting.pool))
+      }
+      return max(1, spoke + t.after - now)
+    }
     val held = at + t.hold - now
-    if (face != "" && w.key != key && !w.urgent && held > 0) return held
+    if (face != "" && w.key != key && !w.urgent && held > 0) {
+      if (w.line != "") due = w
+      return held
+    }
     val anew = w.line != "" && w.line != line && now - at >= t.again
     if (w.key != key || anew || (w.rotates && now >= turnAt)) {
       val stays = w.rotates && w.key != key && key in ROTATES && face in w.pool && now < turnAt

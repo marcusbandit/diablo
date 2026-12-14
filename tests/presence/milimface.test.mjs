@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const source = read("presence/milimface.js").replace(/^\.pragma library\s*$/m, "");
-const { start, step, leave, mouth, saying, boil } = new Function(`${source}; return { start, step, leave, mouth, saying, boil };`)();
+const { start, step, leave, mouth, retake, saying, boil } = new Function(`${source}; return { start, step, leave, mouth, retake, saying, boil };`)();
 const table = JSON.parse(read("assets/faces/milim/moments.json"));
 const drawn = JSON.parse(read("assets/faces/milim/faces.json"));
 const FACES = Object.keys(drawn);
@@ -58,7 +58,7 @@ test("the sheet has 35 faces, and every part of each is a file", () => {
     for (const [face, parts] of Object.entries(drawn)) {
         assert.ok(parts.eyes && parts.mouths, face);
         for (const [part, name] of Object.entries(parts))
-            if (!["tilt", "blinks"].includes(part))
+            if (!["tilt", "blinks", "shut"].includes(part))
                 assert.ok(existsSync(new URL(`../../assets/faces/milim/${part}/${name}.png`, import.meta.url)), `${face} ${part}`);
     }
 });
@@ -199,15 +199,51 @@ test("the next sentence of the same feeling keeps the face, until it has been up
 });
 
 test("her drawn mouth shows before, in the pauses and after, and the sounds in between", () => {
-    const cues = [[0, "rest"], [0.1, "open"], [0.3, "rest"], [0.4, "ee"], [0.6, "rest"], [1.4, "oo"], [1.6, "rest"]];
-    const at = t => mouth(cues, t, 2, timing.pause);
+    // As voice/mouth.py writes it: a rest after a sound says when her voice was gone.
+    const cues = [[0.1, "open"], [0.3, "rest"], [0.4, "ee"], [0.62, "rest", 0.54], [1.4, "oo"], [1.62, "rest", 1.54]];
+    const at = (t, shut = false) => mouth(cues, t, 2, timing, shut);
     assert.equal(at(-0.1), "");
+    assert.equal(at(0.05), "");
     assert.equal(at(0.2), "open");
     assert.equal(at(0.35), "rest", "a short rest between two sounds is no pause");
+    assert.equal(at(0.35, true), "", "closed lips are closed lips, so a drawn mouth like that takes it");
+    assert.equal(at(0.5), "ee");
+    assert.equal(at(0.55), "", "a pause starts as soon as her voice is gone");
     assert.equal(at(0.9), "", "a pause is");
     assert.equal(at(1.5), "oo");
     assert.equal(at(1.7), "");
     assert.equal(at(2.5), "");
+});
+
+test("the lips close for an m, b or p, also right before and right after a pause", () => {
+    const cues = [[0.1, "open"], [0.3, "rest"], [0.52, "rest", 0.52], [1.4, "rest"], [1.5, "mid"], [1.6, "rest"], [1.8, "ee"], [2.02, "rest", 1.94]];
+    const at = t => mouth(cues, t, 3, timing, false);
+    assert.deepEqual([0.25, 0.35, 0.6, 1.39, 1.45, 1.55, 1.7, 1.85, 2].map(at), ["open", "rest", "", "", "rest", "mid", "rest", "ee", ""]);
+});
+
+test("a track from the loudness alone keeps every sound and shows her mouth in its pauses", () => {
+    const cues = [[0, "open"], [0.4, "mid"], [0.48, "rest"], [0.8, "open"], [1, "rest"], [1.1, "mid"]];
+    const at = t => mouth(cues, t, 2, timing, false);
+    assert.deepEqual([0.3, 0.45, 0.5, 0.9, 1.05, 1.2].map(at), ["open", "mid", "", "open", "rest", "mid"]);
+});
+
+test("a short last sentence still gets its face, and it is the one that stays", () => {
+    const me = orb();
+    me.stay(say("joke"), 1000);
+    assert.ok(table.feelings.joke.includes(me.stay(say("sad"), 1000)));
+    const face = me.look({ state: "asleep" });
+    assert.ok(table.feelings.sad.includes(face), face);
+    assert.equal(me.stay({ state: "asleep" }, timing.after - 100), face);
+});
+
+test("a mouth is never drawn the same way twice in a row", () => {
+    const rand = dice(5), seen = new Set();
+    for (let i = 0, take = 1; i < 300; i++) {
+        const next = retake(take, rand);
+        assert.notEqual(next, take);
+        seen.add(take = next);
+    }
+    assert.deepEqual([...seen].sort(), [1, 2, 3]);
 });
 
 test("each stretch of a line has its own feeling", () => {
@@ -225,7 +261,7 @@ test("the boil is a shiver, never a move", () => {
 });
 
 test("her head, the glow around it and a mouth for every sound are cut", () => {
-    for (const name of ["back", "front", "rim", "haze", "halo", "eyes/sleepy-2", "through/sleepy-2", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].map(shape => `talk/${shape}`)])
+    for (const name of ["back", "front", "rim", "haze", "halo", "eyes/sleepy-2", "through/sleepy-2", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].flatMap(shape => [1, 2, 3].map(take => `talk/${shape}-${take}`))])
         assert.ok(existsSync(new URL(`../../assets/faces/milim/${name}.png`, import.meta.url)), name);
 });
 

@@ -65,8 +65,35 @@ class MilimRigTest {
       mouths += orb.rig.mouth
     }
     assertTrue("mouths seen: $mouths", mouths.size >= 3)
-    assertTrue(orb.stay(say("sulky", 1), 100, level = 0f).rig.mouth == "rest")
-    assertEquals("her own mouth shows in a pause", "", orb.stay(say("sulky", 1), table.timing.pause + 50, level = 0f).rig.mouth)
+  }
+
+  @Test
+  fun herOwnMouthShowsInEveryPauseAndAtOnceWhenItIsClosed() {
+    var open = 0
+    var shut = 0
+    for (seed in 1..20) {
+      val orb = Orb(seed).stay(say("hopeful", 1), 1_000)
+      if (seed % 2 == 0) orb.stay(say("sad", 2), 4_000)
+      val quick = orb.stay(say(if (seed % 2 == 0) "sad" else "hopeful", 2), 60, level = 0f).rig.mouth
+      if (orb.rig.drawn!!.shut) shut += 1 else open += 1
+      assertEquals(orb.rig.face, if (orb.rig.drawn!!.shut) "" else "rest", quick)
+      assertEquals("", orb.stay(say("sad", 2), table.timing.quiet, level = 0f).rig.mouth)
+    }
+    assertTrue("open $open, shut $shut", open > 0 && shut > 0)
+  }
+
+  @Test
+  fun noMouthIsDrawnTwiceInARow() {
+    val rig = FaceRig(Random(9))
+    var now = 1_000_000L
+    var was = "" to 0
+    repeat(2_000) {
+      rig.step(now, FaceMood.SPEAKING, 0.7f)
+      val shown = rig.mouth to rig.take
+      if (shown != was) assertTrue("$was then $shown", shown.second != was.second)
+      was = shown
+      now += 16
+    }
   }
 
   @Test
@@ -80,6 +107,15 @@ class MilimRigTest {
     orb.worn.clear()
     orb.stay(state("asleep"), 25_000)
     assertEquals(listOf(face, "sleepy-1", "sleepy-2", "sleepy-3", "sleepy-4"), orb.worn.map { it.first })
+  }
+
+  @Test
+  fun aShortLastSentenceStillGetsItsFace() {
+    val orb = Orb(10).stay(say("joke", 1), 1_000).stay(say("sad", 2), 1_000)
+    assertTrue(orb.rig.face in table.feelings.getValue("joke"))
+    val face = orb.stay(state("asleep"), 200).rig.face
+    assertTrue(face, face in table.feelings.getValue("sad"))
+    assertEquals(face, orb.stay(state("asleep"), table.timing.after - 400).rig.face)
   }
 
   @Test

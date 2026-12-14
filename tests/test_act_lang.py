@@ -50,14 +50,16 @@ class MeasureTest(unittest.TestCase):
         wav = Path(tempfile.mkdtemp()) / "take.wav"
         wav.write_bytes(buf.getvalue())
         # each stretch ends with a closing rest well after its last sound
-        part = {"mouth": [(0.1, "open"), (0.5, "mid"), (2.3, "rest")], "eyes": [(0.0, "happy")]}
+        part = {"mouth": [(0.1, "open"), (0.5, "mid"), (2.3, "rest", 2.2)], "eyes": [(0.0, "happy")]}
         segments = [{"start": 0.0, "end": 2.0, "text": "one", "lang": "en"},
                     {"start": 2.0, "end": 4.0, "text": "two", "lang": "da"}]
         with mock.patch.object(mouth, "face_for", return_value=part) as face_for, \
                 mock.patch.object(act, "tag_eyes", return_value=["happy"]):
             face, looks, text = act.measure(wav, segments)
-        times = [at for at, _ in face["mouth"]]
+        times = [cue[0] for cue in face["mouth"]]
         self.assertEqual(times, sorted(times))
+        begin = times[-1] - 2.3
+        self.assertAlmostEqual(face["mouth"][-1][2], begin + 2.2, places=2)
         self.assertEqual(face_for.call_args_list[1].args[3], "da")
         self.assertEqual(text, "one two")
 

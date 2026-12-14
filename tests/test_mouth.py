@@ -54,6 +54,19 @@ class SecondsTest(unittest.TestCase):
         self.assertEqual(mouth.seconds(b"junk"), 0.0)
 
 
+class ClosedTest(unittest.TestCase):
+    def test_a_pause_says_when_the_voice_is_gone(self):
+        timed = [(0.1, "open"), (0.2, "open"), (0.3, "mid"), (1.0, "ee")]
+        self.assertEqual(mouth.closed(timed), [(0.1, "open"), (0.3, "mid"), (0.52, "rest", 0.38), (1.0, "ee"), (1.22, "rest", 1.14)])
+
+    def test_an_m_closes_the_lips_around_a_pause(self):
+        timed = [(0.1, "open"), (0.2, "rest"), (1.0, "rest"), (1.1, "open")]
+        self.assertEqual(mouth.closed(timed), [(0.1, "open"), (0.2, "rest"), (0.42, "rest", 0.42), (1.0, "rest"), (1.1, "open"), (1.32, "rest", 1.24)])
+
+    def test_no_sounds_no_cues(self):
+        self.assertEqual(mouth.closed([]), [])
+
+
 class TrackFileTest(unittest.TestCase):
     def test_playing_then_stopped(self):
         path = Path(tempfile.mkdtemp()) / "mouth.json"

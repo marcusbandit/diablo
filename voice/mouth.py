@@ -36,6 +36,8 @@ TRACK_FILE = vstate.STATE_DIR / "mouth.json"
 MODEL = "facebook/wav2vec2-lv-60-espeak-cv-ft"
 RETRY = 300            # seconds before a failed model load is tried again
 LONGEST_SOUND = 0.22   # a sound with no next one closes after this, so pauses fall back to rest
+VOICE_GONE = {"open": 0.14, "ee": 0.14, "oo": 0.14, "rest": LONGEST_SOUND}  # how long its last sound is heard
+CONSONANT_GONE = 0.08
 FRAME = 0.04           # loudness fallback resolution
 
 VOWELS = set("aɑæʌɔoɒɐəɛeɪɜᵻäɤ")
@@ -252,26 +254,31 @@ class Aligner:
                     return None
                 per = len(at16) / 16000 / logp.shape[0]
                 tokens = self._proc.tokenizer.convert_ids_to_tokens(ids)
-                cues, last = [], None
                 timed = [(f * per, shape(tok)) for f, tok in zip(starts, tokens) if f is not None]
                 word_starts = [None] * len(text.split())
                 for f, w in zip(starts, word_of):
                     if f is not None and word_starts[w] is None:
                         word_starts[w] = round(f * per, 3)
-                for i, (at, s) in enumerate(timed):
-                    following = timed[i + 1][0] if i + 1 < len(timed) else at + LONGEST_SOUND
-                    if s != last:
-                        cues.append((round(at, 3), s))
-                        last = s
-                    if following - at > LONGEST_SOUND:
-                        cues.append((round(at + LONGEST_SOUND, 3), "rest"))
-                        last = "rest"
-                if last != "rest":
-                    cues.append((round(timed[-1][0] + LONGEST_SOUND, 3), "rest"))
-                return cues, word_starts
+                return closed(timed), word_starts
             except Exception:
                 log.exception("aligning a clip failed, this one follows loudness")
                 return None
+
+
+def closed(timed):
+    """Mouth cues from the sounds, [(start, shape), ...]: one wherever the shape changes, and a rest after
+    every sound with no next one soon. That rest has a third value, when her voice is gone, which is
+    before the mouth closes: Milim's own mouth shows from there (presence/milimface.js). A rest without
+    it is an m, b or p, which closes the lips while it is heard."""
+    cues, last = [], None
+    for i, (at, s) in enumerate(timed):
+        if s != last:
+            cues.append((round(at, 3), s))
+            last = s
+        if i + 1 == len(timed) or timed[i + 1][0] - at > LONGEST_SOUND:
+            cues.append((round(at + LONGEST_SOUND, 3), "rest", round(at + VOICE_GONE.get(s, CONSONANT_GONE), 3)))
+            last = None
+    return cues
 
 
 _aligner = Aligner()

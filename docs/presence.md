@@ -166,7 +166,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
 | `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}]}`, the newest three and every due reminder; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
-| `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock |
+| `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock; a rest before a pause has a third value, when the voice is gone |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
 | `~/.local/state/diablo/call.json` | `presence/call.py watch` | `{call, at}`: the phone call through the desk, `{state, name, number, since, muted}` or null, so the ears and the hub can read it without the bus |
@@ -259,7 +259,8 @@ his talking mouths (`assets/faces/milim`, cut by `design/brand/faces/milim.py`).
 2. the hair behind and her skin (`back.png`)
 3. the eyes and the mouth
 4. the hair in front with its lines (`front.png`)
-5. what floats around her: blush, sparkles, the sweat drop, the question mark and the Z's
+5. what floats around her: blush, sparkles, the sweat drop, the question mark (with a white outline,
+   since a thin black stroke is lost on her hair) and the Z's
 6. the eyes again at half strength, only where hair covers them
 7. the eyebrows
 
@@ -267,11 +268,16 @@ The colour of the glow says whether she listens, thinks or talks, so her face sh
 whole time. The haze breathes with her voice and the rim stays on her outline. Speech control and
 dictation put a second outline further out.
 
-`faces.json` says which parts make each face, how far its head leans and whether it can blink. The
+`faces.json` says which parts make each face, how far its head leans, whether it can blink and whether
+its mouth is closed lips. The
 features are drawn leaning already, so only the hair, the glow, the lids of a blink and the talking
-mouth are turned. While she talks only the mouth moves: `talk/<sound>.png` for the sounds, and the
-mouth Marcus drew for that face just before the first sound, in every pause of 260 ms or more, and
-for four seconds after the last.
+mouth are turned. While she talks only the mouth moves: `talk/<sound>-<take>.png` for the sounds, and
+the mouth Marcus drew for that face just before the first sound, in every pause, and for seven seconds
+after the last. A pause starts where her voice dies away, 140 ms into a last vowel and 80 ms into a last
+consonant, which the aligner writes beside that rest, and counts when it leaves the drawn mouth at least
+280 ms. A drawn mouth that is closed lips also takes the short rests and the sounds that close
+them. Each sound has three takes, his drawing and two bent by a hair, and never the same one twice in a
+row.
 
 Her hair is wider than his disc, so `Orb.reach` tells `shell.qml` how far out the pill, the cards and
 the words of the central card start, and the phone's bubble keeps further off the edge for her.
@@ -283,16 +289,16 @@ Which face is worn is worked out in `presence/milimface.js` from `moments.json`:
 | each sentence she says | its expression cue, else Jev in one call beside the speech fetch (`hub/feelings.py`) |
 | just before she speaks | the feeling of her first sentence, the moment it is known (`feeling` in `ears.json`) |
 | while she listens or thinks | what Marcus's line stirred in her for six seconds, then a calm turn through the faces that fit, 3.8 to 6.4 seconds each |
-| after she is done | her last face stays four seconds, then heavy lids, a yawn, one eye open, asleep |
+| after she is done | her last face stays seven seconds, then heavy lids, a yawn, one eye open, asleep |
 | a moment the ears send | delighted, sorry and relieved have faces of their own |
 
 From the faces that fit, she wears the one that was up the longest time ago, and every face stays at
-least 1.4 seconds. So each of the 35 gets its turn: `tests/presence/milimface.test.mjs` fails when
+least 2.4 seconds; a last sentence shorter than that gets its face as it ends. So each of the 35 gets its turn: `tests/presence/milimface.test.mjs` fails when
 one has no moment that can really come, and `diablo-ears faces` lists how long each has been worn,
 the ones never shown included. To give a face more room, add it to a list in `moments.json`.
 
 The phone's orb (`MilimRig.kt`) follows the same rules from the same two files. Its mouth follows the
-loudness of the clip, and the feelings come with the voice in a header of `POST /v1/speech`.
+loudness of the clip, so a pause starts 120 ms after it goes quiet, and the feelings come with the voice in a header of `POST /v1/speech`.
 
 ### The clock
 
