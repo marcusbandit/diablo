@@ -74,7 +74,7 @@ ASKS = {
     "stopped": "Tell Marcus in one short line that it stopped before it finished, and why if the thread says.",
     "held": ("Tell Marcus in one short line what it needs from him, with no question card of your own, and do nothing "
              "to the thread before he answers: the hub asks him aloud at his desk and carries his answer, or a tap on its "
-             "card, to the thread. If he answers you in his own words, pass them on with t3_thread_send and call watch_t3_thread again, or settle the thread "
+             "card, to the thread. If he answers you in his own words, pass them on with t3_thread_send, or settle the thread "
              "with t3_thread_organize if he lets it go."),
 }
 SPOKEN_WAITING = ("Tell Marcus in one short line what it asks, with no question card of your own: the hub asks him aloud at "

@@ -229,7 +229,7 @@ EXTRA = [
     },
     {
         "name": "watch_t3_thread",
-        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread. Call it right after every t3_thread_launch and t3_thread_send, however short the work.",
+        "description": "Watch a T3 Code thread, or change the title or kind of one that is watched. Every thread you launch or message with the T3 tools is watched already, so that needs no call. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread.",
         "inputSchema": {
             "type": "object",
             "properties": {

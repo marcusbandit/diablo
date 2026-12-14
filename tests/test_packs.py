@@ -81,8 +81,8 @@ class TestWhatAPackHolds(unittest.TestCase):
     def test_what_is_never_gated(self):
         for text in (charter.CHARTER, charter.MILIM_CHARTER):
             for piece in ("is locked\n", "# Buying things for him", "Only a yes to that card", "guests", "# Asking him",
-                          "sending mail or changing his calendar needs his say-so", "# Manner", "never delete projects, threads or worktrees",
-                          "Never merge a pull request for a thread yourself"):
+                          "sending mail or changing his calendar needs his say-so", "# Manner", "deleting a T3 project, thread or worktree need his yes",
+                          "Leave a thread's pull request to the thread to merge"):
                 self.assertIn(piece, text)
 
     def test_a_brain_without_a_gate_gets_everything(self):

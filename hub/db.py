@@ -1652,7 +1652,8 @@ def add_watch(thread_id, env, title, conv):
         _conn.execute(
             "INSERT INTO t3_watches (thread_id, env, title, conv, state, created, checked)"
             " VALUES (?, ?, ?, ?, 'open', ?, 0)"
-            " ON CONFLICT(thread_id) DO UPDATE SET env = excluded.env, title = excluded.title,"
+            " ON CONFLICT(thread_id) DO UPDATE SET env = excluded.env,"
+            " title = CASE WHEN excluded.title = '' THEN t3_watches.title ELSE excluded.title END,"
             " conv = excluded.conv, state = 'open', created = excluded.created",
             (thread_id, env, title, conv, time.time()),
         )

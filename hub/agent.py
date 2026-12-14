@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, settings, voicebook, voices
+from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, rules, settings, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -958,7 +958,8 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
                     publish_step(ctx["chat"], step)
                 try:
                     refused = (lockguard.refusal(function.get("name", ""), ctx["guard_conv"], "api", arguments)
-                               or character.refusal(function.get("name", ""), ctx["guard_conv"], arguments, "api")) if ctx.get("guard_conv") else None
+                               or character.refusal(function.get("name", ""), ctx["guard_conv"], arguments, "api")
+                               or rules.refusal(function.get("name", ""), ctx["guard_conv"], arguments, os.getcwd(), "api")) if ctx.get("guard_conv") else None
                     result = refused or _call_tool(function.get("name", ""), arguments, ctx)
                 except Exception as exc:
                     result = f"tool error: {exc}"
