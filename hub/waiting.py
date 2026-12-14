@@ -1,14 +1,17 @@
 """What waits on Marcus, asked out loud at his desk, one thing at a time, until he has answered it.
 
 Found on 2026-12-13: the count on the orb said something waited on him and nothing ever asked him.
-items() is the one list of it, read from the questions, the task cards and the T3 watches:
+needs() is the one list of it, the count in his apps and on the orb and the head of list_tasks. What the hub
+asks aloud is items(), read from the questions, the task cards and the T3 watches:
 
     question  a question Diablo asked with ask_user, also one a newer ask_user pushed aside
     request   a T3 thread with a pending question or approval
     held      a T3 thread the hub will not carry further without his word (hub/t3settle.py)
     card      an update_task card in waiting
 
-GET /v1/needs and the needs event carry the same list, so the count on the orb is what he will be asked.
+Beside those the list holds what has an asker of its own and is still his to decide: a due reminder, a mail
+or purchase approval, a device asking to pair and which project a new thread goes in. An offer or a check-in
+("shall I put music on?") is news, never in the list.
 
 hub/checkins.py runs the asking in its own loop and behind its own gate. look() brings the records up to
 date and says what may be asked now, saw() folds in a look at the desk, holds() gives the reasons only
@@ -193,9 +196,27 @@ def items(now=None):
     return sorted(out, key=lambda item: (item["since"], item["id"]))
 
 
+def others(now=None):
+    from . import proactive, questions
+
+    for question in questions.pending(None, now):
+        if questions.waits(question) or question.get("about") or str(question.get("conv") or "").startswith("web-"):
+            continue
+        if (question.get("action") or {}).get("kind") != proactive.KIND:
+            yield question
+
+
+def block(question):
+    from . import questions
+
+    return dict(questions.public(question), state="pending", conv=question.get("conv"), section=question.get("section"),
+                message=question.get("message"))
+
+
 def needs(now=None, path=None):
-    """The list behind the count on the orb: {id, kind, title, text, since} per item. One he just answered is
-    off it while the turn that carries his answer runs, and back when that turn fails."""
+    """Everything with an action or a decision still open for him: {id, kind, title, text, since} per item,
+    and the question itself for a question. One he just answered is off it while the turn that carries his
+    answer runs, and back when that turn fails."""
     from . import questions
 
     records = load(path)["items"]
@@ -205,8 +226,13 @@ def needs(now=None, path=None):
         if not record.get("settled") and (questions.get(record.get("question") or "", now) or {}).get("state") == "answered":
             continue
         since = min(item["since"], float(record.get("first_at") or item["since"]))
-        out.append({"id": item["id"], "kind": "question" if item["kind"] == "question" else "task",
-                    "title": item["title"], "text": item["text"], "since": since})
+        need = {"id": item["id"], "kind": "question" if item["kind"] == "question" else "task",
+                "title": item["title"], "text": item["text"], "since": since}
+        if item["kind"] == "question":
+            need["question"] = block(item["question"])
+        out.append(need)
+    out += [{"id": q["id"], "kind": "question", "title": q.get("header") or "", "text": q.get("question") or "",
+             "since": q["created"], "question": block(q)} for q in others(now)]
     return sorted(out, key=lambda need: (need["since"], need["id"]))
 
 
@@ -595,6 +621,24 @@ def answer(question, now, path=None):
     line = t3settle.answer(action["thread_id"], question["options"][picked]["label"])
     quiet(action["thread_id"], PASSED_S, now, path)
     return line
+
+
+def let_go(task_id, now=None):
+    from . import db, questions, t3settle, tasks
+
+    card = db.get_task(task_id)
+    if card is None:
+        raise questions.Problem(404, "no such task")
+    if card.get("state") != "waiting":
+        raise questions.Problem(409, "This is no longer waiting on you.")
+    if not str(card.get("source") or "").startswith("t3:"):
+        tasks.save(task_id, {"state": "done", "step": LINES["step_let_go"]}, now)
+    elif t3settle.holds(task_id):
+        quiet(task_id, PASSED_S, time.time() if now is None else now)
+        t3settle.answer(task_id, t3settle.WORDS["opt_let_go"], now)
+    else:
+        raise questions.Problem(409, "This can only be answered in T3.")
+    announce()
 
 
 def put_off(text, now=None, path=None):

@@ -164,9 +164,19 @@ a time:
 - watched T3 threads with a question or an approval, and the ones hub/t3settle.py holds for his word
   (`checkins.t3`); the hub carries that answer to the thread itself.
 
-`GET /v1/needs` and the `needs` event are that same list, so the count on the orb is what he will be asked.
-A pending mail approval, a device asking to pair and a due reminder have askers of their own and are neither
-in the list nor in the count.
+`GET /v1/needs` and the `needs` event are the list of everything with an action or a decision still open for
+him: what is asked here, and beside it what has an asker of its own (a due reminder, a mail or purchase
+approval, a device asking to pair, which project a new thread goes in). The pill and the dots in the app, the
+count on the orb and the head of `list_tasks` all read that one list. An offer or a check-in, finished work, a
+restart and news are information: they show as cards and messages and are never counted.
+
+An item leaves the list by itself once it is dealt with anywhere: answered by a tap or by voice, withdrawn
+with `cancel_question`, expired (`moot_after_min` for a question that stops mattering), the reminder
+cancelled, or the card settled in T3.
+
+Done, Snooze, Dismiss and Let it go are not conversation. A tap on one is carried out at once with no line in
+the chat, nothing spoken and no turn, and what happened is kept where it happened, like the reminder's
+delivery history. The same words said or typed are answered as before.
 
 Each item keeps what became of its last ask:
 
@@ -200,7 +210,8 @@ unnoticed. hub/duereminders.py now takes every due reminder from the reminder se
 (client id `remind-task-<reminder>-<due>-<claimed>`) and sees that it reaches him three ways:
 
 - The phone gets a `notify` command at once, at the desk or away. One no phone picked up is sent again, at
-  longer gaps up to five minutes, until a phone takes it or the reminder is answered.
+  longer gaps up to five minutes, until a phone takes it or the reminder is answered. It carries Done, In 10
+  minutes and Dismiss as buttons of its own.
 - The desktop gets a pinned card with Done, In 10 minutes and Dismiss that stays until it is answered.
 - The ears say it in Diablo's voice. The loop looks every 10 seconds and waits while the ears are awake,
   he is in a call or dictating, or it is night and the desk has not been touched for two minutes. It never

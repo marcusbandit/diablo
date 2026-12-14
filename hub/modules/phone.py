@@ -324,7 +324,7 @@ FLAGS = ("NEW_TASK", "CLEAR_TOP", "CLEAR_TASK", "SINGLE_TOP", "NO_HISTORY", "REO
 KEYS = ("play_pause", "play", "pause", "next", "previous", "stop")
 TYPED = ("string", "int", "long", "bool", "double", "float", "string_array", "int_array", "uri")
 SPEC_KEYS = ("op", "action", "data", "type", "package", "component", "categories", "flags", "extras", "key", "name", "number", "title", "text",
-             "label")
+             "label", "question", "choices")
 MAX_EXTRAS = 32
 MAX_LIST = 64
 EXTRA_TEXT = 4000
@@ -342,6 +342,9 @@ EXTRA_KEY_RE = re.compile(r"^[\w.$:\-]{1,200}$")
 WHOLE_RE = re.compile(r"^-?[0-9]{1,18}$")
 NUMBER_RE = re.compile(r"^\+?[0-9*#]{2,32}$")
 CALL_NAME = 100
+NOTE_CHOICES = 3
+NOTE_CHOICE = 40
+QUESTION_RE = re.compile(r"^q[0-9a-f]{8}$")
 NOTE_TITLE = 60
 NOTE_TEXT = 400
 DETAIL_CHARS = 1000
@@ -441,6 +444,15 @@ def _default_label(spec):
     return f"{spec['op']} {what}"[:120]
 
 
+def _buttons(question, choices):
+    if not isinstance(question, str) or not QUESTION_RE.match(question):
+        raise CommandError("buttons need the id of the question they answer")
+    if not isinstance(choices, list) or not 0 < len(choices) <= NOTE_CHOICES \
+            or not all(isinstance(c, str) and 0 < len(c) <= NOTE_CHOICE for c in choices):
+        raise CommandError(f"choices are one to {NOTE_CHOICES} short labels")
+    return {"question": question, "choices": list(choices)}
+
+
 def validate_spec(spec):
     """The spec as the phone gets it, every field checked; raises CommandError naming what is wrong."""
     if not isinstance(spec, dict):
@@ -470,9 +482,9 @@ def validate_spec(spec):
         if extra:
             raise CommandError(f"front takes only label, not {', '.join(extra)}")
     elif op == "notify":
-        extra = [k for k in spec if k not in ("op", "title", "text", "label")]
+        extra = [k for k in spec if k not in ("op", "title", "text", "label", "question", "choices")]
         if extra:
-            raise CommandError(f"notify takes only title, text and label, not {', '.join(extra)}")
+            raise CommandError(f"notify takes only title, text, label, question and choices, not {', '.join(extra)}")
         text = _text(spec.get("text"), NOTE_TEXT + 1) if isinstance(spec.get("text"), str) else ""
         if not text or len(text) > NOTE_TEXT:
             raise CommandError(f"a notification needs its text, up to {NOTE_TEXT} characters")
@@ -480,6 +492,8 @@ def validate_spec(spec):
         title = _text(spec.get("title"), NOTE_TITLE) if isinstance(spec.get("title"), str) else ""
         if title:
             out["title"] = title
+        if spec.get("question") is not None or spec.get("choices") is not None:
+            out.update(_buttons(spec.get("question"), spec.get("choices")))
     elif op == "media_key":
         extra = [k for k in spec if k not in ("op", "key", "label")]
         if extra:
@@ -492,8 +506,8 @@ def validate_spec(spec):
             raise CommandError("key is only for op media_key")
         if "name" in spec or "number" in spec:
             raise CommandError("name and number are only for op call")
-        if "title" in spec or "text" in spec:
-            raise CommandError("title and text are only for op notify")
+        if any(key in spec for key in ("title", "text", "question", "choices")):
+            raise CommandError("title, text, question and choices are only for op notify")
         if spec.get("action") is not None:
             out["action"] = _name(spec["action"], "action")
         if spec.get("data") is not None:

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, bot, brains, db, devices, events, lockguard, mcp_server, questions, server, threads
+from hub import agent, bot, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, threads
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -88,6 +88,18 @@ class TestStore(StoreCase):
         gone = questions.sweep(now=5000 + questions.TTL_S + 1)
         self.assertEqual([g["id"] for g in gone], [r["id"]])
         self.assertEqual(questions.pending("main"), [])
+
+    def test_a_question_that_stops_mattering_is_never_held_past_it(self):
+        q = questions.ask("main", dict(SHIP, moot_after_min=30), now=1000)
+        self.assertEqual(q["expires"], 2800)
+        self.assertEqual(questions.keep(q, 1000 + 36 * 3600, now=1060)["expires"], 2800)
+        self.assertEqual(questions.get(q["id"], now=2801)["state"], "expired")
+
+    def test_a_reminders_card_can_be_withdrawn_from_the_conversation(self):
+        card = questions.ask("reminders-1", SHIP, action={"kind": "reminder"})
+        other = questions.ask("web-x", SHIP)
+        self.assertEqual(questions.cancel("main", card["id"])["state"], "cancelled")
+        self.assertIsNone(questions.cancel("main", other["id"]))
 
     def test_the_ttl_comes_from_settings(self):
         with mock.patch.object(questions.settings, "get", return_value="120"):
@@ -490,6 +502,19 @@ class TestTelegram(StoreCase):
         with mock.patch.object(bot, "_app", fake), mock.patch.object(bot.settings, "get", return_value="5"):
             self.assertEqual(asyncio.run(bot.push_questions("web-x")), 0)
         fake.bot.send_message.assert_not_called()
+
+    def test_a_tap_that_only_clears_a_card_starts_no_turn(self):
+        q = questions.ask(brains.MAIN, {"question": "Water the fern", "options": [{"label": "Done"}, {"label": "Dismiss"}]},
+                          action={"kind": "reminder", "client_id": "remind-task-1-1-1"})
+        query = mock.Mock(data=f"q:{q['id']}:1", answer=mock.AsyncMock())
+        with mock.patch.object(bot, "allowed", return_value=True), \
+                mock.patch.object(bot, "answer", mock.AsyncMock()) as turn, \
+                mock.patch.object(bot, "refresh_card", mock.AsyncMock()), \
+                mock.patch.object(deliver, "run_action", mock.AsyncMock(return_value="As you wish.")):
+            asyncio.run(bot._on_question_tap(mock.Mock(callback_query=query), None))
+        turn.assert_not_called()
+        query.answer.assert_awaited_once_with("Got it.")
+        self.assertEqual(db.messages_since(0), [])
 
     def test_tap_data_parses(self):
         self.assertEqual(bot.parse_tap("q:q12ab:2"), ("q12ab", 2))

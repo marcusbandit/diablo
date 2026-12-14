@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -169,6 +169,19 @@ export class Hub {
 
   async tasks(): Promise<Task[]> {
     return (await this.call<{ tasks?: Task[] }>("GET", "/v1/tasks")).tasks ?? [];
+  }
+
+  async needs(): Promise<Need[] | null> {
+    try {
+      return (await this.call<{ needs?: Need[] }>("GET", "/v1/needs")).needs ?? [];
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async dismissTask(id: string): Promise<void> {
+    await this.call("POST", `/v1/tasks/${enc(id)}/dismiss`);
   }
 
   async taskSeen(id: string): Promise<void> {

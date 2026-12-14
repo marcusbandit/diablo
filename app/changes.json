@@ -1,4 +1,9 @@
 {
+  "0.60.0": [
+    "Needs you only shows what still needs you",
+    "Done, snooze and dismiss no longer add to the chat",
+    "Reminder notifications now have their own buttons"
+  ],
   "0.59.0": [
     "Usage says why a balance can't be read and how to fix it",
     "You can set what is left on Cartesia",

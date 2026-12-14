@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events
+from . import db, events, questions
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,8 @@ def clean_ask(ask):
             continue
         if pick is None and (marked or (wanted_name and wanted_name == full.lower())):
             pick = len(options)
-        options.append({"label": label, "description": line(raw.get("description") or "", DESCRIPTION_CHARS)})
+        options.append({"label": label, "description": line(raw.get("description") or "", DESCRIPTION_CHARS),
+                        **({"dismiss": True} if label == questions.LET_GO else {})})
     if pick is None and isinstance(wanted, int) and not isinstance(wanted, bool) and 0 <= wanted < len(options):
         pick = wanted
     for index, option in enumerate(options):
@@ -303,15 +304,23 @@ def taken(task, now):
 
 def spoken_listing(state=None, now=None):
     """The task cards as the list_tasks tool answers them: one line each, waiting ones first."""
+    from . import waiting
+
     now = time.time() if now is None else now
     if state and state not in STATES:
         return f"state is one of {', '.join(STATES)}"
     shown = listing([state] if state else None, now=now)
-    if not shown:
+    needs = waiting.needs(now)
+    his = {need["id"] for need in needs}
+    asks = [] if state and state != "waiting" else [
+        f"waiting: {need['title'] or 'Question'}: {line(need['text'], QUESTION_CHARS)} [{need['id']}]"
+        for need in needs if need["kind"] == "question"]
+    if not shown and not asks:
         return f"no {state} tasks" if state else "no tasks"
     rows = []
     for task in shown:
-        parts = [f"{task['state']}: {task['title']}"]
+        idle = task["state"] == "waiting" and task["id"] not in his
+        parts = [f"{'paused, nothing for him' if idle else task['state']}: {task['title']}"]
         if task["ask"]:
             parts.append("asks: " + ask_line(task["ask"]))
         elif task["step"]:
@@ -322,9 +331,8 @@ def spoken_listing(state=None, now=None):
         if task["machine"]:
             parts.append(f"on {task['machine']}")
         rows.append(f"{', '.join(parts)} [{task['id']}]")
-    waiting = sum(1 for task in shown if task["state"] == "waiting")
-    head = f"{waiting} waiting on Marcus" if waiting else "nothing waiting on Marcus"
-    return head + "\n" + "\n".join(rows)
+    head = f"{len(needs)} waiting on Marcus" if needs else "nothing waiting on Marcus"
+    return "\n".join([head, *asks, *rows])
 
 
 def prune(now=None):

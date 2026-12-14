@@ -74,9 +74,15 @@ describe("lettered choices", () => {
 
   test("everything that waits comes newest first, minus what he answered here", () => {
     const t: Task = { ...task("t1", "waiting"), updated_at: 50, ask: { kind: "question", id: "r1", header: "", question: "Go?", options: [], multi: false, more: 0 } };
-    const list = collect([question("q1", { created: 40 }), question("q2", { created: 60 })], [t, task("t2", "working")]);
+    const list = collect(null, [question("q1", { created: 40 }), question("q2", { created: 60 })], [t, task("t2", "working")]);
     expect(list.map((a) => a.key)).toEqual(["q:q2", "t:t1:r1", "q:q1"]);
-    expect(collect([question("q1")], [t], new Set(["t:t1:r1"])).map((a) => a.key)).toEqual(["q:q1"]);
+    expect(collect(null, [question("q1")], [t], new Set(["t:t1:r1"])).map((a) => a.key)).toEqual(["q:q1"]);
+  });
+
+  test("only what the hub lists needs him, whatever else is open", () => {
+    const listed = [{ id: "q2", kind: "question" as const, title: "", text: "", since: 60, question: question("q2", { created: 60 }) }];
+    expect(collect(listed, [question("q1")], [task("t1", "waiting")]).map((a) => a.key)).toEqual(["q:q2"]);
+    expect(collect([], [question("q1")], [task("t1", "waiting")])).toEqual([]);
   });
 
   test("a mail approval says Mail", () => {

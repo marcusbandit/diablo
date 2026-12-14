@@ -484,10 +484,10 @@ class CountCase(Base):
         self.thread()
         questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
         questions.ask("web-1", dict(LUNCH))
-        self.assertEqual(sorted(n["kind"] for n in waiting.needs()), ["question", "task", "task"])
-        self.assertEqual(len(waiting.items()), 3)
+        self.assertEqual(sorted(n["kind"] for n in waiting.needs()), ["question", "question", "task", "task"])
+        self.assertEqual(len(waiting.items()), 3, "a reminder says itself, so it is not asked again from here")
         self.run_for(90)
-        self.assertEqual(len(waiting.needs()), 3, "asking one does not count it twice")
+        self.assertEqual(len(waiting.needs()), 4, "asking one does not count it twice")
 
     def test_a_card_that_repeats_an_open_question_counts_once(self):
         self.ask()
@@ -511,6 +511,66 @@ class CountCase(Base):
         self.assertEqual([c["id"] for c in tasks.sweep(self.now)], ["task-1"])
 
 
+class NeedsCase(Base):
+    def ids(self):
+        return [need["id"] for need in waiting.needs()]
+
+    def test_news_is_never_counted(self):
+        questions.ask("offers-1", {"question": "Shall I put some music on?", "options": ["Yes", "No"]},
+                      action={"kind": "proactive", "goal": "music"})
+        questions.ask("offers-2", {"question": "Did you water the fern?", "options": ["Yes", "Not yet"]},
+                      action={"kind": "proactive", "checkin": "creatine"})
+        tasks.save("task-done", {"title": "Index rebuilt", "state": "done", "step": "All files"})
+        tasks.save("task-run", {"title": "Hub restarted", "state": "running"})
+        self.assertEqual(waiting.needs(), [])
+        self.assertTrue(tasks.spoken_listing().startswith("nothing waiting on Marcus"))
+
+    def test_each_open_decision_is_counted_and_carries_its_question(self):
+        made = [questions.ask(f"{kind}-1", {"question": f"Decide the {kind}?", "options": ["Yes", "No"]},
+                              action={"kind": kind}) for kind in ("reminder", "mail", "pair_ask")]
+        self.assertEqual(sorted(self.ids()), sorted(question["id"] for question in made))
+        for need in waiting.needs():
+            self.assertEqual((need["kind"], need["question"]["id"], need["question"]["state"]), ("question", need["id"], "pending"))
+
+    def test_an_item_leaves_once_it_is_dealt_with_anywhere(self):
+        answered, withdrawn = self.ask(), self.ask(LUNCH)
+        self.card()
+        self.thread()
+        self.assertEqual(len(self.ids()), 4)
+        questions.choose(questions.put_again(questions.get(answered["id"])) or answered, [0], source="voice")
+        self.assertNotIn(answered["id"], self.ids())
+        questions.cancel(question_id=withdrawn["id"])
+        self.assertNotIn(withdrawn["id"], self.ids())
+        tasks.save("task-1", {"state": "done"})
+        tasks.save("mcp:a", {"state": "done"})
+        self.assertEqual(self.ids(), [])
+
+    def test_a_question_that_stopped_mattering_leaves_by_itself(self):
+        self.ask(dict(LUNCH, moot_after_min=30))
+        self.loop.tick(self.now)
+        self.now += 29 * 60
+        self.assertEqual(len(self.ids()), 1)
+        self.now += 2 * 60
+        self.assertEqual(self.ids(), [])
+
+    def test_the_list_is_the_same_after_a_restart(self):
+        self.ask()
+        self.card()
+        questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
+        before = waiting.needs()
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        self.assertEqual(waiting.needs(), before)
+
+    def test_list_tasks_names_what_the_count_counts(self):
+        self.ask()
+        self.card()
+        questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
+        listing = tasks.spoken_listing()
+        self.assertTrue(listing.startswith(f"{len(waiting.needs())} waiting on Marcus"), listing)
+        for words in ("Where should the team demo happen?", "Water the plants", "Parser rewrite"):
+            self.assertIn(words, listing)
+
+
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
@@ -530,6 +590,43 @@ class ServerCase(Base):
 
     def say(self, text):
         return self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "voice"}).json()
+
+    def lines(self):
+        return [(m["role"], m["text"]) for m in db.messages_since(0)]
+
+    def test_a_tap_lets_a_card_go_without_a_word(self):
+        self.card(ask=None, step="needs the licence text")
+        reply = self.client.post("/v1/tasks/task-1/dismiss", headers=HEADERS)
+        self.assertEqual((reply.status_code, reply.json()["task"]["state"]), (200, "done"))
+        self.assertEqual((waiting.needs(), self.lines()), ([], []))
+        self.brain.assert_not_called()
+        self.assertEqual(self.client.post("/v1/tasks/task-1/dismiss", headers=HEADERS).status_code, 409)
+
+    def test_a_locked_desk_cannot_clear_a_card(self):
+        self.card(ask=None, step="needs the licence text")
+        with mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=True)):
+            reply = self.client.post("/v1/tasks/task-1/dismiss", headers=HEADERS)
+        self.assertEqual(reply.status_code, 423)
+        self.assertEqual(db.get_task("task-1")["state"], "waiting")
+
+    def test_a_thread_that_asks_stays_until_t3_answers_it(self):
+        self.thread(state="asking", ask={"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
+        reply = self.client.post("/v1/tasks/mcp:a/dismiss", headers=HEADERS)
+        self.assertEqual(reply.status_code, 409)
+        self.assertEqual([need["id"] for need in waiting.needs()], ["mcp:a"])
+
+    def test_let_it_go_on_a_card_stays_out_of_the_chat(self):
+        self.card(ask=None, step="needs the licence text")
+        self.run_for(90)
+        question = questions.get(self.drawn[-1])
+        index = [o["label"] for o in question["options"]].index(waiting.LABELS["let_go"])
+        before = self.lines()
+        reply = self.client.post(f"/v1/questions/{question['id']}/answer", headers=HEADERS,
+                                 json={"choices": [index], "source": "desktop"})
+        self.assertEqual((reply.status_code, reply.json()["quiet"], reply.json()["reply"]), (200, True, ""))
+        self.assertEqual(db.get_task("task-1")["state"], "done")
+        self.assertEqual((waiting.needs(), self.lines()), ([], before))
+        self.brain.assert_not_called()
 
     def test_needs_are_served_with_the_clock(self):
         self.card()

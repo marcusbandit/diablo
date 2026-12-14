@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 STATES = ("pending", "answered", "expired", "cancelled", "superseded")
 TTL_S = 3600
+MOOT_MAX_MIN = 36 * 60
 QUESTION_CHARS = 300
 HEADER_CHARS = 24
 LABEL_CHARS = 48
@@ -141,7 +142,18 @@ def clean(arguments, kinds=standing.ASKED):
     if approval:
         out["approval"] = approval
         out["harmless"] = False
+    moot = moot_s(arguments.get("moot_after_min"))
+    if moot:
+        out["moot_s"] = moot
     return out
+
+
+def moot_s(minutes):
+    try:
+        value = float(minutes)
+    except (TypeError, ValueError):
+        return None
+    return min(value, MOOT_MAX_MIN) * 60 if value >= 1 else None
 
 
 def _body(value):
@@ -347,13 +359,17 @@ def keep(question, until, now=None):
     """Holds a question open until then, once. The question as it stands."""
     if question.get("kept") or not waits(question):
         return question
-    kept = dict(question, kept=True, expires=max(float(question.get("expires") or 0), until))
+    kept = dict(question, kept=True, expires=capped(question, max(float(question.get("expires") or 0), until)))
     if not _put(kept, now, expect=question["state"]):
         return get(question["id"], now) or question
     if kept["state"] == "pending":
         _patch_message(kept)
         _publish(kept)
     return kept
+
+
+def capped(question, expires):
+    return min(expires, float(question.get("until") or expires))
 
 
 def put_again(question, now=None):
@@ -369,7 +385,7 @@ def put_again(question, now=None):
     if fresh["state"] != "superseded" or not fresh.get("parked"):
         return None
     return _change(fresh, "pending", now, expect="superseded", parked=False, asked_at=now,
-                   expires=max(float(fresh.get("expires") or 0), now + ttl()))
+                   expires=capped(fresh, max(float(fresh.get("expires") or 0), now + ttl())))
 
 
 def _said(text):
@@ -413,6 +429,26 @@ def fits(labels):
     return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX
 
 
+LET_GO = "Let it go"
+
+
+def quiet_options(question):
+    action = question.get("action") or {}
+    options = question.get("options") or []
+    every = list(range(len(options)))
+    let_go = [i for i, option in enumerate(options) if isinstance(option, dict) and option.get("label") == LET_GO]
+    if action.get("kind") == "reminder":
+        return every
+    if action.get("kind") == "proactive":
+        checkin = action.get("checkin")
+        if checkin in ("creatine", "t3_look"):
+            return every
+        if checkin == "t3_held":
+            return let_go
+        return every[1:2] if checkin in (None, "meal") else []
+    return let_go if question.get("about") else []
+
+
 def public(question):
     """The block clients draw: kind question."""
     out = {
@@ -429,6 +465,9 @@ def public(question):
         "created": question.get("created"),
         "expires": question.get("expires"),
     }
+    quiet = quiet_options(question)
+    if quiet:
+        out["quiet"] = quiet
     approval = question.get("approval")
     if approval:
         out["approval"] = {
@@ -489,6 +528,9 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         question["about"] = about
     if ttl_s:
         question["fixed"] = True
+    moot = question.pop("moot_s", None)
+    if moot:
+        question["expires"] = question["until"] = now + moot
     if origin:
         question["origin"] = str(origin)[:160]
     _put(question, now)
@@ -665,7 +707,7 @@ def cancel(conv=None, question_id=None, now=None):
         question = get(question_id, now)
         if question is None or not (question["state"] == "pending" or question["state"] == "superseded" and question.get("parked")):
             return None
-        if conv and question["conv"] != conv:
+        if conv and question["conv"] != conv and (question.get("action") or {}).get("kind") != "reminder":
             return None
     else:
         found = pending(conv, now)
@@ -1042,6 +1084,7 @@ ASK_TOOL = {
             "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
             "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
             "harmless": {"type": "boolean", "description": "true only when every option is safe to take from a locked banditbox, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
+            "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"},
             "approval": {
                 "type": "object",
                 "description": (
@@ -1071,6 +1114,6 @@ ASK_TOOL = {
 }
 CANCEL_TOOL = {
     "name": "cancel_question",
-    "description": "Withdraw the question you asked with ask_user when it no longer matters, like when he answered it in other words. Leave id out for the newest one.",
+    "description": "Withdraw a question of yours, or a due reminder's card he has dealt with, once it no longer matters, like when he answered or did it in other words. list_tasks gives the ids. Leave id out for your newest question.",
     "parameters": {"type": "object", "properties": {"id": {"type": "string"}}},
 }

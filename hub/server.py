@@ -1774,10 +1774,14 @@ def cancel_question(body: CancelIn, caller: dict = Depends(require_token)):
 
 @app.post("/v1/questions/{question_id}/answer")
 async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depends(require_token)):
-    """A tap on a question card: record the pick and give Diablo the answer as a turn in the same thread."""
+    """A tap on a question card: record the pick and give Diablo the answer as a turn in the same thread. A
+    tap that only marks the thing done, puts it off or clears it (the block's quiet options) is carried out
+    with no chat line and no turn."""
     found = questions.get(question_id)
     if found is None:
         raise HTTPException(status_code=404, detail="no such question")
+    if found["state"] == "superseded" and found.get("parked"):
+        found = questions.put_again(found) or found
     if found["conv"].startswith("web-"):
         raise HTTPException(status_code=409, detail="answer it in the web chat that asked it")
     source = body.source.strip() or "fleet"
@@ -1786,6 +1790,11 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
     choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices
+    if delivery.quiet_tap(found, choices, body.text, body.always):
+        try:
+            return await delivery.act_quietly(found, choices, source, body.client_id)
+        except questions.Problem as problem:
+            raise HTTPException(status_code=problem.status, detail=problem.detail)
     # A tap is typed whatever the client; on a voice source the host would pick whose lock guards the
     # turn, and may_answer above read the desk's.
     heard = source == "voice"
@@ -3024,6 +3033,17 @@ def save_task(body: TaskIn, caller: dict = Depends(require_token)):
     return {"task": tasks.save(task_id, fields)}
 
 
+@app.post("/v1/tasks/{task_id:path}/dismiss")
+async def task_dismiss(task_id: str, caller: dict = Depends(require_token)):
+    if not await may_answer({}, devices.origin_for(caller, "fleet")):
+        raise HTTPException(status_code=423, detail="Unlock your computer to clear this.")
+    try:
+        await asyncio.to_thread(waiting.let_go, task_id)
+    except questions.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return {"task": tasks.public(db.get_task(task_id))}
+
+
 @app.post("/v1/tasks/{task_id:path}/seen")
 def task_seen(task_id: str, _: None = Depends(require_token)):
     task = tasks.seen(task_id)
@@ -3644,6 +3664,8 @@ async def on_startup():
         logger.warning("hub_token is shorter than 32 characters; replace it with a long random value")
     if selfrestart.under_systemd() and os.environ.get("DIABLO_AUTOSHIP", "1") != "0":
         asyncio.create_task(autoship.run(deliver))
+    if waiting.on_question not in questions.listeners:
+        questions.listeners.append(waiting.on_question)
     if standby.is_standby():
         standby.load()
         asyncio.create_task(standby.run(MAIN_SOURCES))
@@ -3651,8 +3673,8 @@ async def on_startup():
         return
     if choices.on_question not in questions.listeners:
         questions.listeners.append(choices.on_question)
-    if waiting.on_question not in questions.listeners:
-        questions.listeners.append(waiting.on_question)
+    if duereminders.on_question not in questions.listeners:
+        questions.listeners.append(duereminders.on_question)
     answering_mod.watch(asyncio.get_running_loop())
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())

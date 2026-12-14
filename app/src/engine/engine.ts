@@ -6,7 +6,7 @@ import { flush } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
 import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
-import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
@@ -78,6 +78,7 @@ export type EngineState = {
   questions: Question[];
   /** Keys of the asks he answered with a line in Talk; they stay out of Needs you. */
   answered: string[];
+  needs: Need[] | null;
   tasks: Task[];
   /** Every turn the hub runs right now, whatever started it. */
   busy: BusyTurn[];
@@ -153,6 +154,9 @@ const linkKey = (code: string, host: string | null) => `${host ?? ""} ${code}`;
 const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/, "")))];
 
 /** Questions he can answer here: still pending, and not one the old web chat has to answer. */
+const quietly = (q: Question, answer: { choices?: number[]; text?: string; always?: boolean }) =>
+  !answer.always && !answer.text?.trim() && !!answer.choices?.length && answer.choices.every((c) => q.quiet?.includes(c));
+
 const answerable = (q: Question) => (q.state == null || q.state === "pending") && !String(q.conv ?? "").startsWith("web-");
 
 const visible = (s: Section) => !s.deleted && (!s.hidden || s.id === MAIN);
@@ -224,6 +228,7 @@ export class Engine {
     unread: {},
     questions: [],
     answered: [],
+    needs: null,
     tasks: [],
     busy: [],
     turns: {},
@@ -276,6 +281,7 @@ export class Engine {
       sections: store.sections,
       questions: store.questions.filter(answerable),
       tasks: store.tasks,
+      needs: store.needs,
       hubWatch: readWatch(watch),
     });
     this.showAll();
@@ -524,13 +530,16 @@ export class Engine {
 
   /**
    * Answers a question and waits for the turn it starts. Null when it went through, else why
-   * not. The question leaves Needs you at once and comes back if the hub did not take it.
+   * not. The question leaves Needs you at once and comes back if the hub did not take it. A pick
+   * that only marks it done, puts it off or clears it starts no turn, so nothing thinks or speaks.
    */
   async answer(question: Question, answer: { choices?: number[]; text?: string; always?: boolean }): Promise<string | null> {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
     const section = question.section ?? MAIN;
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
+    this.unneed(question.id);
+    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source));
     this.setTurn(section, { state: "thinking", step: "", tool: "" });
     this.answering += 1;
     this.awaitAloud();
@@ -550,6 +559,24 @@ export class Engine {
       this.setTurn(section, null);
       this.answering -= 1;
       this.settleAloud();
+    }
+  }
+
+  async dismissTask(id: string): Promise<string | null> {
+    const hub = this.hub;
+    if (!hub) return "The hub has to be there to take an answer.";
+    this.unneed(id);
+    return this.tapped(hub, () => hub.dismissTask(id));
+  }
+
+  private async tapped(hub: Hub, send: () => Promise<unknown>): Promise<string | null> {
+    try {
+      await send();
+      void this.syncDen(hub).catch(() => undefined);
+      return null;
+    } catch (error) {
+      await this.syncDen(hub).catch(() => undefined);
+      return error instanceof HubError ? error.message : "The hub did not take the answer.";
     }
   }
 
@@ -1174,10 +1201,21 @@ export class Engine {
   }
 
   private async syncDen(hub: Hub) {
-    const [questions, tasks, busy] = await Promise.all([hub.questions(), hub.tasks(), hub.busy()]);
+    const [questions, tasks, busy, needs] = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
     this.store.setQuestions(questions);
     this.store.setTasks(tasks);
-    this.set({ questions: questions.filter(answerable), tasks, busy });
+    this.store.setNeeds(needs);
+    this.set({ questions: questions.filter(answerable), tasks, busy, needs });
+  }
+
+  private takeNeeds(needs: Need[] | null) {
+    this.store.setNeeds(needs);
+    this.set({ needs });
+    this.saveSoon();
+  }
+
+  private unneed(id: string) {
+    if (this.state.needs?.some((n) => n.id === id)) this.takeNeeds(this.state.needs.filter((n) => n.id !== id));
   }
 
   /** A hub from before Claude's sign-in has no such route: there is nothing to show. */
@@ -1430,8 +1468,14 @@ export class Engine {
         const rest = this.store.questions.filter((x) => x.id !== q.id);
         this.store.setQuestions(answerable(asked) ? [asked, ...rest] : rest);
         this.set({ questions: this.store.questions.filter(answerable) });
+        if (asked.state === "answered" || asked.state === "cancelled" || asked.state === "expired") this.unneed(asked.id);
         if (asked.section) this.show(asked.section);
         this.saveSoon();
+        break;
+      }
+      case "needs": {
+        const needs = (event as { needs?: unknown }).needs;
+        if (Array.isArray(needs)) this.takeNeeds(needs as Need[]);
         break;
       }
       case "task": {

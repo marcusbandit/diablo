@@ -188,6 +188,42 @@ def answered_before(question, client_id):
             "answered": question["id"]}
 
 
+def quiet_tap(question, choices, text="", always=False):
+    quiet = questions.quiet_options(question)
+    return bool(choices) and not always and not str(text or "").strip() and all(c in quiet for c in choices)
+
+
+def quieted(question):
+    return {"reply": "", "id": 0, "section": sections.MAIN_ID, "user_id": 0, "objects": [],
+            "answered": question["id"], "quiet": True}
+
+
+async def act_quietly(question, choices, source="fleet", client_id=None):
+    if question.get("state") == "answered" and client_id is not None and question.get("tap") == str(client_id):
+        return quieted(question)
+    answered = questions.choose(question, choices, "", source)
+    try:
+        if answered.get("action"):
+            await run_action(answered)
+        else:
+            await asyncio.to_thread(_clear_card, answered)
+    except Refused as refused:
+        questions.reopen(answered)
+        raise questions.Problem(409, str(refused)) from None
+    except Exception:
+        questions.reopen(answered)
+        raise
+    if client_id is not None:
+        questions.note(answered["id"], tap=str(client_id))
+    return quieted(answered)
+
+
+def _clear_card(question):
+    from . import waiting
+
+    waiting.let_go(question["about"]["task"])
+
+
 async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False, origin=None):
     """A tap on an action question: record it, hand it on, keep both lines in the main conversation.
     A retried tap (the same client_id) gets the stored reply. Raises questions.Problem when the answer

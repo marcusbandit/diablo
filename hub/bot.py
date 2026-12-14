@@ -387,6 +387,11 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     always = tap[1] == "always"
     choices = [] if always else list(question.get("picked") or []) if tap[1] == "done" else [tap[1]]
+    from . import deliver
+
+    if deliver.quiet_tap(question, choices, always=always):
+        await _act_quietly(query, question, choices)
+        return
     try:
         answered = questions.choose(question, choices, source="telegram", always=always)
     except questions.Problem as problem:
@@ -399,6 +404,21 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         logger.exception("question answer turn failed")
         await query.message.reply_text(ERROR_TEXT)
+
+
+async def _act_quietly(query, question, choices):
+    from . import deliver
+
+    try:
+        await deliver.act_quietly(question, choices, "telegram")
+    except questions.Problem as problem:
+        await query.answer(problem.detail[:180])
+    except Exception:
+        logger.exception("a tap on a question card failed")
+        await query.answer("That did not go through.")
+    else:
+        await query.answer("Got it.")
+    await refresh_card(questions.get(question["id"]) or question)
 
 
 async def _on_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

@@ -158,6 +158,8 @@ Window {
         "card-diablo": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["The lights are dimmed in the living room, sir."] }] },
         "card-reminder": { mood: "speaking", at: [240, 100], cards: [{ id: "reminder-q1", kind: "reminder", title: "Reminder", big: "", lines: ["Stretch your legs and refill the water bottle."],
             question: "q1", choices: ["Done", "In 10 minutes", "Dismiss"], dismiss: 2 }] },
+        "card-reminder-unsent": { mood: "speaking", at: [240, 100], unsent: true, cards: [{ id: "reminder-q1", kind: "reminder", title: "Reminder", big: "", lines: ["Stretch your legs and refill the water bottle."],
+            question: "q1", choices: ["Done", "In 10 minutes", "Dismiss"], dismiss: 2 }] },
         "card-milim": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Milim", persona: "milim", big: "", lines: ["Done! Your lights are down, now go relax!"] }] },
         "cards-switch": { mood: "speaking", at: [240, 100], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your build passed, sir. Shall I merge it?"] },
             { id: "b", kind: "reply", title: "Milim", persona: "milim", big: "", lines: ["I already did! It is merged and shipping now."] }] },
@@ -532,6 +534,7 @@ Window {
                     style: theme
                     width: cards.width
                     info: modelData
+                    unsent: win.s.unsent === true
                     labelled: win.s.labelled === true
                     expressive: win.s.expressive === true
                     commands: win.sampleRuns

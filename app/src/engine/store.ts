@@ -1,6 +1,6 @@
 import type { Disk } from "./disk";
 import type { Mark } from "./unread";
-import type { Attached, Block, Message, Question, ReplyLink, Section, Task } from "./wire";
+import type { Attached, Block, Message, Need, Question, ReplyLink, Section, Task } from "./wire";
 
 /** The device this app is paired as, and the hub that paired it. */
 export type Device = { id: number; name: string; hub: string };
@@ -25,7 +25,7 @@ const ANSWERED_KEPT = 50;
 const LINKS_KEPT = 20;
 
 type Meta = { device: Device | null; hubs: string[]; cursors: Record<string, number>; answered: Answered[]; links: string[]; marks: Record<string, Mark> };
-type Den = { questions: Question[]; tasks: Task[] };
+type Den = { questions: Question[]; tasks: Task[]; needs: Need[] | null };
 
 const parse = <T,>(text: string | null, fallback: T): T => {
   if (!text) return fallback;
@@ -65,7 +65,7 @@ export class Store {
     this.meta = { device: null, hubs: [], cursors: {}, answered: [], links: [], marks: {}, ...parse<Partial<Meta>>(raw.meta, {}) };
     this.sectionList = parse<Section[]>(raw.sections, []);
     this.lines = parse<Outgoing[]>(raw.outbox, []);
-    this.den = { questions: [], tasks: [], ...parse<Partial<Den>>(raw.den, {}) };
+    this.den = { questions: [], tasks: [], needs: null, ...parse<Partial<Den>>(raw.den, {}) };
   }
 
   static async open(disk: Disk): Promise<Store> {
@@ -286,6 +286,15 @@ export class Store {
     return this.den.tasks;
   }
 
+  get needs(): Need[] | null {
+    return this.den.needs;
+  }
+
+  setNeeds(list: Need[] | null): void {
+    this.den = { ...this.den, needs: list };
+    this.dirty.add("den");
+  }
+
   setQuestions(list: Question[]): void {
     this.den = { ...this.den, questions: list };
     this.dirty.add("den");
@@ -310,7 +319,7 @@ export class Store {
     this.fresh.clear();
     this.meta.cursors = {};
     this.meta.marks = {};
-    this.den = { questions: [], tasks: [] };
+    this.den = { questions: [], tasks: [], needs: null };
     this.sectionList = [];
     for (const key of ["meta", "den", "sections"]) this.dirty.add(key);
   }
