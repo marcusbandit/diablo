@@ -191,9 +191,11 @@ class Aligner:
         return tokenizer.phonemize(word, phonemizer_lang=espeak).split()
 
     def _targets(self, text, lang="en"):
-        """The sounds to find, for each the index of its word in text.split(), and for each the mora
+        """The sounds to find, for each the index of its word in morae.cut(text), and for each the mora
         sound it is (morae.Sound), or None for one that is not Japanese."""
         ids, words, beats = [], [], []
+        shown, pieces = text.split(), morae.cut(text)
+        first = {token: i for i, (_, token) in reversed(list(enumerate(pieces)))}
         espeak = LANGS.get(lang, "en-us")
 
         def add(index, phone, beat=None):
@@ -203,20 +205,24 @@ class Aligner:
                 words.append(index)
                 beats.append(beat)
 
-        for index, word in enumerate(as_said(text, lang)):
+        for token, word in enumerate(as_said(text, lang)):
+            index = first[token]
             counted = lang == "ja" and morae.number(word)
             if not morae.japanese(word) and not counted:
                 word = word.strip(_PUNCTUATION)
                 for phone in self._phonemes(word, espeak) if word else []:
                     add(index, phone)
                 continue
-            for is_japanese, part in [(True, word)] if counted else morae.runs(word):
+            for run, (is_japanese, part) in enumerate([(True, word)] if counted else morae.runs(word)):
                 if is_japanese:
-                    for beat in morae.sounds(morae.read(part)):
-                        add(index, beat.phone, beat)
+                    kana = morae.read(part)
+                    whose = morae.whose(shown[token], run, kana)
+                    for beat in morae.sounds(kana):
+                        add(index + whose[beat.mora], beat.phone, beat)
                 elif any(c.isalnum() for c in part):
+                    piece = morae.piece(shown[token], run)
                     for phone in self._phonemes(part.strip(_PUNCTUATION), espeak):
-                        add(index, phone)
+                        add(index + piece, phone)
         return ids, words, beats
 
     def _viterbi(self, logp, ids):
@@ -256,8 +262,8 @@ class Aligner:
             self._load()
 
     def measure(self, text, wav_bytes, lang="en", load=True):
-        """(mouth cues, start of each word in text.split() or None), or None when the clip
-        cannot be measured. `lang` is one of LANGS. With load False a model that is not ready
+        """(mouth cues, start of each word in text.split() or None, the same for morae.cut(text)), or None
+        when the clip cannot be measured. `lang` is one of LANGS. With load False a model that is not ready
         is never waited for: it loads in the background and this clip follows the loudness, so
         a reply never stalls on a load or a retry."""
         if not load and self._ready is not True:
@@ -283,11 +289,11 @@ class Aligner:
                 per = len(at16) / 16000 / logp.shape[0]
                 tokens = self._proc.tokenizer.convert_ids_to_tokens(ids)
                 timed = [(f * per, shape(tok), beat) for f, tok, beat in zip(starts, tokens, beats) if f is not None]
-                word_starts = [None] * len(text.split())
+                piece_starts = [None] * len(morae.cut(text))
                 for f, w in zip(starts, word_of):
-                    if f is not None and word_starts[w] is None:
-                        word_starts[w] = round(f * per, 3)
-                return closed(mixed(timed)), word_starts
+                    if f is not None and piece_starts[w] is None:
+                        piece_starts[w] = round(f * per, 3)
+                return closed(mixed(timed)), morae.by_token(text, piece_starts), piece_starts
             except Exception:
                 log.exception("aligning a clip failed, this one follows loudness")
                 return None
@@ -304,7 +310,7 @@ def mixed(timed):
             continue
         after = group[-1][0] + 1
         until = timed[after][0] if after < len(timed) else None
-        out += morae.paced([(at, beat.shape, beat.lips, beat.long) for _, (at, _, beat) in group], until)
+        out += morae.paced([(at, beat.shape, beat.weight, beat.long) for _, (at, _, beat) in group], until)
     return out
 
 
@@ -361,17 +367,18 @@ def spaced(text, lang):
 
 def face_for(text, wav_bytes, looks=None, lang="en", load=True):
     """The whole face track for a clip: {"mouth": cues, "eyes": cues, "starts": where each word of
-    text.split() starts, or None when the clip was not measured}. `looks` is one eye
+    text.split() starts, or None when the clip was not measured, "pieces": the same for morae.cut(text), which
+    cuts Japanese into words}. `looks` is one eye
     look per clause (voice/eyes.py); without them the eyes stay neutral. `lang` is one of
     LANGS; Japanese text should have gone through spaced() first. `load` as in measure()."""
     from . import eyes
 
     measured = _aligner.measure(text, wav_bytes, lang, load) if text else None
-    mouth_cues, word_starts = measured if measured else (by_loudness(wav_bytes), None)
+    mouth_cues, word_starts, pieces = measured if measured else (by_loudness(wav_bytes), None, None)
     duration = seconds(wav_bytes)
     looks = looks or [eyes.NEUTRAL] * len(eyes.clauses(text))
     return {"mouth": mouth_cues, "eyes": eyes.cues(text, looks, word_starts, duration) if text else [],
-            "starts": word_starts}
+            "starts": word_starts, "pieces": pieces}
 
 
 _warming = []

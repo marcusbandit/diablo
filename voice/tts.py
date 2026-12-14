@@ -805,9 +805,9 @@ class Speaker:
             spoken.keep_soon(line, persona, wav)
         wait = 0.0 if self._killed.is_set() else eyes_wait
         face = dict(mouth.face_for(line, wav, load=False))
-        words, source = captions.timings(line, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
-        face["caption"] = {"text": line, "words": words, "source": source, **self._acted(text, wav)}
-        face["feelings"] = feelings.timed(said, felt(wait), words)
+        times = captions.timed(line, mouth.seconds(wav), face.get("pieces"), getattr(wav, "words", None))
+        face["caption"] = {"text": line, **times, **self._acted(text, wav)}
+        face["feelings"] = feelings.timed(said, felt(wait), times["words"])
         return wav, face
 
     def _feels(self, persona, feeling):

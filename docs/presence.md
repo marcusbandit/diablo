@@ -232,12 +232,10 @@ against the wall clock, blinking every 2 to 6 seconds.
 
 ### Japanese
 
-Japanese is said mora by mora, with one mouth for each (`voice/morae.py`), also for a Japanese word
-inside an English line. Every word moves by the rules of its own script, and romaji the voice says as
-Japanese counts as Japanese (`mouth.as_said`). Until 2026-12-14 the English reader got the kana and
-answered "Japanese letter" for each one, so the face mouthed those two words once per character:
-31.5 mouth changes a second inside the Japanese words of five mixed lines, 5.4 for every mora. It is
-5.2 a second now, 0.9 for every mora. The cues of English and Danish lines did not change.
+Japanese is said mora by mora (`voice/morae.py`), also for a Japanese word inside an English line. Every word
+moves by the rules of its own script, and romaji the voice says as Japanese counts as Japanese
+(`mouth.as_said`). Until 2026-12-14 the English reader got the kana and answered "Japanese letter" for each
+one, so the face mouthed those two words once per character.
 
 OpenJTalk (pyopenjtalk, which the local voice already uses) reads the kanji and hears は as wa. The table
 then gives each mora the mouth of its vowel:
@@ -249,17 +247,32 @@ then gives each mora the mouth of its vowel:
 | う | `oo` | |
 | え | `mid` | |
 | お | `oo` | the nearest there is: a round mouth about twice the size of `oo` is not drawn yet |
-| ん, っ | `h`, nearly closed | after い and う the mouth stays as it is |
 
-- The lips close (`rest`) for ま, ば, ぱ and ヴ, and for an ん or っ right before one of them.
-- わ and ふ start on the small round mouth. No other consonant has a mouth of its own.
+and its consonant the mouth it passes through first:
+
+| Consonant | Drawing | |
+|---|---|---|
+| ま, ば, ぱ, ヴ, and an ん or っ before one | `rest` | closed lips |
+| ん, っ | `h` | nearly closed, held |
+| な, た, だ, さ, ざ and their rows | `h` | the jaw comes up for the tongue |
+| ら, れ | `l` | the tongue shows; り, る and ろ are `h` |
+| わ, ふ | `oo` | |
+| か, が, は, や | on the way | `mid` between two あ, `h` between any other two that are the same |
+
+- One vowel right after another, as in あお, passes through the mouth between the two.
+- So a run of one vowel still moves. なんだか is `h open h open mid open`. The first table, earlier the same
+  day, gave only the lips a mouth of their own and left out any mouth under 80 ms, and held that word open
+  from start to end.
 - Small ゃ ゅ ょ and ァ ィ ゥ ェ ォ belong to the mora before them, whose vowel they replace.
-- A long vowel (ー, おう, the えい of せんせい) and a vowel said twice hold one mouth. The い of ている is a word of its
-  own and shows.
+- A long vowel (ー, おう, the えい of せんせい) holds one mouth. The い of ている is a word of its own and shows.
 - い and う between two voiceless sounds, as in した, and the す that ends です and ます are not voiced. They
-  get no mouth, and the one before them holds.
-- A mouth shows for at least 80 ms, two drawings at 24 frames a second, else it is skipped. Closed lips
-  always show, for at least 50 ms.
+  get no mouth, only their consonant does.
+- Every mouth shows for at least 50 ms, three frames at 60 a second. Where the sounds come faster, the mouths
+  around a short one start up to 40 ms early or 50 ms late to make room for it (`morae.paced`). Only where that
+  is not enough one is left out, the one that matters least: first what is only on the way, then a consonant
+  between two different vowels, last ん, っ and the lips.
+
+Spoken Japanese changes mouth 12 to 15 times a second this way, English 11.
 
 Where the rules come from:
 
@@ -267,8 +280,8 @@ Where the rules come from:
   Concerning Changes in Mouth Shape when Uttering Japanese", IEEJ Transactions C 129(12), 2009
   (https://www.jstage.jst.go.jp/article/ieejeiss/129/12/129_12_2108/_article/-char/en). Lip readers see six
   shapes, the five vowels and closed lips. Their table of every mora and their rules for ん, っ and repeated
-  shapes are the base here. They also give さ, た, な, や and ら a short い or う shape first, which is left
-  out: it is gone before a drawing can be read.
+  shapes are the base here. They also give さ, た, な, や and ら a short narrow shape first, which is
+  `h` or `l` here.
 - TOONIQ's lip sync chart for Japanese animation (https://tooniq.co.jp/tools/lipsync-chart/): the same five
   vowels, a nearly closed mouth for ん, and 2 to 4 frames a character at 24 frames a second.
 - VOICEVOX's phonemes (https://github.com/VOICEVOX/voicevox_engine, `tts_pipeline/phoneme.py`), from
@@ -422,6 +435,12 @@ lies. The other body and caption texts in a card and the central card wrap with 
 which breaks inside a word only when the word alone is wider than the line; a card's title and
 big figure stay on one line and elide, and diagram labels that shrink to fit keep whole words.
 
+Japanese has no spaces, so a line with any in it is cut into the words it is said in, each with the particles
+and endings that lean on it: 朝、 窓を 開けると、. Sudachi finds them (`hub/furigana.py`, `phrases`),
+`morae.cut` does it for a whole line, where every other word stays cut at its spaces, and the line carries them as
+`parts`, one for each entry of `words`. The mark counts those, over kanji with their readings too
+(`furigana.js`, `layout`).
+
 The times are the playback's own. `voice/captions.py` takes every clip the moment its first
 sample is heard (`playback.Clip.heard_wall`, device latency included, or the pw-play start delay
 `mouth_latency_ms`), splits it into sentences and adds them to the card as `said`:
@@ -429,9 +448,9 @@ sample is heard (`playback.Clip.heard_wall`, device latency included, or the pw-
 it. Sentences that are fetched and played one by one as a reply streams each arrive as their clip
 starts. The card plays them against the wall clock less the saved lipsync delay, the same clock
 as his mouth (`presence/captions.js`, `node --test tests/presence/captions.test.mjs`). The word
-times come from the clip itself when the mouth aligner measured it, else from Cartesia's own
-word timestamps (`/tts/sse` with `add_timestamps`, mapped onto the shown words past the
-pronunciation table), else from the clip's length spread over its words. A cut drops the lines he
+times come from the clip itself when the mouth aligner measured it, else from the speech
+service's own word timestamps (mapped onto the shown words past the pronunciation table, and letter by letter
+where there is Japanese, which the service cuts into other words), else from the clip's length spread over its words. A cut drops the lines he
 never started and stops the mark (`until`); a reply nothing could say (deaf, muted, no speech
 came back) shows its whole text at once, and so does a voiced card with no line after 6 s.
 `scripts/presence-shots.sh card-captions panel-captions` draws both mid-sentence, and

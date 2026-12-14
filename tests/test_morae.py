@@ -7,13 +7,18 @@ from voice import morae, mouth
 ROWS = ["アカサタナハマヤラワガザダバパ", "イキシチニヒミリギジビピ", "ウクスツヌフムユルグズブプ", "エケセテネヘメレゲゼデベペ", "オコソトノホモヨロヲゴゾドボポ"]
 
 
-def shown(kana):
-    """The mouths of a line in katakana, one for each change."""
-    out = []
-    for sound in morae.sounds(kana):
-        if not out or out[-1] != sound.shape:
-            out.append(sound.shape)
-    return out
+def spoken(kana, pace=0.08):
+    """The sounds of a line in katakana said at an even pace, `pace` seconds for each."""
+    return [(round(i * pace, 3), s.shape, s.weight, s.long) for i, s in enumerate(morae.sounds(kana))]
+
+
+def cues(kana, pace=0.08):
+    """What the mouth does while the line is said, [(start, shape), ...], without the rest that ends it."""
+    return mouth.closed(morae.paced(spoken(kana, pace)))[:-1]
+
+
+def shown(kana, pace=0.08):
+    return [shape for _, shape in cues(kana, pace)]
 
 
 class TableTest(unittest.TestCase):
@@ -22,18 +27,33 @@ class TableTest(unittest.TestCase):
             for kana in row:
                 self.assertEqual(shown(kana)[-1], want, kana)
 
-    def test_only_the_lips_give_a_consonant_a_mouth(self):
+    def test_the_lips_close_or_round_and_the_tongue_brings_the_jaw_up(self):
         self.assertEqual([shown(k) for k in "マバパメベペ"], [["rest", "open"]] * 3 + [["rest", "mid"]] * 3)
         self.assertEqual(shown("ワ"), ["oo", "open"])
         self.assertEqual(shown("ファ"), ["oo", "open"])
-        for kana in "カサタナハヤラガザダ":
+        for kana in "サタナザダ":
+            self.assertEqual(shown(kana), ["h", "open"], kana)
+        self.assertEqual(shown("ラ"), ["l", "open"])
+        for kana in "カハヤガ":
             self.assertEqual(shown(kana), ["open"], kana)
+
+    def test_the_same_vowel_again_moves_through_the_mouth_between(self):
+        self.assertEqual(shown("アカガハ"), ["open", "mid", "open", "mid", "open", "mid", "open"])
+        for kana, vowel in (("コドモト", "oo"), ("イキニシ", "ee"), ("エケテネ", "mid"), ("カタナサ", "open")):
+            found = shown(kana)
+            self.assertGreaterEqual(found.count(vowel), 3, kana)
+            self.assertTrue(all(a != b for a, b in zip(found, found[1:])), kana)
+
+    def test_one_vowel_after_another_passes_through_the_mouth_between(self):
+        self.assertEqual(shown("アオ"), ["open", "mid", "oo"])
+        self.assertEqual(shown("アイ"), ["open", "mid", "ee"])
+        self.assertEqual(shown("アエ"), ["open", "mid"])
 
     def test_a_small_kana_is_one_mora_with_the_vowel_of_the_small_one(self):
         self.assertEqual([m.vowel for m in morae.morae("キャシュチョ")], ["a", "u", "o"])
         self.assertEqual(shown("キャ"), ["open"])
         self.assertEqual(shown("ビョ"), ["rest", "oo"])
-        self.assertEqual(shown("ティ"), ["ee"])
+        self.assertEqual(shown("ティ"), ["h", "ee"])
         self.assertEqual(shown("ウィ"), ["oo", "ee"])
 
     def test_every_sound_is_one_the_aligner_is_asked_for(self):
@@ -41,38 +61,52 @@ class TableTest(unittest.TestCase):
             self.assertTrue(all(sound.phone for sound in morae.sounds(kana)), kana)
 
 
+class NandakaTest(unittest.TestCase):
+    """One vowel four times over, with only n, d and k between: it was a mouth held open from start to end."""
+
+    MARK = ["h", "open", "h", "open", "mid", "open"]
+
+    def test_the_mouth_comes_down_for_the_n_and_the_d(self):
+        self.assertEqual(shown("ナンダカ"), self.MARK)
+
+    def test_as_fast_as_the_voice_says_it(self):
+        starts = (0.0, 0.04, 0.12, 0.18, 0.20, 0.28, 0.30)
+        timed = [(at, s.shape, s.weight, s.long) for at, s in zip(starts, morae.sounds("ナンダカ"))]
+        found = mouth.closed(morae.paced(timed, 0.38))[:-1]
+        self.assertEqual([shape for _, shape in found], self.MARK)
+        self.assertTrue(all(b[0] - a[0] >= morae.SHORTEST - 1e-6 for a, b in zip(found, found[1:])))
+        down = next(at for at, shape in found if shape == "h" and at > 0)
+        self.assertAlmostEqual(down, 0.12, delta=morae.LATE)
+
+
 class SpecialMoraTest(unittest.TestCase):
     def test_n_closes_before_the_lips_and_nearly_closes_elsewhere(self):
-        self.assertEqual(shown("サンポ"), ["open", "rest", "oo"])
-        self.assertEqual(shown("サンカ"), ["open", "h", "open"])
+        self.assertEqual(shown("アンポ"), ["open", "rest", "oo"])
+        self.assertEqual(shown("アンカ"), ["open", "h", "open"])
         self.assertEqual(shown("ホン"), ["oo", "h"])
-        self.assertEqual(shown("ミンナ"), ["rest", "ee", "open"])
+        self.assertEqual(shown("ミンナ"), ["rest", "ee", "h", "open"])
 
     def test_small_tsu_holds_the_next_consonant(self):
-        self.assertEqual(shown("イッパイ"), ["ee", "rest", "open", "ee"])
+        self.assertEqual(shown("イッパイ"), ["ee", "rest", "open", "mid", "ee"])
         self.assertEqual(shown("ガッコー"), ["open", "h", "oo"])
-        self.assertEqual(shown("イッタ"), ["ee", "open"])
-        self.assertEqual(morae.sounds("アッ")[-1].shape, "open")
+        self.assertEqual(shown("イッタ"), ["ee", "h", "open"])
+        self.assertEqual([s.shape for s in morae.sounds("アッ")], ["open"])
 
     def test_a_long_vowel_is_held(self):
-        self.assertEqual(shown("コーヒー"), ["oo", "ee"])
+        self.assertEqual(shown("オーイ"), ["oo", "h", "ee"])
         self.assertTrue(morae.sounds("コー")[-1].long)
-        self.assertEqual(shown("センセー"), ["mid", "h", "mid"])
+        self.assertEqual(shown("センセー"), ["h", "mid", "h", "mid"])
         self.assertEqual(shown("ガッコウ"), shown("ガッコー"))
 
     def test_a_silent_vowel_gets_no_mouth(self):
-        self.assertEqual(shown("デス。"), ["mid"])
-        self.assertEqual(shown("タベマス"), ["open", "rest", "mid", "rest", "open"])
-        self.assertEqual(shown("タベマシタ"), ["open", "rest", "mid", "rest", "open"])
+        self.assertEqual(shown("デス。"), ["h", "mid", "h"])
+        self.assertEqual(shown("タベマス"), ["h", "open", "rest", "mid", "rest", "open", "h"])
+        self.assertEqual(shown("タベマシタ"), ["h", "open", "rest", "mid", "rest", "open", "h", "open"])
         self.assertEqual(shown("シタ"), ["h", "open"])
-        self.assertEqual(shown("スゴイ"), ["oo", "ee"])
-        self.assertEqual(shown("ス"), ["oo"])
+        self.assertEqual(shown("ス"), ["h", "oo"])
 
     def test_two_silent_vowels_never_follow_each_other(self):
         self.assertEqual(morae.silent(morae.morae("ツクシ")), [True, False, False])
-
-    def test_a_comma_lets_go_of_the_mouth_before_it(self):
-        self.assertEqual(shown("ア、シタ"), ["open", "h", "open"])
 
 
 class ReadTest(unittest.TestCase):
@@ -117,38 +151,67 @@ class ReadTest(unittest.TestCase):
 
 
 class PacedTest(unittest.TestCase):
-    def test_a_mouth_too_short_to_see_is_left_out(self):
-        timed = [(0.0, "open", False, False), (0.2, "ee", False, False), (0.24, "oo", False, False), (0.5, "mid", False, False)]
-        self.assertEqual([s for _, s in morae.paced(timed)], ["open", "open", "oo", "mid"])
+    def test_the_mouths_around_a_short_one_make_room_for_it(self):
+        timed = [(0.0, "open", morae.VOWEL, False), (0.2, "h", morae.HELD, False), (0.22, "open", morae.VOWEL, False), (0.4, "oo", morae.VOWEL, False)]
+        found = morae.paced(timed)
+        found = [found[0]] + [b for a, b in zip(found, found[1:]) if a[1] != b[1]]
+        self.assertEqual([s for _, s in found], ["open", "h", "open", "mid", "oo"])
+        self.assertGreaterEqual(found[2][0] - found[1][0], morae.SHORTEST - 1e-6)
 
-    def test_two_short_ones_in_a_row_become_the_second(self):
-        timed = [(0.0, "open", False, False), (0.2, "ee", False, False), (0.26, "oo", False, False), (0.32, "open", False, False)]
-        self.assertEqual(mouth.closed(morae.paced(timed))[:3], [(0.0, "open"), (0.2, "oo"), (0.32, "open")])
-
-    def test_closed_lips_always_show(self):
-        timed = [(0.0, "open", False, False), (0.2, "rest", True, False), (0.22, "ee", False, False), (0.4, "oo", False, False)]
-        self.assertEqual(morae.paced(timed), [(0.0, "open"), (0.2, "rest"), (0.25, "ee"), (0.4, "oo")])
-
-    def test_a_short_first_mouth_gives_its_start_to_the_next(self):
-        timed = [(0.1, "h", False, False), (0.14, "open", False, False)]
-        self.assertEqual(mouth.closed(morae.paced(timed))[0], (0.1, "open"))
+    def test_where_there_is_no_room_the_one_that_matters_least_goes(self):
+        timed = [(0.0, "open", morae.VOWEL, False), (0.1, "h", morae.TEETH, False), (0.11, "oo", morae.VOWEL, False),
+                 (0.12, "rest", morae.LIP, False), (0.13, "open", morae.VOWEL, False), (0.14, "h", morae.HELD, False)]
+        found = [s for _, s in morae.paced(timed, 0.2)]
+        self.assertIn("rest", found)
+        self.assertNotIn("oo", found)
 
     def test_a_long_vowel_rings_for_its_second_beat(self):
-        self.assertEqual(morae.paced([(0.0, "oo", False, True)]), [(0.0, "oo"), (morae.BEAT, "oo")])
-        self.assertEqual(morae.paced([(0.0, "oo", False, True), (0.1, "ee", False, False)]), [(0.0, "oo"), (0.1, "ee")])
+        self.assertEqual(morae.paced([(0.0, "oo", morae.VOWEL, True)]), [(0.0, "oo"), (morae.BEAT, "oo")])
+        self.assertNotIn(morae.BEAT, [at for at, _ in morae.paced([(0.0, "oo", morae.VOWEL, True), (0.1, "ee", morae.VOWEL, False)])])
 
-    def test_times_never_run_backwards(self):
+    def test_every_mouth_shows_long_enough_whatever_the_voice_does(self):
         import random
 
         rand = random.Random(7)
-        for _ in range(300):
+        for _ in range(400):
             at, timed = 0.0, []
-            for _ in range(12):
-                shape = rand.choice(["open", "ee", "oo", "mid", "h", "rest"])
-                timed.append((at, shape, shape == "rest", rand.random() < 0.2))
-                at += rand.choice([0.02, 0.04, 0.06, 0.1, 0.2])
-            times = [t for t, _ in morae.paced(timed, at)]
+            for _ in range(14):
+                kind = rand.choice(list(morae.sounds("ナンダカマッタラワイオ")))
+                timed.append((at, kind.shape, kind.weight, rand.random() < 0.2))
+                at += rand.choice([0.02, 0.04, 0.06, 0.1, 0.2, 0.5])
+            found = morae.paced(timed, at + 0.1)
+            times = [t for t, _ in found]
             self.assertEqual(times, sorted(times))
+            changes = [found[0]] + [b for a, b in zip(found, found[1:]) if a[1] != b[1]] + [(at + 0.1, "")]
+            self.assertTrue(all(b[0] - a[0] >= morae.SHORTEST - 1e-6 for a, b in zip(changes, changes[1:])), changes)
+
+
+class CutTest(unittest.TestCase):
+    """Japanese has no spaces, so the words the card underlines come from the reader."""
+
+    def written(self, text):
+        return [word for word, _ in morae.cut(text)]
+
+    def test_a_sentence_is_cut_into_words_with_their_particles(self):
+        self.assertEqual(self.written("夏、川で泳ぐと、冷たい水がとても気持ちよかった。"),
+                         ["夏、", "川で", "泳ぐと、", "冷たい", "水が", "とても", "気持ち", "よかった。"])
+        self.assertEqual(self.written("日本語を勉強しています。"), ["日本語を", "勉強しています。"])
+        self.assertEqual(self.written("「おはよう」と言いました。"), ["「おはよう」と", "言いました。"])
+
+    def test_english_stays_cut_at_its_spaces(self):
+        self.assertEqual(morae.cut("The word 猫が means a cat."),
+                         [("The", 0), ("word", 1), ("猫が", 2), ("means", 3), ("a", 4), ("cat.", 5)])
+        self.assertEqual(self.written("T3の猫が"), ["T3の", "猫が"])
+
+    def test_the_words_joined_are_the_text(self):
+        for text in ("3時に1,000円で買った！", "猫、犬…鳥？", "「はい」", "食べますmeans", "ー。", "ﾃｽﾄです"):
+            self.assertEqual("".join(self.written(text)), text)
+
+    def test_every_mora_belongs_to_its_word_though_two_readers_spell_it(self):
+        kana = "ワタシワセンエンデカッタ"
+        whose = morae.whose("私は1,000円で買った", 0, kana)
+        self.assertEqual(len(whose), len(morae.morae(kana)))
+        self.assertEqual(whose, [0] * 4 + [1] * 5 + [2] * 3)
 
 
 class Tokenizer:
@@ -187,6 +250,11 @@ class AlignerTest(unittest.TestCase):
         self.assertEqual([beat is None for beat in beats], [True] * 2 + [False] * 7 + [True] * 2)
         self.assertEqual(len(ids), len(beats))
 
+    def test_the_sounds_of_a_japanese_line_are_spread_over_its_words(self):
+        with mock.patch.object(morae, "read", return_value="ネコガミズオノム。"):
+            self.assertEqual(sorted(set(self.aligner._targets("Say ねこがみずをのむ。 now")[1])), [0, 1, 2, 3, 4])
+        self.assertEqual(morae.by_token("Say ねこがみずをのむ。 now", [0.0, 0.5, 0.8, 1.1, 1.6]), [0.0, 0.5, 1.6])
+
     def test_romaji_is_read_as_the_japanese_the_voice_says(self):
         self.assertEqual(mouth.as_said("That was sugoi desu ne, really."), ["That", "was", "すごい", "です", "ね,", "really."])
         self.assertEqual(mouth.as_said("Very well, sir!"), ["Very", "well,", "sir!"])
@@ -212,8 +280,8 @@ class AlignerTest(unittest.TestCase):
 class MixedTest(unittest.TestCase):
     def test_each_word_moves_by_its_own_rules(self):
         timed = [(0.0, "mid", None), (0.02, "open", None), (0.04, "mid", None),
-                 (0.5, "open", morae.Sound("t", "open")), (0.6, "ee", morae.Sound("i", "ee")), (0.62, "open", morae.Sound("t", "open"))]
-        self.assertEqual([s for _, s in mouth.mixed(timed)], ["mid", "open", "mid", "open", "open", "open"])
+                 (0.5, "h", morae.Sound("t", "h", morae.TEETH)), (0.6, "ee", morae.Sound("i", "ee")), (0.7, "h", morae.Sound("t", "h", morae.TEETH))]
+        self.assertEqual([s for _, s in mouth.mixed(timed)], ["mid", "open", "mid", "h", "ee", "h"])
 
     def test_a_line_without_japanese_is_untouched(self):
         timed = [(0.0, "mid", None), (0.01, "open", None), (0.02, "rest", None)]
