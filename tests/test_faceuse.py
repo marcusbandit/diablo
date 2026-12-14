@@ -48,10 +48,10 @@ def test_json_lists_both_personas(monkeypatch, capsys, tmp_path):
 
 
 def test_every_drawn_face_is_listed_under_the_one_who_wears_it():
-    usage = {**USAGE, "drawnSince": 150, "personas": {**USAGE["personas"], "milim": {"drawn": {"pout-1": {"ms": 2000, "shows": 1}}}}}
+    usage = {**USAGE, "personas": {**USAGE["personas"], "milim": {"drawnSince": 150, "drawn": {"pout-1": {"ms": 2000, "shows": 1}}}}}
     diablo, milim = faceuse.text(usage).split("\nDiablo\n")[1].split("\nMilim\n")
     drawn = milim.split("  drawn faces, since ")[1].splitlines()[1:]
     assert len(drawn) == 35 and drawn[0].split()[:2] == ["pout-1", "100.0%"]
     assert sum(line.endswith("never") for line in drawn) == 34
-    his = diablo.split("  drawn faces, since ")[1].splitlines()[1:]
+    his = diablo.split("  drawn faces\n")[1].splitlines()
     assert len([line for line in his if line.endswith("never")]) == 12 and "pout" not in diablo

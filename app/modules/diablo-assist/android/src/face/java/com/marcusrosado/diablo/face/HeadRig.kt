@@ -12,7 +12,8 @@ import kotlin.random.Random
  * The same goes for him.
  */
 class HeadRig(private val table: HeadTable, private val random: Random = Random.Default) {
-  class Felt(val feeling: String, val at: Long, val reply: Boolean)
+  /** What `who` feels about a line it heard or is about to say; the other head never wears it. */
+  class Felt(val who: String, val feeling: String, val at: Long, val reply: Boolean)
 
   /** What goes on: state is listening, thinking, speaking, trouble or asleep; saying and line name the stretch of the reply being said. */
   class Signal(val state: String, val saying: String = "", val line: String = "", val felt: Felt? = null)
@@ -92,7 +93,7 @@ class HeadRig(private val table: HeadTable, private val random: Random = Random.
 
   private fun want(now: Long, sig: Signal): Want? {
     val t = table.timing
-    val felt = sig.felt?.takeIf { table.feelings.containsKey(it.feeling) && now - it.at < t.react }
+    val felt = sig.felt?.takeIf { it.who == who && table.feelings.containsKey(it.feeling) && now - it.at < t.react }
     if (sig.state == "speaking") {
       // Between two clips, or while a line's feelings are still on their way, she keeps the one she is in.
       val keeps = if (talking && key.startsWith("say:")) key.removePrefix("say:") else ""

@@ -76,6 +76,16 @@ test("a drawn face of Milim's is counted by itself, its talking mouth beside it,
     assert.deepEqual(t.personas.milim, { eyes: {}, mouths: { open: { ms: 100, shows: 1 } }, faces: {}, drawn: { "pout-1": { ms: 1000, shows: 1 } } });
     assert.deepEqual(use.worn(false, "pout-1", "open"), use.shown(false));
     const saved = use.merge(use.merge(use.empty(), { personas: { diablo: { eyes: { wide: { ms: 1, shows: 1 } } } } }, 100), t, 200);
-    assert.equal(saved.drawnSince, 200);
-    assert.equal(use.merge(saved, t, 300).drawnSince, 200);
+    assert.equal(saved.personas.milim.drawnSince, 200);
+    assert.equal(saved.personas.diablo.drawnSince, undefined);
+    assert.equal(use.merge(saved, t, 300).personas.milim.drawnSince, 200);
+});
+
+test("a tally from when only Milim had drawings keeps her date, and his start on their own", () => {
+    const his = use.empty();
+    use.count(his, "diablo", {}, use.worn(true, "calm", ""));
+    const saved = use.merge({ since: 100, drawnSince: 150, personas: { milim: { eyes: {}, mouths: {}, faces: {}, drawn: {} } } }, his, 300);
+    assert.equal(saved.personas.milim.drawnSince, 150);
+    assert.equal(saved.personas.diablo.drawnSince, 300);
+    assert.equal(saved.drawnSince, undefined);
 });

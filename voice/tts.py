@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import io
 import logging
 import queue
@@ -166,7 +167,7 @@ class Speaker:
         # one the hub's settings name for them (hub/personas.py).
         self._bound = threading.local()
         self._persona = personas.DIABLO
-        # Called with the feeling a reply starts on, as soon as it is known (ears.show_feeling).
+        # Called with the feeling a reply starts on and whose it is, as soon as it is known (ears.show_feeling).
         self.on_feeling = None
         # The Fish voice and pace the hub last named for each persona (hub/voicebook.py), which beat
         # the settings copy: a voice picked for a reply is said in on that very reply.
@@ -788,13 +789,13 @@ class Speaker:
         opens = getattr(self._bound, "opens", False)
         if made is not None and made["done"].wait(READY_WAIT_S) and made["face"] is not None:
             if opens and made["face"][1].get("feelings"):
-                self._feels(made["face"][1]["feelings"][0][1])
+                self._feels(self.persona, made["face"][1]["feelings"][0][1])
             return made["face"]
         line = interrupt.scrub(str(text))
         persona = self.persona
         # beside the speech fetch, so the reply does not wait for it
         said = feelings.spoken(text)
-        felt = feelings.tag_soon(said, jevfast.ask, self._feels if opens else None, persona=persona)
+        felt = feelings.tag_soon(said, jevfast.ask, functools.partial(self._feels, persona) if opens else None, persona=persona)
         wav = self._kept(line, persona) if self.reading else None
         if wav is None:
             with self.speaking_for(persona):
@@ -809,10 +810,10 @@ class Speaker:
         face["feelings"] = feelings.timed(said, felt(wait), words)
         return wav, face
 
-    def _feels(self, feeling):
+    def _feels(self, persona, feeling):
         """The face is in the feeling of the first sentence before its sound starts."""
         if self.on_feeling is not None:
-            self.on_feeling(feeling)
+            self.on_feeling(feeling, persona)
 
     @staticmethod
     def _acted(text, wav):

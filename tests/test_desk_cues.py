@@ -45,13 +45,13 @@ class TestSpeaker(DeskCase):
     def test_milims_line_carries_a_feeling_per_sentence_and_tells_the_first_at_once(self):
         self.fish(FakeStream(lines=fish_events("Ha, got you. Now I am sad.")))
         self.speaker.persona, told = "milim", []
-        self.speaker.on_feeling = told.append
+        self.speaker.on_feeling = lambda *felt: told.append(felt)
         self.speaker._bound.opens = True
         with mock.patch.object(feelings.threading, "Thread") as asked, \
                 mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
             _, face = self.speaker.fetch_face(cues.read("[laughing] Ha, got you. [sad] Now I am sad."), CFG)
         asked.assert_not_called()
-        self.assertEqual(told, ["joke"])
+        self.assertEqual(told, [("joke", "milim")])
         self.assertEqual([feeling for _, feeling in face["feelings"]], ["joke", "sad"])
         self.assertEqual(face["feelings"][1][0], face["caption"]["words"][3][0])
 

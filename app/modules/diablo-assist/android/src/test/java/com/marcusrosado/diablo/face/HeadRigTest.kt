@@ -145,16 +145,23 @@ class HeadRigTest {
   @Test
   fun theFeelingOfHerReplyShowsBeforeItsSound() {
     val orb = Orb(5).stay(state("thinking"), 3_000)
-    orb.stay(state("thinking", HeadRig.Felt("sorry", orb.now, reply = true)), 300)
+    orb.stay(state("thinking", HeadRig.Felt("milim", "sorry", orb.now, reply = true)), 300)
     val face = orb.rig.face
     assertTrue(face in table.feelings.getValue("sorry"))
     assertEquals(face, orb.stay(say("sorry", 1), 500).rig.face)
   }
 
   @Test
+  fun whatTheOtherOneFeltStaysOffThisHead() {
+    val orb = Orb(6, his).stay(state("thinking"), 3_000)
+    val face = orb.stay(state("thinking", HeadRig.Felt("milim", "sad", orb.now, reply = true)), 200).rig.face
+    assertTrue(face, face in his.states.getValue("thinking"))
+  }
+
+  @Test
   fun whatHeSaidShowsAndThenSheThinksOn() {
     val orb = Orb(6).stay(state("thinking"), 3_000)
-    val felt = HeadRig.Felt("sad", orb.now, reply = false)
+    val felt = HeadRig.Felt("milim", "sad", orb.now, reply = false)
     assertTrue(orb.stay(state("thinking", felt), 200).rig.face in table.feelings.getValue("sad"))
     assertTrue(orb.stay(state("thinking", felt), table.timing.react + 100).rig.face in table.states.getValue("thinking"))
   }

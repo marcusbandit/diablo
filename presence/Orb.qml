@@ -146,7 +146,7 @@ Item {
             : "asleep",
         moment: orb.moment,
         said: orb.saying,
-        felt: orb.felt ? { feeling: orb.felt.feeling, at: (orb.felt.at ?? 0) * 1000, why: orb.felt.why } : null
+        felt: orb.felt && (orb.felt.persona ?? orb.who) === orb.who ? { feeling: orb.felt.feeling, at: (orb.felt.at ?? 0) * 1000, why: orb.felt.why } : null
     })
     // Kept between two answers said back to back, and gone once the voice stops, so it never colours a later line.
     onMoodChanged: if (orb.mood !== "speaking") orb.hush()
@@ -154,8 +154,9 @@ Item {
         if (orb.saying.line !== "")
             orb.saying = { feeling: "", line: "" };
     }
-    onSignalChanged: orb.dress()
-    onHeadChanged: orb.dress()
+    // Once everything that changed together is in: who is on arrives before what that one does and feels.
+    onSignalChanged: Qt.callLater(orb.dress)
+    onHeadChanged: Qt.callLater(orb.dress)
     function dress() {
         wardrobe.stop();
         const who = orb.head?.who ?? "";

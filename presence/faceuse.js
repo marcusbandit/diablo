@@ -73,8 +73,12 @@ function merge(base, delta, now) {
     out.version = 1;
     out.since = out.since || now;
     out.updated = now;
-    if (!out.drawnSince && Object.values(delta.personas).some(p => Object.keys(p.drawn || {}).length > 0))
-        out.drawnSince = now;
+    // Only Milim had drawings when one date stood for both.
+    if (out.drawnSince) {
+        if (out.personas.milim)
+            out.personas.milim.drawnSince = out.drawnSince;
+        delete out.drawnSince;
+    }
     for (const persona of Object.keys(delta.personas)) {
         for (const part of PARTS) {
             const names = delta.personas[persona][part] || {};
@@ -84,6 +88,8 @@ function merge(base, delta, now) {
                 s.shows += names[name].shows;
             }
         }
+        if (Object.keys(delta.personas[persona].drawn || {}).length > 0)
+            out.personas[persona].drawnSince = out.personas[persona].drawnSince || now;
     }
     return out;
 }

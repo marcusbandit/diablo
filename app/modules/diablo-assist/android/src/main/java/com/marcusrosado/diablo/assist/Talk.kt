@@ -574,13 +574,15 @@ object Talk {
 
   /** The face answers his line while the reply is worked on. A hub that cannot say leaves it as it was. */
   private fun hears(context: Context, line: String, to: String?, mine: Int) {
+    val who = to ?: "diablo"
     val feeling = try {
-      HubLink.feeling(context, line, to ?: "diablo")
+      HubLink.feeling(context, line, who)
     } catch (_: Exception) {
       return
     }
     main.post {
-      if (feeling.isNotEmpty() && mine == turn && now.phase == Phase.THINKING) felt = HeadRig.Felt(feeling, SystemClock.uptimeMillis(), reply = false)
+      val still = mine == turn && now.phase == Phase.THINKING && who == (persona ?: "diablo")
+      if (feeling.isNotEmpty() && still) felt = HeadRig.Felt(who, feeling, SystemClock.uptimeMillis(), reply = false)
     }
   }
 
@@ -718,7 +720,7 @@ object Talk {
         val wav = HubLink.speech(context, words, persona, message = id) { track = it }
         if (mine != turn) return@execute
         feelings = track
-        track.firstOrNull()?.let { felt = HeadRig.Felt(it.second, SystemClock.uptimeMillis(), reply = true) }
+        track.firstOrNull()?.let { felt = HeadRig.Felt(persona ?: "diablo", it.second, SystemClock.uptimeMillis(), reply = true) }
         envelope = envelopeOf(wav)
         File(context.cacheDir, "diablo-reply.wav").apply { writeBytes(wav) }
       } catch (e: Exception) {

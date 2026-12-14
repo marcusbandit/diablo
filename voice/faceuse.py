@@ -1,7 +1,7 @@
 """How long and how often each of his drawings has been on screen, per persona: the orb's tally
 (presence/faceuse.js) that diablo-presence adds to ~/.local/state/diablo/face-usage.json every
 minute. `diablo-ears faces` prints it, every drawing listed, the ones never shown included: that is
-where a drawn face that never comes up shows. Those of their own heads are counted from `drawnSince` on."""
+where a drawn face that never comes up shows. Those of their own heads are counted from the persona's `drawnSince` on."""
 import json
 import os
 import time
@@ -51,6 +51,11 @@ def rows(usage, persona, part, names):
     return sorted(out, key=lambda r: (-r[1], r[0]))
 
 
+def drawn_since(usage, persona):
+    """When the drawings of persona's own head were first counted, or None."""
+    return ((usage.get("personas") or {}).get(persona) or {}).get("drawnSince")
+
+
 def span(seconds):
     if seconds >= 3600:
         return f"{seconds / 3600:.1f} h"
@@ -67,7 +72,7 @@ def text(usage, faces=FACES):
         lines.append("")
         lines.append(persona.capitalize())
         for part, label in PARTS.items():
-            from_ = usage.get("drawnSince") if part == "drawn" else None
+            from_ = drawn_since(usage, persona) if part == "drawn" else None
             lines.append(f"  {label}" + (f", since {time.strftime('%Y-%m-%d %H:%M', time.localtime(from_))}" if from_ else ""))
             for name, seconds, shows, share in rows(usage, persona, part, named(found, part, persona)):
                 lines.append(f"    {name:14} {share * 100:5.1f}%  {span(seconds):>9}  {shows:6d} times" if shows or seconds
@@ -83,7 +88,7 @@ def cli(args):
     if args == ["--json"]:
         found = drawings()
         print(json.dumps({"since": usage.get("since"), "updated": usage.get("updated"),
-                          "drawn_since": usage.get("drawnSince"), "personas": {
+                          "drawn_since": {p: drawn_since(usage, p) for p in PERSONAS}, "personas": {
             p: {part: [{"name": n, "seconds": round(s, 1), "shows": c, "share": round(sh, 4)}
                        for n, s, c, sh in rows(usage, p, part, named(found, part, p))] for part in PARTS} for p in PERSONAS}}, indent=2))
         return 0
