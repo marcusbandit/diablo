@@ -712,9 +712,10 @@ class MuscleView(Gtk.DrawingArea):
 
 class HitsChart(Gtk.DrawingArea):
     """How hard a move works each muscle, hardest first. The muscle under the pointer is the bright row, and
-    one the move leaves alone gets a row of its own at the bottom, so every region says its name."""
+    one the move leaves alone gets a row of its own at the bottom, so every region says its name. MOST rows are
+    as tall as the body map; the muscle under the pointer takes the last one when it would not fit."""
 
-    WIDTH, ROW, BAR, TOP, SHARE = 320, 22, 10, 32, 46
+    WIDTH, ROW, BAR, TOP, SHARE, MOST = 320, 20, 10, 32, 46, 11
 
     def __init__(self):
         super().__init__()
@@ -731,7 +732,7 @@ class HitsChart(Gtk.DrawingArea):
         self.left = min(170, 12 + max([84, *(self.name_width(row[1]) for row in self.rows)]))
         self.color = tint_for(name)
         self.title = WORDS["stretch_chart" if catalog.is_stretch(name) else "work_chart"]
-        self.set_content_height(self.TOP + self.ROW * (len(self.rows) + 1))
+        self.set_content_height(self.TOP + self.ROW * min(self.MOST, len(self.rows) + 1))
         self.queue_draw()
 
     def name_width(self, name):
@@ -746,9 +747,10 @@ class HitsChart(Gtk.DrawingArea):
         self.queue_draw()
 
     def draw(self, _area, cr, _w, _h):
-        rows = list(self.rows)
+        rows = self.rows[:self.MOST]
         if self.hot and self.hot not in [m for m, _, _ in rows]:
-            rows.append((self.hot, catalog.spot_label(self.hot), 0))
+            own = next((row for row in self.rows if row[0] == self.hot), (self.hot, catalog.spot_label(self.hot), 0))
+            rows = [*rows[:self.MOST - 1], own]
         text_at(cr, self.title, 0, 0, SLATE["fg8"], 15, align=0)
         for i, (muscle, name, share) in enumerate(rows):
             y, on = self.TOP + i * self.ROW, muscle == self.hot

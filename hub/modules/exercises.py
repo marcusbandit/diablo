@@ -186,7 +186,7 @@ PHRASE_HINTS = (
     (("hanging", "lever"), "tuck front lever"),
     (("lever", "table"), "tuck front lever"),
     (("pogo",), "pogo hops"),
-    (("captain", "chair"), "dip bar knee raises"),
+    (("captain", "knee"), "dip bar knee raises"),
     (("dip", "bar", "knee"), "dip bar knee raises"),
     (("reverse", "crunch"), "reverse crunches"),
     (("close", "push"), "diamond push-ups"),
@@ -199,14 +199,17 @@ PHRASE_HINTS = (
 def infer_group(name):
     """The body area a name points at, empty when it says nothing: a guess would be shown as if it were known."""
     low = " ".join(str(name or "").lower().split())
-    if any(w in low for w in ("push", "bench", "press", "dip", "fly", "tricep", "chest", "pec", "shoulder", "delt", "planche", "handstand")):
+    low = re.sub(r"\b(push|press|pull|chin|sit|pike|step|v)[ -]?(ups?)\b", r"\1-\2", low)
+    if any(w in low for w in ("knee raise", "leg raise", "leg lift", "hip curl", "pike-up")):
+        return "core"
+    if any(w in low for w in ("overhead", "ohp", "skull", "extension", "incline", "push", "bench", "press", "dip", "fly", "tricep", "chest", "pec", "shoulder", "delt", "planche", "handstand")):
         return "push"
-    if any(w in low for w in ("pull", "chin", "row", "lat", "curl", "bicep", "lever", "hang", "shrug", "forearm", "grip", "climb")):
+    if any(w in low for w in ("pull", "chin", "row", "lat", "curl", "bicep", "lever", "hang", "shrug", "forearm", "grip", "wrist", "pinch", "finger", "climb", "boulder")):
         return "pull"
-    if any(w in low for w in ("squat", "lunge", "leg press", "leg ext", "leg curl", "deadlift", "rdl", "glute", "calf", "calves", "hip thrust", "nordic", "step-up", "wall sit", "pogo")) \
-            or re.search(r"\bhop(s|ping)?\b", low):
+    if any(w in low for w in ("squat", "lunge", "leg press", "leg ext", "leg curl", "deadlift", "rdl", "glute", "calf", "calves", "hip thrust", "nordic", "step-up", "wall sit", "pogo", "hamstring", "quad", "split", "bridge", "heel raise")) \
+            or re.search(r"\b(hop(s|ping)?|skip(s|ping)?|bounds?|jumps?|jumping)\b", low) and "rope" not in low:
         return "legs"
-    if re.search(r"\babs?\b", low) or any(w in low for w in ("core", "plank", "hollow", "crunch", "leg raise", "knee raise", "sit-up", "twist", "oblique", "dragon", "dead bug", "flutter", "v-up", "compression", "pike up", "rollout")):
+    if re.search(r"\babs?\b", low) or any(w in low for w in ("core", "plank", "hollow", "crunch", "sit-up", "twist", "oblique", "dragon", "dead bug", "flutter", "v-up", "compression", "l-sit", "rollout")):
         return "core"
     if any(w in low for w in ("run", "jump", "burpee", "cardio", "hiit", "swing", "rope", "climber", "sprint")):
         return "cardio"
@@ -240,6 +243,15 @@ def swap_custom(path=None):
     CUSTOM_BY_ID = read_custom(path) if path is not None else {}
 
 
+def stored_group(cid, meta):
+    """The group a custom move was saved with. "push" used to be the answer for a name that says nothing, so it
+    only counts when someone said it, the move has muscles, or the name points there too."""
+    group = meta.get("group")
+    if group not in GROUPS or group == "push" and not meta.get("told") and not meta.get("muscles"):
+        return infer_group(cid)
+    return group
+
+
 def read_custom(path):
     p = Path(path)
     if not p.exists():
@@ -259,7 +271,7 @@ def read_custom(path):
             out[cid] = {
                 "id": cid,
                 "name": display_name(meta.get("name") or cid),
-                "group": meta.get("group") if meta.get("group") in GROUPS else infer_group(cid),
+                "group": stored_group(cid, meta),
                 "timed": bool(meta.get("timed")) if "timed" in meta else infer_timed(cid),
                 "custom": True,
                 **({"point": meta["point"]} if meta.get("point") else {}),
@@ -297,7 +309,7 @@ def register_custom(text, path=None, group=None, timed=None, muscles=None, tendo
                 data = {}
         if not isinstance(data, dict):
             data = {}
-        data[cid] = item
+        data[cid] = {**item, "told": True} if group in GROUPS else item
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(data, indent=2) + "\n")
     return dict(item)

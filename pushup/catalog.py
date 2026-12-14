@@ -539,7 +539,7 @@ ALIASES = {
     "australianpullups": "inverted rows", "australianpullup": "inverted rows", "tablerows": "inverted rows",
     "tablerow": "inverted rows", "widerows": "wide inverted rows", "wideinvertedrow": "wide inverted rows",
     "scaprows": "scapular rows", "scapularrow": "scapular rows",
-    "dip": "dips", "bardips": "dips", "paralleldips": "dips", "parallelbardips": "dips",
+    "dip": "dips", "dipbar": "dips", "dipbars": "dips", "bardips": "dips", "paralleldips": "dips", "parallelbardips": "dips",
     "pikeups": "seated pike ups", "pikes": "pike push-ups",
     "bulgarians": "bulgarian split squats", "bss": "bulgarian split squats",
     "lsits": "L-sit", "lsit": "L-sit",
@@ -937,21 +937,34 @@ def slider_top(most):
     return -(-(most + step) // step) * step
 
 
+# What a move of his got when its name said nothing, in files from before a guess meant no muscles at all.
+OLD_GUESS = {"chest": 0.8, "shoulders": 0.6, "triceps": 0.6}
+
+
+def hyphened(low):
+    """"push ups" and "pushups" as "push-ups", so one word finds all three."""
+    return re.sub(r"\b(push|press|pull|chin|sit|pike|step|v)[ -]?(ups?)\b", r"\1-\2", low)
+
+
 def infer_exercise(name, group=None, muscles=None, tendons=None, timed=None, point=None):
     """A move the catalog does not hold, worked out from its name. One whose name says nothing gets no muscles
     at all, so a guess never lands on the body map as if it were known."""
     low = " ".join(str(name or "").lower().split())
     muscles = {k: v for k, v in spread(muscles or {}).items() if base_of(k)}
+    said, low = low, hyphened(low)
     if not muscles:
-        if re.search(r"\b(hops?|hopping|pogos?|skips?|skipping|jump ?rope)\b", low):
-            muscles = _m(calves=1, foot_muscles=0.5, quads=0.25)
-        elif re.search(r"\b(jumps?|jumping|bounds?)\b", low):
-            muscles = _m(quads=1, glutes=0.8, calves=0.7)
-        elif any(w in low for w in ("leg raise", "leg lift", "flutter", "compression", "pike up", "l-sit")):
-            muscles = _m(hip_flexors=1, lower_abs=0.55, upper_abs=0.4, quads=0.35)
-        elif any(w in low for w in ("knee raise", "reverse crunch", "hip curl")):
+        # A jumping pull-up or an L-sit pull-up is a pull-up first.
+        arms = re.search(r"\b(push|press|pull|chin)-ups?\b|\brows?\b|\bdips?\b", low)
+        if any(w in low for w in ("knee raise", "reverse crunch", "hip curl")):
             muscles = _m(lower_abs=1, upper_abs=0.9, hip_flexors=0.7, obliques=0.4)
-        elif any(w in low for w in ("incline", "bench", "chest", "pec", "fly", "push-up", "pushup", "dip")):
+        elif any(w in low for w in ("leg raise", "leg lift", "flutter", "pike-up")) \
+                or not arms and any(w in low for w in ("compression", "l-sit")):
+            muscles = _m(hip_flexors=1, lower_abs=0.55, upper_abs=0.4, quads=0.35)
+        elif not arms and re.search(r"\b(hops?|hopping|pogos?|skips?|skipping|jump ?rope)\b", low):
+            muscles = _m(calves=1, foot_muscles=0.5, quads=0.25)
+        elif not arms and re.search(r"\b(jumps?|jumping|bounds?)\b", low):
+            muscles = _m(quads=1, glutes=0.8, calves=0.7)
+        elif any(w in low for w in ("incline", "bench", "chest", "pec", "fly", "push-up", "press-up", "dip")):
             muscles = _m(chest=1, triceps=0.7, shoulders=0.6)
         elif any(w in low for w in ("shoulder", "press", "overhead", "ohp", "delt", "lateral", "planche", "handstand")):
             muscles = _m(shoulders=1, triceps=0.7, chest=0.4)
@@ -995,7 +1008,7 @@ def infer_exercise(name, group=None, muscles=None, tendons=None, timed=None, poi
     if timed is None:
         timed = any(w in low for w in ("hold", "plank", "hang", "sit", "stand", "lean", "lever"))
     entry = {
-        "one": low.rstrip("s") if low.endswith("s") and not low.endswith("ss") else low,
+        "one": said.rstrip("s") if said.endswith("s") and not said.endswith("ss") else said,
         "scale": 1.5 if timed else 1,
         "timed": bool(timed),
         "muscles": {k: float(v) for k, v in muscles.items()},
@@ -1029,6 +1042,8 @@ def load_custom(path):
             key = " ".join(name.lower().split())
             if listed(key):
                 continue
+            if meta.get("muscles") == OLD_GUESS and not meta.get("group"):
+                meta = {"timed": meta.get("timed")}
             loaded[key] = infer_exercise(
                 key,
                 group=meta.get("group"),
@@ -1060,6 +1075,7 @@ def register_custom(name, path=None, group=None, muscles=None, tendons=None, tim
         if not isinstance(existing, dict):
             existing = {}
         existing[key] = {
+            **({"group": group} if group else {}),
             "muscles": entry["muscles"],
             "tendons": entry["tendons"],
             "timed": entry["timed"],
@@ -1182,7 +1198,7 @@ def point_of(name):
 
 
 def squash(text):
-    return re.sub(r"[\s-]+", "", str(text or "").lower())
+    return re.sub(r"[\s'\u2019-]+", "", str(text or "").lower())
 
 
 def candidates(text, known=None):

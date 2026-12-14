@@ -1,6 +1,7 @@
 # Where the muscle numbers come from
 
-Every move in `catalog.py` has a number from 0 to 1 per muscle, 1 for the muscle that works hardest.
+Every move in `catalog.py` has a number from 0 to 1 per muscle, 1 for full work. A move that spreads
+its load, such as burpees, stays under 1 everywhere.
 **All of them are estimates.** Muscle activity (EMG) has been measured for some of these moves, in other
 people, with other set-ups, against each muscle's own maximum. That settles an order, not a number.
 The card titles the chart "Estimated muscle work" for that reason.

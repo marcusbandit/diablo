@@ -144,6 +144,39 @@ class TestUnknownMoves(ModuleCase):
         line = workout.inbox_lines()[-1]
         self.assertEqual((line["group"], line["muscles"]), ("legs", {"calves": 1}))
 
+    def test_a_pull_up_with_a_jump_in_it_is_still_a_pull_up(self):
+        for name, first in (("jumping pull-ups", "lats"), ("l-sit chin ups", "lats"), ("clap push ups jump", "chest"),
+                            ("captain's chair leg raises", "hip flexors"), ("box jumps over", "quads")):
+            with self.subTest(name=name):
+                made = catalog.infer_exercise(name)["muscles"]
+                self.assertEqual(max(made, key=made.get), first)
+
+    def test_the_hub_and_the_desktop_know_the_same_names(self):
+        for name in ("single leg skips", "overhead carry", "hamstring slides", "jumping pull-ups", "knuckle push ups", "dip bar leg raises",
+                     "broad jumps", "finger rolls", "wobble board thing", "toe bounces", "knee tucks", "captain's chair twists"):
+            with self.subTest(name=name):
+                self.assertEqual(bool(exercises.infer_group(name)), bool(catalog.infer_exercise(name)["muscles"]))
+
+    def test_only_the_knee_raise_is_the_knee_raise(self):
+        self.assertIsNone(exercises.resolve("captain's chair leg raises"))
+        self.assertEqual(catalog.find("captain's chair knee raises"), "dip bar knee raises")
+        self.assertEqual(catalog.find("dip bar"), "dips")
+
+    def test_a_guess_saved_before_is_let_go(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            desk, hub = Path(tmp) / "desk.json", Path(tmp) / "hub.json"
+            self.addCleanup(catalog.CUSTOM.clear)
+            self.addCleanup(exercises.swap_custom)
+            desk.write_text(json.dumps({"knee tucks": {"muscles": catalog.OLD_GUESS, "point": "Targets chest, shoulders, triceps."}}))
+            hub.write_text(json.dumps({"knee tucks": {"group": "push", "timed": False}}))
+            made = catalog.load_custom(desk)["knee tucks"]
+            self.assertEqual((made["muscles"], made["point"]), ({}, ""))
+            self.assertEqual(exercises.read_custom(hub)["knee tucks"]["group"], "")
+            catalog.register_custom("board slams", desk, group="push")
+            exercises.register_custom("board slams", hub, group="push")
+            self.assertEqual(catalog.load_custom(desk)["board slams"]["muscles"], catalog.OLD_GUESS)
+            self.assertEqual(exercises.read_custom(hub)["board slams"]["group"], "push")
+
     def test_pogo_hops_are_calves_first(self):
         self.assertEqual([name for _, name, _ in catalog.hits("pogo hops")][:2], ["Calves", "Foot muscles"])
         self.assertGreaterEqual(catalog.info("pogo hops")["tendons"]["achilles tendon"], 0.7)
