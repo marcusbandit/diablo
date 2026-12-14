@@ -70,10 +70,12 @@ def schedule(box, right, now):
 def moved(box, due, how, right, now):
     """(box, due) of a card after a try. A right answer before it is due leaves it. A right guess at a word
     he said he did not know, or a right answer moments after he was told it, keeps the box and brings the word
-    back the next day or so."""
+    back the next day or so. A word used rightly in a line of his own goes up two boxes."""
     if how in (green.GUESS, green.TOLD, green.TOLD_SAY) and right:
         return box, min(due, now + MISSED_S) if due > now else now + MISSED_S
-    return (box, due) if right and due > now else schedule(box, right, now)
+    if right and due > now:
+        return box, due
+    return schedule(min(box + 1, len(DAYS) - 1) if right and how == green.USED else box, right, now)
 
 
 def truthy(value):
@@ -82,7 +84,7 @@ def truthy(value):
 
 def _side(how):
     """Which of a word's two cards a try goes to."""
-    return SAID if how in (SAID, green.ECHO, green.TOLD_SAY) else HEARD
+    return SAID if how in (SAID, green.ECHO, green.TOLD_SAY, green.USED) else HEARD
 
 
 def from_tries(word, tries, said_wrong=0):
@@ -239,14 +241,15 @@ def spelling(word, reading="", meaning=""):
 def mark(word, right, reading="", meaning="", how=HEARD, now=None):
     """Records one try at a word. how is HEARD, SAID, green.ECHO, said after the voice, which moves the
     card for saying it, green.GUESS, a right guess after he said he did not know it, or green.TOLD and
-    green.TOLD_SAY, right moments after he was told. None but the first two move the word's colour."""
+    green.TOLD_SAY, right moments after he was told, or green.USED, used in a line of his own. The unproven ones
+    (green.UNPROVEN) do not move the word's colour."""
     now = time.time() if now is None else now
     right = truthy(right)
     word = str(word or "").strip()
     if not word:
         raise ValueError("word is empty")
     reading, meaning = str(reading or "").strip(), str(meaning or "").strip()
-    how = how if how in (HEARD, SAID, *green.UNPROVEN) else HEARD
+    how = how if how in (HEARD, SAID, green.USED, *green.UNPROVEN) else HEARD
     side = _side(how)
     settle()
     with _lock:

@@ -258,7 +258,7 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
     limit = int(limit or _setting("context.recap_turns", RECAP_TURNS))
     rows = db.get_messages(RECAP_SCAN) if rows is None else rows
     rows = sorted(rows, key=lambda m: (m["ts"] or 0, m["id"]))
-    found, waiting = [], {}
+    found, waiting, joined = [], {}, []
     for message in rows:
         meta = message["meta"] or {}
         if message["role"] == "user":
@@ -270,7 +270,10 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             if isinstance(linked, dict) and linked.get("id") is not None:
                 turn["replying"] = linked
             found.append(turn)
-            waiting.setdefault(_pair_key(message), []).append(turn)
+            if meta.get("answered_by") is not None:
+                joined.append((turn, meta["answered_by"]))
+            else:
+                waiting.setdefault(_pair_key(message), []).append(turn)
             continue
         queue = None if meta.get("pushed") else waiting.get(_pair_key(message))
         turn = queue.pop(0) if queue else None
@@ -286,6 +289,12 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
         for thread in meta.get("threads") or []:
             if thread not in turn["threads"]:
                 turn["threads"].append(thread)
+    for turn, reply_id in joined:
+        whole = next((t for t in found if reply_id in t["ids"] and t["said"] is not None and t is not turn), None)
+        if whole is not None:
+            whole["said"] += f" (then, before you had answered: {turn['said']})"
+            whole["ids"] += turn["ids"]
+            found.remove(turn)
     wanted = _words(skip)
     if wanted:
         for i in range(len(found) - 1, -1, -1):

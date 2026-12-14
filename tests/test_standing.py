@@ -111,7 +111,8 @@ class TestQuestions(StoreCase):
         self.assertEqual(approval["approve"], 0)
         self.assertEqual(approval["target"], "alex@example.com")
         self.assertEqual(approval["scope"], "Send mail to Alex Example")
-        self.assertEqual(approval["fields"][1], {"label": "Subject", "value": "Friday"})
+        self.assertIn({"label": "Subject", "value": "Friday"}, approval["fields"])
+        self.assertIn({"label": "To", "value": "Alex Example <alex@example.com>"}, approval["fields"])
         self.assertEqual(approval["body"], "Hi Alex,\n\nFriday works for me.\n\nDiablo")
         self.assertFalse(approval["cut"])
 

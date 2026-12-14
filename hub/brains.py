@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import busy as busy_turns
 from . import agent, autowatch, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
-from . import boot, diagram, intro, learn, showcase, skillbook
+from . import boot, diagram, followup, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,8 @@ TURN_SECONDS = 900
 LINGER_S = 31 * 60
 # How long a session beside gets to say what came of its last background command.
 REPORT_S = 60
+FED_WAIT_S = 30
+JOIN_POLL_S = 0.05
 READ_LIMIT = 64 * 1024 * 1024
 HUB_ROOT = Path(__file__).resolve().parent.parent
 STATE = Path.home() / ".local" / "state" / "diablo"
@@ -62,6 +64,9 @@ class Turn:
     drawings: list = field(default_factory=list)
     auth: bool = False
     intro: dict = None
+    line: object = None
+    covered: list = field(default_factory=list)
+    folded: object = None
 
     def __setattr__(self, name, value):
         if name == "text" and not isinstance(value, cues.Line):
@@ -420,6 +425,18 @@ def step_label(name, arguments):
     return f"{short}{where}: {detail}" if detail else f"{short}{where}"
 
 
+class Fed:
+    """One more line of his written into a claude turn that was already running. taken resolves to True
+    when that turn's answer covers it, "stopped" when he stopped the turn, else False."""
+
+    def __init__(self, line):
+        self.uuid = str(uuid.uuid4())
+        self.line = line
+        self.acked = False
+        self.covered = False
+        self.taken = asyncio.get_running_loop().create_future()
+
+
 class ClaudeSession:
     extra_args = ()
 
@@ -459,6 +476,10 @@ class ClaudeSession:
         self.watcher = autowatch.Watcher(conv)
         # Set on a side session that answered but still runs a background command: what it reports goes to the app.
         self.lingers = False
+        # Whether the turn going on still takes another line of his: from the CLI taking its message
+        # until the first word of its answer is said.
+        self.open = False
+        self.fed = []
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -649,31 +670,64 @@ class ClaudeSession:
         self.busy = True
         self.stopping = False
         self.compacted = False
+        self.open, self.fed = False, []
         self.last_used = time.monotonic()
+        broke = False
         try:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
             await self.proc.stdin.drain()
             result.mark("sent")
             await asyncio.wait_for(self._read(result, on_step, on_say, mine), timeout=TURN_SECONDS)
         except asyncio.TimeoutError:
+            broke = not self.stopping
             self.kill()
             result.error = f"the turn ran past {TURN_SECONDS // 60} minutes and was stopped"
         except (BrokenPipeError, ConnectionResetError):
             result.error = "the claude process was gone"
         except BaseException:
+            broke = not self.stopping
             self.kill()
             raise
         finally:
-            self.busy = False
+            self.busy = self.open = False
             self.last_used = time.monotonic()
-        if self.stopping:
+            for fed in self.fed:
+                if not fed.taken.done():
+                    fed.taken.set_result("stopped" if self.stopping and not broke else fed.covered)
+        if self.unread() and self.alive():
+            # The CLI would still run that line by itself, and it gets a turn of its own now.
+            self.proc.kill()
+            await self.proc.wait()
+        if self.stopping and not broke:
             result.error = "stopped"
             return result
+        result.covered = [fed.line for fed in self.fed if fed.covered]
         if result.error and not self.alive():
             tail = " | ".join(list(self.stderr)[-3:])
             if tail:
                 result.error += f" ({tail[:300]})"
         return result
+
+    async def feed(self, content, line=None):
+        """Writes another line of his into the turn going on, or None when none is, or when its answer is
+        already being said. The CLI reads it at the next tool result, or as a turn of its own right after
+        this one, and _read waits for either before anything is said."""
+        if not self.open or self.stopping or not self.alive():
+            return None
+        fed = Fed(line)
+        self.fed.append(fed)
+        message = {"type": "user", "uuid": fed.uuid, "message": {"role": "user", "content": content}}
+        try:
+            self.proc.stdin.write((json.dumps(message) + "\n").encode())
+            await self.proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            if not fed.taken.done():
+                fed.taken.set_result(False)
+        return fed
+
+    def unread(self):
+        """Whether a line fed to the turn has not been read by the CLI yet."""
+        return any(not fed.acked for fed in self.fed)
 
     def note_system(self, event):
         """Keeps which background commands the CLI still runs, which it names whenever that changes, and
@@ -758,7 +812,11 @@ class ClaudeSession:
 
         Only the final message is said: the sentences of a message are held until it ends, said
         when it ends the turn, and dropped when a tool call follows them, so nothing written
-        before or between tool calls is ever spoken."""
+        before or between tool calls is ever spoken.
+
+        A line fed to the turn (feed) keeps it going until the CLI has read that line and answered:
+        a message that ends before then is an answer without it, so it is not said and stands only
+        when no later one comes."""
         acked = mine is None
         texts = []
         splitter = sentences.Splitter()
@@ -787,17 +845,33 @@ class ClaudeSession:
             held.clear()
 
         async def release():
+            if self.unread():
+                drop()
+                return
             hold(splitter.flush())
+            self.open = False
             reader = cues.Reader()
             ready = await check.lines(list(held), texts[-1] if texts else "") if held else []
             lines = [line for line in map(reader.line, ready) if line]
             held.clear()
             await say(lines)
 
+        early = False
+        self.open = acked
+
         while True:
-            line = await self.proc.stdout.readline()
+            if early and self.unread():
+                try:
+                    line = await asyncio.wait_for(self.proc.stdout.readline(), FED_WAIT_S)
+                except asyncio.TimeoutError:
+                    logger.warning("%s: claude never read the line fed to its turn", self.key)
+                    return
+            else:
+                line = await self.proc.stdout.readline()
             if not line:
                 await self.proc.wait()
+                if early:
+                    return
                 result.error = result.error or f"claude exited with code {self.proc.returncode}"
                 return
             try:
@@ -807,8 +881,12 @@ class ClaudeSession:
             kind = event.get("type")
             self.note_system(event)
             if not acked and kind == "user" and event.get("uuid") == mine:
-                acked = True
+                acked = self.open = True
                 result.mark("acked")
+                continue
+            if kind == "user" and any(fed.uuid == event.get("uuid") for fed in self.fed):
+                for fed in self.fed:
+                    fed.acked = fed.acked or fed.uuid == event.get("uuid")
                 continue
             if kind == "system" and event.get("subtype") == "init":
                 sid = event.get("session_id")
@@ -873,11 +951,22 @@ class ClaudeSession:
                 result.cost = float(event.get("total_cost_usd") or 0.0)
                 self.spent = usage.record_claude(self.spent, event)
                 final = str(event.get("result") or "").strip()
-                if event.get("is_error") or str(event.get("subtype", "")).startswith("error"):
+                failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
+                written = final or (texts[-1].strip() if texts else "")
+                if early and (failed or not written):
+                    return
+                if self.unread() and not failed:
+                    written = await check.text(written)
+                    result.text, early = written or result.text, bool(written or result.text)
+                    texts.clear()
+                    continue
+                if failed:
                     result.error = final or str(event.get("subtype") or "error")
                     if event.get("errors"):
                         result.error += f": {str(event['errors'])[:300]}"
-                result.text = await check.text(final or (texts[-1].strip() if texts else ""))
+                result.text = await check.text(written)
+                for fed in self.fed:
+                    fed.covered = fed.acked and bool(written) and not result.error
                 if result.error and claudeauth.is_auth_error(result.error) and not result.steps:
                     result.text = ""
                     result.first_text, result.first_text_at = "", 0.0
@@ -1252,6 +1341,42 @@ def runs_beside(answer, said=""):
     if not answer or answer.get("after") != "separate":
         return False
     return answer.get("after_confidence", 0) >= float(settings.get("voice.parallel_threshold") or 0.7)
+
+
+def running_session(conv, persona, key=None):
+    """The claude session a turn runs in right now: the side one with this key, else the persona's own."""
+    if key is not None:
+        return next((side for side in _side.get(conv, ()) if side.turn_key == key), None)
+    return _sessions.get(personas.brain_key(conv, persona))
+
+
+async def join_turn(earlier, guard, content, line):
+    """Hands a line to the turn still working on the one before it, or to the turn that one joined itself.
+    True when that turn's answer covers it, with the line it answers in line.into, "stopped" when he
+    stopped it, None when it was over, was already being said, runs under other lock limits or failed,
+    and the line then has a turn of its own."""
+    while not earlier.over.is_set():
+        working = earlier.working()
+        session = working.session() if working.session is not None else None
+        if session is not None:
+            if not followup.same_limits(working.guard, guard):
+                return None
+            fed = await session.feed(content, line)
+            if fed is not None:
+                logger.info("%s: %r goes into the turn on %r", line.conv, line.said[:80], working.said[:80])
+                line.into = working
+                try:
+                    joined = await fed.taken
+                finally:
+                    line.started = fed.acked
+                    if not fed.covered:
+                        line.into = None
+                return joined or None
+        try:
+            await asyncio.wait_for(earlier.over.wait(), JOIN_POLL_S)
+        except asyncio.TimeoutError:
+            continue
+    return None
 
 
 def brains_of(conv):
@@ -1991,9 +2116,20 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
             await on_step(label)
 
     gate = kwargs.get("intro_gate")
+    line = None
+    if kwargs.pop("his_line", False):
+        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin)
     try:
-        return await _ask(conv, text, origin, images, stepped, **kwargs)
+        turn = await _ask(conv, text, origin, images, stepped, **kwargs)
+        turn.line = line
+        return turn
+    except BaseException:
+        if line is not None:
+            line.stored(None)
+        raise
     finally:
+        if line is not None:
+            followup.end(line)
         if gate is not None:
             gate.cancel()
         busy_turns.end(shown)
@@ -2104,14 +2240,21 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin=""):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
     Such a line runs no quick path: Jev is not asked, and no desktop act, light change or boot fires
-    on it, unless a name opens it."""
+    on it, unless a name opens it. line: the spoken line this turn answers (hub/followup.py). unsaid:
+    [(his line, the reply)] for the answers the ears have not said yet, [] when there are none and None
+    from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place."""
     started = time.time()
     quiet = bool(answers) and getattr(answers, "quiet", True)
+    earlier = followup.earlier(line) if line is not None else None
+    if line is not None and (unsaid or followup.others(line)):
+        # The ears say no quick line while another answer is on its way, so none is written: noted as
+        # said, it would be missing from the answer.
+        intro_gate = None
     if intro_gate is not None:
         intro_gate.start()
         if on_say is not None:
@@ -2140,8 +2283,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         asked = jev.desktop_questions(desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
             card = (card + "\n\n" if card else "") + jev.desktop_note(desktop)
-        queue_check = jev.after_question(running_said[conv]) if busy(conv) and spoken(origin) and parallel_ok() and \
-            not quiet else None
+        ahead = running_said[conv] + [each for each in [earlier.said if earlier is not None else ""] if each not in running_said[conv]]
+        ahead += [his["text"] for his, _ in unsaid or () if his]
+        queue_check = jev.after_question(ahead) if (busy(conv) or earlier is not None or unsaid) and spoken(origin) \
+            and parallel_ok() and not quiet else None
         if queue_check:
             asked = {**(asked or {}), **queue_check}
         wanted = {**(asked or {}), **(packs.questions() if packs.enabled() else {})}
@@ -2262,7 +2407,53 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     extra = extra or None
     asking = None
     remembered = None
-    beside = chosen == "claude" and busy(conv) and spoken(origin) and parallel_ok() and runs_beside(answer, said)
+    just_written = []
+    apart = chosen == "claude" and spoken(origin) and parallel_ok() and runs_beside(answer, said)
+    beside = apart and (busy(conv) or earlier is not None)
+    if earlier is not None and chosen == "claude" and not beside:
+        rules = packs.for_turn(needed)[0]
+        known = facts_note(conv, chosen, said, None, False, True, persona)
+        told = ([rules] if rules else []) + ([handover] if handover else []) + ([known.text] if known is not None and known.text else [])
+        told += list(notes or []) + [followup.join_note(earlier)]
+        line.threads = list(picked.attach) if filed else []
+        try:
+            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), line)
+        except BaseException:
+            mail_heard(mail_ids, False)
+            if handover:
+                give_back_handover(conv, handover)
+            raise
+        if joined:
+            mail_heard(mail_ids, joined is True)
+            if handover and joined is not True:
+                give_back_handover(conv, handover)
+            if picked is not None and picked.late is not None:
+                background(threads.settle_late(picked, message_id))
+            turn = Turn(backend="claude", model=decision.model if decision is not None else "",
+                        error="" if joined is True else "stopped", folded=line.into)
+            usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)
+            return turn
+        if line.started:
+            notes = list(notes or []) + [followup.STARTED]
+        if unsaid and time.time() - (arrived or started) >= followup.COVER_WITHIN_S:
+            # The wait on that turn was long enough for the ears to say these.
+            unsaid = []
+        if unsaid is not None and followup.same_limits(earlier.guard, guard):
+            # Its answer was written a moment ago: the ears have this line, so they have not said it.
+            written = await earlier.reply()
+            meta = (db.get_message(written) or {}).get("meta") or {} if written else {}
+            just_written = followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"))
+            unsaid = [pair for pair in unsaid if pair[1]["id"] != written] + just_written
+    if unsaid and apart:
+        notes = list(notes or []) + [followup.waiting_note(unsaid)]
+    elif unsaid and on_cover is not None and (time.time() - (arrived or started) < followup.COVER_WITHIN_S or just_written):
+        await on_cover([reply["meta"]["client_id"] for _, reply in unsaid])
+        notes = list(notes or []) + [followup.unsaid_note(unsaid)]
+    else:
+        unsaid = None
+    working = followup.working_on(line) if beside and line is not None else []
+    if working:
+        notes = list(notes or []) + [followup.beside_note(working)]
     if chosen == "claude" and busy(conv) and spoken(origin):
         logger.info("%s: %r %s", conv, said[:80], "runs beside the busy turn" if beside else "queues behind the busy turn")
     running_said[conv].append(said)
@@ -2276,6 +2467,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 lockguard.note_turn(lockguard.turn_path(conv), origin, message_id)
                 asking = questions.turns[conv] = uuid.uuid4().hex
             session, seeded, in_full, given = None, False, [], []
+            heard_before = followup.heard_note(persona, skip=[reply["id"] for _, reply in unsaid or ()]) if line is not None else None
+            if heard_before:
+                notes = list(notes or []) + [heard_before]
             if chosen == "claude" and mine and not beside:
                 session = await conv_session(conv, persona)
             elif chosen == "claude" and laned(conv) and not beside:
@@ -2316,6 +2510,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     notes = list(notes or []) + [told]
             message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
+            if line is not None and chosen == "claude":
+                line.guard = guard
+                line.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
             if notes:
                 text = "\n".join([note for note in notes if note != rules] + [text])
             if beside:
@@ -2384,11 +2581,16 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         threads.touched(picked.attach)
         if picked.late is not None:
             background(threads.settle_late(picked, message_id))
+        for each in turn.covered:
+            turn.threads += [thread for thread in each.threads if thread not in turn.threads]
     if turn.error != "stopped":
         record_turn(conv, said, turn)
-        context.answered(said, turn.text, turn.did, turn.backend)
+        for each in [said] + [each.said for each in turn.covered]:
+            context.answered(each, turn.text, turn.did, turn.backend)
     if session is not None and not beside and turn.backend == "claude" and turn.text and not session.compacted:
         rolling.mark(session.seen, message_id, said)
+        for each in turn.covered:
+            rolling.mark(session.seen, each.message_id, each.said)
         rolling.carried(session.seen, in_full, given + [("pack", name) for name in turn.packs])
     rolling.fold_soon()
     if remembered is not None and not beside and turn.text:

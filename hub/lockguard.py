@@ -401,11 +401,12 @@ def hook_command(conv, root=None, python=None):
 
 def hook_settings(conv):
     """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, with
-    the hub's other hooks behind it. This list is the one place a further hook is added."""
-    from . import character, rules
+    the hub's other hooks behind it: guests, the Gmail connector, which is refused whatever the screen says
+    (hub/mailtools.py), and the rules of hub/rules.py. This list is the one place a further hook is added."""
+    from . import character, mailtools, rules
 
     return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv), *rules.entries(conv)]}})
+                                                character.hook_entry(conv), mailtools.hook_entry(), *rules.entries(conv)]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):

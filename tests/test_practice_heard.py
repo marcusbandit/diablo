@@ -77,7 +77,7 @@ class GuessCase(Case):
     def test_a_guess_heard_without_the_question_id_is_still_practice(self):
         self.judged("other")
         self.asked(THIS, answers.SAY)
-        self.assertEqual(self.chat("Hold it.")["verdict"], "wrong")
+        self.assertEqual(self.chat("Hold it.")["verdict"], "unclear")
         self.brain.assert_not_awaited()
 
     def test_a_guess_with_a_picture_of_the_screen_stays_practice(self):
@@ -136,7 +136,7 @@ class Desk(unittest.TestCase):
     """voice/stt.py with a fake gvoice, whose English pass gives what a model told English writes, and a
     fake SenseVoice told the speech is Japanese."""
 
-    def heard(self, english, sense, expect, japanese="", logprob=-0.4, meaning=""):
+    def heard(self, english, sense, expect, japanese="", logprob=-0.4, meaning="", second="", told="", readings=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         wav, token = Path(tmp.name) / "clip.wav", Path(tmp.name) / "token"
@@ -153,8 +153,8 @@ class Desk(unittest.TestCase):
                 body = {"text": text, "heard": text, "logprob": logprob, "words": []}
             return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
-        with mock.patch.object(httpx, "get", get), mock.patch.object(stt.livewords, "read_japanese", return_value=sense):
-            return stt.transcribe(str(wav), cfg, False, japanese=True, expect=expect, meaning=meaning)[0]
+        with mock.patch.object(httpx, "get", get), mock.patch.object(stt.livewords, "read_japanese", return_value=None if sense is None else {"text": sense, "second": second, "told": told}):
+            return stt.transcribe(str(wav), cfg, False, japanese=True, expect=expect, meaning=meaning, readings=readings)[0]
 
     def test_japanese_that_english_wrote_as_english_is_heard(self):
         for english, sense in (("Got it?", "これ？"), ("Hold it.", "これ？"), ("Call it.", "これ？")):
@@ -194,18 +194,32 @@ class Desk(unittest.TestCase):
     def test_a_wrong_japanese_word_stays_wrong(self):
         self.assertEqual(self.heard("In new.", "犬。", ["猫", "ねこ"], japanese="いぬ"), "犬。")
 
+    def test_the_word_one_reader_missed_is_found_by_the_other_and_every_reading_is_kept(self):
+        readings = []
+        three = ["三つ", "みっつ"]
+        self.assertEqual(self.heard("Mitts.", "ミス。", three, second="三つ", readings=readings), "三つ")
+        self.assertEqual(readings, ["三つ", "ミス。", "Mitts."])
+
+    def test_a_reading_that_leans_to_the_word_never_turns_another_word_into_it(self):
+        three = ["三つ", "みっつ"]
+        self.assertEqual(self.heard("Mitts.", "みっちゅ", three, second="みちゅ", told="三つ"), "三つ")
+        for sense, second in (("二つ", "ふたつ"), ("むっつ", "六つ"), ("猫。", "ねこ"), ("", "")):
+            with self.subTest(sense=sense):
+                got = self.heard("Huh?", sense, three, second=second, told="三つ")
+                self.assertNotEqual(answers.said_right(got, three), answers.RIGHT)
+
     def test_a_tone_is_not_read_as_a_word(self):
         self.assertEqual(livewords_server.written("<|ja|>", "こ。"), "")
         silent = mock.Mock(prob=mock.Mock(return_value=0.0))
         clip = livewords_server.Whole(mock.Mock(side_effect=AssertionError("silence is not decoded")), silent)
         clip.hear(np.zeros(16000, dtype=np.float32))
-        self.assertEqual(clip.said(), "")
+        self.assertEqual(clip.said(), {"text": "", "second": "", "told": ""})
 
 
 class Service(unittest.TestCase):
     """read_japanese() against diablo-livewords on a socket of its own."""
 
-    def ask(self, japanese):
+    def ask(self, japanese, expect=()):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path, loop = str(Path(tmp.name) / "s"), asyncio.new_event_loop()
@@ -228,13 +242,24 @@ class Service(unittest.TestCase):
             link.connect(path)
             return link
 
-        return livewords.read_japanese(np.zeros(8000, dtype=np.float32), connect=connect)
+        return livewords.read_japanese(np.zeros(8000, dtype=np.float32), connect=connect, expect=expect)
 
     def test_the_finished_clip_is_read_once_as_japanese(self):
         voiced = mock.Mock(prob=mock.Mock(return_value=1.0))
         decode = mock.Mock(return_value=("<|ja|>", "これ。"))
-        self.assertEqual(self.ask(lambda whole: livewords_server.Whole(decode, voiced)), "これ。")
+        self.assertEqual(self.ask(lambda whole, expect: livewords_server.Whole(decode, voiced, None, expect)), {"text": "これ。", "second": "", "told": ""})
         decode.assert_called_once()
+
+    def test_the_second_reader_goes_over_it_plain_and_leaning_to_the_word(self):
+        voiced = mock.Mock(prob=mock.Mock(return_value=1.0))
+        second = mock.Mock(side_effect=lambda audio, words=(): "三つ" if words else "みっちゅ")
+        found = self.ask(lambda whole, expect: livewords_server.Whole(lambda audio: ("<|ja|>", "ミス。"), voiced, second, expect), ["三つ", "みっつ"])
+        self.assertEqual(found, {"text": "ミス。", "second": "みっちゅ", "told": "三つ"})
+        self.assertEqual(second.call_args.args[1], ["三つ", "みっつ"])
+
+    def test_a_missing_second_model_leaves_the_first(self):
+        with tempfile.TemporaryDirectory() as empty, mock.patch.dict(sys.modules, {"sherpa_onnx": mock.Mock()}):
+            self.assertIsNone(livewords_server.load_japanese(empty))
 
     def test_without_the_model_there_is_no_reading(self):
         self.assertIsNone(self.ask(None))

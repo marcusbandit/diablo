@@ -5,9 +5,12 @@ import os
 import tempfile
 import time
 
+import httpx
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
 from telegram.constants import ChatAction, ParseMode
+from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.request import HTTPXRequest
 
 from . import agent, brains, cues, db, devices, events, personas, questions, settings, stt, t3link, tts
 from . import answering as answerjudge
@@ -41,6 +44,7 @@ NOTHING_RUNNING = "Nothing is running."
 FRESH_TEXT = "A fresh page, then."
 CHUNK = 3900
 EDIT_EVERY = 2.5
+POLL_DOWN_S = 300
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -672,10 +676,50 @@ async def _on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.exception("could not update the mail card")
 
 
+class PollRequest(HTTPXRequest):
+    """The long poll's connection. It remembers when Telegram last answered, since the library reports
+    only failed polls, and leaves out the ones that timed out."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.answered = time.monotonic()
+        self.told = self.answered
+
+    async def do_request(self, *args, **kwargs):
+        try:
+            code, payload = await super().do_request(*args, **kwargs)
+        except TimedOut as error:
+            self.down(error)
+            raise
+        if code < 500:
+            self.answered = time.monotonic()
+        return code, payload
+
+    def down(self, error):
+        """Logs an error once Telegram has not answered for POLL_DOWN_S, and again every POLL_DOWN_S. The
+        line stays the same whatever failed, so the self-test counts one outage as one fault."""
+        now = time.monotonic()
+        if now - max(self.answered, self.told) < POLL_DOWN_S:
+            return False
+        self.told = now
+        logger.error("telegram has not answered for %d s, still retrying", now - self.answered, exc_info=error)
+        return True
+
+    def on_error(self, error):
+        """A dropped poll is retried by the library and loses no update, so it is a warning until Telegram
+        is down. Anything else, such as a second bot on the token or a bug in the request, is an error."""
+        dropped = isinstance(error, NetworkError) and not isinstance(error, BadRequest)
+        if not dropped or not isinstance(error.__cause__, (httpx.HTTPError, type(None))):
+            logger.error("telegram poll for updates failed", exc_info=error)
+        elif not self.down(error):
+            logger.warning("telegram poll dropped, retrying: %s", error)
+
+
 async def start_bot(cfg, token):
     global _app, _cfg, _loop
     _cfg = cfg
-    app = Application.builder().token(token).concurrent_updates(True).build()
+    poll = PollRequest()
+    app = Application.builder().token(token).get_updates_request(poll).concurrent_updates(True).build()
     _app = app
     _loop = asyncio.get_running_loop()
     if on_question not in questions.listeners:
@@ -701,4 +745,4 @@ async def start_bot(cfg, token):
     except Exception:
         logger.warning("could not set the telegram command menu")
     await app.start()
-    await app.updater.start_polling(drop_pending_updates=True)
+    await app.updater.start_polling(drop_pending_updates=True, error_callback=poll.on_error)

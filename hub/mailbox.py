@@ -227,6 +227,14 @@ CREATE TABLE IF NOT EXISTS sent (
     automatic INTEGER NOT NULL,
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS outbox (
+    question TEXT PRIMARY KEY,
+    account TEXT NOT NULL,
+    target TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    at REAL NOT NULL,
+    state TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS seen (
     account TEXT PRIMARY KEY,
     last_uid INTEGER NOT NULL
@@ -316,7 +324,7 @@ def reset_for_tests():
         _conn.close()
     _conn = None
     _tasks.clear()
-    _spam_folders.clear()
+    _folders.clear()
     mailack.reset_for_tests()
     parcels.reset_for_tests()
     mailnews.reset_for_tests()
@@ -331,10 +339,8 @@ def query(sql, args=()):
 
 
 def write(sql, args=()):
-    with _lock:
-        cur = conn().execute(sql, args)
-        conn().commit()
-        return cur.lastrowid
+    with _lock, conn():
+        return conn().execute(sql, args).lastrowid
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -406,18 +412,23 @@ def unread_ids(account, folder="", since=None):
     return {str(row.get("id")) for row in rows}
 
 
-_spam_folders = {}
+_folders = {}
+
+
+def flagged_folder(account, flag):
+    """The account's folder with this IMAP flag, like junk, all or sent, whatever the language of its name.
+    Empty when it has none."""
+    if account not in _folders:
+        _folders[account] = json.loads(listing("folder", "list", "-a", account, "--output", "json"))
+    return next((f["name"] for f in _folders[account]
+                 if f"\\{flag}" in re.split(r"[,\s]+", str(f.get("desc", "")).lower())), "")
 
 
 def spam_folder(account):
-    """The account's Junk folder by its IMAP flag, whatever the language of its name. Empty when it has none."""
-    if account not in _spam_folders:
-        folders = json.loads(listing("folder", "list", "-a", account, "--output", "json"))
-        _spam_folders[account] = next((f["name"] for f in folders if "\\junk" in str(f.get("desc", "")).lower()), "")
-    return _spam_folders[account]
+    return flagged_folder(account, "junk")
 
 
-HEADERS = ("From", "To", "Subject", "Date", "Message-ID", "References", "In-Reply-To", "Authentication-Results",
+HEADERS = ("From", "To", "Cc", "Reply-To", "Subject", "Date", "Message-ID", "References", "In-Reply-To", "Authentication-Results",
            "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted",
            "X-GitHub-Reason", "X-GitHub-Sender", "X-GitHub-Recipient")
 

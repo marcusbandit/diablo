@@ -16,7 +16,8 @@ They bind the hub's own sessions. T3 threads run elsewhere and own their pull re
 ## Where each one sits
 
 `lockguard.hook_settings()` is the list of PreToolUse hooks every claude session starts with: the lock
-guard first, then guests (hub/character.py), then hub/rules.py. A new hook is one more entry there.
+guard first, then guests (hub/character.py), the Gmail connector (hub/mailtools.py) and hub/rules.py. A new
+hook is one more entry there.
 hub/agent.py asks the same `rules.refusal()` before each tool of the API brains. OpenCode's own tools
 have no hook, as with the lock; what it launches in T3 is watched and its replies are checked.
 

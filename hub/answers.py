@@ -41,7 +41,13 @@ ECHO_LATIN = 0.68
 ECHO_SCRIPT = 0.5
 ECHO_WORDS = 8
 TINY_SOUND = 2
+LONG_WORD = 5
+NEAR_SOUND = 0.75
+COUNTED = ("ひとつ", "ふたつ", "みっつ", "よっつ", "いつつ", "むっつ", "ななつ", "やっつ", "ここのつ", "いち", "さん", "よん", "ろく", "なな", "はち", "きゅう", "じゅう",
+           *(f"{number}つ" for number in "一二三四五六七八九"))
+NUMBERS = {"一": "いち", "二": "に", "三": "さん", "四": "よん", "五": "ご", "六": "ろく", "七": "なな", "八": "はち", "九": "きゅう"}
 CLOSE_SOUND = 0.6
+FAR_SOUND = 0.45
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
 PHRASE_WORDS = 3
@@ -173,6 +179,7 @@ _SAYS_IT = re.compile(
     r"i (?:just |already )?(?:did )?)\s*(?:say|said|saying|repeat|repeated|pronounce|read)(?: (?:it|that|this|the word))?"
     r"(?: (?:again|once more|right|correctly|out loud|after you|now|just now|already|in japanese|many times|ten times))*$"
 )
+_NOT_KNOWN = re.compile(r"\b(?:(?:do|did|can) not (?:know|remember|recall)|no (?:idea|clue)|i forgot|i have forgotten|not sure|give up|tell me the answer)\b")
 _HINT = re.compile(r"^(?:(?:can|could|may) (?:i|you) (?:have|get|give me) |give me |i (?:need|want) )?(?:a |another |the )?"
                    r"(?:hint|clue)(?: (?:please|peace))?$")
 _IN_JAPANESE = (
@@ -185,6 +192,7 @@ _IN_JAPANESE = (
 )
 _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
            "9": "nine", "10": "ten", "100": "one hundred", "1000": "one thousand"}
+_GLUE = frozenset("です だ ます ね よ か な は が を に の も と で さ わ とても あの えっと うん はい".split())
 SCRIPT = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]")
 _TOKEN = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]+|[a-z0-9'\\-]+")
 _HUMMED = re.compile(r"^(?:u+[hmg]+|e+[hrm]+|a+h+|h+m+|m+h*m*|o+h+|e+to+|a+no+|u+n*|so|and|then|like|okay|ok|well|no wait|wait)$")
@@ -504,6 +512,81 @@ def said_right(text, accepted):
             ratio = 1.0
         best = max(best, ratio)
     return CLOSE if best >= CLOSE_SOUND else ""
+
+
+def near(text, accepted):
+    """Whether what was asked for, or something that sounds a little like it, is in his Japanese, so it was more
+    likely misheard than wrong."""
+    heard = sound(text)
+    return bool(said_right(text, accepted)) or len(heard) > TINY_SOUND and any(
+        len(wanted) >= LONG_WORD and len(heard) > len(wanted) and likeness(wanted, heard) >= NEAR_SOUND for wanted in map(sound, accepted or ()))
+
+
+def another(text, accepted):
+    """Whether his line is, by its sound, just another word of practice than what was asked for."""
+    heard = re.sub("(?:des|desne|ne|yo)$", "", sound(text)) or sound(text)
+    return len(heard) > TINY_SOUND and heard in _words_by_sound() and heard not in map(sound, accepted or ())
+
+
+@lru_cache(maxsize=1)
+def _words_by_sound():
+    from . import practice_aids, practice_words
+    return frozenset(sound(word) for word in (*practice_aids.AIDS, *(item["reading"] for item in practice_words.BANK), *COUNTED))
+
+
+def _its_number(text, accepted):
+    """Whether his line is the plain number of what is counted, さん for 三つ: a slip of form, not another word."""
+    plain_ones = {sound(NUMBERS[word[0]]) for word in accepted or () if word[1:] == "つ" and word[0] in NUMBERS}
+    return sound(text) in plain_ones
+
+
+def clearly_other(readings, accepted):
+    """Whether he said something else than the Japanese asked for, rather than being misheard: another word of
+    practice, or one that two readings agree on and that sounds nothing like it."""
+    if any(said_right(one, accepted) == RIGHT or _its_number(one, accepted) or any(holds_word(one, word) for word in accepted or ()) for one in readings):
+        return False
+    others = [another(one, accepted) for one in readings]
+    alike = sum(near(one, accepted) for one, other in zip(readings, others) if not other)
+    if sum(others) > alike:
+        return True
+    if alike:
+        return False
+    written = [sound(one) for one in readings if SCRIPT.search(one)]
+    return any(one and written.count(one) > 1 and not _a_little_like(one, accepted) for one in written)
+
+
+def _a_little_like(heard, accepted):
+    return any(difflib.SequenceMatcher(None, heard, sound(answer), autojunk=False).ratio() >= FAR_SOUND for answer in accepted or ())
+
+
+def gives_up(text, word="", missed=()):
+    """Whether he says he does not know the word, or wants to be told. Inside a longer line that may be about something
+    else, the microphone or what to say to it, so there the word has to be among those the tutor calls missed."""
+    if tells(text) or control(text) == GIVE_UP:
+        return True
+    return bool(_NOT_KNOWN.search(plain(text, fold=False))) and sound(word) in map(sound, missed)
+
+
+def holds_word(text, word, reading=""):
+    """Whether a line of his holds a word, as written, by its reading or inflected: かわいくない holds かわいい."""
+    text = str(text or "")
+    if not SCRIPT.search(text):
+        return False
+    if word in text and len(word) > 1 or any(word in pair for pair in furigana.lemmas(text)):
+        return True
+    wanted = sound(reading or word)
+    if len(wanted) <= TINY_SOUND:
+        return False
+    return len(wanted) >= LONG_WORD and furigana.hiragana(reading or word) in furigana.hiragana(furigana.in_kana(text)) or any(sound(found) == wanted for pair in furigana.lemmas(text) for found in pair)
+
+
+def in_sentence(text, word, reading=""):
+    """Whether he used a word in a line of his own, more than the word alone, said twice or with a polite end."""
+    if not holds_word(text, word, reading):
+        return False
+    mine = {sound(word), sound(reading or word)}
+    return any(SCRIPT.search(form) and form not in _GLUE and form not in word and form not in reading and sound(form) not in mine
+               for _, form in furigana.lemmas(text))
 
 
 def asked(text):

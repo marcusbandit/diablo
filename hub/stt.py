@@ -234,7 +234,7 @@ def _post(b, data, filename, language="", words=()):
     return str(body.get("text", "")).strip(), _language(body.get("language") or body.get("language_code")), model
 
 
-def _heard(b, data, filename, expect, meaning):
+def _heard(b, data, filename, expect, meaning, readings=None):
     """(text, language, model) from one backend. While expect, the Japanese asked for, is open, the
     clip is heard as Japanese, and as English too, so what was plainly English stays so."""
     if not expect:
@@ -249,7 +249,7 @@ def _heard(b, data, filename, expect, meaning):
 
     japanese, _, model = _post(b, data, filename, "ja")
     english = _post(b, data, filename, "en")[0]
-    text = japanesefirst.pick(english, [lambda: (japanese, None)], expect, biased=told, meaning=meaning)
+    text = japanesefirst.pick(english, [lambda: (japanese, None)], expect, biased=told, meaning=meaning, kept=readings)
     return text, "ja" if answers.SCRIPT.search(text) else "en", model
 
 
@@ -258,12 +258,12 @@ def transcribe(data, filename):
     return text, language
 
 
-def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning=""):
+def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning="", readings=None):
     """(text, language, backend). skip names backends the caller already knows are likely out,
     the desk's own Whisper after gvoice failed; they are tried last instead of first. caller, such
     as phone, picks transcription.<caller>.backends when that is set, so a paid service can serve
     the phone while the desk stays on the free ones. expect is the Japanese an open practice question
-    asks for, and meaning its English."""
+    asks for, meaning its English, and readings a list that gets every way the clip was heard."""
     skipped = []
     empty = None
     backends = configured(caller=caller)
@@ -274,7 +274,7 @@ def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning=""):
             continue
         start = time.monotonic()
         try:
-            text, language, model = _heard(b, data, filename, expect, meaning)
+            text, language, model = _heard(b, data, filename, expect, meaning, readings)
         except ERRORS as error:
             _failed(b, error)
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):

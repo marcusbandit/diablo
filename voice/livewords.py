@@ -47,6 +47,11 @@ def model_dir():
     return Path(os.environ.get("DIABLO_LIVEWORDS_MODEL") or Path(home) / "diablo" / "livewords-model")
 
 
+def japanese_model_dir():
+    home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(os.environ.get("DIABLO_LIVEWORDS_JAPANESE_MODEL") or Path(home) / "diablo" / "livewords-japanese-model")
+
+
 def coach_model_dir():
     home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
     return Path(os.environ.get("DIABLO_LIVEWORDS_COACH_MODEL") or Path(home) / "diablo" / "livewords-coach-model")
@@ -70,21 +75,22 @@ def connect():
     return link
 
 
-def read_japanese(audio, connect=connect):
-    """What diablo-livewords hears in a finished clip told it is Japanese, "" when there is no speech
-    in it, or None when it cannot say. A service from before it could reads the clip as any other and
-    marks no line "whole", which is no answer."""
+def read_japanese(audio, connect=connect, expect=()):
+    """What diablo-livewords hears in a finished clip told it is Japanese, as {text, second, told}: text of its
+    first reader, "" when there is no speech, second of the reader for short words, and told of that one
+    when it is told the words of expect. None when it cannot say. A service from before it could reads the clip as any
+    other and marks no line "whole", which is no answer."""
     try:
         with connect() as link:
             link.settimeout(WHOLE_S)
-            link.sendall(json.dumps({"language": JAPANESE, "whole": True}).encode() + b"\n")
+            link.sendall(json.dumps({"language": JAPANESE, "whole": True, "expect": list(expect)[:4]}).encode() + b"\n")
             link.sendall((np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes())
             link.shutdown(socket.SHUT_WR)
             data = b""
             while more := link.recv(65536):
                 data += more
         reply = json.loads(data.splitlines()[-1])
-        return str(reply.get("text") or "") if reply.get("whole") else None
+        return {key: str(reply.get(key) or "") for key in ("text", "second", "told")} if reply.get("whole") else None
     except (OSError, ValueError, IndexError, AttributeError):
         return None
 

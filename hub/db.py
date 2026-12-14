@@ -521,6 +521,16 @@ def supersede(message_ids, by):
         _conn.commit()
 
 
+def set_answered_by(message_ids, reply_id):
+    """Writes meta.answered_by on lines of his that the reply to an earlier line answers too (hub/followup.py)."""
+    with _lock:
+        _conn.executemany(
+            "UPDATE messages SET meta = json_set(COALESCE(meta, '{}'), '$.answered_by', ?) WHERE id = ?",
+            [(reply_id, message_id) for message_id in message_ids if message_id is not None],
+        )
+        _conn.commit()
+
+
 def set_message_origin(message_id, origin):
     """Writes meta.origin on one message: where the line came from (hub/origin.py)."""
     with _lock:
