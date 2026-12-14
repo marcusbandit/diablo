@@ -14,6 +14,7 @@ round one until he draws a bigger round mouth for お.
 import logging
 import re
 import threading
+import time
 from collections import namedtuple
 
 log = logging.getLogger("diablo.morae")
@@ -43,9 +44,6 @@ _SOFT = frozenset("kgnhbpmrtdvf")
 NASAL, STOP, LONG, PAUSE = "N", "Q", "-", "|"
 _SPECIAL = {"ン": NASAL, "ッ": STOP, "ー": LONG, "〜": LONG, "～": LONG}
 
-_DRAWN = {"イ": "e", "ウ": "o"}
-_OWN_BEAT = ("ー", "イ", "ィ", "ェ", "ォ")
-
 _VOICELESS = frozenset({"k", "s", "sh", "t", "ch", "ts", "h"})
 _VOICELESS_NEXT = _VOICELESS | {"f", "p", STOP}
 
@@ -58,18 +56,28 @@ _SOFT_PHONES = {"k": "kʲ", "g": "ɡʲ", "n": "nʲ", "h": "ç", "b": "bʲ", "p":
 _SCRIPT = "ぁ-ゖゝゞァ-ヿㇰ-ㇿ㐀-䶿一-鿿ｦ-ﾟ々"
 _DIGITS = "0-9０-９"
 _JAPANESE = re.compile(f"[{_SCRIPT}]")
-_RUNS = re.compile(f"(?:(?<![A-Za-z{_DIGITS}])[{_DIGITS}]+(?=[{_SCRIPT}]))?"
+_MARKS = ".,:%\uff0e\uff0c\uff1a\uff05"
+_RUNS = re.compile(f"(?:(?<![A-Za-z{_DIGITS}{_MARKS}])[{_DIGITS}][{_DIGITS}{_MARKS}]*(?=[{_SCRIPT}]))?"
                    f"[{_SCRIPT}][^A-Za-z]*")
-_NIHON = re.compile("日本")
+_NUMBER = re.compile(f"[^A-Za-z]*[{_DIGITS}][^A-Za-z]*")
+_HIRAGANA = re.compile("[\u3041-\u3096]+")
+_DRAWN = re.compile("([エケセテネヘメレゲゼデベペェ])イ(?![イー])")
 
 Mora = namedtuple("Mora", "consonant vowel soft", defaults=(False,))
 Sound = namedtuple("Sound", "phone shape lips long", defaults=(False, False))
 _lock = threading.Lock()
 _reader = []
+_retry = [0.0]
+RETRY = 300
 
 
 def japanese(text):
     return bool(_JAPANESE.search(str(text or "")))
+
+
+def number(word):
+    """Whether the word is a number with no letters of its own, which a Japanese line says in Japanese."""
+    return bool(_NUMBER.fullmatch(word))
 
 
 def runs(word):
@@ -86,17 +94,21 @@ def runs(word):
 
 
 def _load():
-    """OpenJTalk's reader, loaded once, or None where it is not installed."""
-    if not _reader:
+    """OpenJTalk's reader, or None. Without the package that is for good; a dictionary that could not be
+    fetched is tried again after RETRY seconds."""
+    if not _reader and time.monotonic() >= _retry[0]:
         try:
             import pyopenjtalk
 
-            pyopenjtalk.g2p("あ")
+            pyopenjtalk.run_frontend("あ")
             _reader.append(pyopenjtalk)
-        except Exception as error:
-            log.warning("no Japanese reader for the mouth, only kana is read: %s", type(error).__name__)
+        except ImportError:
+            log.warning("pyopenjtalk is missing: the mouth reads only kana")
             _reader.append(None)
-    return _reader[0]
+        except Exception as error:
+            log.warning("no Japanese reader for the mouth yet, only kana is read: %s", type(error).__name__)
+            _retry[0] = time.monotonic() + RETRY
+    return _reader[0] if _reader else None
 
 
 def warm():
@@ -106,20 +118,33 @@ def warm():
 
 def read(text):
     """The text as it is said, in katakana: kanji read out, the particle は as ワ, long vowels as ー.
-    Without the reader only the kana that are written count. 日本 is にほん in everyday speech, where
-    OpenJTalk says ニッポン."""
+    Without the reader only the kana that are written count."""
     with _lock:
         reader = _load()
-        text = _NIHON.sub("にほん", text)
-        said = reader.g2p(text, kana=True) if reader else text
-    return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in said)
+        words = reader.run_frontend(text) if reader else [{"string": text, "pron": text, "pos": "記号"}]
+    return _katakana("".join(map(_said, words)))
+
+
+def _said(word):
+    """One word of OpenJTalk's as it is said. A word it knows only in hiragana keeps its えい, which is a
+    long え as in せんせい, where the two of 食べて and いる stay apart. 日本 alone is にほん in everyday
+    speech and ニッポン to OpenJTalk."""
+    if word["pos"] == "記号":
+        return word["string"]
+    said = word["pron"].replace("’", "")
+    if word["string"].startswith("日本"):
+        return said.replace("ニッポン", "ニホン")
+    return _DRAWN.sub(r"\1ー", said) if _HIRAGANA.fullmatch(word["string"]) else said
+
+
+def _katakana(text):
+    return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in text)
 
 
 def morae(kana):
-    """Katakana as its morae: きゃ is one, and so are ん, っ and ー. えい and おう are said as long vowels,
-    which the reader leaves as written in some words. Punctuation is one PAUSE."""
+    """Katakana as its morae: きゃ is one, and so are ん, っ and ー. Punctuation is one PAUSE."""
     out = []
-    for i, char in enumerate(kana):
+    for char in kana:
         if char in _SMALL and out and out[-1].vowel in VOWELS:
             last = out.pop()
             consonant = "w" if last.consonant == "" and last.vowel == "u" or char == "ヮ" else last.consonant
@@ -129,8 +154,6 @@ def morae(kana):
         elif char in _SPECIAL:
             if _SPECIAL[char] != LONG or out and out[-1].vowel != PAUSE:
                 out.append(Mora("", _SPECIAL[char]))
-        elif out and out[-1].vowel == _DRAWN.get(char) and kana[i + 1:i + 2] not in _OWN_BEAT:
-            out.append(Mora("", LONG))
         elif char in KANA:
             out.append(Mora(*KANA[char]))
         elif not char.isspace() and not char.isalnum() and out and out[-1].vowel != PAUSE:

@@ -57,9 +57,8 @@ class SpecialMoraTest(unittest.TestCase):
     def test_a_long_vowel_is_held(self):
         self.assertEqual(shown("コーヒー"), ["oo", "ee"])
         self.assertTrue(morae.sounds("コー")[-1].long)
-        self.assertEqual(shown("センセイ"), ["mid", "h", "mid"])
+        self.assertEqual(shown("センセー"), ["mid", "h", "mid"])
         self.assertEqual(shown("ガッコウ"), shown("ガッコー"))
-        self.assertEqual(shown("デイイ"), ["mid", "ee"])
 
     def test_a_silent_vowel_gets_no_mouth(self):
         self.assertEqual(shown("デス。"), ["mid"])
@@ -81,17 +80,40 @@ class ReadTest(unittest.TestCase):
         with mock.patch.object(morae, "_reader", [None]):
             self.assertEqual(morae.read("たべます"), "タベマス")
 
-    def test_the_reader_says_kanji_and_nihon_the_everyday_way(self):
-        reader = SimpleNamespace(g2p=mock.Mock(return_value="ニホンゴ"))
+    def said(self, *words):
+        parts = [{"string": string, "pron": pron, "pos": pos} for string, pron, pos in words]
+        reader = SimpleNamespace(run_frontend=lambda text: parts)
         with mock.patch.object(morae, "_reader", [reader]):
-            self.assertEqual(morae.read("日本語"), "ニホンゴ")
-        reader.g2p.assert_called_once_with("にほん語", kana=True)
+            return morae.read("".join(string for string, _, _ in words))
+
+    def test_nihon_is_said_the_everyday_way_and_its_compounds_as_the_reader_has_them(self):
+        self.assertEqual(self.said(("日本", "ニッポン", "名詞"), ("です", "デス’", "助動詞")), "ニホンデス")
+        self.assertEqual(self.said(("日本海", "ニホンカイ", "名詞")), "ニホンカイ")
+
+    def test_ei_is_long_inside_a_word_and_never_across_two(self):
+        self.assertEqual(self.said(("せんせい", "センセイ", "名詞")), "センセー")
+        self.assertEqual(self.said(("毛糸", "ケイト", "名詞")), "ケイト")
+        self.assertEqual(self.said(("食べ", "タベ", "動詞"), ("て", "テ", "助詞"), ("い", "イ", "動詞"), ("ます", "マス’", "助動詞")),
+                         "タベテイマス")
+
+    def test_punctuation_comes_through(self):
+        self.assertEqual(self.said(("はい", "ハイ", "感動詞"), ("。", "、", "記号")), "ハイ。")
+
+    def test_a_dictionary_that_did_not_come_is_asked_for_again(self):
+        broken = SimpleNamespace(run_frontend=mock.Mock(side_effect=[OSError("offline"), []]))
+        with mock.patch.dict("sys.modules", pyopenjtalk=broken), mock.patch.object(morae, "_reader", []), \
+                mock.patch.object(morae, "_retry", [0.0]), mock.patch.object(morae.time, "monotonic", side_effect=[10.0, 10.0, 20.0, 400.0]):
+            self.assertIsNone(morae._load())
+            self.assertIsNone(morae._load())
+            self.assertIs(morae._load(), broken)
 
     def test_a_word_splits_by_script(self):
         self.assertEqual(morae.runs("食べます。"), [(True, "食べます。")])
         self.assertEqual(morae.runs("食べますmeans"), [(True, "食べます"), (False, "means")])
         self.assertEqual(morae.runs("3時"), [(True, "3時")])
         self.assertEqual(morae.runs("T3の"), [(False, "T3"), (True, "の")])
+        for word in ("1,000円です", "3.5度", "10:30に", "100%です"):
+            self.assertEqual(morae.runs(word), [(True, word)])
 
 
 class PacedTest(unittest.TestCase):
@@ -152,7 +174,7 @@ class AlignerTest(unittest.TestCase):
         self.aligner = mouth.Aligner()
         self.tokenizer = Tokenizer()
         self.aligner._proc = SimpleNamespace(tokenizer=self.tokenizer)
-        phones = {"t", "uː"} | {s.phone for kana in morae.KANA for s in morae.sounds(kana)}
+        phones = {"t", "uː", "ɴ"} | {s.phone for kana in morae.KANA for s in morae.sounds(kana)}
         self.aligner._vocab = {phone: i for i, phone in enumerate(sorted(phones))}
         patched = mock.patch.object(morae, "_reader", [None])
         patched.start()
@@ -169,6 +191,17 @@ class AlignerTest(unittest.TestCase):
         self.assertEqual(mouth.as_said("That was sugoi desu ne, really."), ["That", "was", "すごい", "です", "ね,", "really."])
         self.assertEqual(mouth.as_said("Very well, sir!"), ["Very", "well,", "sir!"])
         self.assertEqual(mouth.as_said("sugoi desu ne", "da"), ["sugoi", "desu", "ne"])
+
+    def test_a_reading_of_several_words_moves_no_other_word(self):
+        with mock.patch.object(mouth.pronunciation, "whole", return_value="Hey, ヤマボックス is up."):
+            self.assertEqual(mouth.as_said("Hey! yama box is up!"), ["Hey!", "ヤマボックス", "", "is", "up!"])
+
+    def test_a_number_alone_is_japanese_only_in_a_japanese_line(self):
+        with mock.patch.object(morae, "read", return_value="サン、") as read:
+            self.assertEqual(self.aligner._targets("3、", "ja")[1], [0] * 3)
+            read.assert_called_once_with("3、")
+        self.aligner._targets("3,", "en")
+        self.assertEqual(self.tokenizer.read, [("en-us", "3")])
 
     def test_the_reader_goes_back_to_english_after_another_language(self):
         self.aligner._targets("goddag", "da")

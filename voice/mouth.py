@@ -31,7 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hub import pronunciation
+from hub import pronunciation, saying
 
 from . import morae, state as vstate
 
@@ -204,12 +204,13 @@ class Aligner:
                 beats.append(beat)
 
         for index, word in enumerate(as_said(text, lang)):
-            if not morae.japanese(word):
+            counted = lang == "ja" and morae.number(word)
+            if not morae.japanese(word) and not counted:
                 word = word.strip(_PUNCTUATION)
                 for phone in self._phonemes(word, espeak) if word else []:
                     add(index, phone)
                 continue
-            for is_japanese, part in morae.runs(word):
+            for is_japanese, part in [(True, word)] if counted else morae.runs(word):
                 if is_japanese:
                     for beat in morae.sounds(morae.read(part)):
                         add(index, beat.phone, beat)
@@ -328,7 +329,8 @@ _aligner = Aligner()
 
 def as_said(text, lang="en"):
     """The words of text.split(), with Japanese as the voice was given it: an English reply's romaji and
-    listed readings as kana (hub/pronunciation.py). Every other word stays as written."""
+    listed readings as kana (hub/pronunciation.py). Every other word stays as written. A reading of several
+    words, or for several, sits on the first of them."""
     shown = text.split()
     if lang != "en":
         return shown
@@ -336,14 +338,16 @@ def as_said(text, lang="en"):
         said = pronunciation.whole(text).split()
     except ValueError:
         return shown
-    out = list(shown)
-    for tag, a, b, c, d in difflib.SequenceMatcher(a=shown, b=said, autojunk=False).get_opcodes():
+    out, calm = list(shown), saying.calm(text).split()
+    if len(calm) != len(shown):
+        calm = shown
+    for tag, a, b, c, d in difflib.SequenceMatcher(a=calm, b=said, autojunk=False).get_opcodes():
         if tag != "replace" or not morae.japanese("".join(said[c:d])):
             continue
         if b - a == d - c:
             out[a:b] = [new if morae.japanese(new) else old for old, new in zip(shown[a:b], said[c:d])]
         else:
-            out[a:b] = ["".join(said[c:d])] + [""] * (b - a - 1)
+            out[a:b] = [" ".join(said[c:d])] + [""] * (b - a - 1)
     return out
 
 

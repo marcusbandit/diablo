@@ -272,7 +272,8 @@ then gives each mora the mouth of its vowel:
 - The lips close (`rest`) for ま, ば, ぱ and ヴ, and for an ん or っ right before one of them.
 - わ and ふ start on the small round mouth. No other consonant has a mouth of its own.
 - Small ゃ ゅ ょ and ァ ィ ゥ ェ ォ belong to the mora before them, whose vowel they replace.
-- A long vowel (ー, おう, えい) and a vowel said twice hold one mouth.
+- A long vowel (ー, おう, the えい of せんせい) and a vowel said twice hold one mouth. The い of ている is a word of its
+  own and shows.
 - い and う between two voiceless sounds, as in した, and the す that ends です and ます are not voiced. They
   get no mouth, and the one before them holds.
 - A mouth shows for at least 80 ms, two drawings at 24 frames a second, else it is skipped. Closed lips
