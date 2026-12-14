@@ -949,11 +949,12 @@ def hears(question, text):
     return approval.reads(text, [json.loads(key) for key in question.get("runs") or []], question["question"])
 
 
-def astray(question, about="", to=None, skip=None, unheard=()):
+def astray(question, about="", to=None, skip=None, unheard=(), spoken=False):
     """Why a line of his cannot be meant for this plain question, or "". about is the text it replies to or
     the question it was heard after, to the persona he spoke to, skip the id the line is already stored under,
-    unheard the ids of replies that are stored but not said to him yet."""
-    from . import proactive
+    unheard the ids of replies that are stored but not said to him yet. A spoken line answers a message the
+    hub sent by itself only when that was said aloud or the line was heard right after it."""
+    from . import approval, heard as listening, proactive
 
     asker = asked_by(question)
     reply = db.get_message(question["message"]) if question.get("message") else None
@@ -962,6 +963,8 @@ def astray(question, about="", to=None, skip=None, unheard=()):
     cut = (reply.get("meta") or {}).get("cut_off")
     if reply["id"] in unheard or isinstance(cut, dict) and not asks_it(" ".join(cut.get("heard") or []), question):
         return "he spoke before he had heard the question to its end"
+    if spoken and not about and reply.get("source") not in approval.HIS and listening.aloud(reply.get("meta")) in (None, "none"):
+        return "the question was written to him and not said, so his spoken line may be about something else"
     if to and asker and personas.valid(to) not in (None, asker):
         return "he was talking to the other one of you"
     if about and not asks_it(about, question) and " ".join(about.split()) not in " ".join(full_line(question).split()):
@@ -974,6 +977,19 @@ def astray(question, about="", to=None, skip=None, unheard=()):
         if proactive.is_turn(message) or message.get("role") == "assistant" and "?" in str(message.get("text") or ""):
             return "something else was said after the question, so his line may be about that"
     return ""
+
+
+def take_back(conv, text, now=None):
+    """A no or a stop of his after he said yes to a plain question takes back what has not run yet."""
+    from . import plainyes
+
+    now = time.time() if now is None else now
+    if not plainyes.takes_back(text):
+        return
+    for question in listed(("answered",), conv):
+        answer = question.get("answer") or {}
+        if question.get("plain") and answer.get("yes") and now - float(answer.get("at") or 0) <= TTL_S:
+            _change(question, "answered", now, expect="answered", answer=dict(answer, yes=False), why=f"he took it back: {plainyes.quoted(text)}")
 
 
 def close(question, why, now=None):

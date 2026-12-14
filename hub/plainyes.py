@@ -7,7 +7,9 @@ other things leaves the yes alone, and a word that could limit it, put it off or
 Only a few turns of phrase with a no in them are known to be about something else: a closing "no?" or
 "right?", "no problem", "so you don't have to ...", "don't ask me again", "without the cards", "tell me when
 it is done". They are set aside first, unless they name something the command names. Whatever is left with a
-"not", a "but", an "after" or a time of day in it counts as a limit, and so does a question back. So a doubt refuses, and the reason says which word it was.
+"not", a "but", an "after" or a time of day in it counts as a limit, and so does a question back.
+What is left then has to be known: the yes again, the words of the question or the command, or a request that is plainly
+about something else (beyond). Any other word is no yes. So a doubt refuses, and the reason says which word it was.
 """
 
 import re
@@ -28,10 +30,10 @@ BACK = re.compile(r"(?:(?:and|but|so|oh|um|uh|well|og|men) )*(?:what|what's|what
 NO = re.compile(r"(?:no|nope|nah|not|never|don't|dont|do not|stop|cancel|abort|leave (?:it|that|them)|skip (?:it|that)|forget (?:it|that|about it)"
                 r"|hell no|no way|absolutely not|nej|næ|ikke|aldrig|lad være)\b", re.I)
 
-REST = r"[^,.;:!?\n]*"
+REST = r"(?:(?!\b(?:but|and|wait|until|till|unless|if|only|before|after|now|later|tonight|tomorrow|men|og|vent)\b)[^,.;:!?\n])*(?=\s*(?:$|[,.;:!?\n]|\b(?:and|but|og|men)\b))"
 NEGATED = r"(?:don't|dont|do not|never|stop|without|needn't|no need to|no need for|no more|no|instead of|ikke|uden)"
 BETWEEN = (r"(?: (?:you|ever|even|always|just|keep|have to|need to|want to|want|like|need|use|using|show|showing|send|sending|give|giving|put|rely on|relying on"
-           r"|bother with|me|with|the|these|those|this|that|any|a|an|more|such|silly|option|options))*")
+           r"|bother with|ask|asking|me|with|the|these|those|this|that|any|a|an|more|such|silly|option|options))*")
 END = r"(?=\s*(?:$|[,.;:!?\n]|(?:and|just|so|again|please|anymore|any more|next time|in the future|from now on|og|bare)\b))"
 ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"(?<=\w)\s*[,.;]?\s+(?:no|right|okay|ok|yeah|yes|isn't it|don't you think|nej|ikke|ikke også|ikke sandt)\s*\?+\s*$",
@@ -41,7 +43,7 @@ ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"\b" + NEGATED + r"(?: (?:you|ever|even|have to|need to|keep|always|to))* (?:ask|asking|spørge?)\b"
     r"(?: (?:me|mig|again|igen|about|it|this|that|these|those|every|time|each|for|permission|next|anymore|any more|lov))*" + END,
     r"\b" + NEGATED + BETWEEN + r" (?:cards?|buttons?|multiple choice|pop-?ups?)\b" + END,
-    r"\bas soon as (?:possible|you can)\b",
+    r"\b(?:as soon as (?:possible|you can)|that(?:'s| is) (?:exactly )?what i want)\b",
     r"\b(?:tell me|let me know|say so|report back|ping me|notify me|text me|message me)"
     r"(?: (?:when|once|after|as soon as) (?:it|they|that|you|everything|all|it's|it is|it has|they're|they are|they have|that's|that is|you're|you are|everything is|all is)"
     r"(?: all)?(?: been)? (?:done|finished|finishes|completes?|completed|removed|gone|over|through)"
@@ -73,6 +75,21 @@ run start stop restart reload reboot shutdown enable disable mask unmask remove 
 clean clear clone copy move make mount umount unmount status apply create edit write read open close kill hold keep leave skip cancel abort
 user users group system service services file files folder package packages command commands card cards option options line machine box
 true false none auto force quiet verbose""".split())
+
+
+KNOWN = set("""a an the it its them they that this these those all both everything whole lot of on in at from for to with here there i you we us
+me my your m s re ll ve d am is are be will can may should want let go going ahead just really finally already again too also as well right away now
+today please sir thanks thank sure agree trust fine good great ok okay correct perfect exactly happy do run execute carry out through commands command
+machine computer box line yes yeah then diablo milim absolutely definitely certainly obviously course permission have
+den det dem de alle alt nu i på her der du jeg vi må kan skal gerne bare fint godt tak også maskinen computeren""".split())
+VERBS = tuple(set(group.split()) for group in (
+    "remove delete uninstall purge clear clean wipe erase drop get rid rm rns rs unlink prune fjern slet afinstaller ryd",
+    "restart reboot reload bounce genstart", "install add update upgrade apt pacman dnf installer opdater", "start enable activate tænd",
+    "stop disable kill shutdown", "copy cp move mv", "write save edit tee", "mount", "create mkdir make"))
+EXTRA = re.compile(r"(?:figure out|fix|sort out|dim|turn (?:on|off|up|down)|play|remind|remember|buy|order|note|improve|learn|dæmp|husk|køb|spil|fiks)\b", re.I)
+CHANGES = set("""command commands line path typo spelling name flag option version script file what why how whether which who where
+kommandoen linjen stien hvad hvorfor hvordan""".split())
+TAKES_BACK = re.compile(r"\b(?:stop|wait|hold|cancel|abort|never ?mind|forget (?:it|that|about)|don't|dont|do not|undo|take (?:it|that) back|changed my mind|vent|lad være|glem det)\b", re.I)
 
 
 class Heard(NamedTuple):
@@ -124,9 +141,9 @@ def partial(said, commands, asked=""):
     return sorted(used) if any(not one & said for one in touched) else []
 
 
-def limit(text, commands=(), asked=""):
+def limit(text, commands=(), asked="", names=()):
     """What in these words of his limits, puts off or withdraws a yes, as a reason, or "" when nothing does.
-    commands is what would run, each as its words, and asked the question he answered."""
+    commands is what would run, each as its words, asked the question he answered and names the machines he has."""
     text = plain(text)
     if not text:
         return ""
@@ -148,12 +165,38 @@ def limit(text, commands=(), asked=""):
     if "?" in rest or any(BACK.match(opened(clause)[1]) for clause in re.split(r"[,.;:!\n]+|\band\b|\bog\b", rest)):
         return f"he asked something back: {quoted(text)}"
     part = partial(set(words(text)), commands, asked)
-    return f"he named only part of what it touches, {', '.join(part)}: {quoted(text)}" if part else ""
+    if part:
+        return f"he named only part of what it touches, {', '.join(part)}: {quoted(text)}"
+    more = beyond(rest, commands, asked, names)
+    return f"there is more in his answer than a yes, {quoted(more)}: {quoted(text)}" if more else ""
+
+
+def beyond(text, commands, asked, names=()):
+    """The first part of his answer that neither repeats the yes in known words nor plainly asks for something
+    else as well, such as the lights, or "". A word nobody listed is a reason to ask again, never to run."""
+    own = {word for command in commands for part in command for word in words(part)} | set(words(asked))
+    allowed = KNOWN | own | {word for name in names for word in words(name)}
+    for group in VERBS:
+        if group & own:
+            allowed |= group
+    for clause in re.split(r"[,.;:!?\n]+|\b(?:and|og)\b", text):
+        clause = re.sub(r"^(?:(?:also|then|so|just|please|too|plus|også|så|bare) )+", "", opened(clause)[1], flags=re.I).strip()
+        unknown = set(words(clause)) - allowed
+        if unknown and not (EXTRA.match(clause) and not set(words(EXTRA.sub("", clause, count=1))) & CHANGES and not named(clause, commands)):
+            return clause
+    return ""
+
+
+def takes_back(text):
+    """Whether a later line of his withdraws a yes he gave: a no, or a short line with a stop in it."""
+    text = plain(text)
+    return bool(NO.match(opened(text)[1])) or len(words(text)) <= 10 and bool(TAKES_BACK.search(text))
 
 
 def orders(after, commands, asked):
     """Whether the words after a verb such as stop name what the commands work on, so the verb is the order itself."""
-    said = set(words(re.split(r"[,.;:!?\n]", after)[0]))
+    first = re.match(r"\s+(?:(?:the|that|this|those|these|my|old|den|det|de)\s+)*([\w-]+)", after)
+    said = set(words(first[1])) if first else set()
     touched = set().union(*targets(commands))
     return bool(said & (touched | {word for word in words(asked) if len(word) > 2 and word not in COMMON and any(word in one or one in word for one in touched)}))
 
@@ -176,8 +219,8 @@ def opened(text):
         rest = rest[found.end():]
 
 
-def read(text, commands=(), asked=""):
-    """What a whole line of his says to "shall I run this?", where asked is how it was asked."""
+def read(text, commands=(), asked="", names=()):
+    """What a whole line of his says to "shall I run this?", where asked is how it was asked and names the machines he has."""
     text = plain(text)
     kind, rest = opened(text)
     if not kind:
@@ -189,5 +232,5 @@ def read(text, commands=(), asked=""):
             return Heard("no", f"he said no: {quoted(text)}") if NO.match(rest) else Heard("", f"his answer was no clear yes: {quoted(text)}")
     if text.endswith("?") and (not words(rest) or re.fullmatch(r"(?:no|right|okay|ok|nej|ikke)\s*\?+", rest, re.I)):
         return Heard("", f"he asked rather than said yes: {quoted(text)}")
-    why = limit(text, commands, asked)
+    why = limit(text, commands, asked, names)
     return Heard("", why) if why else Heard("yes")

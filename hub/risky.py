@@ -147,7 +147,7 @@ def in_command(command):
         raise Unclear("delete", "use the T3 tool itself, so it is clear what goes")
     if name not in READERS and "pull_request_merge" in line:
         raise Unclear("merge", "use gh pr merge with the number and -R owner/name")
-    if speaks_for_him(name, words, line):
+    if speaks_for_him(name, words, "\n".join(filter(None, (line, command.stdin)))):
         raise Unclear("answer", "only he answers a question or speaks in his own name; wait for his answer")
     if name.startswith("t3") and len(words) > 1:
         thing = next((word.rstrip("s") for word in words if word.rstrip("s") in ("project", "thread", "worktree")), "")

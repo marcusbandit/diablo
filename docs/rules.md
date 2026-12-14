@@ -63,10 +63,15 @@ His very next line settles the question. hub/plainyes.py reads it, with no model
   that you don't have to ask again, no?".
 - A word that could limit it, put it off or withdraw it makes it no yes, such as but, only, if, after, wait,
   tonight, in the morning or not, and so does naming only part of what the command touches or another machine, or asking something back.
+- What is left has to be known: the yes again, the words of the question or the command, or a request plainly about
+  something else, such as the lights. Any other word is no yes.
 - "Sure" or "definitely" counts only when it stands alone or a yes follows, since both open many lines that are no yes.
 - Only his own line counts, sent from his apps, his voice or Telegram. The locked desk cannot give it. A line
   he says before the question reached him or was said to its end, after something else was asked or said, as a reply to another message, or to the
   other persona does not count either.
+
+A no or a stop after his yes takes back what has not run yet. A spoken yes to a question the hub sent by itself
+counts only once that was said aloud.
 
 The yes covers the whole line as it was asked, so a loop over another list or a pipe from another file needs its own.
 When in doubt it is no yes, and a turn that fails ends the question. The question is then over, the turn carries a note with the reason, and Diablo asks again.

@@ -3005,7 +3005,9 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     section = sections.live(body.section.strip() or sections.MAIN_ID)
     if section is None:
         raise HTTPException(status_code=404, detail="no such section")
-    return {"stopped": await brains.stop(sections.conv_for(section["id"]), body.persona or None)}
+    conv = sections.conv_for(section["id"])
+    await asyncio.to_thread(questions.take_back, conv, "stop")
+    return {"stopped": await brains.stop(conv, body.persona or None)}
 
 
 @app.post("/v1/brain/reset")

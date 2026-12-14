@@ -52,6 +52,7 @@ REFUSING = re.compile(r"^\W*(?:no|nope|not|don'?t|never|wait|later|nej|ikke|aldr
 HOLDING = re.compile(r"^\W*(cancel|stop|skip|leave|keep|abort|deny|decline|reject|dismiss|annuller|lad|behold|afvis|afbryd)\b", re.I)
 BETWEEN = {"pull", "request", "requests", "pr", "prs", "number", "no", "nr", "nummer", "s", "the", "repo", "repository", "its"}
 IN = {"in", "on", "for", "from", "of", "i", "på", "til", "fra"}
+FEEDS = re.compile(r"[$`<(]|\{\}|(?<!\|)\|(?!\|)|\bxargs\b|\bparallel\b")
 HARMLESS = re.compile(r"^(?:-y|--yes|--noconfirm|--no-pager|--now|--no-ask-password|-n|-q|--quiet|-v|--verbose|-f|-r|-rf|-fr|-h)$")
 
 
@@ -72,7 +73,7 @@ def given(action, conv, now=None, line=None):
     try:
         if action.kind == "merge" and standing(conn, action.where):
             return "standing"
-        for source in his_words(conn, talk, key or "main", action, now):
+        for source in his_words(conn, talk, key or "main", action, now) if not loose(action, line) else ():
             if not used(source, action):
                 return source
         for source in his_answers(conn, talk, action, now, line):
@@ -234,7 +235,7 @@ def deletes(said, action):
 
 def runs(sentence, action):
     said = words(sentence)
-    if loose(action) or not {"sudo", "root"} & set(said) and "as admin" not in sentence.lower():
+    if not {"sudo", "root"} & set(said) and "as admin" not in sentence.lower():
         return False
     wanted = [word for word in action.words if not HARMLESS.match(word)]
     if not wanted or any(mark in " ".join(wanted) for mark in (";", "|", "&", "$(", "\n", ">", "<")):
@@ -284,18 +285,20 @@ def asked_for(card, action, line=None):
         return action.key in (card.get("runs") or []) and line is not None and tuple(line) == (card.get("command"), card.get("machine") or "")
     if not isinstance(card.get("approval"), dict) or not shows(card, action):
         return False
-    return not loose(action) or line is not None and line[0] in shown_texts(card)
+    return not loose(action, line) or line is not None and line[0] in shown_texts(card)
 
 
-def loose(action):
-    """Whether a command as root takes words from a variable, a loop or find, which its own words do not tell."""
-    return action.kind == "root" and any(mark in word for word in action.words for mark in ("$", "`", "{}"))
+def loose(action, line=None):
+    """Whether a command as root takes words or input from the rest of its line: a variable, a loop, a pipe,
+    a file or xargs, which its own words do not tell."""
+    return action.kind == "root" and bool(FEEDS.search(line[0] if line else " ".join(action.words)))
 
 
 def shown_texts(card):
     approval = card["approval"]
     full = approval.get("whole") or approval
-    return {str(text or "").strip().strip("`") for text in (full.get("body"), *(field.get("value") for field in full.get("fields") or []))}
+    texts = [str(text or "").strip() for text in (full.get("body"), *(field.get("value") for field in full.get("fields") or []))]
+    return {text.strip().strip("`") for given in texts for text in (given, *given.splitlines(), *re.findall(r"`([^`]+)`", given))}
 
 
 def no_yes(card, action, now):
@@ -326,7 +329,7 @@ def no_yes(card, action, now):
     if action.kind != "root":
         return f"his answer has more to it: {plainyes.quoted(added)}" if NOTHING.search(added) else ""
     runs = [json.loads(action.key)]
-    return plainyes.limit(added, asked_words(card, runs), str(card.get("question") or "")) or strange(added, runs)
+    return plainyes.limit(added, asked_words(card, runs), " ".join([str(card.get("question") or ""), label]), machines()) or strange(added, runs)
 
 
 def asked_words(card, runs):
@@ -344,9 +347,15 @@ def asked_words(card, runs):
 
 def reads(text, runs, asked=""):
     """hub/plainyes.py on a whole line of his about these commands, each as its action's key holds it."""
-    found = plainyes.read(text, [shlex.split(run[3]) for run in runs], asked)
+    found = plainyes.read(text, [shlex.split(run[3]) for run in runs], asked, machines())
     other = strange(text, runs) if found.said == "yes" else ""
     return plainyes.Heard("", other) if other else found
+
+
+def machines():
+    from . import fleet
+
+    return (*fleet.FLEET, *fleet.LOCAL)
 
 
 def strange(text, runs):
