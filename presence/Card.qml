@@ -16,6 +16,7 @@ Rectangle {
     readonly property alias pageSlot: pageSlot
     property string said: ""
     property bool unsent: false
+    property var spoken: null              // his words as they come, for the practice card
     // A reply he says aloud follows his voice line by line (Captions.qml) instead of showing
     // its whole text at once; one that never got a line shows its text.
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
@@ -214,6 +215,7 @@ Rectangle {
                 style: card.style
                 readings: card.readings
                 info: card.info.practice ?? ({})
+                spoken: card.spoken
             }
         }
 

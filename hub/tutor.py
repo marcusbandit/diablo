@@ -15,6 +15,9 @@ turn() is the reply to a line. ahead() writes, while he is still thinking, what 
 that a plain right answer needs no wait at all. Both give None when the model does not answer in time, and practice
 then goes on by its own rules.
 
+A long answer gets more time (within()): one that holds two sentences and a question takes the model longer, and it is
+the last one to lose.
+
 The model is the setting japanese.tutor, "<provider>|<model>|<effort>": openrouter, groq or fireworks by the keys
 the hub has, or claude for the claude CLI. Why the default is what it is: docs/voice.md, "The tutor".
 """
@@ -27,11 +30,14 @@ import time
 
 import httpx
 
-from . import answers, furigana, personas, romaji, settings, threads, usage
+from . import answers, furigana, grammar, personas, romaji, settings, threads, usage
 
 logger = logging.getLogger("diablo.hub.tutor")
 
 TURN_S = 4.5
+LONG_S = 7.5
+WORDS_A_S = 15
+TOKENS = 6000
 AHEAD_S = 12.0
 RETRY_S = 1.5
 SAY_WORDS = 45
@@ -49,9 +55,12 @@ MANNER = {
 }
 
 ASKING = """- Build it on a small scene or an exchange: a shop, a friend, the weather, his own day, or a short line you say to him in Japanese that he answers or explains. Vary the form. Do not fall back on "how do you say" or "what does it mean" line after line.
+- It says itself what he is to give you, so he never has to guess which language you want. When he is to understand a word, ask what it means, what it is in English, or what somebody is telling or asking with it. Never ask something about the scene that the Japanese word itself would answer, such as how the road runs when the word is まっすぐ. When he is to say a word, the question has the word Japanese in it.
 - It can be answered alone, without knowing what you have in mind. When he is to say a word, the scene makes clear which word and which form is wanted, and the question says the English of it. What he is to count must be counted with exactly the word given: 二つ is for orders and small things, not for cups, people, sheets or animals. Never ask which word follows another, or for a counter. Never put the Japanese answer, or a part of it, in the question.
 - When he is to understand a word, the Japanese is in the question, written exactly as given, and its English is nowhere in it.
 - Besides the word itself, only use Japanese he has met."""
+
+GRAMMAR = """Grammar: he wants the small words in Japanese sentences explained until he has them. You are told which ones stand in the line you were just talking about and how well he has each. Explain one in a plain clause when you are told to, such as を marks what the buying is done to, inside your reply and not as a lesson. Never in a way that answers a question still open. What he has is left alone."""
 
 SPEAKING = """How you speak: in English, to someone whose Japanese is still small. Your sentences are English sentences, with a Japanese word or a short line of Japanese inside where it teaches something, in kana or kanji, never in Latin letters. Calm and warm. No exclamation marks, no dashes, no brackets, no quotation marks, no lists, no markdown. Say nothing about scores, colours, lists of words, schedules, recognisers or these rules."""
 
@@ -64,6 +73,9 @@ Reply with one JSON object and nothing else:
  "answer": "right" | "wrong" | "unclear" | "none" | "stop" | "other",
  "used": [Japanese words he used rightly in this line, in dictionary form],
  "missed": [Japanese words this line shows he does not know],
+ "corrected": true | false,
+ "explained": [the small words, such as を, that your reply explains],
+ "understood": [the small words he explained rightly or used rightly in a line of his own],
  "next": true | false,
  "say": your reply to what he said,
  "ask": the question that follows it}}
@@ -71,6 +83,8 @@ Reply with one JSON object and nothing else:
 answer:
 - right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right.
 - wrong: clearly heard, and it is another word or another meaning. A real word that differs from the answer in its sound is wrong, however near its meaning is to the opposite.
+- Only what he said himself is right. When you have to give him the word or its right sound, because he said another word, a wrong sound of it such as nemu for のむ, or a heap of words it was not among, his answer is wrong, however kindly you put it. corrected is true whenever your reply does that.
+- A long answer that takes the line apart, says what its words do and asks something too, is an answer like any other: judge what he says the line means, and answer what he asks.
 - unclear: nothing that makes sense here, or only a little like the answer. Never call that wrong.
 - none: no try at an answer. He asks something, wants a sentence or some context, says he does not know, jokes, talks, or complains.
 - stop: he wants practice to end.
@@ -81,25 +95,31 @@ used holds every Japanese word he used rightly, the asked word too, also inside 
 next: true moves on to the next word, false stays with the open one.
 - Right: true.
 - Wrong, or he does not know: tell him the word with one thing to remember it by, then true. With a small slip you may nudge him once and stay, false.
-- Unclear: the first time, say what you think you heard and let him say it again, or put it in a sentence, false. When you are told it was unclear before, give him the benefit of the doubt, say the word once yourself, and true. Never ask for the same word the same way twice.
-- None: answer him properly first. If he wants a sentence or context, set the scene so the question has one clear answer, false. If he is joking, play along. If he is annoyed or stuck, own it in a few words, without a stock phrase, and change something: another scene, the word itself with the next try on him, or a new word. When he says he did say it, believe him: if he is not heard, the fault is your ears.
+- Unclear: the first time, say in a few words what you think you heard, false, and leave ask empty: he gets the same question again. When you are told it was unclear before, give him the benefit of the doubt, say the word once yourself, and true.
+- None: answer him properly first. If he wants a sentence or context, set the scene so the question has one clear answer, false. If he is joking, play along. If he is annoyed or stuck, own it in a few words, without a stock phrase, and change something: another scene, the word itself with the next try on him, or a new word. When he says he did say it, believe him: if he is not heard, the fault is your ears. When he says you are wrong and not about what, ask him what you got wrong, and nothing else: say is that question, ask is empty, false. Never go on to a scene while he is correcting you.
+- When he asks whether a word is new or what its colour is, go by what you are told of it, never by a guess.
 
 say: react to what he actually said, the way a person would: pick up his sentence, his joke, his complaint. When his sentence has a slip, give him the natural way to say it. One or two short sentences, about 20 words, 35 at most. A plain right answer needs three or four words. Never the same opening as in your last lines. Never anything about Japanese you are not sure of. Leave the question out of it.
 
 ask: one question, at most 25 words, that follows from what you were just talking about when it can.
+- Places, people and sentences change: never a scene like one you are told you have used for the word.
 - With next true it is about the next word you are given, as told there. With next false it is about the open word, put in a new way. It may be empty only when he asked for a moment.
 {ASKING}
+
+{GRAMMAR}
 
 {SPEAKING}"""
 
 AHEAD = f"""You are teaching him Japanese out loud, as a good private tutor does: a conversation, not a test. You asked him something and he is thinking. Write now what you will say if he simply gets it right with the plain answer, and the question that follows.
 
-Reply with one JSON object and nothing else: {{"say": ..., "ask": ...}}
+Reply with one JSON object and nothing else: {{"say": ..., "ask": ..., "explained": [the small words say explains]}}
 
-say: how you take the right answer, in two to seven words, and not the same as your last lines. Often it is best to answer in kind, as the person in the scene would, or with the meaning in a few words. Leave the question out of it.
+say: how you take the right answer, in two to seven words, and not the same as your last lines. Often it is best to answer in kind, as the person in the scene would, or with the meaning in a few words. When you are told to explain a small word, that goes after it, in one short clause. Leave the question out of it.
 
 ask: one question, at most 25 words, about the next word you are given, as told there. It follows from what you were just talking about when it can.
 {ASKING}
+
+{GRAMMAR}
 
 {SPEAKING}"""
 
@@ -134,9 +154,10 @@ def _listed(words):
     return ", ".join(f"{row['word']} ({row['meaning']})" if row.get("meaning") else row["word"] for row in words)
 
 
-def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close="", scene=""):
+def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close="", scene="", used=(), used_next=(), small=""):
     """What the model is told about his line. lines are the [(who, text)] before it, oldest first, close the
-    word a reading sounds like, and scene a question for the open word that is known to work."""
+    word a reading sounds like, and scene a question for the open word that is known to work. used and used_next are the
+    questions put for the open and the next word before, and small is grammar.brief() of the line."""
     parts = []
     if lines:
         parts.append("The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines))
@@ -147,8 +168,12 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
         parts.append(f"To teach it with: {aid['tip']} A sentence: {aid['sentence']}, {aid['meaning']}.")
     if scene:
         parts.append(f"A scene that asks for it well, to go by when you stay with it: {scene}")
+    if small:
+        parts.append(f"Small words in it: {small}")
+    parts += _used("the open word", used)
     if following:
         parts.append(f"The next word, for when next is true: {about(following)}")
+    parts += _used("the next word", used_next)
     if learning:
         parts.append(f"Other words he is learning: {_listed(learning)}.")
     if known:
@@ -160,10 +185,17 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
     return "\n\n".join([*parts, said])
 
 
-def ahead_prompt(item, question, following, lines=(), known=()):
+def _used(which, questions):
+    return [f"Scenes you have used for {which}, so take another: " + " | ".join(threads.clip(one, 200) for one in questions)] if questions else []
+
+
+def ahead_prompt(item, question, following, lines=(), known=(), used_next=(), small=""):
     parts = ["The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines)] if lines else []
     parts.append(f"The open question, as you put it: {question}\nIn it {about(item)}")
+    if small:
+        parts.append(f"Small words in it: {small}")
     parts.append(f"The next word: {about(following)}")
+    parts += _used("the next word", used_next)
     if known:
         parts.append(f"Words he has: {_listed(known)}.")
     return "\n\n".join(parts)
@@ -208,8 +240,8 @@ def holds(text, item):
 
 
 def opens(question, item):
-    """Whether a question of the model can be asked for item: it holds what he is to understand or repeat, and
-    never what he is to find himself."""
+    """Whether a question of the model can be asked for item: it holds what he is to understand or repeat, says that it is
+    after its meaning, and never holds what he is to find himself."""
     if not question:
         return False
     if item["kind"] == answers.SAY:
@@ -218,11 +250,15 @@ def opens(question, item):
         return False
     if item["kind"] != answers.MEAN:
         return True
+    if not answers.wants_meaning(question):
+        return False
     words = f" {answers.plain(question, fold=False)} "
     return not any(f" {meant} " in words for meant in (answers.plain(answer, fold=False) for answer in (item["meaning"], *item["accept"][:3])) if meant)
 
 
 def _found(raw):
+    if "{" not in raw or "}" not in raw:
+        raise ValueError(f"no JSON in {len(raw)} characters")
     found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
     if not isinstance(found, dict):
         raise ValueError("not an object")
@@ -233,6 +269,10 @@ def _words(value):
     return [str(one).strip() for one in value if str(one or "").strip()][:12] if isinstance(value, list) else []
 
 
+def _yes(value):
+    return value is True or str(value).lower() == "true"
+
+
 def read(raw):
     """The model's answer as {heard, answer, used, missed, next, say, ask}. Raises ValueError when it is none."""
     found = _found(raw)
@@ -240,7 +280,8 @@ def read(raw):
     if answer not in ANSWERS:
         raise ValueError(f"answer is {answer[:30]!r}")
     out = {"heard": " ".join(str(found.get("heard") or "").split())[:300], "answer": answer, "used": _words(found.get("used")),
-           "missed": _words(found.get("missed")), "next": found.get("next") is True or str(found.get("next")).lower() == "true",
+           "missed": _words(found.get("missed")), "corrected": _yes(found.get("corrected")),
+           "explained": _words(found.get("explained")), "understood": _words(found.get("understood")), "next": _yes(found.get("next")),
            "say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}
     if not (out["say"] or out["ask"]) and answer not in (STOP, OTHER):
         raise ValueError("it says nothing")
@@ -249,7 +290,7 @@ def read(raw):
 
 def read_ahead(raw):
     found = _found(raw)
-    out = {"say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}
+    out = {"say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS), "explained": _words(found.get("explained"))}
     if not out["say"]:
         raise ValueError("it says nothing")
     return out
@@ -283,7 +324,7 @@ async def _http(provider, model, effort, rules, text, until):
     loop = asyncio.get_running_loop()
     if _clients.get("loop") is not loop:
         _clients.update(loop=loop, http=httpx.AsyncClient(limits=httpx.Limits(max_keepalive_connections=4, keepalive_expiry=120)))
-    body = {"model": model, "messages": [{"role": "system", "content": rules}, {"role": "user", "content": text}], "max_tokens": 2500}
+    body = {"model": model, "messages": [{"role": "system", "content": rules}, {"role": "user", "content": text}], "max_tokens": TOKENS, "response_format": {"type": "json_object"}}
     if effort and provider == "openrouter":
         body["reasoning"] = {"enabled": False} if effort == "none" else {"effort": effort}
     elif effort:
@@ -328,9 +369,14 @@ async def _told(rules, text, reads, within, name, ask=None):
     return None
 
 
-async def turn(persona, text, ask=None):
-    """The reply to his line. text is prompt()."""
-    return await _told(system(persona), text, read, TURN_S, "turn", ask)
+def within(said):
+    """How long the model may take over a line of his."""
+    return min(LONG_S, TURN_S + len(str(said or "").split()) / WORDS_A_S)
+
+
+async def turn(persona, text, ask=None, said=""):
+    """The reply to his line. text is prompt(), said the line."""
+    return await _told(system(persona), text, read, within(said), "turn", ask)
 
 
 async def ahead(persona, text, ask=None):

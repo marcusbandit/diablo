@@ -495,13 +495,17 @@ presence draw them natively.
 The coach mode session (docs/voice.md). Nothing of it is in the messages.
 
 - `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
-  ("asking" or "paused"), started, right, missed, item, was, lines}`. `item` is the open question without its
+  ("asking" or "paused"), started, right, missed, item, was, last, lines}`. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
   they would give it away. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
   word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
   `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
-  line he answered last, `{id, line, meaning, right, colour, pitch}`, with the colour his answer gave it, or null. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
-  session.
+  line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, colour, word, small, pitch}`. `said` is his answer and
+  `understood` what it was taken for, empty when that is the same. `mark` is how it went: `right`, `corrected` (with help, so neither right nor missed),
+  `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `word` `{word, reading, meaning}` of its word when the line holds
+  more, and `small` the small words in it he is still learning, `[{word, does}]`. `session.last` is the last thing he said,
+  `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id}`.
+  The outer `last` is the score of the last session.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
   first. `ruby` is the word's `[base, reading]` pairs, one per kanji run and none over kana (Furigana above). `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
@@ -830,10 +834,11 @@ to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until t
 on each change, and `off` when they stop. The answer carries `guests`, whether guest mode is on, which
 stops the ears keeping near misses (docs/ears.md, "Near misses, judged by him").
 
-`POST /v1/ears/words {"id", "text", "seq", "persona", "section", "over"}` (hub token only) is how the
+`POST /v1/ears/words {"id", "text", "seq", "persona", "section", "over", "noise"}` (hub token only) is how the
 ears send what he has said so far while he is still speaking; it goes out as `live_words` events. `seq` goes up with
-each post, so an older one arriving late is ignored. `over` takes the words down. The answer's `taken` is
-false once the utterance is over: its chat request came in, or it was taken down.
+each post, so an older one arriving late is ignored. `over` says no request comes of them: they end in a `final` event and are kept in the
+conversation, with `text` in their place when it is there; `noise` with it takes them down instead. The answer's `taken` is
+false once the utterance is over.
 
 `POST /v1/ears/duck {"keep_up": bool}` (hub token only) keeps other sound up on the desktop for the
 rest of the spoken conversation, or turns it down again. It goes out as a `duck` event that
@@ -1182,11 +1187,12 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `live_words`: what he is saying at his desk right now, word by word, for a screen to show as his own
   growing message. `{"kind": "live_words", "id", "text", "persona", "section", "state", "ttl_s",
   "since"}`. `text` is all of it so far. `state` is `live` while he speaks, `final` once `text` is the
-  full transcription, and `gone` when it came to nothing. `id` is the `client_id` of the message it turns
+  full transcription, also when nothing came of it, and `gone` when it was noise. `id` is the `client_id` of the message it turns
   into: drop the words when a stored message carries it. Drop them as well after `ttl_s` without a new
   event and when the stream breaks. `section` is `diablo`, or `practice` for an answer in Japanese
   practice, whose line carries the same `client_id` in `GET /v1/coach`. A client that connects mid
-  sentence gets the words so far first. They are never stored (hub/livewords.py).
+  sentence gets the words so far first. The live ones are never stored (hub/livewords.py); a line that got no answer is, with
+  `unanswered` in its meta.
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":

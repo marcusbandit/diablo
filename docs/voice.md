@@ -333,12 +333,19 @@ answers the question (`right`, `wrong`, `unclear`, `none`, `stop`, `other`), the
 next question. Code keeps the rest: which word is next, when it comes back, what is recorded, and when practice
 ends.
 
+- A long answer that mixes both languages gets more time (`tutor.within`), up to 7.5 s, and the tutor is told to take up every part
+  of it. A line nobody could make out gets the same question again, word for word.
+- A wrong word he was helped out of is `corrected`: no right answer and no miss, and it comes back for him to say by himself.
+  Nothing counts as right unless one of the ways he was heard holds the word.
+- "No, that's wrong" is about what the coach said. He is asked what was wrong with it, and the question stays open.
+- The tutor is told what he has done with the open word before and which colour his screen shows for it, so what it says
+  and what he sees agree.
 - A plain right answer needs no turn. Its reply and the next question are written by the tutor while he thinks
   (`ahead`), so they are as quick as before.
 - What the model says is made fit to be said (`tutor.usable`): no romaji, no dash, no shouting, not long. Its question is
   used only when it can be asked (`tutor.opens`): one for a meaning holds the word, and one for the Japanese never holds
   the answer. Otherwise the scene made beforehand is asked.
-- When it does not answer within 4.5 s, or there is no key, practice goes on by its own rules, described below, with
+- When it does not answer in time (4.5 s for a short line), or there is no key, practice goes on by its own rules, described below, with
   Haiku for what the matcher cannot settle.
 
 **The model** is the setting `japanese.tutor`, `<provider>|<model>|<effort>` (providers `fireworks`, `openrouter`, `groq`,
@@ -357,15 +364,21 @@ each:
 | GPT OSS 120B on Groq | | 17 | 5.28 s | |
 
 Opus writes the best replies and is too slow for talk. `python -m evals.tutor` on the Pi scores a model on invented
-lines of the same kinds, with `--model` to try another: the default got 105 of 105.
+lines of the same kinds, with `--model` to try another. With the harder lines of 2026-12-14 the default got 79 of 81, median 0.70 s,
+nine in ten within 1.5 s.
 
 **Every question has a scene** (hub/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
 the word has one clear form there. A bare word whose form hangs on what is counted or who is spoken to is never asked
-for. Any answer right for the question as asked counts, another word for the same too, which marks nothing.
+for. The scenes a word has had are kept for the session, and it gets another one the next time. Any answer right for the question as asked counts, another word for the same too, which marks nothing.
 
 **Using a word is the best proof that he has it.** The word in a sentence of his own, inflected or negated, is kept as
 `used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its
 separate days. Other words he has met that he uses in it are credited too, unless they stood in the question.
+
+**The small words are explained until he has them** (hub/grammar.py, setting `japanese.grammar`, `on` unless he takes it back, by
+voice too). For each of は, を, に and the rest the hub keeps when it was explained and when he showed he understands it. A new one
+is explained in a clause, one at a time; one he was told gets a few words; after three times of showing it, on more than one day or
+ten minutes after it was last explained, nothing more is said about it.
 
 **A miss needs a word that was heard.** It is one when the readings agree on another word (`answers.clearly_other`),
 whatever the model calls it, or he says he does not know it: in so many words, or inside a longer line when the tutor
@@ -422,8 +435,8 @@ ahead, so none of this waits for a model (hub/teaching.py): those of the everyda
 hub/practice_aids.py, Haiku writes those of any other word he has met in the background and the hub keeps
 them in `coach_aids`, and until it has, a practice line with the word in it or a plain frame stands in.
 
-**A missed word comes back** after about a minute, and when he has it then, once more three minutes later
-(`RETURN_S`). A right answer within 150 s of being told the word proves nothing and is kept as `told` (`told say` when he
+**A missed word comes back** after a minute and a half, and when he has it then, once more five minutes later
+(`RETURN_S` is 90 s, then 300 s), always with three other questions in between. A word comes up four times in a session at most. A right answer within 150 s of being told the word proves nothing and is kept as `told` (`told say` when he
 says it): it moves neither the colour nor the box. A right one after that is the recall that counts, and the word
 is done for the session. The return is announced as one from earlier, and on the recall that counts he hears
 that the word has stuck (`KEPT_IT`). What did not stick opens the next session.
@@ -461,7 +474,7 @@ any of it: a line it does not know, or reads another way than the practice line,
 
 **Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
 the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
-quiet, a return from another topic. A bare word with a question mark sounds the same for both, so there is none.
+quiet, a return from another topic. One that the tutor wrote without naming the language gets "In English." or "In Japanese." after it. A bare word with a question mark sounds the same for both, so there is none.
 
 **Every line he says gets something said back.** A repeat of the line to a meaning question, in Japanese, in
 romaji or as whatever English it sounds like, with "shall I say it again" or not, is told that the English is

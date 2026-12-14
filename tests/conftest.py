@@ -12,6 +12,8 @@ os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
 os.environ["DIABLO_SPOKEN"] = "off"
+# Tests never ask the Whisper of diablo-stt to read a line.
+os.environ["DIABLO_STT_URL"] = "http://127.0.0.1:9"
 # Tests never find this box's Fish Audio key in the keyring or the environment.
 os.environ["DIABLO_KEYRING"] = "off"
 os.environ.pop("FISH_API_KEY", None)
@@ -96,6 +98,17 @@ def no_haiku_in_tests(monkeypatch):
 
     monkeypatch.setattr(brains.Lanes, "fill_soon", lambda self: None)
     brains._lanes.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_whole_reading(monkeypatch):
+    """A test that wants a reading of the whole line patches voice.whole._post itself."""
+    try:
+        from voice import whole
+    except ImportError:
+        return
+    monkeypatch.setitem(whole._state, "until", 0.0)
+    monkeypatch.setattr(whole, "warm", lambda *a, **k: None)
 
 
 @pytest.fixture(autouse=True)

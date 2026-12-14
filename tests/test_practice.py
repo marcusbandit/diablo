@@ -168,7 +168,9 @@ class SessionCase(Base):
                 with self.subTest(line=line, kind=kind):
                     item = practice._item(source, kind, line)
                     scene = teaching.scene(item)
-                    self.assertTrue(tutor.opens(scene, item), scene)
+                    asked = practice._plainly(scene, item, {"phrases": []}, self.rng)
+                    self.assertTrue(tutor.opens(asked, item), asked)
+                    self.assertTrue(answers.wants_meaning(asked) if kind == answers.MEAN else "Japanese" in asked, asked)
                     self.assertEqual(tutor.usable(scene, tutor.ASK_WORDS), scene)
                     self.assertEqual(bool(answers.SCRIPT.search(scene)), kind == answers.MEAN)
         for line in (*practice_aids.AIDS, *practice_words.BY_LINE):
@@ -363,7 +365,7 @@ class SessionCase(Base):
         self.assertIsNone(out["coach"])
         kept = db.messages_since(0)
         self.assertEqual(len(kept), 1)
-        self.assertIn("Stuck: 天気. Not there yet: ", kept[0]["text"])
+        self.assertIn("You remembered: 天気. To practise more: ", kept[0]["text"])
         self.assertEqual(kept[0]["meta"]["kind"], "coach")
         self.assertFalse(coach.coaching())
         self.assertIsNone(self.state)

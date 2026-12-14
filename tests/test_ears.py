@@ -144,8 +144,8 @@ class KeptWords:
         self.ended.append("handed")
         return self.id
 
-    def drop(self):
-        self.ended.append("dropped")
+    def drop(self, text="", noise=False):
+        self.ended.append("gone" if noise else "kept")
 
 
 class TestRecordLiveWords(unittest.TestCase):
@@ -222,11 +222,11 @@ class TestTurnLiveWords(unittest.TestCase):
             ears.timed_turn(tl, None, mock.Mock(get=lambda: {"ears.turn_max_s": 20}), None, LevelVAD())
         return live.ended
 
-    def test_nothing_heard_takes_them_down(self):
-        self.assertEqual(self.run_turn(None, spoke=False), ["dropped"])
+    def test_words_that_came_to_nothing_are_kept(self):
+        self.assertEqual(self.run_turn(None, spoke=False), ["kept"])
 
     def test_noise_takes_them_down(self):
-        self.assertEqual(self.run_turn("a"), ["dropped"])
+        self.assertEqual(self.run_turn("a")[0], "gone")
 
     def test_a_request_hands_them_to_the_chat_before_the_turn_ends(self):
         self.assertEqual(self.run_turn("Turn on the lamp")[0], "handed")
@@ -241,9 +241,9 @@ class TestTurnLiveWords(unittest.TestCase):
         ended = []
         with mock.patch.object(tl, "save"), mock.patch.object(ears, "name_in_loop", lambda *a, **k: ended.extend(live.ended)):
             ears.name_break(None, None, None, None, None, None, mock.Mock(until=1.0), tl)
-        self.assertEqual(ended, ["dropped"])
+        self.assertEqual(ended, ["gone"])
 
-    def test_a_recording_that_fails_takes_them_down(self):
+    def test_a_recording_that_fails_keeps_them(self):
         from unittest import mock
 
         live = KeptWords()
@@ -256,7 +256,7 @@ class TestTurnLiveWords(unittest.TestCase):
                 mock.patch.object(ears, "set_state"), mock.patch.object(ears, "new_reply"), mock.patch.object(ears, "own_voice"):
             with self.assertRaises(OSError):
                 ears.loop_turn(None, mock.Mock(get=lambda: {}), None, None)
-        self.assertEqual(live.ended, ["dropped"])
+        self.assertEqual(live.ended, ["kept"])
 
 
 class TimedMic:

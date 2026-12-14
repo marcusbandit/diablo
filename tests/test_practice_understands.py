@@ -1,0 +1,224 @@
+"""What a practice session of 2026-12-14 got wrong, with invented lines: a long answer that was not understood, a miss
+that counted as right, questions that did not say what they wanted, and a word that came back in the same scene."""
+
+import asyncio
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from hub import answers, coach, db, furigana, grammar, green, practice, practice_lines, settings, tutor
+from tests.test_practice import NOW
+from tests.test_tutor import Case, reply
+
+DAY = 86400
+LONG = ("So 水 is the water, and ください is the polite bit at the end that asks for it, so water please, and the を is what I "
+        "am guessing at, it points at what I want, and would it still work without it?")
+
+
+class Talk(Case):
+    def question(self, text):
+        session, state = practice._open()
+        state["question"] = text
+        db.coach_save(session, state["persona"], state)
+        return text
+
+    def lines(self):
+        return practice.view()["session"]["lines"]
+
+
+class LongAnswerCase(Talk):
+    def test_a_long_answer_gets_more_time_than_a_word(self):
+        self.assertEqual(tutor.within("water"), tutor.TURN_S + 1 / tutor.WORDS_A_S)
+        self.assertEqual(tutor.within(LONG * 3), tutor.LONG_S)
+
+    def test_an_answer_the_model_cannot_write_down_is_asked_for_again(self):
+        ask = mock.AsyncMock(side_effect=["", reply("right", "Exactly, water.")])
+        found = asyncio.run(tutor.turn("milim", "prompt", ask, said=LONG))
+        self.assertEqual((found["answer"], ask.await_count), ("right", 2))
+
+    def test_without_the_model_the_meaning_in_a_long_answer_still_counts(self):
+        self.asks("水", answers.MEAN)
+        with mock.patch.object(practice, "SLOW_S", -1.0):
+            self.model.side_effect = RuntimeError("down")
+            out = self.he_says(LONG)
+        self.assertEqual(out["verdict"], answers.RIGHT)
+
+    def test_a_line_nobody_understood_gets_the_same_question_word_for_word(self):
+        self.asks("水", answers.MEAN)
+        asked = self.question("The waiter holds up a jug and I nod, お水. What did I just say?")
+        with mock.patch.object(practice, "SLOW_S", -1.0):
+            self.model.side_effect = RuntimeError("down")
+            out = self.he_says("the thing over there with the lid on it that he sells")
+        self.assertEqual((out["verdict"], out["say"][-1], out["coach"]["question"]), ("misheard", asked, asked))
+
+    def test_an_unclear_word_gets_the_same_question_too(self):
+        self.asks("寒い", answers.SAY)
+        asked = self.question("Your breath turns white at the bus stop. Tell me in Japanese that it is cold.")
+        out = self.he_says("Some we", "サムイー", answer="unclear", say="I heard something like サム.", ask="Once more, how do you say cold in Japanese?")
+        self.assertEqual(out["say"], ["I heard something like サム.", asked])
+
+
+class CorrectedCase(Talk):
+    def test_a_word_he_was_given_is_no_right_answer_and_no_miss(self):
+        for more in ({"say": "So close. It is 食べる, with a be."}, {"say": "So close, one sound off."}):
+            with self.subTest(**more):
+                self.asks("食べる", answers.SAY)
+                before = self.state["right"], self.state["missed"], self.tries("食べる")
+                self.model.side_effect, self.model.return_value = None, json.dumps({**json.loads(reply("right", **more)), "corrected": "食べる" not in more["say"]})
+                out = asyncio.run(practice.take("I would say kaeru kaeranai, for eating", now=NOW + 5, rng=self.rng, heard=("I would say kaeru kaeranai, for eating", "帰る帰らない"),
+                                                item_id=self.state["item"]["id"]))
+                self.assertEqual(out["verdict"], practice.CORRECTED)
+                self.assertFalse(out["was"]["right"])
+                self.assertEqual((self.state["right"], self.state["missed"], self.tries("食べる")), before)
+                self.assertIn("食べる", [back["item"]["target"] for back in (*self.state["again"], *self.state["late"])] + [self.state["item"]["target"]])
+
+    def test_a_word_he_said_himself_counts_whatever_else_he_said(self):
+        self.asks("食べる", answers.SAY)
+        out = self.he_says("Tomeru, no, taberu!", "止める、食べる", answer="right", say="食べる, there it is.", used=["食べる"])
+        self.assertEqual((out["verdict"], self.state["right"]), (answers.RIGHT, 1))
+
+
+class ObjectionCase(Talk):
+    def test_being_told_it_is_wrong_asks_what_is(self):
+        for text in ("No, that's not right.", "You got that wrong, listen.", "Wait, that is not what I said.", "Hey, you misheard me."):
+            with self.subTest(text=text):
+                item = self.asks("水", answers.MEAN)
+                asked = self.state["question"]
+                out = self.he_says(text)
+                self.assertEqual((out["verdict"], out["coach"]["id"], out["coach"]["question"]), (practice.OBJECTION, item["id"], asked))
+                self.assertIn(out["reply"], sum(practice_lines.WHAT_IS_WRONG.values(), ()))
+        self.model.assert_not_awaited()
+
+    def test_saying_what_is_wrong_goes_to_the_tutor(self):
+        for text in ("No, that's wrong, I said going home.", "That is the wrong train.", "What is wrong with it?"):
+            self.assertFalse(answers.objects(text), text)
+
+
+class QuestionCase(Talk):
+    def test_a_question_the_japanese_itself_answers_is_not_asked(self):
+        item = self.asks("水", answers.MEAN)
+        for question, good in (("The tap runs with 水 all day. So what runs?", False), ("I fill a glass and say 水. What is in the glass?", False),
+                               ("I fill a glass and say 水. What does it mean?", True), ("She hands me a glass and says 水. What is she telling me?", True),
+                               ("A child points at the pond and says 水. What is that in English?", True)):
+            self.assertEqual(tutor.opens(question, item), good, question)
+
+    def test_every_question_names_the_language_it_wants(self):
+        for kind, wanted in ((answers.SAY, "Japanese"), (answers.MEAN, "English")):
+            item = self.asks("お茶", kind)
+            self.assertIn(wanted, practice._question(item, self.state, self.rng))
+
+
+class HistoryCase(Talk):
+    def test_the_tutor_knows_what_he_has_done_with_the_word(self):
+        for days, right in ((3, False), (2, False), (1, True)):
+            coach.mark("安い", right, "やすい", "cheap", now=NOW - days * DAY)
+        told = practice._history(self.asks("安い", answers.MEAN), NOW)
+        self.assertIn("It is red on his screen", told)
+        self.assertIn("1 times right and 2 times wrong, the last time yesterday", told)
+        self.assertNotIn("never", told)
+        self.assertIn("never been asked", practice._history(self.asks("水", answers.MEAN), NOW))
+
+
+class GrammarCase(Talk):
+    def setUp(self):
+        super().setUp()
+        if not furigana.available():
+            self.skipTest("no reader for Japanese here")
+
+    def test_it_is_explained_then_hinted_at_then_left_alone(self):
+        line = "庭で本を読みます"
+        self.assertEqual(grammar.points(f"What does {line} mean?"), ["で", "を"])
+        self.assertIn("explain で now", grammar.brief(line))
+        grammar.note(told=["で", "を particle", "です"], now=NOW)
+        self.assertIn("Explained before", grammar.brief(line))
+        for days in (1, 2, 3):
+            grammar.note(shown=["で"], now=NOW + days * DAY)
+        self.assertEqual((grammar.standing("で"), grammar.standing("を")), (grammar.KNOWN, grammar.TOLD))
+        self.assertIn("say nothing about them: で", grammar.brief(line))
+
+    def test_the_wish_lasts_and_can_be_taken_back(self):
+        self.assertTrue(grammar.on())
+        self.asks("水", answers.MEAN)
+        self.he_says("Please stop explaining the particles to me.", answer="none", say="As you like.")
+        self.assertEqual((settings.get("japanese.grammar"), grammar.brief("庭で本を読みます")), ("off", ""))
+        self.he_says("Could you explain the grammar every time, until I have it?", answer="none", say="Gladly.")
+        self.assertTrue(grammar.on())
+        self.assertIsNone(answers.grammar_wish("The grammar in this one is odd."))
+
+    def test_the_tutor_is_told_and_what_it_explains_is_kept(self):
+        self.asks("水", answers.MEAN)
+        self.question("A thirsty hiker at the hut calls out 水をください. What does the hiker want?")
+        self.model.side_effect, self.model.return_value = None, json.dumps({**json.loads(reply("right", "Water it is, and を marks what you ask for.")), "explained": ["を"]})
+        asyncio.run(practice.take("You are after some of that water over there", now=NOW + 5, rng=self.rng, item_id=self.state["item"]["id"]))
+        self.assertIn("explain を now", self.asked_of_the_model())
+        self.assertEqual(grammar.standing("を"), grammar.TOLD)
+
+
+class SpacingCase(Talk):
+    def test_a_missed_word_waits_for_others_and_comes_in_another_scene(self):
+        self.asks("お茶", answers.MEAN)
+        first = self.state["question"]
+        self.he_says("Just tell me.", answer="none", say="It means tea.", moves=True)
+        seen, at = [], NOW + 10
+        for _ in range(9):
+            at += 40
+            item = self.state["item"]
+            if item["target"] == "お茶":
+                self.assertNotEqual(self.state["question"], first)
+                self.assertNotIn(first, self.state["question"])
+                break
+            seen.append(item["target"])
+            self.he_says(item["accept"][0], at=at, answer="right", say="Yes.", moves=True)
+        self.assertGreaterEqual(len(seen), practice.APART - 1)
+        self.assertLess(len(seen), 9)
+
+    def test_a_word_that_will_not_stick_rests_until_the_next_session(self):
+        item = self.asks("お茶", answers.MEAN)
+        _, state = practice._open()
+        state["times"]["お茶"] = practice.MOST
+        practice._comes_back(state, NOW)
+        self.assertEqual((state["late"], state["rest"]), ([], [item["target"]]))
+
+
+class WordsStayCase(Talk):
+    def test_what_he_said_is_on_screen_with_what_it_was_understood_as(self):
+        self.asks("寒い", answers.SAY)
+        out = self.he_says("Some we", "サムイー", answer="unclear", say="Once more?", heard="寒い")
+        last = out["coach"]["last"]
+        self.assertEqual((last["id"], last["text"], last["understood"], last["mark"]), (out["coach"]["id"], "Some we", "寒い", "unheard"))
+        self.assertEqual(self.lines()[-2]["understood"], "寒い")
+
+    def test_a_line_he_is_done_with_comes_with_all_there_is_to_know_of_it(self):
+        self.asks({"line": "お茶を飲みます", "reading": "おちゃをのみます", "meaning": "I drink tea", "accept": ["i drink tea"], "level": 1,
+                   "words": [{"word": "お茶", "reading": "おちゃ", "meaning": "tea"}]}, answers.MEAN)
+        was = self.he_says("I drink tea", at=5)["was"]
+        self.assertEqual((was["mark"], was["said"], was["meaning"]), ("right", "I drink tea", "I drink tea"))
+        self.assertEqual(was["word"], {"word": "お茶", "reading": "おちゃ", "meaning": "tea"})
+        self.assertEqual([one["word"] for one in was["small"]], ["を"])
+
+    def test_the_same_words_in_another_spelling_are_no_other_words(self):
+        self.assertEqual(practice._last("お金。", "おかね", "right")["understood"], "")
+        self.assertEqual(practice._last("It's water.", "it's water", "right")["understood"], "")
+
+    def test_a_line_for_a_question_that_is_over_is_kept(self):
+        self.asks("水", answers.MEAN)
+        asyncio.run(practice.take("that would be the kettle", now=NOW + 5, rng=self.rng, item_id="another"))
+        self.assertEqual([(line["text"], line["verdict"]) for line in self.lines() if line["role"] == "user"], [("that would be the kettle", "late")])
+
+    def test_his_words_about_the_open_word_stay_among_the_lines(self):
+        self.asks("水", answers.MEAN)
+        self.he_says("Is it milk?", answer="wrong", say="Not milk.", moves=False)
+        self.asks("水", answers.MEAN)
+        self.assertIn("Is it milk?", [line["text"] for line in self.lines()])
+
+    def test_the_end_says_plainly_what_he_knew(self):
+        for line in practice_lines.STUCK:
+            self.assertNotIn("stuck", line.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,7 +6,13 @@ A streaming transducer (NVIDIA Nemotron 3.5 ASR, 0.6B, int8, through sherpa-onnx
 CPU, apart from the ears and away from the GPU, so the full transcription never waits for it. It
 listens on a Unix socket only this user can open. One connection is one utterance: a line of JSON,
 {"language": "auto"}, then 16 kHz mono s16le audio; a line of JSON, {"text": "..."}, comes back each time
-the words grow. Nothing is written to disk or logged.
+the words change. Nothing is written to disk or logged.
+
+Everything he has said so far is also read again and again as a whole (Rereader, voice/whole.py), by the Whisper of
+diablo-stt on the GPU, which knows what a word meant once it has heard the rest. From its first reading on that is
+what shows, each line with "revise": true, settled so that only what two readings agree on rewrites an
+earlier word (livewords.settled). "said" in the request, in coach mode, is what he heard last. The readers below are what
+shows until then, and whenever that service is away or the GPU is full.
 
 In coach mode ({"language": "coach"}) he mixes Japanese into English, which the transducer cannot
 write: it picks one language for the whole utterance. There SenseVoice small (int8, CPU) reads the
@@ -38,7 +44,7 @@ from pathlib import Path
 import numpy as np
 
 from hub import japanesefirst
-from voice import config, livewords
+from voice import config, livewords, whole
 
 log = logging.getLogger("livewords")
 THREADS = int(os.environ.get("DIABLO_LIVEWORDS_THREADS", "2"))
@@ -56,6 +62,15 @@ PAD_S = 0.3
 LEAN = 2.0
 PATHS = 8
 SPOKEN = ("en", "ja")
+REREAD_S = 0.6
+REREAD_QUIET_S = 0.3
+REST = 3.0
+REST_MOST_S = 1.5
+FIRST_S = 0.7
+SECTION_S = 16.0
+SECTION_MOST_S = 27.0
+HELD_S = 1.8
+STALE_S = 5.0
 JAPANESE = "\u3000-\u30ff\u3400-\u9fff\uff00-\uffef"
 BETWEEN = re.compile(f"(?<=[{JAPANESE}]) +(?=[{JAPANESE}])")
 
@@ -240,9 +255,94 @@ class Whole:
         return out
 
 
+class Rereader:
+    """What he has said so far, read as a whole every REREAD_S while he goes on and once when he pauses, with a rest of
+    REST times as long as a reading took after it, so the GPU is never his alone. The first one waits for FIRST_S of talk:
+    Whisper makes words up from less. A line longer than SECTION_S is
+    closed at a pause: Whisper hears half a minute at a time, so what lies further back has had its best reading.
+    said is what he heard last, None when the talk is not about Japanese. needs_english says a Japanese word is
+    asked of him, which the readers of the bare sound know better: then a reading counts once there is a sentence of
+    English in it."""
+
+    def __init__(self, detector, said=None, needs_english=False, read=whole.read, clock=time.monotonic):
+        self.detector, self.said, self.needs_english, self.read, self.clock = detector, said, needs_english, read, clock
+        self.left = np.zeros(0, dtype=np.float32)
+        self.section, self.closed = [], []
+        self.heard = self.unread = self.quiet = 0
+        self.before = self.shown = self.doubted = ""
+        self.talked = 0
+        self.rest_until = 0.0
+        self.waits = None
+        self.began = False
+
+    def take(self, audio):
+        self.left = np.concatenate([self.left, audio])
+        while len(self.left) >= CHUNK:
+            chunk, self.left = self.left[:CHUNK], self.left[CHUNK:]
+            speech = self.detector.prob(chunk) > SPEECH
+            if not self.section and not speech:
+                continue
+            self.section.append(chunk)
+            if speech:
+                self.heard += CHUNK
+                self.talked += CHUNK
+                self.waits = self.waits or self.clock()
+            self.unread += CHUNK
+            self.quiet = 0 if speech else self.quiet + CHUNK
+
+    def due(self):
+        """Whether it is time for a reading: he has said more since the last one, and pauses or it has rested."""
+        if not self.heard:
+            return False
+        if self.quiet >= REREAD_QUIET_S * livewords.RATE:
+            return True
+        return self.talked >= FIRST_S * livewords.RATE and self.unread >= REREAD_S * livewords.RATE and self.clock() >= self.rest_until
+
+    def reading(self):
+        """The audio to read now, and whether the section closes with it."""
+        audio = np.concatenate(self.section)
+        closes = len(audio) >= SECTION_MOST_S * livewords.RATE or len(audio) >= SECTION_S * livewords.RATE and self.quiet >= REREAD_QUIET_S * livewords.RATE
+        self.heard = self.unread = 0
+        if closes:
+            self.section = []
+        return audio, closes
+
+    def again(self, audio):
+        """A reading of the audio, None when there is none to trust."""
+        began = self.clock()
+        text = self.read(audio, self.said)
+        self.rest_until = self.clock() + min(REST_MOST_S, REST * (self.clock() - began))
+        return text
+
+    def put(self, text, closes):
+        """The words after a reading, or None when they stay as they are."""
+        if not text:
+            return None
+        if whole.twice(text) and not whole.twice(self.doubted) and not closes:
+            self.doubted = text
+            return None
+        self.doubted = text
+        whole_text = " ".join([*self.closed, text])
+        if closes:
+            self.closed.append(text)
+        if self.needs_english and not self.shown and not whole.mostly_english(whole_text):
+            return None
+        self.began, self.waits = True, self.clock() if self.heard else None
+        shown, self.before = livewords.settled(self.shown, self.before, whole_text), whole_text
+        if shown == self.shown:
+            return None
+        self.shown = shown
+        return shown
+
+    def leads(self):
+        """Whether its words are the ones that show: not once he has talked on for STALE_S without a reading."""
+        return self.began and (self.waits is None or self.clock() - self.waits < STALE_S)
+
+
 class Server:
-    def __init__(self, recognizer, coach=None, japanese=None):
+    def __init__(self, recognizer, coach=None, japanese=None, rereader=None):
         self.recognizer = recognizer
+        self.rereader = rereader
         self.coach = coach
         self.japanese = japanese
         self.worker = ThreadPoolExecutor(1)
@@ -265,6 +365,21 @@ class Server:
             language = str(asked.get("without_coach") or "auto")
         return Utterance(self.recognizer, language)
 
+    async def tell(self, writer, text, revise):
+        writer.write(json.dumps({"text": text, "revise": True} if revise else {"text": text}).encode() + b"\n")
+        await writer.drain()
+
+    async def reread(self, again, writer, audio, closes):
+        """One reading of the whole line, beside the fast readers so neither waits for the other."""
+        try:
+            text = again.put(await asyncio.to_thread(again.again, audio), closes)
+            if text is not None and not writer.is_closing():
+                await self.tell(writer, text, True)
+        except OSError:
+            pass
+        except Exception:
+            log.exception("a reading of the whole line failed")
+
     async def serve(self, reader, writer):
         if self.open >= MAX_OPEN:
             writer.close()
@@ -275,17 +390,23 @@ class Server:
             utterance = await self.run(self.utterance, asked)
             if utterance is None:
                 return
-            held = b""
+            again = None if self.rereader is None or isinstance(utterance, Whole) else await self.run(self.rereader, asked)
+            held, reading, began, fast = b"", None, time.monotonic(), None
             while data := await reader.read(READ_BYTES * 16):
                 held += data
-                whole = len(held) // 2 * 2
-                audio = np.frombuffer(held[:whole], dtype="<i2").astype(np.float32) / 32768.0
-                held = held[whole:]
+                even = len(held) // 2 * 2
+                audio = np.frombuffer(held[:even], dtype="<i2").astype(np.float32) / 32768.0
+                held = held[even:]
                 text = await self.run(utterance.hear, audio)
+                if again is not None:
+                    fast = fast if text is None else text
+                    await self.run(again.take, audio)
+                    if (reading is None or reading.done()) and again.due():
+                        reading = asyncio.create_task(self.reread(again, writer, *again.reading()))
+                    waits = again.leads() or again.said is not None and not whole.away() and time.monotonic() - began < HELD_S
+                    text, fast = (None, fast) if waits else (fast, None)
                 if text is not None:
-                    line = {"text": text, "revise": True} if utterance.revises else {"text": text}
-                    writer.write(json.dumps(line).encode() + b"\n")
-                    await writer.drain()
+                    await self.tell(writer, text, utterance.revises or again is not None)
             if isinstance(utterance, Whole):
                 writer.write(json.dumps({**await self.run(utterance.said), "whole": True}).encode() + b"\n")
                 await writer.drain()
@@ -348,6 +469,25 @@ def japanese_readers(folder, silero, second_folder=None):
     return reader
 
 
+def rereaders(silero):
+    """A maker of Rereaders, or None without a speech detector."""
+    try:
+        from voice import vad
+
+        detector = vad.SileroVAD(silero)
+    except Exception:
+        log.exception("nothing is read again while he talks")
+        return None
+
+    def rereader(asked):
+        own = copy.copy(detector)
+        own.reset()
+        about = asked.get("language") in (livewords.COACH, livewords.JAPANESE)
+        return Rereader(own, str(asked.get("said") or "") if about else None, asked.get("language") == livewords.JAPANESE)
+
+    return rereader
+
+
 async def main(folder):
     began = time.monotonic()
     recognizer = load(folder)
@@ -360,7 +500,7 @@ async def main(folder):
     path.unlink(missing_ok=True)
     was = os.umask(0o177)
     try:
-        server = await asyncio.start_unix_server(Server(recognizer, coach, japanese).serve, path=str(path))
+        server = await asyncio.start_unix_server(Server(recognizer, coach, japanese, rereaders(silero)).serve, path=str(path))
     finally:
         os.umask(was)
     log.info("ready in %.1f s", time.monotonic() - began)

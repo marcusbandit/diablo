@@ -403,11 +403,17 @@ came back) shows its whole text at once, and so does a voiced card with no line 
 ### The practice card
 
 Japanese practice keeps one card up (presence/PracticeCard.qml, kind `practice`) that changes with each
-question: the line large with its reading, the English instead when he is to say it in Japanese, the colour of
+question. On top stands the question as it was asked, the line large with its reading, the colour of
 its word by dot and name (presence/WordColour.qml), its pitch accent as a staircase of kana beside it, or below
-when it does not fit (presence/PitchSteps.qml), how many were right and missed, and the last answer in its new
-colour, with the staircase when he had to say it himself. It never shows what he is asked for. It goes when practice
-ends or pauses.
+when it does not fit (presence/PitchSteps.qml), and how many were right and missed. Under it come his words
+(presence/Said.qml): live while he talks, then as they were heard, with what they were understood as when that is something
+else and how it went. They stay there through the thinking and the reply, until he says the next thing. Under a rule stands
+the line he answered last: his words, right or not, the line with reading and meaning, its new colour, the
+word it was for, and the small words in it he is still learning. Nothing above the rule tells the answer. The card goes when
+practice ends or pauses.
+
+Outside practice his words have a card of their own beside the orb. It stays for as long as his turn runs and the reply
+to it is up, and 8 s more, also when nothing came of them.
 
 ### Furigana over kanji
 

@@ -343,7 +343,7 @@ ShellRoot {
             onRead: line => root.hubLine(line)
         }
         onExited: {
-            root.hubWords = null;
+            root.wordsLeft();
             root.hubTurns = [];
             root.hubTasks = [];
             root.hubNeeds = [];
@@ -363,23 +363,30 @@ ShellRoot {
             root.wordsAt = Date.now() / 1000;
         }
         root.wordsDone = false;
-        if (root.hubWords?.state === "final")
-            wordsStand.restart();
-        else
-            wordsStand.stop();
+    }
+
+    // What he said stands for as long as anything comes of it: the thinking, the reply and its card. A
+    // practice card keeps it until he says the next thing.
+    readonly property bool wordsHeld: root.active || root.answers.some(c => c.kind === "reply" && (c.at ?? 0) >= root.wordsAt)
+
+    // Nothing more is heard of words that were still coming: they stay as they are.
+    function wordsLeft() {
+        if (root.hubWords && root.hubWords.state !== "final")
+            root.hubWords = Object.assign({}, root.hubWords, { state: "final" });
     }
 
     Timer {
         id: wordsStand
 
-        interval: 3500
+        interval: 8000
+        running: root.hubWords?.state === "final" && !root.wordsHeld && !root.wordsDone
         onTriggered: root.wordsDone = true
     }
 
     Timer {
         id: wordsClock
 
-        onTriggered: root.hubWords = null
+        onTriggered: root.wordsLeft()
     }
 
     Timer {
@@ -518,10 +525,16 @@ ShellRoot {
     readonly property var answers: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
     readonly property var wordsCard: {
         const card = root.wordsDone ? null : Cap.mine(root.hubWords, root.wordsAt);
-        const here = root.active || root.moment !== "" || (root.followCursor && lingerClock.running) || root.floating || root.answers.length > 0;
+        if (root.hubWords?.section === "practice" && root.answers.some(c => c.kind === "practice"))
+            return null;
+        const here = root.active || root.moment !== "" || (root.followCursor && lingerClock.running) || root.floating || root.answers.length > 0
+            || root.wordsShown === root.hubWords?.id;
         const inHistory = root.floating && (root.panelState.view ?? "settings") === "history";
         return card && here && !inHistory && !root.wasPutAway(card) ? card : null;
     }
+    property string wordsShown: ""
+    onWordsCardChanged: if (root.wordsCard)
+        Qt.callLater(() => root.wordsShown = root.hubWords?.id ?? "")
     readonly property var shown: Cap.among(root.answers, root.wordsCard)
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
@@ -1770,6 +1783,7 @@ ShellRoot {
                         lipsyncDelay: root.mouthDelayMs / 1000
                         info: JSON.parse(json)
                         unsent: root.unsent[info.id] === true
+                        spoken: root.hubWords
                         commands: cardCommands
                         readings: furigana
                         // The card nearest his face points its square corner at him.

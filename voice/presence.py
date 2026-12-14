@@ -199,26 +199,29 @@ def clear(kind="reply", persona=None):
                 or persona is not None and (personas.valid(c.get("persona")) or personas.DIABLO) != persona])
 
 
-PRACTICE_TTL_S = 90.0
+PRACTICE_TTL_S = 600.0
 
 
 def show_practice(item, was=None, persona=None):
-    """The one card of a Japanese practice session (voice/practice.py): the question that is open, and
-    the line he answered before it, each with the colour of its word and its pitch accent. It stays in place from question to question and goes when practice
-    waits or ends, when item is None."""
+    """The one card of a Japanese practice session (voice/practice.py): the question that is open with what he last said
+    to it, and the line he answered before it with his words, how it went, and its reading and meaning. It stays in place
+    from question to question and goes when practice waits or ends, when item is None."""
     if not item:
         clear("practice")
         return
-    say = item.get("kind") == "say"
+    say, question = item.get("kind") == "say", str(item.get("question") or "")
+    if say and item.get("line") and item["line"] in question:
+        question = ""
     with _lock, _file_lock():
         cards = _read()
         old = next((c for c in cards if c.get("kind") == "practice"), None)
         card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice", "title": "Japanese", "big": "", "lines": [],
                 "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"),
-                "practice": {"ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
+                "practice": {"id": item.get("id", ""), "question": question,
+                             "ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
                              "colour": item.get("colour", ""), "word": "" if say else item.get("word", ""),
                              "pitch": None if say else item.get("pitch"), "right": item.get("right", 0), "missed": item.get("missed", 0),
-                             "was": was or ((old or {}).get("practice") or {}).get("was")}}
+                             "last": item.get("last"), "was": was or ((old or {}).get("practice") or {}).get("was")}}
         _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 

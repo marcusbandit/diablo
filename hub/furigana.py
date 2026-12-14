@@ -104,6 +104,17 @@ def lemmas(text):
 
 
 @lru_cache(maxsize=512)
+def particles(text):
+    """The particles of a Japanese line as they are written, () without a reader."""
+    with _lock:
+        reader = _tokenizer()
+        if reader is None:
+            return ()
+        tokenizer, mode = reader
+        return tuple(m.surface() for m in tokenizer.tokenize(text, mode) if m.part_of_speech()[0] == "助詞")
+
+
+@lru_cache(maxsize=512)
 def _readings(text):
     pairs = []
     for surface, reading in _words(text):

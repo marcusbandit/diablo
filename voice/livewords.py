@@ -6,12 +6,15 @@ only and stands beside the real transcription: everything here runs on threads o
 never waited for, and any failure just means no live words.
 
 A LiveWords ends in one of two ways. hand_over() gives its id to the chat request, whose full
-transcription then takes the words' place on every screen; drop() takes them down."""
+transcription then takes the words' place on every screen. drop() says no request came of it: the words stay
+where they are and the hub keeps them, since he did say them, unless it was noise."""
 
+import difflib
 import json
 import logging
 import os
 import queue
+import re
 import socket
 import threading
 import time
@@ -36,6 +39,10 @@ LANGUAGE = "auto"
 COACH = "coach"
 JAPANESE = "japanese"
 WHOLE_S = 1.5
+FRESH = 4
+_LETTER = "\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f"
+_PIECE = re.compile(f"(\\s*)([{_LETTER}][^\\w\\s]*|(?:(?![{_LETTER}])\\S)+)")
+_MARKS = re.compile(r"[^\w]+")
 
 
 def socket_path():
@@ -68,6 +75,42 @@ def grown(shown, text):
     return shown + text[len(shown):]
 
 
+def _tokens(text):
+    """The text in the pieces it may change by: English words with what is written on to them, Japanese by the
+    letter, each with whether a space stands before it."""
+    return [(found[2], bool(found[1])) for found in _PIECE.finditer(str(text or ""))]
+
+
+def _key(token):
+    return _MARKS.sub("", token[0]).lower() or token[0]
+
+
+def _holds(tokens, some):
+    return not some or any(tokens[at:at + len(some)] == some for at in range(len(tokens) - len(some) + 1))
+
+
+def settled(shown, before, reading):
+    """The words to show once a reading of everything so far is in. before is the reading before it. The last FRESH
+    pieces and what comes after them follow the reading at once, since the end of a line is only half heard. An
+    earlier word changes when two readings in a row have it the same way, with the same words around it, so one that
+    changed its mind for a moment never shows, and a comma that comes and goes does not flicker."""
+    old, new, last = _tokens(shown), _tokens(reading), _tokens(before)
+    if not new:
+        return shown
+    keys, fresh, confirmed = [_key(token) for token in new], len(old) - FRESH, [_key(token) for token in last]
+    written = {token[0] for token in last}
+    out = []
+    for what, a, b, c, d in difflib.SequenceMatcher(None, [_key(token) for token in old], keys, autojunk=False).get_opcodes():
+        if what == "equal":
+            out += [one if one[0] == other[0] or a + at < fresh and other[0] not in written else other
+                    for at, (one, other) in enumerate(zip(old[a:b], new[c:d]))]
+        elif b > fresh or _holds(confirmed, keys[max(0, c - 1):d + 1]):
+            out += new[c:d]
+        else:
+            out += old[a:b]
+    return "".join((" " if space and at else "") + piece for at, (piece, space) in enumerate(out))
+
+
 def connect():
     link = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     link.settimeout(2)
@@ -97,28 +140,30 @@ def read_japanese(audio, connect=connect, expect=()):
 
 class LiveWords:
     """The words of one utterance as he says it. coach says coach mode is on, so he may mix Japanese
-    into it, and japanese that a Japanese answer was asked for. shows(text), when given, says whether
-    words may be shown at all yet."""
+    into it, japanese that a Japanese answer was asked for, and said is then what he heard last. shows(text), when
+    given, says whether words may be shown at all yet."""
 
     def __init__(self, cfg, persona="diablo", section="diablo", coach=False, japanese=False, shows=None,
-                 connect=connect, send=None):
+                 connect=connect, send=None, said=""):
         self.id = f"ears-{uuid.uuid4()}"
         self.cfg, self.persona, self.section = cfg, persona, section
         self.asks = {"language": COACH if coach else LANGUAGE}
         if japanese:
             self.asks = {"language": JAPANESE, "without_coach": "ja"}
+        if coach or japanese:
+            self.asks["said"] = str(said or "")
         self.shows = shows
         self._connect, self._send = connect, send or hubclient.live_words
         self._blocks = queue.Queue(QUEUED)
         self._lead, self._lead_n = [], 0
         self._new = threading.Condition()
         self._text, self._spoke, self._over, self._sent = "", False, False, False
-        self._started, self._link = False, None
+        self._started, self._link, self._behind = False, None, False
 
     def feed(self, block, speech=True, spoke=True):
         """A block of the turn, from the mic loop. Nothing is written down before there is speech in it,
         and nothing is sent before `spoke`, when record() itself takes it for talk."""
-        if self._over:
+        if self._over or self._behind:
             return
         if spoke and not self._spoke:
             with self._new:
@@ -137,17 +182,18 @@ class LiveWords:
         try:
             self._blocks.put_nowait(block)
         except queue.Full:
-            self.drop()
+            self._behind = True
 
     def hand_over(self):
         """The chat request goes out now, under this id; its text replaces the words."""
         self._end()
         return self.id
 
-    def drop(self):
-        """The turn came to nothing: the words go away. Nothing happens once they are handed over."""
+    def drop(self, text="", noise=False):
+        """The turn came to nothing. What he said is kept by the hub, as text when there is a full transcription of it,
+        and only noise goes away. Nothing happens once the words are handed over."""
         if self._end() and self._sent:
-            threading.Thread(target=self._take_down, name="livewords-drop", daemon=True).start()
+            threading.Thread(target=self._leave, args=(str(text or "").strip() or self._text, noise), name="livewords-drop", daemon=True).start()
 
     def _end(self):
         with self._new:
@@ -159,14 +205,14 @@ class LiveWords:
             pass
         return first
 
-    def _take_down(self):
+    def _leave(self, text, noise):
         for wait in (0, RETRY_S, RETRY_S * 2):
             time.sleep(wait)
             try:
-                self._send(self.cfg, self.id, over=True)
+                self._send(self.cfg, self.id, text, persona=self._said_to(text), section=self.section, over=True, noise=noise)
                 return
             except Exception as error:
-                log.debug("live words not taken down yet: %s", error)
+                log.debug("the hub has not kept the words yet: %s", error)
 
     def _listen(self):
         try:

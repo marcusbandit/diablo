@@ -99,15 +99,17 @@ its place in the same bubble. `record()` hands each block of the turn to a `Live
 (voice/livewords.py), which has it written down by diablo-livewords (docs/stt.md) and posts the words
 so far to the hub (`POST /v1/ears/words`, docs/api.md).
 
-- The words are for the eye only. They are never stored, never reach the brain, and nothing is decided
+- The words are for the eye only. They never reach the brain, and nothing is decided
   on them. The turn's end, its transcription and its request are the same with and without them.
 - Nothing is written down before there is speech in a turn the name, a follow-up window, practice or
   speech control opened, and nothing is sent before 0.2 s of it is his. Someone else's talk goes in as silence.
-- Words only get added (`livewords.grown`). What is shown never changes before the final. Coach mode
-  is the one exception: the phrase he is still saying may change until he pauses (docs/stt.md).
+- They correct themselves. Everything he has said so far is read again as a whole while he talks (docs/stt.md), and
+  `livewords.settled` takes it on calmly: the last words follow at once, an earlier one changes when two readings in a
+  row agree on it. Without diablo-stt words only get added (`livewords.grown`).
 - They carry the client id of the chat request, so every screen knows which stored line is the same one.
-  `answer_or_background` hands them over; a turn that ends any other way (heard nothing, noise, a
-  misfire, a goodbye, a command done on the desktop) takes them down.
+  `answer_or_background` hands them over. What he said never goes away unread: a turn that ends any other way (misheard,
+  cancelled, a goodbye, a command done on the desktop) leaves his words on the screens and in the conversation
+  (`server.keep_said`, with `unanswered` in the line's meta). Only noise, somebody else's voice and his bare name are taken down.
 - In speech control only a line said to him by name shows, the same test that decides what reaches Claude.
   Dictation and "animate me" show nothing.
 

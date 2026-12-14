@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/captions.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const cap = new Function(`${source}; return { shownCount, wordAt, endsAt, pieces, acted, mine, among };`)();
+const cap = new Function(`${source}; return { shownCount, wordAt, endsAt, pieces, acted, mine, among, practised, parts };`)();
 
 const lines = [
     { text: "Good evening, sir.", at: 100, words: [[0, 0.3], [0.3, 0.6], [0.6, 1.0]] },
@@ -111,4 +111,28 @@ test("his words sit under what was said before them and over what answers them",
     assert.deepEqual(ids([{ id: "old", at: 90 }, { id: "answer", at: 104 }]), ["old", "words-u1", "answer"]);
     assert.deepEqual(ids([{ id: "call", kind: "call", at: 130 }, { id: "answer", at: 104 }]), ["call", "words-u1", "answer"]);
     assert.deepEqual(cap.among([{ id: "old", at: 90 }], null).map(c => c.id), ["old"]);
+});
+
+test("the practice card holds his words from the first one to what they came to", () => {
+    const words = { id: "c2", section: "practice", state: "live", text: "I think it is" };
+    const open = { id: "q1", last: null };
+    assert.deepEqual(cap.practised(open, null), null);
+    assert.deepEqual(cap.practised(open, words), { text: "I think it is", understood: "", mark: "", growing: true });
+    assert.equal(cap.practised(open, Object.assign({}, words, { state: "final", text: "I think it is tea." })).growing, false);
+    const judged = { id: "q1", last: { id: "q1", client_id: "c2", text: "I think it is tea.", understood: "It is tea", mark: "unheard" } };
+    assert.deepEqual(cap.practised(judged, words), { text: "I think it is tea.", understood: "It is tea", mark: "unheard", growing: false });
+    assert.equal(cap.practised(judged, Object.assign({}, words, { id: "c3" })).text, "I think it is");
+});
+
+test("words for the question before are not shown under the next, nor words of another talk", () => {
+    const next = { id: "q2", last: { id: "q1", client_id: "c2", text: "Tea.", mark: "right" } };
+    assert.equal(cap.practised(next, { id: "c2", section: "practice", state: "final", text: "Tea." }), null);
+    assert.equal(cap.practised(next, { id: "c4", section: "diablo", state: "live", text: "And the lamp" }), null);
+});
+
+test("under an answered line come its word and the small words he is learning", () => {
+    assert.deepEqual(cap.parts(null), []);
+    assert.deepEqual(cap.parts({ word: { word: "雨", reading: "あめ", meaning: "rain" }, small: [{ word: "は", does: "the topic" }] }),
+        [{ word: "雨  あめ", does: "rain" }, { word: "は", does: "the topic" }]);
+    assert.deepEqual(cap.parts({ word: { word: "りんご", reading: "りんご", meaning: "apple" } }), [{ word: "りんご", does: "apple" }]);
 });

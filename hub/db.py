@@ -260,6 +260,12 @@ CREATE TABLE IF NOT EXISTS japanese_tries (
     how TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS japanese_tries_word ON japanese_tries (word, at);
+CREATE TABLE IF NOT EXISTS japanese_grammar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    point TEXT NOT NULL,
+    at REAL NOT NULL,
+    how TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS japanese_cards (
     word TEXT NOT NULL,
     how TEXT NOT NULL,
@@ -2396,6 +2402,18 @@ def coach_open(persona, state, now):
                             (now, persona, json.dumps(state, ensure_ascii=False)))
         _conn.commit()
         return cur.lastrowid
+
+
+def japanese_grammar():
+    """Every time a small word of Japanese was explained to him or shown by him, oldest first: {point, at, how}."""
+    with _lock:
+        return [dict(row) for row in _conn.execute("SELECT point, at, how FROM japanese_grammar ORDER BY at, id")]
+
+
+def japanese_grammar_add(point, how, now):
+    with _lock:
+        _conn.execute("INSERT INTO japanese_grammar (point, at, how) VALUES (?, ?, ?)", (point, now, how))
+        _conn.commit()
 
 
 def coach_save(session_id, persona, state, ended=None):
