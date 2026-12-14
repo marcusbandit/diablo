@@ -2035,6 +2035,8 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             on_cover([])
         if fits():
             say_held()
+        else:
+            tl.note(unread=True)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
         return hubaway.line() if isinstance(error, httpx.TransportError) else "I can't reach my hub right now."
@@ -2099,10 +2101,11 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         say_held()
         return said_aloud(reply, say, None)
     left = room - sum(len(w) + 1 for w in first)
-    if held and not first:
+    begun = any(words not in led for words in first)
+    if held and not begun:
         # Its one long line was held back for the sum-up that failed, so its opening is said instead.
-        reply = cues.Line(found.get("reply") or "", found.get("expressive"))
-    return said_aloud(REST_IN_CHAT if held and first else reply, say, left)
+        reply, left = cues.Line(found.get("reply") or "", found.get("expressive")), room
+    return said_aloud(REST_IN_CHAT if held and begun else reply, say, left)
 
 
 LONG = {"text": "", "at": 0.0, "client_id": ""}

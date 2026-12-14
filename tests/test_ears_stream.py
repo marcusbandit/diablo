@@ -219,6 +219,34 @@ class TestMargin(unittest.TestCase):
         self.assertEqual(words, "Ship it? One, now. Two, later.")
         summed.assert_not_called()
 
+    def test_a_failed_sum_up_of_one_long_line_after_the_intro_still_says_its_opening(self):
+        line = "word " * 360 + "end."
+        heard = []
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, on_intro=None, **_):
+            on_intro("Of course, I will look at that now.")
+            on_say(line)
+            return {"reply": line, "spoken_first": line, "rest": "", "backend": "claude"}
+
+        with mock.patch.object(ears, "ask", side_effect=ask), mock.patch.object(ears, "sum_up", return_value=""):
+            words = ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), heard.append)
+        self.assertTrue(words.startswith("word word"), words[:60])
+        self.assertTrue(words.endswith(ears.REST_IN_CHAT))
+
+    def test_a_hub_that_goes_away_past_the_margin_leaves_the_reply_unread(self):
+        lines = lines_of_length(1800)
+        heard, tl = [], timeline.Timeline()
+
+        def ask(cfg, text, context, shot, desktop, on_say=None, **_):
+            for line in lines:
+                on_say(line)
+            raise ValueError("the stream broke off")
+
+        with mock.patch.object(ears, "ask", side_effect=ask):
+            ears.answer_words({}, "tell me", [], None, {}, tl, heard.append)
+        self.assertLessEqual(len(" ".join(heard)), ears.SPOKEN_CHARS)
+        self.assertTrue(tl.info.get("unread"))
+
     def test_lines_held_when_the_hub_goes_away_are_still_said(self):
         lines = lines_of_length(1600)
         heard = []
