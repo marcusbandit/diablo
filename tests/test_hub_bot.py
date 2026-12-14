@@ -5,6 +5,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from telegram import error as tgerror
+from telegram.request import HTTPXRequest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import bot, brains, db, settings
@@ -38,6 +41,60 @@ class BotCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
+
+
+class TestPolling(unittest.TestCase):
+    def setUp(self):
+        self.poll = bot.PollRequest()
+        self.addCleanup(lambda: asyncio.run(self.poll.shutdown()))
+
+    def level(self, error):
+        with self.assertLogs(bot.logger, "WARNING") as logs:
+            self.poll.on_error(error)
+        self.assertEqual(len(logs.records), 1)
+        return logs.records[0]
+
+    def answer(self, code):
+        with mock.patch.object(HTTPXRequest, "do_request", mock.AsyncMock(return_value=(code, b"{}"))):
+            self.assertEqual(asyncio.run(self.poll.do_request("url", "POST")), (code, b"{}"))
+
+    def test_a_dropped_poll_is_one_warning_line(self):
+        record = self.level(tgerror.NetworkError("httpx.ReadError: "))
+        self.assertEqual(record.levelname, "WARNING")
+        self.assertIsNone(record.exc_info)
+
+    def test_telegram_away_for_minutes_is_an_error(self):
+        self.poll.answered -= bot.POLL_DOWN_S
+        self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, "ERROR")
+
+    def test_an_answer_ends_the_outage_and_a_refusal_does_not(self):
+        self.poll.answered -= bot.POLL_DOWN_S
+        self.answer(502)
+        self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, "ERROR")
+        self.answer(200)
+        self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, "WARNING")
+
+    def test_a_second_bot_or_a_bad_request_is_an_error_with_its_traceback(self):
+        for error in (tgerror.Conflict("terminated by other getUpdates request"), tgerror.BadRequest("no")):
+            record = self.level(error)
+            self.assertEqual(record.levelname, "ERROR")
+            self.assertIs(record.exc_info[1], error)
+
+    def test_the_bot_polls_through_it(self):
+        app = mock.MagicMock()
+        for name in ("initialize", "start", "bot.set_my_commands", "updater.start_polling"):
+            app.configure_mock(**{name: mock.AsyncMock()})
+        builder = mock.MagicMock()
+        for name in ("token", "get_updates_request", "concurrent_updates"):
+            getattr(builder, name).return_value = builder
+        builder.build.return_value = app
+        with mock.patch.object(bot.Application, "builder", return_value=builder), \
+             mock.patch.multiple(bot, _app=None, _cfg=None, _loop=None), \
+             mock.patch.object(bot.questions, "listeners", []):
+            asyncio.run(bot.start_bot({}, "token"))
+        poll = builder.get_updates_request.call_args.args[0]
+        self.assertIsInstance(poll, bot.PollRequest)
+        self.assertEqual(app.updater.start_polling.await_args.kwargs["error_callback"], poll.on_error)
 
 
 class TestText(BotCase):

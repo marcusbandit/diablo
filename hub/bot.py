@@ -7,7 +7,9 @@ import time
 
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
 from telegram.constants import ChatAction, ParseMode
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.request import HTTPXRequest
 
 from . import agent, brains, cues, db, devices, events, personas, questions, settings, stt, t3link, tts
 from . import answering as answerjudge
@@ -41,6 +43,7 @@ NOTHING_RUNNING = "Nothing is running."
 FRESH_TEXT = "A fresh page, then."
 CHUNK = 3900
 EDIT_EVERY = 2.5
+POLL_DOWN_S = 300
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -672,10 +675,38 @@ async def _on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.exception("could not update the mail card")
 
 
+class PollRequest(HTTPXRequest):
+    """The long poll's connection. It remembers when Telegram last answered, since the library reports
+    only failed polls."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.answered = time.monotonic()
+
+    async def do_request(self, *args, **kwargs):
+        code, payload = await super().do_request(*args, **kwargs)
+        if code == 200:
+            self.answered = time.monotonic()
+        return code, payload
+
+    def on_error(self, error):
+        """A dropped poll is retried by the library and loses no update, so it is a warning until Telegram
+        has not answered for POLL_DOWN_S. Anything else, such as a second bot on the token, is an error."""
+        if not isinstance(error, NetworkError) or isinstance(error, BadRequest):
+            logger.error("telegram refused the poll for updates", exc_info=error)
+            return
+        silent = time.monotonic() - self.answered
+        if silent >= POLL_DOWN_S:
+            logger.error("telegram has not answered for %d s, still retrying: %s", silent, error)
+        else:
+            logger.warning("telegram poll dropped, retrying: %s", error)
+
+
 async def start_bot(cfg, token):
     global _app, _cfg, _loop
     _cfg = cfg
-    app = Application.builder().token(token).concurrent_updates(True).build()
+    poll = PollRequest()
+    app = Application.builder().token(token).get_updates_request(poll).concurrent_updates(True).build()
     _app = app
     _loop = asyncio.get_running_loop()
     if on_question not in questions.listeners:
@@ -701,4 +732,4 @@ async def start_bot(cfg, token):
     except Exception:
         logger.warning("could not set the telegram command menu")
     await app.start()
-    await app.updater.start_polling(drop_pending_updates=True)
+    await app.updater.start_polling(drop_pending_updates=True, error_callback=poll.on_error)
