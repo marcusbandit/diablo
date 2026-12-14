@@ -1187,7 +1187,7 @@ def _tutor_says(state, found, text, readings, now, rng):
     """Moves the session along by what the tutor made of his line: (verdict, what to say). The tutor says what his
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
-    speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text)
+    speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text, item["target"] or item["line"], found["missed"])
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
     talk = verdict == tutor.NONE and not gave_up and not moving

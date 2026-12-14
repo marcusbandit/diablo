@@ -559,10 +559,12 @@ def _a_little_like(heard, accepted):
     return any(difflib.SequenceMatcher(None, heard, sound(answer), autojunk=False).ratio() >= FAR_SOUND for answer in accepted or ())
 
 
-def gives_up(text):
-    """Whether he says he does not know, or wants to be told, also inside a longer line."""
-    words = plain(text, fold=False)
-    return tells(text) or control(text) == GIVE_UP or bool(_NOT_KNOWN.search(words))
+def gives_up(text, word="", missed=()):
+    """Whether he says he does not know the word, or wants to be told. Inside a longer line that may be about something
+    else, the microphone or what to say to it, so there the word has to be among those the tutor calls missed."""
+    if tells(text) or control(text) == GIVE_UP:
+        return True
+    return bool(_NOT_KNOWN.search(plain(text, fold=False))) and sound(word) in map(sound, missed)
 
 
 def holds_word(text, word, reading=""):
