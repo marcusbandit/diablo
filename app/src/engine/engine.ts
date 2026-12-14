@@ -651,6 +651,14 @@ export class Engine {
     return (await this.hub?.usage(days).catch(() => null)) ?? null;
   }
 
+  async setUsageLeft(service: string, value: number | null): Promise<boolean> {
+    return (await this.hub?.setUsageLeft(service, value).then(() => true, () => false)) ?? false;
+  }
+
+  async checkUsage(service: string): Promise<boolean> {
+    return (await this.hub?.checkUsage(service).then(() => true, () => false)) ?? false;
+  }
+
   /** What his plain words meant, or null when no hub answered in time. */
   async resolve(kind: string, text: string, signal?: AbortSignal): Promise<Resolved | null> {
     return (await this.hub?.resolve(kind, text, signal).catch(() => null)) ?? null;

@@ -204,6 +204,15 @@ export class Hub {
     return this.request("GET", `/v1/usage${q}`, undefined, { timeoutMs: 25_000 });
   }
 
+  async setUsageLeft(service: string, value: number | null): Promise<void> {
+    const path = `/v1/usage/left/${encodeURIComponent(service)}`;
+    await this.request(value === null ? "DELETE" : "PUT", path, value === null ? undefined : { value });
+  }
+
+  async checkUsage(service: string): Promise<void> {
+    await this.request("POST", `/v1/usage/check/${encodeURIComponent(service)}`, undefined, { timeoutMs: 25_000 });
+  }
+
   async brain(): Promise<BrainInfo> {
     return this.request("GET", "/v1/brain");
   }

@@ -245,6 +245,24 @@ export type UsageService = {
   models: UsageModelRow[];
   /** What to show over the days asked for, or null when none were. */
   shown?: UsageShown | null;
+  figure?: UsageFigure | null;
+  setup?: UsageSetup | null;
+};
+
+export type UsageFigure = {
+  live: boolean;
+  left: number | null;
+  unit: string;
+  since: number | null;
+  set: boolean;
+  editable: boolean;
+};
+
+export type UsageSetup = {
+  code: "no_key" | "key_refused" | "no_permission" | "unreachable";
+  message: string;
+  steps: string[];
+  link: { label: string; url: string } | null;
 };
 
 /** `at least` is short by calls without a price, `unknown` has a null cost, `plan` and `credits` are not money. */
@@ -277,6 +295,8 @@ export type UsageShown = {
   unplaced: number;
   limits: UsageLeft[];
   balance: { amount: number; unit: string } | null;
+  figure: UsageFigure | null;
+  setup: UsageSetup | null;
   models: { model: string | null; calls: number; tokens: number; cost: number | null; cost_state: CostState }[];
 };
 

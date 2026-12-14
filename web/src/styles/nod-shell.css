@@ -987,6 +987,61 @@ body {
   white-space: nowrap;
 }
 
+.usage-setup,
+.usage-left,
+.usage-left form,
+.usage-left label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+details.usage-setup:not([open]) {
+  gap: 0;
+}
+
+.usage-setup-message {
+  margin: 0;
+  color: var(--nod-warn, var(--nod-accent));
+  font-weight: 600;
+}
+
+summary.usage-setup-message {
+  cursor: pointer;
+}
+
+.usage-setup ol {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.usage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-actions a.button {
+  text-decoration: none;
+}
+
+.usage-left .input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--nod-canvas);
+  border: 1px solid var(--nod-border-strong);
+}
+
+.usage-basis {
+  flex: 1 1 auto;
+  color: var(--nod-muted);
+}
+
 .usage-note {
   font-size: 11.5px;
   color: var(--nod-muted);

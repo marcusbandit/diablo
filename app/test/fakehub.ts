@@ -7,7 +7,7 @@ import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, L
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
 import { type FakeMeal, fakeMeals, mealDays, workoutHistory } from "./fakehistory";
-import { type UsageMode, usageReport } from "./fakeusage";
+import { type UsageFixes, type UsageMode, usageReport } from "./fakeusage";
 
 export const CODE = "ABCD-EFGH";
 
@@ -231,6 +231,7 @@ export class FakeHub {
   /** The reminders the den counts down to: invented. */
   reminders: Reminder[] = [];
   usage: UsageMode = "full";
+  usageFixes: UsageFixes = { left: null, since: null, allowed: false };
   /** The next flight, as GET /v1/flights/next answers; null when there is none. */
   trip: Trip | null = null;
   /** What he remembers: invented facts. */
@@ -536,7 +537,16 @@ export class FakeHub {
       if (this.usage === "down") return this.json({ detail: "down" }, 503);
       if (this.usage === "old") return this.json({ services: [], free: [], generated: Date.now() / 1000 });
       if (this.usage === "slow") await Bun.sleep(20_000);
-      return this.json(usageReport(Number(url.searchParams.get("days") ?? 14), this.usage));
+      return this.json(usageReport(Number(url.searchParams.get("days") ?? 14), this.usage, Date.now() / 1000, this.usageFixes));
+    }
+    if (path === "/v1/usage/left/cartesia" && (req.method === "PUT" || req.method === "DELETE")) {
+      const value = req.method === "PUT" ? ((await req.json()) as { value: number }).value : null;
+      this.usageFixes = { ...this.usageFixes, left: value, since: value === null ? null : Date.now() / 1000 };
+      return this.json({ ok: true });
+    }
+    if (path === "/v1/usage/check/fish" && req.method === "POST") {
+      this.usageFixes = { ...this.usageFixes, allowed: true };
+      return this.json({ ok: true });
     }
     if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
     if (path === "/v1/sections/taste/panel") return this.json({ section: "taste", objects: [this.tasteBlock()], generated: Date.now() / 1000 });
