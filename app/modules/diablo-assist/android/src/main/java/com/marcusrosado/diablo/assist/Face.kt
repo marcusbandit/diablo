@@ -95,7 +95,7 @@ internal class MilimArt(private val context: Context) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
   }
 
-  fun draw(canvas: Canvas, hers: MilimRig, frame: Int, motion: OrbMotion, cx: Float, cy: Float, unit: Float) {
+  fun draw(canvas: Canvas, hers: MilimRig, frame: Int, take: Int, motion: OrbMotion, cx: Float, cy: Float, unit: Float) {
     val drawn = hers.drawn ?: return
     val size = motion.disc * unit * OrbLook.FACE_SCALE
     val full = (OrbLook.DISC_AWAKE * unit * OrbLook.FACE_SCALE).roundToInt()
@@ -118,7 +118,7 @@ internal class MilimArt(private val context: Context) {
     part("back", hers.lean, hair)
     (if (blink) "eyes_$LIDS" else feature("eyes"))?.let { part(it, eyeTurn, eyeBoil) }
     val mouth = MilimRig.boil(frame, 2)
-    if (hers.mouth != "") part("talk_${hers.mouth}", hers.lean, mouth) else feature("mouths")?.let { part(it, hers.swung, mouth) }
+    if (hers.mouth != "") part("talk_${hers.mouth}_$take", hers.lean, mouth) else feature("mouths")?.let { part(it, hers.swung, mouth) }
     part("front", hers.lean, hair)
     feature("addons")?.let { part(it, hers.swung, alpha = hers.arrived.coerceAtMost(1f), grown = 0.9f + 0.1f * hers.arrived) }
     (if (blink) "through_$LIDS" else feature("through"))?.let { part(it, eyeTurn, eyeBoil) }
@@ -197,7 +197,7 @@ internal class OrbArt(context: Context) {
 
   fun draw(canvas: Canvas, rig: FaceRig, motion: OrbMotion, mood: FaceMood, persona: String?, cx: Float, cy: Float, unit: Float, hers: MilimRig? = null) {
     if (hers != null) {
-      her.draw(canvas, hers, rig.frame, motion, cx, cy, unit)
+      her.draw(canvas, hers, rig.frame, rig.take, motion, cx, cy, unit)
       return
     }
     val hue = OrbLook.hue(mood)

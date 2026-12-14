@@ -104,19 +104,33 @@ function step(s, now, table, sig, rand) {
 }
 
 // Her mouth `at` seconds into a measured line: the shape for the sound, or "" for the mouth Marcus drew
-// on her face, which shows before the first sound, in every pause long enough to see and after the last.
-function mouth(cues, at, duration, pause) {
-    if (at < 0 || at > duration)
-        return "";
+// on her face, which shows before the first sound, in every pause long enough to read it and after the
+// last. The aligner (voice/mouth.py) holds a last sound 220 ms, longer than she says it, so a pause starts
+// `tail` before its rest, and `soft` before it after a consonant, which dies away sooner. A rest
+// right before another one is a sound that closes the lips, an m, b or p, and no pause. `shut`: her drawn
+// mouth is closed lips itself, so it takes every rest, those sounds too.
+const VOWELS = ["open", "ee", "oo"];
+
+function mouth(cues, at, duration, timing, shut) {
+    const rests = i => i < cues.length && cues[i][1] === "rest";
     let now = -1;
     for (let i = 0; i < cues.length && cues[i][0] <= at; i++)
         now = i;
-    const shape = now < 0 ? "rest" : cues[now][1];
-    if (shape !== "rest")
-        return shape;
-    const from = now < 0 ? 0 : cues[now][0];
-    const next = cues.slice(now + 1).find(c => c[1] !== "rest");
-    return (next ? next[0] : Infinity) - from >= pause / 1000 ? "" : "rest";
+    if (now < 0 || at > duration || (shut && rests(now)))
+        return "";
+    const rest = rests(now + 1) ? now + 1 : now;
+    if (!rests(rest) || rests(rest + 1))
+        return cues[now][1];
+    const early = rest === 0 ? 0 : VOWELS.includes(cues[rest - 1][1]) ? timing.tail : timing.soft;
+    const from = cues[rest][0] - early / 1000;
+    const next = rest + 1 < cues.length ? cues[rest + 1][0] : Infinity;
+    return at >= from && next - from >= timing.pause / 1000 ? "" : cues[now][1];
+}
+
+// The next take of a mouth, 1 to 3 and never the one just shown, so a shape said twice is drawn twice.
+function retake(take, rand) {
+    const next = 1 + Math.floor(rand() * 2);
+    return next >= take ? next + 1 : next;
 }
 
 // The feeling of a line `at` seconds into it, from its track [[seconds, feeling], ...], and which

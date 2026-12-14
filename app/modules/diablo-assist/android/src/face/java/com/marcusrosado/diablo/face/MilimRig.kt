@@ -82,7 +82,7 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
       return rig.mouth
     }
     if (quietSince < 0) quietSince = now
-    return if (now - quietSince >= table.timing.pause) "" else "rest"
+    return if (drawn?.shut == true || now - quietSince >= table.timing.quiet) "" else "rest"
   }
 
   private fun want(now: Long, sig: Signal): Want? {

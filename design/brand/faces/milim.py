@@ -12,17 +12,20 @@ pictures her orb lays over each other.
                                   colour: a crisp rim, and the soft haze outside it
             halo.png              a thin line further out, for speech control and dictation. These
                                   three are GLOW px square, so they have room; the rest CELL px
-            talk/<shape>.png      the mouth for each sound (voice/mouth.py names the shapes)
+            talk/<shape>-<n>.png  the mouth for each sound (voice/mouth.py names the shapes), TAKES of
+                                  each: 1 is his drawing, the others the same one wobbled by a hair
             <part>/<face>.png     eyes, brows, mouths, addons (blush, sparkles, sweat drop, marks),
                                   and through: the eyes where hair covers them, at half strength
-            faces.json            the parts, the head tilt and whether it blinks, for every face.
-                                  A drawing used by several faces is stored once, under the first
+            faces.json            the parts, the head tilt, whether it blinks and whether its mouth is
+                                  shut, for every face. A drawing used by several faces is stored once,
+                                  under the first
 
     milim.py sheet <assets-dir> <out.png>
         All the faces put together from those pictures, for a look.
 
 From back to front: haze, rim, back, eyes, mouth, front, addons, through, brows. The lines are his
-pixels, in the colours he chose; the hair's are a little bolder so they survive at 100 px. Every
+pixels, in the colours he chose; the hair's are a little bolder so they survive at 100 px, and the
+question mark gets a white outline, since its thin black stroke is lost on her hair. Every
 picture is level except the parts of a face, which he drew leaning, so whoever draws her turns the
 head, the lids of a blink and the talking mouth by the tilt.
 """
@@ -54,6 +57,11 @@ CENTRE, HEAD = 256, 150
 GROWN, GROWN_FROM = 1.05, (256, 285)
 BROW_HEIGHT, BROW_WIDTH, BROW_LOW = 34, 22, 212
 NO_BLINK = ("big-grin-2", "big-grin-3", "big-grin-4", "proud-3", "sleepy-2", "sleepy-4", "excited-1", "excited-4")
+# Faces whose own mouth is closed lips, so it also says the sounds that close them.
+SHUT = ("my-look-1", "curious-tilt-3", "pout-1", "pout-3", "sleepy-3", "sleepy-4", "worried-1", "worried-4")
+OUTLINED, OUTLINE = ("curious-tilt-1",), 9
+# A take is the drawing pushed about by a smooth field: how far at most, and how far apart its bumps are.
+TAKES, WOBBLE, WOBBLE_WIDE = 3, 5, 17
 # The hair over her face, as a shape to fill under his lines: points in a 2048 px square.
 HAIR_SHAPE = [
     (920, 80), (1000, 55), (1060, 50), (1130, 60), (1200, 95), (1300, 152), (1370, 250), (1430, 350),
@@ -137,6 +145,29 @@ def shone(eyes):
     return out
 
 
+def outlined(drawn):
+    away = ndimage.distance_transform_edt(alpha(drawn) <= 128)
+    out = coloured(SHINE, mask(np.clip(OUTLINE + 0.5 - away, 0, 1) * 255))
+    out.alpha_composite(drawn)
+    return out
+
+
+def wobbled(drawn, seed):
+    """Another take of a drawing: the same lines, bent a little as a hand does drawing them again."""
+    noise = np.random.default_rng(seed).normal(size=(2, CELL, CELL))
+    push = np.stack([ndimage.gaussian_filter(field, WOBBLE_WIDE) for field in noise])
+    (top, left), (low, right) = (np.argwhere(alpha(drawn)).min(0), np.argwhere(alpha(drawn)).max(0))
+    push -= push[:, top:low, left:right].mean(axis=(1, 2), keepdims=True)
+    push *= WOBBLE / np.abs(push[:, top:low, left:right]).max()
+    at = np.indices((CELL, CELL)) + push
+    pixels = np.asarray(drawn).astype(float)
+    solid = pixels[..., 3] / 255
+    moved = np.dstack([ndimage.map_coordinates(pixels[..., i] * solid, at, order=1) for i in range(3)]
+                      + [ndimage.map_coordinates(pixels[..., 3], at, order=1)])
+    moved[..., :3] /= np.maximum(moved[..., 3:] / 255, 1e-6)
+    return Image.fromarray(np.where(moved[..., 3:] >= 1, moved, 0).clip(0, 255).round().astype(np.uint8))
+
+
 def split_brows(eyes):
     """(brows, the rest) of the eyes layer: the low, wide strokes above the eyes."""
     pixels = np.asarray(eyes)
@@ -211,12 +242,16 @@ def cut(faces_ora, hair_ora, assets):
         path.parent.mkdir(parents=True, exist_ok=True)
         image.save(path, optimize=True)
 
+    def keep_takes(image, shape):
+        for take in range(1, TAKES + 1):
+            keep(image if take == 1 else wobbled(image, [take, *shape.encode()]), out / "talk" / f"{shape}-{take}.png")
+
     behind, front = hair(extra)
     back = on_face(behind)
     for name, image in zip(("back", "front", "rim", "haze", "halo"), (back, front, *glow(back, front))):
         keep(image, out / f"{name}.png")
     for index, shape in enumerate(SOUNDS):
-        keep(inked(cell(extra["mouths"], index // COLUMNS, index % COLUMNS), TALK_BLACK), out / "talk" / f"{shape}.png")
+        keep_takes(inked(cell(extra["mouths"], index // COLUMNS, index % COLUMNS), TALK_BLACK), shape)
 
     for row, name in enumerate(ROWS):
         for column in range(COLUMNS):
@@ -231,9 +266,12 @@ def cut(faces_ora, hair_ora, assets):
             through[..., 3] = np.round(through[..., 3] * covered * 0.5)
             mouth = inked(cell(drawn["mouths"], row, column))
             if face == CLOSED:
-                keep(mouth, out / "talk" / "rest.png")
+                keep_takes(mouth, "rest")
+            addons = cell(drawn["add-ons"], row, column)
+            if face in OUTLINED:
+                addons = outlined(addons)
             faces[face] = {"tilt": lean, "blinks": face not in NO_BLINK}
-            for part, image in {"eyes": eyes, "brows": inked(brows), "mouths": mouth, "addons": cell(drawn["add-ons"], row, column),
+            for part, image in {"eyes": eyes, "brows": inked(brows), "mouths": mouth, "addons": addons,
                                 "through": Image.fromarray(through)}.items():
                 if not alpha(image).any():
                     continue
@@ -242,6 +280,7 @@ def cut(faces_ora, hair_ora, assets):
                     seen[key] = face
                     keep(image, out / part / f"{face}.png")
                 faces[face][part] = seen[key]
+            faces[face]["shut"] = faces[face]["mouths"] in SHUT
     (out / "faces.json").write_text("{\n" + ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in faces.items()) + "\n}\n")
 
 

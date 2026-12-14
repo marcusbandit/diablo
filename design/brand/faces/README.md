@@ -80,9 +80,10 @@ layers of her head and never writes to them:
     milim.py sheet assets/faces /tmp/milim.png
 
 `cut` writes `assets/faces/milim`: `back.png` (the hair behind and her skin), `front.png` (the hair),
-`rim.png`, `haze.png` and `halo.png` (white masks of the glow, tinted by what she is doing), `talk/<sound>.png`,
+`rim.png`, `haze.png` and `halo.png` (white masks of the glow, tinted by what she is doing), `talk/<sound>-<take>.png`,
 one picture per part and face, and `faces.json`. The lines are his pixels: the script colours them,
-thickens the hair lines a little, and fills the shine of an eye white where the drawing has a hole.
+thickens the hair lines a little, outlines the question mark in white, bends two more takes of every
+talking mouth, and fills the shine of an eye white where the drawing has a hole.
 `sheet` puts every face together on one picture. The head, hair and horns on the first sheet are
 guides; only the lean is read from its hair.
 

@@ -1,10 +1,13 @@
 {
   "timing": {
-    "hold": 1400,
+    "hold": 2400,
     "again": 5000,
     "react": 6000,
-    "after": 4000,
-    "pause": 260,
+    "after": 7000,
+    "pause": 320,
+    "tail": 80,
+    "soft": 140,
+    "quiet": 120,
     "rotate": [3800, 6400],
     "wind": [["sleepy-1", 5000], ["sleepy-2", 3400], ["sleepy-3", 5000]]
   },

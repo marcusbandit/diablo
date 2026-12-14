@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const source = read("presence/milimface.js").replace(/^\.pragma library\s*$/m, "");
-const { start, step, leave, mouth, saying, boil } = new Function(`${source}; return { start, step, leave, mouth, saying, boil };`)();
+const { start, step, leave, mouth, retake, saying, boil } = new Function(`${source}; return { start, step, leave, mouth, retake, saying, boil };`)();
 const table = JSON.parse(read("assets/faces/milim/moments.json"));
 const drawn = JSON.parse(read("assets/faces/milim/faces.json"));
 const FACES = Object.keys(drawn);
@@ -58,7 +58,7 @@ test("the sheet has 35 faces, and every part of each is a file", () => {
     for (const [face, parts] of Object.entries(drawn)) {
         assert.ok(parts.eyes && parts.mouths, face);
         for (const [part, name] of Object.entries(parts))
-            if (!["tilt", "blinks"].includes(part))
+            if (!["tilt", "blinks", "shut"].includes(part))
                 assert.ok(existsSync(new URL(`../../assets/faces/milim/${part}/${name}.png`, import.meta.url)), `${face} ${part}`);
     }
 });
@@ -200,14 +200,37 @@ test("the next sentence of the same feeling keeps the face, until it has been up
 
 test("her drawn mouth shows before, in the pauses and after, and the sounds in between", () => {
     const cues = [[0, "rest"], [0.1, "open"], [0.3, "rest"], [0.4, "ee"], [0.6, "rest"], [1.4, "oo"], [1.6, "rest"]];
-    const at = t => mouth(cues, t, 2, timing.pause);
+    const at = (t, shut = false) => mouth(cues, t, 2, timing, shut);
     assert.equal(at(-0.1), "");
     assert.equal(at(0.2), "open");
     assert.equal(at(0.35), "rest", "a short rest between two sounds is no pause");
+    assert.equal(at(0.35, true), "", "closed lips are closed lips, so a drawn mouth like that takes it");
+    assert.equal(at(0.5), "ee");
+    assert.equal(at(0.6 - timing.tail / 1000 + 0.01), "", "a pause starts as soon as her voice is gone");
     assert.equal(at(0.9), "", "a pause is");
     assert.equal(at(1.5), "oo");
     assert.equal(at(1.7), "");
     assert.equal(at(2.5), "");
+});
+
+test("the lips close for an m even when a pause follows it", () => {
+    // "um." as voice/mouth.py tracks it: the m, then a second rest once it is said.
+    const cues = [[0.1, "open"], [0.3, "rest"], [0.52, "rest"], [1.4, "mid"], [1.6, "rest"]];
+    const at = t => mouth(cues, t, 2, timing, false);
+    assert.equal(at(0.25), "open");
+    assert.equal(at(0.35), "rest");
+    assert.equal(at(0.6), "");
+    assert.equal(at(1.6 - timing.soft / 1000 + 0.01), "", "a consonant at the end dies away sooner");
+});
+
+test("a mouth is never drawn the same way twice in a row", () => {
+    const rand = dice(5), seen = new Set();
+    for (let i = 0, take = 1; i < 300; i++) {
+        const next = retake(take, rand);
+        assert.notEqual(next, take);
+        seen.add(take = next);
+    }
+    assert.deepEqual([...seen].sort(), [1, 2, 3]);
 });
 
 test("each stretch of a line has its own feeling", () => {
@@ -225,7 +248,7 @@ test("the boil is a shiver, never a move", () => {
 });
 
 test("her head, the glow around it and a mouth for every sound are cut", () => {
-    for (const name of ["back", "front", "rim", "haze", "halo", "eyes/sleepy-2", "through/sleepy-2", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].map(shape => `talk/${shape}`)])
+    for (const name of ["back", "front", "rim", "haze", "halo", "eyes/sleepy-2", "through/sleepy-2", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].flatMap(shape => [1, 2, 3].map(take => `talk/${shape}-${take}`))])
         assert.ok(existsSync(new URL(`../../assets/faces/milim/${name}.png`, import.meta.url)), name);
 });
 

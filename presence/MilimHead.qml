@@ -59,7 +59,7 @@ Item {
     Part { source: `${head.dir}/back.png`; nudge: head.hair; turn: head.her.lean }
     Part { source: head.her.lidded ? `${head.dir}/eyes/sleepy-2.png` : head.part("eyes"); eye: true }
     Part {
-        source: head.her.mouthMoves ? `${head.dir}/talk/${head.her.shownMouth}.png` : head.part("mouths")
+        source: head.her.mouthMoves ? `${head.dir}/talk/${head.her.shownMouth}-${head.her.mouthTake}.png` : head.part("mouths")
         nudge: Milim.boil(head.frame, 2)
         turn: head.her.mouthMoves ? head.her.lean : head.her.swung
     }

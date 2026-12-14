@@ -479,7 +479,7 @@ Item {
                         const line = `${orb.played.start}/${said.part}`;
                         if (line !== orb.saying.line || said.feeling !== orb.saying.feeling)
                             orb.saying = { feeling: said.feeling, line: line };
-                        orb.pausing = Milim.mouth(orb.played.cues, t, orb.played.duration, orb.milim.moments.timing.pause) === "";
+                        orb.pausing = Milim.mouth(orb.played.cues, t, orb.played.duration, orb.milim.moments.timing, !!orb.drawn?.shut) === "";
                     }
                     let look = "neutral";
                     for (const cue of (orb.played.eyes ?? [])) {
@@ -499,10 +499,7 @@ Item {
                     }
                     if (next !== orb.mouthShape) {
                         // a new take with every new shape keeps the line boiling while he talks
-                        let take = 1 + Math.floor(Math.random() * 2);
-                        if (take >= orb.mouthTake)
-                            take += 1;
-                        orb.mouthTake = take;
+                        orb.mouthTake = Milim.retake(orb.mouthTake, Math.random);
                         orb.mouthShape = next;
                     }
                 }
@@ -563,7 +560,7 @@ Item {
                     let next = shapes[Math.floor(Math.random() * shapes.length)];
                     if (next === orb.mouthShape)
                         next = "mid";
-                    orb.mouthTake = 1 + Math.floor(Math.random() * 3);
+                    orb.mouthTake = Milim.retake(orb.mouthTake, Math.random);
                     orb.mouthShape = next;
                 }
             }
