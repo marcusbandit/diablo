@@ -175,7 +175,7 @@ def card_key(card):
 
 def items(now=None):
     """Everything that waits on him, oldest first, read fresh from the stores."""
-    from . import db, questions
+    from . import db, duereminders, questions
 
     now = time.time() if now is None else now
     out = [{"key": f"question:{q['id']}", "id": q["id"], "kind": "question", "switch": OWN, "title": q.get("header") or "",
@@ -196,6 +196,9 @@ def items(now=None):
         out.append({"key": card_key(card), "id": card["id"], "kind": kind, "switch": OWN if kind == "card" else T3,
                     "title": card.get("title") or "", "text": ask.get("question") or card.get("step") or "",
                     "since": float(card.get("updated_at") or now), "card": card})
+    out += [{"key": f"{duereminders.KIND}:{found['client_id']}", "id": found["question"], "kind": duereminders.KIND, "switch": OWN,
+             "title": duereminders.LINES["header"], "text": found.get("text") or found.get("said") or "",
+             "since": float(found["at"]), "client_id": found["client_id"]} for found in duereminders.bring_back(now)]
     return sorted(out, key=lambda item: (item["since"], item["id"]))
 
 
@@ -220,11 +223,13 @@ def needs(now=None, path=None):
     """Everything with an action or a decision still open for him: {id, kind, title, text, since} per item,
     and the question itself for a question. One he just answered is off it while the turn that carries his
     answer runs, and back when that turn fails."""
-    from . import questions
+    from . import duereminders, questions
 
     records = load(path)["items"]
     out = []
     for item in items(now):
+        if item["kind"] == duereminders.KIND:
+            continue
         record = records.get(item["key"]) or {}
         if not record.get("settled") and (questions.get(record.get("question") or "", now) or {}).get("state") == "answered":
             continue
@@ -480,7 +485,11 @@ def just_talked(item, now):
 
 def holds(item, ctx, now):
     """Why this one waits though the moment is clear for a check-in."""
+    from . import duereminders
+
     out = []
+    if item["kind"] == duereminders.KIND and not duereminders.config()["speak"]:
+        out.append("spoken reminders are off")
     desk, lines = ctx.get("desk") or {}, desk_lines(now)
     idle = desk.get("idle_s")
     here = desk.get("fullscreen") or (idle is not None and idle <= DESK_S) or (lines and now - lines[-1] <= DESK_S)
@@ -542,8 +551,10 @@ def prepare(item, now):
 def speak(item, now, path=None):
     """Asks one item: the ears say it, then its cards come up on the desktop. True when he was asked, False
     when the ears would not say it, None when this one cannot be put to him now and the next one may go."""
-    from . import checkins, choices, deliver, personas, proactive, questions
+    from . import checkins, choices, deliver, duereminders, personas, proactive, questions
 
+    if item["kind"] == duereminders.KIND:
+        return duereminders.say_again(item["client_id"], now)
     try:
         made = prepare(item, now)
     except Exception as error:

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, autowatch, character, charter, claudeauth, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -2372,6 +2372,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     guest_line = character.guest_line(origin)
     if guest_line:
         notes = [guest_line] + list(notes or [])
+    his_own = not machine and not guest_line and japanese.his_turn(origin)
+    due_line = await asyncio.to_thread(duereminders.open_note) if his_own else ""
+    if due_line:
+        notes = list(notes or []) + [due_line]
     vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
     if vibes:
         notes = list(notes or []) + [vibes]

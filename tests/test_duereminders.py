@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, duereminders, events, proactive, questions, server, settings, standby
+from hub import brains, db, devices, duereminders, events, mcp_server, onscreen, proactive, questions, server, settings, standby
 from hub.modules import reminders
 
 TOKEN = "test-token"
@@ -425,6 +425,124 @@ class ClearedCase(Base):
         self.assertEqual((found["answer"], found["state"]), ("cleared", "settled"))
 
 
+MORNING = dt.datetime(2030, 1, 7, 9, 0, tzinfo=duereminders.COPENHAGEN).timestamp()
+
+
+class SettledCase(Base):
+    def stored(self, text, at=NOON):
+        self.row = {"text": text, "kind": "remind"}
+        return self.arrive(f"remind-task-31-{int(at)}-{int(at)}", at)
+
+    def woke(self, at=MORNING):
+        return duereminders.entry(f"remind-task-31-{int(at)}-{int(at)}", self.state)
+
+    def he_says(self, at, text="morning, what is the weather", source="telegram"):
+        with mock.patch.object(db.time, "time", return_value=at):
+            db.add_message(source, "user", text, {})
+
+    def test_the_note_lists_what_is_open_with_its_id(self):
+        self.assertEqual(duereminders.open_note(NOON), "")
+        made = self.stored("Do ten squats and say when you are done.")
+        told = duereminders.open_note(NOON + 3600)
+        self.assertIn(f"{made['question']} (came due ", told)
+        self.assertIn('"Do ten squats and say when you are done."', told)
+        self.assertIn("cancel_question", told)
+
+    def test_done_long_after_is_settled_by_withdrawing_it(self):
+        made = self.stored("Do ten squats and say when you are done.")
+        self.ticks([NOON + i * 10 for i in range(3)])
+        self.assertIsNone(duereminders.awaiting_reply(NOON + 600, self.state, "done"))
+        duereminders.on_question(questions.cancel("main", made["question"]), self.state)
+        self.assertEqual(self.entry()["answer"], "cleared")
+        self.assertEqual(duereminders.open_note(NOON + 600), "")
+        self.assertTrue([e for e in self.published if e.get("drop") == f"reminder-{made['question']}"])
+
+    def test_every_turn_that_is_his_carries_the_note(self):
+        made = self.stored("Do ten squats and say when you are done.")
+        db.set_setting("brain.backend", "api")
+        seen = []
+
+        async def run_api(conv, text, origin, **kwargs):
+            seen.append(text)
+            return brains.Turn(backend="api", text="Noted.")
+
+        with mock.patch.object(brains, "run_api", new=run_api), \
+                mock.patch("hub.lockguard.screen", return_value="unlocked"):
+            asyncio.run(brains.ask(brains.MAIN, "the squats are done", origin="telegram"))
+            asyncio.run(brains.ask(brains.MAIN, "a job finished", origin="t3 watcher", machine=True))
+            asyncio.run(brains.ask(brains.MAIN, "the squats are done", origin="approved mail task"))
+            asyncio.run(brains.ask(brains.MAIN, "say the squats are done", origin="scheduled task"))
+            with mock.patch("hub.character.guests", return_value=True):
+                asyncio.run(brains.ask(brains.MAIN, "that is done", origin="desk, spoken aloud"))
+        self.assertIn(made["question"], seen[0])
+        for text in seen[1:]:
+            self.assertNotIn(made["question"], text)
+
+    def test_a_wake_up_clears_itself_once_he_is_clearly_up(self):
+        made = self.stored("Time to get up.", MORNING)
+        self.he_says(MORNING + 120)
+        _, loop = self.ticks([MORNING + duereminders.AWAKE_S + 10])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.he_says(MORNING + duereminders.AWAKE_S + 15, "not yet, ten more minutes")
+        self.ticks([MORNING + duereminders.AWAKE_S + 20], loop)
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.he_says(MORNING + duereminders.AWAKE_S + 30)
+        self.ticks([MORNING + duereminders.AWAKE_S + 40], loop)
+        self.assertEqual(self.woke()["answer"], "up")
+        self.assertEqual(questions.get(made["question"])["state"], "cancelled")
+        self.assertIn("cleared, he was already up", duereminders.outcome(self.woke()))
+
+    def test_a_wake_up_is_never_read_to_him_at_the_desk(self):
+        self.stored("Time to get up.", MORNING)
+        duereminders.note(self.woke()["client_id"], self.state, state="away")
+        self.assertEqual(duereminders.bring_back(MORNING + 60), [])
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertIsNone(duereminders.say_again(self.woke()["client_id"], MORNING + 3600))
+        self.assertEqual((self.said, self.woke()["answer"]), ([], "up"))
+
+    def test_a_get_up_break_in_the_afternoon_stays(self):
+        afternoon = MORNING + 6 * 3600
+        made = self.stored("Get up!", afternoon)
+        self.he_says(afternoon + duereminders.AWAKE_S + 30)
+        self.ticks([afternoon + duereminders.AWAKE_S + 40])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+
+    def test_a_wake_up_with_an_errand_is_kept(self):
+        made = self.stored("Time to get up, and ring Alex Example about the boat.", MORNING)
+        self.he_says(MORNING + duereminders.AWAKE_S + 20)
+        self.ticks([MORNING + duereminders.AWAKE_S + 30])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.assertIn("ring Alex Example about the boat", duereminders.open_note(MORNING + 3600))
+
+    def test_what_counts_as_only_getting_up(self):
+        for text in ("Time to get up.", "Wake up, sir!", "Good morning, time to get out of bed now.",
+                     "Time to get up, it’s morning."):
+            self.assertTrue(duereminders.only_up(text), text)
+        for text in ("Get up and stretch.", "Wake up Alex Example.", "Time to get up, the plumber comes at nine.",
+                     "Water the plants."):
+            self.assertFalse(duereminders.only_up(text), text)
+
+    def test_only_a_late_or_missed_one_is_brought_back_and_once(self):
+        self.stored("Water the plants.")
+        self.ticks([NOON + i * 10 for i in range(3)])
+        spoken = self.entry()["spoken_at"]
+        self.assertEqual(duereminders.bring_back(spoken + duereminders.LATE_S - 1), [])
+        later = spoken + duereminders.LATE_S
+        self.assertEqual([f["client_id"] for f in duereminders.bring_back(later)], [CLIENT])
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertTrue(duereminders.say_again(CLIENT, later))
+            self.assertIsNone(duereminders.say_again(CLIENT, later + 10))
+        self.assertEqual(self.said[-1], ("say", "Still open from earlier: Water the plants.", "diablo"))
+        self.assertEqual(self.keys[-1], f"{CLIENT}-again")
+        self.assertEqual(duereminders.bring_back(later + 9 * 3600), [])
+        self.assertTrue(duereminders.awaiting_reply(later + 30, self.state, "done"))
+
+    def test_a_creatine_one_is_left_to_its_own_check_in(self):
+        self.stored("Take your creatine.")
+        duereminders.note(CLIENT, self.state, state="away")
+        self.assertEqual(duereminders.bring_back(NOON + 3600), [])
+
+
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
@@ -466,6 +584,24 @@ class ServerCase(Base):
         self.assertEqual((self.sends[0]["question"], self.sends[0]["choices"]),
                          (self.entry()["question"], list(duereminders.LABELS)))
         self.assertEqual(self.entry()["pushed"]["state"], "shown")
+
+    def test_hiding_its_card_says_the_reminder_is_still_open(self):
+        self.notify()
+        question_id = self.entry()["question"]
+        onscreen.observe({"kind": "screen", "card": duereminders.card(self.entry())})
+        item_id = onscreen.items()[0]["id"]
+        hidden = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "hide"}).json()
+        self.assertEqual((hidden["visible"], hidden["open_question"]), (False, question_id))
+        onscreen.show(item_id, publish=onscreen.observe)
+        cleared = self.client.post("/v1/screen/clear", headers=HEADERS, json={}).json()
+        self.assertEqual(cleared["open_questions"], [question_id])
+        questions.cancel(question_id=question_id)
+        gone = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "hide"}).json()
+        self.assertNotIn("open_question", gone)
+        for reply in (hidden, cleared):
+            with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
+                told = mcp_server.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
+            self.assertIn(f"still open as question {question_id}", told)
 
     def test_a_plain_notify_is_untouched(self):
         with mock.patch.object(server, "publish"):

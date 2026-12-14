@@ -222,6 +222,22 @@ Ears that are off or a locked screen for three minutes mean he is away, and the 
 of it. A pointer that has not moved can be typing, so there a touch within fifteen minutes still gets it
 said. A task that came due (`task: true`) is none of this and runs as before.
 
+It leaves the list once he has plainly dealt with it, however late and on whichever channel:
+
+- Every turn he wrote or said himself, guests aside, carries a note of the due reminders still open, each with its question id. Diablo
+  withdraws one with `cancel_question` when the line plainly says it is done or unwanted, and leaves them all
+  open on a bare yes or ok that could be about something else.
+- Hiding or clearing its card with `on_screen` answers that the question is still open, with the id.
+- A wake-up, one that asks nothing but that he gets up and came due between 03:00 and 14:00, clears itself once
+  he says or types something ten minutes or more after it, other than that he is not up yet, or once he is at
+  the desk when it would be brought up. One that also asks for something else stays, and Diablo tells him that
+  part once.
+
+What is still open is brought up once more at his desk, by the same loop and gate as What waits on him above:
+one that came while he was away when he is back, one that was said and not answered half an hour later. It is
+said as "Still open from earlier" with its card, takes "done" by voice again, and is never raised a third
+time. A creatine reminder has the creatine check-in for this instead. `reminders.speak` off keeps it quiet.
+
 The answer works by voice for three minutes after it was said, and from any card until it expires after
 twelve hours: "done", "dismiss", "snooze" (ten minutes), "in half an hour". A snooze sets a new reminder
 in the service and says when. Every word has to belong to

@@ -741,5 +741,36 @@ class WordsCase(unittest.TestCase):
             self.assertIsNone(personas.valid(text))
 
 
+class DueReminderCase(Base):
+    def away(self, text):
+        client = f"remind-task-7-{int(self.now)}-{int(self.now)}"
+        with mock.patch.object(duereminders, "own_row", return_value={"text": text, "kind": "remind"}):
+            duereminders.arrive(client, text, now=self.now)
+        duereminders.note(client, state="away", why="he was away from the desk")
+        return client
+
+    def test_one_that_came_while_he_was_away_is_brought_up_at_the_desk_once(self):
+        client = self.away("Water the plants.")
+        self.assertEqual([n["text"] for n in waiting.needs(self.now)], ["Water the plants."])
+        self.settle_in()
+        said = self.run_for(600)
+        self.assertEqual(said, ["Still open from earlier: Water the plants."])
+        self.assertEqual(self.run_for(3 * 3600, step=60), [])
+        found = duereminders.entry(client)
+        self.assertEqual(questions.get(found["question"])["state"], "pending")
+        self.assertEqual([n["text"] for n in waiting.needs(self.now)], ["Water the plants."])
+
+    def test_it_waits_for_a_fitting_moment(self):
+        self.away("Water the plants.")
+        self.busy = True
+        self.settle_in()
+        self.assertEqual(self.run_for(600), [])
+        self.busy = False
+        settings.set_setting("reminders.speak", "off")
+        self.assertEqual(self.run_for(600), [])
+        settings.set_setting("reminders.speak", "on")
+        self.assertEqual(len(self.run_for(600)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

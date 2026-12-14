@@ -856,7 +856,9 @@ arguments it was made from. Every beat and card goes out stamped `item: {id, kin
   `{"action": "hide"}` takes it down and keeps it; `{"action": "edit", "beats" | "card", "source"?,
   "title"?, "seconds"?}` swaps its drawing (marks beats, cleaned as above) or its card (cleaned as
   `POST /v1/screen`) and draws it again. Choices and pointing cannot be edited. An unknown number is a 404.
-- `POST /v1/screen/clear` (hub token only) takes everything down: `{"hidden": [ids]}`.
+  Hiding a due reminder's card while its question is open adds `open_question`, that question's id.
+- `POST /v1/screen/clear` (hub token only) takes everything down: `{"hidden": [ids], "open_questions":
+  [question ids]}`, the second for the due reminder cards among them that are still open.
 - `POST /v1/screen/indicator {"on": bool}` sets `screen.indicator`, whether the desktop labels what
   he drew with its kind and number.
 
