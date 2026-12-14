@@ -115,7 +115,8 @@ lock guard asks that box whether its screen is locked. `POST /v1/ears/report` ca
 banditbox's ears fill the slot the restart check always read, ears elsewhere count only while their
 last report is under a minute old.
 
-`POST /v1/voice/sum-up` turns a reply too long to read aloud into what is said instead:
+`POST /v1/voice/sum-up` turns a reply too long to read aloud, over 1700 characters for both the desk's
+ears and the phone app (docs/ears.md), into what is said instead:
 `{"text", "said", "persona", "place"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
 streamed, so the sum-up covers only the rest. Haiku writes it in the persona's voice through the claude
 CLI (hub/sumup.py): a varied line that it ran long, the gist, and a question offering to read the whole
@@ -420,7 +421,8 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
   writes for the ear and may use voice cues, which the displayed text never shows. It is not a
   spoken turn: the words are read as written, and routing, the model and the lock rules stay those of
   a typed line. The hub sends no sound itself. Once the text is shown, the phone asks `POST
-  /v1/speech` for it (`POST /v1/voice/sum-up` first when it is over 1200 characters) and tells `POST
+  /v1/speech` for it (`POST /v1/voice/sum-up` first when it is over 1700 characters, the limit of 1200
+  plus a margin of 500; a shorter one is asked for whole) and tells `POST
   /v1/voice/place` what was played. `POST /v1/questions/{id}/answer` takes it too.
 
 `host` and `window` are claims, so they are only ever shown: in the record, in the turn's bracket

@@ -36,8 +36,6 @@ object Aloud {
 
   private const val TAG = "DiabloAloud"
 
-  /** Past this many characters the hub sums a reply up instead, as it does for the desk. */
-  private const val LONG = 1200
   private const val TICK_MS = 5_000L
   private const val WAIT_MS = 20 * 60_000L
   private const val KEPT = 50
@@ -172,14 +170,14 @@ object Aloud {
   private fun make(app: Context, reply: Reply): Made? {
     val words = Spoken.words(reply.text)
     if (words.isEmpty()) return null
-    if (words.length <= LONG) return Made(clip(app, words, reply), words, "all")
+    if (Spoken.readWhole(words)) return Made(clip(app, words, reply), words, "all")
     val sum = try {
       HubLink.sumUp(app, reply.text, reply.persona)
     } catch (_: Exception) {
       ""
     }
     if (sum.isNotEmpty()) return Made(HubLink.speech(app, sum, reply.persona), "", "short")
-    val first = Spoken.upTo(words, LONG)
+    val first = Spoken.upTo(words, Spoken.LONG)
     return Made(clip(app, first, reply), first, "part")
   }
 
