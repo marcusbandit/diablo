@@ -63,19 +63,41 @@ class TestPolling(unittest.TestCase):
         self.assertEqual(record.levelname, "WARNING")
         self.assertIsNone(record.exc_info)
 
-    def test_telegram_away_for_minutes_is_an_error(self):
+    def away(self):
         self.poll.answered -= bot.POLL_DOWN_S
-        self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, "ERROR")
+        self.poll.told -= bot.POLL_DOWN_S
 
-    def test_an_answer_ends_the_outage_and_a_refusal_does_not(self):
-        self.poll.answered -= bot.POLL_DOWN_S
-        self.answer(502)
-        self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, "ERROR")
-        self.answer(200)
+    def test_telegram_away_for_minutes_is_an_error_now_and_then(self):
+        self.away()
+        first = self.level(tgerror.NetworkError("Bad Gateway"))
+        self.assertEqual(first.levelname, "ERROR")
         self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, "WARNING")
+        self.poll.told -= bot.POLL_DOWN_S
+        second = self.level(tgerror.NetworkError("httpx.ReadError: "))
+        self.assertEqual((second.levelname, second.msg), ("ERROR", first.msg))
 
-    def test_a_second_bot_or_a_bad_request_is_an_error_with_its_traceback(self):
-        for error in (tgerror.Conflict("terminated by other getUpdates request"), tgerror.BadRequest("no")):
+    def test_only_a_server_that_answers_ends_the_outage(self):
+        for code, level in ((502, "ERROR"), (200, "WARNING"), (409, "WARNING")):
+            self.away()
+            self.answer(code)
+            self.assertEqual(self.level(tgerror.NetworkError("Bad Gateway")).levelname, level)
+
+    def time_out(self):
+        with mock.patch.object(HTTPXRequest, "do_request", mock.AsyncMock(side_effect=tgerror.TimedOut())), \
+             self.assertRaises(tgerror.TimedOut):
+            asyncio.run(self.poll.do_request("url", "POST"))
+
+    def test_polls_that_only_time_out_are_an_outage_too(self):
+        with self.assertNoLogs(bot.logger, "WARNING"):
+            self.time_out()
+        self.away()
+        with self.assertLogs(bot.logger, "ERROR"):
+            self.time_out()
+
+    def test_anything_else_is_an_error_with_its_traceback(self):
+        broken = tgerror.NetworkError("Unknown error in HTTP implementation")
+        broken.__cause__ = TypeError("no such argument")
+        for error in (tgerror.Conflict("terminated by other getUpdates request"), tgerror.BadRequest("no"), broken):
             record = self.level(error)
             self.assertEqual(record.levelname, "ERROR")
             self.assertIs(record.exc_info[1], error)

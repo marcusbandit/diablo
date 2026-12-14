@@ -5,9 +5,10 @@ import os
 import tempfile
 import time
 
+import httpx
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
 from telegram.constants import ChatAction, ParseMode
-from telegram.error import BadRequest, NetworkError
+from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
@@ -677,28 +678,40 @@ async def _on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 class PollRequest(HTTPXRequest):
     """The long poll's connection. It remembers when Telegram last answered, since the library reports
-    only failed polls."""
+    only failed polls, and leaves out the ones that timed out."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.answered = time.monotonic()
+        self.told = self.answered
 
     async def do_request(self, *args, **kwargs):
-        code, payload = await super().do_request(*args, **kwargs)
-        if code == 200:
+        try:
+            code, payload = await super().do_request(*args, **kwargs)
+        except TimedOut as error:
+            self.down(error)
+            raise
+        if code < 500:
             self.answered = time.monotonic()
         return code, payload
 
+    def down(self, error):
+        """Logs an error once Telegram has not answered for POLL_DOWN_S, and again every POLL_DOWN_S. The
+        line stays the same whatever failed, so the self-test counts one outage as one fault."""
+        now = time.monotonic()
+        if now - max(self.answered, self.told) < POLL_DOWN_S:
+            return False
+        self.told = now
+        logger.error("telegram has not answered for %d s, still retrying", now - self.answered, exc_info=error)
+        return True
+
     def on_error(self, error):
         """A dropped poll is retried by the library and loses no update, so it is a warning until Telegram
-        has not answered for POLL_DOWN_S. Anything else, such as a second bot on the token, is an error."""
-        if not isinstance(error, NetworkError) or isinstance(error, BadRequest):
-            logger.error("telegram refused the poll for updates", exc_info=error)
-            return
-        silent = time.monotonic() - self.answered
-        if silent >= POLL_DOWN_S:
-            logger.error("telegram has not answered for %d s, still retrying: %s", silent, error)
-        else:
+        is down. Anything else, such as a second bot on the token or a bug in the request, is an error."""
+        dropped = isinstance(error, NetworkError) and not isinstance(error, BadRequest)
+        if not dropped or not isinstance(error.__cause__, (httpx.HTTPError, type(None))):
+            logger.error("telegram poll for updates failed", exc_info=error)
+        elif not self.down(error):
             logger.warning("telegram poll dropped, retrying: %s", error)
 
 
