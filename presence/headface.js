@@ -1,9 +1,10 @@
 .pragma library
-// Which of Marcus's 35 drawings Milim wears (assets/faces/milim). Her glow says whether she listens,
-// thinks or talks, so her face shows a feeling the whole time: the one of the sentence she is saying,
-// of what she just heard, or of the moment she is in. Pure, so tests/presence/milimface.test.mjs runs
-// the same code in node. The table is assets/faces/milim/moments.json, and the app's MilimRig.kt
-// follows the same rules from the same table.
+// Which drawing of a head is worn: one of Milim's 35 (assets/faces/milim) or of Diablo's 12
+// (assets/faces/diablo). The glow says whether she listens, thinks or talks, so her face shows a
+// feeling the whole time: the one of the sentence she is saying, of what she just heard, or of the
+// moment she is in. The same goes for him, from a table of his own. Pure, so
+// tests/presence/headface.test.mjs runs the same code in node. The table is the folder's moments.json,
+// and the app's HeadRig.kt follows the same rules from the same table.
 
 function start() {
     return { face: "", key: "", line: "", state: "", at: 0, turnAt: 0, spoke: -1e15, due: null, down: -1, round: 0, worn: {} };
@@ -65,7 +66,7 @@ function wear(s, now, face, table, rand) {
     s.worn[face] = ++s.round;
 }
 
-// Diablo came on: whatever she was saying then is over, also when she comes back an hour later.
+// The other one came on: whatever she was saying then is over, also when she comes back an hour later.
 function leave(s) {
     s.state = "";
 }
@@ -113,7 +114,7 @@ function step(s, now, table, sig, rand) {
     return Math.max(1, Math.min(w.rotates ? s.turnAt - now : Infinity, w.until || Infinity, react > 0 ? react : Infinity));
 }
 
-// Her mouth `at` seconds into a measured line: the shape for the sound, or "" for the mouth Marcus drew
+// Her mouth `at` seconds into a measured line: the shape for the sound, or "" for the mouth drawn
 // on her face, which shows before the first sound, in every pause long enough to read it and after the
 // last. A pause starts when her voice is gone, a rest's third value (voice/mouth.py), which is before the
 // talking mouth would close; a rest without one is as short as the m, b or p it closes the lips for, or

@@ -55,10 +55,10 @@ test("both bob the same height once a period", () => {
     assert.match(orb, /bobAt: Math\.sin\(/);
 });
 
-test("Milim's head and the glow around it are the desktop's", () => {
-    const head = read("presence/MilimHead.qml");
-    assert.match(orb, new RegExp(`real reach: orb\\.drawn !== null \\? ${number("HER_REACH")} : ${number("DISC_AWAKE")}\\b`));
-    assert.match(head, new RegExp(`asleep\\) \\? "${phone("HER_REST")}"`));
+test("a drawn head and the glow around it are the desktop's", () => {
+    const head = read("presence/Head.qml");
+    assert.match(orb, new RegExp(`real reach: orb\\.drawn !== null \\? orb\\.head\\.moments\\.head\\.reach : ${number("DISC_AWAKE")}\\b`));
+    assert.match(head, new RegExp(`asleep\\) \\? "${phone("HEAD_REST")}"`));
     assert.match(head, new RegExp(`Qt\\.lighter\\(head\\.state, ${number("RIM_LIGHT")}\\)`));
     assert.match(head, new RegExp(`hsvSaturation \\* ${number("HAZE_SATURATION")}\\), head\\.state\\.hsvValue \\* ${number("HAZE_VALUE")}\\b`));
     assert.match(head, new RegExp(`strength: ${number("HAZE_STRENGTH")}\\b`));

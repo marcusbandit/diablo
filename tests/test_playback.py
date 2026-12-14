@@ -293,7 +293,7 @@ class TestSpeakerFollowsThePlaybackClock(unittest.TestCase):
         self.output.prime = lambda: order.append("prime")
         self.speaker._cloud_wav = lambda text, cfg: order.append("fetch") or make_wav(0.1)
         with mock.patch.object(tts.mouth, "face_for", return_value={"mouth": [], "eyes": []}), \
-                mock.patch.object(tts.eyes, "tag_soon", return_value=lambda wait: []):
+                mock.patch.object(tts.feelings, "tag_soon", return_value=lambda wait: []):
             self.speaker.say("hello", {})
         self.assertEqual(order[:2], ["prime", "fetch"])
 

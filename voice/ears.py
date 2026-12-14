@@ -284,24 +284,27 @@ def show_moment(mood):
 feedback.on_moment = show_moment
 
 
-def show_feeling(feeling, why="reply"):
-    """What Milim feels, for her drawn face: about the line she "heard", or the "reply" she is about to say."""
+def show_feeling(feeling, persona, why="reply"):
+    """What persona feels, for its drawn face: about the line it "heard", or the "reply" it is about to say.
+    The other head never wears it."""
     with _state_lock:
         if why != "heard" or _last_state in ("listening", "thinking"):
-            _set_state(_last_state or "asleep", feeling={"feeling": feeling, "at": time.time(), "why": why})
+            _set_state(_last_state or "asleep", feeling={"feeling": feeling, "persona": persona, "at": time.time(), "why": why})
 
 
 def hears(tl):
-    """Milim's face answers his line while she thinks: what it stirs in her, read beside the turn."""
-    text = tl.info.get("text")
-    if text and personas.valid(tl.info.get("persona")) == personas.MILIM:
+    """The face of whoever his line is for answers it before the reply does: what it stirs, read beside the turn."""
+    text, persona = tl.info.get("text"), personas.valid(tl.info.get("persona"))
+    if text and persona:
         since = time.time()
 
         def work():
-            feeling = feelings.react(text, jevfast.ask)
-            replied = (STICKY["feeling"] or {}).get("at", 0) > since
-            if feeling and not replied:
-                show_feeling(feeling, "heard")
+            feeling = feelings.react(text, jevfast.ask, persona=persona)
+            last = STICKY["feeling"] or {}
+            replied = last.get("why") == "reply" and last["at"] > since
+            # The hub may have given the line to the other one meanwhile, who reads it for itself.
+            if feeling and not replied and personas.valid(tl.info.get("persona")) == persona:
+                show_feeling(feeling, persona, "heard")
         feelings.soon(work)
 
 

@@ -559,6 +559,11 @@ def reply_for(question, text):
     return reply_choice(text)
 
 
+def watched():
+    """When this loop last looked at the desk and when it last saw him touch it, 0 for never."""
+    return _loop.desk.looked_at, _loop.desk.moved_at
+
+
 def pending_offer():
     from . import questions
 

@@ -6,14 +6,21 @@ without me having to call for you."
 
 Four kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.t3, checkins.creatine):
 
-    meal    Milim asks whether he has eaten once he is past his usual time without a real meal
-            (meal_from): checkins.meal_grace_min minutes after the middle of when he ate on the last
+    meal    Milim asks whether he has eaten from the moment meal_from gives, the earliest of three:
+            the schedule, checkins.meal_grace_min minutes after the middle of when he ate on the last
             weeks' days (meals.usual), or after checkins.meal_usual while the log is too short to tell,
-            and never within checkins.meal_gap_h hours of a real meal. Snacks and drinks never count as
-            one; she may name them. Then at most every checkins.meal_again_min minutes and
-            checkins.meal_daily_cap times a meal day (it rolls at 04:00, as the meal log does). A yes or
-            no answers the card; anything longer ("I had a sandwich") goes to the brain, which logs it
-            with meal_log.
+            and never within checkins.meal_gap_h hours of a real meal; a long time without one,
+            checkins.meal_long_h hours after his last real meal and checkins.meal_wake_h hours after he got
+            up; and on a day he was up by checkins.meal_two_by, a second meal, checkins.meal_second_h hours
+            after the first. So a recent meal keeps her on the schedule and a long gap brings her forward.
+            When he got up (woke_at) is the end of the longest sleep his phone reported that day, else his
+            first touch of the desk, message or start of the ears after a rest of checkins.meal_rest_h hours,
+            else checkins.meal_wake is assumed. She never asks within checkins.meal_settle_h hours of it.
+            Snacks and drinks never count as a meal; she may name them. Then at most every
+            checkins.meal_again_min minutes and checkins.meal_daily_cap times a meal day, once more when a
+            second meal is due (it rolls at 04:00, as the meal log does). A yes or no answers the card;
+            anything longer ("I had a sandwich") goes to the brain, which logs it with meal_log. meal_status
+            gives the brains the same moment (meal_ask_line), so neither voice asks before it in a chat.
     github  Diablo tells him about a failed CI run on the default branch of one of his own repos, an
             issue a stranger opened on one, or a person asking for his review. Pull request mail and
             his own activity never count, and neither does a failed run in Diablo's own repo, which is
@@ -131,6 +138,12 @@ LIGHT_CHARS = 40
 LONG_AGO_S = 36 * 3600
 YES_LOGGED_S = 180
 NIGHT_LEAD_S = 1800
+SECOND_EARLY_S = 3600
+SITTING_S = 5400
+SLEEP_JOIN_S = 5400
+UP_UNSEEN_S = 2 * 3600
+EARLY_S = 4 * 3600
+UNWATCHED_S = 1800
 PICKS = {"one": 0, "first": 0, "1": 0, "two": 1, "second": 1, "2": 1, "three": 2, "third": 2, "3": 2,
          "four": 3, "fourth": 3, "4": 3, "five": 4, "fifth": 4, "5": 4, "six": 5, "sixth": 5, "6": 5}
 
@@ -158,6 +171,13 @@ def config():
         "meal_usual": str(settings.get("checkins.meal_usual") or ""),
         "meal_grace_min": _number("checkins.meal_grace_min"),
         "meal_gap_h": _number("checkins.meal_gap_h", 1.0),
+        "meal_long_h": _number("checkins.meal_long_h", 1.0),
+        "meal_wake": str(settings.get("checkins.meal_wake") or ""),
+        "meal_wake_h": _number("checkins.meal_wake_h"),
+        "meal_settle_h": _number("checkins.meal_settle_h"),
+        "meal_rest_h": _number("checkins.meal_rest_h", 1.0),
+        "meal_two_by": str(settings.get("checkins.meal_two_by") or ""),
+        "meal_second_h": _number("checkins.meal_second_h", 1.0),
         "meal_again_min": _number("checkins.meal_again_min", 10.0),
         "meal_daily_cap": int(_number("checkins.meal_daily_cap", 1.0)),
         "github_poll_min": _number("checkins.github_poll_min", 1.0),
@@ -235,14 +255,11 @@ def meal_day(now):
     return dt.datetime.fromtimestamp(meals.day_start(now)).date().isoformat()
 
 
-def usual_minutes(cfg, now):
-    """When he usually eats, in minutes after the meal day's start: from the log, else checkins.meal_usual."""
+def clock_minutes(*specs):
+    """The first "HH:MM" that can be read, in minutes after the meal day's start."""
     from .modules import meals
 
-    found = meals.usual(now)
-    if found is not None:
-        return found
-    for spec in (cfg.get("meal_usual"), settings.DEFAULTS["checkins.meal_usual"]):
+    for spec in specs:
         try:
             clock = dt.datetime.strptime(str(spec).strip(), "%H:%M")
         except ValueError:
@@ -250,24 +267,154 @@ def usual_minutes(cfg, now):
         return (clock.hour * 60 + clock.minute - meals.DAY_ROLL_H * 60) % 1440
 
 
-def meal_from(last_meal, cfg, now):
-    """The moment from which an ask about food makes sense: past his usual time on the first meal day
-    whose usual time comes meal_gap_h hours or more after his last real meal. Nobody asks in the night, so a
-    moment that falls in it moves back to his usual time, and at the latest to half an hour before it begins."""
+def usual_minutes(cfg, now):
+    """When he usually eats, in minutes after the meal day's start: from the log, else checkins.meal_usual."""
     from .modules import meals
 
-    usual = dt.timedelta(minutes=usual_minutes(cfg, now))
-    grace = dt.timedelta(minutes=cfg["meal_grace_min"])
+    found = meals.usual(now)
+    if found is not None:
+        return found
+    return clock_minutes(cfg.get("meal_usual"), settings.DEFAULTS["checkins.meal_usual"])
+
+
+def out_of_night(slot, start, cfg, back=None):
+    """A moment of the meal day that starts at start, moved out of the night: one in the morning to the
+    night's end, one in the evening to half an hour before the night begins, or to back when that is
+    earlier."""
+    if not proactive.at_night(cfg["night"], slot):
+        return slot
+    begin, end = (dt.datetime.strptime(part.strip(), "%H:%M").time() for part in cfg["night"].split("-", 1))
+    night = dt.datetime.combine(start.date(), begin)
+    if night <= start:
+        night += dt.timedelta(days=1)
+    if slot < night:
+        return dt.datetime.combine(slot.date(), end)
+    early = night - dt.timedelta(seconds=NIGHT_LEAD_S)
+    return min(back, early) if back else early
+
+
+def two_meals(cfg, start, woke, ate):
+    """Whether the meal day that starts at start has room for two meals: he was up, or had his first one, by
+    checkins.meal_two_by."""
+    up = min([*filter(None, [woke]), *ate], default=None)
+    by = start + dt.timedelta(minutes=clock_minutes(cfg.get("meal_two_by"), settings.DEFAULTS["checkins.meal_two_by"]))
+    return up is not None and up <= by.timestamp()
+
+
+def meal_slots(last_meal, cfg, start, usual, woke=None, ate=()):
+    """The moments on the meal day that starts at start from which an ask makes sense: on his schedule, after a
+    long time without a meal, and for a second meal. One the night pushes too close to his last meal or to
+    when he got up is left out."""
+    hour, end = 3600, start + dt.timedelta(days=1)
+    fed = last_meal or 0
+    settled = woke + cfg["meal_settle_h"] * hour if woke else 0
+    rise = woke or (start + dt.timedelta(
+        minutes=clock_minutes(cfg.get("meal_wake"), settings.DEFAULTS["checkins.meal_wake"]))).timestamp()
+    usually = start + dt.timedelta(minutes=usual)
+    planned = max((usually + dt.timedelta(minutes=cfg["meal_grace_min"])).timestamp(), settled)
+    hungry = max(rise + cfg["meal_wake_h"] * hour, fed + cfg["meal_long_h"] * hour)
+    floor = max(settled, fed + cfg["meal_gap_h"] * hour)
+    found = [(planned, floor, usually)]
+    if hungry < end.timestamp():
+        found.append((hungry, floor, None))
+    if len(ate) == 1 and two_meals(cfg, start, woke, ate):
+        second = ate[0] + cfg["meal_second_h"] * hour
+        if second < end.timestamp():
+            found.append((max(second, settled), max(second - SECOND_EARLY_S, settled), None))
+    moved = [(out_of_night(dt.datetime.fromtimestamp(slot), start, cfg, back).timestamp(), least) for slot, least, back in found]
+    return [slot for slot, least in moved if slot >= least]
+
+
+def meal_from(last_meal, cfg, now, woke=None, ate=()):
+    """The moment from which an ask about food makes sense: the first of meal_slots today, or on the next day
+    that has one. woke is when he got up today and ate when he had today's real meals (meal_today)."""
+    from .modules import meals
+
+    usual = usual_minutes(cfg, now)
     start = dt.datetime.fromtimestamp(meals.day_start(now))
     while True:
-        slot = start + usual + grace
-        if proactive.at_night(cfg["night"], slot):
-            night = dt.datetime.combine(start.date(), dt.datetime.strptime(cfg["night"].split("-")[0].strip(), "%H:%M").time())
-            if start < night <= slot:
-                slot = min(start + usual, night - dt.timedelta(seconds=NIGHT_LEAD_S))
-        if last_meal is None or slot.timestamp() - last_meal >= cfg["meal_gap_h"] * 3600:
-            return slot.timestamp()
+        slots = meal_slots(last_meal, cfg, start, usual, woke, ate)
+        if slots:
+            return min(slots)
         start += dt.timedelta(days=1)
+        woke, ate = None, ()
+
+
+def slept_until(now, rest_s):
+    """When the longest sleep that ended today ended, by the records from his phone, or None. Sleeps a
+    short while apart are one night."""
+    from . import db
+    from .modules import meals
+
+    start = meals.day_start(now)
+    nights = []
+    for row in sorted(db.health_records(["sleep"], since=start - 86400, until=now), key=lambda r: r["start"]):
+        if nights and row["start"] - nights[-1][1] <= SLEEP_JOIN_S:
+            nights[-1][1] = max(nights[-1][1], row["end"])
+        else:
+            nights.append([row["start"], row["end"]])
+    over = [(end - begin, end) for begin, end in nights if start <= end <= now and end - begin >= rest_s]
+    return max(over)[1] if over else None
+
+
+def note_active(record, at, rest_s):
+    """The activity record after a sign of him at a moment. The first one of the day after a long rest is when he
+    got up. One in the day's first hours may still be the evening before, so a longer rest after it takes its
+    place; later in the day a long time out of the house does not."""
+    from .modules import meals
+
+    record = dict(record or {})
+    before = float(record.get("at") or 0)
+    if at <= before:
+        return record
+    record["at"] = at
+    rest, day = at - before, meal_day(at)
+    if before and rest >= rest_s:
+        early = float(record.get("up_at") or 0) < meals.day_start(at) + EARLY_S
+        if record.get("day") != day or early and rest > float(record.get("rest") or 0):
+            record.update(day=day, up_at=at, rest=rest)
+    return record
+
+
+def woke_at(active, cfg, now):
+    """When he got up today, or None when nothing tells: his phone's sleep records first, then the first sign of
+    him after a long rest (note_active)."""
+    slept = slept_until(now, cfg["meal_rest_h"] * 3600)
+    if slept is not None:
+        return slept
+    active = active or {}
+    up = float(active.get("up_at") or 0)
+    return up if up and up <= now and active.get("day") == meal_day(now) else None
+
+
+def meal_today(state, cfg, now):
+    """Today so far, for meal_from: woke, when he got up, and ate, when he sat down to each real meal since.
+    Entries close together are one meal, and a bare yes to Milim counts unless the log says what it was
+    (covered). Without a time he got up, a meal in the day's first hours was the evening's."""
+    from . import db
+    from .modules import meals
+
+    woke = woke_at(state.get("active"), cfg, now)
+    start = meals.day_start(now)
+    since = max(start, woke - UP_UNSEEN_S) if woke else start
+    real = [m for m in db.meals(since=start, until=now) if meals.shape(m)["kind"] == meals.MEAL]
+    yeses = [at for at in (state.get("meal") or {}).get("yeses") or () if start <= at <= now]
+    times = [m["ts"] for m in real]
+    times += [at for before, at in zip([start, *yeses], yeses) if not told_after(at) and not covered(at, before, real)]
+    ate, newest = [], None
+    for at in sorted(at for at in times if at >= since):
+        if woke is None and at < start + EARLY_S:
+            continue
+        if newest is None or at - newest > SITTING_S:
+            ate.append(at)
+        newest = at
+    return {"woke": woke, "ate": ate}
+
+
+def covered(at, before, rows):
+    """Whether a real meal entered after a yes at that moment, by him or from another app, is the one he meant:
+    eaten by then and after the yes before it."""
+    return any(float(row["created"] or 0) >= at and before < row["ts"] <= at + YES_LOGGED_S for row in rows)
 
 
 def meal_last(record, now):
@@ -280,32 +427,49 @@ def meal_last(record, now):
 
 def said_yes(record):
     """When he last told Milim he had eaten, or None once what he logged right after was no real meal."""
-    from . import db
     from .modules import meals
 
     at = float((record or {}).get("ate_at") or 0)
     if not at:
         return None
-    told = [meals.shape(row) for row in db.meals(since=at - meals.MAX_AGO_MIN * 60, until=at + YES_LOGGED_S)
-            if at <= float(row["created"] or 0) <= at + YES_LOGGED_S and not meals.imported(row)]
+    told = told_after(at)
     return None if told and all(m["kind"] != meals.MEAL for m in told) else at
 
 
-def meal_due(last_meal, record, cfg, now):
+def told_after(at):
+    """What he logged right after a yes at that moment, his answer to what he had."""
+    from . import db
+    from .modules import meals
+
+    return [meals.shape(row) for row in db.meals(since=at - meals.MAX_AGO_MIN * 60, until=at + YES_LOGGED_S)
+            if at <= float(row["created"] or 0) <= at + YES_LOGGED_S and not meals.imported(row)]
+
+
+def meal_due(last_meal, record, cfg, now, woke=None, ate=()):
     """Why Milim does not ask about food now, or None when she should. last_meal is when he last had a real
-    meal or None (meal_last), record the meal check-in's stored state."""
+    meal or None (meal_last), record the meal check-in's stored state, woke and ate his day so far
+    (meal_today)."""
     record = record or {}
     if record.get("question"):
         return "an ask is still open"
-    begins = meal_from(last_meal, cfg, now)
+    begins = meal_from(last_meal, cfg, now, woke, ate)
     if now < begins:
         return f"no ask before {dt.datetime.fromtimestamp(begins):%a %H:%M}"
     asked = float(record.get("asked_at") or 0)
     if asked and now - asked < cfg["meal_again_min"] * 60:
         return "asked a short while ago"
-    if record.get("day") == meal_day(now) and int(record.get("count") or 0) >= cfg["meal_daily_cap"]:
+    if asks_spent(record, cfg, now, woke, ate):
         return "today's asks are used up"
     return None
+
+
+def asks_spent(record, cfg, now, woke=None, ate=()):
+    """Whether the day's asks are used up. A second meal gets one more than the cap, so the first cannot use
+    them all up."""
+    from .modules import meals
+
+    second = len(ate) == 1 and two_meals(cfg, dt.datetime.fromtimestamp(meals.day_start(now)), woke, ate)
+    return (record or {}).get("day") == meal_day(now) and int(record.get("count") or 0) >= cfg["meal_daily_cap"] + second
 
 
 def creatine_day(now):
@@ -832,7 +996,7 @@ _lock = threading.Lock()
 def update(change_state, path=None):
     with _lock:
         state = load(path)
-        for key in ("meal", "github", "creatine"):
+        for key in ("meal", "github", "creatine", "active"):
             state.setdefault(key, {})
         state["github"].setdefault("queue", [])
         state["github"].setdefault("seen", [])
@@ -852,9 +1016,29 @@ def meal_said_at(path=None):
 
 
 def meal_ask_from(now=None, path=None):
-    """The moment from which the desktop's meal card may ask, the same one Milim waits for."""
+    """The moment from which the desktop's meal card may ask, the same one Milim waits for: on a later day once
+    today's asks are used up."""
+    from .modules import meals
+
     now = time.time() if now is None else now
-    return meal_from(meal_last(load(path).get("meal"), now), config(), now)
+    state, cfg = load(path), config()
+    last, today = meal_last(state.get("meal"), now), meal_today(state, cfg, now)
+    if asks_spent(state.get("meal"), cfg, now, **today):
+        return meal_from(last, cfg, meals.start_of(meals.day_of(now) + dt.timedelta(days=1)))
+    return meal_from(last, cfg, now, **today)
+
+
+def meal_ask_line(now=None, path=None):
+    """The line meal_status gives the brains about asking in a chat: when he got up, and the moment Milim
+    waits for too."""
+    now = time.time() if now is None else now
+    woke = woke_at(load(path).get("active"), config(), now)
+    begins = meal_ask_from(now, path)
+    up = f"He got up around {dt.datetime.fromtimestamp(woke):%H:%M}. " if woke else ""
+    if now >= begins:
+        return up + "By his last meal, when he got up and his usual time, he may be asked whether he has eaten."
+    return up + ("By his last meal, when he got up and his usual time, do not ask whether he has eaten, or say it has "
+                 f"been long, before {dt.datetime.fromtimestamp(begins):%a %H:%M}.")
 
 
 def still_waiting(thread_id):
@@ -906,6 +1090,8 @@ class Loop:
         self.last = {}
         self.failed = {}
         self.creatine_looked = 0.0
+        self.active_looked = 0.0
+        self.eyes = proactive.Desk()
 
     def poll_github(self, cfg, now):
         """Reads GitHub when a look is due, outside the state lock, and queues what is new."""
@@ -957,13 +1143,53 @@ class Loop:
                 out.append(("creatine", item))
         if cfg["meal"]:
             last = meal_last(meal, now)
-            reason = meal_due(last, meal, cfg, now)
+            reason = meal_due(last, meal, cfg, now, **meal_today(state, cfg, now))
             if reason is None:
                 small = [m for m in meals.small_since(meals.last(now), now) if last is None or m["ts"] > last]
                 out.append(("meal", {"last": last, "light": [m["what"] for m in reversed(small)]}))
             else:
                 self.last["meal"] = reason
         return out
+
+    def watch_active(self, cfg, now):
+        """Keeps when he was last about and when he got up: his touches of the desk, his messages, and the ears
+        coming up after a rest. The offers' loop looks at the desk every minute; while it does not, this one does,
+        and after a time nobody looked the watch starts over, so that is never taken for a rest."""
+        from . import db, selfrestart
+
+        self.active_looked = now
+        looked, touched = proactive.watched()
+        if not 0 <= now - looked <= 3 * PROBE_S and now != self.eyes.looked_at:
+            self.eyes.observe(proactive.desk_call(["probe"]), now, gap_s=3 * PROBE_S)
+        rest_s = cfg["meal_rest_h"] * 3600
+        ears = selfrestart.ears_view()
+        up = ears["age"] is not None and ears["age"] <= EARS_FRESH_S
+
+        def seen(state):
+            record = dict(state["active"])
+            if now - float(record.get("looked_at") or 0) > UNWATCHED_S:
+                record.pop("ears_at", None)
+                record["at"] = now
+            record["looked_at"] = now
+            signs = [touched, self.desk.moved_at, self.eyes.moved_at]
+            signs += [m["ts"] for m in db.messages_since(record["at"])
+                      if m.get("role") == "user" and proactive.is_turn(m)]
+            if up:
+                if record.get("ears_at") and now - record["ears_at"] >= rest_s:
+                    signs.append(now)
+                record["ears_at"] = now
+            for at in sorted(at for at in signs if at and at <= now):
+                record = note_active(record, at, rest_s)
+            state["active"] = record
+
+        return update(seen, self.path)
+
+    def meal_waits(self, cfg, now):
+        """Why the meal ask waits after all, once the look at the desk that found him there is counted: his first
+        touch after a night says he just got up."""
+        state = self.watch_active(cfg, now)
+        reason = meal_due(meal_last(state["meal"], now), state["meal"], cfg, now, **meal_today(state, cfg, now))
+        return [reason] if reason else []
 
     def creatine_candidate(self, state, cfg, now):
         """Marks the day's first sight of the desktop and settles an ask left unanswered; the item to say
@@ -1032,6 +1258,8 @@ class Loop:
         if cfg["creatine"] and not 0 <= now - self.creatine_looked < PROBE_S:
             self.creatine_looked = now
             creatine_done(now, self.path)
+        if cfg["meal"] and not 0 <= now - self.active_looked < PROBE_S:
+            self.watch_active(cfg, now)
         update(gather, self.path)
         items = [(item["switch"], item) for item in ready if cfg[item["switch"]]] + work["items"]
         if not items:
@@ -1051,6 +1279,8 @@ class Loop:
             if not why and kind in waiting.SWITCHES and self.probed_at < now:
                 ctx = self.context(now, True, cfg)[0]
                 why = self.held(kind, item, ctx, cfg, now)
+            if not why and kind == "meal":
+                why = self.meal_waits(cfg, now)
             if why:
                 self.last.setdefault("held", {})[kind] = why
                 continue
@@ -1239,6 +1469,7 @@ def answer(question, now=None, path=None):
             state["meal"].pop("question", None)
             if picked == 0:
                 state["meal"]["ate_at"] = now
+                state["meal"]["yeses"] = [at for at in state["meal"].get("yeses") or () if now - at < 86400] + [now]
 
         update(closed, path)
         return LINES["meal_yes"] if picked == 0 else LINES["meal_no"]

@@ -491,6 +491,21 @@ class TestBinding(unittest.TestCase):
         ears.goes_to(tl, M)
         self.assertEqual((tl.info["persona"], ears.SPEAKER["speaker"].persona, ears.ADDRESSED["persona"]), (M, D, M))
 
+    def test_a_line_handed_over_shows_only_what_its_own_one_feels(self):
+        read, shown = [], []
+        with mock.patch.object(ears.feelings, "soon", read.append), \
+                mock.patch.object(ears.feelings, "react", side_effect=lambda text, ask, persona: f"{persona}'s"), \
+                mock.patch.object(ears, "_set_state", side_effect=lambda state, **extra: shown.append(extra["feeling"])), \
+                mock.patch.object(ears, "_last_state", "thinking"), \
+                mock.patch.dict(ears.STICKY, feeling={"feeling": "sad", "persona": D, "at": 1e12, "why": "heard"}):
+            tl = self.turn(D)
+            tl.note(text="What is for dinner?")
+            ears.hears(tl)
+            ears.goes_to(tl, M)
+            for work in read:
+                work()
+        self.assertEqual([(felt["feeling"], felt["persona"]) for felt in shown], [(f"{M}'s", M)])
+
     def test_an_older_answer_never_changes_who_he_is_talking_to(self):
         old = self.turn(D)
         self.turn(D)

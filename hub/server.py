@@ -618,7 +618,7 @@ async def wake_upload(file: str, request: Request, caller: dict = Depends(requir
 
 
 SPEECH_MAX_CHARS = 4000
-# Her feelings are read beside the voice and are in long before it; a late one is left out, not waited for.
+# The feelings are read beside the voice and are in long before it; a late one is left out, not waited for.
 FEELINGS_WAIT_S = 0.1
 
 
@@ -654,7 +654,8 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     else:
         text = await asyncio.to_thread(practice.voiced, text)
     sent = []
-    felt = feelings.soon(lambda: feelings.track(text)) if feelings.hers(personas.valid(body.persona) or personas.current()) else None
+    persona = personas.valid(body.persona) or personas.current()
+    felt = feelings.soon(lambda: feelings.track(text, persona=persona))
     try:
         audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
     except Exception:
@@ -662,19 +663,22 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
         raise HTTPException(status_code=502, detail="the voice failed")
     if said and db.add_voiced(body.message, [dict(row, where="phone") for row in sent]):
         publish_voice(body.message)
-    found = await asyncio.to_thread(felt, FEELINGS_WAIT_S) if felt else None
+    found = await asyncio.to_thread(felt, FEELINGS_WAIT_S)
     return Response(content=tts.whole_wav(audio), media_type="audio/wav",
                     headers={"X-Face-Feelings": json.dumps(found)} if found else None)
 
 
 class FeelingIn(BaseModel):
     text: str
+    # Whose face answers the line. An app from before Diablo had a drawn head sends none, and means Milim.
+    persona: Optional[str] = None
 
 
 @app.post("/v1/feeling")
 async def feeling(body: FeelingIn, _: dict = Depends(require_token)):
-    """What Milim feels about a line Marcus said, for her face while she works on the answer."""
-    return {"feeling": await asyncio.to_thread(feelings.react, body.text)}
+    """What a line Marcus said stirs in the one he said it to, for the face while the answer is worked on."""
+    persona = personas.valid(body.persona) or personas.MILIM
+    return {"feeling": await asyncio.to_thread(feelings.react, body.text, persona=persona)}
 
 
 @app.get("/v1/desktop/release")

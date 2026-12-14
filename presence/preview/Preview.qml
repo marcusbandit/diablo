@@ -20,7 +20,7 @@ Window {
     readonly property string hub: args[4] ?? "http://127.0.0.1:18755"
     readonly property var diagram: { try { return JSON.parse(args[5] ?? "[]"); } catch (e) { return []; } }
 
-    readonly property var milimTable: { try { return JSON.parse(args[6] ?? "null"); } catch (e) { return null; } }
+    readonly property var heads: { try { return JSON.parse(args[6] ?? "{}"); } catch (e) { return {}; } }
 
     // A spoken reply part way through, for the read-along scenes: the first line said, the second
     // being said with its fourth word under way at the moment of the grab, the third still to come.
@@ -391,7 +391,7 @@ Window {
             scale: win.awake ? 1.35 : 0.9
             style: theme
             facesDir: win.faces
-            milim: win.milimTable
+            heads: win.heads
             felt: win.s.feeling ? { feeling: win.s.feeling, at: win.t0 + 1, why: "heard" } : null
             mood: win.s.mood
             persona: win.s.persona ?? "diablo"

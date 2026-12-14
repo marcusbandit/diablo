@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import io
 import logging
 import queue
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, clips, eyes, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken
+from . import captions, chime, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken
 from . import state as vstate
 from hub import cues, feelings, fishaudio, personas, pronunciation, saying, speechjoin, voices
 
@@ -52,8 +53,8 @@ GAP_SECONDS = (1.5, 2.5)
 # How long a line asked to be ready waits for its audio, which is on its way, before it is fetched anew.
 READY_WAIT_S = 4.0
 
-# Jev tags the eyes while the speech is fetched and is usually back first (about 0.3 s against
-# 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with neutral eyes.
+# Jev reads the feelings while the speech is fetched and is usually back first (about 0.3 s against
+# 0.5 s). Once the audio is in, he waits at most this much longer, then speaks with a plain face.
 EYES_WAIT = 0.3
 
 CLIP_PAUSE_S = 0.6
@@ -166,7 +167,7 @@ class Speaker:
         # one the hub's settings name for them (hub/personas.py).
         self._bound = threading.local()
         self._persona = personas.DIABLO
-        # Called with the feeling Milim starts a reply on, as soon as it is known (ears.show_feeling).
+        # Called with the feeling a reply starts on and whose it is, as soon as it is known (ears.show_feeling).
         self.on_feeling = None
         # The Fish voice and pace the hub last named for each persona (hub/voicebook.py), which beat
         # the settings copy: a voice picked for a reply is said in on that very reply.
@@ -780,24 +781,21 @@ class Speaker:
 
     def fetch_face(self, text, cfg, eyes_wait=EYES_WAIT, made_ready=True):
         """(wav, face track) for one line: the speech, with the mouth measured from it and the
-        eyes Jev picked for its clauses, or None when the fetch gave nothing. Every reply goes
+        feeling Jev read in each sentence, or None when the fetch gave nothing. Every reply goes
         through here, so the mouth plays the measured sounds, not just the loudness. A model
         still loading is not waited for; that line follows the loudness. eyes_wait 0 takes the
-        eyes only when they are already in, so the first line of a reply never waits on them."""
+        feelings only when they are already in, so the first line of a reply never waits on them."""
         made = self._ready.get((self.persona, text)) if made_ready else None
         opens = getattr(self._bound, "opens", False)
         if made is not None and made["done"].wait(READY_WAIT_S) and made["face"] is not None:
             if opens and made["face"][1].get("feelings"):
-                self._feels(made["face"][1]["feelings"][0][1])
+                self._feels(self.persona, made["face"][1]["feelings"][0][1])
             return made["face"]
         line = interrupt.scrub(str(text))
         persona = self.persona
         # beside the speech fetch, so the reply does not wait for it
-        hers = feelings.spoken(text) if feelings.hers(persona) else None
-        if hers:
-            felt, looks = feelings.tag_soon(hers, jevfast.ask, self._feels if opens else None), lambda wait: None
-        else:
-            felt, looks = None, eyes.tag_soon(line)
+        said = feelings.spoken(text)
+        felt = feelings.tag_soon(said, jevfast.ask, functools.partial(self._feels, persona) if opens else None, persona=persona)
         wav = self._kept(line, persona) if self.reading else None
         if wav is None:
             with self.speaking_for(persona):
@@ -806,17 +804,16 @@ class Speaker:
                 return None
             spoken.keep_soon(line, persona, wav)
         wait = 0.0 if self._killed.is_set() else eyes_wait
-        face = dict(mouth.face_for(line, wav, looks(wait), load=False))
+        face = dict(mouth.face_for(line, wav, load=False))
         words, source = captions.timings(line, mouth.seconds(wav), face.get("starts"), getattr(wav, "words", None))
         face["caption"] = {"text": line, "words": words, "source": source, **self._acted(text, wav)}
-        if felt is not None:
-            face["feelings"] = feelings.timed(hers, felt(wait), words)
+        face["feelings"] = feelings.timed(said, felt(wait), words)
         return wav, face
 
-    def _feels(self, feeling):
-        """Milim's face is in the feeling of her first sentence before its sound starts."""
+    def _feels(self, persona, feeling):
+        """The face is in the feeling of the first sentence before its sound starts."""
         if self.on_feeling is not None:
-            self.on_feeling(feeling)
+            self.on_feeling(feeling, persona)
 
     @staticmethod
     def _acted(text, wav):
@@ -862,7 +859,7 @@ class Speaker:
 
         Fetching runs one line ahead of playback on its own thread: the next line is fetched
         while the current one plays, so its audio is in hand when the current one ends. A part may
-        be (text, cue): cue() runs the moment that line starts playing, to show what it talks about. The first line does not wait for its eyes. on_ready
+        be (text, cue): cue() runs the moment that line starts playing, to show what it talks about. The first line does not wait for its feelings. on_ready
         runs once the first line's audio is in; cancel, an Event, stops the fetching and drops
         every line that has not started playing. Every line is in the voice set when it began.
         """

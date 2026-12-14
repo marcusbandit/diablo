@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import cues, fishaudio
+from hub import cues, feelings, fishaudio
 from tests.test_ears_stream import PipeSpeaker, Quiet, asked
 from tests.test_fish_tts import DeskCase, FakeClient, FakeStream, fish_events
-from voice import burst, captions, ears, eyes, mouth, timeline, tts
+from voice import burst, captions, ears, mouth, timeline, tts
 
 RAW = "[satisfied] The lamp is off, [break] sir."
 LINE = cues.read(RAW)
@@ -33,11 +33,10 @@ class TestSpeaker(DeskCase):
 
     def test_fish_gets_the_cues_and_the_card_the_words_with_their_times(self):
         client = self.fish(FakeStream(lines=fish_events("The lamp is off, sir.")))
-        with mock.patch.object(eyes, "tag_soon", return_value=lambda wait: None) as tagged, \
-                mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
+        with mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}) as measured:
             wav, face = self.speaker.fetch_face(LINE, CFG)
         self.assertEqual(client.calls[0]["json"]["text"], RAW)
-        tagged.assert_called_once_with("The lamp is off, sir.")
+        self.assertEqual(measured.call_args.args[0], "The lamp is off, sir.")
         self.assertEqual(face["caption"]["text"], "The lamp is off, sir.")
         self.assertEqual(len(face["caption"]["words"]), 5)
         self.assertEqual(face["caption"]["source"], "service")
@@ -46,22 +45,24 @@ class TestSpeaker(DeskCase):
     def test_milims_line_carries_a_feeling_per_sentence_and_tells_the_first_at_once(self):
         self.fish(FakeStream(lines=fish_events("Ha, got you. Now I am sad.")))
         self.speaker.persona, told = "milim", []
-        self.speaker.on_feeling = told.append
+        self.speaker.on_feeling = lambda *felt: told.append(felt)
         self.speaker._bound.opens = True
-        with mock.patch.object(eyes, "tag_soon") as tagged, \
+        with mock.patch.object(feelings.threading, "Thread") as asked, \
                 mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
             _, face = self.speaker.fetch_face(cues.read("[laughing] Ha, got you. [sad] Now I am sad."), CFG)
-        tagged.assert_not_called()
-        self.assertEqual(told, ["joke"])
+        asked.assert_not_called()
+        self.assertEqual(told, [("joke", "milim")])
         self.assertEqual([feeling for _, feeling in face["feelings"]], ["joke", "sad"])
         self.assertEqual(face["feelings"][1][0], face["caption"]["words"][3][0])
 
-    def test_diablos_line_has_no_feelings(self):
-        self.fish(FakeStream(lines=fish_events("The lamp is off, sir.")))
-        with mock.patch.object(eyes, "tag_soon", return_value=lambda wait: None), \
+    def test_diablos_line_carries_his(self):
+        self.fish(FakeStream(lines=fish_events("It is done. The oven is broken.")))
+        read = {"s1": "finished", "s2": "annoyed"}
+        with mock.patch.object(tts.jevfast, "ask", return_value=read) as ask, \
                 mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
-            _, face = self.speaker.fetch_face(LINE, CFG)
-        self.assertNotIn("feelings", face)
+            _, face = self.speaker.fetch_face(cues.read("It is done. The oven is broken."), CFG)
+        self.assertEqual([feeling for _, feeling in face["feelings"]], ["finished", "annoyed"])
+        self.assertIn("Diablo", ask.call_args.args[0])
 
     def test_a_contraction_after_a_pair_keeps_its_apostrophe(self):
         said = tts.scrubbed(cues.read('"<stress>I</stress>\'ll go, sir."'))
@@ -99,8 +100,7 @@ class TestSpeaker(DeskCase):
 
     def test_the_card_gets_the_cues_by_word_and_the_voice(self):
         self.fish(FakeStream(lines=fish_events("The lamp is off, sir.")))
-        with mock.patch.object(eyes, "tag_soon", return_value=lambda wait: None), \
-                mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
+        with mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
             _, face = self.speaker.fetch_face(LINE, CFG)
         self.assertEqual(face["caption"]["cues"], [[0, "[satisfied]"], [4, "[break]"]])
         self.assertEqual(face["caption"]["voice"], {"engine": "fish", "model": "s3-pro", "dropped": False})
