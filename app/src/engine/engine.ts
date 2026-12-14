@@ -153,10 +153,10 @@ const linkKey = (code: string, host: string | null) => `${host ?? ""} ${code}`;
 
 const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/, "")))];
 
-/** Questions he can answer here: still pending, and not one the old web chat has to answer. */
 const quietly = (q: Question, answer: { choices?: number[]; text?: string; always?: boolean }) =>
   !answer.always && !answer.text?.trim() && !!answer.choices?.length && answer.choices.every((c) => q.quiet?.includes(c));
 
+/** Questions he can answer here: still pending, and not one the old web chat has to answer. */
 const answerable = (q: Question) => (q.state == null || q.state === "pending") && !String(q.conv ?? "").startsWith("web-");
 
 const visible = (s: Section) => !s.deleted && (!s.hidden || s.id === MAIN);
@@ -537,9 +537,14 @@ export class Engine {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
     const section = question.section ?? MAIN;
+    const had = this.state.questions.some((q) => q.id === question.id);
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
-    this.unneed(question.id);
-    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source));
+    const need = this.unneed(question.id);
+    const restore = () => {
+      if (had && !this.state.questions.some((q) => q.id === question.id)) this.set({ questions: [question, ...this.state.questions] });
+      need();
+    };
+    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source), restore);
     this.setTurn(section, { state: "thinking", step: "", tool: "" });
     this.answering += 1;
     this.awaitAloud();
@@ -553,6 +558,7 @@ export class Engine {
       }
       return null;
     } catch (error) {
+      restore();
       void this.syncDen(hub).catch(() => undefined);
       return error instanceof HubError ? error.message : "The hub did not take the answer.";
     } finally {
@@ -565,16 +571,16 @@ export class Engine {
   async dismissTask(id: string): Promise<string | null> {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
-    this.unneed(id);
-    return this.tapped(hub, () => hub.dismissTask(id));
+    return this.tapped(hub, () => hub.dismissTask(id), this.unneed(id));
   }
 
-  private async tapped(hub: Hub, send: () => Promise<unknown>): Promise<string | null> {
+  private async tapped(hub: Hub, send: () => Promise<unknown>, restore: () => void): Promise<string | null> {
     try {
       await send();
       void this.syncDen(hub).catch(() => undefined);
       return null;
     } catch (error) {
+      restore();
       await this.syncDen(hub).catch(() => undefined);
       return error instanceof HubError ? error.message : "The hub did not take the answer.";
     }
@@ -1214,8 +1220,12 @@ export class Engine {
     this.saveSoon();
   }
 
-  private unneed(id: string) {
-    if (this.state.needs?.some((n) => n.id === id)) this.takeNeeds(this.state.needs.filter((n) => n.id !== id));
+  private unneed(id: string): () => void {
+    const gone = this.state.needs?.find((n) => n.id === id);
+    if (gone) this.takeNeeds(this.state.needs!.filter((n) => n.id !== id));
+    return () => {
+      if (gone && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
+    };
   }
 
   /** A hub from before Claude's sign-in has no such route: there is nothing to show. */

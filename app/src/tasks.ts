@@ -46,7 +46,7 @@ export function withAnswers(tasks: Task[], carried: (key: string) => Carried | n
 
 export function stillNeeded(tasks: Task[], needs: Need[] | null): Task[] {
   if (!needs) return tasks;
-  const open = new Set(needs.filter((n) => n.kind === "task").map((n) => n.id));
+  const open = new Set(needs.flatMap((n) => (n.kind === "task" ? [n.id] : (n.cards ?? []))));
   return tasks.map((t) => (t.state === "waiting" && !open.has(t.id) ? { ...t, state: "working", ask: null } : t));
 }
 

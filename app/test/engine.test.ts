@@ -599,6 +599,17 @@ describe("the event stream", () => {
     expect([needsYou(e.state), texts(e), hub.received, thought]).toEqual([0, [], [], false]);
   });
 
+  test("a tap that cannot reach the hub keeps the card", async () => {
+    const hub = fakeHub();
+    hub.questions = [question("q00000031", { options: [{ label: "Done" }], quiet: [0] })];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.down = true;
+    expect(await e.answer(e.state.questions[0], { choices: [0] })).not.toBeNull();
+    expect(needsYou(e.state)).toBe(1);
+  });
+
   test("a question from the old web chat is not one he can answer here", async () => {
     const hub = fakeHub();
     hub.questions = [question("q00000002", { conv: "web-abc" })];

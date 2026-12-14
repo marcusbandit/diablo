@@ -190,19 +190,21 @@ def entry(client_id, path=None):
     return load(path)["entries"].get(str(client_id))
 
 
-def own_row(reminder_id):
-    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+def own_rows():
     from .modules import reminders
 
     try:
         reply = reminders.run(["list", "--all"])
     except Exception:
-        logger.exception("could not read reminder %s", reminder_id)
+        logger.exception("could not read the reminders")
         return {}
-    for row in reply.get("result") or [] if reply.get("ok") else []:
-        if isinstance(row, dict) and row.get("id") == reminder_id:
-            return row
-    return {}
+    rows = reply.get("result") or [] if reply.get("ok") else []
+    return {row.get("id"): row for row in rows if isinstance(row, dict)}
+
+
+def own_row(reminder_id):
+    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+    return own_rows().get(reminder_id, {})
 
 
 def arrive(client_id, said, now=None, path=None):
@@ -555,8 +557,9 @@ class Loop:
         if not open_ones or now - self.cancelled_at < CANCELLED_LOOK_S:
             return
         self.cancelled_at = now
+        rows = own_rows()
         for found in open_ones:
-            if own_row(found.get("reminder")).get("status") != "cancelled":
+            if rows.get(found.get("reminder"), {}).get("status") != "cancelled":
                 continue
             fields = {"answer": "cancelled", "answered_at": now}
             if found.get("state") == "waiting":

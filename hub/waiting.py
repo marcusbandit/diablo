@@ -180,7 +180,7 @@ def items(now=None):
     now = time.time() if now is None else now
     out = [{"key": f"question:{q['id']}", "id": q["id"], "kind": "question", "switch": OWN, "title": q.get("header") or "",
             "text": q.get("question") or "", "since": q["created"], "question": q} for q in questions.unanswered(now)]
-    asked = [q["question"] for q in out]
+    asked = list(out)
     for card in db.list_tasks(("waiting",), limit=200):
         ask = card.get("ask") or {}
         kind = "card"
@@ -188,8 +188,11 @@ def items(now=None):
             kind = {"asking": "request", "held": "held"}.get((db.get_watch(card["id"]) or {}).get("state"))
             if kind is None or (kind == "held" and not ask):
                 continue
-        elif ask and any(questions.repeats(ask, question) for question in asked):
-            continue
+        else:
+            same = next((q for q in asked if ask and questions.repeats(ask, q["question"])), None)
+            if same is not None:
+                same.setdefault("cards", []).append(card["id"])
+                continue
         out.append({"key": card_key(card), "id": card["id"], "kind": kind, "switch": OWN if kind == "card" else T3,
                     "title": card.get("title") or "", "text": ask.get("question") or card.get("step") or "",
                     "since": float(card.get("updated_at") or now), "card": card})
@@ -230,6 +233,8 @@ def needs(now=None, path=None):
                 "title": item["title"], "text": item["text"], "since": since}
         if item["kind"] == "question":
             need["question"] = block(item["question"])
+            if item.get("cards"):
+                need["cards"] = item["cards"]
         out.append(need)
     out += [{"id": q["id"], "kind": "question", "title": q.get("header") or "", "text": q.get("question") or "",
              "since": q["created"], "question": block(q)} for q in others(now)]
@@ -507,6 +512,7 @@ def prepare(item, now):
             if ask:
                 line = LINES["card"].format(title=title, question=ask["question"])
             body = {"question": line, "header": "Waiting", "options": [{"label": LABELS["more"]}, {"label": LABELS["let_go"]}]}
+            about["let_go"] = True
         question = questions.ask(f"{CARD_CONV}-{item['id']}", body, now=now, about=about, persona="diablo")
         if body["question"] == ask.get("question"):
             line = LINES["card"].format(title=title, question=questions.spoken_text(question))

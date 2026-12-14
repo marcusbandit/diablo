@@ -35,7 +35,8 @@ class Base(unittest.TestCase):
         self.keys = []
         for patch in (mock.patch.object(duereminders, "STATE", self.state),
                       mock.patch.object(events, "publish", side_effect=self.published.append),
-                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row)):
+                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row),
+                      mock.patch.object(duereminders, "own_rows", side_effect=lambda: {31: self.row})):
             patch.start()
             self.addCleanup(patch.stop)
         settings.set_setting("proactive.night", "off")

@@ -101,6 +101,7 @@ def clean_ask(ask):
         return None
     wanted = ask.get("recommended")
     wanted_name = RECOMMENDED.sub("", wanted).strip().lower() if isinstance(wanted, str) else None
+    held = str(ask.get("id") or "").startswith("finish-")
     options, pick = [], None
     for raw in ask.get("options") or ask.get("choices") or []:
         if len(options) == OPTIONS_MAX:
@@ -118,7 +119,7 @@ def clean_ask(ask):
         if pick is None and (marked or (wanted_name and wanted_name == full.lower())):
             pick = len(options)
         options.append({"label": label, "description": line(raw.get("description") or "", DESCRIPTION_CHARS),
-                        **({"dismiss": True} if label == questions.LET_GO else {})})
+                        **({"dismiss": True} if held and label == questions.LET_GO else {})})
     if pick is None and isinstance(wanted, int) and not isinstance(wanted, bool) and 0 <= wanted < len(options):
         pick = wanted
     for index, option in enumerate(options):
@@ -311,7 +312,7 @@ def spoken_listing(state=None, now=None):
         return f"state is one of {', '.join(STATES)}"
     shown = listing([state] if state else None, now=now)
     needs = waiting.needs(now)
-    his = {need["id"] for need in needs}
+    his = {need["id"] for need in needs} | {card for need in needs for card in need.get("cards", ())}
     asks = [] if state and state != "waiting" else [
         f"waiting: {need['title'] or 'Question'}: {line(need['text'], QUESTION_CHARS)} [{need['id']}]"
         for need in needs if need["kind"] == "question"]

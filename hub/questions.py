@@ -446,7 +446,7 @@ def quiet_options(question):
         if checkin == "t3_held":
             return let_go
         return every[1:2] if checkin in (None, "meal") else []
-    return let_go if question.get("about") else []
+    return let_go if (question.get("about") or {}).get("let_go") else []
 
 
 def public(question):
@@ -727,28 +727,17 @@ def sweep(now=None):
     return gone
 
 
-def choose(question, choices=None, text="", source="", now=None, always=False):
-    """Record an answer on a pending question. Raises Problem with an HTTP status when it cannot count.
-
-    always answers an approval that allows it with its yes option and keeps a standing rule for its
-    kind and target, so the same approval is never asked again."""
-    now = time.time() if now is None else now
-    if question is None:
-        raise Problem(404, "no such question")
-    if question["state"] == "pending" and is_stale(question, now):
-        question = _change(question, "expired", now)
-    if question["state"] != "pending":
-        raise Problem(410 if question["state"] == "expired" else 409, f"that question is {question['state']}")
+def given(question, choices=None, text="", always=False):
     options = question.get("options") or []
     approval = question.get("approval") or {}
     if always:
         if not approval.get("always"):
             raise Problem(400, "this question cannot be answered always")
         try:
-            given = [int(c) for c in choices or []]
+            said = [int(c) for c in choices or []]
         except (TypeError, ValueError):
             raise Problem(400, "choices are option numbers from 0")
-        if given and given != [approval["approve"]]:
+        if said and said != [approval["approve"]]:
             raise Problem(400, "always goes with the option that says yes")
         choices = [approval["approve"]]
     picked = []
@@ -768,6 +757,24 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
         raise Problem(400, "this question takes one option")
     if not picked and not text:
         raise Problem(400, "pick an option or write an answer")
+    return picked, text
+
+
+def choose(question, choices=None, text="", source="", now=None, always=False):
+    """Record an answer on a pending question. Raises Problem with an HTTP status when it cannot count.
+
+    always answers an approval that allows it with its yes option and keeps a standing rule for its
+    kind and target, so the same approval is never asked again."""
+    now = time.time() if now is None else now
+    if question is None:
+        raise Problem(404, "no such question")
+    if question["state"] == "pending" and is_stale(question, now):
+        question = _change(question, "expired", now)
+    if question["state"] != "pending":
+        raise Problem(410 if question["state"] == "expired" else 409, f"that question is {question['state']}")
+    options = question.get("options") or []
+    approval = question.get("approval") or {}
+    picked, text = given(question, choices, text, always)
     answer = {"choices": picked, "labels": [options[i]["label"] for i in picked], "text": text,
               "source": str(source or ""), "at": now}
     if always:

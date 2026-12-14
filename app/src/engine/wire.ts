@@ -120,7 +120,7 @@ export type Question = Block & {
   quiet?: number[];
 };
 
-export type Need = { id: string; kind: "question" | "task"; title: string; text: string; since: number; question?: Question };
+export type Need = { id: string; kind: "question" | "task"; title: string; text: string; since: number; question?: Question; cards?: string[] };
 
 export type TaskState = "queued" | "working" | "waiting" | "done" | "failed";
 

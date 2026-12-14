@@ -1780,16 +1780,21 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     found = questions.get(question_id)
     if found is None:
         raise HTTPException(status_code=404, detail="no such question")
-    if found["state"] == "superseded" and found.get("parked"):
-        found = questions.put_again(found) or found
+    parked = found["state"] == "superseded" and bool(found.get("parked"))
     if found["conv"].startswith("web-"):
         raise HTTPException(status_code=409, detail="answer it in the web chat that asked it")
     source = body.source.strip() or "fleet"
-    if found["state"] == "pending" and not await may_answer(found, devices.origin_for(caller, source)):
+    if (found["state"] == "pending" or parked) and not await may_answer(found, devices.origin_for(caller, source)):
         raise HTTPException(status_code=423, detail="banditbox is locked: unlock it to answer this, or answer from your phone or Telegram")
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
     choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices
+    if parked:
+        try:
+            questions.given(found, choices, body.text, body.always)
+        except questions.Problem as problem:
+            raise HTTPException(status_code=problem.status, detail=problem.detail)
+        found = questions.put_again(found) or found
     if delivery.quiet_tap(found, choices, body.text, body.always):
         try:
             return await delivery.act_quietly(found, choices, source, body.client_id)

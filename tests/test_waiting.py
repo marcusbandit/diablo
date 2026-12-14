@@ -553,6 +553,23 @@ class NeedsCase(Base):
         self.now += 2 * 60
         self.assertEqual(self.ids(), [])
 
+    def test_a_card_that_repeats_a_question_is_still_waiting_on_him(self):
+        question = self.ask()
+        self.card(ask={"question": VENUE["question"], "options": VENUE["options"]})
+        need, = waiting.needs()
+        self.assertEqual((need["id"], need["cards"]), (question["id"], ["task-1"]))
+        listing = tasks.spoken_listing()
+        self.assertIn("waiting: Parser rewrite", listing)
+        self.assertNotIn("paused", listing)
+
+    def test_only_a_let_go_the_hub_offers_itself_clears_a_card(self):
+        self.card(ask={"question": "Retry the upload?", "options": ["Retry", "Let it go"]})
+        self.assertNotIn("dismiss", tasks.public(db.get_task("task-1"))["ask"]["options"][1])
+        self.run_for(90)
+        self.assertEqual(questions.quiet_options(questions.get(self.drawn[-1])), [])
+        held = tasks.clean_ask({"id": "finish-1-1", "question": "Resume it?", "options": ["Resume it", "Let it go"]})
+        self.assertEqual([o.get("dismiss", False) for o in held["options"]], [False, True])
+
     def test_the_list_is_the_same_after_a_restart(self):
         self.ask()
         self.card()
@@ -627,6 +644,19 @@ class ServerCase(Base):
         self.assertEqual(db.get_task("task-1")["state"], "done")
         self.assertEqual((waiting.needs(), self.lines()), ([], before))
         self.brain.assert_not_called()
+
+    def test_a_refused_tap_leaves_a_pushed_aside_question_parked(self):
+        first = self.ask()
+        self.ask(LUNCH)
+        self.assertEqual(questions.get(first["id"])["state"], "superseded")
+        url = f"/v1/questions/{first['id']}/answer"
+        with mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=True)):
+            locked = self.client.post(url, headers=HEADERS, json={"choices": [0], "source": "desktop"})
+        wrong = self.client.post(url, headers=HEADERS, json={"choices": [7], "source": "desktop"})
+        self.assertEqual((locked.status_code, wrong.status_code), (423, 400))
+        self.assertEqual(questions.get(first["id"])["state"], "superseded")
+        self.assertEqual(self.client.post(url, headers=HEADERS, json={"choices": [0], "source": "desktop"}).status_code, 200)
+        self.assertEqual(questions.get(first["id"])["state"], "answered")
 
     def test_needs_are_served_with_the_clock(self):
         self.card()
