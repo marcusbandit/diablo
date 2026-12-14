@@ -5,10 +5,14 @@ A yes is one of three things, and nothing the model says is any of them:
     his words     the message this turn answers, and any he sent since, stored as his by the hub. It has
                   to be an order that names the action: "merge 12 in lamp", "restart nginx with sudo".
                   A question, a condition or a no in it makes it no order.
-    his answer    an ask_user card in this conversation, at most an hour old, whose approval showed the
+    his answer    an ask_user question in this conversation, at most an hour old: one in plain words about
+                  this very command that his next line said yes to, or a card whose approval showed the
                   action and whose yes he picked. A card the hub answered by a standing rule is not one.
     a standing    merge_pr for that repo (hub/standing.py), which is his own Always.
     approval
+
+For a command as root the words he adds to a yes are read by hub/plainyes.py, and why() says what stood in
+the way of it. For a merge or a delete any added word that could limit the yes voids it.
 
 A yes covers one action once. What was used is a file in STATE/approvals-used, made with O_EXCL, so two
 calls at once cannot both have it. A yes that cannot be marked as used does not count. The hub's database
@@ -19,15 +23,18 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sqlite3
 import sys
 import time
 from pathlib import Path
 
-from . import lockguard, risky, shellread
+from . import lockguard, plainyes, risky, shellread
 
 HOUR_S = 3600
 KEEP_S = 2 * 24 * 3600
+WHY_S = 3 * HOUR_S
+SHOWN_CHARS = 300
 WORDS_MAX = 600
 HIS = ("voice", "phone", "web", "app", "desktop", "presence", "telegram")
 MERGE = {"merge", "squash", "flet", "merg"}
@@ -264,28 +271,128 @@ def his_answers(conn, talk, action, now):
             card = json.loads(row["data"])
         except ValueError:
             continue
-        if said_yes(card, action, now) and shows(card, action):
+        if not no_yes(card, action, now) and asked_for(card, action):
             yield f"question {row['id']}"
 
 
-def said_yes(card, action, now):
-    """Whether this is an approval the model asked, and his own pick was its yes. A button such as Stop nginx
-    is a yes to a command that stops it, and a no to anything else."""
+def asked_for(card, action):
+    """Whether this question was about exactly this action."""
+    if card.get("plain"):
+        return action.key in (card.get("runs") or [])
+    return isinstance(card.get("approval"), dict) and shows(card, action)
+
+
+def no_yes(card, action, now):
+    """Why a question he answered holds no yes of his that still counts for this action, or "". On a card his
+    own pick has to be its yes. A button such as Stop nginx is a yes to a command that stops it, and a no to
+    anything else."""
     approval, answer = card.get("approval"), card.get("answer")
-    if not isinstance(approval, dict) or not isinstance(answer, dict) or card.get("action") or card.get("about") or card.get("fixed"):
-        return False
-    if approval.get("kind") not in (None, "", "merge_pr") or answer.get("source") in ("", None, "always"):
-        return False
+    if not isinstance(answer, dict) or card.get("action") or card.get("about") or card.get("fixed"):
+        return "that question did not ask for it"
+    if card.get("plain"):
+        if answer.get("source") not in HIS:
+            return "that answer did not come from him"
+    elif not isinstance(approval, dict) or approval.get("kind") not in (None, "", "merge_pr"):
+        return "that question did not ask for it"
+    elif answer.get("source") in ("", None, "always"):
+        return "that answer did not come from him"
     if not 0 <= now - float(answer.get("at") or 0) + 5 <= HOUR_S:
-        return False
+        return "his answer is more than an hour old"
+    if card.get("plain"):
+        return "" if answer.get("yes") is True else card.get("why") or "he said no"
     yes = approval.get("approve")
     if not isinstance(yes, int) or answer.get("choices") != [yes]:
-        return False
-    label = " ".join(answer.get("labels") or [])
+        return "he did not pick the option that says yes"
+    label, added = " ".join(answer.get("labels") or []), str(answer.get("text") or "")
     holding = HOLDING.match(label)
-    if holding and holding[1].lower() not in words(" ".join(action.words)):
-        return False
-    return bool(label) and not REFUSING.search(label) and not NOTHING.search(str(answer.get("text") or ""))
+    if not label or REFUSING.search(label) or holding and holding[1].lower() not in words(" ".join(action.words)):
+        return f"the option he picked, {plainyes.quoted(label)}, is no yes to it"
+    if action.kind != "root":
+        return f"his answer has more to it: {plainyes.quoted(added)}" if NOTHING.search(added) else ""
+    runs = [json.loads(action.key)]
+    return plainyes.limit(added, asked_words(card, runs)) or strange(added, runs)
+
+
+def asked_words(card, runs):
+    """The words of every command as root a card showed, so naming one of them alone is seen as a limit."""
+    whole = (card.get("approval") or {}).get("whole") or {}
+    texts = [*(field["value"] for field in whole.get("fields") or []), whole.get("body") or ""]
+    out = []
+    for text in texts:
+        try:
+            out += [one.words for one in risky.in_shell(text) if one.kind == "root"]
+        except (shellread.Unreadable, risky.Unclear):
+            continue
+    return out or [shlex.split(run[3]) for run in runs]
+
+
+def reads(text, runs):
+    """hub/plainyes.py on a whole line of his about these commands, each as its action's key holds it."""
+    found = plainyes.read(text, [shlex.split(run[3]) for run in runs])
+    other = strange(text, runs) if found.said == "yes" else ""
+    return plainyes.Heard("", other) if other else found
+
+
+def strange(text, runs):
+    """A reason when his words name a machine of his that the commands neither run on nor name, or ""."""
+    said = words(text)
+    for run in runs:
+        other = elsewhere(said, run[2], shlex.split(run[3]))
+        if other:
+            return f"he named another machine, {other}: {plainyes.quoted(text)}"
+    return ""
+
+
+ENDED = {"pending": "he has not answered yet", "expired": "the question ran out before he answered",
+         "superseded": "a newer question took its place before he answered", "cancelled": "that question was withdrawn"}
+
+
+def why(action, conv, now=None):
+    """What stands between his last answers and this command as root, in a few words, or "" when nothing like it was asked."""
+    now = time.time() if now is None else now
+    conn = database()
+    try:
+        rows = conn.execute("SELECT id, state, data FROM questions WHERE conv = ? AND updated > ? ORDER BY updated DESC LIMIT 40",
+                            (str(conv or "main").partition("|")[0], now - WHY_S)).fetchall()
+    finally:
+        conn.close()
+    other = ""
+    for row in rows:
+        try:
+            card = json.loads(row["data"])
+        except ValueError:
+            continue
+        if not asked_for(card, action):
+            other = other or differs(card, action, row["state"], now)
+        elif row["state"] != "answered":
+            return card.get("why") or ENDED.get(row["state"], "")
+        else:
+            return no_yes(card, action, now) or "his yes is used up, since one yes covers one run"
+    return other
+
+
+def differs(card, action, state, now):
+    """What sets a command as root he did say yes to apart from this one, or ""."""
+    if state != "answered" or no_yes(card, action, now):
+        return ""
+    here = action.where.lower()
+    if card.get("plain"):
+        runs = [json.loads(key) for key in card.get("runs") or []]
+        places = {run[2] for run in runs if run[3] == json.loads(action.key)[3]}
+        if places and here not in places:
+            return f"his yes was for {' and '.join(sorted(place or 'this machine' for place in places))}, not for {here or 'this machine'}"
+        return f"his yes was for another command, {shortened(card.get('command'))}, and this one differs"
+    approval = card["approval"]
+    whole = approval.get("whole") or {}
+    if approval.get("cut") and not whole:
+        return "the card held only the first part of its text, so the command in it could not be compared"
+    shown = next((text for text in [*(field["value"] for field in whole.get("fields") or []), whole.get("body") or ""] if risky.AS_ROOT.search(text)), "")
+    return f"his yes was for what the card showed, {shortened(shown)}, and this command, its machine or its folder differs" if shown else ""
+
+
+def shortened(text):
+    text = " ".join(str(text or "").split())
+    return f"`{text}`" if len(text) <= SHOWN_CHARS else f"`{text[:SHOWN_CHARS]}...`"
 
 
 def shows(card, action):
@@ -312,7 +419,11 @@ def shows(card, action):
         if action.thing not in told or not told & DELETE:
             return False
         return re.search(rf"(?<![\w/~.-]){re.escape(action.what)}(?![\w/-])", whole) is not None and elsewhere(words(whole), action.where) is None
-    lines = [] if approval.get("cut") else body.splitlines() + [body]
+    full = approval.get("whole")
+    if full:
+        asked, values, body = full["question"], [field["value"] for field in full["fields"]], full["body"]
+        whole = "\n".join([asked, *values, body])
+    lines = [] if approval.get("cut") and not full else body.splitlines() + [body]
     ticked = re.findall(r"`([^`]+)`", asked + "\n" + body)
     for line in [*values, *lines, *ticked]:
         line = line.strip().strip("`")

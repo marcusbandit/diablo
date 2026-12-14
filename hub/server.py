@@ -1088,7 +1088,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
         found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
-                                                   spoken=spoken_turn(source, body.persona))
+                                                   spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None),
+                                                   about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "")
         if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
@@ -1132,6 +1133,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + [again_note(again["text"])]
     if left_open:
         notes = list(notes or []) + [left_open]
+    if answering is not None:
+        notes = (list(notes or []) + questions.run_note(answering)) or None
     if aloud is not None and answering is None:
         notes = list(notes or []) + [answerwindow.note(aloud, text)]
     persona = personas.spoke(persona)
@@ -1762,6 +1765,7 @@ def list_questions(state: str = "pending", _: dict = Depends(require_token)):
         found = questions.pending()
     else:
         found = questions.listed(wanted or None)
+    found = [q for q in found if not q.get("plain")]
     return {"questions": [dict(questions.public(q), message=q.get("message"), section=q.get("section"), conv=q.get("conv")) for q in found],
             "now": time.time()}
 
@@ -1783,6 +1787,8 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     parked = found["state"] == "superseded" and bool(found.get("parked"))
     if found["conv"].startswith("web-"):
         raise HTTPException(status_code=409, detail="answer it in the web chat that asked it")
+    if found.get("plain"):
+        raise HTTPException(status_code=409, detail="he answers this one in his own words, in the chat")
     source = body.source.strip() or "fleet"
     if (found["state"] == "pending" or parked) and not await may_answer(found, devices.origin_for(caller, source)):
         raise HTTPException(status_code=423, detail="banditbox is locked: unlock it to answer this, or answer from your phone or Telegram")
@@ -2573,7 +2579,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     user_id = db.add_message("api", "user", text, {"chat": chat_id, "workspace": ws_id, "device": device})
     conv = brains.MAIN if chat_id in ("scratch", "main") else f"web-{chat_id}"
     said, hint, answered, left_open = text, None, None, None
-    found, verdict = await answering_mod.match(conv, text)
+    found, verdict = await answering_mod.match(conv, text, skip=user_id)
     if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, "web")):
         answered = await asyncio.to_thread(answering_mod.record, found, verdict, text, "web")
         if answered is not None:
@@ -2581,6 +2587,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
             questions.attach_answer(user_id, answered)
     if found is not None and answered is None:
         left_open = answering_mod.still_open_note(found, verdict)
+    beside = ([left_open] if left_open else []) + questions.run_note(answered)
 
     async def on_step(label):
         publish({"kind": "tool", "chat": chat_id, "label": label})
@@ -2591,16 +2598,17 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
             recap = brains.recap_for(text)
             due = await asyncio.to_thread(duereminders.open_note)
             reply, objects = await asyncio.to_thread(
-                agent.run_agent, "\n".join(x for x in (recap, due, left_open, said) if x), get_config(), brain,
+                agent.run_agent, "\n".join(x for x in (recap, due, *beside, said) if x), get_config(), brain,
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
-            reply, objects, did = cues.read(reply), list(objects) + questions.claim(conv, started), ""
+            asked = questions.claim(conv, started)
+            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked, ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):
                 where += f", typed on {device}"
             turn = await brains.ask(conv, said, origin=where, on_step=on_step,
-                                    **({"notes": [left_open]} if left_open else {}),
+                                    **({"notes": beside} if beside else {}),
                                     **({"message_id": user_id, "thread_hint": hint} if hint else {}))
             reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
             objects, did = turn.objects, turn.did
@@ -2867,7 +2875,7 @@ async def _run_scheduled(text, client_id, said_id=None):
     except Exception as error:
         logger.exception("scheduled task %s failed", client_id)
         reply, did = f"A scheduled task failed: {str(error)[:300]}", ""
-    asked = [o for o in (objects or []) if isinstance(o, dict) and o.get("kind") == "question"]
+    asked = [o for o in (objects or []) if questions.asks(o)]
     try:
         await delivery.deliver(reply, "scheduled", objects=asked or None, client_id=client_id, source="schedule",
                                meta={"did": did, "pushed": False, **({"threads": filed} if filed else {})},
@@ -3561,7 +3569,8 @@ async def deliver(text, watched):
     also stays in that chat."""
     conv = watched.get("conv") or brains.MAIN
     kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
-    asked = [questions.public(q) for q in reversed(questions.unlinked(conv))]
+    asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
+    text = questions.put(text, asked)
     if conv.startswith("web-"):
         chat_id = conv[4:]
         db.add_message("api", "assistant", text, {"chat": chat_id, "t3_event": watched["thread_id"],

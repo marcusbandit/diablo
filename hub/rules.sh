@@ -1,7 +1,7 @@
 p=$(cat)
 if [ "$1" = bash ]; then
     case "$p" in
-        *sudo* | *doas* | *pkexec* | *run0* | *machinectl* | *systemd-run* | *root* | *"su "* | *'su"'* | *'su\'* | *merge* | *worktree* | *.t3* | *"t3 "* | *t3_* | *.delete* | *.remove* | *commit* | *push* | *"git am"* | *"git tag"* | *"gh "* | *github.com* | *v1/questions* | *"sleep "*) ;;
+        *sudo* | *doas* | *pkexec* | *run0* | *machinectl* | *systemd-run* | *root* | *"su "* | *'su"'* | *'su\'* | *merge* | *worktree* | *.t3* | *"t3 "* | *t3_* | *.delete* | *.remove* | *commit* | *push* | *"git am"* | *"git tag"* | *"gh "* | *github.com* | *v1/questions* | *v1/chat* | *"sleep "*) ;;
         *) exit 0 ;;
     esac
 fi

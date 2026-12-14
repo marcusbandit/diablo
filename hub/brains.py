@@ -1226,6 +1226,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
             logger.exception("could not record the background run for %s", conv)
     try:
         asked = questions.claim(conv, time.time() + 60, asking)
+        reply = questions.put(reply, asked)
         await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
@@ -2581,7 +2582,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if turn.drawings and shows_drawings(origin):
         turn.objects = list(turn.objects) + list(turn.drawings)
     try:
-        turn.objects = list(turn.objects) + questions.claim(conv, started, asking)
+        asked = questions.claim(conv, started, asking)
+        turn.objects = list(turn.objects) + asked
+        if turn.text and not turn.error:
+            turn.text = questions.put(turn.text, asked)
     except Exception:
         logger.exception("could not claim the questions of the turn")
     if filed:

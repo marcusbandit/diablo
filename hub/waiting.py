@@ -206,7 +206,7 @@ def others(now=None):
     from . import proactive, questions
 
     for question in questions.pending(None, now):
-        if questions.waits(question) or question.get("about") or str(question.get("conv") or "").startswith("web-"):
+        if questions.waits(question) or question.get("plain") or question.get("about") or str(question.get("conv") or "").startswith("web-"):
             continue
         if (question.get("action") or {}).get("kind") != proactive.KIND:
             yield question

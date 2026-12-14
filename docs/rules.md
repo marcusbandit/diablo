@@ -38,14 +38,41 @@ hub/approval.py reads it from the hub's database and never from what the model s
 
 - his own message that the turn answers, when it is an order that names the action, such as "merge 12 in
   lamp" or "restart nginx with sudo". A question, a condition or a no in it makes it no order.
+- for a command as root, a yes in plain words of the last hour, in the same conversation (below).
 - an ask_user card of the last hour, in the same conversation, whose approval showed the exact action and
-  whose yes he picked. The card shows a root command in full, with its machine and the folder when a file in it is named from there,
-  a merge by repo and number, a delete by id.
+  whose yes he picked: a root command with its machine, and the folder when a file in it is named from there,
+  a merge by repo and number, a delete by id. A command is compared with the text the card was given, not
+  with the shortened one it shows, and the reply carries a shortened one in full under the card.
 - for merges, his standing yes for that repo (hub/standing.py).
 
 A yes covers one action once, and each use leaves a file in `~/.local/state/diablo/approvals-used`. With
 anything else the call is refused, and the refusal says how to ask. A command that fails after its yes
 needs a new one.
+
+### A yes in plain words
+
+Diablo calls ask_user with `question` and `command` (and `machine` when fleet_run will run it) and no options.
+The hub keeps the exact command, its machine and the user it runs as, and refuses at once what no yes could
+cover: a command that is too long (8000 characters), cannot be followed, names a file by a relative path, runs
+nothing as root, or also merges or deletes. His reply then ends with the question as an ordinary sentence, and
+carries the whole command as a code block. There is no card, no buttons and no notification for it.
+
+His very next line settles the question. hub/plainyes.py reads it, with no model in between:
+
+- It has to open with a yes. Words about something else leave it a yes: "Yes, and fix the cards too", "yes, so
+  that you don't have to ask again, no?".
+- A word that could limit it, put it off or withdraw it makes it no yes, such as but, only, if, after, wait,
+  tonight or not, and so does naming only part of what the command touches or another machine, or asking something back.
+- Only his own line counts, sent from his apps, his voice or Telegram. The locked desk cannot give it. A line
+  he sends before the question reached him, after something else was asked or said, as a reply to another message, or to the
+  other persona does not count either.
+
+When in doubt it is no yes. The question is then over, the turn carries a note with the reason, and Diablo asks again.
+The words he adds to a picked yes on a card about a command as root are read the same way. For a merge or a
+delete any word that could limit the yes still voids it.
+
+A refusal of a command as root names what stood in the way: the condition he made, the yes that is over an hour old or used
+up, the part of the command that differs, the other machine, or the text that was shortened.
 
 ## Private details
 

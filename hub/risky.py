@@ -31,7 +31,8 @@ MODE = re.compile(r"^\d+$")
 PULL_URL = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 WORKTREES = re.compile(r"/\.t3/(worktrees|projects)(?:/|$)")
-OWN_ANSWER = re.compile(r"/v1/questions/[^/\s'\"]+/answer")
+OWN_ANSWER = re.compile(r"/v1/questions/[^/\s'\"]+/answer|/v1/chat\b")
+AS_ROOT = re.compile(r"\b(?:sudo\w*|doas|pkexec|run0|su|systemd-run|machinectl)\b|\broot@")
 READERS = {"grep", "rg", "egrep", "fgrep", "ag", "echo", "printf", "cat", "sed", "awk", "head", "tail", "less", "man", "git"}
 
 
@@ -126,7 +127,7 @@ def in_command(command):
     if name not in READERS and "pull_request_merge" in line:
         raise Unclear("merge", "use gh pr merge with the number and -R owner/name")
     if OWN_ANSWER.search(line) and name not in READERS:
-        raise Unclear("answer", "only he answers a question card; wait for his answer")
+        raise Unclear("answer", "only he answers a question or speaks in his own name; wait for his answer")
     if name.startswith("t3") and len(words) > 1:
         thing = next((word.rstrip("s") for word in words if word.rstrip("s") in ("project", "thread", "worktree")), "")
         if thing and any(word in ("delete", "remove", "rm") for word in words):
