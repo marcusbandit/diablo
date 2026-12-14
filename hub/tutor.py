@@ -40,7 +40,8 @@ RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER = "right", "wrong", "unclear", "none", 
 ANSWERS = (RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER)
 BASES = {"openrouter": "https://openrouter.ai/api/v1", "groq": "https://api.groq.com/openai/v1",
          "fireworks": "https://api.fireworks.ai/inference/v1"}
-KEYS = {"openrouter": ("provider.openrouter.api_key",), "groq": ("gate_api_key", "transcription_api_key"), "fireworks": ("llm_api_key",)}
+KEYS = {"openrouter": (("provider.openrouter.api_key", ""),), "fireworks": (("llm_api_key", "llm_base_url"),),
+        "groq": (("gate_api_key", "gate_base_url"), ("transcription_api_key", "transcription_base_url"))}
 
 MANNER = {
     personas.DIABLO: "You are Diablo, his demon butler: courteous, dry, quietly amused, never gushing. You may call him sir now and then, not in every line.",
@@ -267,7 +268,12 @@ def ready():
 
 
 def _key(provider):
-    return next((value for value in (str(settings.get(key) or "").strip() for key in KEYS.get(provider, ())) if value), "")
+    """The hub's key for a provider, or "". A key kept with an address belongs to whoever is at it, so it goes nowhere else."""
+    for key, address in KEYS.get(provider, ()):
+        value = str(settings.get(key) or "").strip()
+        if value and (not address or usage.service_for(settings.get(address)) == provider):
+            return value
+    return ""
 
 
 async def _http(provider, model, effort, rules, text, until):

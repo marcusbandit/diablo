@@ -145,7 +145,8 @@ class HearingCase(Case):
 
     def test_right_by_ear_alone_counts_but_records_nothing(self):
         self.asks(THREE)
-        out = self.he_says("みっちゅ", "Mitts.", answer="right")
+        out = self.he_says("みっちゅ", "Mitts.", answer="right", say="三つ, yes.")
+        self.assertIn("三つ", self.state["told"])
         self.assertEqual((out["verdict"], self.tries("三つ")), ("right", []))
         self.assertIn("三つ", [back["item"]["line"] for back in self.state["again"]])
 
@@ -171,6 +172,29 @@ class HearingCase(Case):
         asyncio.run(practice.take("Mitts.", now=NOW + 5, rng=self.rng))
         self.assertIn("- 三つ", self.asked_of_the_model())
         self.assertEqual(self.tries("三つ"), [("said", True)])
+
+
+    def test_two_recognisers_that_wrote_the_same_other_word_make_a_miss(self):
+        self.asks("犬")
+        self.he_says("机", "机", "Scooter.", answer="wrong", missed=["犬"])
+        self.assertEqual(self.tries("犬"), [("said", False)])
+        self.asks("暑い")
+        self.he_says("浅い", "浅い", "Asai.", answer="wrong")
+        self.assertEqual(self.tries("暑い"), [])
+
+    def test_a_repeat_after_the_voice_is_never_a_miss_nor_a_line_of_his_own(self):
+        self.asks("犬", answers.SAY_AFTER)
+        out = self.he_says("猫", "ねこ", answer="wrong", missed=["犬"], moves=False)
+        self.assertEqual((out["verdict"], self.tries("犬")), ("unclear", []))
+        long = next(item for item in practice.practice_words.BANK if len(item["words"]) > 1)
+        self.asks(long, answers.SAY_AFTER)
+        self.assertEqual(self.he_says(long["line"])["verdict"], "right")
+        self.assertEqual({how for how, _ in self.tries(long["words"][0]["word"])}, {"echo"})
+
+    def test_the_readings_of_a_clip_serve_one_answer(self):
+        practice.remember("猫", ["猫", "犬"])
+        practice.remember("猫", ["猫"])
+        self.assertEqual(practice._readings("猫", "猫"), ["猫"])
 
 
 class TalkCase(Case):
@@ -212,7 +236,8 @@ class TalkCase(Case):
 
     def test_no_word_goes_on_for_ever(self):
         item = self.asks(THREE)
-        for turn in range(practice.ROUNDS):
+        for turn in range(practice.TALKS):
+            self.assertEqual(self.state["item"]["id"], item["id"])
             out = self.he_says(f"And what about number {turn}, tell me a story", answer="none", say="Well.", moves=False)
         self.assertNotEqual(out["coach"]["id"], item["id"])
 
@@ -256,6 +281,11 @@ class WhoCase(Case):
             self.assertIsNotNone(self.he_says("電気を消してくださいね今すぐ", answer=answer))
             self.assertTrue(coach.coaching())
 
+    def test_he_may_stop_in_his_own_words_while_japanese_is_asked_for(self):
+        self.asks("犬")
+        self.he_says("I think that will do for tonight, let us leave it there", "今夜はもう終わりにします", answer="stop")
+        self.assertFalse(coach.coaching())
+
     def test_a_request_of_its_own_goes_to_the_main_brain_and_stays_unmarked(self):
         self.asks("水")
         self.assertIsNone(self.he_says("Could you look up how long the trip to the coast takes on Friday", answer="other"))
@@ -270,6 +300,35 @@ class WhoCase(Case):
             self.assertEqual((out["verdict"], bool(out["reply"])), ("misheard", True))
             out = self.he_says("水をください")
         self.assertEqual((out["verdict"], self.tries("水")), ("right", [("used", True)]))
+
+    def test_a_question_about_the_word_is_no_answer_without_the_model(self):
+        self.asks("水", answers.SAY_AFTER)
+        self.model.side_effect = RuntimeError("down")
+        judge = mock.Mock(ask=mock.AsyncMock(return_value='{"kind": "explain", "right": false, "say": "It is water"}'))
+        with mock.patch.object(practice, "_model", return_value=judge):
+            out = self.he_says("what does 水 mean")
+        self.assertEqual((out["verdict"], self.tries("水")), ("explain", []))
+
+    def test_a_line_sent_while_the_tutor_thinks_does_not_lose_the_first(self):
+        item = self.asks("大きい")
+
+        async def slow(*_):
+            await asyncio.sleep(0.05)
+            return reply("right", used=["大きい"])
+
+        async def turn():
+            first = asyncio.create_task(practice.take("犬は大きいです", now=NOW + 5, rng=self.rng, item_id=item["id"]))
+            await asyncio.sleep(0.02)
+            practice.peek(item["id"], "猫は大きいです")
+            return await first
+
+        self.model.side_effect = slow
+        self.assertEqual(asyncio.run(turn())["verdict"], "right")
+
+    def test_a_key_goes_only_to_the_provider_it_is_for(self):
+        self.assertTrue(tutor.ready())
+        settings.set_setting("llm_base_url", "https://api.example.com/v1")
+        self.assertFalse(tutor.ready())
 
     def test_the_turn_begun_while_he_spoke_is_the_one_that_is_used(self):
         item = self.asks("大きい")

@@ -72,11 +72,14 @@ def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meani
     reading, readers give (text, logprob) Japanese readings in the order they are trusted, or None, and
     biased is one told the expected words, asked only when another came close. meaning is the English of
     what is asked, and the first faithful readers are those that never translate. kept is a list that gets every
-    reading there is, the one given back first, for whoever has to make sense of them together (hub/tutor.py)."""
+    reading there is, two that are alike too, the one given back first, for whoever has to make sense of them together (hub/tutor.py)."""
     found = []
     text = _picked(str(english or "").strip(), readers, expect, logprob, seconds, biased, meaning, faithful, found)
     if kept is not None:
-        kept[:] = dict.fromkeys(one for one in (text, *found, str(english or "").strip()) if one)
+        if text in found:
+            found.remove(text)
+        english = str(english or "").strip()
+        kept[:] = [one for one in (text, *found, *[english] * (english != text)) if one]
     return text
 
 

@@ -350,7 +350,11 @@ class SendCase(unittest.TestCase):
             desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), mock.Mock(), None)
             desk.seen = mock.Mock(desktop=None, get=lambda: (None, None))
             desk.send(question(), practice.Answer("Mitts.", tl=timeline.Timeline("practice"), readings=["Mitts.", "三つ"]))
-        self.assertEqual(words.call_args.kwargs["heard"], ["Mitts.", "三つ"])
+        self.assertEqual(words.call_args.kwargs["readings"], ["Mitts.", "三つ"])
+        with mock.patch.object(ears, "ask", return_value=reply(question("駅"), "Yes.")) as asked:
+            ears.answer_words({}, "Mitts.", None, None, None, timeline.Timeline(), practised="q1", readings=["Mitts.", "三つ"])
+        self.assertEqual(asked.call_args.kwargs["heard"], ["Mitts.", "三つ"])
+        practice.WAITING.take()
 
     def test_what_the_tutor_wrote_ahead_gets_its_audio_while_the_question_is_open(self):
         speaker = mock.Mock()

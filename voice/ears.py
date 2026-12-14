@@ -1743,7 +1743,7 @@ def speaks_direct(cfg):
 
 
 def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None,
-                 answering=None, practised="", heard=()):
+                 answering=None, practised="", readings=()):
     """The words to say for one heard line, after running any desktop act. Empty: say nothing.
 
     With on_say, each sentence he writes goes there as soon as the hub has it, and the words
@@ -1808,7 +1808,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     try:
         found = ask(cfg, text, context, shot, desktop, client_id=client_id,
                     **({"answering": answering} if answering else {}),
-                    **({"practised": practised, "heard": heard} if practised else {}),
+                    **({"practised": practised, "heard": readings} if practised else {}),
                     on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
                     **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
@@ -3453,7 +3453,7 @@ class PracticeDesk:
 
         words = answer_or_background(
             lambda say: answer_words(cfg, heard.text, context, shot, self.seen.desktop, tl, say, on_brain, say.working,
-                                     getattr(say, "expect", None), practised=str(item.get("id") or ""), heard=heard.readings),
+                                     getattr(say, "expect", None), practised=str(item.get("id") or ""), readings=heard.readings),
             tl, heard.text, until=brain, until_s=PRACTICE_WAIT_S, fill=lambda: self.fill(item, cfg), fill_s=practice.FILL_S)
         if words is None:
             self.tl = None

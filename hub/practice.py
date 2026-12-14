@@ -70,6 +70,7 @@ RETRY_S = 4.0
 KINDS = ("answer", "unclear", "sentence", "explain", "lost", "tell", "repeat", "hint", "thinking", "other")
 FAILS = 2
 ROUNDS = 4
+TALKS = 8
 OPEN_S = 180
 PAUSE_RESUME_S = 600
 PAUSE_END_S = 1800
@@ -813,18 +814,19 @@ def _reading(item, text):
 
 def remember(text, readings):
     """Keeps how else a clip the hub wrote down was heard, for the client that sends its words back as a line."""
+    _clips.clear()
     if text and len(readings) > 1:
-        _clips.clear()
         _clips[text.strip()] = [str(one) for one in readings][:HEARD_MAX]
 
 
 def _readings(text, bare, heard=()):
-    """Every way his line was heard, the one he was shown first."""
-    found = [bare, *(one.strip() for one in (heard or _clips.get(str(text or "").strip(), ())) if str(one or "").strip())]
-    out = {}
-    for one in found:
-        out.setdefault(answers.plain(one, fold=False) + "".join(answers.SCRIPT.findall(one)), one)
-    return list(out.values())[:HEARD_MAX]
+    """Every way his line was heard, the one he was shown first. Two recognisers that wrote the same are both in it,
+    since that is how a wrong word is told from a misheard one."""
+    line = str(text or "").strip()
+    found = [one.strip() for one in (heard or _clips.get(line, ())) if str(one or "").strip()]
+    if line in found:
+        found.remove(line)
+    return [bare, *found][:HEARD_MAX]
 
 
 def peek(item_id, text, ask=None, heard=()):
@@ -863,7 +865,7 @@ def _plain(verdict, text, item):
     """Whether a line needs no thought: the answer by itself, an end to practice, or a word to hear it again or
     to have a moment. A line of his own with the word in it deserves a reply to what it says."""
     if verdict == answers.RIGHT:
-        return not (answers.aside(verdict, text, item) or item["kind"] == answers.REPLY or answers.in_sentence(text, item["target"] or item["line"])
+        return not (answers.aside(verdict, text, item) or item["kind"] == answers.REPLY or _in_his_line(item, [text])
                     or answers.doubted(text, item["accept"]))
     return verdict in (answers.STOP, answers.REPEAT, answers.WAIT, answers.HUM)
 
@@ -871,7 +873,7 @@ def _plain(verdict, text, item):
 def _begin(session, state, readings):
     """The tutor's turn on a line, under way. One begun on the same words is the same turn."""
     item = state["item"]
-    key = item["id"], item.get("rounds", 0), readings[0]
+    key = item["id"], item.get("rounds", 0), item.get("talks", 0), readings[0]
     if key not in _early:
         _forget()
         _early[key] = asyncio.get_running_loop().create_task(_tutored(session, json.loads(json.dumps(state)), readings))
@@ -1142,9 +1144,11 @@ def _misheard(item, verdict, readings=()):
 
 
 def _in_his_line(item, readings):
-    """Whether one of the readings is a line of his own with the open word in it."""
+    """Whether one of the readings is a line of his own with the word he was asked to say in it. The line he was asked for
+    is not his own, nor is a word that stood in the question."""
     word = next((one for one in item["words"] if one["word"] == item["target"]), None)
-    return bool(word) and any(answers.in_sentence(one, word["word"], word["reading"]) for one in readings)
+    return bool(word) and item["kind"] == answers.SAY and any(
+        answers.in_sentence(one, word["word"], word["reading"]) and answers.said_right(one, item["accept"]) != answers.RIGHT for one in readings)
 
 
 def _has_it(item, readings):
@@ -1186,18 +1190,24 @@ def _tutor_says(state, found, text, readings, now, rng):
     speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text)
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
-    item["rounds"] = item.get("rounds", 0) + 1
+    talk = verdict == tutor.NONE and not gave_up and not moving
+    count = "talks" if talk else "rounds"
+    item[count] = item.get(count, 0) + 1
+    last = last or item.get("talks", 0) >= TALKS
     _credit(state, found["used"], readings, now)
-    own = speaking and _in_his_line(item, readings)
-    if verdict == answers.RIGHT or verdict == tutor.WRONG and own and item["kind"] == answers.SAY:
+    own = _in_his_line(item, readings)
+    if verdict == answers.RIGHT or verdict == tutor.WRONG and own:
         verdict = answers.RIGHT
         if item["kind"] == answers.MEAN and answers.doubted(text, item["accept"]):
             item["guessing"] = True
-        _got_it(state, now, used=own, marked=not speaking or own or _has_it(item, readings))
+        heard = not speaking or own or _has_it(item, readings)
+        _got_it(state, now, used=own, marked=heard)
+        if not heard and item["target"] and _tells(found["say"], item):
+            state["told"][item["target"]] = now
         return verdict, [found["say"], _next_question(state, found, True, now, rng)]
     missed = False
     if verdict == tutor.WRONG:
-        missed = answers.clearly_other(readings, item["accept"]) if speaking else not answers.sounds_like(text, item["accept"])
+        missed = item["kind"] != answers.SAY_AFTER and answers.clearly_other(readings, item["accept"]) if speaking else not answers.sounds_like(text, item["accept"])
         item["fails"] = item.get("fails", item["tries"]) + 1
         verdict = "wrong" if missed else UNCLEAR
     elif verdict == UNCLEAR:
@@ -1286,8 +1296,10 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
         return None
     if ask is None and tutor.ready() and not _plain(verdict, fixed, item) and not _elsewhere(answers.aside(verdict, bare, item)):
         begun = time.monotonic()
-        found = await _begin(session, state, readings)
+        turn = _begin(session, state, readings)
         _early.clear()
+        _clips.clear()
+        found = await turn
         if found:
             out = await _tutored_take(found, session, item, bare, source, client_id, readings, stamp, rng)
             return None if out is False else out
@@ -1299,7 +1311,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
 async def _tutored_take(found, session, item, text, source, client_id, readings, now, rng):
     """What practice answers once the tutor has read his line, or False when it belongs to the main brain. A word or two
     is always his answer, whatever the tutor makes of it, and so is Japanese."""
-    short = answers.guesswork(text) or any(answers.SCRIPT.search(one) for one in readings)
+    short = answers.guesswork(text) or bool(answers.SCRIPT.search(text))
     if found["answer"] == tutor.STOP and (not short or answers.names_practice(text)):
         return await asyncio.to_thread(_stopped, text, source, client_id, now, rng)
     if found["answer"] == tutor.OTHER and not short:
@@ -1315,7 +1327,7 @@ async def _tutored_take(found, session, item, text, source, client_id, readings,
 
 async def _by_rule(session, item, state, verdict, bare, left, source, client_id, stamp, rng, ask, readings, judge=True):
     """His line settled without the tutor: by the matcher, and by Haiku where that cannot tell, unless judge is False."""
-    if verdict in (answers.UNSURE, answers.CLOSE) and item["kind"] in (answers.SAY, answers.SAY_AFTER) and _has_it(item, readings) and not answers.asked(bare)[1]:
+    if verdict in (answers.UNSURE, answers.CLOSE) and item["kind"] in (answers.SAY, answers.SAY_AFTER) and _has_it(item, readings) and not (answers.asked(bare)[1] or answers.about(bare)):
         verdict = answers.RIGHT
     asks, aside = answers.aside(verdict, bare, item), ""
     short = answers.guesswork(bare) or answers.names_practice(bare)
@@ -1391,7 +1403,7 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         if talk:
             verdict, said, meant = talk(state)
         else:
-            said = settle(state, verdict, now, rng, aside, used=verdict == answers.RIGHT and item["kind"] in answers.SPEAKING and _in_his_line(item, [text]))
+            said = settle(state, verdict, now, rng, aside, used=verdict == answers.RIGHT and _in_his_line(item, [text]))
         if passed:
             said = []
         result = dict(_result(state, said, verdict), **({"passed": True} if passed else {}))

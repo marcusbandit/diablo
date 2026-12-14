@@ -47,6 +47,7 @@ COUNTED = ("ひとつ", "ふたつ", "みっつ", "よっつ", "いつつ", "む
            *(f"{number}つ" for number in "一二三四五六七八九"))
 NUMBERS = {"一": "いち", "二": "に", "三": "さん", "四": "よん", "五": "ご", "六": "ろく", "七": "なな", "八": "はち", "九": "きゅう"}
 CLOSE_SOUND = 0.6
+FAR_SOUND = 0.45
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
 PHRASE_WORDS = 3
@@ -541,7 +542,7 @@ def _its_number(text, accepted):
 
 def clearly_other(readings, accepted):
     """Whether he said something else than the Japanese asked for, rather than being misheard: another word of
-    practice, or one that two readings agree on and that does not sound like it."""
+    practice, or one that two readings agree on and that sounds nothing like it."""
     if any(said_right(one, accepted) == RIGHT or _its_number(one, accepted) or any(holds_word(one, word) for word in accepted or ()) for one in readings):
         return False
     others = [another(one, accepted) for one in readings]
@@ -551,7 +552,11 @@ def clearly_other(readings, accepted):
     if alike:
         return False
     written = [sound(one) for one in readings if SCRIPT.search(one)]
-    return any(one and written.count(one) > 1 for one in written)
+    return any(one and written.count(one) > 1 and not _a_little_like(one, accepted) for one in written)
+
+
+def _a_little_like(heard, accepted):
+    return any(difflib.SequenceMatcher(None, heard, sound(answer), autojunk=False).ratio() >= FAR_SOUND for answer in accepted or ())
 
 
 def gives_up(text):

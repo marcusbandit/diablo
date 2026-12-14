@@ -370,7 +370,8 @@ separate days. Other words he has met that he uses in it are credited too, unles
 **A miss needs a word that was heard.** It is one when the readings agree on another word, or he says he does not know
 it (`answers.clearly_other`, `answers.gives_up`), whatever the model calls it. Anything that sounds a little like the
 answer, or like nothing, marks nothing. The second time a word cannot be made out he gets the benefit of the doubt and
-the next word comes; after two such rounds it has peace until the next session.
+the next word comes; after two such rounds it has peace until the next session. Talk about a word is no try at
+it: four tries or unclear lines, or eight questions and remarks, and the tutor tells him and goes on.
 
 **While a question is open, what he says is his answer.** A word or two is always a guess, whatever
 the model makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
