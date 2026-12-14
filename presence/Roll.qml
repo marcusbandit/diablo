@@ -237,7 +237,7 @@ Item {
             width: roll.width
             height: card.height
             y: roll.faceY + slot.rel + slot.shift
-            opacity: slot.shown * (slot.faded ? 0.8 : 1)
+            opacity: slot.shown * (slot.faded ? 0.92 : 1)
             z: slot.exit === "" ? 1 : 0
 
             onHeightChanged: Qt.callLater(roll.lay)
