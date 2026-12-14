@@ -238,7 +238,8 @@ def _as_a_whole(path, said):
 
 def _mixed(decoder, path, said, readings=None):
     """A line of a talk about Japanese that is not asked to be Japanese, or "": the whole reading, which writes his
-    Japanese as Japanese, with the plain English one kept beside it."""
+    Japanese as Japanese, with the plain English one kept beside it. A word or two
+    without any Japanese in it is left to the reader that tells the languages apart by ear."""
     read = _as_a_whole(path, said)
     english = decoder.words("en").text
     text = read()
@@ -250,7 +251,7 @@ def _mixed(decoder, path, said, readings=None):
         log.info("the whole reading stands without the vocabulary (%s)", type(error).__name__)
     if readings is not None:
         readings += [one for one in dict.fromkeys((text, english)) if one]
-    return text
+    return "" if whole.misheard(text) else text
 
 
 def _japanese_first(decoder, path, expect, meaning, readings=None, said=None):

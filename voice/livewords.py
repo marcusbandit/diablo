@@ -102,7 +102,7 @@ def settled(shown, before, reading):
     out = []
     for what, a, b, c, d in difflib.SequenceMatcher(None, [_key(token) for token in old], keys, autojunk=False).get_opcodes():
         if what == "equal":
-            out += [one if one[0] == other[0] or a + at < fresh and other[0] not in written else other
+            out += [(one[0] if one[0] == other[0] or a + at < fresh and other[0] not in written else other[0], other[1])
                     for at, (one, other) in enumerate(zip(old[a:b], new[c:d]))]
         elif b > fresh or _holds(confirmed, keys[max(0, c - 1):d + 1]):
             out += new[c:d]
