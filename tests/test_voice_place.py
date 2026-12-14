@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, heard, server
+from hub import cutoffs, db, heard, server
 from voice import captions, ears, timeline
 
 TOKEN = "test-token"
@@ -72,6 +72,17 @@ class TestStored(unittest.TestCase):
         self.assertEqual(self.place(reply)["word"], 3)
         self.assertEqual(heard.note(["Two things"], True, message=str(reply)), (True, reply))
         self.assertIsNone(self.place(reply))
+
+    def test_a_reply_cut_off_and_finished_later_is_no_longer_cut_off(self):
+        for state, left in (("cut", True), ("all", False)):
+            with self.subTest(state):
+                reply = self.reply("ears-" + state)
+                heard.note(["Two things today."], False, client_id="ears-" + state, state="cut")
+                cutoffs.note("ears-" + state, ["Two things today."], "The example")
+                heard.note(["Two things today."], state == "all", client_id="ears-" + state, state=state)
+                meta = db.get_message(reply)["meta"]
+                self.assertEqual("cut_off" in meta, left)
+                self.assertEqual(heard.aloud(meta), state)
 
     def test_a_report_before_the_reply_waits_for_it(self):
         self.assertEqual(heard.note(["Two things today."], False, client_id="ears-1"), (False, None))

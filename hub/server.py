@@ -1048,6 +1048,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     conv = sections.conv_for(section["id"])
     aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
     quiet = aloud is not None and aloud.quiet
+    window = aloud.persona if quiet else None
+    to = window or (personas.valid(body.persona) if source == "voice" else None)
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN
@@ -1056,24 +1058,26 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if practised is not None:
             return practised
     if plain_line:
-        interviewed = await interview_turn(text, body, source, section) if source in interview.HIS else None
+        interviewed = await interview_turn(text, body, source, section) \
+            if source in interview.HIS and window in (None, personas.DIABLO) else None
         if interviewed is not None:
             return interviewed
-        reminded = await reminder_turn(text, body, source, caller)
+        reminded = await reminder_turn(text, body, source, caller) if window in (None, personas.DIABLO) else None
         if reminded is not None:
             return reminded
-        later = await put_off_turn(text, body, source, section)
+        later = await put_off_turn(text, body, source, section, to)
         if later is not None:
             return later
         decided = await finish_turn(text, body, source, section, caller)
         if decided is not None:
             return decided
-        offered = await proactive_turn(text, body, source, caller)
+        offered = await proactive_turn(text, body, source, caller, window)
         if offered is not None:
             return offered
-        proactive.withdraw()
+        if to is None or questions.theirs(proactive.pending_offer(), to):
+            proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None:
-        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet)
+        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window)
         if quick is not None:
             return quick
         carded = None if quiet else await workout_card_turn(conv, text, body, source, section)
@@ -1088,7 +1092,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached:
         found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
-                                                   spoken=spoken_turn(source, body.persona))
+                                                   spoken=spoken_turn(source, body.persona),
+                                                   window=window, called=to)
         if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
@@ -1518,12 +1523,14 @@ async def interview_cancel(interview_id: str, _: dict = Depends(require_token)):
     return interview.get(item["id"])
 
 
-async def proactive_turn(text, body, source, caller=None):
+async def proactive_turn(text, body, source, caller=None, window=None):
     """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
     brain turn, the way a tap on its card is. None when no offer is open, he was asked something else
-    since (the yes is for that), or the line is not one; the caller then withdraws the offer."""
+    since (the yes is for that), or the line is not one; the caller then withdraws the offer. window is the
+    persona whose question the line answers, when it was heard right after one."""
     found = proactive.pending_offer()
-    if found is None or any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN)):
+    if found is None or not questions.theirs(found, window) or \
+            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, window)):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1559,11 +1566,11 @@ async def reminder_turn(text, body, source, caller=None):
     return dict(out, backend="reminder", threads=[], persona=persona)
 
 
-async def put_off_turn(text, body, source, section):
+async def put_off_turn(text, body, source, section, to=None):
     """ "Later" or "ask me in an hour" to something the hub just asked at his desk (hub/waiting.py): noted
     here with no brain turn, and asked again when he is back after that. None when nothing was, or the
     line is no such thing."""
-    noted = await asyncio.to_thread(waiting.put_off, text)
+    noted = await asyncio.to_thread(waiting.put_off, text, to=to)
     if noted is None:
         return None
     line, persona = noted
@@ -1600,7 +1607,7 @@ def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
     return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
 
 
-async def new_thread_turn(conv, text, body, caller, source, section, commands=True):
+async def new_thread_turn(conv, text, body, caller, source, section, commands=True, window=None):
     """ "New thread [in X]", or an answer to the card that asked which project: carried out here with
     no brain turn (hub/newthread.py). None when the line is neither, or the desk is locked. commands
     false only takes an answer to the card: the line answers a question asked aloud."""
@@ -1609,7 +1616,7 @@ async def new_thread_turn(conv, text, body, caller, source, section, commands=Tr
     found, rows, choices = None, None, None
     if plan is None:
         asked = questions.live(conv)
-        found = asked[0] if asked and newthread.is_mine(asked[0]) else None
+        found = asked[0] if asked and newthread.is_mine(asked[0]) and questions.theirs(asked[0], window) else None
         if found is None or not newthread.might_answer(found, text):
             return None
         rows = await asyncio.to_thread(newthread.projects)

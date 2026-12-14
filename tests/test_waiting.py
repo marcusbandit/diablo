@@ -367,7 +367,8 @@ class NoNaggingCase(Base):
         self.run_for(90)
         for text in ("Hall A", "What does Online mean?", "Tomorrow we fly", "No"):
             self.assertIsNone(waiting.put_off(text, self.now), text)
-        self.assertEqual(waiting.put_off("Not now.", self.now), (waiting.LINES["later"], personas.DIABLO))
+        self.assertIsNone(waiting.put_off("Not now.", self.now, to=personas.MILIM), "said to her, his stays")
+        self.assertEqual(waiting.put_off("Not now.", self.now, to=personas.DIABLO), (waiting.LINES["later"], personas.DIABLO))
         self.assertIsNone(waiting.put_off("Not now.", self.now), "nothing is being asked any more")
 
 

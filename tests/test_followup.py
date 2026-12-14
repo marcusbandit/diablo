@@ -245,6 +245,8 @@ class TestWhileItWorks(Case):
         phone = followup.begin("main", SECOND, D, place="phone on pocket")
         self.assertIsNone(followup.earlier(phone))
         self.assertFalse(followup.others(phone))
+        hers = followup.begin("main", OTHER, "milim", place="voice on desk")
+        self.assertFalse(followup.others(hers), "a line to him takes no quick line from her")
         self.assertEqual(followup.working_on(phone), [FIRST])
         self.assertIs(followup.earlier(followup.begin("main", OTHER, D, place="voice on desk")), desk)
 

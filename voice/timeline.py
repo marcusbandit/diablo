@@ -51,6 +51,11 @@ class Timeline:
         self.points = {}
         self.info = {"kind": kind, "at": time.time()}
         self.live = None
+        self.asks = None
+        self.asks_end = ""
+        self.long = None
+        self.topic = ""
+        self.lead = ""
 
     def drop_live(self):
         """Takes his live words down (voice/livewords.py), unless a chat request took them over."""

@@ -359,7 +359,7 @@ class TestEarsSayEveryAnswer(unittest.TestCase):
             group.finish(job)
         group.has_speech()
         with mock.patch.object(ears, "PENDING", group), \
-                mock.patch.object(ears, "cancel_thinking", wraps=lambda cfg: group.drop_all()) as cancel, \
+                mock.patch.object(ears, "cancel_thinking", wraps=lambda cfg, who=None: len(group.drop_all(who))) as cancel, \
                 mock.patch.object(ears, "thinking_changed"), mock.patch.object(ears, "feedback"):
             words = ears.local_line(None, mock.Mock(get=mock.Mock(return_value={})), None, "Never mind.",
                                     timeline.Timeline())

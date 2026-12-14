@@ -658,9 +658,10 @@ def let_go(task_id, now=None):
     announce()
 
 
-def put_off(text, now=None, path=None):
+def put_off(text, now=None, path=None, to=None):
     """(the line to say, the persona who asked) when he answers an open ask with later, else None. A question of
-    Diablo's stays open in the apps; the card of anything else comes down."""
+    Diablo's stays open in the apps; the card of anything else comes down. to is who he said it to, when that
+    is known: what the other one asked stays as it is."""
     from . import duereminders, personas, questions
 
     now = time.time() if now is None else now
@@ -668,6 +669,8 @@ def put_off(text, now=None, path=None):
     if asked is None:
         return None
     question = questions.get(asked["question"], now)
+    if not questions.theirs(question, to):
+        return None
     if questions.parse_reply(question, text) is not None or moved_on(question) \
             or (question.get("allow_text") and names_a_time(text)):
         return None

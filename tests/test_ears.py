@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from voice import chime, ears, timeline, wake
+from voice import chime, ears, floor, timeline, wake
 
 
 class TestChime(unittest.TestCase):
@@ -973,6 +973,7 @@ class TestPersonaOfLines(unittest.TestCase):
         self.saved = (dict(ears.ADDRESSED), dict(ears.SPEAKER), ears._last_state)
         ears.SPEAKER["speaker"] = self.speaker
         ears.ADDRESSED["persona"] = "diablo"
+        ears.PENDING.floor = floor.Floor()
         self.addCleanup(self.restore)
 
     def restore(self):

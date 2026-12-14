@@ -633,6 +633,19 @@ def asked_by(question):
     return found
 
 
+def whose(question):
+    """The persona a question is from: whoever asked it, or the one its check-in is said by."""
+    from . import checkins
+
+    return asked_by(question) or checkins.persona_of(question)
+
+
+def theirs(question, window):
+    """Whether a line heard in the window after a question of window's may answer this one. window None: the
+    line came some other way, so it may."""
+    return window is None or whose(question) == window
+
+
 def answer_persona(question, text, addressed=None, spoken=False):
     """Who answers a line that answers a question: the one he addressed or named, else the persona
     who asked, so a "yes, dim the lights" minutes later still reaches whoever asked, whatever the

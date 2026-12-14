@@ -23,9 +23,10 @@ def asked(say_lines, done):
 
 class TestNothingTwice(unittest.TestCase):
     def words(self, say_lines, done):
-        heard = []
+        heard, tl = [], timeline.Timeline()
         with mock.patch.object(ears, "ask", side_effect=asked(say_lines, done)):
-            words = ears.answer_words({}, "lights", [], None, {}, timeline.Timeline(), heard.append)
+            words = ears.answer_words({}, "lights", [], None, {}, tl, heard.append)
+        ears.bring(tl)
         return heard, words
 
     def test_every_streamed_sentence_is_handed_over_and_the_rest_is_what_is_left(self):
@@ -244,6 +245,17 @@ class TestBargeIn(Quiet):
         self.assertNotIn("Four.", pulled)
         time.sleep(0.2)
         self.assertNotIn("Three.", speaker.did("play"))
+
+    def test_the_other_name_is_told_apart_from_his_own(self):
+        for word, by in (("diablo", None), ("milim", "milim")):
+            speaker, tl = PipeSpeaker(play_s=0.3), timeline.Timeline()
+            tl.note(persona="diablo")
+            detector = NameWhilePlaying(speaker, "One.")
+            detector.word = word
+            self.addCleanup(ears.address, "diablo")
+            with mock.patch.object(ears, "speaker_ok", return_value=(True, 0.9)):
+                self.assertTrue(ears.speak_until_named(Mic(), speaker, iter(["One.", "Two."]), {}, detector, None, tl))
+            self.assertEqual(tl.info.get("cut_by"), by)
 
     def test_without_the_name_every_line_is_said(self):
         speaker = PipeSpeaker(play_s=0.05)
@@ -466,9 +478,12 @@ class TestLongReply(unittest.TestCase):
 
     def test_the_window_opens_after_the_offer_even_without_a_question_mark(self):
         ears.ASKED["text"] = ""
+        tl = timeline.Timeline()
         with mock.patch.object(ears, "ask", side_effect=asked([], {"reply": "Word. " * 300, "backend": "claude"})), \
                 mock.patch.object(ears, "sum_up", return_value="It ran long. The gist. I can read it all or open the chat."):
-            ears.answer_words({}, "tell me", [], None, {}, timeline.Timeline(), lambda _: None)
+            ears.answer_words({}, "tell me", [], None, {}, tl, lambda _: None)
+        self.assertFalse(ears.ASKED["text"], "nothing is asked before it is said")
+        ears.bring(tl)
         ears.LAST_LINE["text"] = "I can read it all or open the chat."
         self.assertTrue(ears.asked_question())
 
@@ -775,8 +790,10 @@ class FollowUp(unittest.TestCase):
 
     def test_the_hubs_question_is_kept_when_the_answer_is_worded(self):
         found = {"reply": "A choice for you.", "backend": "claude", "say": "Which one? One, red. Two, blue."}
+        tl = timeline.Timeline()
         with mock.patch.object(ears, "ask", return_value=found):
-            words = ears.answer_words({}, "pick a colour", None, None, None, tl=timeline.Timeline())
+            words = ears.answer_words({}, "pick a colour", None, None, None, tl=tl)
+        ears.bring(tl)
         self.assertTrue(words.endswith("Which one? One, red. Two, blue."))
         ears.LAST_LINE["text"] = words
         self.assertTrue(ears.asked_question())
@@ -858,7 +875,7 @@ class FollowUp(unittest.TestCase):
 
         return Speaker()
 
-    def say_aloud(self, words, long_s, before=()):
+    def say_aloud(self, words, long_s, before=(), tl=None):
         """Says words on a clock that ticks long_s while they play. Lines in before were said 5 s
         ahead of them, on the same clock, so their age never depends on the box's uptime."""
         clock = [1000.0]
@@ -869,7 +886,7 @@ class FollowUp(unittest.TestCase):
             self.said(*before)
             clock[0] += 5.0 if before else 0.0
             self.assertFalse(ears.say_answer(None, self.speaker(clock, long_s), words, {}, None, None,
-                                             timeline.Timeline()))
+                                             tl or timeline.Timeline()))
             return ears.again(False, {})
 
     def test_a_question_that_takes_long_to_say_still_reopens_the_mic(self):
@@ -884,9 +901,10 @@ class FollowUp(unittest.TestCase):
     def test_a_question_card_read_out_reopens_the_mic_whatever_its_words(self):
         found = {"reply": "It asks: free space on the box. Option one, Clear the cache. Option two, Touch nothing.",
                  "backend": "proactive", "objects": [{"kind": "question", "id": "q-1"}]}
+        tl = timeline.Timeline()
         with mock.patch.object(ears, "ask", return_value=found):
-            words = ears.answer_words({}, "read it out", None, None, None, tl=timeline.Timeline())
-        self.assertEqual(self.say_aloud(words, ears.QUESTION_KEEP_S + 10), (True, ears.QUESTION_FOLLOW_S))
+            words = ears.answer_words({}, "read it out", None, None, None, tl=tl)
+        self.assertEqual(self.say_aloud(words, ears.QUESTION_KEEP_S + 10, tl=tl), (True, ears.QUESTION_FOLLOW_S))
 
     def test_a_long_question_card_read_out_is_said_in_full(self):
         options = " ".join(f"Option {n}, keep the {n} build caches and clear the rest of the disk." for n in range(1, 20))
@@ -1049,7 +1067,7 @@ class Dismiss(unittest.TestCase):
                 mock.patch.object(ears.phrases, "pick", return_value=None), mock.patch.object(ears.chime, "play"), \
                 mock.patch.object(ears.tour.Screen, "clear_marks") as marks:
             self.assertFalse(ears.dismiss({}, None, tl))
-        clear.assert_called_once_with("reply")
+        clear.assert_called_once_with("reply", "diablo")
         marks.assert_called_once_with()
         self.assertFalse(ears.REPLIED.is_set())
         self.assertEqual(tl.info["outcome"], "dismissed")

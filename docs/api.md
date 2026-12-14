@@ -119,7 +119,8 @@ the whole answer is in the chat instead. Nothing is stored; an empty `say` means
 stopped; the hub token only. The reply to that client id gets `meta.cut_off` (`{"heard", "cut_in",
 "at"}`), at once or, while the turn still runs, the moment it is stored (hub/cutoffs.py, up to 15
 minutes). `{"ok", "stored"}` says which. Every bracket's history then says beside that turn that he cut
-it off, what he heard and that he never heard the rest. docs/ears.md.
+it off, what he heard and that he never heard the rest. A reply he cut off by calling the other persona is
+finished later: once the ears report it played (`state` "part" or "all" below), `meta.cut_off` goes again. docs/ears.md.
 
 `POST /v1/voice/sent` says what the desk's voice was really sent for a reply: `{"client_id", "lines":
 [{"text", "engine", "model", "at"}]}`, the hub token only. It is kept with the reply to that client id,

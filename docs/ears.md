@@ -77,8 +77,9 @@ the score of every 80 ms lands in logcat under DiabloWake.
    two exceptions that keep the mic open without the name, both for `ears.question_follow_s`
    (12 s) with the same chimes. A reply with any spoken sentence ending in a question mark,
    wherever it sits ("Shall I remind you? That way you aren't relying on your appetite."),
-   reopens the mic once it has been said to the end; while more of the answer is still on
-   its way, the question is kept and the window opens after the rest. A rhetorical question
+   reopens the mic once it has been said to the end; while whoever asked has more on its
+   way, the question is kept and the window opens after the rest. An answer of the other persona
+   waits until the window closes (One conversation floor). A rhetorical question
    costs a window that times out. A question Diablo asked with ask_user always does: the hub
    sends it back as `say`, he reads it with its numbered options, and the mic reopens even
    while other work is still running. "One", "option two" or an option's label then answers
@@ -315,7 +316,7 @@ An answer not back within 1.5 s stays thinking in the background, and the ears g
 listening for his name. "Diablo, lights off" while he works on something else happens at once,
 since Jev answers it before any lock. The late answer is spoken when it lands, between his turns,
 and he can cut it off with the name as usual. "Never mind", "cancel that" or "stop thinking"
-stops what is still thinking (`POST /v1/turns/stop`) and drops its answer.
+stops what the one he said it to is still thinking on (`POST /v1/turns/stop`) and drops their answers.
 
 A second spoken request that needs Claude while Claude is busy on the main conversation either
 goes into the turn already running or runs at once beside the first:
@@ -360,15 +361,16 @@ unsure, the note tells the main brain to answer both in full, so nothing is lost
 
 ## Several things in a row
 
-He often says several things in a row. A turn that starts while an earlier one is still thinking,
-or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Each turn still goes to
+He often says several things in a row. A turn that starts while an earlier one to the same persona is still
+thinking, or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Diablo and Milim each have
+a burst of their own. Each turn still goes to
 the hub on its own and its reply lands in the chat, but nothing of the burst is spoken while it
 grows: no first lines past the first turn's, no answers in order. Once the newest turn is in and he
 has been quiet for `ears.burst_quiet_s` (2 s), the ears say the answers one after the other, newest first
 (`say_burst`), each in its own words, voice and card, so what he hears is what the chat holds. The newest is
 said whole. The earlier ones share `EARLIER_CHARS` (700): one that does not fit stops at a sentence, one with
 no room left is only in the chat, and "The rest is in the chat." ends the burst. An answer word for word like
-another is said once. His name over one drops the ones behind it. While practice is on every answer is said
+another is said once. The name of the one speaking drops the ones behind it. While practice is on every answer is said
 whole, and one reply may run to `spoken.READ_CHARS` instead of being summed up, and only then comes the next
 question.
 
@@ -381,6 +383,39 @@ it works and the rest when it lands. A reply he cuts off with the name stops and
 again, the lines queued behind it included; only what Claude writes after the cut joins the next
 burst. A turn of the
 burst still thinking once nothing started or landed for 6 s is left behind: the answers that are in are spoken, and it speaks alone when it lands.
+
+## One conversation floor
+
+With both in use at once, Diablo and Milim take turns like two people (`voice/floor.py`, `TestTheFourCases` in
+tests/test_floor.py). Until 2026-12-14 both shared one burst, one voice setting and one kept question. An answer that
+landed mid reply switched the voice of the lines after it, a finished answer waited for the other's unfinished
+one, and a "never mind" to one dropped what the other had to say (#690).
+
+- One voice at a time: everything the ears say goes through one turn lock, the voice setup's own speaker too.
+- The voice, the name and the card belong to the turn being answered. The hub's `persona` binds the turn. It
+  changes who he is talking to only while that turn is his newest line, and never the voice while someone speaks.
+- Whoever he spoke to last has the floor. While that one works on an answer, a finished answer of the other waits
+  for at most `ears.floor_wait_s` (20 s) after his line. Measured on 682 spoken turns of one week, half of all answers
+  have begun by 9.5 s, 70% by 20 s and 80% by 26 s, so a longer wait mostly holds a finished answer back for
+  slow work. With nothing on its way from the one who has the floor there is no wait.
+- Between the two there is a pause of 1.2 s (`HANDOVER_S`).
+- After a question the mic opens at once, also when the other one has an answer ready. That waits until the window
+  closes. What he says in it goes to whoever asked, unless a name opens it, and the hub
+  never takes it as the answer to a question of the other one's (`questions.theirs`).
+- "Never mind", "that's all" and the like reach the one he said it to, or both when he names both. Only that one's
+  turns stop, answers drop and cards go. "Stop talking" and "be quiet" also drop the rest of an answer he had just
+  cut off.
+- An answer to an order from before he turned to the other one is late. It opens with a line saying what it is
+  about (the T3 thread's title when that says enough), then says up to `LATE_CHARS` (240) of its own words and the
+  question it ends on, and points at the chat for what is left. It is never streamed while it is being written.
+- An answer he cuts off by calling the other one is kept. The chat marks it "Cut off". Once the floor is free the
+  rest is said, behind a short line that it goes on. It starts at the clause he stopped in, so nothing he heard
+  whole comes twice, and the mark goes when the rest has been said. It is dropped after 3 minutes (`RESUME_S`), or when he
+  talks to that one again, since that turn's bracket already says what he never heard. The name of the one
+  speaking still drops the rest for good.
+- A Japanese practice question gets its answer first. The other one's answer is said before the next question.
+
+With only one of them in use none of this applies, and nothing waits longer than before.
 
 ## He speaks as he writes
 

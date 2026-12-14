@@ -571,6 +571,13 @@ def set_message_cut(message_id, cut):
         _conn.commit()
 
 
+def clear_message_cut(message_id):
+    """Takes meta.cut_off away: he heard the rest of the reply later."""
+    with _lock:
+        _conn.execute("UPDATE messages SET meta = json_remove(meta, '$.cut_off') WHERE id = ? AND meta IS NOT NULL", (message_id,))
+        _conn.commit()
+
+
 def set_voice_place(message_id, place):
     """Writes meta.voice_place on one reply, how far the voice got (hub/heard.py), or takes it away with None."""
     with _lock:

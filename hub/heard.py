@@ -10,7 +10,9 @@ before the hub has stored the reply, so it waits here for up to PENDING_S.
 
 The report also says how much of the reply was played: all, part (some of it was left to the chat, or no
 voice could say it), short (summed up), cut (he stopped it) or none. The reply keeps that as meta.aloud, the
-only thing a client may call it spoken by. A later report never takes back what was heard before.
+only thing a client may call it spoken by. A later report never takes back what was heard before. A reply
+he cut off by calling the other persona goes on later (voice/floor.py): once its rest is said, it is no
+longer cut off (hub/cutoffs.py).
 """
 
 import difflib
@@ -104,6 +106,8 @@ def _say(message_id, state, now):
     if had == state or had and STATES[had] > STATES[state]:
         return False
     db.set_aloud(message_id, {"state": state, "at": now})
+    if state in ("part", "all") and (message["meta"] or {}).get("cut_off"):
+        db.clear_message_cut(message_id)
     return True
 
 

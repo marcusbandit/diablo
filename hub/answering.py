@@ -203,11 +203,17 @@ async def judge(question, text, spoken=False):
     return verdict
 
 
-async def match(conv, text, judged=True, spoken=False):
+async def match(conv, text, judged=True, spoken=False, window=None, called=None):
     """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
     conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
-    for lines that are not his, like another agent's."""
-    found = open_in(conv)
+    for lines that are not his, like another agent's. window is the persona whose spoken question the line
+    answers, and then it answers nobody else's. called is the persona he said it to: their own question
+    goes before the other one's, and a line that drops one ("let it go") never drops the other one's."""
+    found = [q for q in open_in(conv) if questions.theirs(q, window)]
+    if called and found:
+        found.sort(key=lambda q: questions.whose(q) != called)
+        if waiting.is_let_go(text) and questions.whose(found[0]) != called:
+            return None, None
     if not found:
         return None, None
     if not judged:

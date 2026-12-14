@@ -71,6 +71,12 @@ class Waiting:
                 self.found = {"item": item, "say": [item["question"]], "was": None, "later": False}
                 self.kept_at = time.monotonic()
 
+    def hold(self, found):
+        """Keeps what was taken, word for word, for after the answer of the other one that goes first."""
+        with self.lock:
+            if self.found is None:
+                self.found, self.kept_at = found, time.monotonic()
+
     def later(self):
         return bool(self.found and self.found["later"])
 
@@ -202,15 +208,20 @@ class Tail:
 
 def run(desk):
     """Practice from the question that waits until it ends. True when his name cut it off, so a turn of
-    its own follows, else False. desk is the ears' side: may, say, prepare, listen, send, silence."""
+    its own follows, else False. desk is the ears' side: may, say, prepare, listen, send, silence, other. An
+    answer of the one he is not practising with waits until a question is answered, and goes before the next."""
     WAITING.running = True
-    refused = 0
+    refused, asked = 0, False
     try:
         while True:
             found = WAITING.take()
             if found is None:
                 return False
             item = found["item"]
+            if asked and desk.other(item):
+                WAITING.hold(found)
+                return False
+            asked = True
             if item:
                 desk.prepare(item)
             desk.show(item if item and item.get("status") == "asking" else None, found["was"])

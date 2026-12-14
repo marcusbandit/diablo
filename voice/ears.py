@@ -36,7 +36,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, floor, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import spoken as kept
 from . import livewords
 from . import state as vstate
@@ -816,10 +816,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     import base64
 
     named = personas.named(text)
-    if named:
-        address(named)
     if SPEAKER["speaker"] is not None:
-        SPEAKER["speaker"].settle()
+        SPEAKER["speaker"].settle(named or CALLED["persona"] or (answering or {}).get("persona") or ADDRESSED["persona"])
     body = {"text": text, "section": "", "source": "voice", "client_id": client_id or f"ears-{uuid.uuid4()}",
             "host": socket.gethostname()}
     called = named or CALLED["persona"]
@@ -913,6 +911,7 @@ PENDING = burst.Burst()
 ADDRESSED = {"persona": personas.DIABLO}
 SPEAKER = {"speaker": None}
 CALLED = {"persona": None}
+_voice_lock = threading.Lock()
 
 
 def hear_voice(spec):
@@ -957,6 +956,40 @@ def voice_of(tl):
     if persona:
         show_persona(persona)
 
+
+def goes_to(tl, persona):
+    """The turn is persona's to answer, as its name or the hub says. Runs on the answer's own thread, so it
+    only binds the turn: who he is talking to follows when this is still his newest line, and the voice
+    and the orb only while nobody speaks."""
+    before = personas.valid(tl.info.get("persona"))
+    tl.note(persona=persona)
+    if persona == before or not PENDING.floor.newest(tl):
+        return
+    PENDING.floor.moved(tl, persona)
+    with _voice_lock:
+        if PENDING.floor.speaking:
+            ADDRESSED["persona"] = persona
+        else:
+            address(persona)
+
+
+def took_line(tl, named=None):
+    """A line he said: the floor goes to whoever it was for, the one it names first. What he cut off of that
+    one's last answer is not picked up any more, since this line goes on from it."""
+    who = named or personas.valid(tl.info.get("persona")) or ADDRESSED["persona"]
+    tl.note(persona=address(who))
+    PENDING.floor.called(who, tl)
+    for job in PENDING.let_go(who):
+        close(job["tl"])
+
+
+def close(tl):
+    """The end of a turn that was still waiting to be said."""
+    if tl is not None:
+        tl.mark("end")
+        tl.save()
+
+
 # "Never mind", "cancel that", "stop thinking": drops what Diablo is still thinking on.
 CANCEL = re.compile(r"^\W*(?:" + NAME_WORDS + r"\W+)?(?:never\s*mind|cancel(?:\s+(?:that|it|this))?|forget\s+(?:it|that)|stop\s+thinking)\W*$", re.I)
 
@@ -990,7 +1023,7 @@ def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fil
     if alone:
         log.info("still thinking on %r, listening again", said[:80])
     else:
-        log.info("%r joins a burst of %d, its answer waits for the rest", said[:80], PENDING.size())
+        log.info("%r joins a burst of %d, its answer waits for the rest", said[:80], PENDING.size(burst.whose(job)))
     return None
 
 
@@ -1010,23 +1043,27 @@ def busy():
     return ""
 
 
-INTERVIEW = {"until": 0.0}
+INTERVIEW = {"until": 0.0, "persona": None}
 INTERVIEW_S = 10 * 60
 
 
-def interviewing():
+def interviewing(who=None):
     """Whether a question another agent asked through the hub (hub/interview.py) waits on his answer,
     so "next", "skip", "later" or "stop" go to the hub as answers, never to Jev as desktop commands
-    and never as a dismissal. INTERVIEW_S matches the hub's interview.answer_s."""
-    return time.monotonic() < INTERVIEW["until"]
+    and never as a dismissal. With who, whether it is that persona's question. INTERVIEW_S matches the hub's
+    interview.answer_s."""
+    return time.monotonic() < INTERVIEW["until"] and (who is None or INTERVIEW["persona"] in (None, who))
 
 
 def interview_from(found):
     """Opens or closes the interview window from a hub reply."""
     if not isinstance(found, dict):
         return
+    who = personas.valid(found.get("persona"))
+    if found.get("backend") != "interview" and who and INTERVIEW["persona"] not in (None, who):
+        return
     open_ = found.get("backend") == "interview" and bool(found.get("say"))
-    INTERVIEW["until"] = time.monotonic() + INTERVIEW_S if open_ else 0.0
+    INTERVIEW.update(until=time.monotonic() + INTERVIEW_S if open_ else 0.0, persona=who)
 
 
 OFFERED = []
@@ -1050,14 +1087,15 @@ def offer(text, ask=True, interview=False, persona=None, key=None):
         return False, "busy (reading a message aloud)"
     if _last_state != "asleep" or PENDING.size() or STICKY.get("loop") or STICKY.get("dictation"):
         return False, f"busy ({_last_state or 'starting'})"
-    if ask:
-        asking(text)
-    if interview:
-        INTERVIEW["until"] = time.monotonic() + INTERVIEW_S
-    if SPEAKER["speaker"] is not None:
-        SPEAKER["speaker"].settle()
     tl = timeline.Timeline("offer")
     voice = personas.valid(persona)
+    if ask:
+        asking(text)
+        tl.asks = text
+    if interview:
+        INTERVIEW.update(until=time.monotonic() + INTERVIEW_S, persona=voice)
+    if SPEAKER["speaker"] is not None:
+        SPEAKER["speaker"].settle(voice or ADDRESSED["persona"])
     if voice:
         tl.note(persona=voice)
         if ask:
@@ -1162,12 +1200,13 @@ def play_clips(paths):
 
 
 def tell_covered(cfg):
-    """Tells the hub which answers were never said, because a newer one took their place."""
+    """Tells the hub which answers were never said, because a newer one took their place, and closes those he
+    cut off too long ago to pick up."""
     for job in PENDING.take_covered():
-        job["tl"].note(outcome="covered by the next answer")
-        place_heard(cfg, job["tl"], False, False, handed=True, heard=[])
-        job["tl"].mark("end")
-        job["tl"].save()
+        if job.get("covered"):
+            job["tl"].note(outcome="covered by the next answer")
+            place_heard(cfg, job["tl"], False, False, handed=True, heard=[])
+        close(job["tl"])
 
 
 def say_ready(mic, speaker, cfg, detector, tap):
@@ -1179,17 +1218,21 @@ def say_ready(mic, speaker, cfg, detector, tap):
 
 
 def _say_ready(mic, speaker, cfg, detector, tap):
-    """Speaks what is ready: a lone job's sentences while it works, as one reply for as long as
-    they keep coming, a lone job's answer once it is in, or the answers of a burst. True when
-    he cut it off with the name, so a turn follows. A cut reply is never said again, the lines
-    queued behind it included; what a job still thinking writes after the cut is kept, for the
-    reply after his next turn."""
+    """Speaks what is ready, for whoever has the floor (voice/floor.py): a lone job's sentences while it
+    works, as one reply for as long as they keep coming, a lone job's answer once it is in, or the answers
+    of a burst. True when he cut it off with a name, so a turn follows. A reply cut off by the name of the
+    one speaking is never said again, the lines queued behind it included; what a job still thinking writes
+    after the cut is kept, for the reply after his next turn. One he cut off by calling the other one is kept
+    (keep_rest)."""
     tell_covered(cfg)
     PENDING.quiet_s = burst.quiet_s(cfg)
+    PENDING.floor.hold_s = floor.wait_s(cfg)
     for job, early in PENDING.take_early():
         voice_of(job["tl"])
+        handed = len(job["tl"].info.get("spoken") or [])
         if say_answer(mic, speaker, following(job, early), cfg, detector, tap, job["tl"], first=True):
-            PENDING.drop(job)
+            if not keep_rest(job["tl"], (job["tl"].info.get("spoken") or [])[handed:], job):
+                PENDING.drop(job)
             return True
     jobs, parts = PENDING.take(whole=practice.WAITING.on())
     if not jobs:
@@ -1202,12 +1245,81 @@ def _say_ready(mic, speaker, cfg, detector, tap):
         tl = last["tl"] or timeline.Timeline()
         voice_of(tl)
         lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
-        return say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
+        lines, more = opened(last, tl, lines)
+        lines = with_rest(lines) if more else lines
+        cut = say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
+        if cut:
+            keep_rest(tl, lines, last)
+        return cut
     finally:
         for job in jobs:
-            if job["tl"] is not None and job not in PENDING.jobs:
-                job["tl"].mark("end")
-                job["tl"].save()
+            if job not in PENDING.jobs:
+                close(job["tl"])
+
+
+def opened(job, tl, lines, led=False):
+    """(lines, whether the chat holds more) of an answer as it is said now: as it is, unless he has turned to
+    the other one since he gave the order. Then it says what it is about first, or that it goes on, and is cut
+    to its opening and the question it ends on. led: such a line was said just before already."""
+    if not lines or PENDING.late(job) is not True:
+        return lines, False
+    short, every = shortened(tl, lines)
+    if not every:
+        tl.note(unread=True)
+    tl.lead = ""
+    if (job["said"] or job["cut"] is not None) and (tl.topic or not led):
+        tl.lead = floor.lead(speaking_as(tl), "late" if job["cut"] is None else "resume", tl.topic)
+    return [line for line in (tl.lead, *short) if line], not every
+
+
+def shortened(tl, lines):
+    """(lines, whether that is all): a late answer in floor.LATE_CHARS of its own words. The question it asks
+    him is always whole."""
+    asked = tl.asks_end or tl.asks or ""
+    whole = cues.join(lines)
+    if len(whole) <= floor.LATE_CHARS or tl.info.get("summed"):
+        return lines, True
+    tail = [asked] if asked and whole.endswith(asked) else []
+    body = str(whole)[:-len(asked)].rstrip() if tail else whole
+    if not body.strip():
+        return tail, True
+    short, every = burst.opening(body, floor.LATE_CHARS)
+    return (lines, True) if every else ([*short, *tail], False)
+
+
+def with_rest(lines):
+    """Lines that leave some of the answer to the chat, saying so, ahead of the question they end on."""
+    if any(REST_IN_CHAT in line for line in lines):
+        return lines
+    return [*lines[:-1], REST_IN_CHAT, lines[-1]] if len(lines) > 1 and asks(lines[-1]) else [*lines, REST_IN_CHAT]
+
+
+def keep_rest(tl, lines, job=None, said=""):
+    """He cut this answer off by calling the other one, so the words he did not hear wait to be said later.
+    False when he called the one speaking: then he wants something else of them, and nothing is kept."""
+    if tl is None or not tl.info.get("cut_by"):
+        return False
+    skip = {sentences.key(line) for line in (tl.lead, tl.info.get("intro"), REST_IN_CHAT) if line}
+    heard = captions.words_heard()
+    rest = [line for line in floor.rest_of([part for line in lines for part in burst.lines_of(line)], heard)
+            if sentences.key(line) not in skip]
+    fresh = not tl.info.get("played")
+    if not rest and (job is None or job["done"].is_set() and not job["early"]):
+        return False
+    if job is None:
+        job = PENDING.start(lambda say: "", tl, said, run=False)
+        PENDING.finish(job)
+        tl.info["background"] = True
+    elif job["done"].is_set():
+        job["words"] = ""
+    if tl.asks and rest and not cues.join(rest).endswith(tl.asks):
+        tl.asks_end = str(cues.join(rest))
+    log.info("%s's answer was cut off by the other name, %d lines of it wait", speaking_as(tl), len(rest))
+    tl.info.pop("missed", None)
+    PENDING.put_back(job, rest)
+    if fresh:
+        job["cut"] = None
+    return True
 
 
 MORE = {"on": False}
@@ -1216,13 +1328,18 @@ MORE = {"on": False}
 def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
     """Says the answers of a burst one after the other, each as its own reply: its own voice, card and
     reports, so the chat shows what was said of every one. The state stays on speaking between them. True
-    when he cut one off with the name, and then the ones behind it are dropped, and told as never heard."""
+    when he cut one off with a name: the ones behind it are dropped, and told as never heard, or they wait
+    when it was the other one he called."""
     log.info("a burst of %d, said newest first", len(jobs))
     for job in jobs:
         if job["tl"] is not None:
             job["tl"].note(burst=[each["said"][:120] for each in jobs])
     voiced = [part for part in parts if part["lines"]]
     closing = bool(voiced) and not all(part["all"] for part in parts)
+    for at, part in enumerate(voiced):
+        if part["job"]["tl"] is not None:
+            part["lines"], more = opened(part["job"], part["job"]["tl"], part["lines"], led=at > 0)
+            closing = closing or more
     for job in jobs:
         if any(job is part["job"] or job in part["same"] for part in voiced):
             continue
@@ -1230,13 +1347,17 @@ def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
         if left and job["tl"] is not None:
             job["tl"].note(unread=True)
         place_heard(cfg, job["tl"], False, False, handed=left, heard=[])
-    cut = False
+    cut = kept_back = False
     try:
         for at, part in enumerate(voiced):
             tl = part["job"]["tl"] or timeline.Timeline()
             if cut:
                 for job in [part["job"], *part["same"]]:
-                    unsaid(cfg, job)
+                    if kept_back:
+                        place_heard(cfg, job["tl"], False, False, handed=True, heard=[])
+                        PENDING.put_back(job)
+                    else:
+                        unsaid(cfg, job)
                 continue
             if not part["all"]:
                 tl.note(unread=True)
@@ -1244,6 +1365,9 @@ def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
             MORE["on"] = closing or at + 1 < len(voiced)
             lines = part["lines"]
             cut = bool(say_answer(mic, speaker, lines if len(lines) > 1 else lines[0], cfg, detector, tap, tl))
+            if cut and tl.info.get("cut_by"):
+                kept_back = True
+                keep_rest(tl, lines, part["job"])
             for job in part["same"]:
                 same_heard(cfg, job["tl"], tl)
         if closing and not cut:
@@ -1270,28 +1394,28 @@ def unsaid(cfg, job):
 def following(job, early):
     """The lines of a lone job still thinking: those in hand, then each next one as it is written,
     for as long as the next keeps coming within FOLLOW_S and no tool has started, and once the job
-    is done the rest of its answer, so the whole answer is one reply."""
-    yield from early
+    is done the rest of its answer, so the whole answer is one reply. A line is taken off the job only
+    when it is its turn, so a cut leaves the others there."""
+    saying = PENDING.say_from(job, early)
     while True:
-        line = PENDING.pull_early(job, FOLLOW_S)
+        line = PENDING.pull_early(job, FOLLOW_S, saying)
         if line is not None:
             yield line
-            continue
-        if job["done"].is_set() and not job["dropped"] and not job.get("grouped"):
-            rest, job["words"] = job["words"], ""
-            yield from (sentences.split(rest) if rest and rest.strip() else [])
-        return
+        elif not PENDING.rest_in_hand(job, saying):
+            return
 
 
-def cancel_thinking(cfg):
-    """Stops the hub's running turns for the main conversation and drops their answers."""
-    dropped = PENDING.drop_all()
+def cancel_thinking(cfg, who=None):
+    """Stops the hub's running turns of who, or of whoever he called, for the main conversation, and drops
+    their answers. The other one's go on, and are said once they are in."""
+    who = who or CALLED["persona"]
+    dropped = PENDING.drop_all(who)
     for job in dropped:
         if job["done"].is_set():
             unsaid(cfg, job)
     try:
         httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/turns/stop", headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-                   json={"section": "", "persona": CALLED["persona"] or ""}, timeout=5)
+                   json={"section": "", "persona": who or ""}, timeout=5)
     except httpx.HTTPError as error:
         log.warning("could not stop the hub's turn: %s", error)
     return len(dropped)
@@ -1432,6 +1556,19 @@ def card_line(text, tl):
     return words
 
 
+BOTH = re.compile(r"\b(?:both of you|you two|the two of you|you both|you guys)\b", re.I)
+
+
+def speaking_to(tl, text=""):
+    """Who a line is for: whoever a plain "never mind" or goodbye names, both of them when he says so, else the
+    one whose name opens it or the one the turn went to."""
+    text = str(text or "")
+    if BOTH.search(text):
+        return list(personas.PERSONAS)
+    said = personas.said(text) if DISMISS.match(text) or CANCEL.match(text) else []
+    return said or [personas.named(text) or personas.valid(tl.info.get("persona")) or ADDRESSED["persona"]]
+
+
 def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None, answer=False):
     """Lines the ears handle on their own: "never mind" while he thinks, "type ...", and
     "dictate". The words to say, or None when the line is not one of them. answer: the line answers
@@ -1450,8 +1587,9 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         return ""
     if answer:
         return None
-    if PENDING.size() and CANCEL.match(text):
-        dropped = cancel_thinking(settings.get())
+    waits = [who for who in speaking_to(tl, text) if PENDING.size(who)]
+    if waits and CANCEL.match(text):
+        dropped = sum(cancel_thinking(settings.get(), who) for who in waits)
         thinking_changed()
         tl.note(outcome=f"cancelled {dropped} still thinking")
         feedback.back()
@@ -1734,9 +1872,11 @@ def beat_for(speaker, cfg, tl):
     plays when another turn is in flight, he is already speaking, or ears.beat is 0."""
 
     def beat():
-        if speaker is None or not beat_on(cfg) or PENDING.size() > 1 or speaker.speaking or vstate.is_muted():
+        who = speaking_as(tl)
+        if speaker is None or not beat_on(cfg) or PENDING.size(who) > 1 or speaker.speaking or PENDING.floor.speaking \
+                or vstate.is_muted():
             return ""
-        cached = phrases.pick(personas.voiced(cfg, getattr(speaker, "persona", None)), "beat")
+        cached = phrases.pick(personas.voiced(cfg, who), "beat")
         if not cached:
             return ""
         said, wav = cached
@@ -1773,9 +1913,9 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     when the answer to the line before covers this one too, so nothing is said for it."""
     tl = tl or timeline.Timeline()
     named = personas.named(text)
-    if named:
+    if named and (answering is None or opens_request(text)):
         # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
-        tl.note(persona=address(named))
+        goes_to(tl, named)
     tl.mark("hub_sent")
     room = say_room()
     LONG.update(text="", at=0.0)
@@ -1819,7 +1959,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     def heard_persona(persona):
         persona = personas.valid(persona)
         if persona:
-            tl.note(persona=address(persona))
+            goes_to(tl, persona)
 
     client_id = tl.live.hand_over() if tl.live is not None else f"ears-{uuid.uuid4()}"
     tl.note(client_id=client_id)
@@ -1844,6 +1984,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     tl.mark("hub_back")
     heard_persona(found.get("persona"))
     interview_from(found)
+    tl.topic = next((floor.topic(each.get("title")) for each in found.get("threads") or [] if isinstance(each, dict)), "")
     tl.note(hub=found.get("timing"), backend=found.get("backend"))
     if found.get("reply"):
         tl.note(written=str(found["reply"])[:4000])
@@ -1886,17 +2027,17 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
     left = room - sum(len(w) + 1 for w in first)
     reply, say = question_said(found, reply)
-    asking(say)
+    tl.asks = str(say or "")
     long = bool(capped) or len(spoken(reply, None)) > left
     if long:
         tl.note(unread=True)
     if long and not say:
         whole = cues.Line(found.get("reply") or "", found.get("expressive"))
-        line = sum_up(cfg, whole, " ".join(first), found.get("persona") or CALLED["persona"], tl)
+        line = sum_up(cfg, whole, " ".join(first), found.get("persona") or tl.info.get("persona"), tl)
         if line:
-            LONG.update(text=whole, at=time.monotonic(), client_id=client_id)
+            tl.long = {"text": whole, "client_id": client_id}
             # The window opens after the offer however it ends, and however the line is split to say.
-            asking(sentences_of(line)[-1])
+            tl.asks = sentences_of(line)[-1]
             return line
     if capped and not first:
         # Its one long line was held back for the sum-up that failed, so its opening is said instead.
@@ -2171,36 +2312,50 @@ def wake_label(info):
     return "pos" if info.get("text") else None
 
 
+HUSH = re.compile(r"\b(?:shut up|quiet|hush|silence|stop talking)\b", re.I)
+
+
 def dismiss(cfg, speaker, tl):
-    """Sent away: whatever he was still working on or about to say is dropped, practice ends, then a
-    cached goodbye, his reply cards off the screen, and back to sleep."""
-    if practice.WAITING.drop():
+    """Sent away, whoever of the two he said it to: what that one was still working on or about to say is
+    dropped, their practice ends, then a cached goodbye in their voice, their reply cards off the screen, and
+    back to sleep. What the other one has to say is kept."""
+    away = speaking_to(tl, tl.info.get("text"))
+    if personas.valid((practice.WAITING.item or {}).get("persona")) in (None, *away) and practice.WAITING.drop():
         hubclient.practice_stop(cfg)
     REPLIED.clear()
     new_reply()
-    if PENDING.size():
-        try:
-            cancel_thinking(cfg)
-        except Exception:
-            log.exception("could not stop what he was working on")
+    for who in away:
+        if PENDING.size(who):
+            try:
+                cancel_thinking(cfg, who)
+            except Exception:
+                log.exception("could not stop what he was working on")
+    if HUSH.search(str(tl.info.get("text") or "")):
+        for job in PENDING.drop_all(cut=True):
+            close(job["tl"])
+    thinking_changed()
     tl.note(outcome="dismissed")
-    log.info("dismissed")
+    log.info("dismissed %s", " and ".join(away))
     try:
-        presence.clear("reply")
+        for who in away:
+            presence.clear("reply", who)
     except Exception:
         log.exception("could not clear the reply cards")
     try:
         tour.Screen(cfg).clear_marks()
     except Exception:
         log.exception("could not clear the marks")
-    cached = phrases.pick(personas.voiced(cfg, getattr(speaker, "persona", None)), "bye") if speaker is not None else None
+    cached = phrases.pick(personas.voiced(cfg, away[0]), "bye") if speaker is not None else None
     if cached:
         said, wav = cached
         spoke(tl, said)
+        PENDING.floor.begin(away[0])
         try:
             speaker.play_wav(wav)
         except Exception:
             log.exception("the goodbye failed")
+        finally:
+            PENDING.floor.over(away[0])
     else:
         chime.play("done")
     set_state("asleep")
@@ -2281,15 +2436,34 @@ def asking(say):
     ASKED["raw"] = " ".join(str(say or "").split())
 
 
-def hold_question(asked=""):
+def bring(tl):
+    """What an answer asks him, and the offer to read the rest of it, count from the moment it is said."""
+    if tl is None or tl.asks is None:
+        return
+    asking(tl.asks)
+    if tl.asks_end:
+        ASKED["text"] = _plain(burst.lines_of(tl.asks_end)[-1])
+    if tl.long:
+        LONG.update(tl.long, at=time.monotonic())
+
+
+def asker(asked):
+    """Who asked the question the window opens for, so his answer goes to them, whoever he called last."""
+    if asked:
+        return LAST_LINE.get("who")
+    return next((getattr(line, "who", None) for _, line in reversed(REPLY_LINES) if asks(line)), None)
+
+
+def hold_question(asked="", who=None):
     """Keeps the question the window opens for: the ask_user question when there was one, else every
     sentence of the reply that asked him something, and the reply itself for the names in it."""
     now = time.monotonic()
-    said = " ".join(line for at, line in REPLY_LINES if now - at <= QUESTION_KEEP_S)
+    said = " ".join(line for at, line in REPLY_LINES
+                    if now - at <= QUESTION_KEEP_S and getattr(line, "who", None) in (None, who))
     if asked and asked not in said:
         said = f"{said} {asked}".strip()
     question = asked or " ".join(part for part in sentences_of(said) if asks(part))
-    OPEN_QUESTION.update(question=question, said=said, persona=ADDRESSED["persona"], at=now)
+    OPEN_QUESTION.update(question=question, said=said, persona=who or ADDRESSED["persona"], at=now)
 
 
 def answer_window(window):
@@ -2373,7 +2547,8 @@ def new_reply():
 
 def follow_up(cfg):
     """Seconds to listen for a follow-up without the name, once an answer has been said to the end
-    and nothing else is on its way; 0 for none. After an ask_user question it is always open."""
+    and whoever said it has nothing else on its way; 0 for none. After an ask_user question it is always
+    open. The other one waits until the window closes, and the window is the asker's."""
     if not REPLIED.is_set():
         return 0.0
     REPLIED.clear()
@@ -2386,12 +2561,14 @@ def follow_up(cfg):
     if STICKY.get("loop") or STICKY.get("dictation"):
         new_reply()
         return 0.0
-    if not question and (PENDING.thinking() or PENDING.has_speech()):
+    who = asker(question) or ADDRESSED["persona"]
+    if not question and (PENDING.thinking(who) or PENDING.has_speech(who)):
         # More is on its way: the question is kept, so the window opens after that is said.
         return 0.0
     window = question_follow_s(cfg) if follow_up_s(cfg) else 0.0
     if window:
-        hold_question(raw if question else "")
+        address(who)
+        hold_question(raw if question else "", who)
     new_reply()
     return window
 
@@ -2422,6 +2599,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     tl.mark("name")
     # A background answer spoken since may have left the speaker in the other voice.
     tl.note(persona=address(ADDRESSED["persona"]))
+    PENDING.floor.turn(tl)
     CALLED["persona"] = None if window else ADDRESSED["persona"]
     answer_to = answer_window(window)
     if answer_to is not None:
@@ -2515,7 +2693,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         return False
     log.info("heard: %s", text)
     heard_line(text)
-    answering = interviewing()
+    answering = interviewing(speaking_to(tl, text)[0])
     # A line in the window after a question is his answer to it: no card, goodbye, mode word or quick
     # path fires on it. Only a name that opens it makes it a request like any other.
     quiet = answer_to is not None and not opens_request(text)
@@ -2526,6 +2704,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         chime.play("never")
         set_state("asleep")
         return False
+    took_line(tl, None if quiet else personas.named(text))
     carded = None if answering or quiet else card_line(text, tl)
     if carded is not None:
         return say_answer(mic, speaker, carded, cfg, detector, tap, tl)
@@ -2564,7 +2743,10 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
                                  tl, text)
     if words is None:
         return False
-    return say_answer(mic, speaker, words, cfg, detector, tap, tl)
+    cut = say_answer(mic, speaker, words, cfg, detector, tap, tl)
+    if cut:
+        keep_rest(tl, [words], said=text)
+    return cut
 
 
 def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
@@ -2575,13 +2757,20 @@ def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     gen, began = REPLY_GEN["n"], time.monotonic()
     if speaker is not None:
         speaker.sent, speaker.missed = [], []
-    if tl is not None and tl.info.get("unread"):
-        place_report(cfg, tl, over=False)
+    if tl is not None:
+        tl.info.pop("cut_by", None)
+        if tl.info.get("unread"):
+            place_report(cfg, tl, over=False)
+    with _voice_lock:
+        voice_of(tl)
+        cut, who = False, speaking_as(tl)
+        PENDING.floor.begin(who)
     captions.begin()
-    cut = False
     try:
         cut = _say_answer(mic, speaker, words, cfg, detector, tap, tl, first)
     finally:
+        PENDING.floor.over(who, bool(_spoke.get("any")))
+        bring(tl)
         sent_report(cfg, tl, speaker)
         place_heard(cfg, tl, cut, first, speaker)
     if cut is False and _spoke.get("any"):
@@ -2599,6 +2788,8 @@ def place_heard(cfg, tl, cut, first, speaker=None, handed=None, heard=None):
     if tl is None:
         return
     words = captions.words_heard() if heard is None else heard
+    if tl.lead:
+        words = [line for line in words if sentences.key(line) != sentences.key(tl.lead)]
     if any(answers_him(tl, line) for line in words):
         tl.info["played"] = True
     told = len(tl.info.get("spoken") or [])
@@ -2714,7 +2905,15 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
                 LIVE.set_state(_last_state or "asleep")
 
 
-LAST_LINE = {"text": ""}
+LAST_LINE = {"text": "", "who": None}
+
+
+class Said(str):
+    """A line handed to the voice, with the persona it was handed for."""
+
+    who = None
+
+
 # Every line handed to his voice since Marcus last spoke or the last window was decided, so a
 # question with a sentence after it still opens the window.
 REPLY_LINES = []
@@ -2725,10 +2924,12 @@ def spoke(tl, line, gen=None):
     """Keeps every line handed to his voice on the turn, in order, for diablo-ears said, and the
     last one, so the follow-up window opens only after a question."""
     if str(line or "").strip():
-        LAST_LINE["text"] = str(line)
+        LAST_LINE.update(text=str(line), who=speaking_as(tl) if tl is not None else None)
         told_only = tl is not None and tl.info.get("tell")
         if not told_only and (gen is None or gen == REPLY_GEN["n"]):
-            REPLY_LINES.append((time.monotonic(), str(line)))
+            kept_line = Said(line)
+            kept_line.who = LAST_LINE["who"]
+            REPLY_LINES.append((time.monotonic(), kept_line))
     if tl is not None and str(line or "").strip():
         tl.info.setdefault("spoken", []).append(str(line)[:1000])
 
@@ -2830,6 +3031,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     if commands.loop_intent(text, active=True) == "stop":
         tl.note(outcome="speech control off")
         return STOP
+    took_line(tl, personas.named(text))
     carded = card_line(text, tl)
     if carded is not None:
         return CUT if say_answer(mic, speaker, carded, cfg, detector, tap, tl) else True
@@ -2873,6 +3075,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
                                                           on_cover=getattr(say, "cover", None),
                                                           on_fold=getattr(say, "fold", None)), tl, text)
     if words is not None and say_answer(mic, speaker, words, cfg, detector, tap, tl):
+        keep_rest(tl, [words], said=text)
         return CUT
     return True
 
@@ -3156,10 +3359,12 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             continue
         log.info("interrupted at %.3f by %s%s", detector.last, detector.word,
                  f", {echo.level_db(history[-BARGE_WINDOW:]):.1f} dB over the reply" if mute.over else "")
-        address(detector.word)
         if tl is not None:
             tl.mark(marks[1])
-            tl.note(cut_off=True, cut_over=mute.over or None)
+            called = personas.valid(detector.word)
+            tl.note(cut_off=True, cut_over=mute.over or None,
+                    cut_by=called if called and called != speaking_as(tl) else None)
+        address(detector.word)
         cancel.set()
         speaker.cut_clips()
         # Repeat the stop until playback is gone: one stop can land between the clip
@@ -3250,8 +3455,10 @@ def run():
         def start_session(fresh, retrain, quiet=False, word=None):
             if not retrain:
                 set_state("training")
+            own = Speaker(cfg, _Quiet(), gap=lambda: 0.3, turn=speaker._turn)
+            own.persona = wake.word_of(word).name
             return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain,
-                           quiet=quiet, word=word).start()
+                           speaker=own, quiet=quiet, word=word).start()
 
         def speaker_level():
             tap = ears["tap"]
@@ -3368,6 +3575,11 @@ class PracticeDesk:
             self.speaker.persona = address(who)
         return who
 
+    def other(self, item):
+        """Whether the one he is not practising with has an answer to say."""
+        who = personas.valid((item or {}).get("persona")) or ADDRESSED["persona"]
+        return any(PENDING.has_speech(each) for each in personas.PERSONAS if each != who)
+
     def show(self, item, was):
         presence.show_practice(item, was)
 
@@ -3406,6 +3618,7 @@ class PracticeDesk:
                 return False
             return speak_until_named(self.mic, self.speaker, lines, self.cfg(), self.detector, self.tap, tl, on_heard=heard)
         finally:
+            PENDING.floor.over(speaking_as(tl))
             tl.mark("end")
             if tl.info.get("text"):
                 tl.save()
@@ -3431,6 +3644,7 @@ class PracticeDesk:
             reached = time.monotonic()
         set_state("listening", holding=False)
         self.seen = surroundings.Snapshot()
+        item_who = personas.valid(item.get("persona")) or speaking_as(tl)
         asked = {"japanese": True, "expect": item.get("accept") or (), "meaning": item.get("meaning") or ""} if practice.speaking(item) else {}
         self.readings = {}
 
@@ -3451,7 +3665,7 @@ class PracticeDesk:
             heard = record(self.mic, cfg, reached + 0.001, self.vad, start_audio=lead,
                            probe=words_in, tl=tl, early=settled,
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
-                           noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech() or not self.may(),
+                           noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech(item_who) or not self.may(),
                            judge=own_voice(cfg, self.tap, 0.0),
                            live=live_words(cfg, tl, section="practice", japanese=bool(asked)))
         audio, spoke = heard
@@ -3478,6 +3692,7 @@ class PracticeDesk:
         """Sends his line to the hub. False when the main brain took it, so practice waits for its reply,
         practice.CUT when he said a name over a reply that came at once."""
         cfg, tl = self.cfg(), heard.tl
+        took_line(tl)
         context, shot = self.seen.get()
         brain = threading.Event()
 
