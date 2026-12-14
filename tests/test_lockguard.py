@@ -193,7 +193,7 @@ class TestPolicy(Case):
     def test_sensitive_tools_are_refused(self):
         for name in ("Bash", "Read", "Write", "Edit", "Agent", "fleet_power", "wake_banditbox", "notify",
                      "send_voice", "pair_device", "revoke_device", "brain_read", "brain_search", "mail_recent",
-                     "mail_agent", "workout_log", "cancel_reminder", "run_shell", "fleet_run",
+                     "mail_search", "mail_read", "mail_send", "mail_agent", "workout_log", "cancel_reminder", "run_shell", "fleet_run",
                      "mcp__diablo__fleet_power", "mcp__claude_ai_Gmail__search_threads",
                      "mcp__claude_ai_Google_Drive__read_file_content", "mcp__t3-nemurenai__t3_thread_launch",
                      "mcp__t3-banditbox__t3_thread_send", "something_new", ""):
@@ -276,6 +276,8 @@ class TestHook(Case):
     def test_locked_blocks_connectors_and_t3_steering(self):
         self.arm("locked")
         self.assertEqual(self.hook("mcp__claude_ai_Gmail__search_threads")[0], 2)
+        for name in ("mail_search", "mail_read", "mail_send"):
+            self.assertEqual(self.hook(f"mcp__diablo__{name}")[0], 2, name)
         self.assertEqual(self.hook("mcp__t3-nemurenai__t3_thread_launch")[0], 2)
         self.assertEqual(self.hook("mcp__t3-nemurenai__t3_thread_read")[0], 0)
 

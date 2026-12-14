@@ -215,6 +215,21 @@ class TalkCase(Case):
         self.assertEqual((self.tries("三つ"), self.state["missed"]), ([], 0))
         self.assertIn("my ears", out["say"][0])
 
+    def test_not_knowing_something_else_is_no_miss(self):
+        for line in ("I have said it all evening and I don't know if the microphone is broken or you are.",
+                     "I said it twice, no idea what else I can do for you, it is the same word every time you ask."):
+            with self.subTest(line=line):
+                self.asks(THREE)
+                self.he_says(line, answer="none", say="My ears, not you. 三つ it is.", moves=True)
+                self.assertEqual((self.tries("三つ"), self.state["missed"]), ([], 0))
+                self.asks(THREE)
+                self.he_says(line, answer="none", say="My ears, not you.", moves=False)
+                self.assertFalse(self.state["item"].get("guessing"))
+        self.assertFalse(answers.gives_up("I don't know how the microphone works", "三つ", []))
+        for line, missed in (("I don't know.", []), ("No idea.", []), ("I give up because this is too hard", ["三つ"]),
+                             ("I don't remember if it was futatsu or the other one", ["みっつ"])):
+            self.assertTrue(answers.gives_up(line, "三つ", missed), line)
+
     def test_not_knowing_is_a_miss_once_he_is_told(self):
         item = self.asks(THREE)
         out = self.he_says("I don't remember.", answer="none", say="It starts like meeting.", ask="Three buns. What is the three?", moves=False)

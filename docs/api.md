@@ -610,7 +610,7 @@ The kinds a rule may have, and nothing broader (hub/standing.py):
 | kind | target | detail | asked by |
 |---|---|---|---|
 | `merge_pr` | one repo, `owner/name` | | Diablo, through `ask_user`'s `approval` |
-| `send_mail` | one mail address | | Diablo, through `ask_user`'s `approval` |
+| `send_mail` | one mail address | | Diablo, through `ask_user`'s `approval`, which must show the Subject and the whole text; `mail_send` checks it |
 | `mail.task` | one agent's address | the kind of task, like `share-file` | the hub's mail handler |
 | `mail.reply` | one address | `limit`: replies past the reply limit | the hub's mail handler |
 

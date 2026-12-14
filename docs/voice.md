@@ -367,8 +367,9 @@ for. Any answer right for the question as asked counts, another word for the sam
 `used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its
 separate days. Other words he has met that he uses in it are credited too, unless they stood in the question.
 
-**A miss needs a word that was heard.** It is one when the readings agree on another word, or he says he does not know
-it (`answers.clearly_other`, `answers.gives_up`), whatever the model calls it. Anything that sounds a little like the
+**A miss needs a word that was heard.** It is one when the readings agree on another word (`answers.clearly_other`),
+whatever the model calls it, or he says he does not know it: in so many words, or inside a longer line when the tutor
+names the word as missed too, since "I don't know if the microphone works" is about something else (`answers.gives_up`). Anything that sounds a little like the
 answer, or like nothing, marks nothing. The second time a word cannot be made out he gets the benefit of the doubt and
 the next word comes; after two such rounds it has peace until the next session. Talk about a word is no try at
 it: four tries or unclear lines, or eight questions and remarks, and the tutor tells him and goes on.
