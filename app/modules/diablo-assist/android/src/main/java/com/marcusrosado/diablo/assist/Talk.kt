@@ -13,10 +13,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.marcusrosado.diablo.face.MilimRig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -101,6 +103,9 @@ object Talk {
   /** The question he is waiting on, kept on the card while the answer is heard. */
   private var asked = ""
   private var envelope: FloatArray? = null
+  /** What Milim feels through the reply being said, and about the line she heard or is about to say. */
+  @Volatile private var feelings: List<Pair<Float, String>> = emptyList()
+  @Volatile private var felt: MilimRig.Felt? = null
   @Volatile private var finishRecording = false
 
   /** The phone's own recognizer, fed the clip as it is recorded, only to show his words live. */
@@ -545,6 +550,7 @@ object Talk {
     val out = HubLink.line(line, persona, heardBy)
     HubLink.hold(app, out)
     set(Now(Phase.THINKING, line, "", queued = waiting))
+    if (persona == "milim") voice.execute { hears(app, line, mine) }
     work.execute {
       val reply = try {
         patiently(mine, out.created + LINE_PATIENCE_MS) { HubLink.chat(app, out, withScreen) }
@@ -558,6 +564,33 @@ object Talk {
       reply.persona?.let { persona = it }
       main.post { say(app, if (reply.quiet) "" else reply.text.ifBlank { "Done, sir." }, reply.asks, mine, reply.id) }
     }
+  }
+
+  /** Milim's face answers his line while she works on the reply. A hub that cannot say leaves it as it was. */
+  private fun hears(context: Context, line: String, mine: Int) {
+    val feeling = try {
+      HubLink.feeling(context, line)
+    } catch (_: Exception) {
+      return
+    }
+    main.post {
+      if (feeling.isNotEmpty() && mine == turn && now.phase == Phase.THINKING) felt = MilimRig.Felt(feeling, SystemClock.uptimeMillis(), reply = false)
+    }
+  }
+
+  /** What goes on, as Milim's face sees it. */
+  internal fun milim(): MilimRig.Signal {
+    val (saying, part) = if (now.phase == Phase.SPEAKING) MilimRig.saying(feelings, player.share) else "" to 0
+    return MilimRig.Signal(
+      when (now.phase) {
+        Phase.RESTING -> "asleep"
+        Phase.LISTENING -> "listening"
+        Phase.THINKING -> "thinking"
+        Phase.SPEAKING -> "speaking"
+        Phase.TROUBLE -> "trouble"
+      },
+      saying, "$turn/$part", felt,
+    )
   }
 
   private val waiters = AtomicInteger(0)
@@ -675,8 +708,11 @@ object Talk {
     voice.execute {
       if (mine != turn) return@execute
       val file = try {
-        val wav = HubLink.speech(context, words, persona, message = id)
+        var track = emptyList<Pair<Float, String>>()
+        val wav = HubLink.speech(context, words, persona, message = id) { track = it }
         if (mine != turn) return@execute
+        feelings = track
+        track.firstOrNull()?.let { felt = MilimRig.Felt(it.second, SystemClock.uptimeMillis(), reply = true) }
         envelope = envelopeOf(wav)
         File(context.cacheDir, "diablo-reply.wav").apply { writeBytes(wav) }
       } catch (e: Exception) {

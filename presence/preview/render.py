@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "orb-milim-listening", "orb-milim-thinking", "orb-milim-speaking", "orb-control", "orb-trouble", "act-speaking", "act-surprised", "act-sorry", "act-delighted", "moons-0", "moons-1", "moons-3", "moons-9",
+SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "orb-milim-listening", "orb-milim-thinking", "orb-milim-speaking", "milim-faces", "milim-faces-light", "milim-faces-asleep", "milim-saying", "milim-saying-light", "orb-control", "orb-milim-control", "orb-trouble", "act-speaking", "act-surprised", "act-sorry", "act-delighted", "moons-0", "moons-1", "moons-3", "moons-9",
           "live-working", "live-thinking", "live-long", "live-receipt", "words-short", "words-milim", "words-long", "words-japanese", "words-japanese-final-ruby", "words-reply", "words-above", "words-tight", "panel-words", "panel-history-words", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-mail", "call-incoming", "call-incoming-number", "call-dialing", "call-active", "call-muted", "card-above", "card-right-edge",
           "two-cards", "card-diablo", "card-reminder", "card-reminder-unsent", "card-milim", "cards-switch", "card-long-reply", "card-code", "card-code-plain", "card-run", "panel-run", "panel-code", "card-captions", "card-cues", "card-cues-off", "card-cues-dropped", "card-captions-link", "panel-captions", "panel-captions-link", "panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk", "panel-screen", "panel-screen-desk", "panel-voice-failed", "panel-hub-desk", "panel-training-desk", "panel-hub", "panel-hub-away", "panel-voice", "panel-voice-recordings", "panel-voice-training", "panel-voice-waiting", "panel-training", "panel-learning", "panel-now", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-cues", "panel-history-search",
           "panel-said", "panel-said-milim", "panel-said-left", "panel-said-right", "panel-said-top", "panel-said-bottom", "panel-said-small", "panel-tile-narrow", "panel-tile-half", "panel-tile-wide", "panel-tile-short", "panel-tile-figure", "panel-tile-code", "panel-tile-tasks", "panel-tile-tasks-wide", "panel-tile-history", "panel-tile-history-wide", "panel-tile-voice", "panel-tile-own", "panel-tile-screen", "panel-tile-hub", "panel-tile-settings-wide",
@@ -102,7 +102,14 @@ def beats_for(scene):
     return "[]"
 
 
+def milim_table():
+    """Milim's drawings and the moments that wear them, as shell.qml reads them."""
+    folder = ROOT / "assets/faces/milim"
+    return json.dumps({name: json.loads((folder / f"{name}.json").read_text()) for name in ("faces", "moments")})
+
+
 def render(scene, out):
+    stage = "MilimFaces.qml" if scene.startswith("milim-") else "Preview.qml"
     code = (
         "import sys\n"
         "from PySide6.QtGui import QGuiApplication\n"
@@ -111,13 +118,13 @@ def render(scene, out):
         "engine = QQmlApplicationEngine()\n"
         "bad = []\n"
         "engine.warnings.connect(lambda ws: [bad.append(w.toString()) or print('QML', w.toString(), file=sys.stderr) for w in ws])\n"
-        f"engine.load({str(ROOT / 'presence/preview/Preview.qml')!r})\n"
+        f"engine.load({str(ROOT / 'presence/preview' / stage)!r})\n"
         "if not engine.rootObjects(): sys.exit(2)\n"
         "code = app.exec()\n"
         "sys.exit(3 if bad else code)\n"
     )
     argv = [sys.executable, "-c", code, "--", scene, str(out), str(ROOT / "assets/faces"), f"http://127.0.0.1:{PORT}",
-            f"http://127.0.0.1:{HUB_PORT}", beats_for(scene)]
+            f"http://127.0.0.1:{HUB_PORT}", beats_for(scene), milim_table()]
     # The rhi backend, or the MultiEffect that tints his face draws nothing offscreen. A machine
     # with no GPU (CI) sets PRESENCE_SOFTWARE=1: everything draws, the face just goes untinted.
     backend = "software" if os.environ.get("PRESENCE_SOFTWARE") else "rhi"

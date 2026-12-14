@@ -68,3 +68,27 @@ long strip.
 The single `*.svg` files in this folder are traced from generated concepts and stand
 in until the drawn frames exist. The guides came from Qwen-Image, whose licence is
 non-commercial; the hand-drawn frames replace them.
+
+## Milim's 35 faces
+
+Milim's faces are a sheet of their own: 4 columns by 9 rows of 512 px cells in one OpenRaster file,
+with the add-ons, the eyes and the mouths on separate layers and one drawing per face. A second file
+holds her hair, the hair behind her head and a mouth for each sound. `milim.py` cuts both into the
+layers of her head and never writes to them:
+
+    milim.py cut <faces.ora> <hair.ora> assets/faces
+    milim.py sheet assets/faces /tmp/milim.png
+
+`cut` writes `assets/faces/milim`: `back.png` (the hair behind and her skin), `front.png` (the hair),
+`rim.png`, `haze.png` and `halo.png` (white masks of the glow, tinted by what she is doing), `talk/<sound>.png`,
+one picture per part and face, and `faces.json`. The lines are his pixels: the script colours them,
+thickens the hair lines a little, and fills the shine of an eye white where the drawing has a hole.
+`sheet` puts every face together on one picture. The head, hair and horns on the first sheet are
+guides; only the lean is read from its hair.
+
+A new or changed face: draw it, cut again, and put its name in `assets/faces/milim/moments.json`,
+which says when each is worn. A face in no list fails the test. `docs/presence.md` has the rules.
+
+    python3 presence/preview/render.py /tmp/out milim-faces milim-faces-light milim-saying
+
+draws all of them on the live orb at its real size.

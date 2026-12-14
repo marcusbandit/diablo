@@ -43,6 +43,26 @@ class TestSpeaker(DeskCase):
         self.assertEqual(face["caption"]["source"], "service")
         self.assertEqual(wav.sent, {"text": RAW, "engine": "fish", "model": "s3-pro"})
 
+    def test_milims_line_carries_a_feeling_per_sentence_and_tells_the_first_at_once(self):
+        self.fish(FakeStream(lines=fish_events("Ha, got you. Now I am sad.")))
+        self.speaker.persona, told = "milim", []
+        self.speaker.on_feeling = told.append
+        self.speaker._bound.opens = True
+        with mock.patch.object(eyes, "tag_soon") as tagged, \
+                mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
+            _, face = self.speaker.fetch_face(cues.read("[laughing] Ha, got you. [sad] Now I am sad."), CFG)
+        tagged.assert_not_called()
+        self.assertEqual(told, ["joke"])
+        self.assertEqual([feeling for _, feeling in face["feelings"]], ["joke", "sad"])
+        self.assertEqual(face["feelings"][1][0], face["caption"]["words"][3][0])
+
+    def test_diablos_line_has_no_feelings(self):
+        self.fish(FakeStream(lines=fish_events("The lamp is off, sir.")))
+        with mock.patch.object(eyes, "tag_soon", return_value=lambda wait: None), \
+                mock.patch.object(mouth, "face_for", return_value={"mouth": [], "eyes": []}):
+            _, face = self.speaker.fetch_face(LINE, CFG)
+        self.assertNotIn("feelings", face)
+
     def test_a_contraction_after_a_pair_keeps_its_apostrophe(self):
         said = tts.scrubbed(cues.read('"<stress>I</stress>\'ll go, sir."'))
         self.assertEqual((str(said), said.expressive), ("I'll go, sir.", '"<stress>I</stress>\'ll go, sir."'))

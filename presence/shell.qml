@@ -895,7 +895,21 @@ ShellRoot {
         }
     }
 
-    // How long and how often each eye look, mouth shape and whole-mood face has been on screen,
+    // Milim's drawings and the moments that wear them, read once: they change only with the code.
+    property var milimFaces: null
+    property var milimMoments: null
+
+    FileView {
+        path: `${Quickshell.shellDir}/../assets/faces/milim/faces.json`
+        onLoaded: root.milimFaces = root.parse(text(), null)
+    }
+
+    FileView {
+        path: `${Quickshell.shellDir}/../assets/faces/milim/moments.json`
+        onLoaded: root.milimMoments = root.parse(text(), null)
+    }
+
+    // How long and how often each eye look, mouth shape, drawing of Milim's and whole-mood face has been on screen,
     // per persona: the orb's tally, added to face-usage.json every minute. `diablo-ears faces` reads it.
     property var faceUsage: null
 
@@ -1147,9 +1161,11 @@ ShellRoot {
         readonly property real edge: root.orbEdge
         readonly property real localX: follow.anchor.x - (follow.screen?.x ?? 0)
         readonly property real localY: follow.anchor.y - (follow.screen?.y ?? 0)
-        // His disc's width when awake. Smaller states only shrink him in place, so he and his
+        // How wide he is when awake, his disc or Milim's hair. Smaller states only shrink him in place, so he and his
         // cards are laid out for this one size and never move as he wakes or dozes.
-        readonly property real disc: 56 * 1.35
+        readonly property real disc: orb.reach * 1.35
+        // His place in the central card's bar, a little lower for Milim's taller hair.
+        readonly property real panelTop: 4 + (orb.reach - 56) * 0.25
         // How far he and his cards reach past the cursor: the cards hang beside his face, from
         // its middle down.
         readonly property real reachW: Math.max(follow.disc / 2 - orbBox.width / 2 + group.width,
@@ -1174,7 +1190,7 @@ ShellRoot {
         readonly property real targetX: root.floating ? panel.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
             root.cornered ? follow.width - group.width - 22
             : follow.spot.x))
-        readonly property real targetY: root.floating ? panel.y + 4 : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
+        readonly property real targetY: root.floating ? panel.y + follow.panelTop : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
             root.cornered ? follow.height - group.height - 22
             : follow.spot.y))
 
@@ -1344,14 +1360,15 @@ ShellRoot {
 
                 x: follow.flipX ? group.width - width : 0
                 // One size in every state: dozing only scales the orb down around its centre.
-                width: 100
+                // Milim's hair is wider than his disc, so her words start further out.
+                width: 100 + (orb.reach - 56) * 1.2
                 height: root.orbHeight
 
                 Orb {
                     id: orb
 
                     anchors.centerIn: parent
-                    scale: root.awake ? 1.35 : 0.9
+                    scale: root.awake || orb.lingering ? 1.35 : 0.9
                     visible: follow.visible
                     style: theme
                     mood: root.awake ? (root.ears.state ?? "asleep") : "asleep"
@@ -1368,6 +1385,8 @@ ShellRoot {
                     mouthTrack: root.mouthTrack
                     mouthDelay: root.mouthDelayMs / 1000
                     facesDir: `${Quickshell.shellDir}/../assets/faces`
+                    milim: root.milimFaces && root.milimMoments ? { faces: root.milimFaces, moments: root.milimMoments } : null
+                    felt: root.ears.feeling ?? null
 
                     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
@@ -1487,7 +1506,7 @@ ShellRoot {
                 orbX: orbBox.x
                 orbWidth: orbBox.width
                 orbHeight: orbBox.height
-                discSize: (orb.awake || orb.hovered ? 56 : 46) * orb.scale
+                discSize: orb.reach * (orb.lit ? 1 : 46 / 56) * orb.scale
             }
         }
 
@@ -1537,6 +1556,7 @@ ShellRoot {
 
             parent: root.panelWindow ? tileHome : floatHome
             windowed: root.panelTiled
+            orbEnd: 136 + orb.reach - 56
             x: root.panelWindow ? 0 : panel.spot.x + (follow.held ? 0 : follow.aside)
             y: root.panelWindow ? 0 : panel.spot.y
             width: root.panelWindow ? tileHome.width : panel.spot.w
@@ -1670,7 +1690,7 @@ ShellRoot {
             // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
             readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth)
             readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, Math.max(1, cardColumn.implicitHeight),
-                    panel.y + 4 + orbBox.height / 2, follow.size, follow.edge, root.cardGap, cardModel.count > 1)
+                    panel.y + follow.panelTop + orbBox.height / 2, follow.size, follow.edge, root.cardGap, cardModel.count > 1)
                 : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
                     r: follow.disc / 2, side: group.sideHeight / 2,
                     rows: { x: group.x + (follow.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,

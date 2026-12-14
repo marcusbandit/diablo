@@ -2,6 +2,8 @@ package com.marcusrosado.diablo.assist
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,15 +15,19 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import android.util.LruCache
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
 import com.marcusrosado.diablo.face.FaceMood
 import com.marcusrosado.diablo.face.BobClock
 import com.marcusrosado.diablo.face.FaceRig
+import com.marcusrosado.diablo.face.MilimRig
+import com.marcusrosado.diablo.face.MilimTable
 import com.marcusrosado.diablo.face.OrbLook
 import com.marcusrosado.diablo.face.OrbMotion
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** The drawings for a FaceRig, tinted in the ink each draw asks for. */
@@ -75,13 +81,111 @@ internal class FaceArt(private val context: Context) {
 }
 
 /**
+ * Milim's head in Marcus's drawings, the layers presence/MilimHead.qml lays from back to front: the glow
+ * around her outline, the hair behind and her skin, the eyes and the mouth, the hair in front, what
+ * floats around her, the eyes again faintly where hair covers them, and the eyebrows over everything.
+ */
+internal class MilimArt(private val context: Context) {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+  private val filters = HashMap<Int, PorterDuffColorFilter>()
+  private val box = RectF()
+
+  // Each part is kept at the size it is drawn, not the 512 px it is stored at.
+  private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+  }
+
+  fun draw(canvas: Canvas, hers: MilimRig, frame: Int, motion: OrbMotion, cx: Float, cy: Float, unit: Float) {
+    val drawn = hers.drawn ?: return
+    val size = motion.disc * unit * OrbLook.FACE_SCALE
+    val full = (OrbLook.DISC_AWAKE * unit * OrbLook.FACE_SCALE).roundToInt()
+    val hair = MilimRig.boil(frame, 3)
+    fun part(name: String, turn: Float, nudge: FloatArray = STILL, ink: Int? = null, alpha: Float = 1f, grown: Float = 1f) {
+      val bitmap = bitmap(name, if (ink != null) (full * GLOW).roundToInt() else full) ?: return
+      layer(canvas, bitmap, cx, cy, size, turn, nudge, ink, alpha, grown)
+    }
+    fun feature(name: String) = drawn.part(name)?.let { "${name}_${it.replace('-', '_')}" }
+
+    val haze = OrbLook.haze(motion.around)
+    val breath = 1f - (1f - OrbLook.HAZE_LOW) * motion.breath
+    part("haze", hers.lean, hair, haze, breath, GLOW)
+    part("haze", hers.lean, hair, haze, breath * (OrbLook.HAZE_STRENGTH - 1f), GLOW)
+    part("rim", hers.lean, hair, OrbLook.lighter(motion.around, OrbLook.RIM_LIGHT), 1f, GLOW)
+
+    val blink = hers.lidded
+    val eyeTurn = if (blink) hers.lean else hers.swung
+    val eyeBoil = MilimRig.boil(frame, 0)
+    part("back", hers.lean, hair)
+    (if (blink) "eyes_$LIDS" else feature("eyes"))?.let { part(it, eyeTurn, eyeBoil) }
+    val mouth = MilimRig.boil(frame, 2)
+    if (hers.mouth != "") part("talk_${hers.mouth}", hers.lean, mouth) else feature("mouths")?.let { part(it, hers.swung, mouth) }
+    part("front", hers.lean, hair)
+    feature("addons")?.let { part(it, hers.swung, alpha = hers.arrived.coerceAtMost(1f), grown = 0.9f + 0.1f * hers.arrived) }
+    (if (blink) "through_$LIDS" else feature("through"))?.let { part(it, eyeTurn, eyeBoil) }
+    feature("brows")?.let { part(it, hers.swung, MilimRig.boil(frame, 1)) }
+  }
+
+  private fun layer(canvas: Canvas, bitmap: Bitmap, cx: Float, cy: Float, size: Float, turn: Float, nudge: FloatArray, ink: Int?, alpha: Float, grown: Float) {
+    val half = size * grown / 2f
+    if (filters.size > 64) filters.clear()
+    paint.colorFilter = ink?.let { filters.getOrPut(it) { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) } }
+    paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+    box.set(cx - half, cy - half, cx + half, cy + half)
+    canvas.save()
+    canvas.translate(nudge[0] * size / DRAWING, nudge[1] * size / DRAWING)
+    canvas.rotate(turn + nudge[2], cx, cy)
+    canvas.drawBitmap(bitmap, null, box, paint)
+    canvas.restore()
+  }
+
+  @SuppressLint("DiscouragedApi")
+  private fun bitmap(name: String, px: Int): Bitmap? {
+    cache.get(name)?.let { return it }
+    val res = context.resources
+    val id = res.getIdentifier("diablo_milim_$name", "drawable", context.packageName)
+    if (id == 0 || px <= 0) return null
+    var now = BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false }) ?: return null
+    // Halved first when it shrinks by more than two, so his thin lines stay smooth.
+    while (now.width / 2 >= px) now = Bitmap.createScaledBitmap(now, now.width / 2, now.height / 2, true)
+    return Bitmap.createScaledBitmap(now, px, px, true).also { cache.put(name, it) }
+  }
+
+  private companion object {
+    const val DRAWING = 512f
+    /** The glow's canvas is 44 px wider than the drawings on every side. */
+    const val GLOW = 600f / 512f
+    const val LIDS = "sleepy_2"
+    const val CACHE_BYTES = 16 * 1024 * 1024
+    val STILL = floatArrayOf(0f, 0f, 0f)
+  }
+}
+
+/** Milim's face, one for every orb on the phone, so they all wear the same one. Main thread only. */
+internal object MilimFace {
+  private var rig: MilimRig? = null
+
+  /** Her face while she is on, or null while it is Diablo's. */
+  fun of(context: Context): MilimRig? {
+    if (Talk.persona != "milim") return null
+    return rig ?: MilimRig(MilimTable.parse(read(context, "diablo_milim_faces"), read(context, "diablo_milim_moments"))).also { rig = it }
+  }
+
+  @SuppressLint("DiscouragedApi")
+  private fun read(context: Context, name: String): String {
+    val res = context.resources
+    return res.openRawResource(res.getIdentifier(name, "raw", context.packageName)).use { it.readBytes().toString(Charsets.UTF_8) }
+  }
+}
+
+/**
  * The desktop orb, drawn the way presence/Orb.qml draws it: a glow in the colour of what he is
  * doing, the dark disc, his face in that colour lightened, the horns over it in who is on, and a
  * ring around the disc with a thin gap where the horns cross it. Asleep he is the smaller, paler
- * disc with a hairline rim and his sleeping face, and no glow. `unit` is pixels per desk pixel.
+ * disc with a hairline rim and his sleeping face, and no glow. Milim is her own head instead (MilimArt). `unit` is pixels per desk pixel.
  */
 internal class OrbArt(context: Context) {
   private val art = FaceArt(context)
+  private val her = MilimArt(context)
   private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
   private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
   private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -91,7 +195,11 @@ internal class OrbArt(context: Context) {
   private var glowShader: RadialGradient? = null
   private val band = RectF()
 
-  fun draw(canvas: Canvas, rig: FaceRig, motion: OrbMotion, mood: FaceMood, persona: String?, cx: Float, cy: Float, unit: Float) {
+  fun draw(canvas: Canvas, rig: FaceRig, motion: OrbMotion, mood: FaceMood, persona: String?, cx: Float, cy: Float, unit: Float, hers: MilimRig? = null) {
+    if (hers != null) {
+      her.draw(canvas, hers, rig.frame, motion, cx, cy, unit)
+      return
+    }
     val hue = OrbLook.hue(mood)
     val awake = OrbLook.awake(mood)
     val assembled = rig.whole == null
@@ -183,13 +291,15 @@ internal class OrbView(context: Context, private val disc: Float, private val bo
   override fun onDraw(canvas: Canvas) {
     val now = SystemClock.uptimeMillis()
     val mood = phase.mood()
-    val moving = motion.step(now, mood)
+    val hers = MilimFace.of(context)
+    val level = voiceFor(phase)
+    val next = rig.step(now, mood, level).let { own -> hers?.let { minOf(own, it.step(now, Talk.milim(), rig, level)) } ?: own }
+    val moving = motion.step(now, mood, OrbLook.awake(mood) || hers?.lingering == true)
     val still = !OrbLook.awake(mood) && !moving && now - stirred >= STILL_MS
     val live = (now - born) / 1000f
     val unit = disc * density / OrbLook.DISC_AWAKE
     val bob = if (bobs) OrbLook.bob(clock.at(live, still)) * density else 0f
-    val next = rig.step(now, mood, voiceFor(phase))
-    art.draw(canvas, rig, motion, mood, Talk.persona, width / 2f, height / 2f + bob, unit)
+    art.draw(canvas, rig, motion, mood, Talk.persona, width / 2f, height / 2f + bob, unit, hers)
     if (!isShown) return
     if (!still && (bobs || moving)) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
   }

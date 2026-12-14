@@ -20,6 +20,8 @@ Window {
     readonly property string hub: args[4] ?? "http://127.0.0.1:18755"
     readonly property var diagram: { try { return JSON.parse(args[5] ?? "[]"); } catch (e) { return []; } }
 
+    readonly property var milimTable: { try { return JSON.parse(args[6] ?? "null"); } catch (e) { return null; } }
+
     // A spoken reply part way through, for the read-along scenes: the first line said, the second
     // being said with its fourth word under way at the moment of the grab, the third still to come.
     readonly property real t0: Date.now() / 1000
@@ -125,6 +127,7 @@ Window {
         "orb-milim-thinking": { mood: "thinking", persona: "milim", at: [240, 180], cards: [] },
         "orb-milim-speaking": { mood: "speaking", persona: "milim", at: [240, 180], cards: [] },
         "orb-control": { mood: "listening", control: true, at: [240, 180], cards: [] },
+        "orb-milim-control": { mood: "listening", persona: "milim", control: true, at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }, { id: "c", waiting: true }] },
         "orb-trouble": { mood: "untrained", at: [240, 180], cards: [] },
         "act-speaking": { mood: "speaking", at: [240, 180], cards: [], track: true },
         "act-surprised": { mood: "asleep", moment: "surprised", at: [240, 180], cards: [] },
@@ -326,7 +329,7 @@ Window {
         receipt: "Got it, after this step", seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
         needsOne: "{n} thing needs you", needsMany: "{n} things need you", waitingFallback: "Waiting for you" })
     // As shell.qml places him: his disc under the pointer, the cards beside his face.
-    readonly property real disc: 56 * 1.35
+    readonly property real disc: orb.reach * 1.35
     readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + 12 : 0
     readonly property real reachW: Math.max(win.disc / 2 - orbBox.width / 2 + group.width, win.cardsUp ? win.disc + 12 + theme.cardWidth : 0)
     readonly property real reachH: group.height + (win.cardsUp ? Math.max(0, win.cardClear + column.implicitHeight - group.height / 2) : 0)
@@ -352,7 +355,7 @@ Window {
         id: group
 
         x: win.panelScene ? win.panelSpot.x + 18 : Math.max(12, Math.min(win.width - width - 12, win.orbSpot.x))
-        y: win.panelScene ? win.panelSpot.y + 4 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
+        y: win.panelScene ? win.panelSpot.y + 4 + (orb.reach - 56) * 0.25 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
         visible: !win.tile
         readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
@@ -368,6 +371,8 @@ Window {
             scale: win.awake ? 1.35 : 0.9
             style: theme
             facesDir: win.faces
+            milim: win.milimTable
+            felt: win.s.feeling ? { feeling: win.s.feeling, at: win.t0 + 1, why: "heard" } : null
             mood: win.s.mood
             persona: win.s.persona ?? "diablo"
             control: !!win.s.control
@@ -384,7 +389,7 @@ Window {
             id: orbBox
 
             x: win.flipX ? group.width - width : 0
-            width: 100
+            width: 100 + (orb.reach - 56) * 1.2
             height: 100
         }
 
@@ -438,7 +443,7 @@ Window {
             orbX: orbBox.x
             orbWidth: orbBox.width
             orbHeight: orbBox.height
-            discSize: (orb.awake || orb.hovered ? 56 : 46) * orb.scale
+            discSize: orb.reach * (orb.lit ? 1 : 46 / 56) * orb.scale
         }
     }
 
@@ -554,6 +559,7 @@ Window {
 
         visible: win.panelScene
         windowed: win.tile
+        orbEnd: 136 + orb.reach - 56
         base: Place.panelRect({ w: win.width, h: win.height }, 12)
         room: Place.panelRoom({ w: win.width, h: win.height }, 12)
         x: win.panelSpot.x

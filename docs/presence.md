@@ -194,12 +194,13 @@ The orb is his hand-drawn face (`assets/faces`, four frames a mood, swapped ever
 line boils, every 700 ms while he sleeps) on a small dark disc. Two things show at once, and each
 colour means one thing.
 
-The horns say who is on: Diablo purple, Milim pink. The pill starts with the name in that colour
+The head says who is on: Diablo's dark disc with purple horns, or Milim with her pink hair. The pill starts with the name in that colour
 ("Milim · listening"). The ears write `persona` into `ears.json` the moment a name is said or the
 hub routes the turn, before the first spoken line (`ears.show_persona`).
 
 The eyes, the mouth and the ring say what he is doing. The ring stops a hair short of the horns, a
-gap cut out of the rings only, so the horns sit on top of his head.
+gap cut out of the rings only, so the horns sit on top of his head. Milim has the same colours as a
+glow around her whole head (Milim's face, below).
 
 | Face, ring | Means |
 |---|---|
@@ -246,6 +247,54 @@ against the wall clock, blinking every 2 to 6 seconds and half the time when the
 Every line he speaks is fetched together with its track (`Speaker.fetch_face`), so a reply uses
 all eight drawings. Only clips with no text, or no aligner, move the mouth with the loudness
 instead, which knows three of them: rest, mid and open.
+
+### Milim's face
+
+Milim is her own head, not his disc with other horns: Marcus's 35 drawings of her face, his hair and
+his talking mouths (`assets/faces/milim`, cut by `design/brand/faces/milim.py`). On the desktop
+`MilimHead.qml` paints her, on the phone `MilimArt` in `Face.kt`, in the same order from back to front:
+
+1. the glow around the outline of her whole head, pigtails included: a deep haze with a bright rim
+   inside it, so it reads on a dark desktop and on a white one
+2. the hair behind and her skin (`back.png`)
+3. the eyes and the mouth
+4. the hair in front with its lines (`front.png`)
+5. what floats around her: blush, sparkles, the sweat drop, the question mark and the Z's
+6. the eyes again at half strength, only where hair covers them
+7. the eyebrows
+
+The colour of the glow says whether she listens, thinks or talks, so her face shows a feeling the
+whole time. The haze breathes with her voice and the rim stays on her outline. Speech control and
+dictation put a second outline further out.
+
+`faces.json` says which parts make each face, how far its head leans and whether it can blink. The
+features are drawn leaning already, so only the hair, the glow, the lids of a blink and the talking
+mouth are turned. While she talks only the mouth moves: `talk/<sound>.png` for the sounds, and the
+mouth Marcus drew for that face just before the first sound, in every pause of 260 ms or more, and
+for four seconds after the last.
+
+Her hair is wider than his disc, so `Orb.reach` tells `shell.qml` how far out the pill, the cards and
+the words of the central card start, and the phone's bubble keeps further off the edge for her.
+
+Which face is worn is worked out in `presence/milimface.js` from `moments.json`:
+
+| Moment | Where the feeling comes from |
+|---|---|
+| each sentence she says | its expression cue, else Jev in one call beside the speech fetch (`hub/feelings.py`) |
+| just before she speaks | the feeling of her first sentence, the moment it is known (`feeling` in `ears.json`) |
+| while she listens or thinks | what Marcus's line stirred in her for six seconds, then a calm turn through the faces that fit, 3.8 to 6.4 seconds each |
+| after she is done | her last face stays four seconds, then heavy lids, a yawn, one eye open, asleep |
+| a moment the ears send | delighted, sorry and relieved have faces of their own |
+
+From the faces that fit, she wears the one that was up the longest time ago, and every face stays at
+least 1.4 seconds. So each of the 35 gets its turn: `tests/presence/milimface.test.mjs` fails when
+one has no moment that can really come, and `diablo-ears faces` lists how long each has been worn,
+the ones never shown included. To give a face more room, add it to a list in `moments.json`.
+
+The phone's orb (`MilimRig.kt`) follows the same rules from the same two files. Its mouth follows the
+loudness of the clip, and the feelings come with the voice in a header of `POST /v1/speech`.
+
+### The clock
 
 The clock is the playback's own. His voice plays in the ears' process on one PipeWire stream
 (`voice/playback.py`), whose callback knows when each buffer's first sample reaches the
