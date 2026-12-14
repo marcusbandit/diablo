@@ -54,20 +54,20 @@ PRIORITY = ("protein_g", "fibre_g", KCAL, "salt_g", "sugar_g", "carbs_g", "fat_g
 TOP = {KCAL: 10000, "potassium_mg": 20000, "calcium_mg": 5000, "vitamin_c_mg": 5000}
 
 WHY = {
-    (KCAL, MEASURED): "You burn about {burn} kcal a day. Eating 200 to 500 less loses fat and still lets muscle grow.",
-    (KCAL, REFERENCE): "There are too few full days of burned calories yet, so this is the reference for an adult.",
-    ("protein_g", GUIDE): "120 g is a fair start for building muscle while you lose fat. With your weight it becomes 1.6 g a kilo.",
-    ("protein_g", WEIGHT): "1.6 g for each of your {kg} kg. More than that added no muscle in studies.",
-    ("carbs_g", GUIDE): "45 to 60% of your calories, the fuel for training.",
-    ("fat_g", GUIDE): "25 to 40% of your calories. Your body needs some, and it is the densest food there is.",
-    ("fibre_g", GUIDE): "35 g a day is the advice for men. It keeps you full on fewer calories.",
-    ("sugar_g", GUIDE): "This counts all sugar, in fruit and milk too. It follows the reference on food labels, scaled to your calories.",
+    (KCAL, MEASURED): "You burn about {burn} kcal a day. Eating 200 to 500 kcal less loses fat and still lets muscle grow.",
+    (KCAL, REFERENCE): "Not enough full days of burned calories yet, so this uses the adult reference intake.",
+    ("protein_g", GUIDE): "120 g is a fair start for building muscle while you lose fat. Once you add your weight, it becomes 1.6 g a kilo.",
+    ("protein_g", WEIGHT): "1.6 g for each of your {kg} kg. More than that added no extra muscle in studies.",
+    ("carbs_g", GUIDE): "45 to 60% of your calories, to fuel your training.",
+    ("fat_g", GUIDE): "25 to 40% of your calories. Your body needs some, but fat has the most calories per gram.",
+    ("fibre_g", GUIDE): "35 g a day is recommended for men. It keeps you full on fewer calories.",
+    ("sugar_g", GUIDE): "This counts all sugar, including fruit and milk. It follows the reference on food labels, scaled to your calories.",
     ("salt_g", GUIDE): "Under 5 g a day helps keep blood pressure down.",
-    ("saturated_fat_g", GUIDE): "Under 10% of your calories is better for the heart.",
-    ("potassium_mg", GUIDE): "3,500 mg a day is the advice for adults. It works against salt on blood pressure.",
-    ("calcium_mg", GUIDE): "950 mg a day is the advice for adults, for bones.",
-    ("iron_mg", GUIDE): "9 mg a day is the advice for men. Blood needs it to carry oxygen.",
-    ("vitamin_c_mg", GUIDE): "110 mg a day is the advice for men. It also helps you take up iron.",
+    ("saturated_fat_g", GUIDE): "Under 10% of your calories is better for your heart.",
+    ("potassium_mg", GUIDE): "3,500 mg a day is recommended for adults. It helps counter the effect of salt on blood pressure.",
+    ("calcium_mg", GUIDE): "950 mg a day is recommended for adults. Your bones need it.",
+    ("iron_mg", GUIDE): "9 mg a day is recommended for men. Your blood needs it to carry oxygen.",
+    ("vitamin_c_mg", GUIDE): "110 mg a day is recommended for men. It also helps your body absorb iron.",
 }
 SOURCES = {(KCAL, MEASURED): CUT, (KCAL, REFERENCE): EU, ("protein_g", GUIDE): MUSCLE, ("protein_g", WEIGHT): MUSCLE,
            ("sugar_g", GUIDE): EU, ("salt_g", GUIDE): WHO}

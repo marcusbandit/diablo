@@ -930,18 +930,33 @@ meals section's panel. The desktop meal card (meals/) reads and writes through `
 the same log through `meal_log`, `meal_status`, `meal_kind` and `meal_remove`. Act `kind` `{id?, kind}` says what an entry was, the
 newest one without an id, the same as `meal_kind`.
 
-`GET /v1/meals/days?since=YYYY-MM-DD&until=YYYY-MM-DD&detail=YYYY-MM-DD` is the history behind the Meals
-room's day, week and month: `{"today", "first", "targets", "estimated": true, "now", "days", "detail"?}`.
+`GET /v1/meals/days?since=YYYY-MM-DD&until=YYYY-MM-DD&detail=YYYY-MM-DD&average=YYYY-MM-DD` is the history behind the Meals
+room's day, week and month: `{"today", "first", "targets", "estimated": true, "now", "days", "goals", "pace", "detail"?, "average"?}`.
 `days` holds every day from `since` to `until` (at most today, at most 120 days), logged or not:
-`{day, state, kcal, entries, kinds, without_kcal, nutrients, have, burned, balance}`. `state` is `none`
+`{day, state, kcal, entries, kinds, without_kcal, nutrients, have, burned, balance, marks}`. `state` is `none`
 (nothing logged, which is no data and not zero, so `kcal` is null), `running` (today), `part` (an entry
-without calories, or only snacks and drinks) or `whole`. `have` counts the entries that carry each
+without calories, only snacks and drinks, or under 800 kcal in all) or `whole`. `have` counts the entries that carry each
 nutrient. `burned` is `{kcal, until, state: whole | running | part}` or null, the total he burned that
 day, resting and active, from the phone's `total_calories` records clipped to the day: the app that
 covers the most of it, else the day's report. `balance` is `kcal` minus burned, only when both sides are
 whole, or both still running with the burn at most two hours old, else null. `first` is the first day with an entry. `targets` has only what
-he set: `food.target_kcal` as `kcal`, and `meals.target.<nutrient>`. `detail` adds that day's entries
-newest first, `{day, meals}`. A date that is not one is a 400.
+he set and is kept for older apps. `detail` adds that day's entries newest first and what matters most on it,
+`{day, meals, focus}`. A date that is not one is a 400. docs/meals.md has the rules behind what follows.
+
+- `goals`: every target in order, `{key, kind: floor | ceiling | range, unit, main, low, high, by, suggested: {low, high},
+  why, source: {name, url}}`. `by` is `him` when he set it.
+- `marks`: `{<key>: {state: hit | over | short | open | room | unknown, by}}`, `by` how far off in the target's unit. Empty
+  for a `none` or `part` day. `focus` is one mark with its `key`: a null key when every main target is met, and null altogether when nothing is known.
+- `average`: the full days from that date on, `{days, values: {<key>: {value, over, short}}, marks, hits: {<key>: {hit, of}},
+  energy: {days, eaten, burned, balance} | null, focus}`.
+- `pace`: the last 28 finished days, `{days, eaten, burned, balance, window, incomplete, rough, kcal_per_kg, kg_week, goal:
+  {kg, left, takes: {n, unit} | null} | null, weight, waist}`, the last two `{value, ts, change, since}` or null. `balance` and
+  `kg_week` are negative while he loses.
+
+`GET /v1/meals/goal?key=&since=&until=` answers one target with the foods that gave the most of it in those days:
+`{goal, foods: [{name, amount, times, share}], total}`. Act `target` `{key, low?, high?}` sets one, and neither number
+brings the worked out one back. Act `body` `{waist?, weight?, goal?}` records a waist in cm, a weight in kg and the kilos
+he wants to lose; an empty string takes one away.
 
 `GET /v1/workout/days?since=&until=` is the same for training: `{"today", "first", "now", "days": [{day,
 moves: [{id, name, group, timed, sets: [reps or seconds], kg?: [kg or null],

@@ -1,4 +1,10 @@
 {
+  "0.61.0": [
+    "A daily target for every nutrient in Meals",
+    "See what you hit, missed or have left",
+    "Tap a nutrient to see why or change its target",
+    "Eaten against burned and an estimated fat loss pace"
+  ],
   "0.60.0": [
     "Needs you only shows what still needs you",
     "Done, snooze and dismiss no longer add to the chat",

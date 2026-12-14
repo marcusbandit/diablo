@@ -24,8 +24,9 @@ records each time, with nothing stored. The rules that keep the numbers honest:
 
 - A day with nothing logged has state `none` and no calories. It is never zero eaten, has no balance and is in no
   average.
-- A finished day is `part` when an entry has no calories, or when it holds only snacks and drinks. It is drawn, hollow,
-  and stays out of the averages. Today is `running` and stays out too.
+- A finished day is `part` when an entry has no calories, when it holds only snacks and drinks, or when it adds up to
+  under 800 kcal (`DAY_KCAL_MIN`), which is a log that stopped halfway rather than a day's food. It is drawn, hollow, and
+  stays out of every average, mark and estimate. Today is `running` and stays out too.
 - Burned is total energy, resting and active. `health.burn` clips the phone's `total_calories` records to the day
   and counts one app's overlapping records once. It believes the app that covers the most of the day, the larger
   when two cover it alike, so one app's long records and another's short ones are never added together. Active
@@ -33,8 +34,40 @@ records each time, with nothing stored. The rules that keep the numbers honest:
 - A balance needs both sides whole, or both still running with the burn at most two hours old: food eaten since
   then against burning that is not in yet would read as a surplus.
 - A nutrient's average counts the days that have it, and carries a `+` when some entry on them lacked it.
-- Targets are only what he set: `food.target_kcal` and `meals.target.<nutrient>`. Without one, the day's nutrients
-  stand against his own average of the 30 days before, once three of those days have it.
+- A week in the room is the seven days up to today, so it is never empty on a Monday.
+
+## Targets
+
+`hub/modules/goals.py` is the only place a target is worked out or a day is judged. The app draws its answers and
+`meal_status` reads them out, so the room and both voices say the same.
+
+| | Kind | Worked out as |
+|---|---|---|
+| Calories | range | his average burn of the last 28 finished days less 200 to 500 kcal, never from under 1,500. With fewer than 7 whole burns: 1,700 to 2,000 |
+| Protein | floor | 120 g. With a weight on record 1.6 g a kilo, between 90 and 200 g |
+| Carbs, fat | range | 45 to 60% and 25 to 40% of the calories |
+| Fibre | floor | 35 g |
+| Sugar | ceiling | 90 g in 2,000 kcal, scaled to his calories. It counts all sugar, so the limits for free sugars do not fit |
+| Salt | ceiling | 5 g |
+| Saturated fat | ceiling | 10% of the calories |
+| Potassium, calcium, iron, vitamin C | floor | 3,500, 950, 9 and 110 mg |
+
+The sources are named at the top of `goals.py` and linked in the room. All of them are estimates. A target he sets
+himself wins: act `target`, stored as `meals.target.<key>` (`meals.target.kcal` also writes the older
+`food.target_kcal`). A range is kept as `low-high`. Sending neither number brings the worked out one back.
+
+A day is judged per target: `hit`, `over` or `short` on a finished day, `open` or `room` while today runs, so today is never
+missed, and `unknown` when an entry lacks the nutrient and the sum cannot settle it. A `part` or `none` day gets no marks.
+What matters most (`focus`) is the main target furthest off as a share of itself. While the day runs, one already over comes
+first, then protein until three quarters of it is in.
+
+## The deficit and its pace
+
+`hub/modules/deficit.py` sums the last 28 finished days for the room and `health_status`. Only days whose food and
+burn are both whole count, and the answer says how many that was. The pace is the average balance times seven over 7,700
+kcal a kilo, an estimate that needs no weight, and `rough` under 14 full days. A waist, a weight and a goal in kilos are
+optional (act `body`); a weight from Health Connect counts the same as a typed one. With a goal, `takes` is how long it
+lasts at that pace, and null when he is not losing.
 
 ## Meal, snack or drink
 

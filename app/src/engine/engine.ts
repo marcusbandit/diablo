@@ -845,8 +845,13 @@ export class Engine {
   }
 
   /** The food log by day, or null while no hub answers. */
-  async mealDays(since: string, until: string, detail?: string): Promise<unknown> {
-    return (await this.hub?.mealDays(since, until, detail).catch(() => null)) ?? null;
+  async mealDays(since: string, until: string, more?: { detail?: string; average?: string }): Promise<unknown> {
+    return (await this.hub?.mealDays(since, until, more).catch(() => null)) ?? null;
+  }
+
+  /** One daily target and the foods behind it, or null while no hub answers. */
+  async mealGoal(key: string, since: string, until: string): Promise<unknown> {
+    return (await this.hub?.mealGoal(key, since, until).catch(() => null)) ?? null;
   }
 
   /** The training log by day, or null while no hub answers. */

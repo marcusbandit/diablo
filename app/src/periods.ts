@@ -19,9 +19,13 @@ export const dateOf = (day: string) => Number(day.slice(8));
 
 export type Range = { since: string; until: string };
 
-/** The day, the week from Monday to Sunday, or the calendar month that holds `day`. */
-export function rangeOf(span: Span, day: string): Range {
+/** The day, the week from Monday to Sunday, or the calendar month that holds `day`. With `ending`, weeks are seven days up to it instead. */
+export function rangeOf(span: Span, day: string, ending?: string): Range {
   if (span === "day") return { since: day, until: day };
+  if (span === "week" && ending) {
+    const until = addDays(ending, -7 * Math.floor(daysBetween(day, ending) / 7));
+    return { since: addDays(until, -6), until };
+  }
   if (span === "week") {
     const since = addDays(day, -weekdayOf(day));
     return { since, until: addDays(since, 6) };
@@ -31,9 +35,9 @@ export function rangeOf(span: Span, day: string): Range {
 }
 
 /** The same span one step back or on, named by its first day. */
-export function step(span: Span, day: string, by: 1 | -1): string {
-  const { since, until } = rangeOf(span, day);
-  return by > 0 ? addDays(until, 1) : rangeOf(span, addDays(since, -1)).since;
+export function step(span: Span, day: string, by: 1 | -1, ending?: string): string {
+  const { since, until } = rangeOf(span, day, ending);
+  return by > 0 ? addDays(until, 1) : rangeOf(span, addDays(since, -1), ending).since;
 }
 
 export function daysIn(range: Range): string[] {
@@ -60,12 +64,12 @@ export const weekdayShort = (day: string) => S.days.weekday[(weekdayOf(day) + 1)
 export const weekdayLetter = (day: string) => S.days.weekday[(weekdayOf(day) + 1) % 7].slice(0, 1);
 export const shortDate = (day: string) => `${dateOf(day)} ${shortMonth(day)}`;
 
-export function periodTitle(span: Span, day: string, today: string): string {
+export function periodTitle(span: Span, day: string, today: string, ending?: string): string {
   if (span === "day") return dayTitle(day, today);
-  const { since, until } = rangeOf(span, day);
+  const { since, until } = rangeOf(span, day, ending);
   if (span === "month") return `${month(since)}${yearOf(since, today)}`;
-  if (holds({ since, until }, today)) return S.periods.thisWeek;
-  if (holds({ since, until }, addDays(today, -7))) return S.periods.lastWeek;
+  if (holds({ since, until }, today)) return ending ? S.periods.lastSeven : S.periods.thisWeek;
+  if (!ending && holds({ since, until }, addDays(today, -7))) return S.periods.lastWeek;
   const from = since.slice(0, 7) === until.slice(0, 7) ? `${dateOf(since)}` : shortDate(since);
   return `${from} ${S.periods.to} ${shortDate(until)}${yearOf(until, today)}`;
 }

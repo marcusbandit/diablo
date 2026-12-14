@@ -1,10 +1,11 @@
 // Serves the exported browser build with a fake hub on the same origin, as the real hub serves
-// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--groups | --long | --flight | --mail | --work | --milim | --cues | --empty] [--no-food | --targets] [--claude-out]
+// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--groups | --long | --flight | --mail | --work | --milim | --cues | --empty] [--no-food | --few-days | --not-yet | --targets] [--claude-out]
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // POST /fake/camera {"on": false} turns the room camera off, as if Diablo had.
 import { join } from "node:path";
 
+import { addDays } from "../src/periods";
 import { fakeSay, FakeHub, seed, seedCues, seedFlight, seedGroups, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
 import { USAGE_MODES, type UsageMode } from "./fakeusage";
 
@@ -26,7 +27,10 @@ if (process.argv.includes("--empty")) {
   hub.busy = [];
 }
 if (process.argv.includes("--no-food")) hub.meals = [];
-if (process.argv.includes("--targets")) hub.mealTargets = { kcal: 2000, protein_g: 110, fibre_g: 30 };
+if (process.argv.includes("--targets")) hub.mealTargets = { protein_g: { low: 140, high: null } };
+if (process.argv.includes("--few-days")) hub.meals = hub.meals.filter((m) => m.day >= addDays(hub.meals.at(-1)!.day, -5));
+if (process.argv.includes("--not-yet")) hub.meals = hub.meals.filter((m) => m.day < hub.meals.at(-1)!.day);
+if (process.argv.includes("--targets")) hub.body = { waist: [{ value: 94, ts: Date.now() / 1000 - 30 * 86400 }, { value: 92.5, ts: Date.now() / 1000 - 86400 }], weight: [{ value: 80, ts: Date.now() / 1000 - 86400 }], goal: 5 };
 const dist = process.env.DIST ?? join(import.meta.dir, "..", "dist");
 
 const server = Bun.serve({

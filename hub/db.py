@@ -354,6 +354,7 @@ def init(db_path):
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
         _conn = _open(db_path)
         _path = db_path
+        _totals.clear()
 
 
 def path():
@@ -389,6 +390,7 @@ def swap_in(snapshot):
                 pass
         os.replace(snapshot, _path)
         _conn = _open(_path)
+        _totals.clear()
 
 
 def max_ids():
@@ -1591,11 +1593,31 @@ def _health(row):
     return record
 
 
+TOTALS_KEPT = 1000
+TOTALS_REACH_S = 2 * 86400
+_totals = {}
+
+
+def _forget_totals(kind, start, end):
+    """Drops the kept sums a record of this kind from start to end counts in."""
+    for key in [k for k in _totals if k[0] == kind and k[2] < end and k[3] > start]:
+        del _totals[key]
+
+
 def put_health_records(records, deleted=(), received=None, keep_days=400):
     """Upserts records by id and deletes ids across every kind; prunes what ended over keep_days ago."""
     received = time.time() if received is None else received
     removed = 0
+    cutoff = received - keep_days * 86400
     with _lock:
+        for record_id in (*deleted, *(r["id"] for r in records)):
+            old = _conn.execute('SELECT kind, start, "end" FROM health_records WHERE id = ?', (record_id,)).fetchone()
+            if old:
+                _forget_totals(*old)
+        for r in records:
+            _forget_totals(r["kind"], r["start"], r["end"])
+        for key in [k for k in _totals if k[2] < cutoff + TOTALS_REACH_S]:
+            del _totals[key]
         for record_id in deleted:
             removed += _conn.execute("DELETE FROM health_records WHERE id = ?", (record_id,)).rowcount
         for r in records:
@@ -1605,7 +1627,7 @@ def put_health_records(records, deleted=(), received=None, keep_days=400):
                 "off = excluded.off, origin = excluded.origin, data = excluded.data, received = excluded.received",
                 (r["id"], r["kind"], r["start"], r["end"], r.get("off"), r.get("origin"), json.dumps(r.get("data") or {}), received),
             )
-        _conn.execute('DELETE FROM health_records WHERE "end" < ?', (received - keep_days * 86400,))
+        _conn.execute('DELETE FROM health_records WHERE "end" < ?', (cutoff,))
         _conn.commit()
     return len(records), removed
 
@@ -1639,8 +1661,11 @@ def health_totals(kind, field, since, until):
     """Per app, what its records of one kind add up to between since and until: {origin, total, seconds, until},
     where seconds is how much of that time they cover. A record that crosses an edge counts for the part
     inside, and where one app's records overlap the total is scaled down to the time they cover once.
-    Records longer than two days are left out."""
+    Records longer than two days are left out. A finished stretch is kept in memory until a record in it changes."""
+    key = (kind, field, since, until)
     with _lock:
+        if key in _totals:
+            return [dict(row) for row in _totals[key]]
         rows = _conn.execute(
             "WITH part AS (SELECT COALESCE(origin, '') AS origin, MAX(start, :since) AS a, MIN(\"end\", :until) AS b, "
             "json_extract(data, :field) AS value, \"end\" - start AS length FROM health_records WHERE kind = :kind AND start < :until AND start >= :since - 172800 "
@@ -1651,6 +1676,10 @@ def health_totals(kind, field, since, until):
             "SUM(value * (b - a) / length) * SUM(MAX(0, b - MAX(a, so_far))) / SUM(b - a) AS total FROM reach GROUP BY origin",
             {"kind": kind, "field": f"$.{field}", "since": since, "until": until},
         ).fetchall()
+        if until < time.time() - 60:
+            if len(_totals) >= TOTALS_KEPT:
+                _totals.clear()
+            _totals[key] = [dict(row) for row in rows]
     return [dict(row) for row in rows]
 
 

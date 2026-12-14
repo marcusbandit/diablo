@@ -6,6 +6,7 @@ import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, L
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
+import { type FakeBody, fakeFoods, fakeGoals, type FakeTargets } from "./fakegoals";
 import { type FakeMeal, fakeMeals, mealDays, workoutHistory } from "./fakehistory";
 import { type UsageFixes, type UsageMode, usageReport } from "./fakeusage";
 
@@ -183,7 +184,8 @@ export class FakeHub {
   broken = new Set<string>();
   /** The food log by day, and targets only when a test sets them. */
   meals: FakeMeal[] = fakeMeals(daysAgo(0));
-  mealTargets: Record<string, number> = {};
+  mealTargets: FakeTargets = {};
+  body: FakeBody = { waist: [], weight: [], goal: null };
   /** The workout room's sessions, newest last: invented sets and reps. */
   workout: FakeSession[] = [
     { id: "s-1", exercise: "squats", sets: [15, 15, 12], at: "10:40", open: false, effort: "normal" },
@@ -559,7 +561,14 @@ export class FakeHub {
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
     if (path === "/v1/meals/days") {
       const q = url.searchParams;
-      return this.json(mealDays(this.meals, daysAgo(0), q.get("since") ?? "", q.get("until") ?? "", q.get("detail"), this.mealTargets));
+      return this.json(mealDays(this.meals, daysAgo(0), { since: q.get("since") ?? "", until: q.get("until") ?? "", detail: q.get("detail"), average: q.get("average") }, this.mealTargets, this.body));
+    }
+    if (path === "/v1/meals/goal") {
+      const q = url.searchParams;
+      const key = q.get("key") ?? "";
+      const goal = fakeGoals(this.mealTargets).find((g) => g.key === key);
+      if (!goal) return this.json({ detail: "no such target" }, 400);
+      return this.json({ goal, ...fakeFoods(key, this.meals.filter((m) => m.day >= (q.get("since") ?? "") && m.day <= (q.get("until") ?? ""))) });
     }
     if (path === "/v1/workout/days") return this.json(workoutHistory(daysAgo(0), url.searchParams.get("since") ?? "", url.searchParams.get("until") ?? ""));
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
@@ -594,6 +603,16 @@ export class FakeHub {
       if (body.module === "meals") {
         if (body.action === "remove") this.meals = this.meals.filter((m) => m.id !== body.args.id);
         if (body.action === "log") this.meals.push({ id: Date.now(), day: daysAgo(0), hour: 15, minute: 10, what: String(body.args.text ?? body.args.what ?? ""), kind: "meal", kcal: 540, nutrients: { protein_g: 24, carbs_g: 60, fat_g: 18 } });
+        if (body.action === "target") {
+          const { key, low, high } = body.args as { key: string; low: number | null; high: number | null };
+          const { [key]: _, ...rest } = this.mealTargets;
+          this.mealTargets = low === null && high === null ? rest : { ...rest, [key]: { low, high } };
+        }
+        if (body.action === "body") {
+          const now = Date.now() / 1000;
+          for (const kind of ["waist", "weight"] as const) if (kind in body.args) this.body[kind] = body.args[kind] ? [...this.body[kind], { value: Number(body.args[kind]), ts: now }] : this.body[kind].slice(0, -1);
+          if ("goal" in body.args) this.body.goal = body.args.goal ? Number(body.args.goal) : null;
+        }
         return this.json({ ok: true, message: "done", panel: null });
       }
       if (body.module !== "workout") return this.json({ detail: "no module" }, 404);
