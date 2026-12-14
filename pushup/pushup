@@ -515,7 +515,7 @@ def overview(entries=None, now=None):
         "week": week_moves(cfg, entries, now),
         "next_exercises": [
             {"id": name, "muscles": catalog.muscle_summary(name), "point": catalog.point_of(name)}
-            for name in dp["exercises"][:6]
+            for name in day_moves(dp)[:6]
         ],
     }
     out = {"schema": OVERVIEW_SCHEMA, "generated": now, "day": day.isoformat(), "mode": cfg["mode"], "day_ends": DAY_END,

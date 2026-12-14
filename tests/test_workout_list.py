@@ -65,6 +65,10 @@ class TestHubList(ModuleCase):
         self.assertIn("Wall sit takes turns with Squats, one of them every day", self.config(add=["wall sit"]))
         self.assertIn("Calf raises comes up about every other day", self.config(add=["calf raises"]))
         self.assertIn("Wall sit comes up every day", self.config(add=["wall sit"], remove=["squats"]))
+        both = self.config(add=["wall sit", "lunges"], remove=["squats"])
+        self.assertIn("Wall sit takes turns with Lunges", both)
+        self.put(LIST, split={"mon": "push", "tue": "full"})
+        self.assertIn("one of them on the days his split has it", self.config(add=["wall sit"]))
 
     def test_the_move_on_the_card_is_taken_off_there_and_only_there(self):
         self.card = {"phase": "ready", "exercise": "dips"}

@@ -215,7 +215,7 @@ class TestRotation(RoundCase):
         for name in (*catalog.EXERCISES, *catalog.LOGGED):
             self.assertIn(name, rounds.FAMILY)
         for name, want in (("ring dips", "dips"), ("spiderman push-ups", "push-ups"), ("sissy squats", "legs"), ("towel rows", "rows"),
-                           ("straddle planche", "planche"), ("seated calf raises", "calves"), ("hip dips", "dips")):
+                           ("straddle planche", "planche"), ("seated calf raises", "calves"), ("seated leg curls", "legs"), ("bench step-ups", "legs"), ("incline bench rows", "rows")):
             self.assertEqual(rounds.family(name), want)
 
     def test_a_day_for_one_area_takes_more_than_one_of_a_family(self):
@@ -336,6 +336,15 @@ class TestOtherDays(RoundCase):
         desk.day(0, **NORMAL)
         self.assertFalse({"legs", "calves"} & kinds(desk.offered(0)))
         self.assertLessEqual(DAILY - {"legs"}, kinds(desk.done(0)))
+
+    def test_what_he_did_still_counts_once_that_part_hurts(self):
+        desk = Desk(self)
+        for i, name in enumerate(("push-ups", "dips", "tuck planche")):
+            desk.m.log_event(ts=at(0, 11) + i * 60, reps=5, did=5, exercise=name, result="done")
+        desk.m.log_event(ts=at(0, 11.5), result="hurt", part="push")
+        desk.now = at(0, 12)
+        self.assertEqual(kinds(desk.today().done), {"push-ups", "dips", "planche"})
+        self.assertEqual(kinds(desk.left()), {"rows", "legs", "core"})
 
     def test_a_day_away_from_midday_still_gets_all_of_it(self):
         desk = Desk(self)

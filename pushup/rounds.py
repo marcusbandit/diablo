@@ -40,9 +40,9 @@ SOMETIMES = {
 }
 FAMILY = {name: key for key, names in {**DAILY, **SOMETIMES}.items() for name in names}
 SOUNDS_LIKE = (("planche", r"planche|handstand|frog"), ("lever", r"lever"), ("dips", r"\bdips?\b"), ("calves", r"cal(f|ves)"),
-               ("push-ups", r"push-?ups?|press-?ups?|bench|overhead press|shoulder press"),
-               ("rows", r"\brows?\b|pull-?(ups?|downs?)|chin-?ups?"), ("arms", r"\bcurls?\b|triceps|lateral raise"),
-               ("legs", r"squat|lunge|deadlift|step-?up|bridge"))
+               ("legs", r"squat|lunge|deadlift|step-?up|bridge|\b(leg|hamstring|nordic) curl"),
+               ("rows", r"\brows?\b|pull-?(ups?|downs?)|chin-?ups?"),
+               ("push-ups", r"push-?ups?|press-?ups?|bench|overhead press|shoulder press"), ("arms", r"\bcurls?\b|triceps|lateral raise"))
 BY_GROUP = {"push": "push-ups", "pull": "rows", "core": "core", "legs": "legs"}
 OFFERED = ("done", "skip", "pass", "lost", "manual")
 FIRST = ("push-ups", "dips")
@@ -131,6 +131,7 @@ class Round:
         self.before = last_days(entries, self.day, day_of)
         self.liking = liking or (lambda name: 1)
         self.families = families(self.pool)
+        self.mine = {family(name) for name in (*self.pool, *cfg.get("exercises", ()))}
         self.seen = {name: i for i, (name, _, _) in enumerate(self.had)}
         self.refused = {name: i for i, (name, _, key) in enumerate(self.had) if key is None}
         self.first = list(dict.fromkeys(family(name) for name in cfg.get("first", FIRST)))
@@ -152,25 +153,23 @@ class Round:
 
     def turns(self, least):
         """How many moves each family gets today: one of every daily family, and of the others the longest waiting
-        half, none of them two days running."""
-        others = [key for key in SOMETIMES if key in self.families]
-        had = [key for key in others if self.did_of(key)]
-        due = sorted((key for key in others if key not in had and self.family_age(key) >= 2), key=lambda key: -self.family_age(key))
-        room = max(0, math.ceil(len(others) / 2) - len(had))
-        count = {key: 1 for key in self.families if key in DAILY or key in had or key in due[:room]}
-        if not count:
-            count = {key: 1 for key in self.families}
+        half, none of them two days running. One he had today counts even when it can't come up any more."""
+        others = [key for key in SOMETIMES if key in self.mine]
+        had = [key for key in (*DAILY, *SOMETIMES) if key in self.mine and self.did_of(key)]
+        due = sorted((key for key in others if key in self.families and key not in had and self.family_age(key) >= 2), key=lambda key: -self.family_age(key))
+        room = max(0, math.ceil(len(others) / 2) - len([key for key in others if key in had]))
+        count = {key: 1 for key in self.families if key in DAILY or key in had or key in due[:room]} or {key: 1 for key in self.families}
         while sum(count.values()) < least:
             more = [key for key in count if count[key] < len(self.families[key])]
             if not more:
                 break
             count[min(more, key=count.get)] += 1
-        return count
+        return {**dict.fromkeys(had, 1), **count}
 
     def variants(self, key):
         """A family's moves, the one whose turn it is first: the longest since he did it, where a day counts double
         for the plain one. One he swapped away today goes behind the others."""
-        names = self.families[key]
+        names = self.families.get(key, [])
         return sorted(names, key=lambda name: (self.refused.get(name, -1), -self.age(name) * (2 if name == names[0] else 1),
                                                self.before.get(name, dt.date.min), names.index(name)))
 

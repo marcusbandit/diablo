@@ -168,7 +168,7 @@ TOOLS = [
             "View or change the exercises on his list, and his other training settings. The list rotates: each day takes one exercise "
             "from each family on it. Push-ups, dips, rows, legs and core come every day and which exercise of the family it is changes from day "
             "to day, the one done least recently next and the plain one more often than the odd ones. Calves, planche, lever, arms and cardio "
-            "come about every other day. An exercise he adds joins its family's turns; removing one takes it out of them. add and "
+            "come about every other day. A weekday his split narrows to one area only takes that area's families. An exercise he adds joins its family's turns; removing one takes it out of them. add and "
             "remove take exercise names; remove ['this'] takes off the one on the card that is up now. Call it with nothing to read the "
             "list by family and the settings. "
             "Also his weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
@@ -960,15 +960,19 @@ def by_family(plan_data):
 
 
 def how_often(family, plan_data):
+    if set((plan_data.get("split") or {}).values()) - {"full", "rest", "climbing", "gym"}:
+        return "on the days his split has it"
     return "every day" if family in (plan_data.get("daily_families") or []) else "about every other day"
 
 
-def family_turns(name, plan_data, gone=()):
+def family_turns(name, plan_data, gone=(), new=()):
     """Where an added exercise lands, in words. None for a stretch, or before pushup synced its families."""
-    family = (plan_data.get("families") or {}).get(name)
+    known = plan_data.get("families") or {}
+    family = known.get(name)
     if not family:
         return None
-    others = [n for n in by_family(plan_data).get(family, []) if n != name and n not in gone]
+    with_it = [*by_family(plan_data).get(family, []), *(n for n in new if known.get(n) == family)]
+    others = [n for n in dict.fromkeys(with_it) if n != name and n not in gone]
     often = how_often(family, plan_data)
     return (f"{exercises.name_of(name)} takes turns with {listed_names(others)}, one of them {often}" if others
             else f"{exercises.name_of(name)} comes up {often}")
@@ -1020,7 +1024,7 @@ def list_change(args, plan_data, run=None):
         said += [f"already on the list at the last sync: {listed_names(there)}"] if there else []
         if payload["remove"] and not payload["add"] and not set(mine) - set(payload["remove"]):
             raise ValueError("at least one exercise has to stay on the list")
-    said += [joins for name in payload["add"] if name not in both and (joins := family_turns(name, plan_data, payload["remove"]))]
+    said += [joins for name in payload["add"] if name not in both and (joins := family_turns(name, plan_data, payload["remove"], payload["add"]))]
     needs = plan_data.get("needs") or {}
     said += [f"{exercises.name_of(name)} needs {needs[name]} before it comes up" for name in payload["add"] if name in needs]
     return {key: names for key, names in payload.items() if names}, said
