@@ -163,8 +163,8 @@ someone doing 100 a day for a month, at a slightly kinder pace.
 - Bulgarians are taken slowly: two sets a day the first week, three the second, four after.
   A set starts at 5 each leg and grows by one each leg for every day you hit it, up to 15. A leg
   number on a card is always per leg, and the card says the total under it.
-- Inverted rows are the pull to all those push-ups: lie under a sturdy table, heels on the floor, and
-  pull your chest to its edge. Three sets a day, four from the third week, with the goal learned
+- Inverted rows are the pull to all those push-ups: lie between two dip bars, feet flat and hips up, and
+  pull until your hands are beside your chest. Three sets a day, four from the third week, with the goal learned
   from your sets. Rows and Bulgarians each come round every third card, never two of them in a row,
   so a push-up card always sits between. `pushup challenge rows off` leaves them out.
 - Once the day's push-ups are in, every fifth card is a stretch from David Thurin's own free videos (Movement by David), none of
@@ -180,7 +180,7 @@ someone doing 100 a day for a month, at a slightly kinder pace.
     pushup challenge                 day, count, target, Bulgarians, feet up
     pushup challenge start [--over]  start, or with --over begin again from day 1
     pushup challenge feet-up on|off
-    pushup challenge rows on|off     inverted rows at the table edge, on unless you say otherwise
+    pushup challenge rows on|off     inverted rows between the dip bars, on unless you say otherwise
     pushup challenge off             back to the mixed cards
 
 ### In the banditshell launcher

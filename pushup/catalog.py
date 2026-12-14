@@ -279,7 +279,7 @@ EXERCISES = {
         "muscles": _m(lats=1, traps=0.8, biceps=0.7, forearms=0.55, shoulders=0.4, lower_back=0.2, glutes=0.2),
         "tendons": _m(medial_elbow=0.55, finger_pulleys=0.45, biceps_tendon=0.45),
         "goals": ("front_lever", "physique", "climbing"),
-        "point": "Lats, mid back, and biceps under your table. Horizontal pull that builds front lever strength.",
+        "point": "Lats, mid back, and biceps on your dip bars. Horizontal pull that builds front lever strength.",
     },
     "wide inverted rows": {
         "one": "wide inverted row", "scale": 0.75,
@@ -622,7 +622,7 @@ GEAR = {
     "chair dips": ("chair",),
     "bulgarian split squats": ("chair",),
     "step-ups": ("chair",),
-    "inverted rows": ("table",),
+    "inverted rows": ("parallettes", "gym"),
     "wide inverted rows": ("table",),
     "scapular rows": ("table",),
     "tuck front lever": ("table", "bar"),
@@ -649,6 +649,7 @@ PLACES = {
     "chairs": ("Chairs.", "get between the chairs"),
     "parallettes": ("Bars.", "get on the parallettes"),
     "dip bars": ("Bars.", "get on the dip bars"),
+    "between the bars": ("Bars.", "get between the dip bars"),
     "gym": ("Gym.", "at the gym"),
 }
 
@@ -656,7 +657,7 @@ PLACE = {
     "squats": "feet", "lunges": "feet", "squat jumps": "feet", "calf raises": "feet", "pogo hops": "feet", "jumping jacks": "feet",
     "cossack squats": "feet", "bulgarian split squats": "chair", "step-ups": "chair", "chair dips": "chair",
     "incline push-ups": "chair", "decline push-ups": "chair", "wall sit": "wall",
-    "inverted rows": "table", "wide inverted rows": "table", "scapular rows": "table", "tuck front lever": "table",
+    "inverted rows": "between the bars", "wide inverted rows": "table", "scapular rows": "table", "tuck front lever": "table",
     "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "dips": "dip bars",
     "dip bar knee raises": "dip bars", "L-sit": "parallettes",
 }
@@ -1110,7 +1111,7 @@ HOW = {
     "chair dips": "Hands on the chair edge behind you, elbows straight back. Lower your hips, push up.",
     "assisted dips": "Hold two bars or chairs, feet on a box to help. Keep elbows back and close to your body.",
     "dips": "Hold the bars, feet off the floor. Elbows back and close to your body. Go down, push up.",
-    "inverted rows": "Under a sturdy table, hands shoulder-width, elbows close. Pull your chest to its edge.",
+    "inverted rows": "Lie between your dip bars, palms in, hips up. Pull, elbows close, hands beside your chest.",
     "wide inverted rows": "Under a sturdy table, hands wide, elbows out to the sides. Pull your chest to its edge.",
     "scapular rows": "Hang under a table, arms straight. Squeeze your shoulder blades together, then let go.",
     "tuck front lever": "Hang under a bar or table, arms straight, knees to your chest. Keep your back flat.",

@@ -947,6 +947,20 @@ def wide_row(u):
     return row(u, hand_z=(11.5, -11.5), flare=2.2, low=-6.5)
 
 
+_BAR_ROW_ANKLE = (30, 1.5)
+_BAR_ROW_KNEE = polar(_BAR_ROW_ANKLE, SHIN, 90)
+_BAR_ROW_HAND = (48, 26.5)
+_BAR_ROW_LOW, _BAR_ROW_TOP = -3.5, 28
+
+
+def bar_row(u):
+    """Between the dip bars: knees to shoulders stay one line that tips up from the planted feet."""
+    angle = lerp(_BAR_ROW_LOW, _BAR_ROW_TOP, u)
+    return pose(supine=True, hip=polar(_BAR_ROW_KNEE, THIGH, angle), torso=angle, head=angle + 6 * u,
+                hands=(_BAR_ROW_HAND, _BAR_ROW_HAND), feet=(_BAR_ROW_ANKLE, _BAR_ROW_ANKLE), toes=(180, 180),
+                hand_z=(DIP_BARS, -DIP_BARS), elbow_flare=0.15)
+
+
 def scap_row(u):
     angle = lerp(_ROW_LOW, _ROW_LOW + 5.5, u)
     hip = polar(_ROW_KNEE, THIGH, angle)
@@ -959,6 +973,7 @@ DIP_YAW = math.radians(42)
 # From ahead and a little above, where the hands' width and the elbows' angle to the body can be read.
 ARM_VIEW = {"yaw": math.radians(58), "pitch": math.radians(30)}
 ROW_VIEW = {"yaw": math.radians(50), "pitch": math.radians(14)}
+BAR_ROW_VIEW = {"yaw": math.radians(21), "pitch": math.radians(30)}
 
 
 def hang_knees(hip, torso, knee, shin, toes, curl=0):
@@ -1138,7 +1153,7 @@ MOVES = {
         (pose(hip=(48.5, 21.5), torso=78, head=82, hands=((48, 26.5), (48, 26.5)), feet=((44, 5.5), (44, 5.5)),
               toes=(-110, -110), hand_z=(DIP_BARS, -DIP_BARS)), 0.15, 0.8),
     ], work=("arms",), props=(("rails", 34, 62, 26, DIP_BARS),), yaw=DIP_YAW),
-    "inverted rows": Swing(row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), **ROW_VIEW),
+    "inverted rows": Swing(bar_row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("rails", 41, 73, 26, DIP_BARS),), **BAR_ROW_VIEW),
     "wide inverted rows": Swing(wide_row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), **ROW_VIEW),
     "scapular rows": Swing(scap_row, 0.35, 0.65, 0.35, 0.65, work=("arms", "core"), props=(("table", 22, 61, 25),), yaw=math.radians(36)),
     "tuck front lever": Move(held(
