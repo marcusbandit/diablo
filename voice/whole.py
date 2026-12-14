@@ -89,6 +89,17 @@ def mostly_english(text):
     return sum(not SCRIPT.search(word) for word in words(text)) >= ECHO_WORDS
 
 
+def misheard(text):
+    """Whether a reading may be a short Japanese answer taken for English: a word or two, none of it in Japanese script."""
+    return bool(words(text)) and not SCRIPT.search(text) and not mostly_english(text)
+
+
+def japanese_alone(text):
+    """Whether a reading is Japanese and nothing else."""
+    said = words(text)
+    return sum(map(len, said)) > 1 and all(SCRIPT.search(word) for word in said)
+
+
 def _base():
     """Where diablo-stt listens: DIABLO_STT_URL, or this box's own tailnet address."""
     if not _state["base"]:

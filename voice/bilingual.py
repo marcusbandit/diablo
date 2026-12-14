@@ -23,7 +23,8 @@ import re
 from dataclasses import dataclass, field
 
 from hub import furigana, japanese, romaji
-from hub.japanesefirst import CHARS_PER_S, INVENTED, NATIVE, WORST_LOGPROB
+from hub.answers import INVENTED
+from hub.japanesefirst import CHARS_PER_S, NATIVE, WORST_LOGPROB
 
 LOW_LOGPROB = -0.55
 LOST_WORD_S = 2.5

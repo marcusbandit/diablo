@@ -87,6 +87,15 @@ class Voice:
         return 1.0 if self.talks else 0.0
 
 
+class SpacesCase(unittest.TestCase):
+    def test_a_japanese_word_gets_its_space_when_english_comes_before_it(self):
+        self.assertEqual(livewords.settled("鳥を and", "the を and it", "the を and it sings"), "the を and it sings")
+
+    def test_a_word_that_stays_keeps_its_space_before_the_next(self):
+        shown = "the を and it sings a song"
+        self.assertEqual(livewords.settled(shown, shown, "鳥を and it sings a song"), shown)
+
+
 class RereaderCase(unittest.TestCase):
     def setUp(self):
         self.now, self.took, self.voice, self.texts = 0.0, 0.2, Voice(), []
@@ -107,6 +116,37 @@ class RereaderCase(unittest.TestCase):
         self.texts.append(text)
         audio, closes = again.reading()
         return again.put(again.again(audio), closes)
+
+    def test_a_reading_starts_a_little_before_his_first_sound(self):
+        again = self.rereader()
+        self.hear(again, 2.0, talks=False)
+        self.hear(again, 1.0)
+        audio, _ = again.reading()
+        self.assertAlmostEqual(len(audio) / livewords.RATE, 1.0 + livewords_server.PAD_S, delta=0.05)
+
+    def test_a_short_japanese_word_is_not_shown_as_english(self):
+        again = self.rereader()
+        self.hear(again, 1.0)
+        again.quick = "とりだ。"
+        self.assertEqual(self.pass_(again, "Tory da."), "とりだ。")
+
+    def test_short_english_stays_when_the_fast_reader_hears_english_too(self):
+        again = self.rereader()
+        self.hear(again, 1.0)
+        again.quick = "It's red."
+        self.assertEqual(self.pass_(again, "It's red."), "It's red.")
+
+    def test_a_sentence_of_english_is_never_given_up_for_the_fast_reader(self):
+        again = self.rereader()
+        self.hear(again, 1.0)
+        again.quick = "あいしんく"
+        self.assertEqual(self.pass_(again, "I think it is a bird."), "I think it is a bird.")
+
+    def test_talk_that_is_not_about_japanese_is_left_alone(self):
+        again = self.rereader(said=None)
+        self.hear(again, 1.0)
+        again.quick = "とりだ。"
+        self.assertEqual(self.pass_(again, "Tory da."), "Tory da.")
 
     def test_a_reading_waits_for_enough_talk_and_then_rests(self):
         again = self.rereader()
@@ -195,6 +235,12 @@ class FinishedLineCase(unittest.TestCase):
         with mock.patch.object(stt, "_as_a_whole", return_value=lambda: "The word 水 is watter"):
             text = stt._mixed(Decoder(), "clip.wav", "", readings)
         self.assertEqual((text, readings), ("The word 水 is water", ["The word 水 is water", "The word mid zoo is water"]))
+
+    def test_a_short_answer_without_japanese_script_is_left_to_the_other_reader(self):
+        readings = []
+        with mock.patch.object(stt, "_as_a_whole", return_value=lambda: "Tory da."):
+            self.assertEqual(stt._mixed(Decoder(), "clip.wav", "", readings), "")
+        self.assertIn("Tory da.", readings)
 
     def test_without_a_whole_reading_the_usual_way_is_taken(self):
         readings = []

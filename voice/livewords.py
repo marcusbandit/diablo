@@ -99,15 +99,19 @@ def settled(shown, before, reading):
         return shown
     keys, fresh, confirmed = [_key(token) for token in new], len(old) - FRESH, [_key(token) for token in last]
     written = {token[0] for token in last}
-    out = []
+    out, follows = [], True
     for what, a, b, c, d in difflib.SequenceMatcher(None, [_key(token) for token in old], keys, autojunk=False).get_opcodes():
         if what == "equal":
-            out += [one if one[0] == other[0] or a + at < fresh and other[0] not in written else other
+            out += [(one[0] if one[0] == other[0] or a + at < fresh and other[0] not in written else other[0],
+                     other[1] if at or follows else one[1])
                     for at, (one, other) in enumerate(zip(old[a:b], new[c:d]))]
         elif b > fresh or _holds(confirmed, keys[max(0, c - 1):d + 1]):
             out += new[c:d]
         else:
             out += old[a:b]
+            follows = a == b
+            continue
+        follows = True
     return "".join((" " if space and at else "") + piece for at, (piece, space) in enumerate(out))
 
 
