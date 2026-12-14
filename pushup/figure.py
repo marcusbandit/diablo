@@ -294,27 +294,73 @@ class Route(Move):
         nx, ny, nz = b["hip"]
         hip = lerp((hx, hy, hz), (nx, ny + climbed, nz), u)
         hip = (hip[0], hip[1] - low, hip[2])
-        back, side_lean, turn, look = (math.radians(now(k)) for k in ("back", "side", "turn", "look"))
-        up = vnorm((-math.sin(back), math.cos(back), math.sin(side_lean)))
-        right = (-math.sin(turn), 0.0, math.cos(turn))
-        right = vnorm(vsub(right, vscale(up, vdot(right, up))))
-        ahead = (up[1] * right[2] - up[2] * right[1], up[2] * right[0] - up[0] * right[2],
-                 up[0] * right[1] - up[1] * right[0])
-        shoulder = vadd(hip, vscale(up, TORSO))
-        gaze = vnorm(vadd(vscale(up, math.cos(look)), vscale(ahead, -math.sin(look))))
-        neck = vadd(shoulder, vscale(gaze, NECK))
-        head = vadd(neck, vscale(gaze, HEAD))
-        ends_now, limbs = self.limb_ends(t), {}
-        flat = now("flat")
-        for side, sign in ((0, 1), (1, -1)):
-            sh = vadd(shoulder, vscale(right, sign * SHOULDER_HALF))
-            hp = vadd(hip, vscale(right, sign * HIP_HALF))
-            hand, toe = ends_now["hands", side][0], ends_now["feet", side][0]
-            elbow, wrist = two_bone_3d(sh, hand, UPPER, FORE, (-0.35, -1.0, 0.7 * sign))
-            heel = vscale(vnorm((-1.0, 0.15 * (1 - flat), -0.35 * sign)), FOOT)
-            knee, ankle = two_bone_3d(hp, vadd(toe, heel), THIGH, SHIN, (*now("bend"), now("knees") * sign))
-            limbs[side] = {"arm": [sh, elbow, wrist], "leg": [hp, knee, ankle, toe]}
-        return {"hip": hip, "shoulder": shoulder, "neck": neck, "head": head, "limbs": limbs}
+        ends_now = self.limb_ends(t)
+        flat, bend, knees = now("flat"), now("bend"), now("knees")
+        hands = [ends_now["hands", side][0] for side in (0, 1)]
+        toes = [ends_now["feet", side][0] for side in (0, 1)]
+        ankles = [vadd(toe, vscale(vnorm((-1.0, 0.15 * (1 - flat), -0.35 * sign)), FOOT))
+                  for toe, sign in zip(toes, (1, -1))]
+        return figure_in_space(hip, [now(k) for k in ("back", "side", "turn", "look")], hands, ankles, toes,
+                               [(-0.35, -1.0, 0.7 * sign) for sign in (1, -1)],
+                               [(*bend, knees * sign) for sign in (1, -1)])
+
+
+def figure_in_space(hip, angles, hands, ankles, toes, elbows, knees):
+    """The figure from points in space. Angles in degrees: back leans away from the way it faces, side leans
+    to its right, turn swings the shoulders, look tips the head forward. Elbows and knees point at their poles."""
+    back, side_lean, turn, look = map(math.radians, angles)
+    up = (-math.sin(back), math.cos(back) * math.cos(side_lean), math.cos(back) * math.sin(side_lean))
+    right = (-math.sin(turn), -math.sin(side_lean), math.cos(turn) * math.cos(side_lean))
+    right = vnorm(vsub(right, vscale(up, vdot(right, up))))
+    ahead = (up[1] * right[2] - up[2] * right[1], up[2] * right[0] - up[0] * right[2],
+             up[0] * right[1] - up[1] * right[0])
+    shoulder = vadd(hip, vscale(up, TORSO))
+    gaze = vnorm(vadd(vscale(up, math.cos(look)), vscale(ahead, math.sin(look))))
+    neck = vadd(shoulder, vscale(gaze, NECK))
+    limbs = {}
+    for side, sign in ((0, 1), (1, -1)):
+        sh = vadd(shoulder, vscale(right, sign * SHOULDER_HALF))
+        hp = vadd(hip, vscale(right, sign * HIP_HALF))
+        elbow, wrist = two_bone_3d(sh, hands[side], UPPER, FORE, elbows[side])
+        knee, ankle = two_bone_3d(hp, ankles[side], THIGH, SHIN, knees[side])
+        limbs[side] = {"arm": [sh, elbow, wrist], "leg": [hp, knee, ankle, toes[side]]}
+    return {"hip": hip, "shoulder": shoulder, "neck": neck, "head": vadd(neck, vscale(gaze, HEAD)), "limbs": limbs}
+
+
+class Posed(Move):
+    """A move posed in space, for what a side view cannot show. The figure faces +x; right is +z.
+
+    Frames are space(...) shapes. A pair of points is (right, left); foot is (out, up) in degrees."""
+
+    def at(self, t):
+        t %= self.period
+        for i, (a, hold, move) in enumerate(self.frames):
+            if t < hold:
+                return a
+            t -= hold
+            if t < move:
+                b, u = self.frames[(i + 1) % len(self.frames)][0], ease(t / move)
+                return {k: lerp(a[k], b[k], u) for k in a}
+            t -= move
+        return self.frames[0][0]
+
+    def body(self, t):
+        p = self.at(t)
+        toes = []
+        for (x, y, z), (out, lift), sign in zip(p["ankles"], p["foot"], (1, -1)):
+            out, lift = math.radians(out), math.radians(lift)
+            toes.append((x + FOOT * math.cos(out) * math.cos(lift), y + FOOT * math.sin(lift),
+                         z + sign * FOOT * math.sin(out) * math.cos(lift)))
+        return figure_in_space(p["hip"], p["lean"], p["hands"], p["ankles"], toes, p["elbows"], p["knees"])
+
+
+def both(x, y, z):
+    return (x, y, z), (x, y, -z)
+
+
+def space(hip, ankles, hands, lean=(0, 0, 0, 0), foot=(20, -10), elbows=both(-0.5, -1, 0.6), knees=both(1, 0.4, 0.5)):
+    foot = foot if isinstance(foot[0], tuple) else (foot, foot)
+    return {"hip": hip, "ankles": ankles, "hands": hands, "lean": lean, "foot": foot, "elbows": elbows, "knees": knees}
 
 
 ROUTE_BASE = {"back": 0, "side": 0, "turn": 0, "look": 0, "knees": 1.1, "bend": (0.5, 0.35), "flat": 0}
@@ -708,9 +754,22 @@ def draw(cr, move, t, accent, scale=3, floor=True):
         if kind == "ball":
             segments.append((depth_of(a[0]), "disc", a[0], PROP_TOP, (5, 2)))
 
+    if isinstance(move, Posed):
+        arms = [limb["arm"] for limb in (near, far)]
+        depths = [(depth_of(arm[1]) + depth_of(arm[2])) / 2 for arm in arms]
+        if vlen(vsub(arms[0][2], arms[1][2])) < GRIP:
+            depths = [min(depths)] * 2
+        for arm, d in zip(arms, depths):
+            segments.append((d - 0.01, "gap", [lerp(arm[1], arm[2], 0.4), arm[2]], FG, 4))
+
+    body = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+    behind, c = c, cairo.Context(body)
+    c.set_antialias(cairo.ANTIALIAS_NONE)
+    c.set_line_cap(cairo.LINE_CAP_ROUND)
+    c.set_line_join(cairo.LINE_JOIN_ROUND)
     segments.sort(key=lambda item: item[0])
     for _, kind, payload, color, size in segments:
-        points = payload if kind == "line" else [payload]
+        points = [payload] if kind == "disc" else payload
 
         def trace(ctx):
             if kind == "disc":
@@ -722,6 +781,11 @@ def draw(cr, move, t, accent, scale=3, floor=True):
                 ctx.line_to(*to3(q))
             ctx.stroke()
 
+        if kind == "gap":
+            c.set_operator(cairo.OPERATOR_CLEAR)
+            trace(c)
+            c.set_operator(cairo.OPERATOR_OVER)
+            continue
         c.set_source_rgb(*color)
         if prop_near:
             at = [(*to3(q), nearness(q, yaw, pitch)) for q in points]
@@ -736,6 +800,8 @@ def draw(cr, move, t, accent, scale=3, floor=True):
                 c.mask_surface(mask, 0, 0)
                 continue
         trace(c)
+    behind.set_source_surface(body, 0, 0)
+    behind.paint()
 
     cr.save()
     cr.scale(scale, scale)
@@ -899,10 +965,6 @@ MOVES = {
                              props=(("box", 16, 31, 18),), yaw=math.radians(34)),
     "planche lean": Move([(PLANCHE_LEAN_A, 0.8, 1.2), (PLANCHE_LEAN_B, 1.2, 1.2)], work=("arms", "core"), yaw=math.radians(34)),
     "pseudo planche push-ups": Move([(PPPU_TOP, 0.35, 0.85), (PPPU_LOW, 0.2, 0.65)], work=("arms", "core"), yaw=math.radians(38)),
-    "frog stand": Move(held(
-        pose(hip=(40, 13), torso=16, head=18, hands=((52, 0), (52, 0)),
-             feet=((38, 10), (38, 10)), toes=(155, 155), hand_z=(6.5, -6.5), foot_z=(4.5, -4.5), elbow_flare=0.75, knee_flare=0.85),
-        hip=(41, 14), torso=12), work=("arms", "core"), yaw=math.radians(38)),
     "tuck planche": Move(held(
         pose(hip=(42, 15), torso=8, head=12, hands=((52, 0), (52, 0)),
              feet=((44, 8), (44, 8)), toes=(145, 145), hand_z=(6.2, -6.2), foot_z=(3.2, -3.2), elbow_flare=0.15, knee_flare=0.25),
@@ -985,10 +1047,6 @@ MOVES = {
               feet=((32, 1), (32, 1)), elbow_flare=2), 0.2, 0.8),
     ], work=("core",)),
     "plank": Move(held(FOREARM_PLANK, hip=(FOREARM_PLANK["hip"][0], FOREARM_PLANK["hip"][1] + 0.6)), work=("core",)),
-    "side plank": Move(held(
-        pose(hip=(41.4, 13.5), torso=28, head=32, hands=(("arm", 95, ARM), ("arm", -90, ARM)),
-             feet=(("leg", 208, LEG), ("leg", 208, LEG)), toes=(118, 118), knees=(-1, 1), elbows=(-1, 1)),
-        hip=(41.4, 14.3)), work=("core",), view="front"),
     "glute bridges": Move([
         (pose(supine=True, hip=(46, 3), torso=0, head=0, hands=(("arm", 181, ARM), ("arm", 181, ARM)),
               feet=((32, 1), (32, 1))), 0.25, 0.8),
@@ -1069,6 +1127,74 @@ MOVES = {
         hip=(36, 11.3), torso=81), work=("core", "arms"), props=(("rails", 29, 43, 8, 7),), yaw=DIP_YAW),
 }
 
+
+def forearm_side_plank(lift, top=0.3):
+    """Straight from head to heels at the top; the hips sink between lifts, the feet stay stacked."""
+    roll = math.radians(73.2)
+
+    def shape(lift):
+        hip = (46, 8.2 + lift, 1)
+        shoulder = (46, 12.9, 1 - TORSO * math.sin(roll))
+        return hip, shoulder, math.atan2(TORSO * math.sin(roll), shoulder[1] - hip[1])
+
+    (_, y, z), _, tilt = shape(top)
+    ankles = []
+    for sign, height in ((1, 4.2), (-1, 1)):
+        joint = y + sign * HIP_HALF * math.sin(tilt), z + sign * HIP_HALF * math.cos(tilt)
+        ankles.append((46, height, joint[1] + math.sqrt((LEG - 0.1) ** 2 - (joint[0] - height) ** 2)))
+    hip, shoulder, tilt = shape(lift)
+    under = shoulder[2] - SHOULDER_HALF * math.cos(roll)
+    return space(hip, tuple(ankles), ((46, 34.6, shoulder[2] + 1.2), (54.5, 0.6, under)),
+                 lean=(0, -math.degrees(tilt), 0, 0), foot=((0, 0), (0, 0)), elbows=((-1, 0, 0), (-1, -1, 0)),
+                 knees=both(1, 0, 0))
+
+
+def straddle(lean, hands, spread=58):
+    out = math.radians(spread)
+    reach = LEG - 0.4
+    return space((40, 3, 0), both(40 + reach * math.cos(out), 2, HIP_HALF + reach * math.sin(out)), hands,
+                 lean=(-lean, 0, 0, -0.35 * lean), foot=(spread, 80), elbows=both(-0.2, 0.4, 1), knees=both(0, 1, 0))
+
+
+def soles_together(drop):
+    return space((42, 3, 0), both(50.5, 1.8, 1.2), both(51.5, 3.4, 1.8), lean=(-10 - 4 * drop, 0, 0, -6),
+                 foot=(0, 10), elbows=both(-0.6, 0, 1), knees=both(0.1, lerp(1.1, 0.12, drop), 1))
+
+
+def shin_across(lean, reach, apart):
+    return space((42, 4, 0), ((52, 1.3, -6), (20.6, 1.6, -2.8)), both(reach, 0.4, apart), lean=(-lean, 0, 0, -10),
+                 foot=((-40, 0), (180, 0)), elbows=both(-0.3, 0.3, 1), knees=((1, 0.1, 1.2), (0, -0.1, 0)))
+
+
+def knees_pushed_out(push):
+    """Heels flat, palms together, elbows against the inside of the knees and opening them."""
+    return space((41.5, 5.3, 0), both(48, 1, 7.5), both(51.5, 17.2, 0.7), lean=(-lerp(20, 15, push), 0, 0, -4),
+                 foot=(30, -12), elbows=both(0.1, -1, lerp(0.2, 1, push)), knees=both(0.8, 0.7, lerp(0.4, 1.1, push)))
+
+
+def knees_on_arms(tip):
+    """Hands down, knees resting on the backs of the bent arms; tipping forward takes the feet off the floor."""
+    hip = (lerp(33.5, 36.5, tip), lerp(12, 14, tip), 0)
+    return space(hip, both(lerp(36.5, 37.7, tip), lerp(2.5, 8, tip), 2.2), both(50, 0.4, 6),
+                 lean=(-lerp(66, 78, tip), 0, 0, lerp(-30, -45, tip)), foot=(0, lerp(-30, -140, tip)),
+                 elbows=both(-1, 0, 0.35), knees=both(1, lerp(0.5, 0.1, tip), 0.45))
+
+
+def propped_split(lean):
+    return space((45, 8, 0), ((65.5, 1.6, 2.8), (23.6, 3.8, -2.8)), both(lerp(56, 62, lean), 0.4, 7),
+                 lean=(-lerp(50, 70, lean), 0, 0, -8), foot=((0, 80), (0, -55)), elbows=both(-0.4, 0.2, 1),
+                 knees=((0, 1, 0), (0, -1, 0)))
+
+
+FACING = math.radians(76)
+
+MOVES.update({
+    "side plank": Posed([(forearm_side_plank(-1.2), 0.5, 1.2), (forearm_side_plank(0.3), 1.6, 1.2)], work=("core",),
+                        yaw=math.radians(68)),
+    "frog stand": Posed([(knees_on_arms(0), 0.5, 1.0), (knees_on_arms(1), 2.2, 1.0)], work=("arms", "core"),
+                        yaw=math.radians(38)),
+})
+
 _kneel_hip = (46, 12)
 
 STRETCHES = {
@@ -1084,26 +1210,18 @@ STRETCHES = {
         torso=98, hip=(37, 12)), work=("legs",), props=(("wall", 23),)),
     "lunge with foot grab": Move(held(
         pose(hip=(46, 11), torso=96, hands=((34, 15), HIPS), feet=((60, 1), (33, 15)), toes=(0, 100), hand_z=(-1.6, -4.2)),
-        hip=(47, 10), torso=100, hands=((34, 16), HIPS)), work=("legs",)),
+        hip=(47, 10), torso=100, hands=((34, 16), HIPS)), work=("legs",), yaw=math.radians(-38)),
     "front split": Move(held(
         pose(hip=(46, 9), torso=90, hands=(("arm", -80, 15), ("arm", -80, 15)), feet=(("leg", -18, LEG), ("leg", 198, LEG)),
              toes=(80, 180)),
         hip=(46, 3.5), feet=(("leg", -4, LEG), ("leg", 184, LEG)), hands=(("arm", -70, 9), ("arm", -70, 9))),
         work=("legs",)),
-    "butterfly": Move(held(
-        pose(hip=(48, 4), torso=90, hands=((47, 3), (49, 3)), feet=((46, 2), (50, 2)), toes=(200, -20),
-             knees=(-1, 1), elbows=(-1, 1)),
-        fold=40), work=("legs",), view="front"),
     "side lunge": Move([
         (pose(hip=(40, 9), torso=82, hands=(("torso", 0.7, 0), ("torso", 0.7, 0)), feet=((33, 1), (63, 2)),
               toes=(180, 80), knees=(-1, 1), elbows=(-1, 1)), 2.0, 1.4),
         (pose(hip=(56, 9), torso=98, hands=(("torso", 0.7, 0), ("torso", 0.7, 0)), feet=((33, 2), (63, 1)),
               toes=(100, 0), knees=(-1, 1), elbows=(-1, 1)), 2.0, 1.4),
     ], work=("legs",), view="front"),
-    "pancake": Move(held(
-        pose(hip=(48, 3), torso=90, hands=((42, 3), (54, 3)), feet=(("leg", 184, LEG), ("leg", -4, LEG)),
-             toes=(90, 90), knees=(-1, 1), elbows=(-1, 1), fold=25),
-        fold=72, hands=((36, 1), (60, 1))), work=("legs", "core"), view="front"),
     "middle split": Move(held(
         pose(hip=(48, 8), torso=90, hands=((44, 0), (52, 0)), feet=(("leg", 198, LEG), ("leg", -18, LEG)),
              toes=(90, 90), knees=(-1, 1), elbows=(-1, 1)),
@@ -1121,12 +1239,6 @@ STRETCHES = {
         pose(supine=True, hip=(40, 2), torso=0, head=12, hands=((41.5, 12.5), (41.5, 12.5)),
              feet=(("leg", 82, LEG), ("leg", 180, LEG)), toes=(10, 90), hand_z=(4.2, 1.4)),
         torso=10, head=24, feet=(("leg", 95, LEG), ("leg", 180, LEG)), hands=((39.5, 12.5), (39.5, 12.5))), work=("legs",)),
-    "pigeon": Move(held(
-        pose(hip=(44, 6), torso=46, head=52, hands=((60, 0), (60, 0)), feet=((46, 1), (22, 2)), toes=(180, 180)),
-        torso=22, head=14), work=("legs",)),
-    "deep squat": Move(held(
-        pose(hip=(41, 6), torso=72, hands=((52, 17), (52, 17)), feet=((48, 1), (48, 1))),
-        hip=(41, 5), torso=76), work=("legs",)),
 }
 
 
@@ -1176,10 +1288,10 @@ def up_the_wall():
     return [
         (at((out, 10.5, 1), 3, 2, 0, -1, side=3), 0.4, 0.55),
         (at((out, 11.5, 2), 3, 2, 0, 0, side=-3, turn=8), 0.05, 0.6),
-        (at((near, 18.5, -1), 3, 2, 0, 0, side=-4, turn=14, look=12), 0, 0.55),
+        (at((near, 18.5, -1), 3, 2, 0, 0, side=-4, turn=14, look=-12), 0, 0.55),
         (at((out, 17.5, -1), 3, 3, 0, 0, side=-3), 0.4, 0.55),
         (at((out, 18.5, -2), 3, 3, 1, 0, side=3, turn=-8), 0.05, 0.6),
-        (at((near, 25.5, 1), 3, 3, 1, 0, side=4, turn=-14, look=12), 0, 0.55),
+        (at((near, 25.5, 1), 3, 3, 1, 0, side=4, turn=-14, look=-12), 0, 0.55),
     ]
 
 
@@ -1206,19 +1318,31 @@ def up_the_boulder():
         (boulderer(seated, *start, *low, back=10), 0.45, 0.55),
         (boulderer((61, 11, 0), *start, *low, back=30), 0.05, 0.45),
         (boulderer((60, 14, -1), *start, "knee right", "low left", back=30, turn=6), 0.05, 0.5),
-        (boulderer((61, 19, 1), *start, "knee right", "low left", back=22, turn=-12, look=10), 0, 0.5),
+        (boulderer((61, 19, 1), *start, "knee right", "low left", back=22, turn=-12, look=-10), 0, 0.5),
         (boulderer((59, 16.5, 1), "crimp right", start[1], "knee right", "low left", back=30), 0.25, 0.5),
         (boulderer((58.5, 18, 1), "crimp right", start[1], "knee right", "knee left", back=30), 0.05, 0.55),
-        (boulderer((58, 25, 0), "crimp right", start[1], "knee right", "knee left", back=20, turn=12, look=10), 0, 0.5),
+        (boulderer((58, 25, 0), "crimp right", start[1], "knee right", "knee left", back=20, turn=12, look=-10), 0, 0.5),
         (boulderer((56, 23, 0), "crimp right", top[1], "knee right", "knee left", back=22), 0.1, 0.5),
         (boulderer((55, 19.5, 0), *top, "knee right", "knee left", back=20), 0.55, 0.45),
-        (boulderer((51, 18, 0), *loose, *ground, back=-6, look=-10, fall=True, **landed), 0, 0.16),
-        (boulderer((49, 14, 0), (61, 21, 8), (61, 21, -8), *ground, back=-14, look=-8, **landed), 0.2, 0.6),
+        (boulderer((51, 18, 0), *loose, *ground, back=-6, look=10, fall=True, **landed), 0, 0.16),
+        (boulderer((49, 14, 0), (61, 21, 8), (61, 21, -8), *ground, back=-14, look=8, **landed), 0.2, 0.6),
         (boulderer((51, 8, 0), (60, 24, 6), (60, 24, -6), *ground, back=2, **landed), 0.05, 0.45),
         (boulderer((53, 8, 0), *start, *ground, back=8, **landed), 0, 0.4),
         (boulderer(seated, *start, low[0], ground[1], back=10, knees=0.6), 0, 0.4),
     ]
 
+
+STRETCHES.update({
+    "butterfly": Posed([(soles_together(0), 0.5, 1.4), (soles_together(1), 1.8, 1.4)], work=("legs",), yaw=FACING),
+    "pancake": Posed([(straddle(10, both(45.5, 0.4, 5)), 0.9, 1.6), (straddle(62, both(57.5, 0.4, 7)), 1.8, 1.6)],
+                     work=("legs", "core"), yaw=math.radians(60)),
+    "pigeon": Posed([(shin_across(24, 45.5, 8), 1.0, 1.6), (shin_across(62, 61, 6), 1.8, 1.6)], work=("legs",),
+                    yaw=math.radians(65)),
+    "front split practice": Posed([(propped_split(0), 0.8, 1.6), (propped_split(1), 1.8, 1.6)], work=("legs",),
+                                  props=(("pad", 41, 49, 4.5),), yaw=math.radians(30)),
+    "deep squat": Posed([(knees_pushed_out(0), 0.4, 1.0), (knees_pushed_out(1), 1.8, 1.0)], work=("legs",),
+                        yaw=FACING),
+})
 
 TRAINING = {
     "climbing": Route(up_the_wall(), CLIMB_WALL, CLIMB_HOLDS, CLIMB_SPARE, rise=14, floor=False,
@@ -1263,7 +1387,7 @@ TRAINING = {
 }
 TRAINING["hiit"] = Move(MOVES["burpees"].frames, work=("arms", "legs", "core"))
 
-for _alias, _base in (("front split practice", "front split"), ("middle split practice", "middle split"),
+for _alias, _base in (("middle split practice", "middle split"),
                       ("PNF pancake", "pancake"), ("deep pigeon", "pigeon")):
     STRETCHES[_alias] = STRETCHES[_base]
 
@@ -1277,8 +1401,9 @@ SUPINE_MOVES = {
 CLIP, GRIP, HEAD_RADIUS = 0.5, 4, 3
 REACH = 0.8
 TOUCH = {"hand": 2.6, "foot": 3.1}
-IN_THE_AIR = {"frog stand": ("foot",), "tuck planche": ("foot",), "tuck front lever": ("foot",),
-              "deep squat": ("hand",), "cycling": ("hand",), "seated pike": ("hand",),
+IN_THE_AIR = {"side plank": ("right hand", "right foot"), "deep squat": ("hand",), "butterfly": ("hand",),
+              "tuck planche": ("foot",), "tuck front lever": ("foot",),
+              "cycling": ("hand",), "seated pike": ("hand",),
               "lunge with foot grab": ("hand", "foot")}
 
 
@@ -1437,11 +1562,61 @@ def off_route(move, samples=240):
     return sorted(bad)
 
 
+def bent_wrong(sk):
+    """Elbows and knees of a figure in space that fold against the joint, judged from the body and the toes."""
+    up = vnorm(vsub(sk["shoulder"], sk["hip"]))
+    right = vnorm(vsub(sk["limbs"][0]["arm"][0], sk["limbs"][1]["arm"][0]))
+    ahead = (up[1] * right[2] - up[2] * right[1], up[2] * right[0] - up[0] * right[2],
+             up[0] * right[1] - up[1] * right[0])
+    out = []
+    for side, which in ((0, "right"), (1, "left")):
+        arm, leg = sk["limbs"][side]["arm"], sk["limbs"][side]["leg"]
+        reach, shin, foot = vnorm(vsub(arm[2], arm[0])), vnorm(vsub(leg[2], leg[1])), vnorm(vsub(leg[3], leg[2]))
+        inside = vsub(vscale(up, vdot(reach, ahead)), vscale(ahead, vdot(reach, up)))
+        front = vsub(foot, vscale(shin, vdot(foot, shin)))
+        for joint, limb, toward, wrong in (("elbow", arm, inside, 0.5), ("knee", leg, vscale(front, -1), 0.3)):
+            bend = vsub(limb[1], lerp(limb[0], limb[2], 0.5))
+            if vlen(bend) > 2 and vlen(toward) > 0.3 and vdot(vnorm(bend), vnorm(toward)) > wrong:
+                out.append(f"{which} {joint}")
+    return out
+
+
+def off_pose(move, free=(), samples=96):
+    """What a move posed in space gets wrong: a limb short of its point, a still hand or foot on nothing,
+    a sliding foot, a joint bent backwards. free names the hands and feet meant to be in the air."""
+    bad, short_by, seen, boxes = set(), {}, {}, solids(move.props)
+    for i in range(samples):
+        t = move.period * i / samples
+        p, sk = move.at(t), move.body(t)
+        bad |= {f"{joint} bends backwards" for joint in bent_wrong(sk)}
+        for side, which in ((0, "right"), (1, "left")):
+            arm, leg = sk["limbs"][side]["arm"], sk["limbs"][side]["leg"]
+            for part, joints, want in (("hand", arm[2:], p["hands"][side]), ("foot", leg[2:], p["ankles"][side])):
+                part = f"{which} {part}"
+                short_by[part] = max(short_by.get(part, 0), vlen(vsub(joints[0], want)))
+                seen.setdefault(part, []).append((want, joints))
+    bad |= {f"{part} ends {far:.1f} short of its place" for part, far in short_by.items() if far > REACH}
+    for part, spots in seen.items():
+        first = spots[0][0]
+        if part.endswith("foot") and not move.glide and max(
+                math.hypot(want[0] - first[0], want[2] - first[2]) for want, _ in spots) > 1.5:
+            bad.add(f"{part} slides")
+        if part in free or part.split()[1] in free or any(vlen(vsub(want, first)) > 0.3 for want, _ in spots):
+            continue
+        if any(min(min([q[1]] + [gap_to(q, box) for box in boxes]) for q in joints) > TOUCH[part.split()[1]]
+               for _, joints in spots):
+            bad.add(f"{part} holds on to nothing")
+    return sorted(bad)
+
+
 def check():
     bad = []
     for name, move in every().items():
         for (part, what), deep in clips(move).items():
             bad.append(f"{name}: {part} goes {deep:.1f} into {what}")
+        if isinstance(move, Posed):
+            bad += [f"{name}: {what}" for what in off_pose(move, IN_THE_AIR.get(name, ()))]
+            continue
         if isinstance(move, Route):
             bad += [f"{name}: {what}" for what in off_route(move)]
             continue

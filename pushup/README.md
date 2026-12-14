@@ -296,6 +296,9 @@ on to nothing or cannot reach its place. Equipment is a list of solid boxes (`so
 the same list: each pixel of it knows how near it is, so a limb behind a bar is hidden by it. Climbing
 and bouldering are a `Route`: each frame names the hold under every hand and foot, the body is posed
 in three dimensions between them, and `rise` scrolls the wall so the climb never restarts.
+Moves a side view cannot show (deep squat, pancake, pigeon, side plank) are `Posed`: the frames are
+points in space, and `yaw` near 60 to 75 degrees looks at them from the front. A pixel of
+space around the forearms keeps them apart from the body behind.
 `musclemap.py` draws the body map; muscles per move live in `catalog.py`.
 
 `scripts/live.sh` shows a real card for five
