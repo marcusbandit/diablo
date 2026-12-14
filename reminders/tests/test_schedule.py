@@ -192,8 +192,9 @@ class Words(unittest.TestCase):
         self.assertEqual(self.coming((2026, 10, 25, 23, 30), 2026, 10, 25, 0, 5), "tonight")  # 24 hours, one day
         self.assertEqual(self.coming((2026, 10, 25, 13, 0), 2026, 10, 18, 13, 0), "next Sunday")
 
-    def test_a_time_already_reached(self):
-        self.assertEqual(self.coming((2026, 12, 14, 14, 0), 2026, 12, 14, 14, 0), "any moment now")
+    def test_a_time_already_reached_has_no_words(self):
+        self.assertIsNone(self.coming((2026, 12, 14, 14, 0), 2026, 12, 14, 14, 0))
+        self.assertIsNone(self.coming((2026, 12, 13, 14, 0), 2026, 12, 14, 14, 0))
 
     def test_describe_recurrence(self):
         sunday = datetime(2026, 11, 8, 13, 0)

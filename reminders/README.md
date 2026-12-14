@@ -78,7 +78,8 @@ What Marcus hears or reads about the next turn is plain words, all from `schedul
 "tonight", "tomorrow", "on Thursday" within the week, "next Monday" a week on, and a short date such as
 "on 4 January" further off. Days are Copenhagen calendar days. A delivered reminder that repeats closes with
 them and no clock time, and `--json` rows carry them as `next_words`. The exact date and time stay in `next`,
-`next_local`, `remind list` and the confirmation of `remind add`.
+`next_local`, `remind list` and the confirmation of `remind add`. The hub words the closing line again when it
+says or pings a reminder on a later day than it came due.
 
 ## Firing exactly once
 

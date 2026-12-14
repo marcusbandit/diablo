@@ -513,6 +513,12 @@ class TestReminders(ModuleCase):
                 self.assertEqual(reminders.panel({})[0]["items"][0]["detail"], detail)
                 self.assertEqual((reminders.summary()["label"], reminders.summary()["value"]), tile)
 
+    def test_one_past_its_time_keeps_its_exact_time(self):
+        reminders._cache.clear()
+        row = {"id": 1, "text": "dinner", "next": "Sunday 13 December at 14:00", "next_words": None, "repeats": "once"}
+        with mock.patch.object(reminders, "run", return_value={"ok": True, "result": [row]}):
+            self.assertEqual(reminders.panel({})[0]["items"][0]["detail"], "Sunday 13 December at 14:00")
+
     def test_a_row_without_a_next_time_does_not_break_the_tiles(self):
         reminders._cache.clear()
         with mock.patch.object(reminders, "run", return_value={"ok": True, "result": [{"id": 1, "text": None, "next": None}]}):

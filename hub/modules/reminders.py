@@ -52,8 +52,8 @@ TOOLS = [
             "The reminders that are set, with their ids and next times. include_past also shows fired and "
             "cancelled ones with how their last delivery went: whether it was spoken at his desk, shown on the "
             "desktop, pushed to his phone, and what he answered. The exact times are for you: when you tell him "
-            "when one comes next, say tonight, tomorrow, on Thursday or next Monday, with no date, and no clock "
-            "time for a repeating one unless he asks."
+            "when one comes next, say tonight, tomorrow, on Thursday or next Monday, a short date only past a "
+            "week, and no clock time for a repeating one unless he asks."
         ),
         "inputSchema": {
             "type": "object",
@@ -161,7 +161,7 @@ def act(action, args):
 
 def _when(row):
     """(day in plain words, clock time or ""), from the words the remind CLI gives each row. A repeating reminder
-    has no clock time here. ("", "") from an installed CLI that has no such words yet."""
+    has no clock time here. ("", "") for one past its time, and from an installed CLI that has no such words yet."""
     words = str(row.get("next_words") or "")
     clock = str(row.get("next") or "")[-5:] if row.get("repeats") == "once" else ""
     return (words[:1].upper() + words[1:], clock) if words else ("", "")

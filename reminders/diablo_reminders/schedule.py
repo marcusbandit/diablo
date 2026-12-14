@@ -191,10 +191,11 @@ def coming(wall, now):
 
     The one helper for every line Marcus hears or reads about it. Days are counted on the Copenhagen calendar,
     so 23:59 and 00:01 are a day apart and a clock change never moves one. It never says the clock time;
-    describe() is for where the exact date and time are needed. now is an aware datetime.
+    describe() is for where the exact date and time are needed. None once the time has been reached. now is an
+    aware datetime.
     """
     if to_utc(wall) <= now:
-        return "any moment now"
+        return None
     wall = effective(wall)
     days = (wall.date() - to_wall(now).date()).days
     if days == 0:
