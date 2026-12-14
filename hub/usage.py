@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import db, fishaudio, settings, usageview
+from . import db, fishaudio, settings, usagesetup, usageview
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,9 @@ UNITS = ("calls", "tokens", "seconds", "characters", "bytes")
 GROQ_PRICE_HOUR = {"whisper-large-v3-turbo": 0.04, "whisper-large-v3": 0.111}
 GROQ_MIN_SECONDS = 10
 STT_ONLY = ("elevenlabs",)
+SETTABLE = ("cartesia",)
+MOST_LEFT = 1_000_000_000
+NEEDS_PERMISSION = ("cartesia", "fireworks")
 ELEVENLABS_PRICE_HOUR = {"scribe_v3": 0.20 * 1.2}
 OPENROUTER = "https://openrouter.ai/api/v1"
 FIREWORKS = "https://api.fireworks.ai/v1"
@@ -292,14 +295,16 @@ def _fetch_openrouter():
         "free_requests": data.get("free_model_daily_requests") if isinstance(data.get("free_model_daily_requests"), dict) else None,
         "credits": None, "credits_used": None,
     }
-    try:
-        credits = httpx.get(f"{OPENROUTER}/credits", headers=headers, timeout=TIMEOUT)
-        if credits.status_code == 200:
-            body = credits.json().get("data") or {}
-            out["credits"] = body.get("total_credits")
-            out["credits_used"] = body.get("total_usage")
-    except httpx.HTTPError:
-        pass
+    manager = _flag("usage.openrouter.management_key")
+    credits = httpx.get(f"{OPENROUTER}/credits", headers={"Authorization": f"Bearer {manager or key}"}, timeout=TIMEOUT)
+    if credits.status_code == 200:
+        body = credits.json().get("data") or {}
+        out["credits"] = body.get("total_credits")
+        out["credits_used"] = body.get("total_usage")
+    elif credits.status_code in (401, 403):
+        out["needs"] = usagesetup.REFUSED if manager and credits.status_code == 401 else usagesetup.NO_PERMISSION
+    elif credits.status_code != 404:
+        credits.raise_for_status()
     return out
 
 
@@ -431,16 +436,42 @@ def _why(error):
     return "gave an answer we could not read"
 
 
+def _cause(name, error):
+    status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+    if status == 403 and name in NEEDS_PERMISSION:
+        return usagesetup.NO_PERMISSION
+    return usagesetup.REFUSED if status in (401, 403) else usagesetup.UNREACHABLE
+
+
+def _last_read(name):
+    """The last good read, kept across restarts so an outage still has the last live figure."""
+    try:
+        found = json.loads(settings.get(f"usage.read.{name}") or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _keep_read(name, data, at):
+    try:
+        settings.set_setting(f"usage.read.{name}", json.dumps({"data": data, "read": at}) if data else "")
+    except Exception as error:
+        logger.warning("could not keep the %s usage read: %s", name, type(error).__name__)
+
+
 def _refresh(name):
     try:
         data = FETCHERS[name]()
-        entry = {"at": time.time(), "data": data, "error": ""}
+        entry = {"at": time.time(), "data": data, "error": "", "cause": ""}
     except Exception as error:
         logger.warning("usage read from %s failed: %s", name, type(error).__name__)
-        old = _cache.get(name) or {}
-        entry = {"at": time.time(), "data": old.get("data"), "error": _why(error), "read": old.get("read")}
+        cause = _cause(name, error)
+        old = (_cache.get(name) or _last_read(name)) if cause == usagesetup.UNREACHABLE else {}
+        entry = {"at": time.time(), "data": old.get("data"), "error": _why(error), "read": old.get("read"),
+                 "cause": cause}
     else:
         entry["read"] = entry["at"]
+        _keep_read(name, data, entry["at"])
     with _guard:
         _cache[name] = entry
         _running.pop(name, None)
@@ -462,6 +493,35 @@ def provider(name, wait=False):
         worker.join(FIRST_WAIT)
     with _guard:
         return _cache.get(name)
+
+
+def recheck(name):
+    """Reads a provider again at once, for a key or permission that was just put right."""
+    if name not in SERVICES:
+        raise KeyError(name)
+    if name not in FETCHERS:
+        return
+    with _guard:
+        worker = _running.get(name)
+    if worker is not None:
+        worker.join(TIMEOUT)
+    _refresh(name)
+
+
+def _figure(live, left=None, unit="usd", since=None, typed=False, editable=False):
+    """Where a service's amount left comes from: live from the provider, or our own estimate, since
+    a moment when Marcus set it. editable says he may set it, which a live figure never allows."""
+    return {"live": live, "left": None if left is None else round(left, 4), "unit": unit, "since": since,
+            "set": typed, "editable": editable}
+
+
+def typed_left(service):
+    """{"value", "at"} of what Marcus last said is left on a service, or None."""
+    try:
+        found = json.loads(settings.get(f"usage.left.{service}") or "null")
+        return {"value": float(found["value"]), "at": float(found["at"])}
+    except (ValueError, TypeError, KeyError):
+        return None
 
 
 def _midnight(now):
@@ -554,6 +614,12 @@ def _credit_limit(left, level, bought):
                   period=f"credits-{bought:.2f}")
 
 
+def _setup(service, name, has_key, code):
+    if not has_key:
+        code = usagesetup.NO_KEY
+    return usagesetup.problem(service, code, name) if code else None
+
+
 def _claude(now):
     try:
         stored = json.loads(settings.get("limits.claude") or "{}")
@@ -636,6 +702,8 @@ def _openrouter(wait=False, now=None):
         "checked": entry.get("read"), "error": entry.get("error", ""),
         "provider": {"today": data.get("today"), "month": data.get("month"), "week": data.get("week"),
                      "total": data.get("total")} if data else None,
+        "setup": _setup("openrouter", "OpenRouter", bool(_flag("provider.openrouter.api_key")),
+                        entry.get("cause") or (data or {}).get("needs")),
     }
 
 
@@ -659,6 +727,7 @@ def _fireworks(wait=False, now=None):
             "today_tokens": data["today"]["tokens"], "month_tokens": data["month"]["tokens"],
             "models": [{"model": k, "cost": round(v, 4)} for k, v in sorted(data["month"]["models"].items(), key=lambda kv: -kv[1])],
         } if data else None,
+        "setup": _setup("fireworks", "Fireworks", on, entry.get("cause")),
     }
 
 
@@ -713,7 +782,7 @@ def _groq(now):
         "id": "groq", "name": "Groq", "does": "Whisper for Telegram voice notes", "source": "ours", "unit": "seconds",
         "source_note": "No usage API, counted by us. Cost is our estimate from the Whisper price per hour, and the rate limits are what Groq said on the last call.",
         "cost_kind": "estimate", "limits": limits, "status": _status(limits, on), "checked": at, "provider": None,
-        "error": "",
+        "error": "", "setup": _setup("groq", "Groq", on, ""),
     }
 
 
@@ -729,12 +798,32 @@ def _cartesia(now, wait=False):
         credits = float(_flag("usage.cartesia.monthly_credits") or 0)
     except ValueError:
         credits = 0
-    limits = []
-    if credits:
-        limits.append(_limit("Plan credits this period" if day else "Plan credits this month", used, credits,
-                             "characters", resets=end.timestamp(), starts=start.timestamp(),
-                             period=start.strftime("%Y-%m-%d")))
-    on = _flag("tts_provider") == "cartesia" and bool(_flag("tts_api_key"))
+    live = bool(theirs and credits)
+    typed = None if live else typed_left("cartesia")
+    if typed and typed["at"] < start.timestamp():
+        typed = None
+    left, most, period = None, credits, start.strftime("%Y-%m-%d")
+    if typed:
+        since = db.usage_totals(typed["at"]).get("cartesia") or {}
+        left = max(0.0, typed["value"] - float(since.get("units_ok") or 0))
+        most = max(credits, typed["value"]) if credits else 0
+        used = max(0.0, most - left)
+        period = f"{period}-{int(typed['at'])}"
+    elif credits:
+        left = max(0.0, credits - used)
+    limits, balance = [], None
+    if most:
+        limits.append(_limit("Plan credits this period" if day else "Plan credits this month", used, most,
+                             "characters", resets=end.timestamp(), starts=start.timestamp(), period=period))
+    elif typed:
+        balance = {"label": "Credit left", "value": round(left, 4), "unit": "characters"}
+    voice = _flag("tts_provider") == "cartesia" and bool(_flag("tts_api_key"))
+    on = voice
+    admin = bool(_flag("usage.cartesia.admin_key"))
+    cause = entry.get("cause") if admin else usagesetup.NO_PERMISSION
+    figure = None
+    if on or left is not None:
+        figure = _figure(live, left, "characters", typed["at"] if typed else None, bool(typed), not live)
     out = out_state("cartesia")
     if out and float(out["at"]) < start.timestamp():
         out = None
@@ -744,14 +833,18 @@ def _cartesia(now, wait=False):
     else:
         note = ("No admin key for Cartesia's usage API (usage.cartesia.admin_key), so counted by us: one credit per "
                 f"character spoken, everywhere his voice is made{renews}.")
-    if not credits:
+    if typed:
+        note = f"What is left was set by hand, and every character spoken since is taken off it{renews}."
+    elif not credits:
         note += " Set usage.cartesia.monthly_credits to the plan size to see what is left."
     if out:
         note += " The last call was refused for want of credits."
     return {
         "id": "cartesia", "name": "Cartesia", "does": "his voice, at the desk, on the phone and in voice notes",
         "source": "both" if theirs else "ours", "unit": "characters", "source_note": note,
-        "cost_kind": "credits", "limits": limits, "status": _status(limits, on, bool(out)),
+        "cost_kind": "credits", "limits": limits, "balance": balance, "figure": figure,
+        "setup": _setup("cartesia", "Cartesia", voice or admin, cause),
+        "status": _status(limits, on, bool(out) or left == 0 and not most),
         "checked": entry.get("read") if theirs else None, "provider": {"credits": theirs["credits"]} if theirs else None,
         "error": entry.get("error", ""), "out": out, "period_start": start.timestamp(),
         "span": "since the plan renewed" if day else "this month",
@@ -766,6 +859,7 @@ def _fish(now, wait=False):
     week = db.usage_totals(now - 7 * 86400).get("fish") or {}
     spent_week = float(week.get("cost") or 0)
     rate = spent_week / 7 / 86400 if spent_week > 0 else None
+    watch = []
     if wallet:
         credit, topped = float(wallet.get("credit") or 0), float(wallet.get("topped_up") or 0)
         balance = {"label": "Credit left", "value": round(credit, 4), "unit": "usd"}
@@ -780,31 +874,30 @@ def _fish(now, wait=False):
         spent = float((db.usage_totals(0).get("fish") or {}).get("cost") or 0) + _number("usage.fish.spent_before")
         left, level = topped_up(start, spent, _number("usage.fish.topup_at"), _number("usage.fish.topup_adds"))
         left = max(0.0, left)
-        balance = {"label": "Credit left", "value": round(left, 4), "unit": "usd"}
-        limits.append(_credit_limit(left, level, left + spent) if _number("usage.fish.topup_adds") else
-                      _limit("Credit used", round(start - left, 4), start, "usd", period=f"credits-{start:.2f}", rate=rate))
+        watch.append(_credit_limit(left, level, left + spent) if _number("usage.fish.topup_adds") else
+                     _limit("Credit used", round(start - left, 4), start, "usd", period=f"credits-{start:.2f}", rate=rate))
     if own and own.get("limit"):
         reset = own.get("reset") or "never"
-        limits.append(_limit(f"Key spend limit, {reset}" if reset != "never" else "Key spend limit",
+        watch.append(_limit(f"Key spend limit, {reset}" if reset != "never" else "Key spend limit",
                              round(float(own.get("spent") or 0), 4), float(own["limit"]), "usd", rate=rate,
                              period=f"key-{_reset_period(reset, now)}" if reset != "never" else f"key-{own['limit']:.2f}"))
-    on = bool(fishaudio.key(settings.get, keyring=False)) or bool(week.get("calls"))
+    keyed = bool(fishaudio.key(settings.get, keyring=False))
+    on = keyed or bool(week.get("calls"))
     out = out_state("fish")
+    code = entry.get("cause") or (usagesetup.NO_PERMISSION if data.get("needs") else
+                                  usagesetup.REFUSED if data.get("refused") else "")
     if wallet:
         note = "Credit from Fish Audio's wallet, bytes counted by us at the S3 Pro list price of $15 per million."
-    elif own:
-        note = ("Bytes counted by us at the S3 Pro list price of $15 per million. This key may not read the wallet, "
-                "so the limit is the key's own spend limit when it has one.")
     else:
         note = "Bytes counted by us at the S3 Pro list price of $15 per million."
-    if not wallet and start:
-        note += " Credit left is worked out from what was put in and what was spent."
     if out:
         note += " The last call was refused for want of credit."
     return {
         "id": "fish", "name": "Fish Audio", "does": "his voice first, at the desk, on the phone and in voice notes",
         "source": "both" if (wallet or own) else "ours", "unit": "bytes", "source_note": note,
         "cost_kind": "estimate", "limits": limits, "balance": balance, "status": _status(limits, on, bool(out)),
+        "watch": watch, "figure": _figure(True, balance["value"]) if wallet else None,
+        "setup": _setup("fish", "Fish Audio", keyed, code),
         "checked": entry.get("read"), "provider": {"wallet": wallet, "key": own} if (wallet or own) else None,
         "error": entry.get("error", ""), "out": out, "falls_back": _fish_has_backup(),
     }
@@ -844,6 +937,9 @@ def report(since=None, now=None, wait=False, days=None):
     for service in services:
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)
+        service.setdefault("watch", [])
+        service.setdefault("setup", None)
+        service.setdefault("figure", _figure(True) if service["limits"] or service["balance"] else None)
         service.setdefault("out", None)
         service.setdefault("plan_month", None)
         service["session"] = _span(session.get(sid), unit) if since else None
@@ -868,6 +964,34 @@ def report(since=None, now=None, wait=False, days=None):
     return {"services": services, "free": FREE, "generated": now, "since": since, "ttl": PROVIDER_TTL, "days": reach,
             "total": usageview.total(services) if reach else None,
             "chart": usageview.chart(services, reach == 1, start.timestamp(), end.timestamp()) if reach else None}
+
+
+class Live(ValueError):
+    """The provider gives this figure itself, so there is nothing to set."""
+
+
+def set_left(service, value, now=None):
+    """Keeps what Marcus says is left on a service, from now, and returns its figure. KeyError for a
+    service whose figure is never set by hand, Live while the provider gives it, ValueError for
+    anything but a number, zero or more."""
+    if service not in SETTABLE:
+        raise KeyError(service)
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= MOST_LEFT:
+        raise ValueError("what is left is a number, zero or more")
+    found = _cartesia(now or time.time(), wait=True)
+    if found["figure"] and found["figure"]["live"]:
+        raise Live(f"{found['name']} gives this figure itself, so it cannot be set by hand")
+    settings.set_setting(f"usage.left.{service}", json.dumps({"value": float(value), "at": now or time.time()}))
+    if value > 0:
+        clear_out(service)
+    return _cartesia(now or time.time())["figure"]
+
+
+def clear_left(service):
+    if service not in SETTABLE:
+        raise KeyError(service)
+    settings.set_setting(f"usage.left.{service}", "")
+    return _cartesia(time.time())["figure"]
 
 
 def warm():
@@ -916,11 +1040,28 @@ def headline(service):
     return figure, words
 
 
+def left_line(service):
+    """What is left and where the figure comes from, and why it cannot be read when it cannot."""
+    figure, problem = service.get("figure"), service.get("setup")
+    parts = []
+    if figure and figure["left"] is not None:
+        since = figure["since"]
+        basis = ("live from the provider" if figure["live"] else
+                 f"estimated since {datetime.datetime.fromtimestamp(since).strftime('%a %d %b %H:%M')}" if since
+                 else "estimated")
+        amount = _money(figure["left"]) if figure["unit"] == "usd" else _amount(figure["left"], figure["unit"])
+        parts.append(f"{amount} left, {basis}.")
+    if problem:
+        parts.append(problem["message"])
+    return " ".join(parts)
+
+
 def summary():
     lines = []
     for service in report()["services"]:
         figure, words = headline(service)
         span = "" if service["cost_kind"] == "api value" else f" {service.get('span') or 'this month'}"
-        lines.append(f"{service['name']} ({service['does']}): {figure}{span}, {words}. "
-                     f"{service['source_note']}")
+        lines.append(" ".join(part for part in (
+            f"{service['name']} ({service['does']}): {figure}{span}, {words}.",
+            left_line(service), service["source_note"]) if part))
     return "\n".join(lines)

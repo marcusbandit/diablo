@@ -29,6 +29,7 @@ MODEL = "s3-pro"
 VOICE = personas.FISH_DEFAULTS[personas.DIABLO]
 MILIM_VOICE = personas.FISH_DEFAULTS[personas.MILIM]
 PRICE_PER_BYTE = 15.0 / 1_000_000
+WALLET_SCOPE = "billing:read"
 FREE = ("s3-pro-free", "s2.1-pro-free")
 PAID_RETRY_S = 600
 LATENCIES = ("low", "normal", "balanced")
@@ -259,14 +260,23 @@ def spend(api_key, timeout=10):
 
 def account(api_key, timeout=10):
     """What Fish says about the account: the wallet when the key may read it, else the key's own
-    spend limit. {"wallet": {...} or None, "key": {...} or None}."""
+    spend limit. {"wallet": {...} or None, "key": {...} or None}, plus "needs" naming the scope when
+    the wallet was refused for want of it, or "refused" when it was refused for any other reason."""
     out = {"wallet": None, "key": None}
     try:
         out["wallet"] = balance(api_key, timeout)
     except httpx.HTTPStatusError as error:
         if error.response.status_code not in (401, 403):
             raise
-        out["key"] = spend(api_key, timeout)
+        if error.response.status_code == 403 and "scope" in error.response.text.lower():
+            out["needs"] = WALLET_SCOPE
+        else:
+            out["refused"] = True
+        try:
+            out["key"] = spend(api_key, timeout)
+        except httpx.HTTPError:
+            if "needs" not in out:
+                raise
     return out
 
 

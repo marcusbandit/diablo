@@ -1,8 +1,9 @@
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 import { doing, needsYou } from "../src/engine/derive";
 import { cause } from "../src/engine/hubload";
@@ -13,6 +14,8 @@ import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Meter } from "../src/ui/Charts";
+import { LeftControl } from "../src/ui/LeftControl";
+import { SetupNotice } from "../src/ui/SetupNotice";
 import { tintOf, UsageChart } from "../src/ui/UsageChart";
 import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, modelRows, money, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, type Usage } from "../src/usage";
 import { engine, useEngine } from "../src/useEngine";
@@ -167,7 +170,7 @@ function Spending({ u, metric, wide }: { u: Usage; metric: Counted; wide: boolea
   const all = useMemo(() => ranked(u.services, metric), [u, metric]);
   const one = all.find((s) => s.id === only);
   const list = useMemo(() => (one ? [one] : all), [one, all]);
-  if (!u.services.length) return <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text>;
+  if (!all.length) return <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text>;
   const chart = (
     <View style={{ flex: wide ? 1.7 : undefined, minWidth: 0, gap: space(2) }}>
       <Heading>{T.chart[metric][u.chart.step]}</Heading>
@@ -223,9 +226,9 @@ function LimitRow({ l, now }: { l: Limit; now: number }) {
   );
 }
 
-function Limits({ u }: { u: Usage }) {
+function Limits({ u, reload }: { u: Usage; reload: () => void }) {
   const now = useNow(true, 30_000);
-  const list = u.services.filter((s) => s.limits.length || s.balance || s.status === "out" || s.error);
+  const list = u.services.filter((s) => s.limits.length || s.balance || s.status === "out" || s.error || s.setup || s.figure?.editable);
   if (!list.length) return <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.noLimits}</Text>;
   return (
     <View style={{ gap: space(3) }}>
@@ -241,7 +244,24 @@ function Limits({ u }: { u: Usage }) {
           {s.limits.map((l, i) => (
             <LimitRow key={`${l.label}${i}`} l={l} now={now} />
           ))}
-          <Failure s={s} />
+          {s.figure ? (
+            <LeftControl
+              figure={s.figure}
+              name={s.name}
+              onSave={(value) => engine.setUsageLeft(s.id, value).then((ok) => (ok ? (reload(), null) : T.saveFailed))}
+            />
+          ) : null}
+          {s.setup ? (
+            <>
+              <SetupNotice
+                problem={s.setup}
+                onCheck={() => engine.checkUsage(s.id).then((ok) => (ok && reload(), ok))}
+              />
+              {s.checked && (s.limits.length || s.balance) ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.numbersFrom(headTime(s.checked))}</Text> : null}
+            </>
+          ) : (
+            <Failure s={s} />
+          )}
         </View>
       ))}
     </View>
@@ -301,7 +321,7 @@ export default function UsageRoom() {
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
       <MoodBlock mood={{ ...m, headline: S.rooms.usage }} label={S.state[now]} height={118} inset={insets.top} onBack={back} backLabel={S.back} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: space(1), paddingBottom: space(8) + insets.bottom }}>
+      <KeyboardAwareScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" bottomOffset={space(30)} contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: space(1), paddingBottom: space(8) + insets.bottom }}>
         <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ gap: space(5), width: "100%", maxWidth: MAX, alignSelf: "center" }}>
           <View style={{ flexDirection: wide ? "row" : "column", gap: space(2) }}>
             <View style={{ flex: wide ? 1 : undefined }}>
@@ -321,14 +341,14 @@ export default function UsageRoom() {
             </Pressable>
           ) : null}
           {show ? (
-            <View style={{ opacity: other && metric !== "limits" ? 0.5 : 1 }}>{metric === "limits" ? <Limits u={show} /> : <Spending u={show} metric={metric} wide={wide} />}</View>
+            <View style={{ opacity: other && metric !== "limits" ? 0.5 : 1 }}>{metric === "limits" ? <Limits u={show} reload={load} /> : <Spending u={show} metric={metric} wide={wide} />}</View>
           ) : !failed || starting ? (
             <View style={{ paddingVertical: space(16) }}>
               <ActivityIndicator color={color.dim} accessibilityLabel={T.loading} />
             </View>
           ) : null}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }

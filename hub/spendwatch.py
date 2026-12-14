@@ -96,11 +96,12 @@ def check(services, now, told):
         if service.get("status") == "off":
             continue
         sid, name = service["id"], service["name"]
+        limits = [*(service.get("limits") or []), *(service.get("watch") or [])]
         if service.get("out"):
-            starts = next((l.get("period") for l in service.get("limits") or [] if l.get("period")), None)
+            starts = next((l.get("period") for l in limits if l.get("period")), None)
             key = f"{sid}:out:{starts or _period({}, now)}"
             if key not in told:
-                renews = next((l.get("resets_at") for l in service.get("limits") or [] if l.get("resets_at")), None)
+                renews = next((l.get("resets_at") for l in limits if l.get("resets_at")), None)
                 until = f" until it renews on {_day(renews)}" if renews else ""
                 after = (" His voice switches to the next one in his list." if service.get("falls_back")
                          else f" Spoken replies come as text{until}.")
@@ -108,7 +109,7 @@ def check(services, now, told):
                               "line": f"{name} is out of credits and refused a call.{after}",
                               "spoken": ""})
             continue
-        for limit in service.get("limits") or []:
+        for limit in limits:
             notice = _limit_notice(service, limit, now, told)
             if notice:
                 found.append(notice)

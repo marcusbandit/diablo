@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { across, compact, costText, heightOn, logScale, modelRows, money, pace, planText, ranked, readUsage, runs, type Service, slots, stillToday, ticks, tightest, type Usage } from "../src/usage";
+import { across, compact, costText, heightOn, logScale, modelRows, money, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, ticks, tightest, type Usage } from "../src/usage";
+import { Hub } from "../src/engine/hub";
 import { CODE, FakeHub } from "./fakehub";
 import { usageReport } from "./fakeusage";
 
@@ -112,6 +113,41 @@ test("the fake hub answers the report the page reads", async () => {
     expect(readUsage(await (await ask()).json())?.days).toBe(7);
     hub.usage = "down";
     expect((await ask()).status).toBe(503);
+  } finally {
+    hub.stop();
+  }
+});
+
+test("a problem the hub sends is kept, also for a service with nothing used, which is left out of the costs", () => {
+  const u = read(7, "setup");
+  expect(of(u, "fish").setup?.link?.url).toBe("https://fish.audio/app/api-keys/");
+  expect([of(u, "fish").limits, of(u, "fish").balance, of(u, "fish").figure]).toEqual([[], null, null]);
+  expect(of(u, "openrouter").setup?.steps).toEqual([]);
+  expect([of(u, "groq").active, of(u, "groq").setup?.code]).toEqual([false, "no_key"]);
+  expect(ranked(u.services, "cost").map((s) => s.id)).not.toContain("groq");
+  expect(modelRows(u.services, "tokens").map((m) => m.service.id)).not.toContain("groq");
+  expect(of(u, "cartesia").figure).toMatchObject({ live: false, editable: true, set: false });
+});
+
+test("what is typed as left is a number, zero or more", () => {
+  expect(["0", " 40000 ", "40,000", "40 000", "1.234.567", "12,5"].map(parseLeft)).toEqual([0, 40000, 40000, 40000, 1234567, 12.5]);
+  for (const bad of ["", "-1", "abc", "1e5", "40k", "1..2", "NaN", "Infinity"]) expect(parseLeft(bad)).toBeNull();
+});
+
+test("setting, clearing and checking again reach the hub with the token", async () => {
+  const hub = new FakeHub();
+  try {
+    const paired = (await (await fetch(`${hub.base}/v1/pair`, { method: "POST", body: JSON.stringify({ code: CODE, name: "test" }) })).json()) as { token: string };
+    const api = new Hub(hub.base, paired.token, fetch);
+    hub.usage = "setup";
+    const got = async () => readUsage(await api.usage(7)) as Usage;
+    await api.setUsageLeft("cartesia", 1200);
+    expect(of(await got(), "cartesia").figure).toMatchObject({ left: 1200, set: true });
+    await api.setUsageLeft("cartesia", null);
+    expect(of(await got(), "cartesia").figure).toMatchObject({ left: 61_500, set: false, since: null });
+    await api.checkUsage("fish");
+    expect(of(await got(), "fish").setup).toBeNull();
+    await expect(new Hub(hub.base, "wrong", fetch).setUsageLeft("cartesia", 1)).rejects.toThrow();
   } finally {
     hub.stop();
   }

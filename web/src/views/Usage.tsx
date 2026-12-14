@@ -4,6 +4,7 @@ import { ago, fullDate, resetsIn } from "../lib/format";
 import { errorText, useHub } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
+import { LeftControl, SetupNotice } from "./UsageExtras";
 
 function money(value: number): string {
   return value >= 0.01 || value === 0 ? `$${value.toFixed(2)}` : `$${value.toFixed(4)}`;
@@ -129,6 +130,16 @@ export function Usage() {
                     })}
                   </div>
                 ) : null}
+
+                {s.figure ? (
+                  <LeftControl
+                    figure={s.figure}
+                    name={s.name}
+                    onSave={(value) => hub.setUsageLeft(s.id, value).then(() => (load(), true), () => false)}
+                  />
+                ) : null}
+
+                {s.setup ? <SetupNotice problem={s.setup} onCheck={() => hub.checkUsage(s.id).then(() => (load(), true), () => false)} /> : null}
 
                 <Sparkline history={s.history} />
 
