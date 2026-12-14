@@ -39,7 +39,7 @@ function useSave(onSave: Save): [boolean, (act: Record<string, unknown>) => void
 }
 
 function Trouble({ text }: { text: string }) {
-  return <Text accessibilityLiveRegion="polite" style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{text}</Text>;
+  return <Text accessibilityLiveRegion="polite" style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{text.charAt(0).toUpperCase() + text.slice(1)}</Text>;
 }
 
 const inkFor = (goal: Goal) => (goal.key in macro ? macro[goal.key as keyof typeof macro] : PLAIN);
