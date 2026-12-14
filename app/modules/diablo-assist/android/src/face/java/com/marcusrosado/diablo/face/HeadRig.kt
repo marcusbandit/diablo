@@ -5,13 +5,15 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /**
- * Which of Marcus's drawings Milim wears and how it moves: presence/milimface.js for the phone,
- * with the same rules from the same table. Her glow says whether she listens, thinks or talks, so
+ * Which drawing of her head Milim wears, or Diablo of his, and how it moves: presence/headface.js for the
+ * phone, with the same rules from the same tables. Her glow says whether she listens, thinks or talks, so
  * her face shows a feeling the whole time: the one of the sentence she is saying, of what she just
  * heard, or of the moment she is in. While she talks only the mouth moves.
+ * The same goes for him.
  */
-class MilimRig(private val table: MilimTable, private val random: Random = Random.Default) {
-  class Felt(val feeling: String, val at: Long, val reply: Boolean)
+class HeadRig(private val table: HeadTable, private val random: Random = Random.Default) {
+  /** What `who` feels about a line it heard or is about to say; the other head never wears it. */
+  class Felt(val who: String, val feeling: String, val at: Long, val reply: Boolean)
 
   /** What goes on: state is listening, thinking, speaking, trouble or asleep; saying and line name the stretch of the reply being said. */
   class Signal(val state: String, val saying: String = "", val line: String = "", val felt: Felt? = null)
@@ -34,7 +36,10 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
   var lingering = false
     private set
 
-  val drawn: MilimTable.Drawn? get() = table.faces[face]
+  val who: String get() = table.who
+  val drawn: HeadTable.Drawn? get() = table.faces[face]
+  /** The face whose eyes a blink borrows. */
+  val lids: HeadTable.Drawn? get() = table.faces[table.lids]
   val lean: Float get() = (drawn?.tilt ?: 0f) + swung
 
   private var key = ""
@@ -88,7 +93,7 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
 
   private fun want(now: Long, sig: Signal): Want? {
     val t = table.timing
-    val felt = sig.felt?.takeIf { table.feelings.containsKey(it.feeling) && now - it.at < t.react }
+    val felt = sig.felt?.takeIf { it.who == who && table.feelings.containsKey(it.feeling) && now - it.at < t.react }
     if (sig.state == "speaking") {
       // Between two clips, or while a line's feelings are still on their way, she keeps the one she is in.
       val keeps = if (talking && key.startsWith("say:")) key.removePrefix("say:") else ""

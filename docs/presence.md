@@ -190,31 +190,28 @@ Preview scenes: `call-incoming`, `call-incoming-number`, `call-dialing`, `call-a
 
 ## His face
 
-The orb is his hand-drawn face (`assets/faces`, four frames a mood, swapped every 250 ms so the
-line boils, every 700 ms while he sleeps) on a small dark disc. Two things show at once, and each
-colour means one thing.
+The orb is the drawn head of whoever is on, in a glow around its outline (The two heads, below). Two
+things show at once, and each colour means one thing.
 
-The head says who is on: Diablo's dark disc with purple horns, or Milim with her pink hair. The pill starts with the name in that colour
+The head says who is on: Diablo with his wild black hair and bone horns, or Milim with her pink pigtails. The pill starts with the name in that colour
 ("Milim · listening"). The ears write `persona` into `ears.json` the moment a name is said or the
 hub routes the turn, before the first spoken line (`ears.show_persona`).
 
-The eyes, the mouth and the ring say what he is doing. The ring stops a hair short of the horns, a
-gap cut out of the rings only, so the horns sit on top of his head. Milim has the same colours as a
-glow around her whole head (Milim's face, below).
+The glow says what he is doing.
 
-| Face, ring | Means |
+| Glow | Means |
 |---|---|
-| asleep, grey | waiting for a name |
-| listening, blue, breathing | listening |
-| expectant, blue, with a halo | speech control is on |
-| listening, brass, with a halo | dictating |
-| thinking, orange | thinking |
-| talking, green, pulsing | speaking |
-| working, moons circling | one moon per thing he works on in the background, up to 8 |
-| delighted / relieved, for under two seconds, in the colour of what he is doing | it worked / he went back |
-| sorry, red | it failed |
-| worried or resting, red | the ears are untrained or off |
-| proud, grey | holding out a card |
+| grey | waiting for a name, or holding out a card |
+| blue, breathing | listening |
+| blue, with a second outline | speech control is on |
+| brass, with a second outline | dictating |
+| orange | thinking |
+| green, quicker | speaking |
+| moons circling | one moon per thing he works on in the background, up to 8 |
+| red | it failed, or the ears are untrained or off |
+
+A moment the ears send (it worked, he went back, it failed) shows on the face for under two seconds, in
+the colour of what he is doing.
 
 Only his own running hub turns make him busy (`presence/busy.js`, tested in node by
 `tests/presence/busy.test.mjs`). The moons count what he has in flight while one runs: each
@@ -226,37 +223,25 @@ not him, and its step belongs on its card.
 They sit evenly around one orbit and turn together; one that ends fades where it was and the
 rest glide to even spacing, all in QML (`Orb.moons`).
 
-He acts in every awake state, not only while a measured line plays: the face is drawn from the
-horns, his eyes (`assets/faces/eyes/<look>`) and his mouth, with blinks every few seconds and small
-glances (`Orb.acts`, one entry per face: the eyes and mouth it rests on, the glances it makes).
-Listening has wide eyes, thinking a thinking look that glances side to side, holding out a card he
-looks at it, and the moments (delighted, sorry, relieved, surprised, confused) get their own eyes
-and mouth. When he glances left or right the mouth drifts a little the same way, about half as far
-as the pupils, the way a head turns after its eyes; while he speaks it stays where the speech puts
-it. Speech with no measured track still moves the mouth, a shape every tenth of a second. Asleep,
-resting and the wink keep their whole hand-drawn mood.
-
-While he speaks, the talking face is assembled from three of Marcus's drawings: the horns
-(`assets/faces/horns`), the eyes and brows for the clause he is saying (`assets/faces/eyes/<look>`)
-and the mouth for the sound he is saying that instant (`assets/faces/mouths/<shape>/1-3.png`).
 The voice measures where every sound and word starts in the clip itself (`voice/mouth.py`, a
 phoneme aligner on the GPU, about 30 ms a sentence, run while the previous sentence plays).
-Jev picks a look for every clause of the sentence in one call, beside the speech fetch
-(`voice/eyes.py`), and each look starts on its clause's first word. The orb plays the track
-against the wall clock, blinking every 2 to 6 seconds and half the time when the look changes.
 Every line he speaks is fetched together with its track (`Speaker.fetch_face`), so a reply uses
-all eight drawings. Only clips with no text, or no aligner, move the mouth with the loudness
-instead, which knows three of them: rest, mid and open.
+all eight mouths. Only clips with no text, or no aligner, move the mouth with the loudness
+instead, which knows three of them: rest, mid and open. The orb plays the track
+against the wall clock, blinking every 2 to 6 seconds.
 
-### Milim's face
+### The two heads
 
-Milim is her own head, not his disc with other horns: Marcus's 35 drawings of her face, his hair and
-his talking mouths (`assets/faces/milim`, cut by `design/brand/faces/milim.py`). On the desktop
-`MilimHead.qml` paints her, on the phone `MilimArt` in `Face.kt`, in the same order from back to front:
+Each of them is a drawn head, cut into layers of the same names. Milim is Marcus's 35 drawings of her
+face, his hair and his talking mouths (`assets/faces/milim`, cut by `design/brand/faces/milim.py`). Diablo
+has 12 faces, close to each other, where a raised eyebrow does most of the work (`assets/faces/diablo`, cut
+by `design/brand/faces/diablo.py`), and the talking mouths Marcus drew for him in `assets/faces/mouths`. On
+the desktop `Head.qml` paints them, on the phone `HeadArt` in `Face.kt`, in the same order from back to
+front. What follows says her, and holds for him:
 
-1. the glow around the outline of her whole head, pigtails included: a deep haze with a bright rim
+1. the glow around the outline of her whole head, pigtails or horns included: a deep haze with a bright rim
    inside it, so it reads on a dark desktop and on a white one
-2. the hair behind and her skin (`back.png`)
+2. the hair behind, his horns and the skin (`back.png`)
 3. the eyes and the mouth
 4. the hair in front with its lines (`front.png`)
 5. what floats around her: blush, sparkles, the sweat drop, the question mark (with a white outline,
@@ -279,26 +264,31 @@ consonant, which the aligner writes beside that rest, and counts when it leaves 
 them. Each sound has three takes, his drawing and two bent by a hair, and never the same one twice in a
 row.
 
-Her hair is wider than his disc, so `Orb.reach` tells `shell.qml` how far out the pill, the cards and
-the words of the central card start, and the phone's bubble keeps further off the edge for her.
+`head` in a head's `moments.json` says how wide it is (`reach`, in the orb's units) and which face's eyes a
+blink borrows (`lids`). From the width `Orb.reach` tells `shell.qml` how far out the pill, the cards and
+the words of the central card start, and the phone's bubble how far to keep off the edge.
 
-Which face is worn is worked out in `presence/milimface.js` from `moments.json`:
+Which face is worn is worked out in `presence/headface.js` from `moments.json`, a table for each:
 
 | Moment | Where the feeling comes from |
 |---|---|
 | each sentence she says | its expression cue, else Jev in one call beside the speech fetch (`hub/feelings.py`) |
 | just before she speaks | the feeling of her first sentence, the moment it is known (`feeling` in `ears.json`) |
-| while she listens or thinks | what Marcus's line stirred in her for six seconds, then a calm turn through the faces that fit, 3.8 to 6.4 seconds each |
-| after she is done | her last face stays seven seconds, then heavy lids, a yawn, one eye open, asleep |
+| while she listens or thinks | what Marcus's line stirred in her for six seconds, then a calm turn through the faces that fit, 3.8 to 6.4 seconds each for her, 5.2 to 9 for him |
+| after she is done | her last face stays seven seconds, then heavy lids, a yawn, one eye open, asleep; he goes calm, heavy-lidded, eyes closed |
 | a moment the ears send | delighted, sorry and relieved have faces of their own |
 
 From the faces that fit, she wears the one that was up the longest time ago, and every face stays at
-least 2.4 seconds; a last sentence shorter than that gets its face as it ends. So each of the 35 gets its turn: `tests/presence/milimface.test.mjs` fails when
+least 2.4 seconds; a last sentence shorter than that gets its face as it ends. So every face gets its turn: `tests/presence/headface.test.mjs` fails when
 one has no moment that can really come, and `diablo-ears faces` lists how long each has been worn,
 the ones never shown included. To give a face more room, add it to a list in `moments.json`.
 
-The phone's orb (`MilimRig.kt`) follows the same rules from the same two files. Its mouth follows the
+The phone's orb (`HeadRig.kt`) follows the same rules from the same two files. Its mouth follows the
 loudness of the clip, so a pause starts 120 ms after it goes quiet, and the feelings come with the voice in a header of `POST /v1/speech`.
+
+Without its drawings an orb is the brush face it was before: his eyes, mouth and horns from `assets/faces`
+on a dark disc with a ring in the state's colour (`Orb.acts`). The desktop shows it only until the files are
+read. `diablo-act` still draws that face, with a look per clause from `voice/eyes.py`.
 
 ### The clock
 

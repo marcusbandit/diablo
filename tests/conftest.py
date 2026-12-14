@@ -130,6 +130,16 @@ def ears_state_off_the_live_orb(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def workout_card_off_the_desk(tmp_path, monkeypatch):
+    """A "stop" in a test never reaches the workout card up on this box: it once ended a real set,
+    and the test failed on the card's answer."""
+    from voice import workcard
+
+    monkeypatch.setattr(workcard.ctl(), "CARD", tmp_path / "workout-card.json")
+    monkeypatch.setattr(workcard.ctl(), "CONTROL", tmp_path / "workout-control")
+
+
+@pytest.fixture(autouse=True)
 def live_words_off_the_real_service(tmp_path, monkeypatch):
     """A turn in a test never has its audio written down by this box's diablo-livewords."""
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))

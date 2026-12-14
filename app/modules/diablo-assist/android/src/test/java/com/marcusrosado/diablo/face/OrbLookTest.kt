@@ -75,10 +75,10 @@ class OrbLookTest {
   }
 
   @Test
-  fun theHazeAroundMilimIsDeeperThanWhatSheIsDoing() {
-    // Qt.hsva(h, s * 1.7, v * 0.8) of the listening blue and the resting grey, as presence/MilimHead.qml works it out.
+  fun theHazeAroundAHeadIsDeeperThanWhatItIsDoing() {
+    // Qt.hsva(h, s * 1.7, v * 0.8) of the listening blue and the resting grey, as presence/Head.qml works it out.
     assertEquals(0xFF367DAA.toInt(), OrbLook.haze(OrbLook.LISTENING))
-    assertEquals(0xFF798693.toInt(), OrbLook.haze(OrbLook.HER_REST))
-    assertEquals(OrbLook.HER_REST, OrbLook.herHue(FaceMood.RESTING))
+    assertEquals(0xFF798693.toInt(), OrbLook.haze(OrbLook.HEAD_REST))
+    assertEquals(OrbLook.HEAD_REST, OrbLook.headHue(FaceMood.RESTING))
   }
 }

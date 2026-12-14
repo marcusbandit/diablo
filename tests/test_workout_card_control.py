@@ -247,5 +247,14 @@ class TestHubRoute(ModuleCase):
         self.assertEqual(workout.card_command("pause", run=run)["said"], "unreachable")
 
 
+class TestTestsLeaveHisCardAlone(unittest.TestCase):
+    def test_a_stop_in_a_test_never_reaches_the_card_at_his_desk(self):
+        from voice import workcard
+
+        ctl = workcard.ctl()
+        self.assertNotIn(ctl.STATE_DIR, (ctl.CARD.parent, ctl.CONTROL.parent))
+        self.assertIsNone(workcard.handle("Stop."))
+
+
 if __name__ == "__main__":
     unittest.main()

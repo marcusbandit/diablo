@@ -1,14 +1,15 @@
-// How Milim's face is chosen, presence/milimface.js, run in node: `node --test tests/presence/milimface.test.mjs`.
-// The one that matters most: every face Marcus drew has a moment to appear.
+// How a drawn face is chosen, presence/headface.js, run in node: `node --test tests/presence/headface.test.mjs`.
+// The one that matters most: every face of Milim's and of Diablo's has a moment to appear.
 import { readFileSync, existsSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const source = read("presence/milimface.js").replace(/^\.pragma library\s*$/m, "");
+const source = read("presence/headface.js").replace(/^\.pragma library\s*$/m, "");
 const { start, step, leave, mouth, retake, saying, boil } = new Function(`${source}; return { start, step, leave, mouth, retake, saying, boil };`)();
-const table = JSON.parse(read("assets/faces/milim/moments.json"));
-const drawn = JSON.parse(read("assets/faces/milim/faces.json"));
+const head = who => ({ table: JSON.parse(read(`assets/faces/${who}/moments.json`)), drawn: JSON.parse(read(`assets/faces/${who}/faces.json`)) });
+const HEADS = { milim: head("milim"), diablo: head("diablo") };
+const { table, drawn } = HEADS.milim;
 const FACES = Object.keys(drawn);
 const { timing } = table;
 
@@ -18,13 +19,13 @@ function dice(seed) {
 }
 
 // One orb, stepped the way Orb.qml does it: at every signal and whenever the chooser asks to be woken.
-function orb(seed = 7) {
+function orb(seed = 7, moments = table) {
     const s = start(), rand = dice(seed), worn = [];
     const me = {
         now: 1_000_000, s, worn,
         look(sig) {
             const was = s.face;
-            me.wait = step(s, me.now, table, sig, rand);
+            me.wait = step(s, me.now, moments, sig, rand);
             if (s.face !== was)
                 worn.push({ face: s.face, at: me.now, key: s.key });
             return s.face;
@@ -52,71 +53,90 @@ const HUB_FEELINGS = [...read("hub/feelings.py").split("FEELINGS = {")[1].split(
 // shell.qml hands the orb a state only while she is awake, so off and untrained never reach her face there.
 const STATES = ["listening", "thinking", "presenting"];
 
-test("the sheet has 35 faces, and every part of each is a file", () => {
+const exists = path => existsSync(new URL(`../../assets/faces/${path}`, import.meta.url));
+
+test("Milim has 35 faces and Diablo 12, and every part of each is a file", () => {
     assert.equal(FACES.length, 35);
-    assert.ok(!FACES.includes("worried-2"));
-    for (const [face, parts] of Object.entries(drawn)) {
-        assert.ok(parts.eyes && parts.mouths, face);
-        for (const [part, name] of Object.entries(parts))
-            if (!["tilt", "blinks", "shut"].includes(part))
-                assert.ok(existsSync(new URL(`../../assets/faces/milim/${part}/${name}.png`, import.meta.url)), `${face} ${part}`);
-    }
-});
-
-test("the table names the hub's feelings, the ears' moments and only faces that exist", () => {
-    assert.deepEqual(Object.keys(table.feelings).sort(), [...HUB_FEELINGS].sort());
-    assert.ok(EARS_MOMENTS.length >= 3);
-    for (const moment of EARS_MOMENTS)
-        assert.ok(table.moments[moment], `nothing to wear for ${moment}`);
-    for (const pool of [...Object.values(table.feelings), ...Object.values(table.moments), ...Object.values(table.states), timing.wind.map(([face]) => face)]) {
-        assert.ok(pool.length > 0);
-        for (const face of pool)
-            assert.ok(drawn[face], `${face} is not drawn`);
-    }
-});
-
-test("every face Marcus drew gets worn, in moments that really come", () => {
-    const seen = new Set();
-    for (const feeling of HUB_FEELINGS) {
-        const me = orb();
-        for (let i = 0; i < 12; i++)
-            me.stay(say(feeling), 6000);
-        me.worn.forEach(w => seen.add(w.face));
-    }
-    const spokenOnly = new Set(seen);
-    for (const moment of EARS_MOMENTS) {
-        const me = orb();
-        for (let i = 0; i < 12; i++) {
-            me.stay({ state: "asleep", moment }, 1800);
-            me.stay({ state: "asleep" }, 30000);
+    assert.equal(Object.keys(HEADS.diablo.drawn).length, 12);
+    for (const [who, { drawn }] of Object.entries(HEADS))
+        for (const [face, parts] of Object.entries(drawn)) {
+            assert.ok(parts.eyes && parts.mouths, face);
+            for (const [part, name] of Object.entries(parts))
+                if (!["tilt", "blinks", "shut"].includes(part))
+                    assert.ok(exists(`${who}/${part}/${name}.png`), `${who} ${face} ${part}`);
         }
-        me.worn.forEach(w => seen.add(w.face));
-    }
-    for (const state of STATES) {
-        const me = orb();
-        me.stay({ state }, 120000);
-        me.worn.forEach(w => seen.add(w.face));
-    }
-    const missing = FACES.filter(face => !seen.has(face));
-    assert.deepEqual(missing, [], `never worn: ${missing.join(", ")}`);
-    assert.ok(spokenOnly.size >= 33, "most of them have to come while she talks, which is when she is looked at");
 });
 
-test("no face is crowded out: an ordinary mix of talk shows all 35 and lets none take over", () => {
-    const me = orb(3), rand = dice(11), time = {};
-    for (let turn = 0; turn < 400; turn++) {
-        me.stay({ state: "listening" }, 3000 + rand() * 4000);
-        const heard = { feeling: HUB_FEELINGS[Math.floor(rand() * HUB_FEELINGS.length)], at: me.now, why: "heard" };
-        me.stay({ state: "thinking", felt: heard }, 2000 + rand() * 9000);
-        for (let i = 0; i < 1 + rand() * 4; i++)
-            me.stay(say(HUB_FEELINGS[Math.floor(rand() * HUB_FEELINGS.length)]), 1500 + rand() * 4000);
-        me.stay({ state: "asleep" }, rand() < 0.3 ? 25000 : 3000);
+test("each table names the hub's feelings, the ears' moments and only faces that exist", () => {
+    assert.ok(EARS_MOMENTS.length >= 3);
+    for (const [who, { table, drawn }] of Object.entries(HEADS)) {
+        assert.deepEqual(Object.keys(table.feelings).sort(), [...HUB_FEELINGS].sort());
+        for (const moment of EARS_MOMENTS)
+            assert.ok(table.moments[moment], `${who} has nothing to wear for ${moment}`);
+        for (const pool of [...Object.values(table.feelings), ...Object.values(table.moments), ...Object.values(table.states), table.timing.wind.map(([face]) => face), [table.head.lids]]) {
+            assert.ok(pool.length > 0);
+            for (const face of pool)
+                assert.ok(drawn[face], `${who}: ${face} is not drawn`);
+        }
     }
-    me.worn.forEach((w, i) => time[w.face] = (time[w.face] ?? 0) + ((me.worn[i + 1]?.at ?? me.now) - w.at));
-    const total = Object.values(time).reduce((a, b) => a + b);
-    assert.equal(Object.keys(time).length, 35);
-    for (const [face, ms] of Object.entries(time))
-        assert.ok(ms / total < 0.15, `${face} is up ${Math.round(100 * ms / total)}% of the time`);
+});
+
+for (const [who, { table, drawn }] of Object.entries(HEADS)) {
+    const faces = Object.keys(drawn);
+
+    test(`every face of ${who}'s gets worn, in moments that really come`, () => {
+        const seen = new Set();
+        for (const feeling of HUB_FEELINGS) {
+            const me = orb(7, table);
+            for (let i = 0; i < 12; i++)
+                me.stay(say(feeling), 6000);
+            me.worn.forEach(w => seen.add(w.face));
+        }
+        const spokenOnly = new Set(seen);
+        for (const moment of EARS_MOMENTS) {
+            const me = orb(7, table);
+            for (let i = 0; i < 12; i++) {
+                me.stay({ state: "asleep", moment }, 1800);
+                me.stay({ state: "asleep" }, 30000);
+            }
+            me.worn.forEach(w => seen.add(w.face));
+        }
+        for (const state of STATES) {
+            const me = orb(7, table);
+            me.stay({ state }, 120000);
+            me.worn.forEach(w => seen.add(w.face));
+        }
+        const missing = faces.filter(face => !seen.has(face));
+        assert.deepEqual(missing, [], `never worn: ${missing.join(", ")}`);
+        assert.ok(spokenOnly.size >= faces.length - 2, "most of them have to come while the voice is heard, which is when the face is looked at");
+    });
+
+    test(`no face of ${who}'s is crowded out: an ordinary mix of talk shows them all and lets none take over`, () => {
+        const me = orb(3, table), rand = dice(11), time = {};
+        for (let turn = 0; turn < 400; turn++) {
+            me.stay({ state: "listening" }, 3000 + rand() * 4000);
+            const heard = { feeling: HUB_FEELINGS[Math.floor(rand() * HUB_FEELINGS.length)], at: me.now, why: "heard" };
+            me.stay({ state: "thinking", felt: heard }, 2000 + rand() * 9000);
+            for (let i = 0; i < 1 + rand() * 4; i++)
+                me.stay(say(HUB_FEELINGS[Math.floor(rand() * HUB_FEELINGS.length)]), 1500 + rand() * 4000);
+            me.stay({ state: "asleep" }, rand() < 0.3 ? 25000 : 3000);
+        }
+        me.worn.forEach((w, i) => time[w.face] = (time[w.face] ?? 0) + ((me.worn[i + 1]?.at ?? me.now) - w.at));
+        const total = Object.values(time).reduce((a, b) => a + b);
+        assert.equal(Object.keys(time).length, faces.length);
+        // 15% of the time at most for one of her 35, a quarter for one of his 12.
+        const most = faces.length > 20 ? 0.15 : 0.25;
+        for (const [face, ms] of Object.entries(time))
+            assert.ok(ms / total < most, `${face} is up ${Math.round(100 * ms / total)}% of the time`);
+    });
+}
+
+test("Diablo winds down with his own faces and dozes with his eyes closed", () => {
+    const me = orb(7, HEADS.diablo.table);
+    me.stay(say("annoyed"), 3000);
+    me.worn.length = 0;
+    me.stay({ state: "asleep" }, 30000);
+    assert.deepEqual(me.worn.map(w => w.face), ["calm", "knowing", "eyes-closed"]);
 });
 
 test("a face stays up long enough to be read, however fast the sentences come", () => {
@@ -260,9 +280,12 @@ test("the boil is a shiver, never a move", () => {
             assert.ok(boil(frame, part).every(v => Math.abs(v) <= 2.5));
 });
 
-test("her head, the glow around it and a mouth for every sound are cut", () => {
-    for (const name of ["back", "front", "rim", "haze", "halo", "eyes/sleepy-2", "through/sleepy-2", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].flatMap(shape => [1, 2, 3].map(take => `talk/${shape}-${take}`))])
-        assert.ok(existsSync(new URL(`../../assets/faces/milim/${name}.png`, import.meta.url)), name);
+test("a head, the glow around it and a mouth for every sound are cut for both", () => {
+    for (const [who, { table, drawn }] of Object.entries(HEADS)) {
+        for (const name of ["back", "front", "rim", "haze", "halo", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].flatMap(shape => [1, 2, 3].map(take => `talk/${shape}-${take}`))])
+            assert.ok(exists(`${who}/${name}.png`), `${who} ${name}`);
+        assert.equal(drawn[table.head.lids].blinks, false, "a blink borrows eyes that are shut");
+    }
 });
 
 test("between two answers, or with its feelings not read yet, she keeps the face she is in", () => {

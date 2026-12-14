@@ -79,13 +79,14 @@ in the last ten minutes (see Two personas below). `message` is the id of the rep
 expression cues go to Fish when the words are the same, and what the voice was sent is kept with it.
 `expressive` gives the words with their cues instead. The phone's
 assistant plays this, so it never speaks in a voice Android picks. No voice set up is a 503, the
-provider failing a 502, an empty text a 400 and over 4000 characters a 413. When Milim speaks the
-header `X-Face-Feelings` carries what she feels through the line, `[[share, feeling], ...]` with where
-in the clip each feeling starts from 0 to 1 (hub/feelings.py), for her drawn face. It is left out when
+provider failing a 502, an empty text a 400 and over 4000 characters a 413. The
+header `X-Face-Feelings` carries what the one who speaks feels through the line, `[[share, feeling], ...]`
+with where in the clip each feeling starts from 0 to 1 (hub/feelings.py), for the drawn face. It is left out when
 it is not known by the time the voice is.
 
-`POST /v1/feeling {"text"}` with a token answers `{"feeling"}`: what a line Marcus said stirs in Milim,
-for her face while she works on the answer, or an empty string when it stirs nothing. The desk's ears
+`POST /v1/feeling {"text", "persona"}` with a token answers `{"feeling"}`: what a line Marcus said stirs in
+the one he said it to, for the face while the answer is worked on, or an empty string when it stirs nothing.
+Without `persona` it is Milim, as the apps from before Diablo had a drawn head mean it. The desk's ears
 ask the same question themselves.
 
 Every hub speech path (this endpoint, Telegram voice replies, the `send_voice` tool) goes through

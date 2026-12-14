@@ -448,7 +448,7 @@ class ReadyCase(unittest.TestCase):
         with mock.patch.object(speaker, "_fetch", side_effect=lambda text, cfg: fetched.append(text) or b"RIFF"), \
                 mock.patch.object(tts.mouth, "face_for", return_value={}), mock.patch.object(tts.mouth, "seconds", return_value=1.0), \
                 mock.patch.object(tts.captions, "timings", return_value=([], "even")), \
-                mock.patch.object(tts.eyes, "tag_soon", return_value=lambda wait: None):
+                mock.patch.object(tts.feelings, "tag_soon", return_value=lambda wait: None):
             speaker.keep_ready(["Yes!", "Yes!"], {})
             self.assertEqual(speaker.fetch_face("Yes!", {})[0], b"RIFF")
             self.assertEqual(fetched, ["Yes!"])
