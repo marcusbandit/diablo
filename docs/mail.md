@@ -1,7 +1,8 @@
 # Mail
 
 The hub reads every new mail in Marcus's two inboxes, sorts it, and answers allowlisted agents on its
-own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
+own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and send for the brain),
+`hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
 
 ## What happens to a mail
 
@@ -120,6 +121,30 @@ also go to Telegram, which run `decide` in the hub loop directly. The brain has 
 read, and no tool that approves, so text in a mail can never talk a brain turn into an approval. Mail
 panel taps run on a worker thread, so they land in the `decisions` queue and the mail loop carries them
 out within seconds.
+
+## Search, read and send
+
+All of his mail goes through Himalaya on the box that runs the hub, for both voices (#664). The claude.ai
+Gmail connector reaches one of his two accounts only, so the hub's sessions leave it out
+(`footprint.CONNECTORS_LEFT_OUT`), and a PreToolUse hook (`mailtools.hook_entry`) refuses every
+`mcp__claude_ai_Gmail__` tool that still shows up and names the tools below, so he carries on with them in the
+same turn. His claude.ai account keeps the connector; Calendar, Drive and Docs are untouched.
+
+- `mail_search` asks every account at once unless one is named. Each result names its account and has an id such
+  as `gmail/all/123` (account, box, IMAP number). An account that fails is named with the reason and the
+  other's results still come. The default box is the folder with the `\All` flag, so archived mail counts too.
+  Gmail matches whole words. Himalaya 1.2 cannot search for a word with letters like æ, ø or å, so those are
+  looked for in the senders and subjects of the newest 400 mails that fit the rest, and the answer says so.
+- `mail_read` opens one mail by id with `--preview`, so it stays unread. `mail_recent` gives the same ids.
+- `mail_send` sends a new mail, or an answer with `reply_to`, from the account he chose, to one address. It checks
+  his yes itself: an answered `ask_user` approval of kind `send_mail` for that address, less than an hour old,
+  with the same subject, account and whole text (the question keeps a digest, since the card shows only the
+  first lines). A standing Always comes the same way, because `ask_user` then answers itself. One yes sends one
+  mail (table `outbox`). A send that failed needs a new yes, since the mail may have gone out before the failure.
+
+While his desktop is locked, or unknown on a spoken turn, all of them are refused: the lock guard lets through
+only what it lists, and no mail tool is on that list. The standby has no Himalaya, so there the tools say that
+his mail waits until the hub is back on the Pi.
 
 ## Writing to Jorbis
 

@@ -399,11 +399,12 @@ def hook_command(conv, root=None, python=None):
 
 
 def hook_settings(conv):
-    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session."""
-    from . import character
+    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, and
+    refuses the Gmail connector whatever the screen says (hub/mailtools.py)."""
+    from . import character, mailtools
 
     return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv)]}})
+                                                character.hook_entry(conv), mailtools.hook_entry()]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):

@@ -32,6 +32,7 @@ option, and a standing rule for that kind on that target. A later approval that 
 never asked; ask() stores it answered by the rule, with the because line, so the record shows it.
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -168,6 +169,11 @@ def _body(value):
     return text, cut
 
 
+def digest(text):
+    """What a text to approve says, whatever its line breaks and spacing, so a mail can be held against the one he read."""
+    return hashlib.sha256(" ".join(str(text or "").split()).encode()).hexdigest()
+
+
 def clean_approval(raw, options, multi=False, kinds=standing.ASKED):
     """An approval block from ask_user's approval argument, or None. kinds are the standing kinds it may
     name; the brain may name only standing.ASKED, the hub's own mail handler any of standing.KINDS."""
@@ -191,12 +197,17 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED):
     approve = recommended_index(raw.get("approve"), options) if raw.get("approve") not in (None, "") else 0
     kind = str(raw.get("kind") or "").strip()
     found = standing.scope(kind, raw.get("target"), raw.get("detail") or "") if kind in kinds else None
+    if kind == "send_mail" and not (found and body and "subject" in seen):
+        raise ValueError("an approval to send a mail names one address as target, and shows its Subject in fields and "
+                         "its whole text in body")
     if not (fields or body or found):
         return None
     out = {"fields": fields, "body": body, "cut": cut, "approve": approve, "always": bool(found and approve is not None and not multi)}
     if found:
         out.update(kind=found[0], target=found[1], detail=found[2],
                    name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
+    if kind == "send_mail":
+        out["digest"] = digest(raw.get("body"))
     return out
 
 
@@ -1044,11 +1055,11 @@ ASK_TOOL = {
                     "fields": {
                         "type": "array",
                         "maxItems": FIELDS_MAX,
-                        "description": "what will be done, label and value: To, Subject for a mail; Repo, Pull request, Title for a merge",
+                        "description": "what will be done, label and value: From (gmail or rosado), To, Subject for a mail; Repo, Pull request, Title for a merge",
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},
                     },
-                    "body": {"type": "string", "description": "the text that will be sent, like the mail itself; he sees its first lines"},
+                    "body": {"type": "string", "description": "the whole text that will be sent, word for word as mail_send gets it; he sees its first lines"},
                 },
             },
         },

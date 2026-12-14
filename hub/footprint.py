@@ -15,7 +15,8 @@ brain home.
     built-in tools     BUILTINS
     T3 tools           every one of every server, the ones T3 adds later too: he wants its whole
                        reach, so nothing here may deny one
-    connectors         all but CONNECTORS_LEFT_OUT
+    connectors         all but CONNECTORS_LEFT_OUT. Gmail is one: his mail goes through Himalaya
+                       (hub/mailtools.py), which also refuses the connector by hook if it shows up
     skill list         names and descriptions within SKILL_LIST_CHARS; over that the CLI keeps
                        every name and drops descriptions, so it cannot grow with each learned one
     shell output       clipped to BASH_CHARS; the CLI keeps the rest in a file and says where.
@@ -34,7 +35,7 @@ from . import charter, lockguard
 
 BUILTINS = ("Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TaskStop")
 RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
-CONNECTORS_LEFT_OUT = ("claude.ai Claude Docs", "claude.ai Google Slides")
+CONNECTORS_LEFT_OUT = ("claude.ai Claude Docs", "claude.ai Google Slides", "claude.ai Gmail")
 SKILL_LIST_CHARS = 3500
 BASH_CHARS = 12000
 

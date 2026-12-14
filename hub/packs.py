@@ -98,7 +98,7 @@ T3_GROUPS = {
         "t3_environment_preferences_update", "t3_mcp_servers_read", "t3_mcp_server_update", "t3_theme_read", "t3_theme_set",
     ),
 }
-GMAIL, CALENDAR, DRIVE = ("claude_ai_Gmail", "claude_ai_Google_Calendar", "claude_ai_Google_Drive")
+CALENDAR, DRIVE = ("claude_ai_Google_Calendar", "claude_ai_Google_Drive")
 HOUSE = {
     "t3": ("wake_*", "update_task"),
     "mail": ("mail_*", "parcels*", "emit_object"),
@@ -113,8 +113,7 @@ HOUSE = {
     "fleet": ("fleet_power", "restart_self", "wake_*", "focus_window", "stage_window"),
 }
 CONNECTED = {
-    "mail": tuple(f"mcp__{GMAIL}__{name}" for name in ("search_threads", "get_thread", "send_message", "reply"))
-    + tuple(f"mcp__{CALENDAR}__{name}" for name in ("list_events", "create_event", "update_event"))
+    "mail": tuple(f"mcp__{CALENDAR}__{name}" for name in ("list_events", "create_event", "update_event"))
     + (f"mcp__{DRIVE}__search_files", f"mcp__{DRIVE}__read_file_content"),
 }
 OTHER_CHARS = 160
