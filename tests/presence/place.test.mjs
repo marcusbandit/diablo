@@ -384,3 +384,18 @@ test("a stack taller than the screen keeps its newest card in view when asked", 
     const r = place.cardRect(face, tall, screen, 12, 12, { newest: true });
     assert.equal(r.y + tall.h, screen.h - 12);
 });
+
+test("with room on neither side it keeps off his face rather than flipping over it", () => {
+    const narrow = { w: 1080, h: 900 };
+    const rows = { x: 408, y: 422, w: 260, h: 56 };
+    const r = place.cardRect({ ...face, cx: 350, side: 28, rows }, { w: 400, h: 800 }, narrow);
+    assert.equal(r.right, true);
+    assert.ok(r.x >= 350 + face.r);
+});
+
+test("beside the central card a stack too tall keeps its newest card in view when asked", () => {
+    const panel = { x: 800, w: 900 };
+    const side = place.bubbleSide(panel, screen, 12, 12, 400);
+    assert.equal(place.bubbleRect(panel, side, 1600, 300, screen, 12, 12).y, 12);
+    assert.equal(place.bubbleRect(panel, side, 1600, 300, screen, 12, 12, true).y + 1600, screen.h - 12);
+});

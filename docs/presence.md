@@ -36,7 +36,8 @@ A due reminder's card is pinned: it has no time limit, newer cards never push it
 A card is never placed at the cursor. It opens next to the orb, below it or above it when the
 screen runs out, lined up with his side, and scales up from the point nearest him
 (`presence/place.js`, `cardRect`). A stack too tall to fit below or above him steps past the pill
-and the line under it, never over them. While a card is up the orb is up too, holding it out with his
+and the line under it, never over them, and several cards too tall for the screen together keep the
+newest one in view. While a card is up the orb is up too, holding it out with his
 proud face.
 
 ## Locked to the cursor, held with Control

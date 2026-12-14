@@ -518,7 +518,7 @@ ShellRoot {
     readonly property var answers: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
     readonly property var wordsCard: {
         const card = root.wordsDone ? null : Cap.mine(root.hubWords, root.wordsAt);
-        const here = root.active || root.moment !== "" || lingerClock.running || root.floating || root.answers.length > 0;
+        const here = root.active || root.moment !== "" || (root.followCursor && lingerClock.running) || root.floating || root.answers.length > 0;
         const inHistory = root.floating && (root.panelState.view ?? "settings") === "history";
         return card && here && !inHistory && !root.wasPutAway(card) ? card : null;
     }
@@ -1670,13 +1670,13 @@ ShellRoot {
             // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
             readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth)
             readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, Math.max(1, cardColumn.implicitHeight),
-                    panel.y + 4 + orbBox.height / 2, follow.size, follow.edge, root.cardGap)
+                    panel.y + 4 + orbBox.height / 2, follow.size, follow.edge, root.cardGap, cardModel.count > 1)
                 : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
                     r: follow.disc / 2, side: group.sideHeight / 2,
                     rows: { x: group.x + (follow.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,
                         w: group.sideWidth, h: group.sideHeight } },
                 { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, follow.size,
-                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY, newest: !!root.wordsCard })
+                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY, newest: cardModel.count > 1 })
             readonly property bool onRight: cards.spot.right
             onOnRightChanged: if (root.floating) cards.pop()
 

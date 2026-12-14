@@ -47,11 +47,12 @@ function cardRect(face, card, screen, edge, gap, flip) {
         && y < rows.y + rows.h && rows.y < y + card.h;
     if (over()) {
         const past = right ? rows.x + rows.w + gap : rows.x - gap - card.w;
+        const other = beside(!right);
         if (past >= edge && past <= screen.w - card.w - edge) {
             x = past;
-        } else {
+        } else if (other >= edge && other <= screen.w - card.w - edge) {
             right = !right;
-            x = clamp(beside(right), edge, screen.w - card.w - edge);
+            x = other;
         }
     }
     // A stack the screen pushed away from his middle has no corner beside him: all round, and
@@ -184,8 +185,8 @@ function bubbleSide(panel, screen, edge, gap, most) {
 
 // His words beside the central card, level with his face in its corner (`faceY`), pushed up when
 // they would run off the bottom. Shaped like cardRect's answer, so the stack is drawn the same way.
-function bubbleRect(panel, side, h, faceY, screen, edge, gap) {
-    const y = clamp(faceY, edge, screen.h - h - edge);
+function bubbleRect(panel, side, h, faceY, screen, edge, gap, newest) {
+    const y = newest && h > screen.h - 2 * edge ? screen.h - h - edge : clamp(faceY, edge, screen.h - h - edge);
     const moved = Math.abs(y - faceY) > 0.5;
     return {
         x: side.right ? panel.x + panel.w + gap : panel.x - gap - side.w,

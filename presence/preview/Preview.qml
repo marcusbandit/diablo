@@ -509,12 +509,12 @@ Window {
         id: cards
 
         readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth)
-        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12)
+        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12, win.shownCards.length > 1)
             : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
                 r: win.disc / 2, side: group.sideHeight / 2,
                 rows: { x: group.x + (win.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,
                     w: group.sideWidth, h: group.sideHeight } },
-            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY, newest: !!win.wordsCard })
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY, newest: win.shownCards.length > 1 })
 
         visible: win.cardsUp
         x: spot.x
