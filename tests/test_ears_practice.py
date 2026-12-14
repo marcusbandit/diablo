@@ -345,6 +345,31 @@ class SendCase(unittest.TestCase):
         self.assertTrue(practice.waiting())
         practice.WAITING.take()
 
+    def test_every_way_his_line_was_heard_goes_along(self):
+        with mock.patch.object(ears, "answer_words", return_value="") as words:
+            desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), mock.Mock(), None)
+            desk.seen = mock.Mock(desktop=None, get=lambda: (None, None))
+            desk.send(question(), practice.Answer("Mitts.", tl=timeline.Timeline("practice"), readings=["Mitts.", "三つ"]))
+        self.assertEqual(words.call_args.kwargs["readings"], ["Mitts.", "三つ"])
+        with mock.patch.object(ears, "ask", return_value=reply(question("駅"), "Yes.")) as asked:
+            ears.answer_words({}, "Mitts.", None, None, None, timeline.Timeline(), practised="q1", readings=["Mitts.", "三つ"])
+        self.assertEqual(asked.call_args.kwargs["heard"], ["Mitts.", "三つ"])
+        practice.WAITING.take()
+
+    def test_what_the_tutor_wrote_ahead_gets_its_audio_while_the_question_is_open(self):
+        speaker = mock.Mock()
+        desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), speaker, None)
+        item = question(ahead=["Right.", "駅?"], status="asking")
+        with mock.patch.object(ears.hubclient, "practice_ahead", return_value=["Umbrella up, then.", "駅?"]) as ahead:
+            desk.opened = item["id"]
+            desk.think_ahead(item, ["Right.", "駅?"])
+            self.assertIn("Umbrella up, then.", " ".join(speaker.keep_ready.call_args.args[0]))
+            speaker.reset_mock()
+            desk.opened = "the next one"
+            desk.think_ahead(item, ["Right.", "駅?"])
+        self.assertEqual(ahead.call_args.args[1], item["id"])
+        speaker.keep_ready.assert_not_called()
+
     def test_a_slow_answer_gets_one_word_while_he_waits(self):
         said = []
         for takes, fills in ((0.3, 1), (0.0, 0)):

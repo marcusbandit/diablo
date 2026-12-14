@@ -16,6 +16,9 @@ proof that he knows it, right or wrong, so such a try (how ECHO) is kept and mov
 right guess at a word he first said he did not know (how GUESS), nor a right answer to one whose answer he
 was told moments before (how TOLD by ear, TOLD_SAY when he says it himself).
 
+A word he used rightly in a line of his own (how USED) is stronger proof than the word by itself, so it counts as
+two right tries. Green still takes its separate days.
+
 A word he has met in kana and in kanji is one word: two spellings with one reading and a shared
 meaning, unless they are written with different kanji, which are then different words (home()). It
 keeps the spelling of the practice lines, else the one with the most kanji.
@@ -30,6 +33,8 @@ NEW, RED, YELLOW, GREEN = "new", "red", "yellow", "green"
 COLOURS = (GREEN, YELLOW, RED, NEW)
 ECHO, GUESS = "echo", "guess"
 TOLD, TOLD_SAY = "told", "told say"
+USED = "used"
+WEIGHT = {USED: 2}
 UNPROVEN = (ECHO, GUESS, TOLD, TOLD_SAY)
 DAYS = 3
 DAY_STARTS_S = 4 * 3600
@@ -68,7 +73,7 @@ def standing(tries, need=DAYS):
     for one in tries:
         if one["how"] in UNPROVEN:
             continue
-        run = run + [day(one["at"])] if one["right"] else []
+        run = run + [day(one["at"])] * WEIGHT.get(one["how"], 1) if one["right"] else []
     days = len(set(run))
     if days >= need:
         return GREEN, days

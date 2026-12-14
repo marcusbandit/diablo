@@ -79,6 +79,7 @@ DEFAULTS = {
     "japanese.days_per_level": "21",
     "japanese.green_days": "3",
     "japanese.coach": "off",
+    "japanese.tutor": "fireworks|accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast|medium",
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",

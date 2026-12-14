@@ -500,7 +500,6 @@ class ReturnCase(Case):
         self.take("left", said("answer"))
         state = self.ask_back("右", NOW + 60)
         self.assertIn("earlier", state["question"])
-        self.assertIn("red", state["question"])
         self.assertFalse(state["plan"]["kept"])
         self.take("right", at=NOW + 63)
         state = self.ask_back("右", NOW + 260)
@@ -548,7 +547,7 @@ class CalmCase(unittest.TestCase):
     def test_the_new_lines_are_calm(self):
         for line in (*practice_lines.EXAMPLE, *practice_lines.EXAMPLE_OPEN, *practice_lines.EXAMPLE_ENGLISH, *practice_lines.STUCK,
                      *practice_lines.NOT_YET, *practice_lines.CLOSE, *practice_lines.CLOSE_ANSWER, *practice_lines.BACK,
-                     *practice_lines.BACK_PLAIN, *practice_lines.KEPT_IT, *practice_lines.KEPT_IT_SAID, *sum(practice_lines.END.values(), ())):
+                     *practice_lines.KEPT_IT, *practice_lines.KEPT_IT_SAID, *sum(practice_lines.END.values(), ())):
             self.assertNotRegex(line, "[!" + DASHES + "]")
         for line in practice_lines.EXAMPLE_OPEN:
             self.assertNotIn("{translation}", line)

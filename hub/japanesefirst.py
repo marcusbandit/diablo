@@ -5,7 +5,7 @@ so for those turns the Japanese reading comes first (voice/stt.py at the desk, h
 sent to the hub). What he plainly said in English stays English: that he does not know, that he wants
 a hint or to skip, that practice is to end, a name, or a whole sentence. The word asked for never turns
 silence, noise or another word into a right answer: a reading counts only as what it sounds like, and a
-model is told the word only when an unbiased reading already came close to it. Whisper told Japanese may
+model is told the word only when an unbiased reading already came close to it and none is another word of practice. Whisper told Japanese may
 translate an English word, so when the English reading is the meaning asked about, only a reader that
 writes down sounds can still find the Japanese in it.
 """
@@ -67,17 +67,28 @@ def _mixed(text):
     return bool(answers.SCRIPT.search(text)) and len(answers.plain(text).split()) >= MIXED_WORDS
 
 
-def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meaning="", faithful=0):
+def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meaning="", faithful=0, kept=None):
     """The words of a clip while expect, the Japanese asked for, is open. english is the English
     reading, readers give (text, logprob) Japanese readings in the order they are trusted, or None, and
     biased is one told the expected words, asked only when another came close. meaning is the English of
-    what is asked, and the first faithful readers are those that never translate."""
-    english = str(english or "").strip()
-    if english and (answers.said_right(english, expect) == answers.RIGHT or _mixed(english) or _steers(english)):
+    what is asked, and the first faithful readers are those that never translate. kept is a list that gets every
+    reading there is, two that are alike too, the one given back first, for whoever has to make sense of them together (hub/tutor.py)."""
+    found = []
+    text = _picked(str(english or "").strip(), readers, expect, logprob, seconds, biased, meaning, faithful, found)
+    if kept is not None:
+        if text in found:
+            found.remove(text)
+        english = str(english or "").strip()
+        kept[:] = [one for one in (text, *found, *[english] * (english != text)) if one]
+    return text
+
+
+def _picked(english, readers, expect, logprob, seconds, biased, meaning, faithful, readings):
+    if english and (answers.said_right(english, expect) == answers.RIGHT or _steers(english)):
         return english
     if english and answers.matches(english, [sense.strip() for sense in SENSES.split(meaning) if sense.strip()]):
         readers, biased = readers[:faithful], None
-    readings = []
+    mixed = _mixed(english)
     for at, read in enumerate(readers):
         text, sure = read() or ("", None)
         text = str(text or "").strip()
@@ -91,15 +102,19 @@ def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meani
             continue
         if not believable(text, sure, seconds):
             continue
-        if answers.said_right(text, expect) == answers.RIGHT:
-            return text
         readings.append(text)
-    if _sentence(english, logprob) or _ordered(english):
+        if answers.said_right(text, expect) == answers.RIGHT and not mixed:
+            return text
+    if mixed or _sentence(english, logprob) or _ordered(english):
         return english
-    if biased and any(answers.said_right(text, expect) == answers.CLOSE for text in readings):
+    close = [text for text in readings if answers.near(text, expect) and not answers.another(text, expect)]
+    if biased and close and not answers.clearly_other(readings, expect):
         text, sure = biased() or ("", None)
-        if believable(text, sure, seconds) and answers.said_right(text, expect) == answers.RIGHT:
+        if believable(text, sure, seconds) and answers.near(text, expect):
+            readings.append(text.strip())
             return text.strip()
-    if answers.control(english) or not readings or english and _spelled_out(readings[0]):
+    if answers.control(english) or not readings:
         return english
-    return readings[0]
+    if close:
+        return close[0]
+    return english if english and _spelled_out(readings[0]) else readings[0]

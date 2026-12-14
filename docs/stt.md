@@ -56,7 +56,8 @@ and only English and Japanese are shown. Outside coach mode nothing changes.
 Where a practice question asks for Japanese, the ears ask for `japanese`: SenseVoice is told the speech
 is Japanese, both for the phrases shown while he talks and, with `whole`, for one reading of the
 finished clip that the answer is judged by. That reading is empty when Silero finds no speech, and the
-lone こ SenseVoice writes over a tone is dropped.
+lone こ SenseVoice writes over a tone is dropped. A second reader trained on Japanese alone goes over the same clip, a
+ReazonSpeech zipformer (int8, on the CPU), once as it is and once leaning to the word asked for. The three models hold 2 GB.
 
 Install it with `deploy/livewords-install.sh`. Without it, or with it stopped, the ears work the same
 and no words show.
@@ -117,8 +118,9 @@ whatever English sounds like it, which then read as a command or a remark. So wh
 question is one he answers in Japanese (say it in Japanese, say it after me, answer in Japanese), the
 Japanese reading comes first (hub/japanesefirst.py):
 
-- At the desk the clip is read by gvoice in English, by SenseVoice told it is Japanese (diablo-livewords),
-  and, only as far as needed, by gvoice told Japanese, on the whole clip and on the speech alone.
+- At the desk the clip is read by gvoice in English, by SenseVoice told it is Japanese and ReazonSpeech (diablo-livewords,
+  while gvoice works), and, only as far as needed, by gvoice told Japanese, on the whole clip, and on the speech alone
+  when one of those two is missing.
 - On the hub (`POST /v1/stt`, so the phone and a box without gvoice) the backend is told Japanese first
   and English only when that is not the word. It is told the expected word (`prompt`, or `keyterms` for
   ElevenLabs) only when an unbiased reading already came close to it.
@@ -127,11 +129,29 @@ The first reading that is the word asked for is taken. English stays English whe
 ("I don't know", "hint", "skip", "in a sentence", "end coach mode", also heard as code mode), holds a name, is a whole confident sentence, or
 when SenseVoice told Japanese still heard English. Silence, noise and another word are never made into
 the right answer. Whisper told Japanese can translate an English word, so when the English heard is the
-meaning asked about, only SenseVoice, which writes down sounds, can still find Japanese in the clip. A
+meaning asked about, only the two local readers, which write down sounds, can still find Japanese in the clip. A
 question that expects the English meaning is heard as before.
 
 gvoice told Japanese is not enough alone: on short real recordings it made up a sign-off and missed words
 that SenseVoice told Japanese read in 0.1 to 0.2 s, while SenseVoice left English as English.
+
+**Every reading goes along.** One text is not enough for a short word in an accent: an English F at the front of a Japanese word
+comes out as another word, or as an English one. The ears send all of them (`heard`), the hub keeps those of a clip
+it wrote down itself, and the tutor reads them together, by sound (docs/voice.md, Coach mode).
+
+**Leaning to the word** is for when a reading came close and none is clearly another word. ReazonSpeech then counts with
+the word asked for as a hotword. How much it leans (`LEAN`, 2.0) was set on 2026-12-14 on kept recordings of real
+answers, each also read while leaning to words of practice that were not said:
+
+| Lean | Right word found, of 67 | Wrong word heard, reader alone, of 1050 | Wrong word heard, with the check before it, of 6593 |
+| --- | --- | --- | --- |
+| none | 19 | | |
+| 1.5 | 24 | 3 | 0 |
+| 2.0 | 28 | | 0 |
+| 2.5 | 28 | 11 | 1 |
+| 3.5 | 31 | 14 | |
+
+The 1050 are each recording with the words most like it. The check let the reader lean at all in 55 of the 6593.
 
 ## hub/stt.py
 

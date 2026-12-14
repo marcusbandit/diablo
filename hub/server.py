@@ -135,6 +135,8 @@ class ChatIn(BaseModel):
     # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
     # app's practice page; the reply then carries "coach", the next question.
     practice: str = ""
+    # With practice: every way speech to text heard the line, the one in text first (hub/practice.py).
+    heard: Optional[list[str]] = None
     # Which client sent the line when its source alone does not say (the banditshell launcher
     # sends source desktop with client "launcher", the phone assistant source phone with "assist"),
     # how he put it in ("typed", "voice"), what the device is ("phone", "desktop", "laptop") and
@@ -563,8 +565,10 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
     try:
         expect, meaning = await asyncio.to_thread(practice.expected)
-        asked = {"expect": expect, "meaning": meaning} if expect else {}
+        readings = []
+        asked = {"expect": expect, "meaning": meaning, "readings": readings} if expect else {}
         text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, **asked)
+        practice.remember(text, readings)
     except stt.TranscriptionError as error:
         raise HTTPException(status_code=503, detail=str(error))
     return {"text": text, "language": language, "backend": backend}
@@ -1268,7 +1272,7 @@ async def practice_turn(text, body, source, aloud=None):
     if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
         # A phone sends whoever answered last with every line; only the ears send it for a name he called.
         named = bool(body.persona) and not body.practice and source != "phone"
-        found = await practice.take(text, source, client_id, named=named, item_id=body.practice)
+        found = await practice.take(text, source, client_id, named=named, item_id=body.practice, heard=body.heard or ())
     if found is None and aloud_now and practice.starts(text):
         found = await asyncio.to_thread(practice.start, persona or personas.named(text))
     if found is None:
@@ -1305,6 +1309,7 @@ class PracticeIn(BaseModel):
     persona: Optional[str] = None
     item: str = ""
     spoke: bool = False
+    heard: list[str] = []
     source: str = "app"
     client_id: Optional[str] = None
 
@@ -1340,7 +1345,7 @@ async def coach_answer(body: PracticeIn, _: dict = Depends(require_token)):
     sends it to the chat instead."""
     if not body.text.strip():
         raise HTTPException(status_code=400, detail="empty text")
-    found = await practice.take(body.text.strip(), body.source, body.client_id, item_id=body.item)
+    found = await practice.take(body.text.strip(), body.source, body.client_id, item_id=body.item, heard=body.heard)
     practice.ready()
     return practice_out(found) if found else {"reply": "", "coach": None, "other": True}
 
@@ -1348,7 +1353,14 @@ async def coach_answer(body: PracticeIn, _: dict = Depends(require_token)):
 @app.post("/v1/coach/peek")
 async def coach_peek(body: PracticeIn, _: dict = Depends(require_token)):
     """What the ears have heard so far of an answer that needs the model, so it can start on it."""
-    return {"started": bool(body.text.strip()) and practice.peek(body.item, body.text.strip())}
+    return {"started": bool(body.text.strip()) and practice.peek(body.item, body.text.strip(), heard=body.heard)}
+
+
+@app.get("/v1/coach/ahead")
+async def coach_ahead(item: str, _: dict = Depends(require_token)):
+    """What follows a plain right answer to this question, once the tutor has written it: the ears make its audio
+    while he thinks. Empty when the question is no longer open."""
+    return {"ahead": await practice.ahead(item)}
 
 
 @app.post("/v1/coach/silence")

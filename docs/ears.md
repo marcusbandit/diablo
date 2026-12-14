@@ -141,13 +141,15 @@ Practice (docs/voice.md, Coach mode) has turns of its own, with no name, no chim
 send his answer with `practice` set to the question's id, and go on until it ends, he says a name over
 it, or he goes quiet.
 
-- The audio for a right answer and the next question is made while he thinks.
+- The audio for a right answer and the next question is made while he thinks, and again when the hub's tutor has
+  written them anew (`GET /v1/coach/ahead`).
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
   matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
-  line that only repeats the question, so the meaning can still follow, 0.9 s after a no to "do you know it", and 9 s after a hum. That first
-  unsettled reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no, and 9 s after a hum. That first
+  unsettled reading goes to `POST /v1/coach/peek`, so the tutor's reply is under way by then. Both it and the answer carry
+  every way the line was heard (`heard`, docs/stt.md).
 - Every line of his goes to the hub, which always has something to say to it. Only a window without words
-  is silence. When the hub needs the model, which takes 1 to 5 s, the `filler` of the question is said
+  is silence. When the tutor takes longer than the wait, the `filler` of the question is said
   after 0.8 s, so he hears that he was heard.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
@@ -159,7 +161,9 @@ it, or he goes quiet.
 
 Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
 speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
-settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before.
+settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before. With the tutor (2026-12-14) the
+hub's part, on the Pi with lines of a real session, is 0.05 to 0.15 s for a plain right answer, as before, and 1.0 to 1.9 s for
+any other line, where Haiku took 0.7 to 5.9 s.
 
 ## Plain commands, no model
 

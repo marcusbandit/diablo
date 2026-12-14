@@ -780,17 +780,17 @@ def _start_early(clip, probe, early, noise=stt.is_noise):
     return job
 
 
-def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning=""):
+def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning="", readings=None):
     """The words in audio. fallback lets a failed gvoice hand the clip to Groq through the hub;
     only a request's final words ask for it, so checks, dictation and training never pay for a
-    cloud call. japanese says a Japanese answer was asked for, expect which and meaning its English.
-    tl gets stt_via."""
+    cloud call. japanese says a Japanese answer was asked for, expect which, meaning its English, and
+    readings a list that gets every way it was heard. tl gets stt_via."""
     TMP.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav", dir=TMP, delete=False) as handle:
         path = handle.name
     try:
         stt.write_wav(audio, wake.RATE, path)
-        heard_as = {"japanese": True, "expect": expect, "meaning": meaning} if japanese else {}
+        heard_as = {"japanese": True, "expect": expect, "meaning": meaning, "readings": readings} if japanese else {}
         text, via = stt.transcribe(path, cfg, fallback, **heard_as)
         if tl is not None:
             tl.note(stt_via=via)
@@ -800,7 +800,7 @@ def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), m
 
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
-        on_expect=None, on_intro=None, client_id=None, answering=None, practised=""):
+        on_expect=None, on_intro=None, client_id=None, answering=None, practised="", heard=()):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -811,7 +811,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the moment the hub says the full brain has the turn, on_work each time a tool starts, on_persona
     with the persona the hub gave the turn, before its first line, and on_expect with the seconds
     the hub gives the intro line it is writing to arrive. practised is the id of the practice question
-    the line answers (voice/practice.py)."""
+    the line answers (voice/practice.py), and heard every way that line was written down."""
     import base64
 
     named = personas.named(text)
@@ -828,6 +828,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         body["answering"] = answering_body(answering)
     if practised:
         body["practice"] = practised
+        if heard:
+            body["heard"] = list(heard)
     recent = commands.recent_lines()
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
@@ -1741,7 +1743,7 @@ def speaks_direct(cfg):
 
 
 def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None,
-                 answering=None, practised=""):
+                 answering=None, practised="", readings=()):
     """The words to say for one heard line, after running any desktop act. Empty: say nothing.
 
     With on_say, each sentence he writes goes there as soon as the hub has it, and the words
@@ -1806,7 +1808,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     try:
         found = ask(cfg, text, context, shot, desktop, client_id=client_id,
                     **({"answering": answering} if answering else {}),
-                    **({"practised": practised} if practised else {}),
+                    **({"practised": practised, "heard": readings} if practised else {}),
                     on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
                     **({"on_work": on_work} if on_say is not None and on_work is not None else {}),
@@ -3315,6 +3317,8 @@ class PracticeDesk:
         self.detector, self.tap = detector, tap
         self.tl = None
         self.seen = None
+        self.opened = None
+        self.readings = {}
 
     def cfg(self):
         return self.settings.get()
@@ -3334,7 +3338,17 @@ class PracticeDesk:
 
     def prepare(self, item):
         self.persona(item)
-        self.speaker.keep_ready([practice_lines.calmly(line) for line in (*item.get("ahead", []), item.get("filler")) if line], self.cfg())
+        ready = [line for line in (*item.get("ahead", []), item.get("filler")) if line]
+        self.speaker.keep_ready([practice_lines.calmly(line) for line in ready], self.cfg())
+        self.opened = item.get("id")
+        if item.get("ahead") and item.get("status") == "asking":
+            threading.Thread(target=self.think_ahead, args=(item, ready), name="practice-ahead", daemon=True).start()
+
+    def think_ahead(self, item, ready):
+        """Makes the audio of what the tutor wrote to follow a right answer, unless the question is over by then."""
+        more = hubclient.practice_ahead(self.cfg(), str(item.get("id") or ""))
+        if more and self.opened == item.get("id") and any(line not in ready for line in more):
+            self.speaker.keep_ready([practice_lines.calmly(line) for line in dict.fromkeys([*more, *ready])], self.cfg())
 
     def say(self, lines, item):
         """True when his name cut it off."""
@@ -3383,17 +3397,24 @@ class PracticeDesk:
         set_state("listening", holding=False)
         self.seen = surroundings.Snapshot()
         asked = {"japanese": True, "expect": item.get("accept") or (), "meaning": item.get("meaning") or ""} if practice.speaking(item) else {}
+        self.readings = {}
+
+        def words_in(clip, timed=None, **more):
+            heard_as = []
+            words = transcribe(clip, cfg, timed, **more, **asked, **({"readings": heard_as} if asked else {}))
+            self.readings[words] = heard_as
+            return words
 
         def settled(words):
             found = practice.settled(item, words)
             heard_as = practice.verdict(item, words)
             if not found and (heard_as == practice.answers.UNSURE or practice.answers.aside(heard_as, words, item)):
-                hubclient.practice_peek(cfg, str(item.get("id") or ""), words)
+                hubclient.practice_peek(cfg, str(item.get("id") or ""), words, self.readings.get(words) or ())
             return {"settled": found} if found else None
 
         with speakers.Hold(gap=0):
             heard = record(self.mic, cfg, reached + 0.001, self.vad, start_audio=lead,
-                           probe=lambda clip: transcribe(clip, cfg, **asked), tl=tl, early=settled,
+                           probe=words_in, tl=tl, early=settled,
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
                            noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech() or not self.may(),
                            judge=own_voice(cfg, self.tap, 0.0),
@@ -3409,14 +3430,14 @@ class PracticeDesk:
             return practice.Answer(why="not him")
         set_state("thinking", step="")
         try:
-            text = heard.text if heard.text is not None else transcribe(audio, cfg, tl, fallback=True, **asked)
+            text = heard.text if heard.text is not None else words_in(audio, tl, fallback=True)
         except Exception as error:
             log.warning("speech to text failed: %s", error)
             return practice.Answer(why="failed")
         tl.mark("text")
-        tl.note(text=text, stt_reused=heard.text is not None, recording=recordings.keep(audio, text, "practice", False))
+        tl.note(text=text, heard=self.readings.get(text) or [], stt_reused=heard.text is not None, recording=recordings.keep(audio, text, "practice", False))
         log.info("practice heard: %s", text)
-        return practice.Answer(text, tl=tl)
+        return practice.Answer(text, tl=tl, readings=self.readings.get(text) or ())
 
     def send(self, item, heard):
         """Sends his line to the hub. False when the main brain took it, so practice waits for its reply,
@@ -3432,7 +3453,7 @@ class PracticeDesk:
 
         words = answer_or_background(
             lambda say: answer_words(cfg, heard.text, context, shot, self.seen.desktop, tl, say, on_brain, say.working,
-                                     getattr(say, "expect", None), practised=str(item.get("id") or "")),
+                                     getattr(say, "expect", None), practised=str(item.get("id") or ""), readings=heard.readings),
             tl, heard.text, until=brain, until_s=PRACTICE_WAIT_S, fill=lambda: self.fill(item, cfg), fill_s=practice.FILL_S)
         if words is None:
             self.tl = None
