@@ -135,7 +135,6 @@ BASE = {
     "foot_z": (HIP_HALF, -HIP_HALF),
     "elbow_flare": 0.28,
     "knee_flare": 0.12,
-    "yaw": None,
 }
 
 
@@ -149,7 +148,7 @@ def pose(supine=False, **kw):
 def blend(a, b, t, lift=0.45):
     out = {}
     for k in a:
-        if k in ("elbows", "knees", "far", "yaw"):
+        if k in ("elbows", "knees", "far"):
             out[k] = a[k] if t < 0.5 else b[k]
         elif k == "torso":
             out[k] = angle_lerp(a[k], b[k], t)
@@ -1345,15 +1344,15 @@ def clips(move, samples=96):
 
     for i in range(samples):
         sk = move.body(move.period * i / samples)
-        if not grounded:
-            continue
-        note("head", "the floor", HEAD_RADIUS - sk["head"][1])
+        if grounded:
+            note("head", "the floor", HEAD_RADIUS - sk["head"][1])
         for box in boxes:
             note("head", "the equipment", HEAD_RADIUS - gap_to(sk["head"], box))
         for part, a, b in bones(sk):
             for j in range(13):
                 p = lerp(a, b, j / 12)
-                note(part, "the floor", -p[1])
+                if grounded:
+                    note(part, "the floor", -p[1])
                 if part.endswith("forearm") and vlen(vsub(p, b)) < GRIP:
                     continue
                 for box in boxes:
@@ -1406,7 +1405,8 @@ def off_route(move, samples=240):
         t = move.period * i / samples
         sk, limbs = move.body(t), move.limb_ends(t)
         holds = [spot for spot, used in move.holds(t) if used]
-        down = move.step(t)[1].get("fall") or move.step(t)[0].get("fall") or move.step(t)[0].get("flat")
+        a, b, u = move.step(t)[:3]
+        down = a.get("fall") or a.get("flat") or (u > 0 and b.get("fall"))
         if not down and sum(moving for _, moving in limbs.values()) > 1:
             bad.add("two limbs let go at once")
         for side, which in ((0, "right"), (1, "left")):

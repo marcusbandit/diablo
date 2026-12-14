@@ -206,6 +206,13 @@ class TestIsometricFigures(unittest.TestCase):
         self.assertTrue(figure.TRAINING["climbing"].rope)
         self.assertFalse(figure.TRAINING["bouldering"].rope)
 
+    def test_a_boulderer_missing_the_top_is_caught(self):
+        route = figure.TRAINING["bouldering"]
+        frames = [({**frame, "hands": ((50, 45, 5), (50, 45, -5))} if "top right" in frame["hands"] else frame, hold, move)
+                  for frame, hold, move in route.frames]
+        missed = figure.Route(frames, figure.BOULDER_WALL, figure.BOULDER_HOLDS, props=route.props)
+        self.assertLessEqual({"right hand holds on to nothing", "left hand holds on to nothing"}, set(figure.off_route(missed)))
+
     def test_a_climber_off_the_holds_is_caught(self):
         climb = figure.TRAINING["climbing"]
 

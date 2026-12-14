@@ -631,6 +631,7 @@ class FigureView(Gtk.DrawingArea):
 TILE_CROP = (24, 16, 144, 112)
 STAGE_CROP = (42, 0, 200, 192)
 SMALL_CROP = (34, 22, 124, 102)
+TILE_CROPS = {"bouldering": (34, 4, 124, 102)}
 LIST_TABS = {"push": "Push", "pull": "Pull", "core": "Core", "legs": "Legs", "stretches": "Stretches"}
 LIST_COLS = 6
 TOAST_MS = 12000
@@ -4265,7 +4266,7 @@ class Card:
             for i, name in enumerate(names):
                 title = catalog.ACTIVITIES[name]["name"] if key == "training" else title_case(name)
                 grid.attach(self.tile(name, title, lambda n=name, k=key: self.add_pick(k, n), tint_for(name),
-                                      crop=SMALL_CROP), i % cols, i // cols, 1, 1)
+                                      crop=TILE_CROPS.get(name, SMALL_CROP)), i % cols, i // cols, 1, 1)
             self.add_stack.add_named(grid, key)
         self.add_stack.set_margin_top(18)
 
