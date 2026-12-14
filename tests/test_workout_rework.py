@@ -164,6 +164,46 @@ class TestIsometricFigures(unittest.TestCase):
     def test_all_moves_pass_ik_and_slide_checks(self):
         self.assertEqual(figure.check(), [])
 
+    def test_dips_hang_between_two_separate_bars(self):
+        for name in ("dips", "assisted dips"):
+            move = figure.MOVES[name]
+            (x0, x1, top, z), = [a for kind, *a in move.props if kind == "rails"]
+            self.assertFalse([b for b in figure.solids(move.props) if b[3] == top and b[4] < 0 < b[5]], name)
+            for i in range(24):
+                sk = figure.skeleton_3d(move.at(move.period * i / 24))
+                for side, bar in ((0, z), (1, -z)):
+                    hand = sk["limbs"][side]["arm"][2]
+                    self.assertTrue(x0 < hand[0] < x1 and abs(hand[1] - top) <= 1 and abs(hand[2] - bar) <= 1, (name, i))
+                    elbow, shoulder = sk["limbs"][side]["arm"][1], sk["limbs"][side]["arm"][0]
+                    self.assertLess(elbow[0], max(hand[0], shoulder[0]) + 0.5, (name, i))
+                    for joint in sk["limbs"][side]["leg"]:
+                        self.assertLess(abs(joint[2]), z - 1, (name, i))
+                        if name == "dips":
+                            self.assertGreater(joint[1], 1.5, i)
+
+    def test_a_body_through_a_table_is_caught(self):
+        dips = figure.MOVES["dips"]
+        table = figure.Move(dips.frames, props=(("table", 36, 60, 26),))
+        parts = {part for part, what in figure.clips(table) if what == "the equipment"}
+        self.assertLessEqual({"near thigh", "far thigh", "back"}, parts)
+
+    def test_a_hand_holding_on_to_nothing_is_caught(self):
+        dips = figure.MOVES["dips"]
+        self.assertEqual(figure.loose(figure.Move(dips.frames, props=(("box", 70, 80, 10),))), ["near hand", "far hand"])
+
+    @unittest.skipUnless(figure.cairo, "needs cairo")
+    def test_equipment_in_front_hides_the_body_and_behind_does_not(self):
+        box = figure.prop_layer((("box", 40, 56, 20),), figure.ISO_YAW, figure.ISO_PITCH)[1]
+
+        def hidden(x, y, z):
+            (px, py), _ = figure.project((x, y, z))
+            near = box[int(py) * figure.W + int(px)]
+            return near is not None and near > figure.nearness((x, y, z), figure.ISO_YAW, figure.ISO_PITCH) + figure.LIMB
+
+        self.assertTrue(hidden(48, 8, -14))
+        self.assertFalse(hidden(48, 8, 14))
+        self.assertFalse(hidden(48, 22, 0))
+
     def test_wide_and_diamond_pushups_have_distinct_3d_hand_width(self):
         w_sk = figure.skeleton_3d(figure.MOVES["wide push-ups"].at(0))
         d_sk = figure.skeleton_3d(figure.MOVES["diamond push-ups"].at(0))
