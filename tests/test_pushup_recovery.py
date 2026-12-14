@@ -155,41 +155,41 @@ class TestReportedRecovery(RecoveryCase):
 
 class TestRotation(RecoveryCase):
     def days(self, count, answer=None, per_day=11, **over):
-        """The moves each session asked for, per_day of them a day from late morning on."""
+        """The move each session asked for, per_day of them a day from late morning on."""
         cfg, entries, came = config(self.m, session_every_min=45, session_every_max=60, **over), list(self.log), []
         for i in range(count * per_day):
             now = NOW + DAY * (1 + i // per_day) - 9 * 3600 + i % per_day * 3900
-            offer = self.m.options(cfg, entries, now)
-            names = [offer[0]["exercise"], *offer[0]["with"]]
-            came.append(names)
-            for n, name in enumerate(names):
-                o = next(o for o in offer if o["exercise"] == name)
-                entries += answer(name, o, now + n * 60) if answer else sets(name, now + n * 60, o["goal"], circuit=f"c{i}")
+            lead = self.m.options(cfg, entries, now)[0]
+            came.append(lead["exercise"])
+            entries += answer(lead["exercise"], lead, now) if answer else sets(lead["exercise"], now, lead["goal"])
         return came
 
-    def test_every_move_comes_up_every_day_and_never_twice_in_a_row(self):
+    def test_every_family_comes_up_every_day_and_every_move_within_days(self):
         for mode in ("schedule", "mixed"):
-            came = self.days(5, mode=mode)
-            for day in range(5):
-                self.assertEqual({name for names in came[day * 11:day * 11 + 11] for name in names}, set(MOVES), mode)
-            self.assertTrue(all(not set(a) & set(b) for a, b in zip(came, came[1:])), came)
+            came = self.days(6, mode=mode)
+            for day in range(6):
+                today = {rounds.family(name) for name in came[day * 11:day * 11 + 11]}
+                self.assertLessEqual(set(rounds.DAILY), today, mode)
+            self.assertEqual(set(came), set(MOVES), mode)
+            self.assertTrue(all(a != b for a, b in zip(came, came[1:])), came)
 
     def test_the_body_parts_take_turns(self):
-        came = [{catalog.hurt_part(name) for name in names} for names in self.days(5)]
-        self.assertLessEqual(sum(bool(a & b) for a, b in zip(came, came[1:])), 5, came)
+        came = [catalog.hurt_part(name) for name in self.days(5)]
+        self.assertLessEqual(sum(a == b for a, b in zip(came, came[1:])), 5, came)
 
     def test_a_skipped_move_is_still_owed_the_same_day(self):
         skipped = set()
 
         def answer(name, o, now):
-            if name in ("dips", "squats") and name not in skipped:
+            if rounds.family(name) in ("dips", "legs") and name not in skipped:
                 skipped.add(name)
                 return sets(name, now, count=1, result="skip", did=0)
             return sets(name, now, o["goal"])
 
         came = self.days(1, answer)
-        for name in ("dips", "squats"):
-            self.assertGreaterEqual(sum(name in names for names in came), 2, came)
+        self.assertEqual(len(skipped), 2)
+        for name in skipped:
+            self.assertGreaterEqual(came.count(name), 2, came)
 
     def test_the_log_keeps_every_move_he_tabbed_past(self):
         answers = iter([json.dumps({"result": "skip", "exercise": "squats", "swapped": ["dips", "plank", 7]})])
@@ -208,6 +208,7 @@ class TestRotation(RecoveryCase):
         for mode in ("schedule", "mixed"):
             cfg = config(self.m, mode=mode)
             self.assertEqual(self.m.options(cfg, mine, NOW)[-1]["exercise"], "dips")
+            self.assertNotIn("dips", rounds.Round(cfg, MOVES, mine, NOW, self.m.day_of).owed)
             tomorrow = rounds.Round(cfg, MOVES, mine, NOW + DAY, self.m.day_of)
             self.assertIn("dips", tomorrow.owed)
 
@@ -226,11 +227,11 @@ class TestHubPlan(ModuleCase):
             (self.state / "overview.json").write_text(json.dumps(self.m.overview(entries, NOW)))
         (self.state / "log.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries))
 
-    def test_dips_and_every_other_move_come_once_before_any_comes_twice(self):
+    def test_the_scheduled_plan_rotates_and_reaches_every_move(self):
         self.overview(daily_push_ups())
-        slots = workout.plan_slots(now=NOW, days=7)
+        slots = workout.plan_slots(now=NOW, days=7, per_day=6)
         names = [slot["exercise"] for slot in slots]
-        self.assertEqual(sorted(names[:len(MOVES)]), sorted(exercises.resolve(move) for move in MOVES))
+        self.assertEqual(set(names), {exercises.resolve(move) for move in MOVES})
         self.assertTrue(all(a != b for a, b in zip(names, names[1:])), names)
         with mock.patch.object(workout.time, "time", return_value=NOW):
             self.assertIn("Dips: 3 sets of", workout.call("workout_plan", {"days": 5}))

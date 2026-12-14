@@ -1,5 +1,5 @@
-"""Every move on his list comes up once a day (#653): whole days at the desk, run through the real card loop
-with only the clock, the screen and the lock faked."""
+"""The day draws one move from each family on his list and the variant rotates (#658): whole days at the desk, run
+through the real card loop with only the clock, the screen and the lock faked."""
 
 import contextlib
 import datetime as dt
@@ -24,8 +24,9 @@ import schedule
 from test_pushup_rename import load_pushup
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
-MOVES = ["push-ups", "wide push-ups", "diamond push-ups", "pike push-ups", "dips", "inverted rows", "wide inverted rows",
-         "scapular rows", "squats", "lunges", "calf raises", "wall sit", "plank", "hollow hold", "v-ups", "dead bugs", "side plank"]
+MOVES = ["push-ups", "diamond push-ups", "pike push-ups", "dips", "tuck planche", "inverted rows", "wide inverted rows",
+         "scapular rows", "squats", "lunges", "cossack squats", "calf raises", "plank", "hollow hold", "v-ups", "dead bugs", "side plank"]
+DAILY, RARE = set(rounds.DAILY), {"calves", "planche"}
 DAY_ONE = dt.datetime(2026, 3, 2)
 
 
@@ -123,145 +124,239 @@ class Desk:
                 out.setdefault(key, []).append(name)
         return [list(dict.fromkeys(names)) for names in out.values()]
 
+    def today(self):
+        return schedule.day_plan(self.m.load_config(), self.m.read_log(), self.now - 1, self.m.day_of)["round"]
+
     def left(self):
-        cfg = self.m.load_config()
-        return schedule.day_plan(cfg, self.m.read_log(), self.now - 1, self.m.day_of)["round"].owed
+        return self.today().owed
+
+    def asked(self, day):
+        """What the day's cards led with before they turned extra, in order."""
+        on = DAY_ONE.date() + dt.timedelta(days=day)
+        return list(dict.fromkeys(offer[0]["exercise"] for when, offer, _ in self.cards if self.m.day_of(when) == on
+                                  and offer[0].get("gentle_for") != "extra" and not offer[0].get("stretch")))
 
 
 NORMAL = {"away": [(13, 14), (19, 20.25)]}
 
 
-def areas(session):
-    return {rounds.group(name) for name in session}
+def kinds(names):
+    return {rounds.family(name) for name in names}
 
 
 class RoundCase(unittest.TestCase):
     def assertAreasMove(self, desk, day):
-        """No session repeats the area of the one before it while another area was still to come."""
-        sessions = desk.sessions(day)
-        for i in range(1, len(sessions)):
-            still = set(MOVES) - {name for s in sessions[:i] for name in s}
-            if {rounds.group(name) for name in still} - areas(sessions[i - 1]):
-                self.assertFalse(areas(sessions[i - 1]) & areas(sessions[i]), (i, sessions))
+        """No card works the body area of the one before it."""
+        groups = [rounds.group(name) for name in desk.asked(day)]
+        self.assertTrue(all(a != b for a, b in zip(groups, groups[1:])), desk.asked(day))
+
+
+class TestRotation(RoundCase):
+    def weeks(self, count=14, **over):
+        desk = Desk(self, **over)
+        for day in range(count):
+            desk.day(day, **NORMAL)
+        return desk, [desk.asked(day) for day in range(count)]
+
+    def test_every_day_has_one_of_each_daily_family_and_one_of_the_others(self):
+        desk, days = self.weeks()
+        for day, names in enumerate(days):
+            self.assertEqual(len(names), 6, names)
+            self.assertEqual(len(kinds(names)), 6, names)
+            self.assertLessEqual(DAILY, kinds(names))
+            self.assertEqual(desk.done(day), set(names))
+            self.assertAreasMove(desk, day)
+            self.assertIn("dips", names[:5] if day < 2 else names[:3])
+            self.assertEqual(rounds.family(names[0]), "push-ups")
+
+    def test_the_variant_changes_every_day_and_the_plain_one_comes_most(self):
+        _, days = self.weeks()
+        for family, plain in (("push-ups", "push-ups"), ("rows", "inverted rows"), ("legs", "squats"), ("core", "plank")):
+            came = [next(n for n in names if rounds.family(n) == family) for names in days]
+            self.assertTrue(all(a != b for a, b in zip(came, came[1:])), came)
+            self.assertTrue(all(came.count(plain) >= came.count(n) for n in came), came)
+            self.assertEqual(set(came), {n for n in MOVES if rounds.family(n) == family})
+
+    def test_the_odd_ones_are_never_two_days_running_and_nothing_waits_long(self):
+        _, days = self.weeks(21)
+        for name in MOVES:
+            on = [day for day, names in enumerate(days) if name in names]
+            gaps = [b - a for a, b in zip(on, on[1:])]
+            self.assertLessEqual(max(gaps), 8, (name, on))
+            if name != "dips":
+                self.assertGreaterEqual(min(gaps), 2, (name, on))
+        for family in RARE:
+            on = [day for day, names in enumerate(days) if family in kinds(names)]
+            self.assertTrue(all(b - a == 2 for a, b in zip(on, on[1:])), (family, on))
+
+    def test_a_missed_day_skips_nothing(self):
+        for missed in range(3, 7):
+            desk, _ = self.weeks(missed)
+            desk.now = at(missed, 12)
+            planned = set(desk.left())
+            for day in range(missed + 1, missed + 3):
+                desk.day(day, **NORMAL)
+            self.assertLessEqual(planned, {*desk.asked(missed + 1), *desk.asked(missed + 2)})
+
+    def test_an_added_move_joins_its_familys_turns(self):
+        desk, _ = self.weeks(4)
+        desk.m.edit_list(add=["wide push-ups", "jumping jacks", "ring dips"])
+        came = []
+        for day in range(4, 12):
+            desk.day(day, **NORMAL)
+            came.append(desk.asked(day))
+        self.assertTrue(any("wide push-ups" in names for names in came[:2]), came)
+        self.assertTrue(any("jumping jacks" in names for names in came[:3]), came)
+        for names in came:
+            self.assertEqual(len([n for n in names if rounds.family(n) == "push-ups"]), 1, names)
+            self.assertLessEqual(len(names), 7)
+
+    def test_every_move_pushup_knows_has_a_fitting_family(self):
+        for name in (*catalog.EXERCISES, *catalog.LOGGED):
+            self.assertIn(name, rounds.FAMILY)
+        for name, want in (("ring dips", "dips"), ("spiderman push-ups", "push-ups"), ("sissy squats", "legs"), ("towel rows", "rows"),
+                           ("straddle planche", "planche"), ("seated calf raises", "calves"), ("seated leg curls", "legs"), ("bench step-ups", "legs"), ("incline bench rows", "rows")):
+            self.assertEqual(rounds.family(name), want)
+
+    def test_a_day_for_one_area_takes_more_than_one_of_a_family(self):
+        desk = Desk(self, split=dict.fromkeys(schedule.WEEKDAYS, "core"))
+        desk.day(0, **NORMAL)
+        self.assertEqual(len(desk.asked(0)), rounds.FOCUS_MOVES)
+        self.assertGreaterEqual(len([n for n in desk.asked(0) if rounds.family(n) == "core"]), 4)
+
+    def test_the_next_days_in_the_plan_rotate_too(self):
+        desk = Desk(self)
+        week = list(desk.m.overview([], desk.now)["plan"]["week"].values())
+        for a, b in zip(week, week[1:]):
+            self.assertEqual(len(b["moves"]), 6)
+            self.assertEqual({rounds.family(n) for n in set(a["moves"]) & set(b["moves"])}, {"dips"})
 
 
 class TestNormalDay(RoundCase):
-    def test_the_whole_list_comes_up_and_every_day_starts_fresh(self):
+    def test_the_gaps_are_the_configs_and_a_card_is_one_exercise(self):
         desk = Desk(self)
-        for day in range(5):
+        for day in range(3):
             gaps = desk.day(day, **NORMAL)
-            self.assertEqual(desk.done(day), set(MOVES), day)
-            self.assertAreasMove(desk, day)
             self.assertTrue(all(45 <= gap <= 60 for gap in gaps), gaps)
-            first = desk.sessions(day)[:4]
-            self.assertIn("push-ups", first[0])
-            self.assertTrue(any("dips" in s for s in first), first)
+            for names in desk.sessions(day):
+                self.assertEqual(len(names), 1, names)
+        sets = [e["set_no"] for e in desk.m.read_log() if e.get("session_id")]
+        self.assertEqual(sets[:6], [1, 2, 3, 1, 2, 3])
 
-    def test_a_session_pairs_different_areas_and_shares_out_the_sets(self):
-        desk = Desk(self)
-        desk.day(0, **NORMAL)
-        for names in desk.sessions(0):
-            self.assertLessEqual(len(names), rounds.MOST_MOVES)
-            self.assertEqual(len(areas(names)), len(names), names)
-        self.assertEqual([rounds.sets_each(3, n) for n in (1, 2, 3)], [3, 2, 1])
-
-    def test_paired_moves_take_turns_so_one_rests_while_the_other_works(self):
-        desk = Desk(self)
-        desk.day(0, end=12)
-        names = [said["exercise"] for _, _, said in desk.cards[:4]]
-        self.assertEqual(names, [names[0], names[1]] * 2)
-        self.assertNotEqual(names[0], names[1])
-
-    def test_a_day_of_skips_swaps_and_lost_cards_still_offers_everything(self):
-        cards = iter(range(10000))
-
+    def test_a_skipped_or_lost_move_comes_back_and_a_swapped_one_as_a_sibling(self):
         def answer(offer, desk):
-            turn, lead = next(cards) % 12, offer[0]
-            if turn == 2 and len(offer) > 1:
-                return {"result": "skip", "exercise": lead["exercise"]}
-            if turn == 5 and len(offer) > 1:
-                return {"result": "done", "did": offer[1]["goal"], "exercise": offer[1]["exercise"], "swapped": [lead["exercise"]]}
-            if turn == 8:
+            lead, turn = offer[0]["exercise"], len(desk.cards)
+            if turn == 0:
+                return {"result": "skip", "exercise": lead}
+            if turn == 1:
                 return None
-            return {"result": "done", "did": lead["goal"], "exercise": lead["exercise"]}
+            if turn == 2:
+                other = next(o for o in offer if rounds.family(o["exercise"]) == "dips")
+                return {"result": "done", "did": 5, "exercise": other["exercise"], "swapped": [lead]}
+            return {"result": "done", "did": 5, "exercise": lead}
 
         desk = Desk(self, answer)
-        for day in range(6):
-            desk.day(day, **NORMAL)
-            self.assertEqual(desk.offered(day), set(MOVES), day)
-            had = desk.offers(day)
-            for i, (name, did, _) in enumerate(had[:len(had) * 2 // 3]):
-                if not did:
-                    self.assertTrue(any(n == name and d for n, d, _ in had), (day, name))
+        desk.day(0, **NORMAL)
+        skipped, lost, swapped = (offer[0]["exercise"] for _, offer, _ in desk.cards[:3])
+        self.assertIn(skipped, desk.done(0))
+        self.assertIn(lost, desk.done(0))
+        self.assertNotIn(swapped, desk.asked(0)[3:])
+        self.assertEqual(kinds(desk.done(0)) & DAILY, DAILY)
+        self.assertEqual(desk.left(), [])
+
+    def test_a_family_of_one_he_swapped_away_still_comes_back(self):
+        desk = Desk(self, exercises=["dips", "squats"])
+        had = [{"ts": at(0, 12), "result": "done", "exercise": "squats", "did": 5, "reps": 5, "swapped": ["dips"]}]
+        self.assertEqual(rounds.Round({}, ["dips", "squats"], had, at(0, 13), desk.m.day_of).owed, ["dips"])
 
     def test_restarts_neither_repeat_a_move_nor_stretch_the_gap(self):
         desk = Desk(self)
         for day in range(3):
             desk.day(day, restarts=[11.5, 12.4, 15.1, 15.2, 18, 21.7, 23.3], **NORMAL)
-            self.assertEqual(desk.done(day), set(MOVES), day)
+            self.assertEqual(len(desk.asked(day)), 6)
+            self.assertEqual(desk.done(day), set(desk.asked(day)))
             self.assertAreasMove(desk, day)
             self.assertLessEqual(min(when for when, _, _ in desk.cards if when >= at(day, 11)), at(day, 11) + 10 * MINUTE)
 
-    def test_once_the_list_is_done_the_rest_is_extra_and_a_pass_is_free(self):
+    def test_once_the_day_is_done_its_moves_come_again_as_extra(self):
         desk = Desk(self)
         desk.day(0, start=8, end=26)
         self.assertEqual(desk.left(), [])
         extra = [offer[0] for _, offer, _ in desk.cards if offer[0].get("gentle_for") == "extra" and not offer[0].get("stretch")]
         self.assertTrue(extra)
         self.assertEqual(extra[0]["why"], desk.m.EXTRA_WHY)
+        self.assertLessEqual({o["exercise"] for o in extra}, set(desk.asked(0)))
+        self.assertFalse(kinds(o["exercise"] for o in extra) & RARE)
 
 
 class TestOtherDays(RoundCase):
-    def test_a_short_day_fits_what_it_can_and_names_the_rest(self):
-        desk = Desk(self)
-        desk.day(0, start=21, end=25.5)
+    def test_a_short_day_names_the_rest_and_the_next_one_starts_with_it(self):
+        desk = Desk(self, first=[])
+        desk.day(0, start=23, end=25.5)
         done, left = desk.done(0), desk.left()
-        self.assertGreaterEqual(len(done), 12)
-        self.assertEqual({*done, *left}, set(MOVES))
-        self.assertIn("push-ups", done)
-        self.assertIn("dips", done)
+        self.assertTrue(done and left)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(desk.m, "hypr_env", lambda: {}):
             desk.now -= 60
             desk.m.cmd_status(mock.Mock(json=False))
-        self.assertIn(f"{len(done)} of {len(MOVES)} moves done", out.getvalue())
+        self.assertIn(f"{len(done)} of {len(done) + len(left)} of today's exercises done", out.getvalue())
         for name in left:
             self.assertIn(name, out.getvalue())
-
-    def test_what_a_short_day_left_out_leads_the_next_one(self):
-        desk = Desk(self, first=[])
-        desk.day(0, start=23, end=25.5)
-        left = desk.left()
-        self.assertTrue(left)
         desk.day(1, **NORMAL)
-        self.assertEqual(desk.done(1), set(MOVES))
-        self.assertIn(desk.sessions(1)[0][0], left)
+        self.assertIn(rounds.family(desk.asked(1)[0]), kinds(left))
 
-    def test_sets_he_logs_himself_are_that_moves_turn(self):
+    def test_days_of_three_cards_still_reach_every_family(self):
         desk = Desk(self)
-        desk.day(0, logs=[(11.01, "dips"), (11.02, "plank")], **NORMAL)
-        self.assertEqual(desk.done(0), set(MOVES))
-        before_extra = [offer[0]["exercise"] for _, offer, _ in desk.cards if offer[0].get("gentle_for") != "extra"]
-        self.assertNotIn("dips", before_extra)
-        self.assertNotIn("plank", before_extra)
+        for day in range(8):
+            desk.day(day, start=22.75)
+        self.assertEqual(kinds(name for day in range(8) for name in desk.done(day)), DAILY | RARE)
+        for day in range(8):
+            self.assertEqual(rounds.family(desk.asked(day)[0]), "push-ups")
+
+    def test_sets_he_logs_himself_are_that_familys_turn(self):
+        desk = Desk(self)
+        desk.day(0, logs=[(11.01, "dips"), (11.02, "side plank")], **NORMAL)
+        self.assertFalse(kinds(desk.asked(0)) & {"dips", "core"})
+        self.assertEqual(kinds(desk.done(0)) & DAILY, DAILY)
+
+    def test_switching_over_in_the_middle_of_a_day_repeats_nothing(self):
+        desk = Desk(self)
+        had = ["dips", "calf raises", "v-ups", "hollow hold", "plank", "wide inverted rows"]
+        for i, name in enumerate(had):
+            desk.m.log_event(ts=at(0, 11) + i * 60, reps=5, did=5, exercise=name, result="done", session_id=f"desk-{i}", set_no=1, circuit="day-1")
+        desk.now = at(0, 12)
+        self.assertEqual(kinds(desk.left()), {"push-ups", "legs"})
+        self.assertEqual(kinds(desk.today().done), {"dips", "calves", "core", "rows"})
+        desk.day(0, start=12)
+        self.assertEqual(kinds(desk.asked(0)), {"push-ups", "legs"})
 
     def test_a_part_he_said_hurts_stays_protected_and_the_rest_still_come(self):
         desk = Desk(self)
         desk.m.LOG.write_text(json.dumps({"ts": at(0, 10), "result": "hurt", "part": "legs"}) + "\n")
         desk.day(0, **NORMAL)
-        self.assertNotIn("squats", desk.offered(0))
-        safe = {name for name in MOVES if rounds.group(name) != "legs"}
-        self.assertLessEqual(safe, desk.done(0))
+        self.assertFalse({"legs", "calves"} & kinds(desk.offered(0)))
+        self.assertLessEqual(DAILY - {"legs"}, kinds(desk.done(0)))
 
-    def test_a_day_away_from_midday_still_gets_the_whole_list_offered(self):
+    def test_what_he_did_still_counts_once_that_part_hurts(self):
+        desk = Desk(self)
+        for i, name in enumerate(("push-ups", "dips", "tuck planche")):
+            desk.m.log_event(ts=at(0, 11) + i * 60, reps=5, did=5, exercise=name, result="done")
+        desk.m.log_event(ts=at(0, 11.5), result="hurt", part="push")
+        desk.now = at(0, 12)
+        self.assertEqual(kinds(desk.today().done), {"push-ups", "dips", "planche"})
+        self.assertEqual(kinds(desk.left()), {"rows", "legs", "core"})
+
+    def test_a_day_away_from_midday_still_gets_all_of_it(self):
         desk = Desk(self)
         desk.day(0, away=[(12, 15), (18, 20)])
-        self.assertEqual(desk.offered(0), set(MOVES))
+        self.assertEqual(len(desk.asked(0)), 6)
 
     def test_one_move_left_on_the_list_still_makes_cards(self):
-        desk = Desk(self, exercises=["squats"])
-        desk.day(0, **NORMAL)
-        self.assertEqual(desk.done(0), {"squats"})
+        for name in ("squats", "calf raises"):
+            desk = Desk(self, exercises=[name])
+            for day in range(2):
+                desk.day(day, **NORMAL)
+                self.assertEqual(desk.done(day), {name})
 
 
 class TestMidSession(RoundCase):
@@ -272,8 +367,8 @@ class TestMidSession(RoundCase):
         desk.m.log_answer({"result": "done", "did": 5, "exercise": "push-ups", "goal": 5}, None, {"session_id": "desk-1", "set_no": 1})
         return desk
 
-    def session(self, desk, *others):
-        return desk.m.run_session(desk.m.load_config(), None, "push-ups", "desk-1", None, others=others, circuit="day-1")[0]
+    def session(self, desk):
+        return desk.m.run_session(desk.m.load_config(), None, "push-ups", "desk-1", None)[0]
 
     def test_a_part_that_starts_to_hurt_is_left_alone_for_the_rest_of_it(self):
         desk = self.desk(None)
@@ -282,23 +377,12 @@ class TestMidSession(RoundCase):
         def hurting(args, env=None, stop=None):
             if not desk.bubbles:
                 desk.now += 1
-                desk.m.log_hurt("pull")
+                desk.m.log_hurt("push")
             return overlay(args, env, stop)
 
         desk.m.overlay = hurting
-        self.session(desk, "inverted rows", "hollow hold")
-        self.assertEqual({said["exercise"] for _, _, said in desk.cards}, {"hollow hold"})
-
-    def test_a_swapped_move_is_not_next_in_the_same_session(self):
-        desk = Desk(self, sets=3)
-        cfg = desk.m.load_config()
-        desk.now = at(0, 21)
-        for i, o in enumerate(offer := desk.m.options(cfg, [], desk.now)):
-            self.assertFalse(set(o["with"]) & {before["exercise"] for before in offer[:i]}, o)
-        answers = iter([{"result": "done", "did": 5, "exercise": offer[1]["exercise"], "swapped": [offer[0]["exercise"]]}])
-        desk.answer = lambda offer, _: next(answers, {"result": "done", "did": 5, "exercise": offer[0]["exercise"]})
-        desk.m.remind(cfg)
-        self.assertNotIn(offer[0]["exercise"], [said["exercise"] for _, _, said in desk.cards])
+        self.assertIn("push-ups is off", self.session(desk))
+        self.assertEqual(desk.cards, [])
 
     def test_rest_day_and_trained_count_on_every_card(self):
         for said, kept in (({"result": "rest"}, "rest"), ({"result": "trained"}, "session")):
@@ -403,7 +487,7 @@ class TestDaemon(RoundCase):
             return "done"
 
         fakes = {"remind": remind, "speaking": lambda *_: False, "hypr_env": lambda: {}, "busy_why": lambda *_a, **_k: "",
-                 "pending_rest_timer": lambda *_: None, "run_intro": lambda *_a, **_k: None}
+                 "discord_call": lambda *_: False, "meal_card_up": lambda *_: False, "pending_rest_timer": lambda *_: None, "run_intro": lambda *_a, **_k: None}
         with contextlib.ExitStack() as stack:
             for name, fake in fakes.items():
                 if hasattr(m, name):
@@ -483,8 +567,8 @@ class TestList(RoundCase):
         cfg = desk.m.load_config()
         desk.m.log_answer({"result": "done", "did": 5, "exercise": "squats", "goal": 5}, None, {"session_id": "desk-1", "set_no": 1})
         desk.m.edit_list(remove=["squats"])
-        desk.m.run_session(cfg, None, "squats", "desk-1", None, others=("plank",), circuit="day-1")
-        self.assertEqual({said["exercise"] for _, _, said in desk.cards}, {"plank"})
+        desk.m.run_session(cfg, None, "squats", "desk-1", None)
+        self.assertEqual(desk.cards, [])
 
     def test_a_card_back_from_a_snooze_leaves_out_what_he_took_off(self):
         cfg = self.m.load_config()

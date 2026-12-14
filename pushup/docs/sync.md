@@ -28,7 +28,7 @@ One JSON object a line, appended by pushup on banditbox only. Never edit it from
 
 - A card's set: `{"ts", "exercise", "reps", "did", "result"}`, plus `session_id` and `set_no` when
   the card is a session of several sets, and `swapped`, the moves he tabbed past on that card.
-  Moves that shared a session also carry one `circuit` id between them. `reps` is the goal, `did` what got done;
+  A few lines from December 2026 carry a `circuit` id, from when moves shared a session. `reps` is the goal, `did` what got done;
   `result` is `done`, `skip`, `pass` (a rest day or bonus card let go, never held against you) or `lost`
   (the card died). Holds count seconds.
 - A set logged by hand: `{"ts", "exercise", "did", "result": "manual", "source"}`.
@@ -57,9 +57,10 @@ pushup's rules. `schema` goes up when a field changes meaning.
   it mainly works. `sessions` is `[{day, what, groups}]` with `day` an index into those lists, `moves`
   the move behind most of each group's sets, `recent` the last seven days newest first as
   `{date, sets, lines}`.
-- `plan`: today from the weekly split. `focus`, `label`, `reason`, `rest`, `gentle`, `moves` (the order the
-  cards offer them in), `round` (`done`, `left` and `next`, the moves of the next session; null on a rest
-  day), `list` (the daily list, `[{id, group, needs}]` with `needs` the gear it lacks), `stretches`, `needs` (the gear
+- `plan`: today from the weekly split. `focus`, `label`, `reason`, `rest`, `gentle`, `moves` (the day's own, one from each
+  family, what it still owes first), `round` (the same split into `done` and `left`, and `next`, the next card's move; null
+  on a rest day), `list` (every move that takes turns, `[{id, group, family, daily, needs}]` with `daily` true when the family comes
+  up every day and `needs` the gear it lacks), `families` (the family of every move pushup knows), `daily_families`, `stretches`, `needs` (the gear
   every other move lacks), `week` (the same by date for the next seven
   days), and `hurting_muscles` and `hurting_tendons`, the spots he said hurt. `recovery` is the config's
   setting: `reported`, or `estimated`, the only one where `sore_parts` and `sore_tendons` (guessed
@@ -131,5 +132,5 @@ first, within seconds of syncing in:
 
     {"id": "diablo-3c4d5e6f7a8b", "ts": 1793903800, "logged": 1793903800, "result": "config", "add": ["wall sit"], "remove": ["dips"], "source": "diablo"}
 
-- `add` and `remove` change the daily list, or the stretches for a stretch. The last move left stays.
+- `add` and `remove` change the list, or the stretches for a stretch. The last move left stays.
 - `split`, `goals` and `gear` replace those settings; a partial `split` only changes the days it names.

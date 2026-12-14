@@ -10,14 +10,18 @@ overlay layer, so it lands on top of fullscreen video and games.
   you lack never comes up. Holds count seconds. Each plays
   as a looping pixel figure next to a front and back body map of the muscles it hits.
   "Another exercise" (or Tab) swaps to the next one with its own goal.
-- The list is the day. Every move on it comes up once a day, and each day starts fresh. A move has had its
-  turn once a set of it has reps in it, from a card or logged by hand; one you skip, swap away or lose
-  comes back later the same day. Each session stays off the body area of the one before it (push, pull,
-  core, legs) while another is still owed. When more moves are owed than there are sessions left before
-  `day_ends`, two or three moves from different areas share a session and take turns: two sets each in a pair, one
-  each in a three. Push-ups and dips come early (`first` in the config, an order only). Once the list is
-  done the next cards are extra, and passing one costs nothing. `pushup status` shows what is done and what
-  is still to come, so a short day says what it left out.
+- The list rotates. Each day takes one exercise from each family on it (`rounds.py`). Push-ups, dips, rows, legs and core
+  come every day, and which push-up, row, leg or core move it is changes from day to day. Calves, planche, lever,
+  arms and cardio come about every other day, half of those families at a time.
+- The move done least recently is next, worked out from the log, and the plain one of a family (push-ups, squats)
+  counts each day double, so it comes about twice as often as the odd ones. A day he misses skips nothing. A move added to the list joins the
+  family its name belongs to.
+- A family has had its turn once a set of it has reps in it, from a card or logged by hand. One you skip or lose comes
+  back later the same day, and one you swap away comes back as another move of its family. Each session stays off the body area of the one
+  before it (push, pull, core, legs) while another is still owed. Push-ups and dips come early (`first` in the config, an order
+  only). Once the day's exercises are done the next cards are extra: the same ones again, and passing one costs nothing. `pushup
+  status` shows what is done and what is still to come. What a short day left out leads the next one.
+- A day the split narrows to one area takes more than one move from a family, five in all.
 - Remove (X) on the card takes its move off the list, with Undo (Z) under the card. Add exercises (A)
   opens the whole list, the moves on it lit up, one tab a body area and one for stretches. `pushup exercises
   off burpees` does the same from a terminal, and Diablo from anywhere ("take dips off my list").
@@ -66,7 +70,7 @@ overlay layer, so it lands on top of fullscreen video and games.
   day only a little less, and from the fourth the card stops easing further and says to rest it or
   have it looked at. `pushup hurt off arms` when it's better.
 
-- A card is a session: three sets of a move, or a pair or three of them taking turns. The card says which set it is ("SET 1 OF 3")
+- A card is a session: three sets of a move. The card says which set it is ("SET 1 OF 3")
   and how many. Log the set and a small bubble in the top right corner counts down a 90 second rest,
   then the next set comes with its goal worked out again, since a tired arm does fewer. The bubble
   takes no keyboard and covers nothing else, and the videos the set paused play again until the
