@@ -967,7 +967,7 @@ def astray(question, about="", to=None, skip=None, unheard=(), spoken=False):
     the question it was heard after, to the persona he spoke to, skip the id the line is already stored under,
     unheard the ids of replies that are stored but not said to him yet. A spoken line answers a message the
     hub sent by itself only when that was said aloud or the line was heard right after it."""
-    from . import approval, heard as listening, proactive
+    from . import approval, followup, heard as listening, proactive
 
     asker = asked_by(question)
     reply = db.get_message(question["message"]) if question.get("message") else None
@@ -976,6 +976,11 @@ def astray(question, about="", to=None, skip=None, unheard=(), spoken=False):
     cut = (reply.get("meta") or {}).get("cut_off")
     if reply["id"] in unheard or isinstance(cut, dict) and not asks_it(" ".join(cut.get("heard") or []), question):
         return "he spoke before he had heard the question to its end"
+    meta = reply.get("meta") or {}
+    place = meta.get("voice_place") or {}
+    if spoken and listening.aloud(meta) == "part" and place.get("word") and \
+            not asks_it(followup.first_words(reply["text"], int(place["word"])), question):
+        return "only part of that reply was said, and the question was not in it"
     if spoken and not about and reply.get("source") not in approval.HIS and listening.aloud(reply.get("meta")) in (None, "none"):
         return "the question was written to him and not said, so his spoken line may be about something else"
     if to and asker and personas.valid(to) not in (None, asker):

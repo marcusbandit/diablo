@@ -9,7 +9,8 @@ Each of them has their own burst of answers (voice/burst.py). The floor says who
 - An answer to an order he gave before he turned to the other one is late: it says what it is about first, and
   is short. One he cut off by calling the other one goes on later, from the clause he was stopped in, within
   RESUME_S; after that it stays in the chat only. A clause shorter than CLAUSE_WORDS, such as the "One," of an
-  option, belongs to what follows it.
+  option, belongs to what follows it. A question he was stopped in is asked again whole, since an answer to half
+  of one may be an answer to something else.
 """
 
 import re
@@ -108,13 +109,18 @@ def lead(who, kind, about=""):
     return lines[f"{kind}_topic"].format(topic=about) if about else lines[kind]
 
 
+def is_question(line):
+    return str(line or "").rstrip("\"')]\u201d\u2019\u300d\u300f").endswith(("?", "\uff1f"))
+
+
 def _keys(text):
     return [(re.sub(r"[^\w]", "", word.lower()), word) for word in str(text or "").split()]
 
 
 def rest_of(lines, heard):
     """The lines he has not heard, from what was handed to the voice and what he heard of it. A line he was
-    stopped inside goes on from the start of that clause, so no clause he heard whole comes twice."""
+    stopped inside goes on from the start of that clause, so no clause he heard whole comes twice, and a
+    question begins again."""
     left = [key for line in heard for key, _ in _keys(line) if key]
     out = []
     for line in lines:
@@ -128,6 +134,10 @@ def rest_of(lines, heard):
             left = left[len(keys):]
             continue
         if keys[:len(left)] != left:
+            out.append(line)
+            continue
+        if is_question(line):
+            left = []
             out.append(line)
             continue
         at, count = 0, len(left)

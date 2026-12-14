@@ -11,8 +11,8 @@ before the hub has stored the reply, so it waits here for up to PENDING_S.
 The report also says how much of the reply was played: all, part (some of it was left to the chat, or no
 voice could say it), short (summed up), cut (he stopped it) or none. The reply keeps that as meta.aloud, the
 only thing a client may call it spoken by. A later report never takes back what was heard before. A reply
-he cut off by calling the other persona goes on later (voice/floor.py): once he has heard it to its end, it
-is no longer cut off (hub/cutoffs.py). Until then the mark stays, since a yes may lean on it (questions.astray).
+he cut off by calling the other persona goes on later (voice/floor.py): once he has heard it to its end,
+and every question in it whole, it is no longer cut off (hub/cutoffs.py). Until then the mark stays, since a yes may lean on it (questions.astray).
 """
 
 import difflib
@@ -66,6 +66,16 @@ def to_the_end(text, said):
     return bool(keys) and reached(keys, said) >= len(keys) - 1
 
 
+def questions_heard(text, said):
+    """Whether he heard every question of the reply whole, in one go."""
+    heard = f" {' '.join(key for line in said for key, _ in words(line))} "
+    for part in re.split(r"(?<=[.!?\uff1f\u3002])\s+|\n+", re.sub(r"```.*?```", "\n", str(text or ""), flags=re.S)):
+        asked = " ".join(key for key, _ in words(part))
+        if asked and re.search(r"[?\uff1f]\W*$", part) and f" {asked} " not in heard:
+            return False
+    return True
+
+
 def place(text, said):
     """{"text", "word", "words"}: the last words heard, enough of them to be found once in the reply, and how
     many of its words that is. None when nothing of it was heard, or all of it was."""
@@ -111,7 +121,8 @@ def _say(message_id, state, now, said=()):
     if had == state or had and STATES[had] > STATES[state]:
         return False
     db.set_aloud(message_id, {"state": state, "at": now})
-    if (state == "all" or state == "part" and to_the_end(message["text"], said)) and (message["meta"] or {}).get("cut_off"):
+    over = state == "all" or state == "part" and to_the_end(message["text"], said)
+    if over and (message["meta"] or {}).get("cut_off") and questions_heard(message["text"], said):
         db.clear_message_cut(message_id)
     return True
 

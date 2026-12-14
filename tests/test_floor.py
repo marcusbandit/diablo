@@ -369,6 +369,15 @@ class TestTakingTurns(FloorCase):
         states = [call.kwargs["state"] for call in desk.hub.report_place.call_args_list if call.kwargs["client_id"] == "garden"]
         self.assertEqual(states[-1], "part", "he never heard all of it")
 
+    def test_a_late_answer_keeps_its_question_wherever_it_stands(self):
+        desk = self.desk
+        long = " ".join(f"Shelf number {n} of the shed has been empty since spring." for n in range(1, 7))
+        desk.asks(0, D, "shed", 10, f"{long} Shall I clear the shed? It frees two shelves.")
+        desk.asks(4, M, "milk", 3, "Two litres.")
+        desk.run(60)
+        self.assertEqual(desk.said(D)[-2:], [ears.REST_IN_CHAT, "Shall I clear the shed?"])
+        self.assertEqual([window[1] for window in desk.windows], [D])
+
     def test_a_late_answer_leaves_out_that_it_was_starting(self):
         desk = self.desk
         desk.asks(0, D, "logs", 8, "The logs are clean.", first=((3, "On it, checking the logs now."),))
@@ -436,6 +445,11 @@ class TestRest(unittest.TestCase):
 
     def test_a_word_or_two_left_is_nothing_to_come_back_for(self):
         self.assertEqual(floor.rest_of(["The roses need water, right now."], ["The roses need water, right"]), [])
+
+    def test_a_question_he_was_stopped_in_is_asked_again_whole(self):
+        line = "Shall I stop the lamps now, or the fans?"
+        self.assertEqual(floor.rest_of([line, "It takes a minute."], ["Shall I stop the lamps now,"]), [line, "It takes a minute."])
+        self.assertEqual(floor.rest_of([line, "It takes a minute."], [line]), ["It takes a minute."])
 
     def test_only_a_title_that_says_something_is_a_topic(self):
         self.assertEqual(floor.topic("Sorting the book shelves."), "Sorting the book shelves")

@@ -406,22 +406,25 @@ def lines_of(reply):
 
 def opening(reply, room):
     """(lines, whether that is all of it): the sentences of a reply that fit in room characters, at least
-    one, and the question it ends on when the cut would have left that out. A Japanese paragraph without
+    one, and the last question it asks when the cut would have left that out. A Japanese paragraph without
     spaces is one line, so a first line longer than the room is cut at the last stop inside it."""
     lines = lines_of(reply)
     end = stop_in(lines[0], room) if len(lines[0]) > room else 0
     if end and lines[0][end:].strip():
-        return [str(lines[0][:end]).strip()], False
+        return [str(lines[0][:end]).strip(), *last_question(lines[1:])], False
     size, fits = 0, 0
     for line in lines:
         size += len(line) + 1
         if fits and size > room:
             break
         fits += 1
-    kept = lines[:fits]
-    if fits < len(lines) and lines[-1].rstrip("\"')]\u201d\u2019\u300d\u300f").endswith(("?", "\uff1f")):
-        kept.append(lines[-1])
+    kept = lines[:fits] + last_question(lines[fits:])
     return kept, len(kept) == len(lines)
+
+
+def last_question(lines):
+    """The last of these lines that asks something, in a list, or []."""
+    return [line for line in lines if floor.is_question(line)][-1:]
 
 
 def plan(jobs, whole=False):
