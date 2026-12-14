@@ -230,6 +230,53 @@ all eight mouths. Only clips with no text, or no aligner, move the mouth with th
 instead, which knows three of them: rest, mid and open. The orb plays the track
 against the wall clock, blinking every 2 to 6 seconds.
 
+### Japanese
+
+Japanese is said mora by mora, with one mouth for each (`voice/morae.py`), also for a Japanese word
+inside an English line. Every word moves by the rules of its own script, and romaji the voice says as
+Japanese counts as Japanese (`mouth.as_said`). Until 2026-12-14 the English reader got the kana and
+answered "Japanese letter" for each one, so the face mouthed those two words once per character:
+31.5 mouth changes a second inside the Japanese words of five mixed lines, 5.4 for every mora. It is
+5.2 a second now, 0.9 for every mora. The cues of English and Danish lines did not change.
+
+OpenJTalk (pyopenjtalk, which the local voice already uses) reads the kanji and hears は as wa. The table
+then gives each mora the mouth of its vowel:
+
+| Vowel | Drawing | |
+|---|---|---|
+| あ | `open` | |
+| い | `ee` | |
+| う | `oo` | |
+| え | `mid` | |
+| お | `oo` | the nearest there is: a round mouth about twice the size of `oo` is not drawn yet |
+| ん, っ | `h`, nearly closed | after い and う the mouth stays as it is |
+
+- The lips close (`rest`) for ま, ば, ぱ and ヴ, and for an ん or っ right before one of them.
+- わ and ふ start on the small round mouth. No other consonant has a mouth of its own.
+- Small ゃ ゅ ょ and ァ ィ ゥ ェ ォ belong to the mora before them, whose vowel they replace.
+- A long vowel (ー, おう, the えい of せんせい) and a vowel said twice hold one mouth. The い of ている is a word of its
+  own and shows.
+- い and う between two voiceless sounds, as in した, and the す that ends です and ます are not voiced. They
+  get no mouth, and the one before them holds.
+- A mouth shows for at least 80 ms, two drawings at 24 frames a second, else it is skipped. Closed lips
+  always show, for at least 50 ms.
+
+Where the rules come from:
+
+- Miyazaki and Nakashima, "The Codification of Distinctive Mouth Shapes and the Expression Method of Data
+  Concerning Changes in Mouth Shape when Uttering Japanese", IEEJ Transactions C 129(12), 2009
+  (https://www.jstage.jst.go.jp/article/ieejeiss/129/12/129_12_2108/_article/-char/en). Lip readers see six
+  shapes, the five vowels and closed lips. Their table of every mora and their rules for ん, っ and repeated
+  shapes are the base here. They also give さ, た, な, や and ら a short い or う shape first, which is left
+  out: it is gone before a drawing can be read.
+- TOONIQ's lip sync chart for Japanese animation (https://tooniq.co.jp/tools/lipsync-chart/): the same five
+  vowels, a nearly closed mouth for ん, and 2 to 4 frames a character at 24 frames a second.
+- VOICEVOX's phonemes (https://github.com/VOICEVOX/voicevox_engine, `tts_pipeline/phoneme.py`), from
+  OpenJTalk: a mora ends in a, i, u, e, o, N (ん) or cl (っ), with A I U E O for the silent vowels.
+- VRM 1.0's mouth presets (https://github.com/vrm-c/vrm-specification, `expressions.md`): aa, ih, ou, ee, oh.
+
+The phone has no aligner. Its mouth follows the loudness in every language, so it never had this fault.
+
 ### The two heads
 
 Each of them is a drawn head, cut into layers of the same names. Milim is Marcus's 35 drawings of her

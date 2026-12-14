@@ -21,10 +21,6 @@ class LanguageTest(unittest.TestCase):
         self.assertEqual([c for c, _ in eyes.clauses(text)], ["こんにちは、", "マーカスさん。", "今日は。"])
         self.assertEqual(mouth.spaced("hej, med dig.", "da"), "hej, med dig.")
 
-    @unittest.skipUnless(__import__("importlib").util.find_spec("pykakasi"), "pykakasi not installed")
-    def test_kanji_read_as_kana(self):
-        self.assertEqual(mouth.kana("作りました"), "つくりました")
-
     def test_danish_and_spanish_sounds_have_mouths(self):
         self.assertEqual(mouth.shape("ø"), "oo")
         self.assertEqual(mouth.shape("y"), "oo")

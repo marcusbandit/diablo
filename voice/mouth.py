@@ -6,7 +6,8 @@ miss the audio by 40 to 130 ms (measured 2026-11-11, issue #227). So the known t
 against the clip itself with a phoneme CTC model (wav2vec2 trained on espeak sounds), which
 finds where each sound starts. When the model is missing or the clip has no text (a cached
 acknowledgement), the mouth follows the loudness of the clip instead: still in sync, only
-three shapes.
+three shapes. Japanese, also a word of it inside an English line, is timed mora by mora with one
+mouth for each (voice/morae.py).
 
 A track is a list of (seconds from clip start, shape). While a clip plays, the track sits in
 ~/.local/state/diablo/mouth.json with the wall clock time the sound starts, and the faces
@@ -15,10 +16,13 @@ play it against their own clock.
 The shapes are Marcus's drawings in assets/faces/mouths/<shape>/: rest (m b p, silence),
 open (vowels), mid (s t k n and most consonants), fv, oo (w r oo), l (l th), ee (ee y), h.
 """
+import difflib
 import io
+import itertools
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 import time
@@ -27,7 +31,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import state as vstate
+from hub import pronunciation, saying
+
+from . import morae, state as vstate
 
 log = logging.getLogger("diablo.mouth")
 logging.getLogger("phonemizer").setLevel(logging.ERROR)
@@ -41,9 +47,9 @@ CONSONANT_GONE = 0.08
 FRAME = 0.04           # loudness fallback resolution
 
 VOWELS = set("aɑæʌɔoɒɐəɛeɪɜᵻäɤ")
-# The languages Marcus speaks, as espeak names them. Japanese is read through kana first, since
-# espeak cannot read kanji.
-LANGS = {"en": "en-us", "da": "da", "es": "es", "ja": "ja"}
+# The languages Marcus speaks, as espeak names the one that reads their Latin letters. Japanese script
+# is read by voice/morae.py in all of them: espeak spells it out, "Japanese letter" for every kana.
+LANGS = {"en": "en-us", "da": "da", "es": "es", "ja": "en-us"}
 _PUNCTUATION = ".,!?;:\"'()、。！？「」『』…"
 
 
@@ -158,6 +164,7 @@ class Aligner:
             self._blank = self._proc.tokenizer.pad_token_id
             with torch.inference_mode():  # the first pass on a GPU pays its warm-up, here and not in a reply
                 self._model(torch.zeros(1, 16000, device=self._device))
+            morae.warm()
             self._ready = True
             log.info("mouth aligner ready on %s in %.1f s", self._device, time.monotonic() - started)
         except Exception:
@@ -174,22 +181,43 @@ class Aligner:
             phone = phone[1:]
         return phone if phone in self._vocab else None
 
+    def _phonemes(self, word, espeak):
+        """espeak's sounds for a word. The tokenizer never notes which language its reader was last
+        switched to, so without this one Danish line left every English one after it read as Danish."""
+        tokenizer = self._proc.tokenizer
+        if tokenizer.phonemizer_lang != espeak:
+            tokenizer.init_backend(espeak)
+            tokenizer.phonemizer_lang = espeak
+        return tokenizer.phonemize(word, phonemizer_lang=espeak).split()
+
     def _targets(self, text, lang="en"):
-        """The sounds to find, and for each the index of its word in text.split()."""
-        ids, words = [], []
+        """The sounds to find, for each the index of its word in text.split(), and for each the mora
+        sound it is (morae.Sound), or None for one that is not Japanese."""
+        ids, words, beats = [], [], []
         espeak = LANGS.get(lang, "en-us")
-        for index, word in enumerate(text.split()):
-            word = word.strip(_PUNCTUATION)
-            if not word:
+
+        def add(index, phone, beat=None):
+            phone = self._phone(phone)
+            if phone:
+                ids.append(self._vocab[phone])
+                words.append(index)
+                beats.append(beat)
+
+        for index, word in enumerate(as_said(text, lang)):
+            counted = lang == "ja" and morae.number(word)
+            if not morae.japanese(word) and not counted:
+                word = word.strip(_PUNCTUATION)
+                for phone in self._phonemes(word, espeak) if word else []:
+                    add(index, phone)
                 continue
-            if lang == "ja":
-                word = kana(word)
-            for phone in self._proc.tokenizer.phonemize(word, phonemizer_lang=espeak).split():
-                phone = self._phone(phone)
-                if phone:
-                    ids.append(self._vocab[phone])
-                    words.append(index)
-        return ids, words
+            for is_japanese, part in [(True, word)] if counted else morae.runs(word):
+                if is_japanese:
+                    for beat in morae.sounds(morae.read(part)):
+                        add(index, beat.phone, beat)
+                elif any(c.isalnum() for c in part):
+                    for phone in self._phonemes(part.strip(_PUNCTUATION), espeak):
+                        add(index, phone)
+        return ids, words, beats
 
     def _viterbi(self, logp, ids):
         """CTC forced alignment over the blank-interleaved targets: the frame each target first wins."""
@@ -242,7 +270,7 @@ class Aligner:
             try:
                 samples, rate = _pcm(wav_bytes)
                 at16 = np.interp(np.arange(0, len(samples), rate / 16000), np.arange(len(samples)), samples).astype(np.float32)
-                ids, word_of = self._targets(text, lang)
+                ids, word_of, beats = self._targets(text, lang)
                 if not ids or len(at16) < 1600:
                     return None
                 torch = self._torch
@@ -254,15 +282,30 @@ class Aligner:
                     return None
                 per = len(at16) / 16000 / logp.shape[0]
                 tokens = self._proc.tokenizer.convert_ids_to_tokens(ids)
-                timed = [(f * per, shape(tok)) for f, tok in zip(starts, tokens) if f is not None]
+                timed = [(f * per, shape(tok), beat) for f, tok, beat in zip(starts, tokens, beats) if f is not None]
                 word_starts = [None] * len(text.split())
                 for f, w in zip(starts, word_of):
                     if f is not None and word_starts[w] is None:
                         word_starts[w] = round(f * per, 3)
-                return closed(timed), word_starts
+                return closed(mixed(timed)), word_starts
             except Exception:
                 log.exception("aligning a clip failed, this one follows loudness")
                 return None
+
+
+def mixed(timed):
+    """[(start, shape)] from the sounds of a line, [(start, shape, morae.Sound or None), ...]: each stretch
+    of Japanese at the pace of its morae, every other sound as it is."""
+    out = []
+    for is_japanese, group in itertools.groupby(enumerate(timed), key=lambda item: item[1][2] is not None):
+        group = list(group)
+        if not is_japanese:
+            out += [(at, s) for _, (at, s, _) in group]
+            continue
+        after = group[-1][0] + 1
+        until = timed[after][0] if after < len(timed) else None
+        out += morae.paced([(at, beat.shape, beat.lips, beat.long) for _, (at, _, beat) in group], until)
+    return out
 
 
 def closed(timed):
@@ -284,20 +327,28 @@ def closed(timed):
 _aligner = Aligner()
 
 
-_kakasi = []
-
-
-def kana(text):
-    """Japanese text with its kanji read out in hiragana, which espeak can say. The reader
-    loads its dictionaries once."""
-    if not _kakasi:
-        try:
-            import pykakasi
-        except ImportError:
-            log.warning("pykakasi is missing: Japanese kanji cannot be read, the mouth follows loudness")
-            raise
-        _kakasi.append(pykakasi.kakasi())
-    return "".join(part["hira"] for part in _kakasi[0].convert(text))
+def as_said(text, lang="en"):
+    """The words of text.split(), with Japanese as the voice was given it: an English reply's romaji and
+    listed readings as kana (hub/pronunciation.py). Every other word stays as written. A reading of several
+    words, or for several, sits on the first of them."""
+    shown = text.split()
+    if lang != "en":
+        return shown
+    try:
+        said = pronunciation.whole(text).split()
+    except ValueError:
+        return shown
+    out, calm = list(shown), saying.calm(text).split()
+    if len(calm) != len(shown):
+        calm = shown
+    for tag, a, b, c, d in difflib.SequenceMatcher(a=calm, b=said, autojunk=False).get_opcodes():
+        if tag != "replace" or not morae.japanese("".join(said[c:d])):
+            continue
+        if b - a == d - c:
+            out[a:b] = [new if morae.japanese(new) else old for old, new in zip(shown[a:b], said[c:d])]
+        else:
+            out[a:b] = [" ".join(said[c:d])] + [""] * (b - a - 1)
+    return out
 
 
 def spaced(text, lang):
@@ -305,8 +356,6 @@ def spaced(text, lang):
     aligner something to count as words."""
     if lang != "ja":
         return text
-    import re
-
     return re.sub(r"([、。！？])\s*", r"\1 ", text).strip()
 
 
