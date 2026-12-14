@@ -107,6 +107,72 @@ class TestTurns(Case):
         self.assertEqual(long.objects, [])
 
 
+class TestLeftRunning(Case):
+    """A command that moved to the background outlives the turn beside another that started it."""
+
+    def side(self, tasks, events=()):
+        told, closed = [], []
+        key = "side-0000000001"
+        files = [lockguard.turn_path("main", key), lockguard.state_path(lockguard.guard_key("main", key))]
+
+        async def run():
+            proc = mock.Mock(returncode=None, stdout=asyncio.StreamReader())
+
+            async def turn(session, *args):
+                session.proc = proc
+                session.tasks = list(tasks)
+                return brains.Turn(text="Building it.", backend="claude")
+
+            async def close(session):
+                closed.append([path.exists() for path in files])
+                session.proc = None
+
+            with mock.patch.object(brains.ClaudeSession, "turn", turn), mock.patch.object(brains.ClaudeSession, "close", close), \
+                    mock.patch.object(brains, "unprompted", lambda conv, persona, text: told.append(text)), \
+                    mock.patch.object(brains.usage, "record_claude", lambda spent, event: spent):
+                answer = await brains.run_side("main", "build it", None, None, guard=lockguard.Guard(), key=key)
+                self.assertEqual(answer.text, "Building it.")
+                early = len(closed)
+                for event in events:
+                    proc.stdout.feed_data((brains.json.dumps(event) + "\n").encode())
+                for _ in range(200):
+                    if closed:
+                        break
+                    await asyncio.sleep(0.01)
+                await asyncio.sleep(0)
+            return early
+
+        with mock.patch.object(brains, "STATE", self.folder):
+            early = asyncio.run(run())
+        return early, told, closed, [path.exists() for path in files]
+
+    def test_it_is_waited_for_and_its_report_reaches_the_app(self):
+        early, told, closed, left = self.side(["b1"], [
+            {"type": "system", "subtype": "background_tasks_changed", "tasks": []},
+            {"type": "result", "subtype": "success", "result": "The build is done."}])
+        self.assertEqual((early, told), (0, ["The build is done."]))
+        self.assertEqual((closed, left), ([[True, True]], [False, False]))
+
+    def test_a_turn_that_left_nothing_closes_at_once(self):
+        early, told, closed, left = self.side([])
+        self.assertEqual((early, told, len(closed), left), (1, [], 1, [False, False]))
+
+
+    def test_a_session_picked_again_while_it_is_checked_stays_open(self):
+        class Idle:
+            busy, tasks, last_used = False, (), brains.time.monotonic() - 10 * brains.LINGER_S
+
+            def __init__(self, drained=()):
+                self.drained = dict(drained)
+
+            async def drain(self):
+                vars(self).update(self.drained)
+
+        for drained, closes in (({}, True), ({"busy": True}, False), ({"last_used": brains.time.monotonic()}, False),
+                                ({"tasks": ("b1",), "last_used": brains.time.monotonic() - brains.IDLE_SECONDS - 5}, False), ({"tasks": ("b1",)}, True)):
+            self.assertEqual(asyncio.run(brains.finished(Idle(drained))), closes, drained)
+
+
 class TestGuard(Case):
     LOCKED = lockguard.Guard(kind="voice", screen="locked", restricted=True, origin="voice at his desk")
 
@@ -126,6 +192,8 @@ class TestGuard(Case):
         seen = {}
 
         class Fake:
+            tasks = ()
+
             def __init__(self, conv, persona, **kwargs):
                 self.key = kwargs["turn_key"]
 
@@ -188,6 +256,8 @@ class TestSideSession(Case):
         made = []
 
         class Fake:
+            tasks = ()
+
             def __init__(self, conv, persona, **kwargs):
                 made.append(kwargs)
                 self.persona, self.stderr, self.lost = persona, [], bool(kwargs["fork_from"])

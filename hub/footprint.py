@@ -22,6 +22,8 @@ brain home.
     shell output       clipped to BASH_CHARS; the CLI keeps the rest in a file and says where.
                        Results of other tools keep the CLI's own limit, since on a locked desk
                        he could not open the file
+    long commands      one still running after FOREGROUND_S goes on in the background, moved there
+                       by the CLI itself, so nothing runs twice; he gets a turn when it ends
 
 `python -m hub.footprint` starts a fresh session on this box the way the hub does, sends it one
 word and prints the tokens it cost.
@@ -38,6 +40,7 @@ RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
 CONNECTORS_LEFT_OUT = ("claude.ai Claude Docs", "claude.ai Google Slides", "claude.ai Gmail")
 SKILL_LIST_CHARS = 3500
 BASH_CHARS = 12000
+FOREGROUND_S = 30
 
 
 def box_hooks():
@@ -81,6 +84,7 @@ def environment(env):
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
         "SLASH_COMMAND_TOOL_CHAR_BUDGET": str(SKILL_LIST_CHARS),
         "BASH_MAX_OUTPUT_LENGTH": str(BASH_CHARS),
+        "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS": str(FOREGROUND_S * 1000),
     }
 
 

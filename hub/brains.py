@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, autowatch, character, charter, claudeauth, coach, context, cues, db, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,10 @@ BACKENDS = ("claude", "opencode", "api")
 MAIN = "main"
 IDLE_SECONDS = 900
 TURN_SECONDS = 900
+# The CLI stops a background command itself after 30 minutes, so nothing is waited for much longer.
+LINGER_S = 31 * 60
+# How long a session beside gets to say what came of its last background command.
+REPORT_S = 60
 FED_WAIT_S = 30
 JOIN_POLL_S = 0.05
 READ_LIMIT = 64 * 1024 * 1024
@@ -469,6 +473,9 @@ class ClaudeSession:
         self.effort_level = ""
         self.spent = {}
         self.stray_texts = []
+        self.watcher = autowatch.Watcher(conv)
+        # Set on a side session that answered but still runs a background command: what it reports goes to the app.
+        self.lingers = False
         # Whether the turn going on still takes another line of his: from the CLI taking its message
         # until the first word of its answer is said.
         self.open = False
@@ -724,7 +731,8 @@ class ClaudeSession:
 
     def note_system(self, event):
         """Keeps which background commands the CLI still runs, which it names whenever that changes, and
-        forgets what the session held once the CLI compacted it."""
+        forgets what the session held once the CLI compacted it. A T3 thread it launched is watched."""
+        self.watcher.note(event)
         if event.get("type") != "system":
             return
         if event.get("subtype") == "background_tasks_changed":
@@ -752,8 +760,33 @@ class ClaudeSession:
             failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
             logger.warning("%s: claude ran a turn of its own between turns (%s): %r", self.key,
                            "failed" if failed else "kept apart", text[:160])
-            if text and not failed and not self.side:
+            if text and not failed and (self.lingers or not self.side):
                 unprompted(self.conv, self.persona, text)
+
+    async def linger(self):
+        """Keeps a session that answered beside another turn until the commands it left in the background
+        are done and it has said what came of them. Closing it would stop them."""
+        self.lingers = True
+        until = time.monotonic() + LINGER_S
+        quiet = None
+        while self.alive() and time.monotonic() < until:
+            try:
+                line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=1.0)
+            except asyncio.TimeoutError:
+                quiet = None if self.tasks else quiet or time.monotonic()
+                if quiet is not None and time.monotonic() - quiet > REPORT_S:
+                    return
+                continue
+            if not line:
+                return
+            quiet = None
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            self.stray(event)
+            if event.get("type") == "result" and not self.tasks:
+                return
 
     async def drain(self, budget=1.0):
         """Reads what an idle process wrote since its last turn, so a turn it ran on its own
@@ -791,6 +824,7 @@ class ClaudeSession:
 
         muted = []
         held = []
+        check = replycheck.Check()
 
         async def say(lines):
             for line in lines:
@@ -817,7 +851,8 @@ class ClaudeSession:
             hold(splitter.flush())
             self.open = False
             reader = cues.Reader()
-            lines = [line for line in map(reader.line, held) if line]
+            ready = await check.lines(list(held), texts[-1] if texts else "") if held else []
+            lines = [line for line in map(reader.line, ready) if line]
             held.clear()
             await say(lines)
 
@@ -921,6 +956,7 @@ class ClaudeSession:
                 if early and (failed or not written):
                     return
                 if self.unread() and not failed:
+                    written = await check.text(written)
                     result.text, early = written or result.text, bool(written or result.text)
                     texts.clear()
                     continue
@@ -928,7 +964,7 @@ class ClaudeSession:
                     result.error = final or str(event.get("subtype") or "error")
                     if event.get("errors"):
                         result.error += f": {str(event['errors'])[:300]}"
-                result.text = written
+                result.text = await check.text(written)
                 for fed in self.fed:
                     fed.covered = fed.acked and bool(written) and not result.error
                 if result.error and claudeauth.is_auth_error(result.error) and not result.steps:
@@ -947,7 +983,7 @@ def unprompted(conv, persona, text):
 
     async def send():
         try:
-            await delivery.deliver(cues.read(text), "report", origin="a turn claude ran on its own",
+            await delivery.deliver(await replycheck.whole(text), "report", origin="a turn claude ran on its own",
                                    meta={"pushed": False, "unprompted": True, "persona": personas.of(persona)})
         except Exception:
             logger.exception("could not deliver an unprompted reply for %s", conv)
@@ -1220,6 +1256,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
     base = (busy.session_id if busy is not None and busy.used else "") or settings.get(session_key("claude", own)) or ""
     lockguard.note_turn(lockguard.turn_path(conv, key), origin, message_id)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
+    lingering = []
 
     async def answer(fork_from):
         session = new_session(conv, persona, fork_from=fork_from, turn_key=key, **({"asks": asks} if asks is not None else {}))
@@ -1228,10 +1265,28 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
             whole = with_conversation(text, recap, persona) if recap is not None and not fork_from else text
             turn = await session.turn(build_content(whole, images), model, effort_level, on_step, on_say)
             lost = bool(fork_from and turn.error and not turn.steps and "No conversation found" in " ".join(session.stderr) + turn.error)
+            if session.tasks and session.alive() and not lost and not session.stopping:
+                lingering.append(session)
             return turn, lost
+        finally:
+            if session not in lingering:
+                _side[conv].discard(session)
+                await session.close()
+
+    def clean():
+        lockguard.turn_path(conv, key).unlink(missing_ok=True)
+        lockguard.state_path(lockguard.guard_key(conv, key)).unlink(missing_ok=True)
+        (STATE / f"mcp-{own}-{key}.json").unlink(missing_ok=True)
+
+    async def after(session):
+        try:
+            await session.linger()
+        except Exception:
+            logger.exception("a turn beside lost the command it left running")
         finally:
             _side[conv].discard(session)
             await session.close()
+            clean()
 
     try:
         turn, lost = await answer(base)
@@ -1240,9 +1295,10 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
             turn, _ = await answer("")
         return turn
     finally:
-        lockguard.turn_path(conv, key).unlink(missing_ok=True)
-        lockguard.state_path(lockguard.guard_key(conv, key)).unlink(missing_ok=True)
-        (STATE / f"mcp-{own}-{key}.json").unlink(missing_ok=True)
+        if lingering:
+            background(after(lingering[0]))
+        else:
+            clean()
 
 
 @contextlib.asynccontextmanager
@@ -1415,22 +1471,30 @@ def warm_personas():
     return [personas.DIABLO, personas.MILIM] if keep else [personas.DIABLO]
 
 
+def left_alone(session, limit=IDLE_SECONDS):
+    return not session.busy and time.monotonic() - session.last_used > limit
+
+
+async def finished(session):
+    """Whether nothing is left for a session to do: no turn came while its last output was read, and what
+    it left running is done, or took too long."""
+    await session.drain()
+    return left_alone(session) and (not session.tasks or left_alone(session, LINGER_S))
+
+
 async def reap_idle():
     while True:
         await keep_warm()
         await asyncio.sleep(60)
-        now = time.monotonic()
         warm = {personas.brain_key(MAIN, p) for p in warm_personas()}
         for key, session in list(_sessions.items()):
-            if key not in warm and not session.busy and now - session.last_used > IDLE_SECONDS and session.alive():
+            if key not in warm and left_alone(session) and session.alive() and await finished(session):
                 logger.info("closing idle claude session for %s", key)
-                await session.drain()
                 await session.close()
         for lanes in list(_lanes.values()):
             for lane, session in list(lanes.recent.items()):
-                if not session.busy and now - session.last_used > IDLE_SECONDS:
+                if left_alone(session) and await finished(session) and lanes.recent.get(lane) is session:
                     lanes.recent.pop(lane, None)
-                    await session.drain()
                     await session.close()
         learn.tick(busy=any_busy())
 
@@ -1547,6 +1611,7 @@ async def run_opencode(conv, text, on_step, persona=None):
     _running[conv] = asyncio.current_task()
     texts = {}
     order = []
+    watcher = autowatch.Watcher(conv)
     try:
         async def read():
             while True:
@@ -1574,6 +1639,10 @@ async def run_opencode(conv, text, on_step, persona=None):
                     label = step_label(name, arguments)
                     result.steps.append(label)
                     collect_object(result, name, arguments)
+                    state = part.get("state") or {}
+                    watcher.called(part.get("callID"), name, arguments)
+                    if state.get("status") in ("completed", "error"):
+                        watcher.returned(part.get("callID"), state.get("output"), state["status"] == "error")
                     if on_step:
                         await on_step(label)
                 elif event.get("type") == "step_finish":
@@ -2482,6 +2551,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn.drawings = list(failed.drawings) + list(turn.drawings)
                 turn.marks = {**failed.marks, **turn.marks}
                 turn.note = f"{chosen} failed ({failed.error[:160]}), {turn.model or 'the api brain'} answered instead"
+            if turn.backend != "claude" and turn.text:
+                turn.text = await replycheck.whole(turn.text)
     except BaseException:
         mail_heard(mail_ids, False)
         if handover:

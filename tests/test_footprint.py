@@ -126,7 +126,7 @@ class TestNothingHeNeedsIsGone(unittest.TestCase):
     def test_rules_never_wait_for_a_tool(self):
         for text in (charter.CHARTER, charter.MILIM_CHARTER):
             for piece in ("is locked\n", "# Buying things for him", "guests", "say-so",
-                          "never delete projects, threads or worktrees unless he says so"):
+                          "deleting a T3 project, thread or worktree need his yes"):
                 self.assertIn(piece, text)
 
     def test_a_rule_kept_with_its_tool_is_still_there(self):

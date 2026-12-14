@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
@@ -147,19 +148,19 @@ def screen(now=None, run=subprocess.run, target=None):
     return found
 
 
-def _spoken_on():
+@lru_cache(maxsize=1)
+def spoken_on():
+    """What a spoken origin looks like. Read when first asked: hub.devices brings the database with it, which
+    the hooks, run anew for every tool call, do not need."""
     from .devices import SPOKEN_ON
 
     head, _, tail = SPOKEN_ON.partition("{host}")
     return re.compile(re.escape(head) + r"([\w-]+)" + re.escape(tail))
 
 
-SPOKEN_ON = _spoken_on()
-
-
 def host_of(origin):
     """The box a spoken turn came from, read off its origin; the lock host when it names none."""
-    found = SPOKEN_ON.match(" ".join(str(origin or "").split()))
+    found = spoken_on().match(" ".join(str(origin or "").split()))
     return found.group(1) if found else host()
 
 
@@ -172,7 +173,7 @@ def kind_of(origin):
     from .devices import KINDS
 
     text = " ".join(str(origin or "").split())
-    if text.startswith(KINDS["voice"]) or SPOKEN_ON.match(text):
+    if text.startswith(KINDS["voice"]) or spoken_on().match(text):
         return "voice"
     for desktop in (KINDS["desktop"], KINDS["launcher"]):
         if text.startswith(desktop):
@@ -399,12 +400,13 @@ def hook_command(conv, root=None, python=None):
 
 
 def hook_settings(conv):
-    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, and
-    refuses the Gmail connector whatever the screen says (hub/mailtools.py)."""
-    from . import character, mailtools
+    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, with
+    the hub's other hooks behind it: guests, the Gmail connector, which is refused whatever the screen says
+    (hub/mailtools.py), and the rules of hub/rules.py. This list is the one place a further hook is added."""
+    from . import character, mailtools, rules
 
     return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv), mailtools.hook_entry()]}})
+                                                character.hook_entry(conv), mailtools.hook_entry(), *rules.entries(conv)]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):
