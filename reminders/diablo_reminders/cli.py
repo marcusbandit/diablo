@@ -27,12 +27,14 @@ def _view(row, store, now):
         "next_local": row["next_local"],
         "next_due_utc": None,
         "next": None,
+        "next_words": None,
         "timezone": row["tz"],
         "kind": row["kind"],
     }
     if row["next_local"]:
         wall = schedule.parse_wall(row["next_local"])
         view["next"] = schedule.describe(wall, now)
+        view["next_words"] = schedule.coming(wall, now)
         view["next_due_utc"] = schedule.to_utc(wall).strftime("%Y-%m-%dT%H:%M:%SZ")
     last = store.last_delivery(row["id"])
     if last:

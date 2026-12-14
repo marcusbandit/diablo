@@ -32,8 +32,9 @@ def render(delivery, now):
         lines = [template.format(text=text)]
     recurrence = delivery.get("recurrence") or "none"
     if recurrence != "none" and delivery.get("reminder_status") == "active" and delivery.get("next_local"):
-        following = schedule.parse_wall(delivery["next_local"])
-        lines.append(f"I shall remind you again {schedule.describe(following, now)}.")
+        following = schedule.coming(schedule.parse_wall(delivery["next_local"]), now)
+        if following:
+            lines.append(f"I shall remind you again {following}.")
     return clean("\n\n".join(lines))
 
 

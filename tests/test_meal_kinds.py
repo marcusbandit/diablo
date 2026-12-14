@@ -363,7 +363,7 @@ class CreatineTickCase(StoreBase):
     def test_only_a_bare_creatine_reminder_goes_quiet(self):
         for text in ("A word, as promised. Take your creatine, sir.", "As you requested, a gentle reminder: creatine 5 g",
                      "Pardon the interruption. You asked me to remind you: Don't forget your creatine today\n\n"
-                     "I shall remind you again tomorrow at 10:00."):
+                     "I shall remind you again tomorrow."):
             self.assertTrue(checkins.creatine_reminder(text), text)
         for text in ("A word, as promised. Buy creatine", "The hour you named has arrived. Take your creatine and call Alex",
                      "A word, as promised. Take the bins out", "A word, as promised. Has the creatine arrived?",

@@ -76,6 +76,7 @@ CARD_TTL_S = QUESTION_TTL_S
 EARS_FRESH_S = 60
 EARS_AWAY = ("off", "untrained")
 NIGHT_ACTIVE_S = 120
+NEXT_RE = re.compile(r"\s+I shall remind you again [^.]*\.\s*$")
 KEEP_S = 14 * 24 * 3600
 KEEP_MOST = 300
 SNOOZE_DEFAULT_MIN = 10
@@ -427,6 +428,20 @@ def note(client_id, path=None, **fields):
     return update(changed, path)
 
 
+def words(found, now):
+    """What to say or ping for an entry. The reminder service closes a repeating one with when it comes next
+    ("tomorrow"), true on the day it came due: on a later day that line is worded again, or left out."""
+    said = str(found.get("said") or found.get("text") or "")
+    if day_of(now) == day_of(found.get("at") or now) or not NEXT_RE.search(said):
+        return said
+    coming = own_row(found.get("reminder")).get("next_words")
+    return NEXT_RE.sub("", said) + (f"\n\nI shall remind you again {coming}." if coming else "")
+
+
+def day_of(at):
+    return dt.datetime.fromtimestamp(float(at), COPENHAGEN).date()
+
+
 async def push(client_id, send, path=None):
     """The phone ping: the notify command the bedtime nudge uses, once per entry."""
     found = entry(client_id, path)
@@ -435,10 +450,11 @@ async def push(client_id, send, path=None):
     return await ping(found, send, path)
 
 
-async def ping(found, send, path=None):
+async def ping(found, send, path=None, now=None):
     client_id, tries = found["client_id"], int((found.get("pushed") or {}).get("tries") or 0) + 1
     note(client_id, path, pushed={"state": "sending", "at": time.time(), "tries": tries})
-    text = " ".join(str(found.get("said") or found.get("text") or "").split())[:PUSH_TEXT]
+    said = await asyncio.to_thread(words, found, time.time() if now is None else now)
+    text = " ".join(said.split())[:PUSH_TEXT]
     try:
         buttons = {"question": found["question"], "choices": list(LABELS)} if found.get("question") else {}
         answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder", **buttons})
@@ -483,7 +499,7 @@ async def ping_again(send, now=None, path=None):
             continue
         asked = questions.get(found.get("question") or "", now)
         if asked is not None and asked.get("state") == "pending":
-            await ping(found, send, path)
+            await ping(found, send, path, now)
 
 
 def recover(path=None):
@@ -727,7 +743,7 @@ class Loop:
 
         if not self.settle([found], now):
             return False
-        said = say(found.get("said") or found.get("text") or "", found["client_id"])
+        said = say(words(found, now), found["client_id"])
         if not said.get("ok"):
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))

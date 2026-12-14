@@ -1,3 +1,4 @@
+import functools
 import math
 
 try:
@@ -10,6 +11,7 @@ GROUND = 6
 
 THIGH, SHIN, FOOT = 11, 11, 4
 STEP = 1.5
+LIMB = 1.5
 TORSO, NECK, HEAD = 15, 2, 4
 UPPER, FORE = 9, 9
 ARM, LEG = UPPER + FORE, THIGH + SHIN
@@ -300,19 +302,134 @@ def fill_disc(c, cx, cy, r2, reach):
     c.fill()
 
 
-def draw_box_3d(c, x0, x1, y0, y1, z0, z1, to3):
-    def poly(pts, col):
-        c.set_source_rgb(*col)
-        p0 = to3(pts[0])
-        c.move_to(*p0)
-        for q in pts[1:]:
-            c.line_to(*to3(q))
-        c.close_path()
-        c.fill()
+def solids(props):
+    out = []
+    for kind, *a in props:
+        if kind in ("box", "pad"):
+            x0, x1, h = a
+            out.append((x0, x1, 0, h, -10, 10))
+        elif kind in ("chair", "table"):
+            x0, x1, h = a[:3]
+            z0, z1 = a[3:] or ((-9, 9) if kind == "chair" else (-12, 12))
+            out.append((x0, x1, h - 2, h, z0, z1))
+            for lx in (x0, x1 - 2) if kind == "chair" else (x0,):
+                for lz in (z0, z1 - 2):
+                    out.append((lx, lx + 2, 0, h - 2, lz, lz + 2))
+            if kind == "chair":
+                out.append((x0, x0 + 2, h, h + 13, z0, z1))
+        elif kind == "rails":
+            x0, x1, h, z = a
+            for side in (-z, z):
+                for lx in (x0, x1 - 2):
+                    out.append((lx, lx + 2, 0, h - 2, side - 1, side + 1))
+                out.append((x0, x1, h - 2, h, side - 1, side + 1))
+        elif kind == "pull-up bar":
+            x, h, z = a
+            for side in (-z, z):
+                out.append((x - 1, x + 1, h, h + 16, side - 1, side + 1))
+            out.append((x - 1, x + 1, h - 2, h, -z - 1, z + 1))
+        elif kind == "wall":
+            out.append((a[0] - 3, a[0], 0, 50, -12, 12))
+    return out
 
-    poly([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], PROP)
-    poly([(x1, y0, z0), (x1, y0, z1), (x1, y1, z1), (x1, y1, z0)], mix(PROP, SHADOW, 0.25))
-    poly([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], PROP_TOP)
+
+def box_faces(box, yaw):
+    x0, x1, y0, y1, z0, z1 = box
+    side = x1 if yaw >= 0 else x0
+    return (
+        ([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], PROP),
+        ([(side, y0, z0), (side, y0, z1), (side, y1, z1), (side, y1, z0)], mix(PROP, SHADOW, 0.25)),
+        ([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], PROP_TOP),
+    )
+
+
+def nearness(pt, yaw, pitch):
+    return project(pt, yaw, pitch)[1] * math.cos(pitch) + pt[1] * math.sin(pitch)
+
+
+def face_plane(corners, yaw, pitch):
+    """How near the camera a flat face is at each pixel, as (per x, per y, constant, lowest, highest)."""
+    (ox, oy), (ax, ay), (bx, by) = (project(corners[i], yaw, pitch)[0] for i in (0, 1, 3))
+    near = [nearness(q, yaw, pitch) for q in corners]
+    ux, uy, vx, vy = ax - ox, ay - oy, bx - ox, by - oy
+    det = ux * vy - uy * vx
+    if abs(det) < 1e-6:
+        return None
+    du, dv = near[1] - near[0], near[3] - near[0]
+    gx, gy = (du * vy - dv * uy) / det, (dv * ux - du * vx) / det
+    return gx, gy, near[0] - gx * ox - gy * oy, min(near), max(near)
+
+
+@functools.lru_cache(maxsize=64)
+def prop_layer(props, yaw, pitch):
+    """The solid equipment as one picture, and how near the camera each of its pixels is."""
+    picture = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+    paint = cairo.Context(picture)
+    near = [None] * (W * H)
+    for box in solids(props):
+        for corners, color in box_faces(box, yaw):
+            mask, c = blank_mask()
+            for q in corners:
+                (px, py), _ = project(q, yaw, pitch)
+                c.line_to(round(px), round(py))
+            c.close_path()
+            c.fill()
+            plane = face_plane(corners, yaw, pitch)
+            if plane is None:
+                continue
+            gx, gy, k, low, high = plane
+
+            def hidden(i, x, y):
+                d = max(low, min(high, gx * x + gy * y + k))
+                if near[i] is not None and near[i] > d + 0.5:
+                    return True
+                near[i] = d
+                return False
+
+            cut(mask, (0, 0, W, H), hidden)
+            paint.set_source_rgb(*color)
+            paint.mask_surface(mask, 0, 0)
+    return picture, near
+
+
+def blank_mask():
+    mask = cairo.ImageSurface(cairo.FORMAT_A8, W, H)
+    c = cairo.Context(mask)
+    c.set_antialias(cairo.ANTIALIAS_NONE)
+    c.set_line_cap(cairo.LINE_CAP_ROUND)
+    c.set_line_join(cairo.LINE_JOIN_ROUND)
+    return mask, c
+
+
+def cut(mask, area, hidden):
+    mask.flush()
+    data, stride = mask.get_data(), mask.get_stride()
+    x0, y0, x1, y1 = area
+    for y in range(max(0, y0), min(H, y1)):
+        for x in range(max(0, x0), min(W, x1)):
+            if data[y * stride + x] and hidden(y * W + x, x + 0.5, y + 0.5):
+                data[y * stride + x] = 0
+    mask.mark_dirty()
+
+
+def behind_props(near, area, at):
+    """Whether any equipment pixel in this area sits in front of the nearest of these points."""
+    x0, y0, x1, y1 = area
+    closest = min(d for _, _, d in at)
+    return any(d is not None and d > closest + LIMB
+               for y in range(max(0, y0), min(H, y1)) for d in near[y * W + max(0, x0):y * W + min(W, x1)])
+
+
+def limb_nearness(at, x, y):
+    best = None
+    for (ax, ay, ad), (bx, by, bd) in zip(at, at[1:] or at):
+        dx, dy = bx - ax, by - ay
+        span = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / span)) if span else 0.0
+        off = (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
+        if best is None or off < best[0]:
+            best = (off, ad + (bd - ad) * t)
+    return best[1]
 
 
 def draw_floor_3d(c, to3, front=False):
@@ -335,34 +452,14 @@ def draw_floor_3d(c, to3, front=False):
     c.stroke()
 
 
-def draw_props_3d(cr, props, to3, front=False):
-    cr.set_source_rgb(*PROP)
+def draw_props_3d(cr, props, to3):
     for kind, *a in props:
-        if kind in ("chair", "bar"):
-            x0, x1, h = a
-            z0, z1 = (-9, 9) if not front else (-2, 2)
-            draw_box_3d(cr, x0, x1, h - 2, h, z0, z1, to3)
-            for lx in (x0, x1 - 2):
-                for lz in (z0, z1 - 2):
-                    draw_box_3d(cr, lx, lx + 2, 0, h - 2, lz, lz + 2, to3)
-            if kind == "chair":
-                draw_box_3d(cr, x0, x0 + 2, h, h + 13, z0, z1, to3)
-        elif kind == "table":
-            x0, x1, h = a
-            z0, z1 = (-12, 12)
-            draw_box_3d(cr, x0, x1, h - 2, h, z0, z1, to3)
-            for lz in (z0, z1 - 2):
-                draw_box_3d(cr, x0, x0 + 2, 0, h - 2, lz, lz + 2, to3)
-        elif kind == "box":
-            x0, x1, h = a
-            draw_box_3d(cr, x0, x1, 0, h, -10, 10, to3)
-        elif kind == "wall":
-            x, holds = a[0], (a[1] if len(a) > 1 else ())
-            draw_box_3d(cr, x - 3, x, 0, 50, -12, 12, to3)
+        if kind == "wall" and len(a) > 1:
             cr.set_source_rgb(*PROP_TOP)
-            for hx, hy in holds:
-                px, py = to3((x, hy, 4))
-                cr.rectangle(px - 1, py - 1, 3, 2)
+            for hy in a[1]:
+                for hz in (-SHOULDER_HALF, SHOULDER_HALF):
+                    px, py = to3((a[0] - 3, hy, hz))
+                    cr.rectangle(px - 1, py - 1, 3, 2)
             cr.fill()
         elif kind == "overhang":
             x0, x1, holds = a
@@ -376,9 +473,6 @@ def draw_props_3d(cr, props, to3, front=False):
                 px, py = to3((hx, hy, 2))
                 cr.rectangle(px - 1, py - 1, 3, 2)
             cr.fill()
-        elif kind == "pad":
-            x0, x1, h = a
-            draw_box_3d(cr, x0, x1, 0, h, -10, 10, to3)
         elif kind == "bike":
             x0, x1, r = a
             cr.set_source_rgb(*PROP)
@@ -387,15 +481,20 @@ def draw_props_3d(cr, props, to3, front=False):
                 px, py = to3((x, r, 0))
                 cr.arc(px, py, r, 0, 2 * math.pi)
                 cr.stroke()
-            pts = [(x0, r, 0), (x0 + 13, r, 0), (x0 + 8, 19, 0), (x0, r, 0)]
+            pts = [(x0, r, 0), (x0 + 13, r, 0), (x0 + 9, 21, 0), (x0, r, 0)]
             cr.move_to(*to3(pts[0]))
             for q in pts[1:]:
                 cr.line_to(*to3(q))
             cr.move_to(*to3((x0 + 13, r, 0)))
             cr.line_to(*to3((x1 - 4, 20, 0)))
             cr.line_to(*to3((x1, r, 0)))
-            cr.move_to(*to3((x0 + 8, 19, 0)))
+            cr.move_to(*to3((x0 + 9, 21, 0)))
             cr.line_to(*to3((x1 - 4, 20, 0)))
+            cr.line_to(*to3((x1 - 4, 23, 0)))
+            cr.move_to(*to3((x1 - 4, 23, SHOULDER_HALF)))
+            cr.line_to(*to3((x1 - 4, 23, -SHOULDER_HALF)))
+            cr.move_to(*to3((x0 + 7, 21, 0)))
+            cr.line_to(*to3((x0 + 12, 21, 0)))
             cr.stroke()
         elif kind == "water":
             h = a[0]
@@ -405,10 +504,6 @@ def draw_props_3d(cr, props, to3, front=False):
                 cr.rectangle(px, py, 3, 1)
                 cr.rectangle(px + 3, py + 1, 3, 1)
             cr.fill()
-        elif kind == "ball":
-            px, py = to3((a[0][0], a[0][1], 0))
-            cr.set_source_rgb(*PROP_TOP)
-            fill_disc(cr, px, py, 5, 2)
 
 
 def draw(cr, move, t, accent, scale=3, floor=True):
@@ -440,8 +535,6 @@ def draw(cr, move, t, accent, scale=3, floor=True):
 
     if floor:
         draw_floor_3d(c, to3, front)
-    draw_props_3d(c, move.props, to3, front)
-
     if not front:
         c.set_source_rgb(*SHADOW)
         for side in (0, 1):
@@ -452,12 +545,12 @@ def draw(cr, move, t, accent, scale=3, floor=True):
                 c.rectangle(sx - 1, sy, 3, 1)
         c.fill()
 
-    if move.plate:
-        hands = [sk["limbs"][s]["arm"][2] for s in (0, 1)]
-        mid = lerp(hands[0], hands[1], 0.5)
-        cx, cy = to3(mid)
-        c.set_source_rgb(*PROP)
-        fill_disc(c, cx, cy, 27, 5)
+    prop_near = None
+    if solids(move.props):
+        picture, prop_near = prop_layer(move.props, yaw, pitch)
+        c.set_source_surface(picture, 0, 0)
+        c.paint()
+    draw_props_3d(c, move.props, to3)
 
     def lit(part, back=False):
         if part in move.work:
@@ -482,21 +575,42 @@ def draw(cr, move, t, accent, scale=3, floor=True):
     add_seg([sk["hip"], sk["shoulder"], sk["neck"]], core, 3)
     add_seg([near["arm"][0], far["arm"][0]], core, 2)
     add_seg([near["leg"][0], far["leg"][0]], core, 2)
-    segments.append((depth_of(sk["head"]) + 0.5, "head", sk["head"], FG, 3))
+    segments.append((depth_of(sk["head"]) + 0.5, "disc", sk["head"], FG, (10, 3)))
+    if move.plate:
+        mid = lerp(near["arm"][2], far["arm"][2], 0.5)
+        segments.append((depth_of(mid), "disc", mid, PROP, (27, 5)))
+    for kind, *a in move.props:
+        if kind == "ball":
+            segments.append((depth_of(a[0]), "disc", a[0], PROP_TOP, (5, 2)))
 
     segments.sort(key=lambda item: item[0])
-    for _, kind, payload, color, width in segments:
-        if kind == "head":
-            hx, hy = to3(payload)
-            c.set_source_rgb(*color)
-            fill_disc(c, hx, hy, 10, 3)
-        else:
-            c.set_source_rgb(*color)
-            c.set_line_width(width)
-            c.move_to(*to3(payload[0]))
-            for q in payload[1:]:
-                c.line_to(*to3(q))
-            c.stroke()
+    for _, kind, payload, color, size in segments:
+        points = payload if kind == "line" else [payload]
+
+        def trace(ctx):
+            if kind == "disc":
+                fill_disc(ctx, *to3(payload), *size)
+                return
+            ctx.set_line_width(size)
+            ctx.move_to(*to3(points[0]))
+            for q in points[1:]:
+                ctx.line_to(*to3(q))
+            ctx.stroke()
+
+        c.set_source_rgb(*color)
+        if prop_near:
+            at = [(*to3(q), nearness(q, yaw, pitch)) for q in points]
+            reach = 4 if kind == "line" else size[1] + 1
+            area = (min(p[0] for p in at) - reach, min(p[1] for p in at) - reach,
+                    max(p[0] for p in at) + reach, max(p[1] for p in at) + reach)
+            if behind_props(prop_near, area, at):
+                mask, ctx = blank_mask()
+                trace(ctx)
+                cut(mask, area, lambda i, x, y: prop_near[i] is not None
+                    and prop_near[i] > limb_nearness(at, x, y) + LIMB)
+                c.mask_surface(mask, 0, 0)
+                continue
+        trace(c)
 
     cr.save()
     cr.scale(scale, scale)
@@ -521,7 +635,8 @@ _hip, _tor, _ = plank_line(8)
 PUSH_UP_LOW = pose(hip=_hip, torso=_tor, head=_tor + 8, hands=((_sx, 0), (_sx, 0)), feet=((22, 3), (22, 3)),
                    toes=(-55, -55), hand_z=(5.5, -5.5), foot_z=(2.8, -2.8), elbow_flare=0.45)
 
-WIDE_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hand_z": (12.5, -12.5), "elbow_flare": 0.95})
+_hip, _tor, _ = plank_line(15.8)
+WIDE_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hip": _hip, "torso": _tor, "head": _tor + 8, "hand_z": (12.5, -12.5), "elbow_flare": 0.95})
 WIDE_PUSH_UP_LOW = pose(**{**PUSH_UP_LOW, "hand_z": (12.5, -12.5), "elbow_flare": 1.15})
 
 DIAMOND_PUSH_UP_TOP = pose(**{**PUSH_UP_TOP, "hand_z": (1.3, -1.3), "elbow_flare": 0.12})
@@ -534,7 +649,7 @@ _ih_low, _it_low, _ = plank_line(21, ankle=(20, 3))
 INCLINE_LOW = pose(hip=_ih_low, torso=_it_low, head=_it_low + 6, hands=((_isx + 5, 14), (_isx + 5, 14)),
                    feet=((20, 3), (20, 3)), toes=(-45, -45), hand_z=(5.5, -5.5), elbow_flare=0.45)
 
-_DECLINE_FEET = (27, 20)
+_DECLINE_FEET = (27, 21.3)
 _hip, _tor, _dsx = plank_line(ARM, _DECLINE_FEET)
 DECLINE_TOP = pose(hip=_hip, torso=_tor, head=_tor + 8, hands=((_dsx, 0), (_dsx, 0)),
                    feet=(_DECLINE_FEET, _DECLINE_FEET), toes=(-55, -55), hand_z=(5.5, -5.5), elbow_flare=0.38)
@@ -625,15 +740,15 @@ _ROW_HAND = (60.5, 25)
 _ROW_LOW, _ROW_TOP = -10.2, 13.3
 
 
-def row(u, hand_z=(5.5, -5.5), flare=0.35):
-    angle = lerp(_ROW_LOW, _ROW_TOP, u)
+def row(u, hand_z=(5.5, -5.5), flare=0.35, low=_ROW_LOW):
+    angle = lerp(low, _ROW_TOP, u)
     hip = polar(_ROW_KNEE, THIGH, angle)
     return pose(supine=True, hip=hip, torso=angle, head=angle - 8 * u, hands=(_ROW_HAND, _ROW_HAND),
                 feet=(_ROW_ANKLE, _ROW_ANKLE), toes=(180, 180), hand_z=hand_z, elbow_flare=flare)
 
 
 def wide_row(u):
-    return row(u, hand_z=(11.5, -11.5), flare=0.95)
+    return row(u, hand_z=(11.5, -11.5), flare=0.95, low=-6.5)
 
 
 def scap_row(u):
@@ -643,7 +758,10 @@ def scap_row(u):
                 feet=(_ROW_ANKLE, _ROW_ANKLE), toes=(180, 180), hand_z=(6.5, -6.5), elbow_flare=0.25)
 
 
-_bulg_chair = ("chair", 16, 30, 14)
+DIP_BARS = 8.5
+DIP_YAW = math.radians(42)
+
+_bulg_chair = ("chair", 15, 29, 14)
 _pike_hip = (41, 20)
 
 MOVES = {
@@ -661,28 +779,28 @@ MOVES = {
              feet=((38, 10), (38, 10)), toes=(155, 155), hand_z=(6.5, -6.5), foot_z=(4.5, -4.5), elbow_flare=0.75, knee_flare=0.85),
         hip=(41, 14), torso=12), work=("arms", "core"), yaw=math.radians(38)),
     "tuck planche": Move(held(
-        pose(hip=(42, 17), torso=8, head=12, hands=((52, 0), (52, 0)),
-             feet=((44, 9), (44, 9)), toes=(145, 145), hand_z=(6.2, -6.2), foot_z=(3.2, -3.2), elbow_flare=0.15, knee_flare=0.25),
-        hip=(43, 18.2), torso=5), work=("arms", "core"), yaw=math.radians(36)),
+        pose(hip=(42, 15), torso=8, head=12, hands=((52, 0), (52, 0)),
+             feet=((44, 8), (44, 8)), toes=(145, 145), hand_z=(6.2, -6.2), foot_z=(3.2, -3.2), elbow_flare=0.15, knee_flare=0.25),
+        hip=(42.6, 15.8), torso=5), work=("arms", "core"), yaw=math.radians(36)),
     "squats": Move([(stand(46, foot_z=(4.5, -4.5)), 0.3, 0.9), (squat_low(46), 0.2, 0.8)], work=("legs",)),
     "lunges": Move(lunge(0) + lunge(1), work=("legs",)),
     "bulgarian split squats": Move([
-        (pose(hip=(46, 20), torso=86, hands=(HANG, HANG), feet=((57, 1), (28, 15.5)), toes=(0, 185)), 0.3, 0.9),
-        (pose(hip=(43, 11), torso=78, hands=(("arm", -100, ARM), ("arm", -100, ARM)), feet=((57, 1), (28, 15.5)),
+        (pose(hip=(46, 20), torso=86, hands=(HANG, HANG), feet=((57, 1), (28, 16)), toes=(0, 185)), 0.3, 0.9),
+        (pose(hip=(43, 11), torso=78, hands=(("arm", -100, ARM), ("arm", -100, ARM)), feet=((57, 1), (28, 16)),
               toes=(0, 185)), 0.2, 0.8),
     ], work=("legs",), props=(_bulg_chair,)),
     "burpees": Move([
         (stand(46), 0.2, 0.45),
-        (pose(hip=(43, 10), torso=38, head=45, hands=((_sx, 0), (_sx, 0)), feet=((46, 1), (46, 1))), 0.05, 0.35),
+        (pose(hip=(43, 9.8), torso=36, head=43, hands=((_sx, 0), (_sx, 0)), feet=((46, 1), (46, 1))), 0.05, 0.35),
         (PUSH_UP_TOP, 0.1, 0.35),
-        (pose(hip=(43, 10), torso=38, head=45, hands=((_sx, 0), (_sx, 0)), feet=((46, 1), (46, 1))), 0.05, 0.4),
-        (pose(hip=(48, 28), torso=90, hands=(("arm", 95, ARM), ("arm", 95, ARM)), feet=((48, 6), (48, 6)),
+        (pose(hip=(43, 9.8), torso=36, head=43, hands=((_sx, 0), (_sx, 0)), feet=((46, 1), (46, 1))), 0.05, 0.4),
+        (pose(hip=(48, 28), torso=90, hands=(("arm", 84, ARM), ("arm", 84, ARM)), feet=((48, 6), (48, 6)),
               toes=(-60, -60)), 0.05, 0.25),
     ], work=("arms", "legs", "core")),
     "squat jumps": Move([
         (stand(46, hands=(("arm", -110, ARM), ("arm", -110, ARM))), 0.15, 0.5),
         (squat_low(46, hands=(("arm", -150, ARM), ("arm", -150, ARM))), 0.1, 0.25),
-        (pose(hip=(46, 29), torso=90, hands=(("arm", 80, ARM), ("arm", 80, ARM)), feet=((46, 7), (46, 7)),
+        (pose(hip=(46, 29), torso=90, hands=(("arm", 28, ARM), ("arm", 28, ARM)), feet=((46, 7), (46, 7)),
               toes=(-60, -60)), 0.08, 0.3),
     ], work=("legs",)),
     "step-ups": Move([
@@ -693,13 +811,13 @@ MOVES = {
     ], work=("legs",), props=(("box", 50, 68, 10),)),
     "calf raises": Move([
         (stand(48), 0.3, 0.6),
-        (stand(48, hip=(49.3, 25.9), feet=(tip(52, -48), tip(52, -48)), toes=(-48, -48)), 0.4, 0.6),
+        (stand(48, hip=(49.3, 25.2), feet=(tip(52, -48), tip(52, -48)), toes=(-48, -48)), 0.4, 0.6),
     ], work=("legs",)),
     "lying leg raises": Move([
-        (pose(supine=True, hip=(44, 2), torso=2, head=4, hands=(("arm", 180, 16), ("arm", 180, 16)),
-              feet=(("leg", 172, LEG), ("leg", 172, LEG)), toes=(155, 155), hand_z=(7.5, -7.5), foot_z=(2.2, -2.2)), 0.25, 0.85),
-        (pose(supine=True, hip=(44, 2), torso=2, head=4, hands=(("arm", 180, 16), ("arm", 180, 16)),
-              feet=(("leg", 92, LEG), ("leg", 92, LEG)), toes=(10, 10), hand_z=(7.5, -7.5), foot_z=(2.2, -2.2)), 0.25, 0.85),
+        (pose(supine=True, hip=(44, 2), torso=2, head=4, hands=(("arm", 180, 16.5), ("arm", 180, 16.5)),
+              feet=(("leg", 172, LEG), ("leg", 172, LEG)), toes=(155, 155), hand_z=(7.5, -7.5), elbow_flare=3, foot_z=(2.2, -2.2)), 0.25, 0.85),
+        (pose(supine=True, hip=(44, 2), torso=2, head=4, hands=(("arm", 180, 16.5), ("arm", 180, 16.5)),
+              feet=(("leg", 92, LEG), ("leg", 92, LEG)), toes=(10, 10), hand_z=(7.5, -7.5), elbow_flare=3, foot_z=(2.2, -2.2)), 0.25, 0.85),
     ], work=("core", "legs"), yaw=math.radians(32)),
     "hollow hold": Move(held(
         pose(supine=True, hip=(46, 2), torso=12, head=16, hands=(("arm", 10, ARM), ("arm", 10, ARM)),
@@ -712,22 +830,22 @@ MOVES = {
               feet=(("leg", 174, LEG), ("leg", 174, LEG)), toes=(166, 166)), 0.1, 0.55),
     ], work=("core",)),
     "dragon flag negatives": Move([
-        (pose(supine=True, hip=(54, 16), torso=-52, head=-5, hands=((66, 3), (66, 3)),
-              feet=(("leg", 118, LEG), ("leg", 118, LEG)), toes=(110, 110), hand_z=(5.5, -5.5)), 0.3, 1.4),
-        (pose(supine=True, hip=(48, 4), torso=-6, head=0, hands=((66, 3), (66, 3)),
-              feet=(("leg", 174, LEG), ("leg", 174, LEG)), toes=(165, 165), hand_z=(5.5, -5.5)), 0.35, 0.9),
-    ], work=("core", "arms"), props=(("table", 64, 80, 22),)),
+        (pose(supine=True, hip=(47, 16), torso=-52, head=-5, hands=((67, 5), (67, 5)),
+              feet=(("leg", 118, LEG), ("leg", 118, LEG)), toes=(110, 110), hand_z=(1.8, -1.8)), 0.3, 1.4),
+        (pose(supine=True, hip=(41, 4), torso=-6, head=8, hands=((67, 5), (67, 5)),
+              feet=(("leg", 174, LEG), ("leg", 174, LEG)), toes=(165, 165), hand_z=(1.8, -1.8)), 0.35, 0.9),
+    ], work=("core", "arms"), props=(("table", 67, 79, 22, -17, 1),)),
     "dead bugs": Move([
-        (pose(supine=True, hip=(46, 2), torso=0, head=2, hands=(("arm", 90, ARM), ("arm", 8, ARM)),
+        (pose(supine=True, hip=(46, 2), torso=0, head=12, hands=(("arm", 90, ARM), ("arm", 8, ARM)),
               feet=(("leg", 172, LEG), ("leg", 95, 15)), toes=(160, 180)), 0.2, 0.65),
-        (pose(supine=True, hip=(46, 2), torso=0, head=2, hands=(("arm", 8, ARM), ("arm", 90, ARM)),
+        (pose(supine=True, hip=(46, 2), torso=0, head=12, hands=(("arm", 8, ARM), ("arm", 90, ARM)),
               feet=(("leg", 95, 15), ("leg", 172, LEG)), toes=(180, 160)), 0.2, 0.65),
     ], work=("core",)),
     "flutter kicks": Move([
-        (pose(supine=True, hip=(45, 2), torso=6, head=10, hands=((48, 1), (48, 1)),
-              feet=(("leg", 156, LEG), ("leg", 175, LEG)), toes=(150, 170), hand_z=(7.0, -7.0)), 0.05, 0.28),
-        (pose(supine=True, hip=(45, 2), torso=6, head=10, hands=((48, 1), (48, 1)),
-              feet=(("leg", 175, LEG), ("leg", 156, LEG)), toes=(170, 150), hand_z=(7.0, -7.0)), 0.05, 0.28),
+        (pose(supine=True, hip=(45, 2), torso=6, head=10, hands=((44.5, 1), (44.5, 1)),
+              feet=(("leg", 156, LEG), ("leg", 175, LEG)), toes=(150, 170), hand_z=(7.0, -7.0), elbow_flare=3), 0.05, 0.28),
+        (pose(supine=True, hip=(45, 2), torso=6, head=10, hands=((44.5, 1), (44.5, 1)),
+              feet=(("leg", 175, LEG), ("leg", 156, LEG)), toes=(170, 150), hand_z=(7.0, -7.0), elbow_flare=3), 0.05, 0.28),
     ], work=("core", "legs")),
     "v-ups": Move([
         (pose(supine=True, hip=(46, 2), torso=6, head=8, hands=(("arm", 8, ARM), ("arm", 8, ARM)),
@@ -737,9 +855,9 @@ MOVES = {
     ], work=("core",)),
     "sit-ups": Move([
         (pose(supine=True, hip=(48, 3), torso=2, head=4, hands=(("torso", 0.75, -3), ("torso", 0.75, -3)),
-              feet=((32, 1), (32, 1))), 0.25, 0.8),
+              feet=((32, 1), (32, 1)), elbow_flare=2), 0.25, 0.8),
         (pose(supine=True, hip=(48, 3), torso=112, head=100, hands=(("torso", 0.75, -3), ("torso", 0.75, -3)),
-              feet=((32, 1), (32, 1))), 0.2, 0.8),
+              feet=((32, 1), (32, 1)), elbow_flare=2), 0.2, 0.8),
     ], work=("core",)),
     "plank": Move(held(FOREARM_PLANK, hip=(FOREARM_PLANK["hip"][0], FOREARM_PLANK["hip"][1] + 0.6)), work=("core",)),
     "side plank": Move(held(
@@ -757,9 +875,9 @@ MOVES = {
         (pose(hip=(42, 9), torso=88, hands=((37, 15), (37, 15)), feet=((55, 1), (55, 1))), 0.15, 0.8),
     ], work=("arms",), props=(("chair", 22, 38, 14),)),
     "pike push-ups": Move([
-        (pose(hip=_pike_hip, torso=-40, head=-50, hands=((60, 0), (60, 0)), feet=((30, 1), (30, 1)), toes=(-30, -30),
+        (pose(hip=_pike_hip, torso=-40, head=-50, hands=((60, 0), (60, 0)), feet=((27.6, 3), (27.6, 3)), toes=(-45, -45),
               hand_z=(6.5, -6.5), elbow_flare=0.55), 0.3, 0.8),
-        (pose(hip=_pike_hip, torso=-58, head=-75, hands=((60, 0), (60, 0)), feet=((30, 1), (30, 1)), toes=(-30, -30),
+        (pose(hip=_pike_hip, torso=-52, head=-62, hands=((60, 0), (60, 0)), feet=((27.6, 3), (27.6, 3)), toes=(-45, -45),
               hand_z=(6.5, -6.5), elbow_flare=0.65), 0.15, 0.7),
     ], work=("arms",)),
     "jumping jacks": Move([(jack(0), 0.05, 0.3), (jack(1), 0.05, 0.3)], work=("arms", "legs"), view="front"),
@@ -786,30 +904,30 @@ MOVES = {
               toes=(170, 170)), 0.6, 0.8),
     ], work=("core",)),
     "assisted pull-ups": Move([
-        (pose(hip=(47.5, 20.5), torso=92, head=95, hands=((48, 53), (48, 53)), feet=((32, 15.5), (32, 15.5)),
+        (pose(hip=(45, 16.5), torso=90, head=95, hands=((50, 48.5), (50, 48.5)), feet=((36.6, 13.5), (36.6, 13.5)),
               toes=(185, 185), hand_z=(8.0, -8.0)), 0.3, 0.9),
-        (pose(hip=(47.5, 31), torso=92, head=85, hands=((48, 53), (48, 53)), feet=((32, 15.5), (32, 15.5)),
+        (pose(hip=(43.5, 28), torso=92, head=85, hands=((50, 48.5), (50, 48.5)), feet=((36.6, 13.5), (36.6, 13.5)),
               toes=(185, 185), hand_z=(8.0, -8.0)), 0.25, 0.8),
-    ], work=("arms",), props=(("bar", 30, 66, 52), ("chair", 22, 36, 14))),
+    ], work=("arms",), props=(("pull-up bar", 50, 48, 19), ("chair", 22, 36, 12))),
     "assisted dips": Move([
-        (pose(hip=(47.5, 32), torso=92, hands=((48, 29), (48, 29)), feet=((62, 15), (62, 15)), toes=(-20, -20),
-              hand_z=(6.5, -6.5)), 0.3, 0.8),
-        (pose(hip=(48.5, 24), torso=80, head=82, hands=((48, 29), (48, 29)), feet=((62, 15), (62, 15)),
-              toes=(-20, -20), hand_z=(6.5, -6.5)), 0.15, 0.8),
-    ], work=("arms",), props=(("bar", 36, 60, 27), ("box", 56, 72, 14))),
+        (pose(hip=(45, 28.8), torso=92, hands=((45.5, 26.5), (45.5, 26.5)), feet=((60, 13), (60, 13)), toes=(-8, -8),
+              hand_z=(DIP_BARS, -DIP_BARS)), 0.3, 0.8),
+        (pose(hip=(46, 21.5), torso=80, head=82, hands=((45.5, 26.5), (45.5, 26.5)), feet=((60, 13), (60, 13)),
+              toes=(-8, -8), hand_z=(DIP_BARS, -DIP_BARS)), 0.15, 0.8),
+    ], work=("arms",), props=(("rails", 31, 55, 26, DIP_BARS), ("box", 57, 73, 12)), yaw=DIP_YAW),
     "dips": Move([
-        (pose(hip=(47.5, 32), torso=92, hands=((48, 29), (48, 29)), feet=((43, 16), (43, 16)), toes=(-110, -110),
-              hand_z=(6.5, -6.5)), 0.3, 0.8),
-        (pose(hip=(48.5, 24), torso=78, head=82, hands=((48, 29), (48, 29)), feet=((44, 8), (44, 8)),
-              toes=(-110, -110), hand_z=(6.5, -6.5)), 0.15, 0.8),
-    ], work=("arms",), props=(("bar", 36, 60, 27),)),
+        (pose(hip=(47.5, 28.8), torso=92, hands=((48, 26.5), (48, 26.5)), feet=((43, 13.5), (43, 13.5)),
+              toes=(-110, -110), hand_z=(DIP_BARS, -DIP_BARS)), 0.3, 0.8),
+        (pose(hip=(48.5, 21.5), torso=78, head=82, hands=((48, 26.5), (48, 26.5)), feet=((44, 5.5), (44, 5.5)),
+              toes=(-110, -110), hand_z=(DIP_BARS, -DIP_BARS)), 0.15, 0.8),
+    ], work=("arms",), props=(("rails", 34, 62, 26, DIP_BARS),), yaw=DIP_YAW),
     "inverted rows": Swing(row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), yaw=math.radians(34)),
     "wide inverted rows": Swing(wide_row, 0.3, 0.8, 0.25, 0.8, work=("arms",), props=(("table", 22, 61, 25),), yaw=math.radians(44)),
     "scapular rows": Swing(scap_row, 0.35, 0.65, 0.35, 0.65, work=("arms", "core"), props=(("table", 22, 61, 25),), yaw=math.radians(36)),
     "tuck front lever": Move(held(
         pose(supine=True, hip=(42, 11), torso=2, head=4, hands=((57, 29), (57, 29)),
              feet=((44, 14), (44, 14)), toes=(160, 160), hand_z=(6.5, -6.5), foot_z=(3.0, -3.0)),
-        hip=(42, 12), torso=4), work=("arms", "core"), props=(("table", 22, 61, 29),), yaw=math.radians(36)),
+        hip=(42, 12), torso=4), work=("arms", "core"), props=(("table", 18, 57.5, 29),), yaw=math.radians(36)),
     "seated pike ups": Move([
         (pose(hip=(36, 3), torso=84, head=80, hands=((44, 1), (44, 1)), feet=(("leg", -4, LEG), ("leg", -4, LEG)),
               toes=(-8, -8)), 0.3, 0.6),
@@ -821,9 +939,9 @@ MOVES = {
              toes=(8, 8)),
         torso=70, feet=(("leg", 12, LEG), ("leg", 12, LEG)), toes=(12, 12)), work=("core", "legs")),
     "L-sit": Move(held(
-        pose(hip=(36, 12.6), torso=80, head=86, hands=((35, 10), (35, 10)), feet=(("leg", 0, LEG), ("leg", 0, LEG)),
-             toes=(0, 0), hand_z=(6.5, -6.5)),
-        hip=(36, 13.6), torso=81), work=("core", "arms"), props=(("bar", 29, 41, 8),)),
+        pose(hip=(36, 10.8), torso=80, head=86, hands=((35, 8.5), (35, 8.5)), feet=(("leg", 0, LEG), ("leg", 0, LEG)),
+             toes=(0, 0), hand_z=(7, -7)),
+        hip=(36, 11.3), torso=81), work=("core", "arms"), props=(("rails", 29, 43, 8, 7),), yaw=DIP_YAW),
 }
 
 _kneel_hip = (46, 12)
@@ -833,14 +951,14 @@ STRETCHES = {
         pose(hip=_kneel_hip, torso=94, hands=(HIPS, HIPS), feet=((59, 1), (30, 1)), toes=(0, 180)),
         hip=(49, 11), torso=98), work=("legs",)),
     "half split": Move(held(
-        pose(hip=(40, 12), torso=45, head=40, hands=((55, 0), (55, 0)), feet=((61, 3), (28, 1)), toes=(80, 180)),
-        torso=28, head=20), work=("legs",)),
+        pose(hip=(40, 12), torso=21, head=24, hands=((55, 0), (55, 0)), feet=((60, 3), (28, 1)), toes=(80, 180)),
+        torso=6, head=0), work=("legs",)),
     "couch stretch": Move(held(
         pose(hip=(36, 13), torso=88, hands=(("arm", -40, ARM), ("arm", -40, ARM)), feet=((51, 1), (24, 12)),
              toes=(0, 95)),
         torso=98, hip=(37, 12)), work=("legs",), props=(("wall", 23),)),
     "lunge with foot grab": Move(held(
-        pose(hip=(46, 11), torso=96, hands=((34, 15), HIPS), feet=((60, 1), (33, 15)), toes=(0, 100)),
+        pose(hip=(46, 11), torso=96, hands=((34, 15), HIPS), feet=((60, 1), (33, 15)), toes=(0, 100), hand_z=(-1.6, -4.2)),
         hip=(47, 10), torso=100, hands=((34, 16), HIPS)), work=("legs",)),
     "front split": Move(held(
         pose(hip=(46, 9), torso=90, hands=(("arm", -80, 15), ("arm", -80, 15)), feet=(("leg", -18, LEG), ("leg", 198, LEG)),
@@ -870,17 +988,17 @@ STRETCHES = {
         torso=22, head=10), work=("legs",)),
     "standing fold": Move([
         (stand(46, feet=((46, 1), (46, 1))), 0.4, 0.9),
-        (stand(44, torso=10, head=-10, hands=(("arm", -80, ARM), ("arm", -80, ARM)), feet=((46, 1), (46, 1))), 0, 0.9),
-        (stand(40, hip=(40, 22.5), torso=-56, head=-72, hands=((54, 0), (54, 0)), feet=((46, 1), (46, 1))), 2.8, 0.9),
-        (stand(44, torso=10, head=-10, hands=(("arm", -80, ARM), ("arm", -80, ARM)), feet=((46, 1), (46, 1))), 0, 0.9),
+        (stand(44, torso=10, head=-10, hands=((56, 9), (56, 9)), feet=((46, 1), (46, 1))), 0, 0.9),
+        (stand(40, hip=(40, 22.5), torso=-50, head=-64, hands=((55, 0.5), (55, 0.5)), feet=((46, 1), (46, 1)), elbow_flare=1), 2.8, 0.9),
+        (stand(44, torso=10, head=-10, hands=((56, 9), (56, 9)), feet=((46, 1), (46, 1))), 0, 0.9),
     ], work=("legs",)),
     "lying hamstring": Move(held(
-        pose(supine=True, hip=(40, 2), torso=0, head=0, hands=((43, 19), (43, 19)),
-             feet=(("leg", 82, LEG), ("leg", 180, LEG)), toes=(10, 90)),
-        feet=(("leg", 100, LEG), ("leg", 180, LEG)), hands=((38, 19), (38, 19))), work=("legs",)),
+        pose(supine=True, hip=(40, 2), torso=0, head=12, hands=((41.5, 12.5), (41.5, 12.5)),
+             feet=(("leg", 82, LEG), ("leg", 180, LEG)), toes=(10, 90), hand_z=(4.2, 1.4)),
+        torso=10, head=24, feet=(("leg", 95, LEG), ("leg", 180, LEG)), hands=((39.5, 12.5), (39.5, 12.5))), work=("legs",)),
     "pigeon": Move(held(
-        pose(hip=(44, 6), torso=80, head=85, hands=((52, 0), (52, 0)), feet=((46, 1), (22, 2)), toes=(180, 180)),
-        torso=30, head=20, hands=((62, 0), (62, 0))), work=("legs",)),
+        pose(hip=(44, 6), torso=46, head=52, hands=((60, 0), (60, 0)), feet=((46, 1), (22, 2)), toes=(180, 180)),
+        torso=22, head=14), work=("legs",)),
     "deep squat": Move(held(
         pose(hip=(41, 6), torso=72, hands=((52, 17), (52, 17)), feet=((48, 1), (48, 1))),
         hip=(41, 5), torso=76), work=("legs",)),
@@ -893,7 +1011,7 @@ def cycle(steps, period, **base):
 
 def pedal(t):
     a = 2 * math.pi * t
-    crank = (47, 7)
+    crank = (44, 8)
     return {"feet": ((crank[0] + 5 * math.cos(a), crank[1] + 5 * math.sin(a)),
                      (crank[0] - 5 * math.cos(a), crank[1] - 5 * math.sin(a))),
             "toes": (-10, -10)}
@@ -916,7 +1034,7 @@ def stride_b(*a, **kw):
     return pose(**{**p, "feet": p["feet"][::-1], "toes": p["toes"][::-1], "hands": p["hands"][::-1]})
 
 
-HOLDS = ((66, 47), (66, 37), (66, 27), (66, 13), (66, 5))
+HOLDS = (47, 37, 27, 13, 5)
 
 
 def face(y):
@@ -928,11 +1046,11 @@ BOULDER = tuple((round(face(y)) - 1, y) for y in (8, 16, 26, 36, 46, 54))
 
 TRAINING = {
     "climbing": Move([
-        (pose(hip=(56, 18), torso=97, head=75, hands=((65, 47), (65, 37)), feet=((64, 13), (64, 5)), toes=(20, 20)),
+        (pose(hip=(56, 19.5), torso=97, head=75, hands=((67.5, 47), (67.5, 37)), feet=((64, 13), (64, 5)), toes=(20, 20)),
          0.5, 0.9),
-        (pose(hip=(57, 21), torso=94, head=70, hands=((65, 37), (65, 47)), feet=((64, 5), (64, 13)), toes=(20, 20)),
+        (pose(hip=(57, 21), torso=94, head=70, hands=((67.5, 37), (67.5, 47)), feet=((64, 5), (64, 13)), toes=(20, 20)),
          0.5, 0.9),
-    ], work=("arms", "core"), props=(("wall", 67, HOLDS),)),
+    ], work=("arms", "core"), props=(("wall", 71, HOLDS),), yaw=-ISO_YAW),
     "bouldering": Move([
         (pose(hip=(55, 7), torso=70, head=60, hands=(BOULDER[2], BOULDER[1]), feet=((72, 8), (63, PAD + 1)),
               toes=(20, 0)), 0.6, 0.8),
@@ -946,25 +1064,25 @@ TRAINING = {
               feet=((55, PAD + 1), (49, PAD + 1)), toes=(0, 0)), 0.5, 0.8),
     ], work=("arms", "core"), props=(("pad", 30, 82, PAD), ("overhang", round(face(0)), round(face(H)), BOULDER))),
     "weights": Move([
-        (pose(hip=(46, 23), torso=90, hands=((47, 12), (47, 12)), feet=((46, 1), (46, 1))), 0.3, 0.9),
-        (pose(hip=(36, 15), torso=38, head=30, hands=((49, 5), (49, 5)), feet=((46, 1), (46, 1))), 0.2, 0.9),
+        (pose(hip=(46, 23), torso=90, hands=((47, 20.2), (47, 20.2)), feet=((46, 1), (46, 1))), 0.3, 0.9),
+        (pose(hip=(36, 15), torso=38, head=30, hands=((49, 6.5), (49, 6.5)), feet=((46, 1), (46, 1))), 0.2, 0.9),
     ], work=("legs", "core"), plate=True),
     "gym": Move([
-        (pose(hip=(46, 23), torso=90, hands=((47, 12), (47, 12)), feet=((46, 1), (46, 1))), 0.3, 0.9),
-        (pose(hip=(36, 15), torso=38, head=30, hands=((49, 5), (49, 5)), feet=((46, 1), (46, 1))), 0.2, 0.9),
+        (pose(hip=(46, 23), torso=90, hands=((47, 20.2), (47, 20.2)), feet=((46, 1), (46, 1))), 0.3, 0.9),
+        (pose(hip=(36, 15), torso=38, head=30, hands=((49, 6.5), (49, 6.5)), feet=((46, 1), (46, 1))), 0.2, 0.9),
     ], work=("legs", "core"), plate=True),
     "running": Move([
-        (stride(48, 2, 9, 45, 12, 9), 0, 0.2), (stride(48, 0, 2, 5, 12, 12), 0, 0.12),
-        (stride_b(48, 2, 9, 45, 12, 9), 0, 0.2), (stride_b(48, 0, 2, 5, 12, 12), 0, 0.12),
+        (stride(48, 2, 7.5, 45, 12, 9), 0, 0.2), (stride(48, 0, 2, 5, 12, 12), 0, 0.12),
+        (stride_b(48, 2, 7.5, 45, 12, 9), 0, 0.2), (stride_b(48, 0, 2, 5, 12, 12), 0, 0.12),
     ], work=("legs",), glide=True),
-    "cycling": Move(cycle(pedal, 1.0, hip=(41, 24), torso=52, head=30, hands=((60, 25), (60, 25))),
+    "cycling": Move(cycle(pedal, 1.0, hip=(41, 24), torso=52, head=30, hands=((60, 24), (60, 24))),
                     work=("legs",), props=(("bike", 31, 64, 8),), glide=True),
-    "swimming": Move(cycle(stroke_arms, 1.6, hip=(42, 11), torso=0, head=-10, toes=(180, 180)),
-                     work=("arms",), props=(("water", 15),)),
+    "swimming": Move(cycle(stroke_arms, 1.6, hip=(42, 20), torso=0, head=-10, toes=(180, 180)),
+                     work=("arms",), props=(("water", 24),)),
     "yoga": Move([
-        (pose(hip=(48, 19.5), torso=-42, head=-55, hands=((70, 0), (70, 0)), feet=(tip(40, -10),) * 2,
+        (pose(hip=(48, 19.5), torso=-42, head=-55, hands=((73, 0), (73, 0)), feet=(tip(40, -10),) * 2,
               toes=(-10, -10)), 1.0, 1.2),
-        (pose(hip=(57, 4), torso=55, head=70, hands=((70, 0), (70, 0)), feet=(tip(40, -50),) * 2,
+        (pose(hip=(59, 4), torso=55, head=70, hands=((73, 0), (73, 0)), feet=(tip(40, -50),) * 2,
               toes=(-50, -50)), 1.0, 1.2),
     ], work=("core",)),
     "walking": Move([
@@ -974,9 +1092,9 @@ TRAINING = {
     "football": Move([
         (pose(hip=(44, 23), torso=95, hands=(("arm", -130, ARM), ("arm", -40, ARM)), feet=((46, 1), (32, 12)),
               toes=(0, -60)), 0.2, 0.25),
-        (pose(hip=(46, 23), torso=80, hands=(("arm", -120, ARM), ("arm", -50, ARM)), feet=((46, 1), (64, 10)),
-              toes=(0, 10)), 0.25, 0.6),
-    ], work=("legs",), props=(("ball", (62, 3)),)),
+        (pose(hip=(46, 23), torso=80, hands=(("arm", -120, ARM), ("arm", -50, ARM)), feet=((46, 1), (57.5, 4)),
+              toes=(0, 0)), 0.25, 0.6),
+    ], work=("legs",), props=(("ball", (64, 3, -HIP_HALF)),)),
     "other": Move([(jack(0), 0.6, 0.9), (pose(**{**jack(0), "hands": (("arm", -235, ARM), ("arm", 55, ARM))}), 0.8, 0.9)],
                   work=(), view="front"),
 }
@@ -991,6 +1109,14 @@ SUPINE_MOVES = {
     "sit-ups", "hollow hold", "hollow rocks", "lying leg raises", "dragon flag negatives",
     "dead bugs", "flutter kicks", "v-ups", "glute bridges", "lying hamstring",
 }
+
+
+CLIP, GRIP, HEAD_RADIUS = 0.5, 4, 3
+REACH = 0.8
+TOUCH = {"hand": 2.6, "foot": 3.1}
+IN_THE_AIR = {"frog stand": ("foot",), "tuck planche": ("foot",), "tuck front lever": ("foot",),
+              "deep squat": ("hand",), "cycling": ("hand",), "seated pike": ("hand",),
+              "lunge with foot grab": ("hand", "foot")}
 
 
 def every():
@@ -1026,9 +1152,95 @@ def slides(move, samples=240):
     return out
 
 
+def bones(sk):
+    out = [("back", sk["hip"], sk["shoulder"])]
+    for side in (0, 1):
+        which = "near" if side == 0 else "far"
+        arm, leg = sk["limbs"][side]["arm"], sk["limbs"][side]["leg"]
+        out += [(f"{which} upper arm", *arm[:2]), (f"{which} forearm", *arm[1:]),
+                (f"{which} thigh", *leg[:2]), (f"{which} shin", *leg[1:3]), (f"{which} foot", *leg[2:])]
+    return out
+
+
+def depth_inside(p, box):
+    return min(min(p[i] - box[2 * i], box[2 * i + 1] - p[i]) for i in range(3))
+
+
+def gap_to(p, box):
+    return vlen(tuple(max(box[2 * i] - p[i], 0.0, p[i] - box[2 * i + 1]) for i in range(3)))
+
+
+def clips(move, samples=96):
+    """How deep each body part gets into the equipment or the floor, past the hand that grips it."""
+    out, boxes, front = {}, solids(move.props), move.view == "front"
+
+    def note(part, what, deep):
+        if deep > CLIP:
+            out[part, what] = max(out.get((part, what), 0), deep)
+
+    for i in range(samples):
+        sk = skeleton_3d(move.at(move.period * i / samples), front)
+        note("head", "the floor", HEAD_RADIUS - sk["head"][1])
+        for box in boxes:
+            note("head", "the equipment", HEAD_RADIUS - gap_to(sk["head"], box))
+        for part, a, b in bones(sk):
+            for j in range(13):
+                p = lerp(a, b, j / 12)
+                note(part, "the floor", -p[1])
+                if part.endswith("forearm") and vlen(vsub(p, b)) < GRIP:
+                    continue
+                for box in boxes:
+                    note(part, "the equipment", depth_inside(p, box))
+    return out
+
+
+def ends(move, samples=24):
+    """Every hand and foot through a loop: where the pose wants it, and where the limb really ends."""
+    out = {}
+    for i in range(samples):
+        p = move.at(move.period * i / samples)
+        flat, deep = skeleton(p), skeleton_3d(p)
+        for side in (0, 1):
+            which = "near" if side == 0 else "far"
+            for part, limb, targets, across in (("hand", "arm", "hands", "hand_z"), ("foot", "leg", "feet", "foot_z")):
+                want = resolve(p[targets][side], flat["limbs"][side][limb][0], flat["hip"], flat["shoulder"], p["torso"])
+                out.setdefault(f"{which} {part}", []).append(((*want, p[across][side]), deep["limbs"][side][limb][2:]))
+    return out
+
+
+def loose(move):
+    """Hands and feet that stay put through the whole move without touching the floor or the equipment."""
+    out, boxes = [], solids(move.props)
+    for part, seen in ends(move).items():
+        wants = [want for want, _ in seen]
+        if any(vlen(vsub(want, wants[0])) > 0.3 for want in wants):
+            continue
+        for _, joints in seen:
+            if min(min([p[1]] + [gap_to(p, box) for box in boxes]) for p in joints) > TOUCH[part.split()[1]]:
+                out.append(part)
+                break
+    return out
+
+
+def short(move):
+    """Planted hands and feet that end away from where the pose puts them, because the limb cannot reach."""
+    far = {}
+    for part, seen in ends(move, 96).items():
+        for (before, _), (want, joints) in zip(seen, seen[1:]):
+            if vlen(vsub(want, before)) < 0.02:
+                far[part] = max(far.get(part, 0), vlen(vsub(joints[0], want)))
+    return {part: d for part, d in far.items() if d > REACH}
+
+
 def check():
     bad = []
     for name, move in every().items():
+        for (part, what), deep in clips(move).items():
+            bad.append(f"{name}: {part} goes {deep:.1f} into {what}")
+        if move.view != "front":
+            free = IN_THE_AIR.get(name, ())
+            bad += [f"{name}: {part} holds on to nothing" for part in loose(move) if part.split()[1] not in free]
+            bad += [f"{name}: {part} ends {d:.1f} short of its place" for part, d in short(move).items()]
         if not move.glide:
             for (side, part), far in slides(move).items():
                 if far > 1.5:
@@ -1073,6 +1285,6 @@ if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["check"]:
         problems = check()
-        print("\n".join(problems) or "every elbow and knee bends the right way, and every foot stays planted")
+        print("\n".join(problems) or "every joint bends the right way, every foot stays planted, and nothing goes through anything")
         sys.exit(1 if problems else 0)
     sheet(sys.argv[1] if len(sys.argv) > 1 else "captures/figures.png", sys.argv[2:] or None)
