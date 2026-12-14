@@ -113,3 +113,11 @@ test("a reading may reach over plain text on both sides, never over another read
     const open = units.flatMap(u => u.pieces).filter(p => p.ruby).map(p => [p.text, p.open]);
     assert.deepEqual(open, [["勉強", true], ["今日", false], ["天気", false]]);
 });
+
+test("the mark counts the parts of a line that has no spaces", () => {
+    const parts = ["Try ", "川で", "泳ぐと、", "楽しい。"];
+    const [units] = furi.layout(parts.join(""), [["川", "かわ"], ["泳", "およ"], ["楽", "たの"]], false, parts);
+    const said = [0, 1, 2, 3].map(word => units.filter(u => u.word === word).flatMap(u => u.pieces.map(p => p.text)).join(""));
+    assert.deepEqual(said, parts);
+    assert.equal(units.find(u => u.pieces[0].text === "泳").pieces[0].ruby, "およ");
+});

@@ -28,6 +28,7 @@ KANJI = "㐀-䶿一-鿿豈-﫿々"
 _HAS_KANJI = re.compile(f"[{KANJI}]")
 _PARTS = re.compile(f"[{KANJI}]+|[^{KANJI}]+")
 _RUN = re.compile(f"[{KANJI}]+")
+_CLOCK = re.compile(r"\d[:：.．/]$")
 
 READINGS = {
     "明日": "あした",
@@ -112,6 +113,66 @@ def particles(text):
             return ()
         tokenizer, mode = reader
         return tuple(m.surface() for m in tokenizer.tokenize(text, mode) if m.part_of_speech()[0] == "助詞")
+
+
+def _leans(before, morpheme):
+    """Whether a word is said as the end of the one before it: particles, endings, counters, the いる of ている,
+    the する of 勉強する and every closing mark."""
+    if before is None:
+        return False
+    kind, was = morpheme.part_of_speech(), before.part_of_speech()
+    if kind[0] in ("補助記号", "記号"):
+        return kind[1] != "括弧開"
+    if kind[0] in ("助詞", "助動詞", "接尾辞") or kind[1] == "助動詞語幹" or was[0] == "接頭辞" or was[1] == "括弧開":
+        return True
+    if was[1] == "数詞":
+        return kind[0] == "名詞"
+    lemma = morpheme.normalized_form()
+    return (lemma == "居る" and before.surface() in ("て", "で")
+            or lemma == "無い" and kind[1] == "非自立可能" and was[0] in ("動詞", "形容詞", "助動詞")
+            or lemma == "為る" and was[2] == "サ変可能")
+
+
+@lru_cache(maxsize=512)
+def _phrases(text):
+    with _lock:
+        tokenizer, mode = _tokenizer()
+        found = list(tokenizer.tokenize(text, mode))
+    out, before = [], None
+    for morpheme in found:
+        surface = morpheme.surface()
+        if not surface:
+            continue
+        reading = surface if morpheme.part_of_speech()[0] == "補助記号" else morpheme.reading_form()
+        if out and (_leans(before, morpheme) or surface[0].isdigit() and _CLOCK.search(out[-1][0])):
+            out[-1] = (out[-1][0] + surface, out[-1][1] + reading)
+        else:
+            out.append((surface, reading))
+        before = morpheme
+    return tuple(out)
+
+
+def phrases(text):
+    """Japanese without spaces as the words it is said in, [(as written, reading in katakana)], each with the
+    particles and endings that lean on it: 朝、 窓を 開けると、. The written ones joined are the text. Without a
+    reader it is cut after its punctuation only, and the readings are the text itself."""
+    text = str(text or "")
+    if available():
+        try:
+            return list(_phrases(text))
+        except Exception:
+            logger.exception("could not cut a line into words")
+    return [(part, part) for part in re.findall(r"[^、。！？]+[、。！？」』）]*|[、。！？」』）]+", text)]
+
+
+def leans(text):
+    """Whether a Japanese text opens with a word that belongs to what stands before it, as the の of 「T3の」."""
+    if not available():
+        return False
+    with _lock:
+        tokenizer, mode = _tokenizer()
+        first = next(iter(tokenizer.tokenize(str(text or ""), mode)), None)
+    return first is not None and first.part_of_speech()[0] in ("助詞", "助動詞", "接尾辞", "補助記号") and first.part_of_speech()[1] != "括弧開"
 
 
 @lru_cache(maxsize=512)

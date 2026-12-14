@@ -50,18 +50,26 @@ that goes in circles, or is the prompt read back, is thrown away. In coach mode 
 reading; when diablo-stt is away or the GPU is full they show as they come. The finished line in coach mode is read the
 same way (`stt._mixed`), with the plain English reading kept beside it for the tutor.
 
-Measured on 2026-12-14 on 31 invented lines said by voices, English with 62 Japanese phrases in it, sent in real time:
+Whisper now and then leaves a phrase out, most often a Japanese one before or inside a long English sentence. The words it
+does write carry their times, so diablo-stt sees which speech no word covers, also under a short word that lasts far too
+long, reads that stretch on its own, as Japanese unless it is clearly English, and puts it in its place (`Engine._filled`). A stretch that is unsure, goes
+in circles or is there already adds nothing. A word or two in which Whisper hears no Japanese is what the quick reader wrote
+when that one hears nothing but Japanese (`Rereader.put`), and is left to the second look in the finished line.
+
+Measured on 2026-12-14 on 31 invented lines said by voices, English with 62 Japanese phrases in it, sent in real time. The after
+column is the mean of three runs, with the lowest and the highest: the timing moves a good deal from run to run.
 
 | | Before | After |
 | --- | --- | --- |
-| Japanese phrases right at the end of the line | 3 of 62 | 39 of 62 |
-| right 1.5 s after he said them | 2 | 32 |
-| English words wrong | 88 of 452 | 18 |
-| a phrase stands as it stays, median after it was said | 1.64 s | 0.71 s |
-| the first words show | 0.55 s | 0.95 s |
-| words rewritten on the way | 1247 in 431 updates | 422 in 215 |
+| Japanese phrases right at the end of the line | 3 of 62 | 45 (43 to 48) |
+| right 1.5 s after he said them | 2 | 33 (30 to 36) |
+| English words wrong | 88 of 452 | 21 (11 to 29) |
+| a phrase stands as it stays, median after it was said | 1.64 s | 0.9 s (0.4 to 1.2) |
+| the first words show | 0.55 s | 0.97 s |
+| words rewritten on the way | 1247 in 431 updates | 270 in 188 |
 
-The GPU sat at 11 % for most of that and at 23 % on average. What still fails is a word said in a strong accent, which may come out
+Reading skipped stretches again is worth about six of those phrases (38 and 39 in two runs without it). The GPU sat at 27 to 37 % on
+average with the desktop in use. What still fails is a word said in a strong accent, which may come out
 in katakana as it sounded, and now and then a Japanese word between two English ones that Whisper leaves out.
 
 In coach mode (`japanese.coach` on, and every practice turn) he mixes Japanese into English, which

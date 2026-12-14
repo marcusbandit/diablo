@@ -1,8 +1,9 @@
 .pragma library
 // The clock math of the read-along captions (Captions.qml). Pure, so
 // tests/presence/captions.test.mjs runs the same code in node (it drops the pragma line above).
-// A line is {text, at, words: [[start, end], ...]}: `at` on the wall clock, when its first word is
-// heard, and every word's time in seconds from it (voice/captions.py writes them).
+// A line is {text, at, words: [[start, end], ...], parts}: `at` on the wall clock, when its first word is
+// heard, and every word's time in seconds from it (voice/captions.py writes them). `parts` are the words of
+// a line with Japanese in it, which has no spaces to find them by, each with the space after it.
 
 // How many lines are up: each comes in `lead` seconds before its first word.
 function shownCount(lines, clock, lead) {
@@ -40,13 +41,21 @@ function endsAt(lines) {
     return (last.at ?? 0) + (words.length ? words[words.length - 1][1] : 0);
 }
 
+// The words of a line, one for each of its times: its parts, where one with no space after it is `tight`, or
+// what stands between its spaces.
+function tokens(text, parts) {
+    if (!(parts || []).length)
+        return String(text ?? "").split(" ").filter(t => t.length > 0);
+    return parts.map(part => ({ text: part.replace(/ +$/, ""), tight: !part.endsWith(" ") }));
+}
+
 // A line's words with its expression cues between them, [{text, word, cue}]. A cue has word -1, so the
 // mark never lands on it. `tight` has no space after it: an opening <soft>, and what a closing one
 // follows. Without `shown`, or on a line with no cues, only the words.
 function acted(tokens, cues, shown) {
     const out = [];
     const at = i => shown ? (cues || []).filter(c => c[0] === i).map(c => ({ text: c[1], word: -1, cue: true })) : [];
-    (tokens || []).forEach((token, i) => out.push(...at(i), { text: token, word: i, cue: false }));
+    (tokens || []).forEach((token, i) => out.push(...at(i), Object.assign({ text: token.text ?? token, word: i, cue: false }, token.tight ? { tight: true } : {})));
     out.push(...at((tokens || []).length));
     return out.map((item, i) => item.cue && /^<[^/]/.test(item.text) || out[i + 1]?.cue && out[i + 1].text.startsWith("</")
         ? Object.assign({}, item, { tight: true }) : item);

@@ -3,7 +3,7 @@
 POST /v1/audio/transcriptions takes a multipart file and answers {"text", "language",
 "duration"}; POST /v1/read takes 16 kHz mono s16le samples, with the prompt in X-Prompt, percent-encoded, and answers
 {"text", "duration", "took"}: one reading of a line that is still being said, or of a finished one that mixes
-two languages (voice/whole.py). GET /v1/health answers {"ok"}. Every call needs the bearer token in
+two languages (voice/whole.py), where a stretch of speech the model skipped is read again on its own. GET /v1/health answers {"ok"}. Every call needs the bearer token in
 ~/.config/diablo-stt/token. One faster-whisper model, loaded on the first request and
 dropped after DIABLO_STT_IDLE seconds without one by exiting, so the
 CUDA context goes with it and systemd starts a fresh, empty process, and only loaded while the GPU has
@@ -13,6 +13,7 @@ DIABLO_STT_MIN_FREE_MB free, so a game keeps its VRAM and the hub falls back to 
 """
 
 import argparse
+import difflib
 import email.parser
 import email.policy
 import gc
@@ -20,6 +21,7 @@ import hmac
 import io
 import logging
 import os
+import re
 import subprocess
 import threading
 import time
@@ -30,6 +32,8 @@ import anyio
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+
+from hub import answers
 
 log = logging.getLogger("diablo.stt_server")
 
@@ -46,6 +50,15 @@ RATE = 16000
 WINDOW_S = 28.0
 SHORTEST_S = 12.0
 TOKENS = 40
+SKIPPED_S = 0.6
+WORD_S = 0.35
+LETTER_S = 0.07
+SKIPPED_PAD_S = 0.2
+SKIPPED_MOST = 2
+SKIPPED_SURE = -0.85
+ENGLISH_SURE = 0.8
+BESIDE = 3
+SAME = 0.5
 TOKENS_PER_S = 9
 TEMPERATURES = (0.0, 0.2)
 
@@ -86,6 +99,42 @@ def cuts(pieces, length):
         at = int(max(pauses)[1]) if pauses else int(last)
         out.append(at)
     return out
+
+
+_ROUND = re.compile(r"(\w.{0,39}?)(?:\W*\1){3,}")
+
+
+def skipped(pieces, words):
+    """The stretches of speech no word of a reading covers, as (start, end) in seconds. pieces are the (start, end) of the
+    speech and words of the words. Whisper now and then leaves a phrase out, most often a Japanese one beside a
+    long English sentence."""
+    out = []
+    for start, end in pieces:
+        at = start
+        for first, last in [*sorted(words), (end, end)]:
+            if min(first, end) - at >= SKIPPED_S:
+                out.append((at, min(first, end)))
+            at = max(at, last)
+            if at >= end:
+                break
+    return sorted(sorted(out, key=lambda one: one[0] - one[1])[:SKIPPED_MOST])
+
+
+def covered(word):
+    """The (start, end) a word accounts for. A short word that lasts far too long stands over something said before it
+    that the model left out."""
+    return max(word.start, word.end - WORD_S - LETTER_S * len(_letters(word.word))) if word.word.isascii() else word.start, word.end
+
+
+def _letters(text):
+    return re.sub(r"[\W_]+", "", text).lower()
+
+
+def has(near, text):
+    """Whether the words beside a gap say already what was heard in it, so the gap was only a word timed wrong."""
+    near, heard = _letters(near), _letters(text)
+    same = difflib.SequenceMatcher(None, near, heard, autojunk=False).find_longest_match(0, len(near), 0, len(heard)).size
+    return same >= min(len(heard), max(2, SAME * len(heard)))
 
 
 class Engine:
@@ -164,11 +213,49 @@ class Engine:
             parts = []
             for begin, end in zip(edges, edges[1:]):
                 segments, _ = model.transcribe(audio[begin:end], language="en", beam_size=5, vad_filter=True, temperature=TEMPERATURES,
-                                               condition_on_previous_text=False, initial_prompt=prompt or None,
+                                               condition_on_previous_text=False, initial_prompt=prompt or None, word_timestamps=bool(prompt),
                                                max_new_tokens=int(TOKENS + TOKENS_PER_S * (end - begin) / RATE))
-                parts += [segment.text.strip() for segment in segments]
+                segments = list(segments)
+                parts += self._filled(model, audio[begin:end], segments) if prompt else [segment.text.strip() for segment in segments]
             self.used = time.monotonic()
             return {"text": " ".join(filter(None, parts)), "duration": round(len(audio) / RATE, 2), "took": round(self.used - start, 3)}
+
+    def _filled(self, model, audio, segments):
+        """The text of the segments, with what they skipped read on its own and put in its place. Without those readings the
+        line stands as it was read."""
+        plain = [segment.text.strip() for segment in segments]
+        words = [word for segment in segments for word in segment.words or ()]
+        try:
+            found = self._skipped(model, audio, words) if words else []
+        except Exception as error:
+            log.warning("what the model skipped was not read (%s)", type(error).__name__)
+            return plain
+        if not found:
+            return plain
+        parts, last = [], 0
+        for at, text in found:
+            parts += ["".join(word.word for word in words[last:at]).strip(), text]
+            last = at
+        return [*parts, "".join(word.word for word in words[last:]).strip()]
+
+    def _skipped(self, model, audio, words):
+        """(the number of words before it, its text) for each stretch of speech the words leave out. It is read as Japanese,
+        the one the model skips most, unless it is clearly English: told English, it would translate the Japanese."""
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        pieces = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=200, speech_pad_ms=0))
+        found = []
+        for start, end in skipped([(one["start"] / RATE, one["end"] / RATE) for one in pieces], [covered(word) for word in words]):
+            part = audio[int(max(0.0, start - SKIPPED_PAD_S) * RATE):int((end + SKIPPED_PAD_S) * RATE)]
+            language = "en" if dict(model.detect_language(part)[2]).get("en", 0.0) >= ENGLISH_SURE else "ja"
+            heard, _ = model.transcribe(part, language=language, beam_size=5, temperature=0.0, condition_on_previous_text=False,
+                                        max_new_tokens=int(TOKENS + TOKENS_PER_S * len(part) / RATE))
+            text = " ".join(dict.fromkeys(one.text.strip() for one in heard if one.avg_logprob >= SKIPPED_SURE)).strip()
+            at = sum(covered(word)[0] < (start + end) / 2 for word in words)
+            beside = "".join(word.word for word in words[max(0, at - BESIDE):at + BESIDE])
+            if _letters(text) and not _ROUND.search(text) and not answers.INVENTED.search(text) and not has(beside, text):
+                found.append((at, text))
+        return found
 
     def reap(self, now=None, then=None):
         now = time.monotonic() if now is None else now

@@ -2,6 +2,12 @@ package com.marcusrosado.diablo.assist
 
 /** A reply's words as they are said. */
 object Spoken {
+  /** Past LONG + MARGIN characters the hub sums a reply up, as for the desk; one it cannot sum up stops at LONG. */
+  const val LONG = 1200
+  const val MARGIN = 500
+
+  fun readWhole(words: String) = words.length <= LONG + MARGIN
+
   /** Markdown and links read badly aloud. */
   fun plain(text: String) = text
     .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")

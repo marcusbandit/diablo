@@ -9,7 +9,7 @@ Item {
     id: root
 
     required property var style
-    property var lines: []        // [{text, at, words: [[start, end], ...]}], `at` on the wall clock
+    property var lines: []        // [{text, at, words: [[start, end], ...], parts}], `at` on the wall clock
     property real until: 0        // when he stopped following the reply, 0 while he still is
     property real delay: 0        // seconds, from lipsync.json
     property real lead: 0.3       // a line shows this long before its first word
@@ -62,7 +62,7 @@ Item {
             rows.remove(rows.count - 1);
         for (let i = same; i < lines.length; i++)
             rows.append({ text: String(lines[i].text ?? ""), at: Number(lines[i].at ?? 0), words: JSON.stringify(lines[i].words ?? []),
-                cues: JSON.stringify(lines[i].cues ?? []) });
+                split: JSON.stringify(lines[i].parts ?? []), cues: JSON.stringify(lines[i].cues ?? []) });
     }
 
     onLinesChanged: root.sync()
@@ -113,12 +113,13 @@ Item {
                     required property string text
                     required property real at
                     required property string words
+                    required property string split
                     required property string cues
                     readonly property var info: ({ at: line.at, words: JSON.parse(line.words) })
                     readonly property bool shown: line.index < root.count
                     readonly property bool inFocus: line.index === root.current
                     readonly property bool acted: root.expressive && line.cues !== "[]"
-                    readonly property var tokens: Cap.acted(line.text.split(" ").filter(t => t.length > 0), JSON.parse(line.cues), line.acted)
+                    readonly property var tokens: Cap.acted(Cap.tokens(line.text, JSON.parse(line.split)), JSON.parse(line.cues), line.acted)
                     property var parts: []
                     readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
@@ -154,6 +155,7 @@ Item {
                         text: line.text
                         readings: root.readings
                         marked: line.word
+                        parts: JSON.parse(line.split)
                         markColor: root.style.speaking
                         color: line.inFocus ? root.style.strong : root.style.text
                         family: root.style.family

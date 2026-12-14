@@ -4,7 +4,8 @@ import "furigana.js" as Furi
 // A text with the reading of each kanji drawn small above it. Until the readings are in, and for
 // a text with no kanji, it is the plain Text it always was. With readings it is laid out by hand,
 // since Qt's rich text has no ruby: rows of pieces that wrap at its width, every row with room for
-// a reading, so the lines stay evenly spaced. `used` is how wide they came out. `marked` underlines one word, for the captions.
+// a reading, so the lines stay evenly spaced. `used` is how wide they came out. `marked` underlines one word, for the captions,
+// counted in `parts` when they are given.
 Item {
     id: ruby
 
@@ -18,11 +19,12 @@ Item {
     property string family: Qt.application.font.family
     property int size: 18
     property int marked: -1
+    property var parts: []
     property int format: Text.PlainText
 
     readonly property var pairs: ruby.readings ? ruby.readings.got(ruby.text, ruby.readings.version) : null
     readonly property bool lit: !!ruby.pairs && ruby.pairs.length > 0
-    readonly property var rows: ruby.lit ? Furi.layout(ruby.text, ruby.pairs, ruby.markdown) : []
+    readonly property var rows: ruby.lit ? Furi.layout(ruby.text, ruby.pairs, ruby.markdown, ruby.parts) : []
     readonly property int rubySize: Math.max(9, Math.round(ruby.size * 0.55))
     readonly property real band: Math.ceil(over.ascent + over.descent * 0.4)
     readonly property real lineHeight: Math.ceil(under.height * 1.06)

@@ -8,6 +8,10 @@ device latency included), `heard` splits it into sentences and adds them to the 
 `{text, at, words: [[start, end], ...]}`, `at` on the wall clock and the word times in seconds
 from `at`. The card plays them against its own clock and the saved lipsync delay.
 
+The words are those of text.split(). A line with Japanese in it, which has no spaces, is cut into the
+words it is said in (voice/morae.py, `cut`) and carries them as `parts`, one for each entry of `words`,
+every one with the space that follows it, so joined they are the text.
+
 Word times come from the clip itself when the mouth aligner measured it (voice/mouth.py, about
 30 ms off the sound), else from the speech service's own word timestamps (Cartesia's, 40 to
 130 ms off, issue #227), else they are spread over the clip by the length of each word.
@@ -18,7 +22,7 @@ import re
 import threading
 import time
 
-from . import presence
+from . import morae, presence
 
 FRESH_S = 30.0
 AFTER_S = 8.0
@@ -52,6 +56,8 @@ def _mapped(tokens, words):
     The service read the text after the pronunciation table, so the words may differ a little."""
     if not words:
         return [None] * len(tokens)
+    if any(morae.japanese(token) for token in tokens):
+        return _by_letter(tokens, words)
     said = [_norm(w[0]) for w in words]
     shown = [_norm(t) for t in tokens]
     out = [None] * len(tokens)
@@ -63,6 +69,21 @@ def _mapped(tokens, words):
         for i, start in enumerate(out):
             if start is None:
                 out[i] = float(words[i][1])
+    return out
+
+
+def _by_letter(tokens, words):
+    """As _mapped, for a line with Japanese in it, which the service cuts into other words than the card: the
+    time of the letter each one opens with."""
+    letters = [(letter, float(start) + (float(end) - float(start)) * i / len(norm))
+               for word, start, end in words for norm in [_norm(word)] for i, letter in enumerate(norm)]
+    shown = [(letter, i if k == 0 else None) for i, token in enumerate(tokens) for k, letter in enumerate(_norm(token))]
+    out = [None] * len(tokens)
+    matcher = difflib.SequenceMatcher(a=[letter for letter, _ in shown], b=[letter for letter, _ in letters], autojunk=False)
+    for a, b, size in matcher.get_matching_blocks():
+        for k in range(size):
+            if shown[a + k][1] is not None:
+                out[shown[a + k][1]] = round(letters[b + k][1], 3)
     return out
 
 
@@ -93,12 +114,12 @@ def _filled(starts, tokens, duration):
     return out
 
 
-def timings(text, duration, measured=None, words=None):
-    """[start, end] in seconds for every token of text.split(). `measured` is the aligner's
+def timings(text, duration, measured=None, words=None, tokens=None):
+    """[start, end] in seconds for every token of text.split(), or for `tokens`. `measured` is the aligner's
     start per token (None where it found nothing), `words` the speech service's
     [(word, start, end)]. The aligner wins when it placed most of the words, then the service,
     then the length of each word."""
-    tokens = text.split()
+    tokens = text.split() if tokens is None else tokens
     if not tokens:
         return [], "none"
     measured = list(measured or [])[: len(tokens)]
@@ -125,21 +146,48 @@ def timings(text, duration, measured=None, words=None):
     return [[s, e] for s, e in zip(starts, ends)], source
 
 
-def lines(text, times):
-    """The clip as sentences: [(text, offset of its first word, [[start, end], ...] from it)]."""
-    tokens = text.split()
+def timed(text, duration, pieces=None, words=None):
+    """What a clip's caption says of its words: {"words": as timings() gives them for text.split(), "source"},
+    and for a line with Japanese "parts", [[the word, its start, its end], ...] for morae.cut(text). `pieces`
+    is the aligner's start for each of those."""
+    cut = morae.cut(text)
+    times, source = timings(text, duration, pieces, words, tokens=[word for word, _ in cut])
+    out = {"words": [], "source": source}
+    for (_, token), (start, end) in zip(cut, times):
+        if token == len(out["words"]):
+            out["words"].append([start, end])
+        out["words"][-1][1] = end
+    if len(cut) > len(out["words"]):
+        follows = [token for _, token in cut[1:]] + [cut[-1][1]]
+        out["parts"] = [[word + " " * (after != token), start, end]
+                        for (word, token), after, (start, end) in zip(cut, follows, times)]
+    return out
+
+
+def lines(text, times, parts=None):
+    """The clip as sentences: [(text, offset of its first word, [[start, end], ...] from it)], and with `parts`
+    (see timed) the words of each as a fourth."""
+    tokens = [word.strip() for word, _, _ in parts] if parts else text.split()
+    times = [[start, end] for _, start, end in parts] if parts else times
     out, begin = [], 0
     for i, token in enumerate(tokens):
         last = i == len(tokens) - 1
         follows = tokens[i + 1] if not last else ""
         ends = _ENDS.search(token) and token.lower() not in _SHORT and not follows[:1].islower()
         if ends or last:
-            part = tokens[begin:i + 1]
             spans = times[begin:i + 1]
             zero = spans[0][0]
-            out.append((" ".join(part), zero, [[round(s - zero, 3), round(e - zero, 3)] for s, e in spans]))
+            mine = [word for word, _, _ in parts[begin:i]] + [token] if parts else tokens[begin:i + 1]
+            out.append((("" if parts else " ").join(mine), zero, [[round(s - zero, 3), round(e - zero, 3)] for s, e in spans],
+                        *([mine] if parts else [])))
             begin = i + 1
     return out
+
+
+def said_lines(caption, at):
+    """The lines of a caption as the card takes them, heard from `at`."""
+    return [{"text": text, "at": round(at + offset, 3), "words": spans, **({"parts": parts[0]} if parts else {})}
+            for text, offset, spans, *parts in lines(caption["text"], caption.get("words") or [], caption.get("parts"))]
 
 
 def place_cues(said, placed):
@@ -158,6 +206,15 @@ def place_cues(said, placed):
         begin += count
 
 
+def _by_part(caption):
+    """The cues of a caption, counted in its parts when it has them."""
+    placed, parts = caption.get("cues") or [], caption.get("parts")
+    if not parts:
+        return placed
+    firsts = [i for i in range(len(parts)) if i == 0 or parts[i - 1][0].endswith(" ")]
+    return [[firsts[index] if index < len(firsts) else len(parts), cue] for index, cue in placed]
+
+
 def begin():
     """A reply starts: what was heard of the one before is forgotten."""
     with _lock:
@@ -174,7 +231,9 @@ def words_heard(now=None):
     """The lines heard since begin(), the last one only up to the word he stopped on."""
     with _lock:
         until = _heard["over"] or (time.time() if now is None else now)
-        found = [" ".join(word for word, (start, _) in zip(line["text"].split(), line["words"]) if line["at"] + start <= until)
+        found = [("" if line.get("parts") else " ").join(
+                     word for word, (start, _) in zip(line.get("parts") or line["text"].split(), line["words"])
+                     if line["at"] + start <= until).strip()
                  for line in _heard["lines"]]
     return [line for line in found if line]
 
@@ -186,8 +245,7 @@ def heard(caption, at):
     if not caption or not caption.get("text"):
         return
     with _lock:
-        _heard["lines"] += [{"text": text, "at": at + offset, "words": spans}
-                            for text, offset, spans in lines(caption["text"], caption.get("words") or [])]
+        _heard["lines"] += said_lines(caption, at)
         card = _bound["id"]
         if card is not None and not presence.holds(card, caption["text"]):
             newer = presence.take_voiced(FRESH_S, caption["text"])
@@ -200,9 +258,8 @@ def heard(caption, at):
             _bound.update(id=card, lines=0)
         if card is None:
             return
-        said = [{"text": text, "at": round(at + offset, 3), "words": spans}
-                for text, offset, spans in lines(caption["text"], caption.get("words") or [])]
-        place_cues(said, caption.get("cues") or [])
+        said = said_lines(caption, at)
+        place_cues(said, _by_part(caption))
         if said:
             _bound["lines"] += len(said)
             presence.add_said(card, said, **({"voice": caption["voice"]} if caption.get("voice") else {}))

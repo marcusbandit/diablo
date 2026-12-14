@@ -262,18 +262,21 @@ class Rereader:
     closed at a pause: Whisper hears half a minute at a time, so what lies further back has had its best reading.
     said is what he heard last, None when the talk is not about Japanese. needs_english says a Japanese word is
     asked of him, which the readers of the bare sound know better: then a reading counts once there is a sentence of
-    English in it."""
+    English in it. quick is what the fast reader has of the line: a word or two that it hears as Japanese and Whisper as
+    English is Japanese."""
 
     def __init__(self, detector, said=None, needs_english=False, read=whole.read, clock=time.monotonic):
         self.detector, self.said, self.needs_english, self.read, self.clock = detector, said, needs_english, read, clock
         self.left = np.zeros(0, dtype=np.float32)
         self.section, self.closed = [], []
+        self.before_it = deque(maxlen=int(PAD_S * livewords.RATE) // CHUNK)
         self.heard = self.unread = self.quiet = 0
         self.before = self.shown = self.doubted = self.latest = ""
         self.talked = self.reads = 0
         self.rest_until = 0.0
         self.waits = None
         self.began = False
+        self.quick = ""
 
     def take(self, audio):
         self.left = np.concatenate([self.left, audio])
@@ -281,7 +284,11 @@ class Rereader:
             chunk, self.left = self.left[:CHUNK], self.left[CHUNK:]
             speech = self.detector.prob(chunk) > SPEECH
             if not self.section and not speech:
+                self.before_it.append(chunk)
                 continue
+            if not self.section:
+                self.section = [*self.before_it]
+                self.before_it.clear()
             self.section.append(chunk)
             if speech:
                 self.heard += CHUNK
@@ -324,6 +331,8 @@ class Rereader:
             self.doubted = text
             return None
         self.doubted = text
+        if self.said is not None and not self.closed and whole.misheard(text) and whole.japanese_alone(self.quick):
+            text = self.quick
         whole_text = " ".join([*self.closed, text])
         self.latest = text
         if closes:
@@ -407,6 +416,7 @@ class Server:
                 text = await self.run(utterance.hear, audio)
                 if again is not None:
                     fast = fast if text is None else text
+                    again.quick = utterance.text
                     await self.run(again.take, audio)
                     if (reading is None or reading.done()) and again.due():
                         reading = asyncio.create_task(self.reread(again, writer, *again.reading()))

@@ -89,7 +89,7 @@ anywhere else stay silent, and the voice page and the assistant already speak th
   turned down meanwhile and comes back after. Nothing is said into a phone call.
 - **Stopping**: the speaker in the composer, Stop reading on the notification, pause on the headphones,
   or taking the headphones off. Starting voice or the assistant cuts it too.
-- **Long replies**, over 1200 characters, are summed up by the hub; if that fails the first part is read.
+- **Long replies**, over 1700 characters, are summed up by the hub; if that fails the first part, up to 1200, is read.
 - **No voice**: the low note plays and the text is there as always.
 - **Screen off**: from the moment a line is sent until its reply is read, a foreground service with a
   notification keeps the app awake, for at most 20 minutes a turn. Android lets that service start only
