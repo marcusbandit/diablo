@@ -75,11 +75,7 @@ Item {
     property string mouthShape: "rest"
     property int mouthTake: 1
     property string eyeLook: "neutral"
-    onLipSyncChanged: {
-        eyeLook = "neutral";
-        if (!orb.lipSync)
-            orb.saying = "";
-    }
+    onLipSyncChanged: eyeLook = "neutral"
     property bool blinking: false
     onFaceChanged: {
         orb.glance = "";
@@ -115,8 +111,9 @@ Item {
     readonly property var drawn: orb.hers ? orb.milim.faces[orb.worn] ?? null : null
     property string worn: ""
     property var wearing: Milim.start()
-    property string saying: ""
-    property int sayingPart: 0
+    // The stretch of her line she is in, { feeling, line }, always written whole: a new stretch with the
+    // feeling of the last one would pick her a face twice.
+    property var saying: ({ feeling: "", line: "" })
     // Only the mouth moves while she talks: the shape for the sound, or "" for the one on her drawing.
     property bool pausing: false
     readonly property bool mouthMoves: orb.babbling || (orb.lipSync && !orb.pausing)
@@ -134,16 +131,25 @@ Item {
             : orb.presenting ? "presenting"
             : "asleep",
         moment: orb.moment,
-        said: { feeling: orb.saying, line: `${orb.played.start}/${orb.sayingPart}` },
+        said: orb.saying,
         felt: orb.felt ? { feeling: orb.felt.feeling, at: (orb.felt.at ?? 0) * 1000, why: orb.felt.why } : null
     })
+    // Kept between two answers said back to back, and gone once she stops, so it never colours a later line.
+    onMoodChanged: if (orb.mood !== "speaking") orb.hush()
+    function hush() {
+        if (orb.saying.line !== "")
+            orb.saying = { feeling: "", line: "" };
+    }
     onSignalChanged: orb.dress()
     onHersChanged: orb.dress()
     onMilimChanged: orb.dress()
     function dress() {
         wardrobe.stop();
-        if (!orb.hers)
+        if (!orb.hers) {
+            Milim.leave(orb.wearing);
+            orb.hush();
             return;
+        }
         const now = Date.now();
         const wait = Milim.step(orb.wearing, now, orb.milim.moments, orb.signal, Math.random);
         orb.kept = now - orb.wearing.spoke < orb.milim.moments.timing.after;
@@ -470,8 +476,9 @@ Item {
                         next = "rest";
                     if (orb.hers) {
                         const said = Milim.saying(orb.played.feelings, t);
-                        orb.sayingPart = said.part;
-                        orb.saying = said.feeling;
+                        const line = `${orb.played.start}/${said.part}`;
+                        if (line !== orb.saying.line || said.feeling !== orb.saying.feeling)
+                            orb.saying = { feeling: said.feeling, line: line };
                         orb.pausing = Milim.mouth(orb.played.cues, t, orb.played.duration, orb.milim.moments.timing.pause) === "";
                     }
                     let look = "neutral";

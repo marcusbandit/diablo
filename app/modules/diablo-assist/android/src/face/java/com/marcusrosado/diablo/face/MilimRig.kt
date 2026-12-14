@@ -39,6 +39,8 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
 
   private var key = ""
   private var line = ""
+  private var state = ""
+  private var talking = false
   private var at = 0L
   private var turnAt = 0L
   private var spoke = LONG_AGO
@@ -87,7 +89,9 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
     val t = table.timing
     val felt = sig.felt?.takeIf { table.feelings.containsKey(it.feeling) && now - it.at < t.react }
     if (sig.state == "speaking") {
-      val feeling = listOf(sig.saying, if (felt?.reply == true) felt.feeling else "").firstOrNull { table.feelings.containsKey(it) } ?: "plain"
+      // Between two clips, or while a line's feelings are still on their way, she keeps the one she is in.
+      val keeps = if (talking && key.startsWith("say:")) key.removePrefix("say:") else ""
+      val feeling = listOf(sig.saying, if (felt?.reply == true) felt.feeling else "", keeps).firstOrNull { table.feelings.containsKey(it) } ?: "plain"
       return Want("say:$feeling", table.feelings.getValue(feeling), urgent = !key.startsWith("say:"), line = sig.line)
     }
     if ((sig.state == "listening" || sig.state == "thinking") && felt != null && felt.at > spoke)
@@ -126,6 +130,8 @@ class MilimRig(private val table: MilimTable, private val random: Random = Rando
 
   private fun choose(now: Long, sig: Signal): Long {
     val t = table.timing
+    talking = sig.state == "speaking" && state == "speaking"
+    state = sig.state
     if (sig.state == "speaking") spoke = now
     val w = want(now, sig)
     if (sig.state != "asleep") {

@@ -14,14 +14,16 @@ const ROTATES = ["listening", "thinking", "presenting", "trouble"];
 // What she should be wearing now: a key that changes when the reason does, and the faces that fit.
 // `urgent` may cut a face short; everything else waits until that one has been up long enough to read.
 // null keeps the face she has.
-function want(s, now, table, sig) {
+function want(s, now, table, sig, on) {
     const felt = sig.felt || {};
     const fresh = !!table.feelings[felt.feeling] && now - felt.at < table.timing.react;
     if (table.moments[sig.moment])
         return { key: "moment:" + sig.moment, pool: table.moments[sig.moment], urgent: true };
     if (sig.state === "speaking") {
         const said = sig.said || {};
-        const feeling = [said.feeling, fresh && felt.why === "reply" ? felt.feeling : ""].find(f => table.feelings[f]) || "plain";
+        // Between two answers, or while a line's feelings are still being read, she keeps the one she is in.
+        const keeps = on && s.key.startsWith("say:") ? s.key.slice(4) : "";
+        const feeling = [said.feeling, fresh && felt.why === "reply" ? felt.feeling : "", keeps].find(f => table.feelings[f]) || "plain";
         return { key: "say:" + feeling, pool: table.feelings[feeling], line: said.line || "", urgent: !s.key.startsWith("say:") };
     }
     const awake = sig.state === "listening" || sig.state === "thinking";
@@ -63,6 +65,11 @@ function wear(s, now, face, table, rand) {
     s.worn[face] = ++s.round;
 }
 
+// Diablo came on: whatever she was saying then is over, also when she comes back an hour later.
+function leave(s) {
+    s.state = "";
+}
+
 // Moves her on to `now` and returns the milliseconds until she may next change by herself, or
 // Infinity. `sig` is { state, moment, said: { feeling, line }, felt: { feeling, at, why } }.
 function step(s, now, table, sig, rand) {
@@ -70,8 +77,9 @@ function step(s, now, table, sig, rand) {
     const up = sig.state !== "asleep" || !!table.moments[sig.moment];
     if (sig.state === "speaking" || s.state === "speaking")
         s.spoke = now;
+    const on = sig.state === "speaking" && s.state === "speaking";
     s.state = sig.state;
-    const w = want(s, now, table, sig);
+    const w = want(s, now, table, sig, on);
     if (up)
         s.down = -1;
     else if (s.down < 0 && s.key !== "" && s.key !== "asleep" && w !== null)

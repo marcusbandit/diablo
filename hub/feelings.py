@@ -178,11 +178,12 @@ def track(text, ask=None):
     """[[share, feeling]]: where in the spoken text each feeling starts, from 0 to 1 by its letters, for a
     player that knows only how long the clip is. Neighbours that feel the same are one entry."""
     said = spoken(text)
-    found, total, at, out = tag(said, ask), sum(map(len, said)) or 1, 0, []
-    for sentence, feeling in zip(said, found):
+    heard = [len(cues.read(sentence)) for sentence in said]  # a cue is acted, never spoken
+    found, total, at, out = tag(said, ask), sum(heard) or 1, 0, []
+    for length, feeling in zip(heard, found):
         if not out or out[-1][1] != feeling:
             out.append([round(at / total, 3), feeling])
-        at += len(sentence)
+        at += length
     return out
 
 

@@ -266,6 +266,11 @@ object Bubble {
   }
 
   private fun landed() {
+    // The other one came on while he was gliding, so he lands where the bigger or smaller head fits.
+    if (abs(cx - edgeX(side)) > 1f) {
+      settle(side, (cy - topY()) / (bottomY() - topY()).coerceAtLeast(1f), true)
+      return
+    }
     save()
     showType(true)
     lastShown?.let {

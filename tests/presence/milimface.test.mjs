@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const source = read("presence/milimface.js").replace(/^\.pragma library\s*$/m, "");
-const { start, step, mouth, saying, boil } = new Function(`${source}; return { start, step, mouth, saying, boil };`)();
+const { start, step, leave, mouth, saying, boil } = new Function(`${source}; return { start, step, leave, mouth, saying, boil };`)();
 const table = JSON.parse(read("assets/faces/milim/moments.json"));
 const drawn = JSON.parse(read("assets/faces/milim/faces.json"));
 const FACES = Object.keys(drawn);
@@ -227,4 +227,24 @@ test("the boil is a shiver, never a move", () => {
 test("her head, the glow around it and a mouth for every sound are cut", () => {
     for (const name of ["back", "front", "rim", "haze", "halo", "eyes/sleepy-2", "through/sleepy-2", ...["rest", "open", "mid", "fv", "oo", "l", "ee", "h"].map(shape => `talk/${shape}`)])
         assert.ok(existsSync(new URL(`../../assets/faces/milim/${name}.png`, import.meta.url)), name);
+});
+
+test("between two answers, or with its feelings not read yet, she keeps the face she is in", () => {
+    const me = orb();
+    me.stay(say("annoyed"), 3000);
+    const face = me.s.face;
+    assert.equal(me.stay({ state: "speaking", said: { feeling: "", line: "" } }, 3000), face);
+    const late = orb(11);
+    const felt = { feeling: "excited", at: late.now, why: "reply" };
+    const line = { state: "speaking", said: { feeling: "", line: "a/0" }, felt };
+    late.stay(line, timing.react + 2000);
+    assert.ok(table.feelings.excited.includes(late.s.face));
+});
+
+test("called back an hour after Diablo took over, she listens instead of finishing her old face", () => {
+    const me = orb();
+    me.stay(say("annoyed"), 3000);
+    leave(me.s);
+    me.now += 3_600_000;
+    assert.ok(table.states.listening.includes(me.look({ state: "listening" })));
 });

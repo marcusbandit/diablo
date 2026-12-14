@@ -76,7 +76,12 @@ object Talk {
 
   /** The name he was called by, "diablo" or "milim", when a wake word opened this conversation. */
   @Volatile var persona: String? = null
-    private set
+    private set(value) {
+      if (field == value) return
+      field = value
+      // Milim's head is bigger than his, so whoever draws it makes room before the next state comes.
+      main.post { listeners.toList().forEach { it(now) } }
+    }
 
   private var screen: ScreenRead? = null
   private var shot: String? = null

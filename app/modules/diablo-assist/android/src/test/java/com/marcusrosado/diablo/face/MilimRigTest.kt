@@ -115,4 +115,11 @@ class MilimRigTest {
     assertEquals("hopeful" to 1, MilimRig.saying(track, 0.9f))
     assertEquals("" to 0, MilimRig.saying(emptyList(), 0.9f))
   }
+
+  @Test
+  fun aLineWithoutItsFeelingsKeepsTheOneSheIsIn() {
+    val orb = Orb(8).stay(say("sorry", 1), 3_000)
+    val face = orb.rig.face
+    assertEquals(face, orb.stay(say("", 1), 3_000).rig.face)
+  }
 }

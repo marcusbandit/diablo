@@ -65,6 +65,10 @@ def test_a_clip_of_unknown_length_is_tracked_by_its_letters():
     assert [f for _, f in found] == ["happy", "sad"] and found[0][0] == 0 and found[1][0] == pytest.approx(0.5, abs=0.05)
 
 
+def test_a_cue_takes_no_time_in_a_clip():
+    assert feelings.track("[laughing] Aaaa. [sad] Bbbb.", jev()) == [[0, "joke"], [0.5, "sad"]]
+
+
 def test_the_first_feeling_is_told_before_anybody_waits_for_it():
     told = []
     result = feelings.tag_soon(["[happy] Hi!", "[sad] Bye."], jev(), told.append)
