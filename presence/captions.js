@@ -85,3 +85,18 @@ function pieces(tokens, measure, width) {
     });
     return out;
 }
+
+function mine(words, at) {
+    if (!words || !words.text)
+        return null;
+    return { id: `words-${words.id}`, kind: "words", persona: "you", title: "You", big: "", voiced: true,
+        growing: words.state !== "final", lines: [words.text], at: at, ttl: 86400,
+        said: [{ text: words.text, at: 0, words: [], growing: true }] };
+}
+
+function among(cards, words) {
+    if (!words)
+        return cards;
+    const later = cards.findIndex(c => c.kind !== "call" && (c.at ?? 0) > words.at);
+    return later < 0 ? cards.concat([words]) : cards.slice(0, later).concat([words], cards.slice(later));
+}

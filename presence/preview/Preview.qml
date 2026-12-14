@@ -3,6 +3,7 @@ import QtQuick.Window
 import ".."
 import "../place.js" as Place
 import "../marks.js" as Mk
+import "../captions.js" as Cap
 
 // Diablo's pieces drawn offscreen, for scripts/presence-shots.sh: no compositor, no layer
 // shell, no real state. Each scene lays the orb, cards and central card out the way shell.qml
@@ -136,9 +137,19 @@ Window {
         "live-working": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b" }], pill: "working", live: ["Reading your mail", 40] },
         "live-thinking": { mood: "thinking", at: [240, 180], cards: [], pill: "thinking", live: ["Searching the web", 125] },
         "live-long": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }], pill: "working", live: ["Checking T3 on a-much-longer-machine-name", 3900] },
-        "words-short": { mood: "listening", at: [240, 180], cards: [], pill: "listening", said: "Turn the desk lamp" },
-        "words-milim": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", said: "Remind me to water the basil when I get home and then put" },
-        "words-long": { mood: "listening", at: [240, 180], cards: [], pill: "listening", said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four" },
+        "words-short": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Running a command", 8], said: "Turn the desk lamp" },
+        "words-milim": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", live: ["Running a command", 8], said: "Remind me to water the basil when I get home and then put" },
+        "words-long": { mood: "listening", at: [240, 180], screen: [760, 760], cards: [], pill: "listening", live: ["Running a command", 8], said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four" },
+        "words-japanese": { mood: "listening", persona: "milim", at: [240, 180], cards: [], pill: "listening", live: ["Running a command", 8], said: "今日はいい天気ですね、散歩に行きたいんですけど、そのあとで宿題を手伝ってくれますか。" },
+        "words-japanese-final-ruby": { mood: "thinking", persona: "milim", at: [240, 180], grab: 2000, cards: [], pill: "thinking", live: ["Running a command", 8], final: true, said: "今日はいい天気ですね。 大丈夫、すぐに行きます。" },
+        "words-reply": { mood: "listening", at: [240, 120], screen: [760, 760], pill: "listening", live: ["Running a command", 8], said: "And move it to Friday afternoon instead", cards: [
+            { id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your meeting is on Thursday at ten, sir."], at: 1 },
+            { id: "reminder-q1", kind: "reminder", title: "Reminder", big: "", lines: ["Stretch your legs and refill the water bottle."], question: "q1", choices: ["Done", "In 10 minutes", "Dismiss"], dismiss: 2, at: 2 }] },
+        "words-above": { mood: "listening", at: [240, 640], screen: [1100, 760], pill: "listening", live: ["Running a command", 8], said: "And move it to Friday afternoon instead", cards: [
+            { id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Your meeting is on Thursday at ten, sir."], at: 1 }] },
+        "words-tight": { mood: "listening", at: [240, 360], screen: [1100, 760], pill: "listening", live: ["Running a command", 8], said: "So what I want is a short note to the landlord about the kitchen tap, it has been dripping since Monday, and then one about the stairs, the light up there is out again, and ask whether someone could come by on Thursday after four, and if not then Friday morning would do as well, though I would have to leave before noon to catch the train", cards: [
+            { id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: ["Here is how the week looks, sir. Monday is free until three. Tuesday has the dentist at nine and nothing after it. Wednesday is full, with two calls in the morning and the dinner at seven."], at: 1 }] },
+        "panel-words": { mood: "listening", screen: [1920, 1080], pill: "listening", said: "And put oat milk on the list while you are at it", cards: [], panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
         "live-receipt": { mood: "listening", at: [240, 180], cards: [], pill: "listening", live: ["Reading your mail", 40], heard: 1 },
         "needs-count": { mood: "asleep", at: [240, 180], cards: [], moons: [{ id: "a" }, { id: "b", waiting: true }], pill: "working", live: ["Reading your mail", 40], needs: 3 },
         "needs-awake": { mood: "speaking", at: [240, 180], cards: [], pill: "speaking", needs: 1 },
@@ -323,7 +334,10 @@ Window {
     readonly property bool flipY: !win.panelScene && win.s.at[1] + 26 + win.reachH > win.height - 12
     readonly property var orbSpot: win.panelScene ? ({ x: 0, y: 0 }) : Place.orbSpot({ x: win.s.at[0], y: win.s.at[1] },
         { w: group.width, h: group.height }, orbBox.width, win.disc, 26, { x: win.flipX, y: win.flipY })
-    readonly property bool cardsUp: (s.cards ?? []).length > 0
+    readonly property var wordsCard: Cap.mine(win.s.said && !(win.panelScene && win.s.panel?.view === "history")
+        ? { id: "preview", text: win.s.said, state: win.s.final ? "final" : "live" } : null, win.t0)
+    readonly property var shownCards: Cap.among(win.s.cards ?? [], win.wordsCard)
+    readonly property bool cardsUp: shownCards.length > 0
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(s.mood)
 
     // The orb and its pill, as shell.qml groups them, beside the cursor.
@@ -341,9 +355,8 @@ Window {
         y: win.panelScene ? win.panelSpot.y + 4 : Math.max(12, Math.min(win.height - height - 12, win.orbSpot.y))
         z: 2
         visible: !win.tile
-        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0, wordsBox.visible ? wordsBox.width : 0)
+        readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
         readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
-            + (wordsBox.visible ? (pill.visible || liveLine.visible ? 4 : 0) + wordsBox.height : 0)
         width: orbBox.width + (sideWidth > 0 ? 8 + sideWidth : 0)
         height: 100
 
@@ -409,18 +422,7 @@ Window {
             live: win.liveNow
             heard: win.s.heard ? Date.now() / 1000 - 0.5 : 0
             x: win.flipX ? group.sideWidth - width : orbBox.width + 8
-            y: wordsBox.visible ? wordsBox.y + wordsBox.height + 4
-                : pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
-        }
-
-        WordsBox {
-            id: wordsBox
-
-            style: theme
-            words: win.s.said ? { id: "preview", text: win.s.said, state: "live" } : null
-            visible: wordsBox.text !== "" && !win.panelScene
-            x: win.flipX ? group.sideWidth - width : orbBox.width + 8
-            y: (orbBox.height - group.sideHeight) / 2 + (pill.visible ? pill.height + 4 : 0)
+            y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
         }
 
         NeedsYou {
@@ -507,10 +509,12 @@ Window {
         id: cards
 
         readonly property var side: Place.bubbleSide(win.panelSpot, win.size, 12, 12, theme.cardWidth)
-        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12)
+        readonly property var spot: win.panelScene ? Place.bubbleRect(win.panelSpot, cards.side, Math.max(1, column.implicitHeight), win.panelSpot.y + 54, win.size, 12, 12, win.shownCards.length > 1)
             : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
-                r: win.disc / 2, side: group.sideHeight / 2 },
-            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY })
+                r: win.disc / 2, side: group.sideHeight / 2,
+                rows: { x: group.x + (win.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,
+                    w: group.sideWidth, h: group.sideHeight } },
+            { w: theme.cardWidth, h: Math.max(1, column.implicitHeight) }, win.size, 12, 12, { x: win.flipX, y: win.flipY, newest: win.shownCards.length > 1 })
 
         visible: win.cardsUp
         x: spot.x
@@ -525,7 +529,7 @@ Window {
             spacing: 10
 
             Repeater {
-                model: win.s.cards ?? []
+                model: win.shownCards
 
                 Card {
                     required property var modelData
@@ -539,7 +543,7 @@ Window {
                     expressive: win.s.expressive === true
                     commands: win.sampleRuns
                     readings: furigana
-                    tail: index === (cards.spot.below ? 0 : (win.s.cards ?? []).length - 1) ? cards.spot.corner : ""
+                    tail: index === (cards.spot.below ? 0 : win.shownCards.length - 1) ? cards.spot.corner : ""
                 }
             }
         }

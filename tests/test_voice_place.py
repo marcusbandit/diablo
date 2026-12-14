@@ -84,6 +84,16 @@ class TestStored(unittest.TestCase):
                 self.assertEqual("cut_off" in meta, left)
                 self.assertEqual(heard.aloud(meta), state)
 
+    def test_the_mark_stays_until_he_has_heard_the_end(self):
+        end = REPLY.split(". ")[-1]
+        for name, said, left in (("start", ["Two things today."], True), ("end", ["Two things today.", end], False)):
+            with self.subTest(name):
+                reply = self.reply("ears-" + name)
+                heard.note(["Two"], False, client_id="ears-" + name, state="cut")
+                cutoffs.note("ears-" + name, [], "Two things today.")
+                heard.note(said, False, client_id="ears-" + name, state="part")
+                self.assertEqual("cut_off" in db.get_message(reply)["meta"], left)
+
     def test_a_report_before_the_reply_waits_for_it(self):
         self.assertEqual(heard.note(["Two things today."], False, client_id="ears-1"), (False, None))
         reply = self.reply()

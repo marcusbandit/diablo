@@ -410,9 +410,10 @@ one, and a "never mind" to one dropped what the other had to say (#690).
   question it ends on, and points at the chat for what is left. It is never streamed while it is being written.
 - An answer he cuts off by calling the other one is kept. The chat marks it "Cut off". Once the floor is free the
   rest is said, behind a short line that it goes on. It starts at the clause he stopped in, so nothing he heard
-  whole comes twice, and the mark goes when the rest has been said. It is dropped after 3 minutes (`RESUME_S`), or when he
-  talks to that one again, since that turn's bracket already says what he never heard. The name of the one
-  speaking still drops the rest for good.
+  whole comes twice, and the mark goes when the rest has been said. It is dropped when the floor
+  has not come free within 3 minutes (`RESUME_S`) of the cut or of the answer's end, whichever is later, or when he
+  talks to that one again, since that turn's bracket already says what he never heard. What a turn still working
+  writes after the cut is said all the same. The name of the one speaking still drops the rest for good.
 - A Japanese practice question gets its answer first. The other one's answer is said before the next question.
 
 With only one of them in use none of this applies, and nothing waits longer than before.

@@ -16,6 +16,10 @@ A pick or an answer in his own words is recorded on the question, which closes i
 cards down. Everything else, a timeout or a failed call included, leaves the question open and the
 cards up; the brain's turn then carries a note saying so, so it never withdraws the question for a
 line that did not answer it.
+
+A question in plain words about a command as root (questions.clean_command) is stricter: no model reads
+the answer, and his very next line settles it. A clear yes or no that can only be meant for it answers it.
+Anything else closes it, and the turn carries a note with the reason.
 """
 
 import asyncio
@@ -24,7 +28,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import answerwindow, questions, settings, threads, waiting
+from . import answerwindow, personas, questions, settings, threads, waiting
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +61,11 @@ class Verdict:
     choices: list = field(default_factory=list)
     always: bool = False
     by: str = "rule"
+    why: str = ""
 
     @property
     def answers(self):
-        return self.kind in ("pick", "own")
+        return self.kind in ("pick", "own", "plain")
 
 
 def _on():
@@ -203,23 +208,52 @@ async def judge(question, text, spoken=False):
     return verdict
 
 
-async def match(conv, text, judged=True, spoken=False, window=None, called=None):
+async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=(), window=None, called=None):
     """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
     conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
-    for lines that are not his, like another agent's. window is the persona whose spoken question the line
+    for lines that are not his, like another agent's. about, to, skip and unheard tell whether his line can be meant
+    for a question in plain words (questions.astray). window is the persona whose spoken question the line
     answers, and then it answers nobody else's. called is the persona he said it to: their own question
-    goes before the other one's, and a line that drops one ("let it go") never drops the other one's."""
-    found = [q for q in open_in(conv) if questions.theirs(q, window)]
+    goes before the other one's, and a line that drops one ("let it go") never drops the other one's.
+
+    A question in plain words is held against every line, whoever of the two it was for, since only his very
+    next one may answer it. One that was for the other persona then still answers their own question."""
+    if judged:
+        questions.take_back(conv, text)
+    found = open_in(conv)
+    if judged:
+        for question in found[1:]:
+            if question.get("plain"):
+                questions.close(question, "he was asked something else before he answered it")
+    plain = verdict = None
+    if found and found[0].get("plain"):
+        plain = found[0]
+        verdict = settle(plain, text, about, to or personas.named(text), skip, unheard, spoken) if judged else Verdict("other", by="unjudged")
+        if verdict.answers or questions.whose(plain) == (window or called or questions.whose(plain)):
+            return plain, verdict
+    found = [q for q in found if not q.get("plain") and questions.theirs(q, window)]
     if called and found:
         found.sort(key=lambda q: questions.whose(q) != called)
         if waiting.is_let_go(text) and questions.whose(found[0]) != called:
-            return None, None
+            found = []
     if not found:
-        return None, None
+        return plain, verdict
     if not judged:
         verdict = by_rule(found[0], text)
         return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
     return found[0], await judge(found[0], text, spoken)
+
+
+def settle(question, text, about="", to=None, skip=None, unheard=(), spoken=False):
+    """The verdict on his line after a plain question: plain when it is a clear yes or no to it, else the
+    question is closed here with the reason."""
+    why = questions.astray(question, about, to, skip, unheard, spoken)
+    heard = questions.hears(question, text)
+    if not why and heard.said:
+        return Verdict("plain")
+    why = why or heard.why
+    questions.close(question, why)
+    return Verdict("other", why=why)
 
 
 def open_in(conv):
@@ -232,6 +266,8 @@ def open_in(conv):
 def record(question, verdict, text, source):
     """Records a verdict that answers on its question; the answered question, or None when it cannot count.
     A pick the model read from a longer line keeps his words beside it when the question takes words."""
+    if verdict.kind == "plain":
+        return questions.heard(question, text, source)
     words = ""
     if verdict.kind == "own" or (verdict.by == "model" and question.get("allow_text")):
         words = text
@@ -247,6 +283,9 @@ def still_open_note(question, verdict):
     """The note on a turn whose line left the question open."""
     if verdict is None or verdict.answers or question is None or verdict.by == "unjudged":
         return None
+    if question.get("plain"):
+        return (f"[the command you asked him about in question {question['id']} may not run: {verdict.why}. Answer his line. When he still wants it, "
+                "ask again with ask_user, question and command.]")
     if verdict.kind in ("unsure",):
         return (f"[question {question['id']} is still open with its options on his screen. Only if this line really "
                 "answers it, carry on from his answer and cancel_question it; otherwise leave it open.]")

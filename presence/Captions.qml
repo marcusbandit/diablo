@@ -51,9 +51,11 @@ Item {
     function sync() {
         const lines = root.lines ?? [];
         let same = 0;
-        while (same < rows.count && same < lines.length && rows.get(same).text === lines[same].text
-            && rows.get(same).at === lines[same].at)
+        while (same < rows.count && same < lines.length && rows.get(same).at === lines[same].at
+            && (rows.get(same).text === lines[same].text || lines[same].growing === true)) {
+            rows.setProperty(same, "text", String(lines[same].text ?? ""));
             same += 1;
+        }
         if (same === 0 && rows.count > 0)
             root.following = true;
         while (rows.count > same)
@@ -121,10 +123,13 @@ Item {
                     readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
                     readonly property bool lit: ruby.lit && !line.acted
+                    readonly property bool whole: line.words === "[]" && !line.acted
 
                     // Laid out again only when the cut changes, so a resize that moves no cut
                     // keeps the words on screen and the mark on its word.
                     function cut() {
+                        if (line.whole)
+                            return;
                         const next = Cap.pieces(line.tokens, t => metrics.advanceWidth(t), Math.floor(flow.width) - 1);
                         if (JSON.stringify(next) !== JSON.stringify(line.parts))
                             line.parts = next;
@@ -134,7 +139,7 @@ Item {
                     Component.onCompleted: line.cut()
 
                     width: column.width
-                    height: (line.lit ? ruby.implicitHeight : flow.implicitHeight) + 6
+                    height: (line.lit || line.whole ? ruby.implicitHeight : flow.implicitHeight) + 6
                     visible: line.shown
                     opacity: line.shown ? (line.inFocus ? 1 : 0.42) : 0
 
@@ -145,7 +150,7 @@ Item {
 
                         width: parent.width
                         visible: !line.acted
-                        plain: false
+                        plain: line.whole
                         text: line.text
                         readings: root.readings
                         marked: line.word
@@ -159,7 +164,7 @@ Item {
                         id: flow
 
                         width: parent.width
-                        visible: !line.lit
+                        visible: !line.lit && !line.whole
                         onWidthChanged: line.cut()
 
                         Repeater {
