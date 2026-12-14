@@ -4013,7 +4013,7 @@ class Card:
             text.set_hexpand(True)
             row = vbox(0, text, cls="row")
             rest_rows.append(row)
-        climb = vbox(0, FigureView(figure.TRAINING["climbing"], WORKED, scale=3, crop=(96, 0, 156, 192)), cls="stage")
+        climb = vbox(0, FigureView(figure.TRAINING["climbing"], WORKED, scale=3, crop=(72, 0, 156, 192)), cls="stage")
         climb.set_valign(Gtk.Align.START)
         pill = label(counts["example"], "rest-pill", wrap=True, width=30)
         pill.set_margin_top(12)

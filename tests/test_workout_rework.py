@@ -197,6 +197,26 @@ class TestIsometricFigures(unittest.TestCase):
         raised = [({**p, "hip": (p["hip"][0], p["hip"][1] + 4)}, hold, move) for p, hold, move in dips.frames]
         self.assertLessEqual({"near hand", "far hand"}, set(figure.short(figure.Move(raised, props=dips.props))))
 
+    def test_climbs_stay_on_their_holds_and_loop_without_a_jump(self):
+        for name in ("climbing", "bouldering"):
+            move = figure.TRAINING[name]
+            self.assertEqual(figure.off_route(move), [], name)
+            spots = {spot for spot, used in move.holds(0)}
+            self.assertGreater(len(spots), 8, name)
+        self.assertTrue(figure.TRAINING["climbing"].rope)
+        self.assertFalse(figure.TRAINING["bouldering"].rope)
+
+    def test_a_climber_off_the_holds_is_caught(self):
+        climb = figure.TRAINING["climbing"]
+
+        def spoiled(**change):
+            frames = [({**frame, **change}, hold, move) for frame, hold, move in climb.frames]
+            return figure.off_route(figure.Route(frames, climb.wall, climb.spots, rise=climb.rise, floor=False))
+
+        self.assertIn("right hand holds on to nothing", spoiled(hands=((54, 30, 3), (54, 30, -3))))
+        self.assertIn("back goes into the wall", spoiled(hip=(56, 14, 0)))
+        self.assertIn("right hand cannot reach its hold", spoiled(hip=(30, 14, 0)))
+
     @unittest.skipUnless(figure.cairo, "needs cairo")
     def test_equipment_in_front_hides_the_body_and_behind_does_not(self):
         box = figure.prop_layer((("box", 40, 56, 20),), figure.ISO_YAW, figure.ISO_PITCH)[1]

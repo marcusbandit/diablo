@@ -293,7 +293,9 @@ poses by eye; the moves are keyframes in `figure.py` with elbows and knees from 
 foot slides along the floor: a foot that moves between keyframes lifts and steps instead. It
 also fails if a body part goes through the equipment or the floor, or if a still hand or foot holds
 on to nothing or cannot reach its place. Equipment is a list of solid boxes (`solids`), and both the drawing and the check use
-the same list: each pixel of it knows how near it is, so a limb behind a bar is hidden by it.
+the same list: each pixel of it knows how near it is, so a limb behind a bar is hidden by it. Climbing
+and bouldering are a `Route`: each frame names the hold under every hand and foot, the body is posed
+in three dimensions between them, and `rise` scrolls the wall so the climb never restarts.
 `musclemap.py` draws the body map; muscles per move live in `catalog.py`.
 
 `scripts/live.sh` shows a real card for five

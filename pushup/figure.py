@@ -24,6 +24,10 @@ PROP = (0.329, 0.365, 0.404)
 PROP_TOP = (0.415, 0.455, 0.502)
 FLOOR = (0.227, 0.255, 0.286)
 SHADOW = (0.145, 0.165, 0.190)
+HOLD = (0.610, 0.655, 0.705)
+HOLD_EDGE = (0.235, 0.262, 0.292)
+HARNESS = (0.090, 0.104, 0.120)
+ROPE = (0.760, 0.790, 0.820)
 
 ISO_YAW = math.radians(30)
 ISO_PITCH = math.radians(22)
@@ -214,6 +218,112 @@ class Move:
             t -= move
         return self.frames[0][0]
 
+    def body(self, t):
+        return skeleton_3d(self.at(t), self.view == "front")
+
+
+class Route(Move):
+    """A climb. Each frame is (body, hold, move): hands and feet are spots on the wall, named or free.
+
+    A hand or foot whose spot is the same in two frames stays on it, the others swing off the wall and over.
+    rise is how far the climber gets in one loop; the camera goes up with them, so the loop has no seam."""
+
+    def __init__(self, frames, wall, spots, spare=(), rise=0, floor=True, rope=None, **kw):
+        super().__init__(frames, **kw)
+        self.hold_size = (5, 2) if rise else (5, 3)
+        self.wall, self.spots, self.spare, self.rise, self.floor, self.rope = wall, spots, spare, rise, floor, rope
+
+    def point(self, spot):
+        if isinstance(spot, str):
+            spot = (spot, 0)
+        if isinstance(spot[0], str):
+            name, up = spot
+            y, z = self.spots[name]
+            return (wall_face(self.wall, y + up * self.rise), y + up * self.rise, z)
+        return spot
+
+    def lifted_by(self, t):
+        return self.rise * (t % self.period) / self.period
+
+    def holds(self, t):
+        """Every hold in view, and whether this climb uses it."""
+        low = self.lifted_by(t)
+        rounds = range(-3, 7) if self.rise else (0,)
+        for used, spots in ((False, self.spare), (True, self.spots.values())):
+            for y, z in spots:
+                for up in rounds:
+                    at = y + up * self.rise
+                    yield (wall_face(self.wall, at), at - low, z), used
+
+    def step(self, t):
+        """The frame in play, the next one, and how far between them."""
+        t %= self.period
+        for i, (frame, hold, move) in enumerate(self.frames):
+            last = i + 1 == len(self.frames)
+            nxt = self.frames[0][0] if last else self.frames[i + 1][0]
+            if t < hold:
+                return frame, nxt, 0.0, last
+            t -= hold
+            if t < move:
+                return frame, nxt, (t / move) ** 2 if nxt.get("fall") else ease(t / move), last
+            t -= move
+        return self.frames[0][0], self.frames[0][0], 0.0, False
+
+    def limb_ends(self, t):
+        a, b, u, last = self.step(t)
+        low, climbed = self.lifted_by(t), self.rise if last else 0
+        out = {}
+        for part in ("hands", "feet"):
+            for side in (0, 1):
+                p, q = self.point(a[part][side]), self.point(b[part][side])
+                q = (q[0], q[1] + climbed, q[2])
+                moving = vlen(vsub(p, q)) > 0.01 and 0 < u < 1
+                at = lerp(p, q, u)
+                if moving and not b.get("fall"):
+                    at = (at[0] - (3 if part == "hands" else 2) * math.sin(math.pi * u), at[1], at[2])
+                out[part, side] = ((at[0], at[1] - low, at[2]), moving)
+        return out
+
+    def body(self, t):
+        a, b, u, last = self.step(t)
+        low, climbed = self.lifted_by(t), self.rise if last else 0
+
+        def now(key):
+            return lerp(a.get(key, ROUTE_BASE[key]), b.get(key, ROUTE_BASE[key]), u)
+
+        hx, hy, hz = a["hip"]
+        nx, ny, nz = b["hip"]
+        hip = lerp((hx, hy, hz), (nx, ny + climbed, nz), u)
+        hip = (hip[0], hip[1] - low, hip[2])
+        back, side_lean, turn, look = (math.radians(now(k)) for k in ("back", "side", "turn", "look"))
+        up = vnorm((-math.sin(back), math.cos(back), math.sin(side_lean)))
+        right = (-math.sin(turn), 0.0, math.cos(turn))
+        right = vnorm(vsub(right, vscale(up, vdot(right, up))))
+        ahead = (up[1] * right[2] - up[2] * right[1], up[2] * right[0] - up[0] * right[2],
+                 up[0] * right[1] - up[1] * right[0])
+        shoulder = vadd(hip, vscale(up, TORSO))
+        gaze = vnorm(vadd(vscale(up, math.cos(look)), vscale(ahead, -math.sin(look))))
+        neck = vadd(shoulder, vscale(gaze, NECK))
+        head = vadd(neck, vscale(gaze, HEAD))
+        ends_now, limbs = self.limb_ends(t), {}
+        flat = now("flat")
+        for side, sign in ((0, 1), (1, -1)):
+            sh = vadd(shoulder, vscale(right, sign * SHOULDER_HALF))
+            hp = vadd(hip, vscale(right, sign * HIP_HALF))
+            hand, toe = ends_now["hands", side][0], ends_now["feet", side][0]
+            elbow, wrist = two_bone_3d(sh, hand, UPPER, FORE, (-0.35, -1.0, 0.7 * sign))
+            heel = vscale(vnorm((-1.0, 0.15 * (1 - flat), -0.35 * sign)), FOOT)
+            knee, ankle = two_bone_3d(hp, vadd(toe, heel), THIGH, SHIN, (*now("bend"), now("knees") * sign))
+            limbs[side] = {"arm": [sh, elbow, wrist], "leg": [hp, knee, ankle, toe]}
+        return {"hip": hip, "shoulder": shoulder, "neck": neck, "head": head, "limbs": limbs}
+
+
+ROUTE_BASE = {"back": 0, "side": 0, "turn": 0, "look": 0, "knees": 1.1, "bend": (0.5, 0.35), "flat": 0}
+
+
+def wall_face(wall, y):
+    return wall[0] - wall[1] * y
+
 
 def skeleton(p, front=False):
     hip, torso = p["hip"], p["torso"]
@@ -333,6 +443,19 @@ def solids(props):
     return out
 
 
+def wall_faces(wall, yaw):
+    """A climbing wall: foot x, lean toward the climber per unit up, bottom, top, half its width, thickness."""
+    _, _, low, high, half, thick = wall
+    a, b = wall_face(wall, low), wall_face(wall, high)
+    shown = 0 if yaw < 0 else thick
+    return (
+        ([(a, low, half), (a + thick, low, half), (b + thick, high, half), (b, high, half)], PROP),
+        ([(a + shown, low, -half), (a + shown, low, half), (b + shown, high, half), (b + shown, high, -half)],
+         mix(PROP, SHADOW, 0.25)),
+        ([(b, high, -half), (b + thick, high, -half), (b + thick, high, half), (b, high, half)], PROP_TOP),
+    )
+
+
 def box_faces(box, yaw):
     x0, x1, y0, y1, z0, z1 = box
     side = x1 if yaw >= 0 else x0
@@ -366,8 +489,9 @@ def prop_layer(props, yaw, pitch):
     picture = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
     paint = cairo.Context(picture)
     near = [None] * (W * H)
-    for box in solids(props):
-        for corners, color in box_faces(box, yaw):
+    walls = [a for kind, *a in props if kind == "climbing wall"]
+    for faces in [box_faces(box, yaw) for box in solids(props)] + [wall_faces(wall, yaw) for wall in walls]:
+        for corners, color in faces:
             mask, c = blank_mask()
             for q in corners:
                 (px, py), _ = project(q, yaw, pitch)
@@ -454,26 +578,7 @@ def draw_floor_3d(c, to3, front=False):
 
 def draw_props_3d(cr, props, to3):
     for kind, *a in props:
-        if kind == "wall" and len(a) > 1:
-            cr.set_source_rgb(*PROP_TOP)
-            for hy in a[1]:
-                for hz in (-SHOULDER_HALF, SHOULDER_HALF):
-                    px, py = to3((a[0] - 3, hy, hz))
-                    cr.rectangle(px - 1, py - 1, 3, 2)
-            cr.fill()
-        elif kind == "overhang":
-            x0, x1, holds = a
-            cr.set_source_rgb(*PROP)
-            cr.set_line_width(3)
-            cr.move_to(*to3((x0 + 1.5, 0, -4)))
-            cr.line_to(*to3((x1 + 1.5, H, -4)))
-            cr.stroke()
-            cr.set_source_rgb(*PROP_TOP)
-            for hx, hy in holds:
-                px, py = to3((hx, hy, 2))
-                cr.rectangle(px - 1, py - 1, 3, 2)
-            cr.fill()
-        elif kind == "bike":
+        if kind == "bike":
             x0, x1, r = a
             cr.set_source_rgb(*PROP)
             cr.set_line_width(1)
@@ -506,6 +611,25 @@ def draw_props_3d(cr, props, to3):
             cr.fill()
 
 
+def draw_route(c, move, t, sk, to3):
+    for spot, used in move.holds(t):
+        px, py = to3(spot)
+        w, h = move.hold_size
+        c.set_source_rgb(*(HOLD if used else PROP_TOP))
+        c.rectangle(px - w // 2, py - h // 2, w, h)
+        c.fill()
+        c.set_source_rgb(*HOLD_EDGE)
+        c.rectangle(px - w // 2, py - h // 2 + h - 1, w, 1)
+        c.fill()
+    if move.rope:
+        waist = vadd(sk["hip"], (1.5, 1.5, 0))
+        c.set_source_rgb(*ROPE)
+        c.set_line_width(1)
+        c.move_to(*to3(waist))
+        c.line_to(*to3(move.rope))
+        c.stroke()
+
+
 def draw(cr, move, t, accent, scale=3, floor=True):
     small = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
     c = cairo.Context(small)
@@ -513,9 +637,9 @@ def draw(cr, move, t, accent, scale=3, floor=True):
     c.set_line_cap(cairo.LINE_CAP_ROUND)
     c.set_line_join(cairo.LINE_JOIN_ROUND)
 
-    p = move.at(t)
-    front = move.view == "front"
-    yaw = move.yaw if move.yaw is not None else (0.0 if front else p.get("yaw") or ISO_YAW)
+    front, route = move.view == "front", isinstance(move, Route)
+    yaw = move.yaw if move.yaw is not None else (0.0 if front else ISO_YAW)
+    floor = floor and (not route or move.floor)
     pitch = 0.0 if front else ISO_PITCH
 
     def to3(pt):
@@ -529,13 +653,13 @@ def draw(cr, move, t, accent, scale=3, floor=True):
             return 0.0
         return project(pt, yaw=yaw, pitch=pitch)[1]
 
-    sk = skeleton_3d(p, front)
+    sk = move.body(t)
     hot = rgb(accent)
     hot_far = mix(hot, (0.08, 0.09, 0.1), 0.42)
 
     if floor:
         draw_floor_3d(c, to3, front)
-    if not front:
+    if not front and floor:
         c.set_source_rgb(*SHADOW)
         for side in (0, 1):
             w_pt = sk["limbs"][side]["arm"][2]
@@ -546,11 +670,13 @@ def draw(cr, move, t, accent, scale=3, floor=True):
         c.fill()
 
     prop_near = None
-    if solids(move.props):
+    if solids(move.props) or route:
         picture, prop_near = prop_layer(move.props, yaw, pitch)
         c.set_source_surface(picture, 0, 0)
         c.paint()
     draw_props_3d(c, move.props, to3)
+    if route:
+        draw_route(c, move, t, sk, to3)
 
     def lit(part, back=False):
         if part in move.work:
@@ -574,7 +700,7 @@ def draw(cr, move, t, accent, scale=3, floor=True):
 
     add_seg([sk["hip"], sk["shoulder"], sk["neck"]], core, 3)
     add_seg([near["arm"][0], far["arm"][0]], core, 2)
-    add_seg([near["leg"][0], far["leg"][0]], core, 2)
+    add_seg([near["leg"][0], far["leg"][0]], HARNESS if route and move.rope else core, 2)
     segments.append((depth_of(sk["head"]) + 0.5, "disc", sk["head"], FG, (10, 3)))
     if move.plate:
         mid = lerp(near["arm"][2], far["arm"][2], 0.5)
@@ -1034,35 +1160,73 @@ def stride_b(*a, **kw):
     return pose(**{**p, "feet": p["feet"][::-1], "toes": p["toes"][::-1], "hands": p["hands"][::-1]})
 
 
-HOLDS = (47, 37, 27, 13, 5)
+def climber(hip, right_hand, left_hand, right_foot, left_foot, **kw):
+    return {"hip": hip, "hands": (right_hand, left_hand), "feet": (right_foot, left_foot), **kw}
 
 
-def face(y):
-    return 76 - 0.25 * y
+def boulderer(*a, **kw):
+    return climber(*a, **{"bend": (0, 0.8), "knees": 0.9, **kw})
 
 
-PAD = 2
-BOULDER = tuple((round(face(y)) - 1, y) for y in (8, 16, 26, 36, 46, 54))
+def up_the_wall():
+    """Left foot, push, left hand, right foot, push, right hand: one hold higher each time round."""
+    def at(hip, right_hand, left_hand, right_foot, left_foot, **kw):
+        return climber(hip, ("right", right_hand), ("left", left_hand), ("right", right_foot), ("left", left_foot), **kw)
+
+    near, out = 49.5, 47.5
+    return [
+        (at((out, 10.5, 1), 3, 2, 0, -1, side=3), 0.4, 0.55),
+        (at((out, 11.5, 2), 3, 2, 0, 0, side=-3, turn=8), 0.05, 0.6),
+        (at((near, 18.5, -1), 3, 2, 0, 0, side=-4, turn=14, look=12), 0, 0.55),
+        (at((out, 17.5, -1), 3, 3, 0, 0, side=-3), 0.4, 0.55),
+        (at((out, 18.5, -2), 3, 3, 1, 0, side=3, turn=-8), 0.05, 0.6),
+        (at((near, 25.5, 1), 3, 3, 1, 0, side=4, turn=-14, look=12), 0, 0.55),
+    ]
+
+
+CLIMB_WALL = (54.5, 0, -24, 90, 27, 4)
+CLIMB_HOLDS = {"right": (0, 7), "left": (7, -7)}
+CLIMB_SPARE = ((4, 20), (9, -18), (11, 14))
+BOULDER_WALL = (74, 0.42, 0, 51.5, 15, 5)
+MAT = 4
+BOULDER_HOLDS = {
+    "start right": (34, 5), "start left": (34, -5), "low right": (7.5, 8), "low left": (7, -7),
+    "knee right": (12, 8.5), "knee left": (16.5, -7), "crimp right": (43, 6.5), "top right": (49.5, 4.5),
+    "top left": (49.5, -4.5),
+}
+BOULDER_SPARE = ((25, 11.5), (27, -11.5), (40, -10.5), (46, 11.5), (12, 0.5))
+
+
+def up_the_boulder():
+    """A sit start, two hands and two feet up to the top, then a drop to the mat and back to the start."""
+    start, low, top = ("start right", "start left"), ("low right", "low left"), ("top right", "top left")
+    ground, loose = ((61, MAT, 5), (61, MAT, -5)), ((60, 25, 9), (60, 25, -9))
+    landed = {"flat": 1, "knees": 0.35, "bend": (0.3, 0.6)}
+    seated = (54, 8, 0)
+    return [
+        (boulderer(seated, *start, *low, back=10), 0.45, 0.55),
+        (boulderer((61, 11, 0), *start, *low, back=30), 0.05, 0.45),
+        (boulderer((60, 14, -1), *start, "knee right", "low left", back=30, turn=6), 0.05, 0.5),
+        (boulderer((61, 19, 1), *start, "knee right", "low left", back=22, turn=-12, look=10), 0, 0.5),
+        (boulderer((59, 16.5, 1), "crimp right", start[1], "knee right", "low left", back=30), 0.25, 0.5),
+        (boulderer((58.5, 18, 1), "crimp right", start[1], "knee right", "knee left", back=30), 0.05, 0.55),
+        (boulderer((58, 25, 0), "crimp right", start[1], "knee right", "knee left", back=20, turn=12, look=10), 0, 0.5),
+        (boulderer((56, 23, 0), "crimp right", top[1], "knee right", "knee left", back=22), 0.1, 0.5),
+        (boulderer((55, 19.5, 0), *top, "knee right", "knee left", back=20), 0.55, 0.45),
+        (boulderer((51, 18, 0), *loose, *ground, back=-6, look=-10, fall=True, **landed), 0, 0.16),
+        (boulderer((49, 14, 0), (61, 21, 8), (61, 21, -8), *ground, back=-14, look=-8, **landed), 0.2, 0.6),
+        (boulderer((51, 8, 0), (60, 24, 6), (60, 24, -6), *ground, back=2, **landed), 0.05, 0.45),
+        (boulderer((53, 8, 0), *start, *ground, back=8, **landed), 0, 0.4),
+        (boulderer(seated, *start, low[0], ground[1], back=10, knees=0.6), 0, 0.4),
+    ]
+
 
 TRAINING = {
-    "climbing": Move([
-        (pose(hip=(56, 19.5), torso=97, head=75, hands=((67.5, 47), (67.5, 37)), feet=((64, 13), (64, 5)), toes=(20, 20)),
-         0.5, 0.9),
-        (pose(hip=(57, 21), torso=94, head=70, hands=((67.5, 37), (67.5, 47)), feet=((64, 5), (64, 13)), toes=(20, 20)),
-         0.5, 0.9),
-    ], work=("arms", "core"), props=(("wall", 71, HOLDS),), yaw=-ISO_YAW),
-    "bouldering": Move([
-        (pose(hip=(55, 7), torso=70, head=60, hands=(BOULDER[2], BOULDER[1]), feet=((72, 8), (63, PAD + 1)),
-              toes=(20, 0)), 0.6, 0.8),
-        (pose(hip=(56, 18), torso=85, head=70, hands=(BOULDER[3], BOULDER[2]), feet=((71, 16), (72, 8)),
-              toes=(30, 30)), 0.3, 0.8),
-        (pose(hip=(56, 26), torso=88, head=75, hands=(BOULDER[4], BOULDER[3]), feet=((68, 26), (71, 16)),
-              toes=(30, 30)), 0.2, 0.5),
-        (pose(hip=(55, 28), torso=92, head=80, hands=(BOULDER[5], BOULDER[4]), feet=((68, 26), (71, 16)),
-              toes=(30, 30)), 0.5, 0.6),
-        (pose(hip=(50, 14), torso=80, head=70, hands=(("arm", -60, ARM), ("arm", -50, ARM)),
-              feet=((55, PAD + 1), (49, PAD + 1)), toes=(0, 0)), 0.5, 0.8),
-    ], work=("arms", "core"), props=(("pad", 30, 82, PAD), ("overhang", round(face(0)), round(face(H)), BOULDER))),
+    "climbing": Route(up_the_wall(), CLIMB_WALL, CLIMB_HOLDS, CLIMB_SPARE, rise=14, floor=False,
+                      rope=(53, 70, 0), work=("arms", "core"), props=(("climbing wall", *CLIMB_WALL),),
+                      yaw=math.radians(-62)),
+    "bouldering": Route(up_the_boulder(), BOULDER_WALL, BOULDER_HOLDS, BOULDER_SPARE, work=("arms", "core"),
+                        props=(("pad", 30, 76, MAT), ("climbing wall", *BOULDER_WALL)), yaw=math.radians(-56)),
     "weights": Move([
         (pose(hip=(46, 23), torso=90, hands=((47, 20.2), (47, 20.2)), feet=((46, 1), (46, 1))), 0.3, 0.9),
         (pose(hip=(36, 15), torso=38, head=30, hands=((49, 6.5), (49, 6.5)), feet=((46, 1), (46, 1))), 0.2, 0.9),
@@ -1172,14 +1336,17 @@ def gap_to(p, box):
 
 def clips(move, samples=96):
     """How deep each body part gets into the equipment or the floor, past the hand that grips it."""
-    out, boxes, front = {}, solids(move.props), move.view == "front"
+    out, boxes = {}, solids(move.props)
+    grounded = not isinstance(move, Route) or move.floor
 
     def note(part, what, deep):
         if deep > CLIP:
             out[part, what] = max(out.get((part, what), 0), deep)
 
     for i in range(samples):
-        sk = skeleton_3d(move.at(move.period * i / samples), front)
+        sk = move.body(move.period * i / samples)
+        if not grounded:
+            continue
         note("head", "the floor", HEAD_RADIUS - sk["head"][1])
         for box in boxes:
             note("head", "the equipment", HEAD_RADIUS - gap_to(sk["head"], box))
@@ -1232,11 +1399,52 @@ def short(move):
     return {part: d for part, d in far.items() if d > REACH}
 
 
+def off_route(move, samples=240):
+    """What a climb gets wrong: a planted limb off its hold, two limbs loose at once, a joint bent the wrong way."""
+    bad, boxes = set(), solids(move.props)
+    for i in range(samples):
+        t = move.period * i / samples
+        sk, limbs = move.body(t), move.limb_ends(t)
+        holds = [spot for spot, used in move.holds(t) if used]
+        down = move.step(t)[1].get("fall") or move.step(t)[0].get("fall") or move.step(t)[0].get("flat")
+        if not down and sum(moving for _, moving in limbs.values()) > 1:
+            bad.add("two limbs let go at once")
+        for side, which in ((0, "right"), (1, "left")):
+            arm, leg = sk["limbs"][side]["arm"], sk["limbs"][side]["leg"]
+            for part, end, limb in (("hands", arm[2], arm), ("feet", leg[3], leg)):
+                want, moving = limbs[part, side]
+                if moving:
+                    continue
+                name = f"{which} {'hand' if part == 'hands' else 'foot'}"
+                if vlen(vsub(end, want)) > REACH or (part == "feet" and abs(vlen(vsub(leg[3], leg[2])) - FOOT) > REACH):
+                    bad.add(f"{name} cannot reach its hold")
+                if min([vlen(vsub(want, h)) for h in holds] + [gap_to(want, box) for box in boxes]) > 0.1 and not down:
+                    bad.add(f"{name} holds on to nothing")
+            elbow, knee = (vsub(limb[1], lerp(limb[0], limb[2], 0.5)) for limb in (arm, leg))
+            if elbow[0] > 4:
+                bad.add(f"{which} elbow bends backwards")
+            if knee[0] + knee[1] < -2:
+                bad.add(f"{which} knee bends backwards")
+        for part, a, b in bones(sk) + [("head", sk["head"], sk["head"])]:
+            for j in range(13):
+                x, y, _ = lerp(a, b, j / 12)
+                inside = (x - wall_face(move.wall, y)) / math.hypot(1, move.wall[1])
+                if y < move.wall[3] and inside > (CLIP if part != "head" else -HEAD_RADIUS + CLIP):
+                    bad.add(f"{part} goes into the wall")
+    start, end = move.body(0), move.body(move.period - 1e-6)
+    if max(vlen(vsub(start[k], end[k])) for k in ("hip", "shoulder", "head")) > 0.1:
+        bad.add("the loop jumps when it starts again")
+    return sorted(bad)
+
+
 def check():
     bad = []
     for name, move in every().items():
         for (part, what), deep in clips(move).items():
             bad.append(f"{name}: {part} goes {deep:.1f} into {what}")
+        if isinstance(move, Route):
+            bad += [f"{name}: {what}" for what in off_route(move)]
+            continue
         if move.view != "front":
             free = IN_THE_AIR.get(name, ())
             bad += [f"{name}: {part} holds on to nothing" for part in loose(move) if part.split()[1] not in free]
