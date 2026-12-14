@@ -1,7 +1,7 @@
 """How long and how often each of his drawings has been on screen, per persona: the orb's tally
 (presence/faceuse.js) that diablo-presence adds to ~/.local/state/diablo/face-usage.json every
 minute. `diablo-ears faces` prints it, every drawing listed, the ones never shown included: that is
-where a face of Milim's that never comes up shows. Her 35 are counted from `drawnSince` on."""
+where a drawn face that never comes up shows. Those of their own heads are counted from `drawnSince` on."""
 import json
 import os
 import time
@@ -10,8 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 FACES = REPO / "assets/faces"
 USAGE_FILE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "diablo/face-usage.json"
-PARTS = {"eyes": "eye looks", "mouths": "mouth shapes", "faces": "whole moods", "drawn": "her drawn faces"}
-ONLY = {"drawn": "milim"}
+PARTS = {"eyes": "eye looks", "mouths": "mouth shapes", "faces": "whole moods", "drawn": "drawn faces"}
 PERSONAS = ["diablo", "milim"]
 WHOLE = ["asleep", "resting", "wink"]
 
@@ -21,17 +20,13 @@ def drawings(faces=FACES):
     moods it shows whole instead of assembling them."""
     def folders(path):
         return sorted(d.name for d in path.iterdir() if d.is_dir()) if path.is_dir() else []
-    try:
-        drawn = list(json.loads((faces / "milim/faces.json").read_text()))
-    except (OSError, ValueError):
-        drawn = []
+    def head(persona):
+        try:
+            return list(json.loads((faces / persona / "faces.json").read_text()))
+        except (OSError, ValueError):
+            return []
     return {"eyes": folders(faces / "eyes"), "mouths": folders(faces / "mouths"),
-            "faces": [m for m in WHOLE if (faces / m).is_dir()], "drawn": drawn}
-
-
-def parts(persona):
-    """The parts of the count a persona has: only Milim wears the drawn faces."""
-    return {part: label for part, label in PARTS.items() if ONLY.get(part, persona) == persona}
+            "faces": [m for m in WHOLE if (faces / m).is_dir()], "drawn": {persona: head(persona) for persona in PERSONAS}}
 
 
 def load(path=None):
@@ -40,6 +35,11 @@ def load(path=None):
     except (OSError, ValueError):
         usage = None
     return usage if isinstance(usage, dict) and isinstance(usage.get("personas"), dict) else {"since": 0, "updated": 0, "personas": {}}
+
+
+def named(found, part, persona):
+    """The drawings of one part that persona can show."""
+    return found[part][persona] if part == "drawn" else found[part]
 
 
 def rows(usage, persona, part, names):
@@ -66,10 +66,10 @@ def text(usage, faces=FACES):
     for persona in PERSONAS:
         lines.append("")
         lines.append(persona.capitalize())
-        for part, label in parts(persona).items():
+        for part, label in PARTS.items():
             from_ = usage.get("drawnSince") if part == "drawn" else None
             lines.append(f"  {label}" + (f", since {time.strftime('%Y-%m-%d %H:%M', time.localtime(from_))}" if from_ else ""))
-            for name, seconds, shows, share in rows(usage, persona, part, found[part]):
+            for name, seconds, shows, share in rows(usage, persona, part, named(found, part, persona)):
                 lines.append(f"    {name:14} {share * 100:5.1f}%  {span(seconds):>9}  {shows:6d} times" if shows or seconds
                              else f"    {name:14}   never")
     return "\n".join(lines) + "\n"
@@ -85,7 +85,7 @@ def cli(args):
         print(json.dumps({"since": usage.get("since"), "updated": usage.get("updated"),
                           "drawn_since": usage.get("drawnSince"), "personas": {
             p: {part: [{"name": n, "seconds": round(s, 1), "shows": c, "share": round(sh, 4)}
-                       for n, s, c, sh in rows(usage, p, part, found[part])] for part in parts(p)} for p in PERSONAS}}, indent=2))
+                       for n, s, c, sh in rows(usage, p, part, named(found, part, p))] for part in PARTS} for p in PERSONAS}}, indent=2))
         return 0
     print(text(usage), end="")
     return 0

@@ -119,7 +119,7 @@ object Bubble {
     val manager = ctx.getSystemService(WindowManager::class.java) ?: return
     wm = manager
     val h = Head(ctx)
-    val hp = params(dp(window()), dp(window()))
+    val hp = params(dp(HEAD), dp(HEAD))
     head = h
     headParams = hp
 
@@ -197,17 +197,14 @@ object Bubble {
   private val safe
     get() = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
 
-  /** Milim's hair is wider than his disc, so she keeps further off the edge and gets a bigger window. */
-  private fun reach() = if (Talk.persona == "milim") ORB * OrbLook.HER_REACH / OrbLook.DISC_AWAKE else ORB
-  private fun window() = if (Talk.persona == "milim") HER_HEAD else HEAD
+  /** A drawn head is wider than the disc it stands for, so it keeps further off the edge. */
+  private fun reach() = ORB * (app?.let { Heads.reach(it) } ?: OrbLook.DISC_AWAKE) / OrbLook.DISC_AWAKE
 
-  /** The other one came on: the window takes her size or his, and the orb glides to where it fits. */
+  /** The other one came on: the orb glides to where that head fits. */
+  private var fitted = 0f
   private fun fit() {
-    val hp = headParams ?: return
-    if (hp.width == dp(window())) return
-    hp.width = dp(window())
-    hp.height = hp.width
-    moveTo(cx, cy)
+    if (headParams == null || fitted == reach()) return
+    fitted = reach()
     if (!dragging && spring?.running != true) settle(side, (cy - topY()) / (bottomY() - topY()).coerceAtLeast(1f), true)
   }
 
@@ -238,8 +235,8 @@ object Bubble {
     cx = x
     cy = y
     val hp = headParams ?: return
-    hp.x = (x - dp(window()) / 2f).roundToInt()
-    hp.y = (y - dp(window()) / 2f).roundToInt()
+    hp.x = (x - dp(HEAD) / 2f).roundToInt()
+    hp.y = (y - dp(HEAD) / 2f).roundToInt()
     head?.takeIf { it.isAttachedToWindow }?.let { wm?.updateViewLayout(it, hp) }
     placeType()
   }
@@ -735,9 +732,9 @@ object Bubble {
     override fun onDraw(canvas: Canvas) {
       val now = SystemClock.uptimeMillis()
       val mood = phase.mood()
-      val hers = MilimFace.of(context)
+      val own = Heads.of(context)
       val level = voiceFor(phase)
-      val moving = motion.step(now, mood, OrbLook.awake(mood) || hers?.lingering == true)
+      val moving = motion.step(now, mood, OrbLook.awake(mood) || own?.lingering == true)
       val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !moving && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
       val still = settled && now - stirred >= IDLE_MS
       val live = (now - born) / 1000f
@@ -751,8 +748,8 @@ object Bubble {
       val y = height / 2f + bob
       canvas.save()
       canvas.scale(s, s, x, y)
-      val next = rig.step(now, mood, level, slow = still).let { own -> hers?.let { minOf(own, it.step(now, Talk.milim(), rig, level)) } ?: own }
-      art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit, hers)
+      val next = rig.step(now, mood, level, slow = still).let { mine -> own?.let { minOf(mine, it.step(now, Talk.signal(), rig, level)) } ?: mine }
+      art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit, own)
       canvas.restore()
       if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
     }
@@ -915,8 +912,7 @@ object Bubble {
   }
 
   private const val PREFS = "diablo-bubble"
-  private const val HEAD = 104f
-  private const val HER_HEAD = 136f
+  private const val HEAD = 136f
   private const val ORB = 60f
   private const val TYPE = 38f
   private const val GAP = 8f

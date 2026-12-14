@@ -1,0 +1,50 @@
+{
+  "head": {"lids": "eyes-closed", "reach": 86},
+  "timing": {
+    "hold": 2400,
+    "again": 5000,
+    "react": 6000,
+    "after": 7000,
+    "pause": 280,
+    "quiet": 120,
+    "rotate": [5200, 9000],
+    "wind": [["calm", 4000], ["knowing", 6000]]
+  },
+  "feelings": {
+    "plain": ["calm", "knowing", "raised-brow"],
+    "friendly": ["calm", "knowing", "listening"],
+    "happy": ["knowing", "amused"],
+    "joke": ["amused", "raised-brow"],
+    "teasing": ["raised-brow", "knowing"],
+    "bashful": ["eyes-closed", "amused"],
+    "content": ["eyes-closed", "knowing"],
+    "proud": ["knowing", "raised-brow"],
+    "finished": ["knowing", "eyes-closed", "raised-brow"],
+    "excited": ["interested", "knowing"],
+    "amazed": ["surprised", "interested"],
+    "curious": ["interested", "raised-brow", "listening"],
+    "confused": ["doubting", "raised-brow"],
+    "doubting": ["doubting", "thinking"],
+    "hopeful": ["listening", "calm"],
+    "sulky": ["displeased", "doubting"],
+    "annoyed": ["displeased"],
+    "sorry": ["regret"],
+    "sad": ["regret", "thinking"],
+    "worried": ["thinking", "doubting"],
+    "nervous": ["doubting", "thinking"],
+    "sleepy": ["eyes-closed", "knowing"],
+    "bored": ["knowing", "eyes-closed"]
+  },
+  "moments": {
+    "delighted": ["amused", "knowing"],
+    "sorry": ["regret"],
+    "relieved": ["eyes-closed", "knowing"]
+  },
+  "states": {
+    "listening": ["listening", "calm", "interested"],
+    "thinking": ["thinking", "knowing", "calm", "doubting"],
+    "presenting": ["knowing", "raised-brow"],
+    "trouble": ["displeased", "doubting"],
+    "asleep": ["eyes-closed"]
+  }
+}

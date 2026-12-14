@@ -30,10 +30,8 @@ object OrbLook {
   const val DIABLO = 0xFFA58BF5.toInt()
   const val MILIM = 0xFFF07FAE.toInt()
 
-  /** Milim's head is wider than his disc: her hair from one pigtail to the other, in the same units. */
-  const val HER_REACH = 81f
-  /** Around her outline: the grey she rests in, and how much deeper the haze is than the rim inside it. */
-  const val HER_REST = 0xFFA5AEB8.toInt()
+  /** Around the outline of a drawn head: the grey it rests in, and how much deeper the haze is than the rim inside it. */
+  const val HEAD_REST = 0xFFA5AEB8.toInt()
   const val RIM_LIGHT = 1.25f
   const val HAZE_SATURATION = 1.7f
   const val HAZE_VALUE = 0.8f
@@ -51,10 +49,10 @@ object OrbLook {
     FaceMood.TROUBLE -> ALARM
   }
 
-  /** What Milim is doing, the colour all the way around her. */
-  fun herHue(mood: FaceMood): Int = if (mood == FaceMood.RESTING) HER_REST else hue(mood)
+  /** What the one who is on is doing, the colour all the way around the head. */
+  fun headHue(mood: FaceMood): Int = if (mood == FaceMood.RESTING) HEAD_REST else hue(mood)
 
-  /** The haze around her, deeper and more saturated than the rim, so her state reads on a white screen too. */
+  /** The haze around the head, deeper and more saturated than the rim, so the state reads on a white screen too. */
   fun haze(hue: Int): Int {
     val top = max(hue shr 16 and 0xFF, max(hue shr 8 and 0xFF, hue and 0xFF)).coerceAtLeast(1).toFloat()
     val low = min(hue shr 16 and 0xFF, min(hue shr 8 and 0xFF, hue and 0xFF))
@@ -143,10 +141,10 @@ class OrbMotion {
     private set
   var pulse = 1f
     private set
-  /** How far into its breath the glow is, 0 to 1, and the colour around Milim, crossing like the ring's. */
+  /** How far into its breath the glow is, 0 to 1, and the colour around a drawn head, crossing like the ring's. */
   var breath = 0f
     private set
-  var around = OrbLook.HER_REST
+  var around = OrbLook.HEAD_REST
     private set
 
   private var mood: FaceMood? = null
@@ -183,7 +181,7 @@ class OrbMotion {
       ring = OrbLook.hue(m)
       ringFrom = ring
       ringTo = ring
-      around = OrbLook.herHue(m)
+      around = OrbLook.headHue(m)
       aroundFrom = around
       aroundTo = around
     } else if (m != mood || lit != was) {
@@ -200,7 +198,7 @@ class OrbMotion {
         ringFrom = ring
         ringTo = OrbLook.hue(m)
         aroundFrom = around
-        aroundTo = OrbLook.herHue(m)
+        aroundTo = OrbLook.headHue(m)
         ringAt = now
       }
       mood = m

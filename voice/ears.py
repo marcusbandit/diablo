@@ -285,20 +285,20 @@ feedback.on_moment = show_moment
 
 
 def show_feeling(feeling, why="reply"):
-    """What Milim feels, for her drawn face: about the line she "heard", or the "reply" she is about to say."""
+    """What the one who is on feels, for the drawn face: about the line it "heard", or the "reply" it is about to say."""
     with _state_lock:
         if why != "heard" or _last_state in ("listening", "thinking"):
             _set_state(_last_state or "asleep", feeling={"feeling": feeling, "at": time.time(), "why": why})
 
 
 def hears(tl):
-    """Milim's face answers his line while she thinks: what it stirs in her, read beside the turn."""
-    text = tl.info.get("text")
-    if text and personas.valid(tl.info.get("persona")) == personas.MILIM:
+    """The face of whoever his line is for answers it before the reply does: what it stirs, read beside the turn."""
+    text, persona = tl.info.get("text"), personas.valid(tl.info.get("persona"))
+    if text and persona:
         since = time.time()
 
         def work():
-            feeling = feelings.react(text, jevfast.ask)
+            feeling = feelings.react(text, jevfast.ask, persona=persona)
             replied = (STICKY["feeling"] or {}).get("at", 0) > since
             if feeling and not replied:
                 show_feeling(feeling, "heard")

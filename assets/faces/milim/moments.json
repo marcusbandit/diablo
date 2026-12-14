@@ -1,4 +1,5 @@
 {
+  "head": {"lids": "sleepy-2", "reach": 81},
   "timing": {
     "hold": 2400,
     "again": 5000,

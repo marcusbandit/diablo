@@ -2,12 +2,12 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import "faceuse.js" as FaceUse
-import "milimface.js" as Milim
+import "headface.js" as HeadFace
 
-// Diablo himself: his hand-drawn face (assets/faces, four frames a mood, boiling like a
-// cartoon) on a small dark disc, tinted and haloed by what he is doing. Every animation runs
-// only while it is needed, so a resting face costs next to nothing.
-// While Milim is on, her own head (MilimHead.qml) takes the place of the disc, horns and rings.
+// Whoever is on, Diablo or Milim: a drawn head of their own (Head.qml), in a glow of what it is
+// doing. Every animation runs only while it is needed, so a resting face costs next to nothing.
+// Without its drawings (the moment before they are read) it is the brush face instead:
+// assets/faces, four frames a mood, boiling like a cartoon, on a small dark disc with horns and rings.
 Item {
     id: orb
 
@@ -27,10 +27,10 @@ Item {
     property real mouthDelay: 0
     // Where his drawings are: shell.qml and the offscreen preview (presence/preview) set it.
     property string facesDir: ""
-    // Milim's own face: Marcus's 35 drawings and when each is worn, { faces, moments } from
-    // assets/faces/milim. Without it she wears Diablo's eyes. `felt` is what she feels about the
-    // line she heard or is about to say, { feeling, at, why } from the ears.
-    property var milim: null
+    // Their own heads: the drawings and when each is worn, { diablo: { faces, moments }, milim: ... }
+    // from assets/faces/<who>. `felt` is what the one who is on feels about the line it heard or is
+    // about to say, { feeling, at, why } from the ears.
+    property var heads: ({})
     property var felt: null
 
     // While a measured track plays, the talking face is drawn in two parts: the head without
@@ -106,20 +106,34 @@ Item {
     readonly property var act: orb.acts[orb.face] ?? null
     readonly property bool assembled: orb.drawn !== null || orb.lipSync || orb.act !== null
 
-    // Her drawing up now (milimface.js picks it), or null while Diablo is on.
-    readonly property bool hers: orb.persona === "milim" && !!orb.milim?.faces && !!orb.milim?.moments
-    readonly property var drawn: orb.hers ? orb.milim.faces[orb.worn] ?? null : null
-    property string worn: ""
-    property var wearing: Milim.start()
-    // The stretch of her line she is in, { feeling, line }, always written whole: a new stretch with the
-    // feeling of the last one would pick her a face twice.
+    // A head and each drawing say whose they are: while one takes over from the other, nothing looks for
+    // a face of his among hers.
+    readonly property var head: {
+        const who = orb.persona === "milim" ? "milim" : "diablo";
+        const own = orb.heads?.[who];
+        return own?.faces && own.moments ? { who: who, faces: own.faces, moments: own.moments } : null;
+    }
+    readonly property string who: orb.head?.who ?? ""
+    // The drawing up now (headface.js picks it), or null without one.
+    readonly property var drawn: orb.head === null ? null : orb.faceOf(orb.head, orb.wornBy[orb.head.who])
+    readonly property var lids: orb.head === null ? null : orb.faceOf(orb.head, orb.head.moments.head.lids)
+    function faceOf(head, name) {
+        return head.faces[name] ? Object.assign({ who: head.who, name: name }, head.faces[name]) : null;
+    }
+    // Each of the two keeps the face it had on and what it went through.
+    property var wornBy: ({})
+    readonly property string worn: orb.wornBy[orb.who] ?? ""
+    readonly property var wearing: ({ diablo: HeadFace.start(), milim: HeadFace.start() })
+    property string dressed: ""
+    // The stretch of the line it is in, { feeling, line }, always written whole: a new stretch with the
+    // feeling of the last one would pick a face twice.
     property var saying: ({ feeling: "", line: "" })
-    // Only the mouth moves while she talks: the shape for the sound, or "" for the one on her drawing.
+    // Only the mouth moves while talking: the shape for the sound, or "" for the one on the drawing.
     property bool pausing: false
     readonly property bool mouthMoves: orb.babbling || (orb.lipSync && !orb.pausing)
-    // Her last sentence is still on her face, so she is not put away yet; shell.qml keeps her size too.
+    // The last sentence is still on the face, so it is not put away yet; shell.qml keeps its size too.
     property bool kept: false
-    readonly property bool lingering: orb.hers && orb.kept
+    readonly property bool lingering: orb.head !== null && orb.kept
     readonly property bool lit: orb.awake || orb.hovered || orb.lingering
     readonly property var signal: ({
         state: orb.mood === "speaking" ? "speaking"
@@ -134,30 +148,39 @@ Item {
         said: orb.saying,
         felt: orb.felt ? { feeling: orb.felt.feeling, at: (orb.felt.at ?? 0) * 1000, why: orb.felt.why } : null
     })
-    // Kept between two answers said back to back, and gone once she stops, so it never colours a later line.
+    // Kept between two answers said back to back, and gone once the voice stops, so it never colours a later line.
     onMoodChanged: if (orb.mood !== "speaking") orb.hush()
     function hush() {
         if (orb.saying.line !== "")
             orb.saying = { feeling: "", line: "" };
     }
     onSignalChanged: orb.dress()
-    onHersChanged: orb.dress()
-    onMilimChanged: orb.dress()
+    onHeadChanged: orb.dress()
     function dress() {
         wardrobe.stop();
-        if (!orb.hers) {
-            Milim.leave(orb.wearing);
-            orb.hush();
-            return;
+        const who = orb.head?.who ?? "";
+        const turned = orb.dressed !== who;
+        if (turned) {
+            const left = orb.dressed;
+            orb.dressed = who;
+            swing.stop();
+            orb.swung = 0;
+            if (left !== "") {
+                HeadFace.leave(orb.wearing[left]);
+                orb.hush();
+            }
         }
+        if (orb.head === null)
+            return;
         const now = Date.now();
-        const wait = Milim.step(orb.wearing, now, orb.milim.moments, orb.signal, Math.random);
-        orb.kept = now - orb.wearing.spoke < orb.milim.moments.timing.after;
-        if (orb.wearing.face !== orb.worn) {
+        const mine = orb.wearing[who];
+        const was = orb.wornBy[who] ?? "";
+        const wait = HeadFace.step(mine, now, orb.head.moments, orb.signal, Math.random);
+        orb.kept = now - mine.spoke < orb.head.moments.timing.after;
+        if (mine.face !== was) {
             const lean = orb.lean;
-            const was = orb.worn;
-            orb.worn = orb.wearing.face;
-            if (was !== "" && orb.visible) {
+            orb.wornBy = Object.assign({}, orb.wornBy, { [who]: mine.face });
+            if (was !== "" && !turned && orb.visible) {
                 swing.from = lean - orb.drawn.tilt;
                 swing.restart();
                 blink.restart();
@@ -174,8 +197,8 @@ Item {
 
         onTriggered: orb.dress()
     }
-    // Her head leans with the drawing, and swings over from the last one. The features are drawn
-    // leaning already, so at rest only her hair, the lids of a blink and the talking mouth turn.
+    // The head leans with the drawing, and swings over from the last one. The features are drawn
+    // leaning already, so at rest only the hair, the lids of a blink and the talking mouth turn.
     property real swung: 0
     readonly property real lean: (orb.drawn?.tilt ?? 0) + orb.swung
     NumberAnimation {
@@ -200,8 +223,8 @@ Item {
         easing.type: Easing.OutBack
     }
     readonly property bool lidded: orb.blinking && orb.drawn !== null && orb.drawn.blinks
-    // Holding out a card she looks at it.
-    property real gaze: orb.hers && orb.signal.state === "presenting" ? (orb.cardSide === "left" ? -9 : orb.cardSide === "right" ? 9 : 0) : 0
+    // Holding out a card it looks at it.
+    property real gaze: orb.head !== null && orb.signal.state === "presenting" ? (orb.cardSide === "left" ? -9 : orb.cardSide === "right" ? 9 : 0) : 0
     Behavior on gaze { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     // A glance away from the resting look, for a moment; holding a card he mostly looks at it.
     property string glance: ""
@@ -272,7 +295,7 @@ Item {
 
     // What he shows and for how long, per persona, for shell.qml to keep (faceuse.js).
     readonly property var showing: orb.drawn !== null
-        ? FaceUse.worn(orb.visible, orb.worn, orb.mouthMoves ? orb.shownMouth : "")
+        ? Object.assign({ who: orb.drawn.who }, FaceUse.worn(orb.visible, orb.drawn.name, orb.mouthMoves ? orb.shownMouth : ""))
         : FaceUse.shown(orb.visible, orb.assembled, orb.shownEyes, orb.shownMouth, orb.face)
     property var usage: FaceUse.empty()
     property var usageWas: ({})
@@ -284,7 +307,8 @@ Item {
         const now = Date.now();
         if (orb.usageAt > 0)
             FaceUse.credit(orb.usage, orb.usagePersona, orb.usageWas, now - orb.usageAt);
-        if (change) {
+        // The other one is on but not dressed yet: what it wears is counted when it is.
+        if (change && (orb.showing.who ?? FaceUse.who(orb.persona)) === FaceUse.who(orb.persona)) {
             FaceUse.count(orb.usage, orb.persona, orb.usagePersona === orb.persona ? orb.usageWas : {}, orb.showing);
             orb.usageWas = FaceUse.remember(orb.usageWas, orb.showing);
             orb.usagePersona = orb.persona;
@@ -298,9 +322,9 @@ Item {
         return out;
     }
 
-    // How wide the head is drawn while awake, before `scale`: Diablo's disc, or her hair from one
-    // pigtail to the other. shell.qml lays the pill and the cards out around it.
-    readonly property real reach: orb.drawn !== null ? 81 : 56
+    // How wide the head is drawn while awake, before `scale`: the hair from one side to the other, as its
+    // table says, or the disc. shell.qml lays the pill and the cards out around it.
+    readonly property real reach: orb.drawn !== null ? orb.head.moments.head.reach : 56
 
     implicitWidth: 72
     implicitHeight: 72
@@ -474,12 +498,12 @@ Item {
                     }
                     if (t < 0 || t > orb.played.duration)
                         next = "rest";
-                    if (orb.hers) {
-                        const said = Milim.saying(orb.played.feelings, t);
+                    if (orb.head !== null) {
+                        const said = HeadFace.saying(orb.played.feelings, t);
                         const line = `${orb.played.start}/${said.part}`;
                         if (line !== orb.saying.line || said.feeling !== orb.saying.feeling)
                             orb.saying = { feeling: said.feeling, line: line };
-                        orb.pausing = Milim.mouth(orb.played.cues, t, orb.played.duration, orb.milim.moments.timing, !!orb.drawn?.shut) === "";
+                        orb.pausing = HeadFace.mouth(orb.played.cues, t, orb.played.duration, orb.head.moments.timing, !!orb.drawn?.shut) === "";
                     }
                     let look = "neutral";
                     for (const cue of (orb.played.eyes ?? [])) {
@@ -499,7 +523,7 @@ Item {
                     }
                     if (next !== orb.mouthShape) {
                         // a new take with every new shape keeps the line boiling while he talks
-                        orb.mouthTake = Milim.retake(orb.mouthTake, Math.random);
+                        orb.mouthTake = HeadFace.retake(orb.mouthTake, Math.random);
                         orb.mouthShape = next;
                     }
                 }
@@ -560,7 +584,7 @@ Item {
                     let next = shapes[Math.floor(Math.random() * shapes.length)];
                     if (next === orb.mouthShape)
                         next = "mid";
-                    orb.mouthTake = Milim.retake(orb.mouthTake, Math.random);
+                    orb.mouthTake = HeadFace.retake(orb.mouthTake, Math.random);
                     orb.mouthShape = next;
                 }
             }
@@ -684,14 +708,14 @@ Item {
         }
     }
 
-    // Milim: her own head, painted whole in place of the disc, the horns and the rings.
-    MilimHead {
+    // The drawn head, painted whole in place of the disc, the horns and the rings.
+    Head {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: orb.bob
         width: disc.width * 1.7
         height: width
         visible: orb.drawn !== null
-        her: orb
+        wearer: orb
         frame: face.frame
     }
 

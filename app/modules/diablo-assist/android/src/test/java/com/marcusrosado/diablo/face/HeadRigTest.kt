@@ -6,18 +6,21 @@ import org.junit.Test
 import java.io.File
 import kotlin.random.Random
 
-/** The phone's half of tests/presence/milimface.test.mjs, from the same two files. */
-class MilimRigTest {
-  private val folder = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "assets/faces/milim") }.first { it.isDirectory }
-  private val table = MilimTable.parse(File(folder, "faces.json").readText(), File(folder, "moments.json").readText())
+/** The phone's half of tests/presence/headface.test.mjs, from the same files. */
+class HeadRigTest {
+  private val heads = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "assets/faces") }.first { File(it, "milim").isDirectory }
+  private val table = read("milim")
+  private val his = read("diablo")
 
-  private inner class Orb(seed: Int) {
-    val rig = MilimRig(table, Random(seed))
+  private fun read(who: String) = HeadTable.parse(who, File(heads, "$who/faces.json").readText(), File(heads, "$who/moments.json").readText())
+
+  private inner class Orb(seed: Int, table: HeadTable = this@HeadRigTest.table) {
+    val rig = HeadRig(table, Random(seed))
     private val under = FaceRig(Random(seed + 1))
     var now = 1_000_000L
     val worn = ArrayList<Pair<String, Long>>()
 
-    fun stay(sig: MilimRig.Signal, ms: Long, level: Float? = 0.7f): Orb {
+    fun stay(sig: HeadRig.Signal, ms: Long, level: Float? = 0.7f): Orb {
       val end = now + ms
       while (now < end) {
         under.step(now, mood(sig.state), level)
@@ -37,21 +40,42 @@ class MilimRigTest {
     else -> FaceMood.RESTING
   }
 
-  private fun say(feeling: String, line: Int) = MilimRig.Signal("speaking", feeling, "$line/0")
-  private fun state(name: String, felt: MilimRig.Felt? = null) = MilimRig.Signal(name, felt = felt)
+  private fun say(feeling: String, line: Int) = HeadRig.Signal("speaking", feeling, "$line/0")
+  private fun state(name: String, felt: HeadRig.Felt? = null) = HeadRig.Signal(name, felt = felt)
 
   @Test
   fun everyFaceHeDrewGetsWornOnThePhone() {
-    val seen = HashSet<String>()
-    for (feeling in table.feelings.keys) {
-      val orb = Orb(feeling.length)
-      for (line in 1..12) orb.stay(say(feeling, line), 6_000)
-      seen += orb.worn.map { it.first }
+    for ((table, faces) in listOf(table to 35, his to 12)) {
+      val seen = HashSet<String>()
+      for (feeling in table.feelings.keys) {
+        val orb = Orb(feeling.length, table)
+        for (line in 1..12) orb.stay(say(feeling, line), 6_000)
+        seen += orb.worn.map { it.first }
+      }
+      for (name in listOf("listening", "thinking", "trouble")) seen += Orb(3, table).stay(state(name), 120_000).worn.map { it.first }
+      seen += Orb(4, table).stay(say("plain", 1), 2_000).stay(state("asleep"), 30_000).worn.map { it.first }
+      assertEquals(faces, table.faces.size)
+      assertEquals(emptySet<String>(), table.faces.keys - seen)
     }
-    for (name in listOf("listening", "thinking", "trouble")) seen += Orb(3).stay(state(name), 120_000).worn.map { it.first }
-    seen += Orb(4).stay(say("plain", 1), 2_000).stay(state("asleep"), 30_000).worn.map { it.first }
-    assertEquals(35, table.faces.size)
-    assertEquals(emptySet<String>(), table.faces.keys - seen)
+  }
+
+  @Test
+  fun aBlinkBorrowsTheEyesOfAFaceThatHasThemShut() {
+    for (table in listOf(table, his)) {
+      val lids = HeadRig(table).lids
+      assertTrue(table.who, lids != null && !lids.blinks && lids.part("eyes") != null)
+      assertTrue(table.who, table.reach > OrbLook.DISC_AWAKE)
+    }
+  }
+
+  @Test
+  fun hisHeadStaysLevelAndEndsAsleep() {
+    val orb = Orb(12, his).stay(say("annoyed", 1), 3_000)
+    assertEquals("displeased", orb.rig.face)
+    assertEquals(0f, orb.rig.lean)
+    orb.worn.clear()
+    orb.stay(state("asleep"), 30_000)
+    assertEquals(listOf("displeased", "calm", "knowing", "eyes-closed"), orb.worn.map { it.first })
   }
 
   @Test
@@ -121,7 +145,7 @@ class MilimRigTest {
   @Test
   fun theFeelingOfHerReplyShowsBeforeItsSound() {
     val orb = Orb(5).stay(state("thinking"), 3_000)
-    orb.stay(state("thinking", MilimRig.Felt("sorry", orb.now, reply = true)), 300)
+    orb.stay(state("thinking", HeadRig.Felt("sorry", orb.now, reply = true)), 300)
     val face = orb.rig.face
     assertTrue(face in table.feelings.getValue("sorry"))
     assertEquals(face, orb.stay(say("sorry", 1), 500).rig.face)
@@ -130,7 +154,7 @@ class MilimRigTest {
   @Test
   fun whatHeSaidShowsAndThenSheThinksOn() {
     val orb = Orb(6).stay(state("thinking"), 3_000)
-    val felt = MilimRig.Felt("sad", orb.now, reply = false)
+    val felt = HeadRig.Felt("sad", orb.now, reply = false)
     assertTrue(orb.stay(state("thinking", felt), 200).rig.face in table.feelings.getValue("sad"))
     assertTrue(orb.stay(state("thinking", felt), table.timing.react + 100).rig.face in table.states.getValue("thinking"))
   }
@@ -147,9 +171,9 @@ class MilimRigTest {
   @Test
   fun eachStretchOfAClipHasItsFeeling() {
     val track = listOf(0f to "sorry", 0.5f to "hopeful")
-    assertEquals("sorry" to 0, MilimRig.saying(track, 0.2f))
-    assertEquals("hopeful" to 1, MilimRig.saying(track, 0.9f))
-    assertEquals("" to 0, MilimRig.saying(emptyList(), 0.9f))
+    assertEquals("sorry" to 0, HeadRig.saying(track, 0.2f))
+    assertEquals("hopeful" to 1, HeadRig.saying(track, 0.9f))
+    assertEquals("" to 0, HeadRig.saying(emptyList(), 0.9f))
   }
 
   @Test

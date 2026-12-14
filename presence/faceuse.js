@@ -1,6 +1,6 @@
 .pragma library
 // What the orb shows and for how long, per persona: each eye look, mouth shape, whole-mood face
-// and, for Milim, each of Marcus's 35 drawings she wears (milimface.js), with the time it was on
+// and each drawing of Diablo's or Milim's own head (headface.js), with the time it was on
 // screen and how many times it came up. Pure, so tests/presence/faceuse.test.mjs runs the same code
 // in node (it drops the pragma line above).
 // shell.qml keeps the running total in face-usage.json; `diablo-ears faces` reads it.
@@ -18,7 +18,7 @@ function shown(visible, assembled, eyes, mouth, face) {
     return assembled ? { eyes: eyes || "", mouths: mouth || "", faces: "" } : { eyes: "", mouths: "", faces: face || "" };
 }
 
-// What is on screen while Milim wears one of her drawings: the drawing, and the mouth only while it talks.
+// What is on screen while one of their own heads is up: the drawing, and the mouth only while it talks.
 function worn(visible, face, mouth) {
     return visible ? { eyes: "", mouths: mouth || "", faces: "", drawn: face || "" } : shown(false);
 }

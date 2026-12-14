@@ -56,33 +56,34 @@ class SpeechEndpointTest(unittest.TestCase):
         self.assertEqual(voice.sent[0]["voice"], "voice-one")
         self.assertEqual(voice.sent[0]["transcript"], "Done, sir.")
 
-    def test_milims_reply_comes_with_what_she_feels_and_diablos_without(self):
+    def test_a_reply_comes_with_what_the_one_who_gives_it_feels(self):
         db.set_setting("tts_provider", "cartesia")
         felt = [[0, "joke"], [0.5, "sulky"]]
         with mock.patch.object(self.server.tts, "speak", return_value=b"RIFFwav"), \
                 mock.patch.object(self.server.feelings, "track", return_value=felt) as read:
             hers = self.client.post("/v1/speech", json={"text": "Ha. No.", "persona": "milim"})
             his = self.client.post("/v1/speech", json={"text": "Ha. No.", "persona": "diablo"})
-        self.assertEqual(json.loads(hers.headers["x-face-feelings"]), felt)
-        self.assertNotIn("x-face-feelings", his.headers)
-        self.assertEqual(read.call_count, 1)
+        for answer in (hers, his):
+            self.assertEqual(json.loads(answer.headers["x-face-feelings"]), felt)
+        self.assertEqual([call.kwargs["persona"] for call in read.call_args_list], ["milim", "diablo"])
 
     def test_a_feeling_that_is_late_is_left_out_and_never_waited_for(self):
         db.set_setting("tts_provider", "cartesia")
         late = threading.Event()
         self.addCleanup(late.set)
         with mock.patch.object(self.server.tts, "speak", return_value=b"RIFFwav"), \
-                mock.patch.object(self.server.feelings, "track", side_effect=lambda text: late.wait(20)):
+                mock.patch.object(self.server.feelings, "track", side_effect=lambda text, persona: late.wait(20)):
             started = time.monotonic()
             answer = self.client.post("/v1/speech", json={"text": "Ha.", "persona": "milim"})
         self.assertEqual((answer.status_code, answer.headers.get("x-face-feelings")), (200, None))
         self.assertLess(time.monotonic() - started, 5)
 
-    def test_a_line_of_his_stirs_something_in_her(self):
-        with mock.patch.object(self.server.feelings, "react", return_value="excited") as read:
-            answer = self.client.post("/v1/feeling", json={"text": "I passed"})
-        self.assertEqual(answer.json(), {"feeling": "excited"})
-        read.assert_called_once_with("I passed")
+    def test_a_line_of_his_stirs_something_in_the_one_he_said_it_to(self):
+        for sent, asked in (({"persona": "diablo"}, "diablo"), ({"persona": "milim"}, "milim"), ({}, "milim")):
+            with mock.patch.object(self.server.feelings, "react", return_value="excited") as read:
+                answer = self.client.post("/v1/feeling", json={"text": "I passed", **sent})
+            self.assertEqual(answer.json(), {"feeling": "excited"})
+            read.assert_called_once_with("I passed", persona=asked)
 
     def test_no_voice_set_up_is_503(self):
         db.set_setting("tts_provider", "none")

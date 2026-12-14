@@ -268,7 +268,7 @@ class Aligner:
 def closed(timed):
     """Mouth cues from the sounds, [(start, shape), ...]: one wherever the shape changes, and a rest after
     every sound with no next one soon. That rest has a third value, when her voice is gone, which is
-    before the mouth closes: Milim's own mouth shows from there (presence/milimface.js). A rest without
+    before the mouth closes: the mouth drawn on the face shows from there (presence/headface.js). A rest without
     it is an m, b or p, which closes the lips while it is heard."""
     cues, last = [], None
     for i, (at, s) in enumerate(timed):
@@ -353,7 +353,7 @@ def _write(payload):
 def playing(track, duration, latency=0.0, at=None):
     """The faces play `track` from `at`, the wall clock time its first sample is heard, or from
     now plus the player's start delay when that is not known. `track` is a face track from
-    face_for, or a bare list of mouth cues. "feelings" is there when Milim speaks (hub/feelings.py)."""
+    face_for, or a bare list of mouth cues. "feelings" is what the face shows through it (hub/feelings.py)."""
     face = track if isinstance(track, dict) else {"mouth": track or [], "eyes": []}
     start = at if at is not None else time.time() + latency
     _write({"start": round(start, 3), "duration": round(duration, 3),
