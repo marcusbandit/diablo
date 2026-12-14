@@ -19,6 +19,7 @@ Rectangle {
     // A reply he says aloud follows his voice line by line (Captions.qml) instead of showing
     // its whole text at once; one that never got a line shows its text.
     readonly property bool voiced: card.info.voiced === true && (card.info.said ?? []).length > 0
+    readonly property bool mine: card.info.kind === "words"
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
     property var readings: null            // Furigana.qml, the readings over any kanji
@@ -26,7 +27,7 @@ Rectangle {
     // Replies with the expression cues their voice was sent, the same choice as in History.
     property bool expressive: false
     signal expressiveToggled(bool on)
-    readonly property string spokenBy: card.expressive && card.voiced ? Cues.voiceName(card.info.voice) : ""
+    readonly property string spokenBy: card.expressive && card.voiced && !card.mine ? Cues.voiceName(card.info.voice) : ""
     // The corner nearest his face, only slightly rounded like a speech bubble's tail: "tl",
     // "tr", "bl", "br", or "" for a card not next to him. Every corner is a G2 curve.
     property string tail: ""
@@ -134,7 +135,7 @@ Rectangle {
         id: cueChip
 
         z: 3
-        visible: card.voiced && (card.expressive || hover.containsMouse || cueArea.containsMouse || closeArea.containsMouse)
+        visible: card.voiced && !card.mine && (card.expressive || hover.containsMouse || cueArea.containsMouse || closeArea.containsMouse)
         anchors.right: closer.left
         anchors.rightMargin: 8
         anchors.verticalCenter: closer.verticalCenter
@@ -294,7 +295,7 @@ Rectangle {
             height: implicitHeight
             visible: card.voiced
             style: card.style
-            readings: card.readings
+            readings: card.info.growing ? null : card.readings
             lines: card.info.said ?? []
             until: card.info.until ?? 0
             delay: card.lipsyncDelay
