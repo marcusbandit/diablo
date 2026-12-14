@@ -341,6 +341,12 @@ def main():
         check([b["id"] for b in shell.bubbles()] == left, "words the hub takes back leave no history", shell.bubbles())
         rows = shell.js("Array.from(cards.children).filter(c => c.cid !== undefined).length")
         check(rows == len(left), "bubbles that left are gone for good", rows)
+        shell.reply("Rr1", "diablo", "Done again, sir. The lamp is at twenty percent.")
+        shell.wait(600)
+        again = [b["id"] for b in shell.bubbles()]
+        check(again == ["words-R3", "Rr1"], "a card shown again comes in at the bottom", again)
+        shell.cards([])
+        shell.wait(300)
         shell.js("root.wordsDone = true; cards.quietMs = 700")
         shell.wait(1500)
         shell.shot("closed")
