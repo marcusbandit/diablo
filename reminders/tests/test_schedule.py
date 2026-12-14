@@ -146,6 +146,55 @@ class Words(unittest.TestCase):
         self.assertEqual(s.describe(datetime(2026, 11, 8, 13, 0), NOW), "Sunday 8 November at 13:00")
         self.assertEqual(s.describe(datetime(2027, 1, 4, 9, 5), NOW), "Monday 4 January 2027 at 09:05")
 
+    def coming(self, wall, *now):
+        return s.coming(datetime(*wall), s.to_utc(datetime(*now)))
+
+    def test_the_same_day_is_later_today_or_tonight(self):
+        self.assertEqual(self.coming((2026, 12, 14, 14, 0), 2026, 12, 14, 9, 0), "later today")
+        self.assertEqual(self.coming((2026, 12, 14, 17, 59), 2026, 12, 14, 9, 0), "later today")
+        self.assertEqual(self.coming((2026, 12, 14, 18, 0), 2026, 12, 14, 9, 0), "tonight")
+        self.assertEqual(self.coming((2026, 12, 14, 23, 30), 2026, 12, 14, 23, 0), "tonight")
+
+    def test_the_next_day_is_tomorrow(self):
+        self.assertEqual(self.coming((2026, 12, 15, 14, 0), 2026, 12, 14, 14, 0), "tomorrow")
+        self.assertEqual(self.coming((2026, 12, 15, 23, 59), 2026, 12, 14, 0, 1), "tomorrow")
+
+    def test_days_are_calendar_days_around_midnight(self):
+        self.assertEqual(self.coming((2026, 12, 15, 0, 5), 2026, 12, 14, 23, 59), "tomorrow")
+        self.assertEqual(self.coming((2026, 12, 15, 14, 0), 2026, 12, 14, 23, 59), "tomorrow")
+        self.assertEqual(self.coming((2026, 12, 15, 14, 0), 2026, 12, 15, 0, 1), "later today")
+        self.assertEqual(self.coming((2026, 12, 16, 0, 0), 2026, 12, 15, 0, 1), "tomorrow")
+
+    def test_the_day_is_copenhagens_not_utcs(self):
+        after_midnight = utc(2026, 7, 14, 22, 30)  # 00:30 on the 15th in Copenhagen
+        self.assertEqual(s.coming(datetime(2026, 7, 15, 14, 0), after_midnight), "later today")
+        self.assertEqual(s.coming(datetime(2026, 7, 16, 14, 0), after_midnight), "tomorrow")
+
+    def test_within_the_week_is_the_weekday(self):
+        self.assertEqual(self.coming((2026, 12, 16, 14, 0), 2026, 12, 14, 14, 0), "on Wednesday")
+        self.assertEqual(self.coming((2026, 12, 17, 9, 0), 2026, 12, 14, 14, 0), "on Thursday")
+        self.assertEqual(self.coming((2026, 12, 20, 23, 0), 2026, 12, 14, 0, 1), "on Sunday")
+
+    def test_a_week_on_is_next_weekday(self):
+        self.assertEqual(self.coming((2026, 12, 21, 14, 0), 2026, 12, 14, 14, 0), "next Monday")
+        self.assertEqual(self.coming((2026, 12, 21, 8, 0), 2026, 12, 14, 14, 0), "next Monday")
+
+    def test_further_off_is_a_short_date(self):
+        self.assertEqual(self.coming((2026, 12, 22, 14, 0), 2026, 12, 14, 14, 0), "on 22 December")
+        self.assertEqual(self.coming((2027, 1, 4, 9, 0), 2026, 12, 14, 14, 0), "on 4 January")
+        self.assertEqual(self.coming((2099, 11, 8, 13, 0), 2026, 12, 14, 14, 0), "on 8 November 2099")
+
+    def test_a_clock_change_never_moves_the_day(self):
+        self.assertEqual(self.coming((2026, 3, 29, 13, 0), 2026, 3, 28, 13, 0), "tomorrow")  # 23 hours on
+        self.assertEqual(self.coming((2026, 3, 30, 0, 30), 2026, 3, 29, 0, 30), "tomorrow")
+        self.assertEqual(self.coming((2026, 3, 29, 2, 30), 2026, 3, 28, 2, 30), "tomorrow")  # in the gap
+        self.assertEqual(self.coming((2026, 10, 25, 13, 0), 2026, 10, 24, 13, 0), "tomorrow")  # 25 hours on
+        self.assertEqual(self.coming((2026, 10, 25, 23, 30), 2026, 10, 25, 0, 5), "tonight")  # 24 hours, one day
+        self.assertEqual(self.coming((2026, 10, 25, 13, 0), 2026, 10, 18, 13, 0), "next Sunday")
+
+    def test_a_time_already_reached(self):
+        self.assertEqual(self.coming((2026, 12, 14, 14, 0), 2026, 12, 14, 14, 0), "any moment now")
+
     def test_describe_recurrence(self):
         sunday = datetime(2026, 11, 8, 13, 0)
         self.assertEqual(s.describe_recurrence("weekly", sunday), "every Sunday at 13:00")

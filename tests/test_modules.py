@@ -280,12 +280,12 @@ class TestPanelsApi(ModuleCase):
     def test_today_collects_one_tile_per_module(self):
         self.write_overview()
         with mock.patch.object(lights, "lamps", return_value=[{"id": "left", "name": "corner lamp", "on": True, "level": 50}]), \
-                mock.patch.object(reminders, "upcoming", return_value=[{"text": "dinner", "next": "Sunday 8 November at 13:00", "next_local": "2099-11-08T13:00"}]):
+                mock.patch.object(reminders, "upcoming", return_value=[{"text": "dinner", "next": "Sunday 8 November at 13:00", "next_words": "on 8 November", "repeats": "once", "next_local": "2099-11-08T13:00"}]):
             body = self.client.get("/v1/sections/diablo/panel", headers=HEADERS).json()
         items = body["objects"][0]["items"]
         self.assertEqual([i["open"] for i in items], ["workout", "lights", "reminders"])
         self.assertEqual(items[1]["value"], "1")
-        self.assertEqual((items[2]["value"], items[2]["label"]), ("13:00", "8 Nov 2099"))
+        self.assertEqual((items[2]["value"], items[2]["label"]), ("13:00", "On 8 November"))
 
     def test_act_runs_the_module_and_returns_the_fresh_panel(self):
         with mock.patch.object(lights.hue, "hue_light", return_value="all lights off") as hue_light, \
@@ -501,6 +501,17 @@ class TestReminders(ModuleCase):
             blocks = reminders.panel({})
         self.assertEqual([i["title"] for i in blocks[0]["items"]], ["dinner", "stretch"])
         self.assertEqual(blocks[0]["items"][1]["trailing"], "daily")
+
+    def test_a_repeating_one_has_no_clock_time_and_a_single_one_does(self):
+        once = {"id": 1, "text": "dinner", "next": "Tuesday 15 December at 14:00", "next_words": "tomorrow",
+                "next_local": "2026-12-15T14:00", "repeats": "once"}
+        daily = dict(once, id=2, repeats="every day at 14:00")
+        for row, detail, tile in ((once, "Tomorrow at 14:00", ("Tomorrow", "14:00")),
+                                  (daily, "Tomorrow", ("Next reminder", "Tomorrow"))):
+            reminders._cache.clear()
+            with mock.patch.object(reminders, "run", return_value={"ok": True, "result": [row]}):
+                self.assertEqual(reminders.panel({})[0]["items"][0]["detail"], detail)
+                self.assertEqual((reminders.summary()["label"], reminders.summary()["value"]), tile)
 
     def test_a_row_without_a_next_time_does_not_break_the_tiles(self):
         reminders._cache.clear()

@@ -1,6 +1,5 @@
 """Reminders: the remind CLI from reminders/ in this repo, which keeps them on disk and sends them from its own unit."""
 
-import datetime as dt
 import json
 import os
 import subprocess
@@ -52,7 +51,9 @@ TOOLS = [
         "description": (
             "The reminders that are set, with their ids and next times. include_past also shows fired and "
             "cancelled ones with how their last delivery went: whether it was spoken at his desk, shown on the "
-            "desktop, pushed to his phone, and what he answered."
+            "desktop, pushed to his phone, and what he answered. The exact times are for you: when you tell him "
+            "when one comes next, say tonight, tomorrow, on Thursday or next Monday, with no date, and no clock "
+            "time for a repeating one unless he asks."
         ),
         "inputSchema": {
             "type": "object",
@@ -138,7 +139,7 @@ def panel(section):
         return [unavailable("The reminder service did not answer, so I cannot list or cancel reminders.",
                             title="Reminders", source="the reminder service")]
     items = [{
-        "title": row.get("text") or "", "detail": row.get("next") or "",
+        "title": row.get("text") or "", "detail": _detail(row),
         "trailing": "" if row.get("repeats") == "once" else row.get("repeats", ""),
         **({"actions": [{"label": "Cancel", "danger": True,
                          "act": {"module": ID, "action": "cancel", "args": {"id": row["id"]}}}]} if row.get("id") is not None else {}),
@@ -158,23 +159,24 @@ def act(action, args):
     raise ValueError(f"reminders has no action {action}")
 
 
+def _when(row):
+    """(day in plain words, clock time or ""), from the words the remind CLI gives each row. A repeating reminder
+    has no clock time here. ("", "") from an installed CLI that has no such words yet."""
+    words = str(row.get("next_words") or "")
+    clock = str(row.get("next") or "")[-5:] if row.get("repeats") == "once" else ""
+    return (words[:1].upper() + words[1:], clock) if words else ("", "")
+
+
+def _detail(row):
+    day, clock = _when(row)
+    return f"{day} at {clock}" if day and clock else day or row.get("next") or ""
+
+
 def summary():
     rows = upcoming()
     if not rows:
         return None
-    row = rows[0]
-    try:
-        due = dt.datetime.fromisoformat(str(row.get("next_local")))
-    except ValueError:
-        when = row.get("next") or ""
-        return {"label": "Next reminder", "value": when, "icon": "alarm"}
-    today = dt.date.today()
-    if due.date() == today:
-        label = "Today"
-    elif due.date() == today + dt.timedelta(days=1):
-        label = "Tomorrow"
-    elif due.year == today.year:
-        label = f"{due.strftime('%a')} {due.day} {due.strftime('%b')}"
-    else:
-        label = f"{due.day} {due.strftime('%b')} {due.year}"
-    return {"label": label, "value": due.strftime("%H:%M"), "icon": "alarm"}
+    day, clock = _when(rows[0])
+    if day and clock:
+        return {"label": day, "value": clock, "icon": "alarm"}
+    return {"label": "Next reminder", "value": _detail(rows[0]), "icon": "alarm"}

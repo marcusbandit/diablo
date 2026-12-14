@@ -74,6 +74,12 @@ time, and the UTC instant is worked out per occurrence, so a daily reminder at
   `Z`, a clock time `13:00` (the next time it comes round), or relative `+20m`,
   `+1h30m`, `+2d`. Without an offset it is Copenhagen time.
 
+What Marcus hears or reads about the next turn is plain words, all from `schedule.coming`: "later today" or
+"tonight", "tomorrow", "on Thursday" within the week, "next Monday" a week on, and a short date such as
+"on 4 January" further off. Days are Copenhagen calendar days. A delivered reminder that repeats closes with
+them and no clock time, and `--json` rows carry them as `next_words`. The exact date and time stay in `next`,
+`next_local`, `remind list` and the confirmation of `remind add`.
+
 ## Firing exactly once
 
 Each occurrence goes through two committed steps:
