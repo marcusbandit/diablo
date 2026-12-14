@@ -36,6 +36,7 @@ class UsageCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         usage._cache.clear()
+        usage._running.clear()
         fetchers = mock.patch.dict(usage.FETCHERS, {"openrouter": lambda: None, "fireworks": lambda: None})
         fetchers.start()
         self.addCleanup(fetchers.stop)
