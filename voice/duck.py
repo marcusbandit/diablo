@@ -1,7 +1,7 @@
 """Other sound goes quiet while Marcus talks with Diablo, and comes back after.
 
 From the moment the ears listen until the exchange ends, every other
-app's stream (a PipeWire sink input: a video in the browser, Spotify, a call) is turned down
+app's stream (a PipeWire sink input: a video in the browser, Spotify) is turned down
 to `level` percent of its own volume. His master volume is never touched. Streams that start
 while the conversation is on are turned down within a fraction of a second, so a video he
 starts mid-exchange never plays over him. Diablo's own voice and chimes are never touched:
@@ -9,6 +9,9 @@ a stream is his when it carries his name, or when its process id is the ears' ow
 is what holds on a box whose ALSA default goes through the PulseAudio plugin, where the voice
 once showed up as "ALSA plug-in [python3.12]" and was turned down as he spoke (2026-11-16).
 Children do not count: the ears start real apps, and those are turned down like any other.
+
+Discord in a call is never turned down, by the duck or by a hold: he is talking to the people on it
+(#727). Discord without a call goes down like any other app.
 
 It turns a stream down through its PipeWire soft volume, never the volume pactl and the
 mixer show (see PipeWire). WirePlumber saves the mixer volume per app and gives it to the app's
@@ -58,6 +61,7 @@ SUSPEND_IDLE_S = 600.0
 CHECK_S = 30.0
 LEGACY_DAYS = 14
 OWN = ("diablo", "pw-play")
+DISCORD = ("discord", "vesktop", "legcord", "armcord", "webcord", "equibop", "dissent")
 ALL = "all"
 
 
@@ -125,12 +129,14 @@ class PipeWire:
             raw = json.loads(out or "[]")
         except ValueError:
             return None
-        streams, ids = [], {}
+        streams, ids, talking = [], {}, False
         for obj in raw if isinstance(raw, list) else []:
             if not isinstance(obj, dict) or obj.get("type") != "PipeWire:Interface:Node":
                 continue
             info = obj.get("info") or {}
             props = info.get("props") or {}
+            if props.get("media.class") == "Stream/Input/Audio" and discord(props):
+                talking = True
             if props.get("media.class") != "Stream/Output/Audio":
                 continue
             index = _pid(props.get("object.serial"))
@@ -149,7 +155,10 @@ class PipeWire:
                 "title": str(props.get("media.name") or ""),
                 "volume": [units(v) for v in params.get("channelVolumes") or []],
                 "soft": [units(v) for v in soft] if soft else None,
+                "call": discord(props),
             })
+        for stream in streams:
+            stream["call"] = stream["call"] and talking
         self.ids = ids
         return streams
 
@@ -164,6 +173,13 @@ class PipeWire:
             return
         gains = ", ".join(f"{linear(v):.10f}" for v in values)
         self._run(["pw-cli", "set-param", str(node), "Props", f"{{ softVolumes: [ {gains} ] }}"])
+
+
+def discord(props):
+    """Whether a PipeWire node is a Discord client's. One that holds a microphone is in a call."""
+    names = " ".join(str(props.get(key) or "") for key in (
+        "application.name", "application.process.binary", "application.id", "node.name")).lower()
+    return any(name in names for name in DISCORD)
 
 
 def units(gain):
@@ -333,6 +349,13 @@ class Ducker:
             self._tick()
             return set(self.held)
 
+    def calls(self):
+        """The streams of a call he is in, which a hold must leave alone as well."""
+        with self.lock:
+            if not self.started:
+                return set()
+            return {s["index"] for s in self.backend.streams() or [] if s.get("call")}
+
     def quiet(self):
         """True when the ears run the duck and no conversation is on."""
         return self.started and not self._wanted()
@@ -485,6 +508,10 @@ class Ducker:
         if streams is None:
             return
         live = {s["index"]: s for s in streams}
+        calls = {s["index"] for s in streams if s.get("call")}
+        if calls.intersection(self.held):
+            # He joined a call while its app was down.
+            self._give_back(only=lambda index, _: index in calls)
         changed = False
         for index in [i for i in self.held if i not in live]:
             self.held.pop(index)
@@ -503,6 +530,9 @@ class Ducker:
             # So the duck says its level again on every look.
             self.backend.set_soft(index, entry["to"])
         foreign = self.foreign() or set()
+        for index in calls & foreign:
+            if any(v - s > SLACK for s, v in zip(live[index].get("soft") or [], live[index]["volume"])):
+                self.backend.set_soft(index, live[index]["volume"])
         moves = []
         for stream in streams:
             index, volume = stream["index"], stream["volume"]
@@ -519,9 +549,9 @@ class Ducker:
             log.info("turned down %s", ", ".join(self.held[i]["name"] or str(i) for i, _, _ in moves))
 
     def _takes(self, stream):
-        """A stream the duck turns down: not his, not one he moved, not one his gvoice rules keep
+        """A stream the duck turns down: not his, not a call he is in, not one he moved, not one his gvoice rules keep
         playing, not one spared because its player was just resumed."""
-        if own(stream) or stream["index"] in self.his or not stream["volume"]:
+        if own(stream) or stream.get("call") or stream["index"] in self.his or not stream["volume"]:
             return False
         exempt = [m for m in self.exempt() or [] if m]
         names = [n for n in (stream["app"].lower(), stream["binary"].lower()) if n]

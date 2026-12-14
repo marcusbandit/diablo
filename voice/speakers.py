@@ -365,7 +365,9 @@ class SoundHold:
             return
         try:
             rules = rules_for(media.load_settings()["media"], mode, dim_to)
-            sources = [src for src in media.discover(names=False) if not own(src)]
+            calls = duck.DUCK.calls()
+            sources = [src for src in media.discover(names=False) if not own(src)
+                       and not calls.intersection(s.get("index") for s in src.get("streams") or [])]
             ops = media.plan(sources, rules)
             self.ops = leave_to_duck(ops, duck.DUCK.claim())
             self.resumes = paused_sound(self.ops, sources)

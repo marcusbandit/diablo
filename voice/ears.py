@@ -2673,6 +2673,13 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         tl.note(follow_up=True)
     cfg = settings.get()
     already, reached, talking = TAIL.lead(barge_floor(cfg), echo.level_db) if window else (None, None, False)
+    if talking and duck.DUCK.calls():
+        # On a call, talk that began over the end of a reply is to the people on it.
+        log.info("talking on a call, no follow-up")
+        tl.note(outcome="talking on a call")
+        new_reply()
+        set_state("asleep")
+        return False
     if not talking:
         # The chime first, before anything slow, so he hears at once that the name landed. He needs none
         # when his answer began over the end of the question.
