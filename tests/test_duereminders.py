@@ -118,6 +118,45 @@ class ParseCase(unittest.TestCase):
             self.assertIsNone(duereminders.parse_client(other))
 
 
+class NextTimeCase(Base):
+    EVENING = dt.datetime(2026, 12, 14, 23, 30, tzinfo=duereminders.COPENHAGEN).timestamp()
+    CLOSED = SAID + "\n\nI shall remind you again tomorrow."
+
+    def words(self, later, said=CLOSED):
+        return duereminders.words({"reminder": 31, "at": self.EVENING, "said": said}, self.EVENING + later)
+
+    def test_the_same_day_keeps_the_line_as_it_came(self):
+        self.row["next_words"] = "later today"
+        self.assertEqual(self.words(20 * 60), self.CLOSED)
+
+    def test_after_midnight_the_line_is_worded_again(self):
+        self.row["next_words"] = "tonight"
+        self.assertEqual(self.words(40 * 60), SAID + "\n\nI shall remind you again tonight.")
+
+    def test_after_midnight_with_no_known_next_time_the_line_goes(self):
+        self.assertEqual(self.words(40 * 60), SAID)
+
+    def test_a_single_reminder_is_never_touched(self):
+        self.row["next_words"] = "tonight"
+        self.assertEqual(self.words(40 * 60, SAID), SAID)
+
+    def test_the_desk_and_the_phone_get_the_line_of_the_day_they_hear_it(self):
+        self.row["next_words"] = "tonight"
+        sent = []
+
+        async def send(command):
+            sent.append(command["text"])
+            return {"state": "done"}
+
+        duereminders.arrive(CLIENT, self.CLOSED, now=self.EVENING)
+        found = self.entry()
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertTrue(duereminders.Loop(path=self.state).speak(found, self.EVENING + 3600))
+        asyncio.run(duereminders.ping(found, send, self.state, self.EVENING + 3600))
+        self.assertEqual(self.said[0][1], SAID + "\n\nI shall remind you again tonight.")
+        self.assertEqual(sent, [SAID + " I shall remind you again tonight."])
+
+
 class DeskCase(Base):
     def test_due_at_the_desk_is_shown_and_said_once(self):
         self.arrive()

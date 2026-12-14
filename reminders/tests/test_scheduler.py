@@ -82,7 +82,28 @@ class OnTime(Base):
         row = self.store.add("Stand up", datetime(2026, 11, 6, 8, 30), "weekdays", now=ADDED)
         scheduler.tick(self.store, self.sender, s.to_utc(datetime(2026, 11, 6, 8, 30)))
         self.assertEqual(self.store.get(row["id"])["next_local"], "2026-11-09T08:30")
-        self.assertIn("I shall remind you again Monday 9 November at 08:30.", self.sender.sent[0])
+        self.assertTrue(self.sender.sent[0].endswith("\n\nI shall remind you again on Monday."), self.sender.sent[0])
+
+    def closing(self, first, recurrence, delivered=None):
+        self.store.add("Stretch", first, recurrence, now=ADDED)
+        scheduler.tick(self.store, self.sender, s.to_utc(delivered or first))
+        return self.sender.sent[-1].split("\n\n")[-1]
+
+    def test_a_daily_one_comes_again_tomorrow(self):
+        self.assertEqual(self.closing(datetime(2026, 12, 14, 14, 0), "daily"), "I shall remind you again tomorrow.")
+
+    def test_a_weekly_one_comes_again_next_monday(self):
+        self.assertEqual(self.closing(datetime(2026, 12, 14, 14, 0), "weekly"), "I shall remind you again next Monday.")
+
+    def test_a_daily_one_delivered_after_midnight_comes_again_the_same_day(self):
+        self.assertEqual(self.closing(datetime(2026, 12, 14, 23, 59), "daily", datetime(2026, 12, 15, 0, 1)),
+                         "I shall remind you again tonight.")
+
+    def test_a_daily_one_over_the_clock_change_comes_again_tomorrow(self):
+        self.assertEqual(self.closing(datetime(2027, 3, 27, 14, 0), "daily"), "I shall remind you again tomorrow.")
+
+    def test_a_single_one_says_nothing_of_a_next_time(self):
+        self.assertNotIn("again", self.closing(datetime(2026, 12, 14, 14, 0), "none"))
 
 
 class RestartRecovery(Base):
