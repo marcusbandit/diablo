@@ -2869,7 +2869,9 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     shot = surroundings.screenshot() if surroundings.points_at_screen(text) else None
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, desktop, tl, say,
                                                           beat_for(speaker, cfg, tl), say.working,
-                                                          getattr(say, "expect", None)), tl, text)
+                                                          getattr(say, "expect", None),
+                                                          on_cover=getattr(say, "cover", None),
+                                                          on_fold=getattr(say, "fold", None)), tl, text)
     if words is not None and say_answer(mic, speaker, words, cfg, detector, tap, tl):
         return CUT
     return True
@@ -3486,7 +3488,8 @@ class PracticeDesk:
 
         words = answer_or_background(
             lambda say: answer_words(cfg, heard.text, context, shot, self.seen.desktop, tl, say, on_brain, say.working,
-                                     getattr(say, "expect", None), practised=str(item.get("id") or ""), readings=heard.readings),
+                                     getattr(say, "expect", None), practised=str(item.get("id") or ""), readings=heard.readings,
+                                     on_cover=getattr(say, "cover", None), on_fold=getattr(say, "fold", None)),
             tl, heard.text, until=brain, until_s=PRACTICE_WAIT_S, fill=lambda: self.fill(item, cfg), fill_s=practice.FILL_S)
         if words is None:
             self.tl = None

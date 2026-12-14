@@ -40,11 +40,12 @@ lines = collections.defaultdict(list)
 class Line:
     """One spoken line whose turn runs. session() is the claude session answering it, once it runs."""
 
-    def __init__(self, conv, said, persona, message_id=None):
+    def __init__(self, conv, said, persona, message_id=None, place=""):
         self.conv = conv
         self.said = str(said or "")
         self.persona = personas.of(persona)
         self.message_id = message_id
+        self.place = str(place or "")
         self.guard = None
         self.session = None
         self.into = None
@@ -71,8 +72,9 @@ class Line:
         return self.reply_id
 
 
-def begin(conv, said, persona, message_id=None):
-    line = Line(conv, said, persona, message_id)
+def begin(conv, said, persona, message_id=None, place=""):
+    """place: the client and device he said it to, as the turn's bracket names them."""
+    line = Line(conv, said, persona, message_id, place)
     lines[conv].append(line)
     return line
 
@@ -86,19 +88,32 @@ def end(line):
         del lines[line.conv]
 
 
-def earlier(line):
-    """The newest line before this one that the same persona still works on, or None."""
-    before = []
+def before(line):
+    """The lines before this one that the same persona still works on, oldest first."""
+    out = []
     for each in lines.get(line.conv, ()):
         if each is line:
             break
-        before.append(each)
-    return next((each for each in reversed(before) if each.persona == line.persona), None)
+        if each.persona == line.persona:
+            out.append(each)
+    return out
+
+
+def earlier(line):
+    """The newest of them said to the same device, or None: an answer is only ever said where its line
+    was, so a line from elsewhere never joins it."""
+    return next((each for each in reversed(before(line)) if each.place == line.place), None)
+
+
+def working_on(line):
+    """What he said before this line that the same persona still works on, wherever he said it."""
+    return [each.said for each in before(line) if each.said]
 
 
 def others(line):
-    """Whether another spoken line is being worked on: the ears then say no quick line for this one."""
-    return any(each is not line for each in lines.get(line.conv, ()))
+    """Whether another line said to the same device is being worked on: its ears then say no quick line
+    for this one."""
+    return any(each is not line and each.place == line.place for each in lines.get(line.conv, ()))
 
 
 def same_limits(one, other):
@@ -182,7 +197,7 @@ def heard_words(reply):
     """What he heard of a reply, as a bracket says it, or "" when it was never meant to be said."""
     meta = reply["meta"] or {}
     state = heard.aloud(meta)
-    cut = meta.get("cut_off")
+    cut = meta.get("cut_off") if state != "all" else None
     sent = " ".join(str(row.get("text") or "") for row in reply.get("voiced") or [] if isinstance(row, dict))
     if isinstance(cut, dict):
         whole, part = " ".join(cut.get("heard") or []), str(cut.get("cut_in") or "")
@@ -211,6 +226,8 @@ def last_spoken(persona, now=None, skip=(), rows=None):
         meta = row["meta"] if isinstance(row.get("meta"), dict) else {}
         if row["role"] != "assistant" or meta.get("pushed") or meta.get("superseded_by") or meta.get("backend") in SILENT_BACKENDS \
                 or personas.of_message(row) != personas.of(persona):
+            continue
+        if meta.get("stopped") and not isinstance(meta.get("cut_off"), dict) and heard.aloud(meta) in (None, "none"):
             continue
         if row["id"] in skip or now - (row["ts"] or 0) > HEARD_S:
             return None

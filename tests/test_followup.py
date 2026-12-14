@@ -222,6 +222,63 @@ class TestWhileItWorks(Case):
         self.assertIn("never do it twice", cli.read[2])
         self.assertEqual(cli.did, ["booked"])
 
+    def test_a_turn_that_runs_out_of_time_leaves_the_second_line_a_turn_of_its_own(self):
+        async def run():
+            first, second = FakeClaude(asked), FakeClaude(asked, tool=False)
+
+            async def warm(session, model, effort_level, switch=True):
+                session.proc = second if first.returncode is not None else first
+                return False
+
+            with mock.patch.object(brains.ClaudeSession, "warm", warm), mock.patch.object(brains, "TURN_SECONDS", 0.5):
+                one = asyncio.create_task(self.say(FIRST, "c1"))
+                await asyncio.wait_for(first.working.wait(), 5)
+                two = asyncio.create_task(self.say(SECOND, "c2"))
+                return await asyncio.wait_for(asyncio.gather(one, two), 10)
+
+        one, two = asyncio.run(run())
+        self.assertIn("minutes and was stopped", one[-1]["done"]["reply"])
+        self.assertEqual(two[-1]["done"]["reply"], "Booked for Saturday.")
+
+    def test_a_line_from_another_device_never_joins(self):
+        desk = followup.begin("main", FIRST, D, place="voice on desk")
+        phone = followup.begin("main", SECOND, D, place="phone on pocket")
+        self.assertIsNone(followup.earlier(phone))
+        self.assertFalse(followup.others(phone))
+        self.assertEqual(followup.working_on(phone), [FIRST])
+        self.assertIs(followup.earlier(followup.begin("main", OTHER, D, place="voice on desk")), desk)
+
+    def test_an_unsaid_answer_is_not_covered_after_a_long_wait_on_the_turn(self):
+        async def run():
+            cli = FakeClaude(asked, fails=True)
+            with self.claude(cli), mock.patch.object(followup, "COVER_WITHIN_S", 0.3):
+                one = asyncio.create_task(self.say(FIRST, "c1"))
+                await asyncio.wait_for(cli.working.wait(), 5)
+                user = db.add_message("voice", "user", OTHER, {"section": "diablo", "client_id": "c0", "persona": D})
+                db.add_message("voice", "assistant", "Ninety metres.", {"section": "diablo", "client_id": "c0", "persona": D})
+                self.assertTrue(followup.unsaid_rows(["c0"], D, "diablo") and user)
+                two = asyncio.create_task(self.say(SECOND, "c2", unsaid=["c0"]))
+                await asyncio.sleep(0.5)
+                cli.work.set()
+                return await asyncio.wait_for(asyncio.gather(one, two), 10)
+
+        _, two = asyncio.run(run())
+        self.assertNotIn("c0", [client for line in two for client in line.get("covers", [])])
+
+    def test_answering_again_asks_both_lines(self):
+        async def run():
+            cli = FakeClaude(asked)
+            with self.claude(cli):
+                await self.both(cli, lambda c: c.working)
+                reply = db.get_messages(1)[0]
+                body = server.ChatIn(text=SECOND, source="app", client_id="c9", regenerates=reply["id"])
+                return cli, reply, await server.run_chat(body, {"master": True})
+
+        cli, reply, _ = asyncio.run(run())
+        self.assertIn(f"{FIRST}\n{SECOND}", cli.read[-1])
+        self.assertEqual(db.get_messages(1)[0]["meta"]["question"], server.asked_before(reply, "diablo")["id"])
+        self.assertEqual(server.asked_before(reply, "diablo")["text"], FIRST)
+
     def test_a_line_the_failed_turn_never_read_is_taken_back_from_the_cli(self):
         async def run():
             first, second = FakeClaude(asked, tool=False, fails=True), FakeClaude(asked, tool=False)
@@ -325,6 +382,23 @@ class TestWhileItWorks(Case):
         self.assertEqual(one[-1]["done"]["reply"], f"Answer to {FIRST}")
         self.assertNotIn("answered_by", two[-1]["done"])
         self.assertFalse(any("covers" in line for line in two))
+
+
+class TestWhatHeHeard(Case):
+    def row(self, number, text, **meta):
+        return {"id": number, "role": "assistant", "source": "voice", "text": text, "ts": 100.0, "meta": {"persona": D, **meta}}
+
+    def test_a_cancelled_turn_is_not_told_as_an_answer_he_hears(self):
+        rows = [self.row(1, "The table is booked.", aloud={"state": "all"}), self.row(2, "That failed: stopped", stopped=True)]
+        note = followup.heard_note(D, now=110.0, rows=rows)
+        self.assertIn("The table is booked.", note)
+        self.assertNotIn("stopped", note)
+
+    def test_an_answer_cut_off_and_then_read_to_the_end_is_heard_in_full(self):
+        reply = self.row(1, "One. Two. Three.", aloud={"state": "all"}, cut_off={"heard": ["One."], "cut_in": "Two."})
+        self.assertIn("he heard all of it", followup.heard_words(reply))
+        reply["meta"]["aloud"] = {"state": "cut"}
+        self.assertIn("never heard the rest", followup.heard_words(reply))
 
 
 class TestUnrelated(Case):

@@ -977,7 +977,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         question = asked_before(again, section["id"])
         if question is None:
             raise HTTPException(status_code=404, detail="no question before that reply")
-        text = question["text"]
+        text = "\n".join([question["text"]] + [each["text"] for each in joined_lines(again, section["id"])])
     if source == "voice" and question is None:
         text = hearing.fix(text)
     if question is not None and not attached:
@@ -1211,6 +1211,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta.update(cued("intro_expressive", intro_said))
     if turn.act:
         meta["act"] = turn.act
+    if turn.error == "stopped":
+        meta["stopped"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
     if turn.threads:
@@ -1859,10 +1861,18 @@ def in_section(message, section_id):
     return section_id == sections.MAIN_ID and message["source"] in MAIN_SOURCES
 
 
-def asked_before(reply, section_id):
-    """The question a reply answered: his newest message in the section before it."""
+def joined_lines(reply, section_id):
+    """What he said while a reply was being worked on that the reply answers too (hub/followup.py)."""
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
-    return next((m for m in reversed(rows) if m["role"] == "user"), None)
+    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") == reply["id"]]
+
+
+def asked_before(reply, section_id):
+    """The question a reply answered: his newest message in the section before it, or the one before the
+    lines that joined it."""
+    joined = {m["id"] for m in joined_lines(reply, section_id)}
+    rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
+    return next((m for m in reversed(rows) if m["role"] == "user" and m["id"] not in joined), None)
 
 
 def short(text):

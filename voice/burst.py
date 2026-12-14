@@ -62,7 +62,7 @@ class Burst:
         self._serial = itertools.count(1)
 
     def _live(self):
-        return [job for job in self.jobs if not job["dropped"] and job["held"] is None]
+        return [job for job in self.jobs if not job["dropped"] and job.get("held") is None]
 
     def start(self, work, tl, said, run=True):
         """work(say) runs the hub call; each line it hands to say is a first line, spoken
@@ -122,9 +122,9 @@ class Burst:
         it says its lines as they come. [] gives every job it held back to be said."""
         with self.lock:
             for each in self.jobs:
-                if not client_ids and each["held"] is job:
+                if not client_ids and each.get("held") is job:
                     each["held"] = None
-                elif each is not job and not each["dropped"] and each["held"] is None and client_id(each) in (client_ids or ()):
+                elif each is not job and not each["dropped"] and each.get("held") is None and client_id(each) in (client_ids or ()):
                     each["held"] = job
             if client_ids and self._live() == [job]:
                 job["grouped"] = False
@@ -147,7 +147,7 @@ class Burst:
     def take_covered(self):
         """The jobs whose answer a newer one took the place of, taken off the list."""
         with self.lock:
-            covered = [job for job in self.jobs if job["covered"] and job["done"].is_set()]
+            covered = [job for job in self.jobs if job.get("covered") and job["done"].is_set()]
             self.jobs = [job for job in self.jobs if job not in covered]
         return covered
 
@@ -156,7 +156,7 @@ class Burst:
             job["finished"] = self.clock()
             self.last = max(self.last, job["finished"])
             for each in self.jobs:
-                if each["held"] is job and not each["dropped"]:
+                if each.get("held") is job and not each["dropped"]:
                     each["dropped"] = each["covered"] = True
         job["done"].set()
         job["stirred"].set()
@@ -250,7 +250,7 @@ class Burst:
     def _ready(self):
         """Call with the lock held: the jobs to say now. A lone one the moment it is in, a burst once he
         has been quiet for quiet_s after its newest turn."""
-        self.jobs = [job for job in self.jobs if job["covered"] or not (job["dropped"] and job["done"].is_set())]
+        self.jobs = [job for job in self.jobs if job.get("covered") or not (job["dropped"] and job["done"].is_set())]
         live, now = self._live(), self.clock()
         if len(live) == 1:
             return live if live[0]["done"].is_set() else []

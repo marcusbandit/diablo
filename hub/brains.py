@@ -665,17 +665,20 @@ class ClaudeSession:
         self.compacted = False
         self.open, self.fed = False, []
         self.last_used = time.monotonic()
+        broke = False
         try:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
             await self.proc.stdin.drain()
             result.mark("sent")
             await asyncio.wait_for(self._read(result, on_step, on_say, mine), timeout=TURN_SECONDS)
         except asyncio.TimeoutError:
+            broke = not self.stopping
             self.kill()
             result.error = f"the turn ran past {TURN_SECONDS // 60} minutes and was stopped"
         except (BrokenPipeError, ConnectionResetError):
             result.error = "the claude process was gone"
         except BaseException:
+            broke = not self.stopping
             self.kill()
             raise
         finally:
@@ -683,12 +686,12 @@ class ClaudeSession:
             self.last_used = time.monotonic()
             for fed in self.fed:
                 if not fed.taken.done():
-                    fed.taken.set_result("stopped" if self.stopping else fed.covered)
+                    fed.taken.set_result("stopped" if self.stopping and not broke else fed.covered)
         if self.unread() and self.alive():
             # The CLI would still run that line by itself, and it gets a turn of its own now.
             self.proc.kill()
             await self.proc.wait()
-        if self.stopping:
+        if self.stopping and not broke:
             result.error = "stopped"
             return result
         result.covered = [fed.line for fed in self.fed if fed.covered]
@@ -2050,7 +2053,7 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
     gate = kwargs.get("intro_gate")
     line = None
     if kwargs.pop("his_line", False):
-        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"))
+        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin)
     try:
         turn = await _ask(conv, text, origin, images, stepped, **kwargs)
         turn.line = line
@@ -2339,6 +2342,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     extra = extra or None
     asking = None
     remembered = None
+    just_written = []
     apart = chosen == "claude" and spoken(origin) and parallel_ok() and runs_beside(answer, said)
     beside = apart and (busy(conv) or earlier is not None)
     if earlier is not None and chosen == "claude" and not beside:
@@ -2366,20 +2370,25 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             return turn
         if line.started:
             notes = list(notes or []) + [followup.STARTED]
+        if unsaid and time.time() - (arrived or started) >= followup.COVER_WITHIN_S:
+            # The wait on that turn was long enough for the ears to say these.
+            unsaid = []
         if unsaid is not None and followup.same_limits(earlier.guard, guard):
             # Its answer was written a moment ago: the ears have this line, so they have not said it.
             written = await earlier.reply()
             meta = (db.get_message(written) or {}).get("meta") or {} if written else {}
-            unsaid = list(unsaid) + followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"))
+            just_written = followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"))
+            unsaid = [pair for pair in unsaid if pair[1]["id"] != written] + just_written
     if unsaid and apart:
         notes = list(notes or []) + [followup.waiting_note(unsaid)]
-    elif unsaid and on_cover is not None and (earlier is not None or time.time() - (arrived or started) < followup.COVER_WITHIN_S):
+    elif unsaid and on_cover is not None and (time.time() - (arrived or started) < followup.COVER_WITHIN_S or just_written):
         await on_cover([reply["meta"]["client_id"] for _, reply in unsaid])
         notes = list(notes or []) + [followup.unsaid_note(unsaid)]
     else:
         unsaid = None
-    if beside and line is not None:
-        notes = list(notes or []) + [followup.beside_note([each for each in ahead if each])]
+    working = followup.working_on(line) if beside and line is not None else []
+    if working:
+        notes = list(notes or []) + [followup.beside_note(working)]
     if chosen == "claude" and busy(conv) and spoken(origin):
         logger.info("%s: %r %s", conv, said[:80], "runs beside the busy turn" if beside else "queues behind the busy turn")
     running_said[conv].append(said)
