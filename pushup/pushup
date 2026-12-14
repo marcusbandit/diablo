@@ -1558,12 +1558,17 @@ def bss_plan(cfg, entries, n, day):
             "each_leg": sum(did(e) for e in today_sets)}
 
 
+def needs_bars(cfg):
+    """The command that adds the gear the challenge's rows are missing, empty when nothing is."""
+    return "" if not cfg.get("rows", True) or catalog.can_do(ROWS, cfg["gear"]) else f"gear on {catalog.GEAR[ROWS][0]}"
+
+
 def rows_plan(cfg, entries, n, day, now):
     """Inverted rows between the dip bars, the pull the push-ups were missing: three sets a day, four from
     the third week. The goal is learned from your sets like any other move's; `goal` is the top of
     what the next card can ask, recovery trim included, for logging one from the launcher."""
     today_sets = [e for e in entries if exercise_of(e) == ROWS and did(e) > 0 and day_of(e["ts"]) == day]
-    cap = (3 if n <= 14 else 4) if cfg.get("rows", True) else 0
+    cap = (3 if n <= 14 else 4) if cfg.get("rows", True) and catalog.can_do(ROWS, cfg["gear"]) else 0
     return {"goal": goal_range(cfg, entries, ROWS, catalog.guessed_loads(cfg, entries, now)[0], now)[1], "sets": len(today_sets),
             "cap": cap, "reps": sum(did(e) for e in today_sets)}
 
@@ -2498,7 +2503,7 @@ def describe_challenge(c):
              f"feet up    {'on: decline push-ups first, plain ones on Tab' if c['feet_up'] else 'off until you say so (pushup challenge feet-up on)'}",
              f"bulgarians {c['bss']['sets']} of {c['bss']['cap']} sets today, {c['bss']['goal']} each leg a set",
              (f"rows       {c['rows']['sets']} of {c['rows']['cap']} sets today between the dip bars, up to {c['rows']['goal']} a set"
-              if c["rows"]["cap"] else "rows       off (pushup challenge rows on)"),
+              if c["rows"]["cap"] else f"rows       off (pushup {needs_bars(load_config()) or 'challenge rows on'})"),
              (f"stretches  every {load_config()['challenge_stretch_every']} cards once the target is in, David's: "
               f"{', '.join(challenge_stretches(None))}" if c["stretching"] else "stretches  off (pushup stretches on)")]
     if c["target"] < c.get("usual_target", c["target"]):
@@ -2536,7 +2541,9 @@ def cmd_challenge(args):
         if args.value:
             cfg["rows"] = args.value == "on"
             save_config(cfg)
-        print("Rows: " + ("on. Inverted rows between the dip bars get their own turn, a few sets a day." if cfg["rows"]
+        missing = needs_bars(cfg)
+        print("Rows: " + (f"on, but they need dip bars first: pushup {missing}" if cfg["rows"] and missing
+                          else "on. Inverted rows between the dip bars get their own turn, a few sets a day." if cfg["rows"]
                           else "off. Push-ups and Bulgarians only. pushup challenge rows on brings them back."))
         return
     if not challenge_on(cfg):

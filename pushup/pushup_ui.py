@@ -3010,7 +3010,7 @@ class Card:
             return f"Bulgarians: set {b['sets'] + 1} of {b['cap']} today"
         if self.exercise == "inverted rows" and c.get("rows", {}).get("cap"):
             r = c["rows"]
-            return f"Rows: set {r['sets'] + 1} of {r['cap']} today, chest to the edge"
+            return f"Rows: set {r['sets'] + 1} of {r['cap']} today, hands beside your chest"
         if self.exercise not in ("push-ups", "decline push-ups"):
             return " "
         total = c["done"] + v
