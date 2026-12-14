@@ -46,7 +46,7 @@ LOG_TAIL = 256 * 1024
 LOG_WHOLE = 8 * 1024 * 1024
 MAX_DAYS = 400
 PLAN_GROUPS = ("push", "legs", "pull", "core")
-PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "lying leg raises"}
+PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "dip bar knee raises"}
 PLAN_TASK = "Plan Marcus's next"
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_TYPES = ("push", "pull", "legs", "core", "planche", "lever", "full", "climbing", "gym", "rest")
@@ -573,9 +573,13 @@ def pick_exercise(raw, lines, data, now, arguments=None):
     text = " ".join(str(raw or "").split())
     if text and not exercises.is_deictic(text):
         ident = exercises.resolve(text)
-        if ident:
-            return ident, False
         args = arguments or {}
+        if ident:
+            told = {key: args[key] for key in ("group", "timed", "muscles", "tendons", "point") if args.get(key) is not None}
+            known = exercises.entry(ident) or {}
+            if told and known.get("custom"):
+                exercises.register_custom(known["name"], path=custom_file(), **{**{k: known.get(k) for k in ("group", "timed", "muscles", "tendons", "point")}, **told})
+            return ident, False
         created = exercises.register_custom(
             text,
             path=custom_file(),
@@ -682,6 +686,8 @@ def entries_for(arguments, now, lines=None, data=None, source="diablo"):
                 entry["tendons"] = meta["tendons"]
             if meta.get("point"):
                 entry["point"] = meta["point"]
+            if meta.get("group"):
+                entry["group"] = meta["group"]
             entry["timed"] = bool(meta.get("timed"))
             if created and index == 0:
                 entry["added_custom"] = True
@@ -734,6 +740,9 @@ def logged_text(entries, lines_after, now):
     w = format_weight(first.get("weight_kg"), first.get("weight_kind"))
     w_part = f" @ {w}" if w else ""
     added = " (added to your exercise library)" if first.get("added_custom") else ""
+    if added and not first.get("muscles") and not first.get("group"):
+        added = (" (added to your exercise library, but its name does not say what it works, so it counts for no muscle: "
+                 "ask him, or pass group and muscles on the next set)")
     if len(entries) == 1:
         said = f"logged set {first['set_no']} of {name.lower()}: {first['did']}{' s' if session and session['timed'] else ''}{w_part}{added}"
     else:
@@ -1130,7 +1139,7 @@ def day_moves(sets):
         known = exercises.entry(ident) if ident else None
         key = ident or exercises.clean_id(entry["exercise"])
         move = moves.setdefault(key, {
-            "id": key, "name": exercises.name_of(entry["exercise"]), "group": known["group"] if known else "other",
+            "id": key, "name": exercises.name_of(entry["exercise"]), "group": (known or {}).get("group") or "other",
             "timed": bool(known and known.get("timed")), "sets": [], "kg": [], "kinds": []})
         weight = entry.get("weight_kg")
         heavy = isinstance(weight, (int, float)) and not isinstance(weight, bool) and weight > 0
@@ -1404,7 +1413,7 @@ def _bars(data):
 
 BODY = (
     ("Upper body", ("chest", "shoulders", "triceps", "biceps", "forearms", "traps", "lats")),
-    ("Core", ("abs", "obliques", "lower back", "hip flexors")),
+    ("Core", ("upper abs", "lower abs", "obliques", "lower back", "hip flexors")),
     ("Legs", ("glutes", "quads", "hamstrings", "adductors", "calves")),
 )
 
@@ -1440,6 +1449,8 @@ def muscles(data):
     stretch = week.get("stretch") or {}
     if not work:
         return None
+    # An overview written before the abs were split has one number for both halves.
+    work, stretch = ({**{m: row["abs"] for m in ("upper abs", "lower abs") if "abs" in row}, **row} for row in (work, stretch))
     groups = []
     for name, parts in BODY:
         items = [{"label": part.capitalize(), "work": round(float(work.get(part, 0) or 0), 3),

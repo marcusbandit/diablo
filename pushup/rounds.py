@@ -26,13 +26,13 @@ DAILY = {
              "wall sit", "cossack squats", "squat jumps", "pistol squats", "goblet squats", "back squats", "front squats",
              "deadlifts", "romanian deadlifts", "hip thrusts", "leg press", "leg extensions", "leg curls", "nordic curls",
              "box jumps", "kettlebell swings"),
-    "core": ("lying leg raises", "plank", "hollow hold", "sit-ups", "crunches", "side plank", "dead bugs", "flutter kicks",
+    "core": ("dip bar knee raises", "plank", "hollow hold", "reverse crunches", "sit-ups", "crunches", "side plank", "dead bugs", "flutter kicks",
              "hollow rocks", "v-ups", "supermen", "bird dogs", "bicycle crunches", "russian twists", "compression hold",
              "L-sit", "seated pike ups", "hanging knee raises", "hanging leg raises", "ab wheel rollouts",
-             "dragon flag negatives"),
+             "dragon flag negatives", "lying leg raises"),
 }
 SOMETIMES = {
-    "calves": ("calf raises",),
+    "calves": ("calf raises", "pogo hops"),
     "planche": ("planche lean", "frog stand", "tuck planche", "handstand hold"),
     "lever": ("tuck front lever",),
     "arms": ("biceps curls", "hammer curls", "triceps extensions", "triceps pushdowns", "skull crushers", "lateral raises",

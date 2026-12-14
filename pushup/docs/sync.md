@@ -51,7 +51,8 @@ pushup's rules. `schema` goes up when a field changes meaning.
 - `today`: `sets`, `line` (the day in words: "10 sets: 99 push-ups in 7 sets, ..."), `trained` (sessions).
 - `streak`: days in a row with a set or training. `last`: the last set, `{ts, exercise, did}`.
 - `week`: the last seven days on the body. `work` and `stretch` are 0 to 1 per muscle, `work_raw` in
-  push-up equivalents, `stretch_raw` in seconds held, `neglected` the three muscles that got least.
+  push-up equivalents, `stretch_raw` in seconds held, `neglected` the three muscles that got least. The abs
+  are `upper abs` and `lower abs`; an overview from before December 2026 has one `abs`.
 - `timeline`: four weeks by muscle group. `first` is the first date, `days` the count. `work` and `sets`
   hold a list per group (`push`, `pull`, `legs`, `core`), one number a day. A set counts for the groups
   it mainly works. `sessions` is `[{day, what, groups}]` with `day` an index into those lists, `moves`

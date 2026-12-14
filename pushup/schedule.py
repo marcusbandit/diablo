@@ -46,13 +46,13 @@ FOCUS_MOVES = {
         "assisted pull-ups",
     ),
     "core": (
-        "lying leg raises", "hollow hold", "hollow rocks", "dragon flag negatives",
-        "dead bugs", "flutter kicks", "v-ups", "compression hold", "seated pike ups",
-        "side plank", "plank", "L-sit", "sit-ups", "supermen", "mountain climbers",
+        "dip bar knee raises", "hollow hold", "hollow rocks", "dragon flag negatives",
+        "dead bugs", "reverse crunches", "flutter kicks", "v-ups", "compression hold", "seated pike ups",
+        "side plank", "plank", "L-sit", "sit-ups", "supermen", "mountain climbers", "lying leg raises",
     ),
     "legs": (
         "bulgarian split squats", "squats", "lunges", "cossack squats",
-        "step-ups", "glute bridges", "calf raises", "wall sit", "squat jumps",
+        "step-ups", "glute bridges", "calf raises", "wall sit", "squat jumps", "pogo hops",
     ),
     "planche": (
         "planche lean", "pseudo planche push-ups", "frog stand", "tuck planche",
@@ -60,7 +60,7 @@ FOCUS_MOVES = {
     ),
     "lever": (
         "tuck front lever", "scapular rows", "inverted rows", "wide inverted rows",
-        "dragon flag negatives", "lying leg raises", "hollow hold", "hollow rocks",
+        "dragon flag negatives", "dip bar knee raises", "hollow hold", "hollow rocks", "lying leg raises",
     ),
 }
 
@@ -146,14 +146,7 @@ def tendon_blocks(exercise, hurt_tendons):
 
 
 def muscle_blocks(exercise, hurt_muscles):
-    e = catalog.info(exercise)
-    ex_muscles = e.get("muscles", {})
-    for h in hurt_muscles:
-        inf = catalog.spot_info(h["name"])
-        base = inf.get("base", h["name"]) if inf else h["name"]
-        if ex_muscles.get(base, 0) >= 0.7:
-            return h
-    return None
+    return next((h for h in hurt_muscles if catalog.leans_on(exercise, h["name"]) >= 0.7), None)
 
 
 def part_blocks(exercise, hurt_parts):

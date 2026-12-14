@@ -843,7 +843,7 @@ function daysAgo(n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** A stand-in for the hub's plain words: bouncing on toes is pogo hops, a vague "thing" is the newest exercise. */
+/** A stand-in for the hub's plain words: bouncing on toes is toe bounces, a vague "thing" is the newest exercise. */
 export function fakeResolve(text: string, recent: string[]) {
   const byId = new Map((library as Entry[]).map((e) => [e.id, e]));
   const card = (id: string) => {
@@ -853,7 +853,7 @@ export function fakeResolve(text: string, recent: string[]) {
   const low = text.toLowerCase();
   const out = (match: ReturnType<typeof card> | { id: string; name: string; group: string; timed: boolean; known: boolean }, also: string[], sure: number) =>
     ({ kind: "exercise", text, match, also: also.map(card).filter(Boolean), sure, by: "diablo" });
-  if (/bounc|toes|hop/.test(low)) return out({ id: "pogo hops", name: "Pogo hops", group: "legs", timed: false, known: false }, ["calf raises", "jump rope"], 0.8);
+  if (/bounc|toes|hop/.test(low)) return out({ id: "toe bounces", name: "Toe bounces", group: "legs", timed: false, known: false }, ["calf raises", "jump rope"], 0.8);
   if (/hang|bar/.test(low)) return out(card("hanging knee raises") ?? card("pull-ups"), ["pull-ups", "dead hang"], 0.6);
   if (/thing/.test(low)) return out(card(recent[0] ?? "push-ups"), recent.slice(1, 3), 0.4);
   const hit = (library as Entry[]).find((e) => low.split(/\s+/).some((w) => w.length > 3 && e.name.toLowerCase().includes(w)));

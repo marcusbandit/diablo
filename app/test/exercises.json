@@ -662,11 +662,23 @@
     ]
   },
   {
+    "id": "pogo hops",
+    "name": "Pogo hops",
+    "group": "legs",
+    "timed": true,
+    "point": "Calves, foot muscles, and Achilles tendon. Springy ankles.",
+    "aliases": [
+      "barefoot pogo hops",
+      "pogos",
+      "pogo jumps"
+    ]
+  },
+  {
     "id": "lying leg raises",
     "name": "Lying leg raises",
     "group": "core",
     "timed": false,
-    "point": "Lower abs and hip flexors. Straight-leg lifts for core and front lever.",
+    "point": "Hip flexors first. Lower abs only hold the pelvis still behind them.",
     "aliases": [
       "leg raises",
       "straight leg raises",
@@ -676,11 +688,34 @@
     ]
   },
   {
+    "id": "dip bar knee raises",
+    "name": "Dip bar knee raises",
+    "group": "core",
+    "timed": false,
+    "point": "Lower abs, upper abs close behind. The hip curl at the top makes it count.",
+    "aliases": [
+      "knee raises",
+      "captain's chair knee raises",
+      "captain's chair",
+      "support knee raises"
+    ]
+  },
+  {
+    "id": "reverse crunches",
+    "name": "Reverse crunches",
+    "group": "core",
+    "timed": false,
+    "point": "Lower abs first, upper abs close behind. Hip flexors do little.",
+    "aliases": [
+      "lying hip curl"
+    ]
+  },
+  {
     "id": "hollow hold",
     "name": "Hollow hold",
     "group": "core",
     "timed": true,
-    "point": "Deep abs and lower back brace. The bodyline for planche and front lever.",
+    "point": "Lower abs, upper abs, and hip flexors. Planche and front lever body line.",
     "aliases": [
       "hollow body hold"
     ]
@@ -690,7 +725,7 @@
     "name": "Hollow rocks",
     "group": "core",
     "timed": false,
-    "point": "Dynamic abs and hollow bodyline control.",
+    "point": "Lower abs, upper abs and hip flexors, rocking in the hollow body line.",
     "aliases": [
       "hollow body rocks"
     ]
@@ -700,7 +735,7 @@
     "name": "Dragon flag negatives",
     "group": "core",
     "timed": false,
-    "point": "Full straight-body core strength holding a table leg.",
+    "point": "Lower and upper abs, plus lats, keeping your whole body straight.",
     "aliases": [
       "dragon flags",
       "dragon flag"
@@ -741,9 +776,7 @@
     "name": "Hanging knee raises",
     "group": "core",
     "timed": false,
-    "aliases": [
-      "knee raises"
-    ]
+    "aliases": []
   },
   {
     "id": "russian twists",
@@ -757,7 +790,7 @@
     "name": "V-ups",
     "group": "core",
     "timed": false,
-    "point": "Full upper and lower abs compression.",
+    "point": "Upper abs, hip flexors, and lower abs working close together.",
     "aliases": [
       "v ups",
       "jackknives"
@@ -768,7 +801,7 @@
     "name": "Flutter kicks",
     "group": "core",
     "timed": false,
-    "point": "Lower abs and hip flexor endurance.",
+    "point": "Hip flexors first, with lower abs holding steady behind them.",
     "aliases": []
   },
   {
@@ -776,7 +809,7 @@
     "name": "Dead bugs",
     "group": "core",
     "timed": false,
-    "point": "Deep core stability with zero tendon load.",
+    "point": "Lower abs and upper abs, easy on the tendons.",
     "aliases": []
   },
   {
@@ -819,6 +852,7 @@
     "name": "Compression hold",
     "group": "core",
     "timed": true,
+    "point": "Hip flexors, then quads and lower abs. Floor L-sit strength.",
     "aliases": [
       "compression",
       "leg lift hold"
@@ -829,6 +863,7 @@
     "name": "Seated pike-ups",
     "group": "core",
     "timed": false,
+    "point": "Hip flexors, then quads and lower abs. Helps L-sit and planche.",
     "aliases": [
       "pike ups"
     ]
