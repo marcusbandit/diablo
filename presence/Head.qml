@@ -13,7 +13,6 @@ Item {
     required property var wearer
     required property int frame
 
-    readonly property string dir: `file://${head.wearer.facesDir}/${head.wearer.who}`
     // What she or he is doing is the colour around the head. Resting is a lighter grey than the pill's,
     // so the outline stays.
     readonly property color state: Qt.colorEqual(head.wearer.hue, head.wearer.style.asleep) ? "#a5aeb8" : head.wearer.hue
@@ -24,6 +23,11 @@ Item {
     // A blink borrows the eyes of the face that has them shut.
     readonly property var gazing: head.wearer.lidded ? head.wearer.lids : head.wearer.drawn
 
+    // A picture every face of this head shares.
+    function whole(name) {
+        return head.wearer.who !== "" ? `file://${head.wearer.facesDir}/${head.wearer.who}/${name}.png` : "";
+    }
+
     function part(name, face = head.wearer.drawn) {
         return face?.[name] ? `file://${head.wearer.facesDir}/${face.who}/${name}/${face[name]}.png` : "";
     }
@@ -32,7 +36,7 @@ Item {
     Glow {
         id: haze
 
-        source: `${head.dir}/haze.png`
+        source: head.whole("haze")
         tint: Qt.hsva(head.state.hsvHue, Math.min(1, head.state.hsvSaturation * 1.7), head.state.hsvValue * 0.8, 1)
         strength: 1.33
 
@@ -47,7 +51,7 @@ Item {
     }
     // Speech control and dictation: a thin line around the head, further out.
     Glow {
-        source: `${head.dir}/halo.png`
+        source: head.whole("halo")
         tint: head.state
         opacity: head.halo ? 0.8 : 0
         scale: head.halo ? 1 : 0.9
@@ -56,18 +60,18 @@ Item {
         Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
     }
     Glow {
-        source: `${head.dir}/rim.png`
+        source: head.whole("rim")
         tint: Qt.lighter(head.state, 1.25)
     }
 
-    Part { source: `${head.dir}/back.png`; nudge: head.hair; turn: head.wearer.lean }
+    Part { source: head.whole("back"); nudge: head.hair; turn: head.wearer.lean }
     Part { source: head.part("eyes", head.gazing); eye: true }
     Part {
-        source: head.wearer.mouthMoves ? `${head.dir}/talk/${head.wearer.shownMouth}-${head.wearer.mouthTake}.png` : head.part("mouths")
+        source: head.wearer.mouthMoves ? head.whole(`talk/${head.wearer.shownMouth}-${head.wearer.mouthTake}`) : head.part("mouths")
         nudge: HeadFace.boil(head.frame, 2)
         turn: head.wearer.mouthMoves ? head.wearer.lean : head.wearer.swung
     }
-    Part { source: `${head.dir}/front.png`; nudge: head.hair; turn: head.wearer.lean }
+    Part { source: head.whole("front"); nudge: head.hair; turn: head.wearer.lean }
     Part {
         source: head.part("addons")
         scale: 0.9 + 0.1 * head.wearer.arrived
