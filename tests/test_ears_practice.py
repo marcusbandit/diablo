@@ -327,6 +327,25 @@ class CarryOnCase(unittest.TestCase):
         practice.keep(dict(reply(question(), "天気?"), backend="claude", later=True))
         self.assertEqual(self.carry([0.0, 0.0]), ["practice"])
 
+    def test_a_question_the_other_one_asked_is_answered_before_practice_goes_on(self):
+        other = next(each for each in ears.personas.PERSONAS if each != question()["persona"])
+        for who, done in ((other, ["his answer", "practice"]), (question()["persona"], ["practice"])):
+            with self.subTest(who):
+                self.done = []
+                practice.keep(reply(question(), "天気?"))
+                line = ears.Said("Shall I pay it?")
+                line.who = who
+                ears.REPLY_LINES[:] = [(0.0, line)]
+                self.addCleanup(ears.new_reply)
+                self.addCleanup(ears.REPLIED.clear)
+                ears.REPLIED.set()
+
+                def windows(cfg, left=iter([8.0, 0.0] if who == other else [0.0])):
+                    ears.REPLIED.clear()
+                    return next(left)
+
+                self.assertEqual(self.carry(windows), done)
+
     def test_an_answer_still_on_its_way_is_said_before_practice_goes_on(self):
         practice.keep(reply(question(), "天気?"))
         with mock.patch.object(ears.PENDING, "size", return_value=1):

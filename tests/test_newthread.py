@@ -326,6 +326,16 @@ class TestChat(StoreCase):
         self.assertEqual(out["reply"], "New thread in AniBeam, ready for you.")
         self.assertTrue(out["answered"])
 
+    def test_the_card_belongs_to_whoever_he_asked(self):
+        for who in ("milim", "diablo"):
+            with self.subTest(who):
+                out = self.chat("new thread", source="voice", persona=who)
+                self.assertEqual(out["persona"], who)
+                self.assertEqual(questions.whose(questions.get(out["objects"][0]["id"])), who)
+                out = self.chat("number two", source="voice", persona=who, answering={"question": out["say"], "persona": who})
+                self.assertEqual((out["backend"], out["persona"]), ("t3", who))
+                self.assertTrue(out["answered"])
+
     def test_the_question_card_then_a_tap(self):
         block = self.chat("new thread")["objects"][0]
         response = self.client.post(f"/v1/questions/{block['id']}/answer", headers=HEADERS, json={"choices": [3]})

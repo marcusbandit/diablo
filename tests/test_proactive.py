@@ -307,6 +307,18 @@ class ServerCase(LoopBase):
         ask.assert_not_called()
         self.assertEqual(questions.get(offer["id"])["state"], "answered")
 
+    def test_a_yes_to_the_other_one_leaves_the_offer_open(self):
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        ask = mock.AsyncMock(return_value=brains.Turn(text="On the list.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
+                mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            for who, state in (("milim", "pending"), ("diablo", "answered")):
+                response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "voice", "persona": who})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(questions.get(offer["id"])["state"], state)
+        ask.assert_called_once()
+
     def test_a_line_that_is_not_an_answer_goes_to_the_brain(self):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()

@@ -1229,6 +1229,7 @@ def _say_ready(mic, speaker, cfg, detector, tap):
     PENDING.floor.hold_s = floor.wait_s(cfg)
     for job, early in PENDING.take_early():
         voice_of(job["tl"])
+        job["tl"].lead = ""
         handed = len(job["tl"].info.get("spoken") or [])
         if say_answer(mic, speaker, following(job, early), cfg, detector, tap, job["tl"], first=True):
             if not keep_rest(job["tl"], (job["tl"].info.get("spoken") or [])[handed:], job):
@@ -1244,7 +1245,9 @@ def _say_ready(mic, speaker, cfg, detector, tap):
         last = jobs[-1]
         tl = last["tl"] or timeline.Timeline()
         voice_of(tl)
-        lines, last["early"] = [w for w in list(last["early"]) + [last["words"]] if w and w.strip()], []
+        begun = tl.info.get("intro") if PENDING.late(last) else None
+        lines = [w for w in list(last["early"]) + [last["words"]] if w and w.strip() and w != begun]
+        last["early"], last["words"] = [], ""
         lines, more = opened(last, tl, lines)
         lines = with_rest(lines) if more else lines
         cut = say_answer(mic, speaker, lines if len(lines) > 1 else (lines or [""])[0], cfg, detector, tap, tl)
@@ -1261,12 +1264,12 @@ def opened(job, tl, lines, led=False):
     """(lines, whether the chat holds more) of an answer as it is said now: as it is, unless he has turned to
     the other one since he gave the order. Then it says what it is about first, or that it goes on, and is cut
     to its opening and the question it ends on. led: such a line was said just before already."""
+    tl.lead = ""
     if not lines or PENDING.late(job) is not True:
         return lines, False
     short, every = shortened(tl, lines)
     if not every:
         tl.note(unread=True)
-    tl.lead = ""
     if (job["said"] or job["cut"] is not None) and (tl.topic or not led):
         tl.lead = floor.lead(speaking_as(tl), "late" if job["cut"] is None else "resume", tl.topic)
     return [line for line in (tl.lead, *short) if line], not every
@@ -1299,27 +1302,35 @@ def keep_rest(tl, lines, job=None, said=""):
     False when he called the one speaking: then he wants something else of them, and nothing is kept."""
     if tl is None or not tl.info.get("cut_by"):
         return False
-    skip = {sentences.key(line) for line in (tl.lead, tl.info.get("intro"), REST_IN_CHAT) if line}
+    skip = {sentences.key(line) for line in (tl.info.get("intro"), REST_IN_CHAT) if line}
     heard = captions.words_heard()
+    if tl.lead in lines:
+        lines, heard = [line for line in lines if line != tl.lead], past_lead(tl, heard)
     rest = [line for line in floor.rest_of([part for line in lines for part in burst.lines_of(line)], heard)
             if sentences.key(line) not in skip]
     fresh = not tl.info.get("played")
-    if not rest and (job is None or job["done"].is_set() and not job["early"]):
+    if not rest and (job is None or job["done"].is_set() and not burst.answer_of(job)):
         return False
     if job is None:
         job = PENDING.start(lambda say: "", tl, said, run=False)
         PENDING.finish(job)
         tl.info["background"] = True
-    elif job["done"].is_set():
-        job["words"] = ""
-    if tl.asks and rest and not cues.join(rest).endswith(tl.asks):
-        tl.asks_end = str(cues.join(rest))
+    left = cues.join([*rest, burst.answer_of(job)]).strip()
+    if tl.asks and rest and job["done"].is_set() and not left.endswith(tl.asks):
+        tl.asks_end = str(left)
     log.info("%s's answer was cut off by the other name, %d lines of it wait", speaking_as(tl), len(rest))
     tl.info.pop("missed", None)
     PENDING.put_back(job, rest)
     if fresh:
         job["cut"] = None
     return True
+
+
+def past_lead(tl, heard):
+    """What was heard of an answer without the line that led up to it, however far that one got."""
+    if tl.lead and heard and sentences.key(tl.lead).startswith(sentences.key(heard[0])):
+        return heard[1:]
+    return heard
 
 
 MORE = {"on": False}
@@ -1364,6 +1375,7 @@ def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
             voice_of(tl)
             MORE["on"] = closing or at + 1 < len(voiced)
             lines = part["lines"]
+            part["job"]["early"], part["job"]["words"] = [], ""
             cut = bool(say_answer(mic, speaker, lines if len(lines) > 1 else lines[0], cfg, detector, tap, tl))
             if cut and tl.info.get("cut_by"):
                 kept_back = True
@@ -2788,8 +2800,7 @@ def place_heard(cfg, tl, cut, first, speaker=None, handed=None, heard=None):
     if tl is None:
         return
     words = captions.words_heard() if heard is None else heard
-    if tl.lead:
-        words = [line for line in words if sentences.key(line) != sentences.key(tl.lead)]
+    words = past_lead(tl, words)
     if any(answers_him(tl, line) for line in words):
         tl.info["played"] = True
     told = len(tl.info.get("spoken") or [])
@@ -3527,11 +3538,17 @@ def keep_near_miss(audio, about, tap=None):
 EXPIRE_CHECK_S = 600.0
 
 
+def other_asks():
+    """Whether the answer just said came from the one he is not practising with, and asked him something."""
+    who = personas.valid((practice.WAITING.item or {}).get("persona"))
+    return bool(who and REPLIED.is_set() and asker(asked_question()) not in (None, who))
+
+
 def carry_on(result, mic, settings, speaker, vad, detector, tap, dictation=None):
     """What follows a turn without his name: practice when its question waits, speech control when he
     asked for it, and the window after a question, until nothing is left to follow."""
     while True:
-        later = result is False and practice.WAITING.after_him()
+        later = result is False and (practice.WAITING.after_him() or other_asks())
         if not result and practice.waiting(busy=bool(PENDING.size())) and not PENDING.has_speech() and not later:
             REPLIED.clear()
             result = practice.run(PracticeDesk(mic, settings, speaker, vad, detector, tap))

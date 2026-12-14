@@ -286,7 +286,7 @@ class TestTakingTurns(FloorCase):
         desk.run(20, {"ears.floor_wait_s": "120"})
         job = desk.jobs["garden"]
         self.assertEqual(desk.group.size(D), 1)
-        job["cut"] -= floor.RESUME_S
+        desk.now = job["cut"] + floor.RESUME_S + 1
         self.assertEqual(desk.group.size(D), 0)
         self.assertEqual(desk.group.take_covered(), [job])
 
@@ -325,6 +325,68 @@ class TestTakingTurns(FloorCase):
         self.assertEqual(desk.said(D)[-2:], ["One, the hall lamp.", "Two, the desk lamp."])
         self.assertEqual(desk.said(D).count("Which lamp shall I fix first?"), 1)
         self.assertEqual([window[1] for window in desk.windows], [D])
+
+    def test_an_answer_that_lands_under_the_cut_line_keeps_its_question(self):
+        desk = self.desk
+        desk.asks(0, D, "garden", 4, "The shed is locked. Shall I water them?", asks="Shall I water them?",
+                  first=((1, "The roses in the back garden need water before the evening comes."),))
+        desk.asks(6.5, M, "milk", 3, "Two litres.")
+        desk.run(60)
+        self.assertEqual(desk.said(D)[-2:], ["The shed is locked.", "Shall I water them?"])
+        self.assertEqual(desk.said(D).count("The shed is locked."), 1)
+        self.assertEqual([window[1] for window in desk.windows], [D])
+        self.assertFalse(desk.jobs["garden"]["tl"].asks_end)
+
+    def test_a_cut_burst_with_written_lines_is_said_once(self):
+        desk = self.desk
+        desk.asks(0, D, "oven", 12, "The oven is off now.")
+        desk.asks(3, D, "door", 6, "The door of it is shut.", first=((5, "The tray is clean again."),))
+        desk.asks(16.2, M, "milk", 3, "Two litres.")
+        desk.run(60)
+        cut = next(at for at, (when, who, _, _) in enumerate(desk.log) if who == M)
+        self.assertEqual(desk.log[cut - 1][3], "The tray is clean again.", "he cut the newest answer")
+        after = [text for _, who, _, text in desk.log[cut:] if who == D]
+        for line in ("The tray is clean again.", "The door of it is shut.", "The oven is off now."):
+            self.assertEqual(after.count(line), 1, after)
+
+    def test_a_cut_answer_that_takes_long_is_still_said_when_it_lands(self):
+        desk = self.desk
+        desk.asks(0, D, "garden", 230, "The whole garden is done.", first=((1, "The roses in the back need water."),))
+        desk.asks(4, M, "milk", 3, "Two litres.")
+        desk.run(260)
+        self.assertEqual(desk.said(D)[-1], "The whole garden is done.")
+
+    def test_what_is_written_after_the_cut_survives_his_next_line_to_the_same_one(self):
+        desk = self.desk
+        desk.asks(0, D, "garden", 30, "The whole garden is done.",
+                  first=((1, "The roses in the back need water."), (8, "The lawn is cut.")))
+        desk.asks(4, M, "milk", 20, "Two litres.")
+        desk.asks(12, D, "time", 3, "It is nine.")
+        desk.run(90)
+        self.assertEqual(desk.said(D).count("The roses in the back need water."), 1)
+        self.assertIn("The lawn is cut.", desk.said(D))
+        self.assertIn("The whole garden is done.", desk.said(D))
+        states = [call.kwargs["state"] for call in desk.hub.report_place.call_args_list if call.kwargs["client_id"] == "garden"]
+        self.assertEqual(states[-1], "part", "he never heard all of it")
+
+    def test_a_late_answer_leaves_out_that_it_was_starting(self):
+        desk = self.desk
+        desk.asks(0, D, "logs", 8, "The logs are clean.", first=((3, "On it, checking the logs now."),))
+        desk.at(1.6, lambda: desk.jobs["logs"]["tl"].note(intro="On it, checking the logs now."))
+        desk.asks(2, M, "milk", 3, "Two litres.")
+        desk.run(40)
+        self.assertEqual(desk.said(D), ["On your earlier request, sir.", "The logs are clean."])
+
+    def test_a_cut_in_the_line_that_leads_up_to_an_answer_is_no_part_of_it(self):
+        desk = self.desk
+        desk.asks(0, D, "shelves", 8, "The roses need water. The shed is locked.", topic="Sorting the big garden shelves")
+        desk.asks(2, M, "milk", 3, "Two litres.")
+        desk.asks(10.5, M, "film", 3, "It ends well.")
+        desk.run(60)
+        lead = "On your earlier request: Sorting the big garden shelves."
+        self.assertEqual(desk.said(D), [lead, lead, "The roses need water.", "The shed is locked."])
+        heard = [call.args[1] for call in desk.hub.report_place.call_args_list if call.kwargs["client_id"] == "shelves"][-1]
+        self.assertEqual(heard, ["The roses need water.", "The shed is locked."])
 
     def test_be_quiet_drops_what_he_had_just_cut_off_too(self):
         for words, left in (("Stop talking.", 0), ("Never mind.", 1)):

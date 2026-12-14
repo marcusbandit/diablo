@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import uvicorn
 
-from hub import db, devices, heard, sentences, server, threads
+from hub import brains, db, devices, heard, sentences, server, threads
 from voice import burst, captions, ears, practice, presence, timeline, tts
 
 TOKEN = "test-token"
@@ -69,6 +69,7 @@ class HubCase(unittest.TestCase):
         db.init(str(Path(tmp.name) / "diablo.db"))
         db.set_setting("brain.backend", "api")
         heard._pending.clear()
+        brains._locks.clear()
         self.answers, self.gates = {}, {}
 
         def brain(text, *rest, **more):

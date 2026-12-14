@@ -72,7 +72,7 @@ class Burst:
                 and (who is None or whose(job) == who)]
 
     def _stale(self, job):
-        return job.get("cut") is not None and job["done"].is_set() and self.clock() - job["cut"] > floor.RESUME_S
+        return job.get("cut") is not None and job["done"].is_set() and self.clock() - max(job["cut"], job["finished"] or job["cut"]) > floor.RESUME_S
 
     def _stir(self, job, now):
         who = whose(job)
@@ -91,7 +91,7 @@ class Burst:
         now = self.clock()
         job = {"done": threading.Event(), "words": "", "tl": tl, "said": said, "dropped": False, "early": [],
                "working": None, "held": None, "covered": False, "started": now, "finished": None, "beside": [],
-               "cut": None, "n": next(self._serial), "stirred": threading.Event()}
+               "cut": None, "rest": 0, "n": next(self._serial), "stirred": threading.Event()}
 
         def say(words):
             with self.lock:
@@ -228,6 +228,7 @@ class Burst:
                 if job["dropped"] or self.grouped(job) or saying is not None and job.get("saying") is not saying:
                     return None
                 if job["early"]:
+                    job["rest"] = max(job["rest"] - 1, 0)
                     return job["early"].pop(0)
                 until = deadline if job["working"] is None else min(deadline, job["working"] + self.work_grace_s)
             left = until - time.monotonic()
@@ -277,19 +278,23 @@ class Burst:
             job["saying"] = None
             if lines is not None:
                 job["early"], job["cut"] = list(lines) + job["early"], self.clock()
+                job["rest"] = len(job["early"])
             if job not in self.jobs:
                 self.jobs.insert(0, job)
 
     def let_go(self, who):
         """He speaks to who again: their cut off answer is not picked up, since his new line takes over from
-        it. The jobs that leaves with nothing to say."""
+        it. What a job still working wrote after the cut is kept, as the hub may answer his new line in it.
+        The jobs that leaves with nothing to say."""
         with self.lock:
             cut = [job for job in self._live(who) if job["cut"] is not None]
             for job in cut:
-                job["early"], job["cut"] = [], None
+                if job["rest"] and job["tl"] is not None:
+                    job["tl"].info["unread"] = True
+                job["early"], job["cut"], job["rest"] = job["early"][job["rest"]:], None, 0
             over = [job for job in cut if job["done"].is_set()]
             for job in over:
-                job["dropped"] = True
+                job["dropped"], job["early"] = True, []
             return over
 
     def late(self, job):
