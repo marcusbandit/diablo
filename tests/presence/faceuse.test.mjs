@@ -84,8 +84,10 @@ test("a drawn face of Milim's is counted by itself, its talking mouth beside it,
 test("a tally from when only Milim had drawings keeps her date, and his start on their own", () => {
     const his = use.empty();
     use.count(his, "diablo", {}, use.worn(true, "calm", ""));
-    const saved = use.merge({ since: 100, drawnSince: 150, personas: { milim: { eyes: {}, mouths: {}, faces: {}, drawn: {} } } }, his, 300);
-    assert.equal(saved.personas.milim.drawnSince, 150);
+    const saved = use.merge({ since: 100, drawnSince: 150, personas: {} }, his, 300);
     assert.equal(saved.personas.diablo.drawnSince, 300);
-    assert.equal(saved.drawnSince, undefined);
+    assert.equal(saved.drawnSince, 150);
+    const hers = use.empty();
+    use.count(hers, "milim", {}, use.worn(true, "pout-1", ""));
+    assert.equal(use.merge(saved, hers, 400).personas.milim.drawnSince, 150);
 });

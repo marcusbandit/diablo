@@ -53,7 +53,9 @@ def rows(usage, persona, part, names):
 
 def drawn_since(usage, persona):
     """When the drawings of persona's own head were first counted, or None."""
-    return ((usage.get("personas") or {}).get(persona) or {}).get("drawnSince")
+    own = ((usage.get("personas") or {}).get(persona) or {}).get("drawnSince")
+    # A date for the whole tally is from when only Milim had drawings.
+    return own or (usage.get("drawnSince") if persona == "milim" else None)
 
 
 def span(seconds):

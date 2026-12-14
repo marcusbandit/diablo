@@ -55,3 +55,7 @@ def test_every_drawn_face_is_listed_under_the_one_who_wears_it():
     assert sum(line.endswith("never") for line in drawn) == 34
     his = diablo.split("  drawn faces\n")[1].splitlines()
     assert len([line for line in his if line.endswith("never")]) == 12 and "pout" not in diablo
+
+
+def test_an_older_tally_has_milims_date_only():
+    assert (faceuse.drawn_since({"drawnSince": 150, "personas": {}}, "milim"), faceuse.drawn_since({"drawnSince": 150}, "diablo")) == (150, None)
