@@ -29,7 +29,7 @@ QtObject {
     readonly property color milim: "#f07fae"
 
     function speakerColor(persona: string): color {
-        return persona === "milim" ? milim : persona === "diablo" ? diablo : "transparent";
+        return persona === "milim" ? milim : persona === "diablo" ? diablo : persona === "you" ? listening : "transparent";
     }
 
     // The colours sections, lists and figures take, from the hues above, in the order they are

@@ -35,7 +35,8 @@ A due reminder's card is pinned: it has no time limit, newer cards never push it
 
 A card is never placed at the cursor. It opens next to the orb, below it or above it when the
 screen runs out, lined up with his side, and scales up from the point nearest him
-(`presence/place.js`, `cardRect`). While a card is up the orb is up too, holding it out with his
+(`presence/place.js`, `cardRect`). A stack too tall to fit below or above him steps past the pill
+and the line under it, never over them. While a card is up the orb is up too, holding it out with his
 proud face.
 
 ## Locked to the cursor, held with Control
@@ -285,10 +286,14 @@ line shows "Got it, after this step" for five seconds, so he knows he was heard 
 marks the turn that came in behind another one from him, never a watcher's, a schedule's or a
 background run's). The line then goes back to the running step.
 
-What Marcus is saying shows under the pill word by word while he says it (`WordsBox.qml`), up to four
-lines with the newest in view. The full transcription takes its place there and stands for 3.5 s. With
-History open in the central card the words are its newest row, which becomes the stored line once it is
-in the history. `busy.py` passes the hub's `live_words` on as its `words` line.
+What Marcus is saying shows word by word while he says it, in the same bubble a reply is shown in
+(`Card.qml` and `Captions.qml`), headed "You" in the listening colour. It takes its place among the
+cards in the order things were said (`captions.js`, `mine` and `among`), wraps, stops growing at the
+reply's height and then scrolls with the newest words in view. The full transcription takes its
+place in the same bubble, with readings over any kanji, and stands for 3.5 s. Words alone never raise
+him. With History floating open in the central card the words are its newest row instead, which
+becomes the stored line once it is in the history; on its other pages the bubble stands beside it.
+`busy.py` passes the hub's `live_words` on as its `words` line.
 
 A small blue count on his disc says how much waits on Marcus: the hub's own list of what it will ask
 him aloud (`GET /v1/needs` and the `needs` event, docs/proactive.md, What waits on him), as `busy.py`'s

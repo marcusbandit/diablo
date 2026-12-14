@@ -354,3 +354,33 @@ test("a page over the window hides under whatever covers the window", () => {
     assert.equal(place.covered(whole, [whole, row("b", { floating: true, at: [450, 450] })], true, ""), false);
     assert.equal(place.covered(whole, [whole, row("b", { floating: true, pinned: true, at: [450, 450] })], true, ""), true);
 });
+
+const beside = { x: 873, y: 422, w: 170, h: 56 };
+const overlaps = (r, c, b) => r.x < b.x + b.w && b.x < r.x + c.w && r.y < b.y + b.h && b.y < r.y + c.h;
+
+test("a stack under the rows beside him stays beside his face", () => {
+    const talking = { ...face, side: 28 };
+    assert.deepEqual(place.cardRect({ ...talking, rows: beside }, card, screen), place.cardRect(talking, card, screen));
+});
+
+test("a stack too tall for below or above steps past the rows instead of covering them", () => {
+    const tall = { w: 400, h: 1100 };
+    const r = place.cardRect({ ...face, side: 28, rows: beside }, tall, screen);
+    assert.ok(!overlaps(r, tall, beside));
+    assert.equal(r.x, beside.x + beside.w + 12);
+});
+
+test("with no room past the rows it goes to his other side", () => {
+    const tall = { w: 400, h: 1100 };
+    const near = { ...beside, x: 2233 };
+    const r = place.cardRect({ ...face, cx: 2200, side: 28, rows: near }, { w: 320, h: 1100 }, screen);
+    assert.ok(!overlaps(r, { w: 320, h: 1100 }, near));
+    assert.equal(r.right, false);
+});
+
+test("a stack taller than the screen keeps its newest card in view when asked", () => {
+    const tall = { w: 400, h: 1600 };
+    assert.equal(place.cardRect(face, tall, screen).y, 12);
+    const r = place.cardRect(face, tall, screen, 12, 12, { newest: true });
+    assert.equal(r.y + tall.h, screen.h - 12);
+});

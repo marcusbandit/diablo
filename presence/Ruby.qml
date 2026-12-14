@@ -41,6 +41,7 @@ Item {
     implicitHeight: ruby.lit ? paragraphs.implicitHeight : ruby.plain ? fallback.implicitHeight : 0
 
     onTextChanged: settle.restart()
+    onReadingsChanged: settle.restart()
     Component.onCompleted: settle.restart()
 
     Timer {

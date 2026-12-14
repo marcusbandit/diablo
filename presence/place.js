@@ -35,12 +35,25 @@ function cardRect(face, card, screen, edge, gap, flip) {
     const fitsAbove = face.cy - clear - card.h >= edge;
     const below = flip.y ? false : fitsBelow || !fitsAbove;
     const wantY = below ? face.cy + clear : face.cy - clear - card.h;
-    const y = clamp(wantY, edge, screen.h - card.h - edge);
+    const tall = card.h > screen.h - 2 * edge;
+    const y = tall && flip.newest ? screen.h - card.h - edge : clamp(wantY, edge, screen.h - card.h - edge);
     const fitsRight = face.cx + face.r + gap + card.w <= screen.w - edge;
     const fitsLeft = face.cx - face.r - gap - card.w >= edge;
-    const right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
-    let x = right ? face.cx + face.r + gap : face.cx - face.r - gap - card.w;
-    x = clamp(x, edge, screen.w - card.w - edge);
+    let right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
+    const beside = onRight => onRight ? face.cx + face.r + gap : face.cx - face.r - gap - card.w;
+    let x = clamp(beside(right), edge, screen.w - card.w - edge);
+    const rows = face.rows;
+    const over = () => !!rows && rows.w > 0 && rows.h > 0 && x < rows.x + rows.w && rows.x < x + card.w
+        && y < rows.y + rows.h && rows.y < y + card.h;
+    if (over()) {
+        const past = right ? rows.x + rows.w + gap : rows.x - gap - card.w;
+        if (past >= edge && past <= screen.w - card.w - edge) {
+            x = past;
+        } else {
+            right = !right;
+            x = clamp(beside(right), edge, screen.w - card.w - edge);
+        }
+    }
     // A stack the screen pushed away from his middle has no corner beside him: all round, and
     // it grows from the point of it nearest his face.
     const moved = Math.abs(y - wantY) > 0.5;

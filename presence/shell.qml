@@ -32,6 +32,7 @@ import Quickshell.Wayland
 import "place.js" as Place
 import "busy.js" as Busy
 import "faceuse.js" as FaceUse
+import "captions.js" as Cap
 import "prefs.js" as Prefs
 
 ShellRoot {
@@ -352,6 +353,28 @@ ShellRoot {
     }
 
     property var hubWords: null
+    property string wordsId: ""
+    property real wordsAt: 0
+    property bool wordsDone: false
+    onHubWordsChanged: {
+        const id = root.hubWords?.id ?? "";
+        if (id !== "" && id !== root.wordsId) {
+            root.wordsId = id;
+            root.wordsAt = Date.now() / 1000;
+        }
+        root.wordsDone = false;
+        if (root.hubWords?.state === "final")
+            wordsStand.restart();
+        else
+            wordsStand.stop();
+    }
+
+    Timer {
+        id: wordsStand
+
+        interval: 3500
+        onTriggered: root.wordsDone = true
+    }
 
     Timer {
         id: wordsClock
@@ -492,7 +515,14 @@ ShellRoot {
     // A card whose command runs stays up, also once its file entry is gone or the central card closed.
     readonly property var allCards: root.callCard.concat(root.cards).concat(cardCommands.cards().filter(k => cardCommands.holds(k.id, root.now) && !root.cards.some(c => c?.id === k.id)))
     readonly property string shownBig: Prefs.shownBig(root.panelMode, root.panelState.view ?? "settings", root.panelState.card)
-    readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
+    readonly property var answers: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
+    readonly property var wordsCard: {
+        const card = root.wordsDone ? null : Cap.mine(root.hubWords, root.wordsAt);
+        const here = root.active || root.moment !== "" || lingerClock.running || root.floating || root.answers.length > 0;
+        const inHistory = root.floating && (root.panelState.view ?? "settings") === "history";
+        return card && here && !inHistory && !root.wasPutAway(card) ? card : null;
+    }
+    readonly property var shown: Cap.among(root.answers, root.wordsCard)
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
     // Cards the hub took down, {id: when} from presence.json: gone whatever their command does.
@@ -506,7 +536,7 @@ ShellRoot {
     // A card put away by a click or its close button, kept by when it was shown: the same id
     // shown again later comes up as usual.
     function putAway(id: string) {
-        const c = root.allCards.find(k => k?.id === id);
+        const c = root.wordsCard?.id === id ? root.wordsCard : root.allCards.find(k => k?.id === id);
         const next = Object.assign({}, root.dismissed);
         next[id] = c?.at ?? root.now;
         root.dismissed = next;
@@ -1281,9 +1311,8 @@ ShellRoot {
             id: group
 
             // The pill and the live line under it, on the orb's far side from the cursor.
-            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0, wordsBox.visible ? wordsBox.width : 0)
+            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
             readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
-                + (wordsBox.visible ? (pill.visible || liveLine.visible ? 4 : 0) + wordsBox.height : 0)
             width: orbBox.width + (group.sideWidth > 0 ? 8 + group.sideWidth : 0)
             height: orbBox.height
             readonly property bool shown: root.up && !root.tucked
@@ -1442,18 +1471,7 @@ ShellRoot {
                 heard: root.hubHeard
                 visible: liveLine.text !== "" && !root.floating
                 x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: wordsBox.visible ? wordsBox.y + wordsBox.height + 4
-                    : pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
-            }
-
-            WordsBox {
-                id: wordsBox
-
-                style: theme
-                words: root.hubWords
-                visible: wordsBox.text !== "" && !root.floating
-                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: (orbBox.height - group.sideHeight) / 2 + (pill.visible ? pill.height + 4 : 0)
+                y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
             }
 
             // The count of what waits on Marcus, on his disc; hovering it lists the asks.
@@ -1654,9 +1672,11 @@ ShellRoot {
             readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, Math.max(1, cardColumn.implicitHeight),
                     panel.y + 4 + orbBox.height / 2, follow.size, follow.edge, root.cardGap)
                 : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
-                    r: follow.disc / 2, side: group.sideHeight / 2 },
+                    r: follow.disc / 2, side: group.sideHeight / 2,
+                    rows: { x: group.x + (follow.flipX ? 0 : orbBox.width + 8), y: group.y + (orbBox.height - group.sideHeight) / 2,
+                        w: group.sideWidth, h: group.sideHeight } },
                 { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, follow.size,
-                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY })
+                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY, newest: !!root.wordsCard })
             readonly property bool onRight: cards.spot.right
             onOnRightChanged: if (root.floating) cards.pop()
 
