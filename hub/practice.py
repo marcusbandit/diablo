@@ -71,6 +71,7 @@ KINDS = ("answer", "unclear", "sentence", "explain", "lost", "tell", "repeat", "
 FAILS = 2
 ROUNDS = 4
 TALKS = 8
+PLAIN_WORDS = 12
 OPEN_S = 180
 PAUSE_RESUME_S = 600
 PAUSE_END_S = 1800
@@ -1214,7 +1215,7 @@ def _tutor_says(state, found, text, readings, now, rng):
         moving = moving or bool(item.get("unclear"))
     else:
         verdict = answers.GIVE_UP if gave_up else "explain"
-        missed = gave_up and (moving or last)
+        missed = gave_up and (moving or last) and (len(text.split()) <= PLAIN_WORDS or item["target"] in found["missed"])
     if verdict == UNCLEAR:
         item["unclear"] = True
     moving = moving or last

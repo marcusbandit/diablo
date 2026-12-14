@@ -215,6 +215,16 @@ class TalkCase(Case):
         self.assertEqual((self.tries("三つ"), self.state["missed"]), ([], 0))
         self.assertIn("my ears", out["say"][0])
 
+    def test_not_knowing_something_else_is_no_miss(self):
+        for line in ("I have said it all evening and I don't know if the microphone is broken or you are.",
+                     "I said it twice, no idea what else I can do for you, it is the same word every time you ask."):
+            with self.subTest(line=line):
+                self.asks(THREE)
+                self.he_says(line, answer="none", say="My ears, not you. 三つ it is.", moves=True)
+                self.assertEqual((self.tries("三つ"), self.state["missed"]), ([], 0))
+        for line, gives_up in (("I don't know.", True), ("I'm not sure what that is", True), ("I don't know why you ask that", False), ("no idea, tell me", True)):
+            self.assertEqual(answers.gives_up(line), gives_up, line)
+
     def test_not_knowing_is_a_miss_once_he_is_told(self):
         item = self.asks(THREE)
         out = self.he_says("I don't remember.", answer="none", say="It starts like meeting.", ask="Three buns. What is the three?", moves=False)
