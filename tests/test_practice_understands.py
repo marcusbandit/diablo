@@ -147,7 +147,12 @@ class GrammarCase(Talk):
         self.assertEqual((settings.get("japanese.grammar"), grammar.brief("庭で本を読みます")), ("off", ""))
         self.he_says("Could you explain the grammar every time, until I have it?", answer="none", say="Gladly.")
         self.assertTrue(grammar.on())
-        self.assertIsNone(answers.grammar_wish("The grammar in this one is odd."))
+        for text, wish in (("The grammar in this one is odd.", None), ("I don't understand the grammar.", None), ("I always forget the particle.", None),
+                           ("What happens without the particle?", None), ("I don't know what the particle does.", None), ("Not enough grammar.", None),
+                           ("Don't explain the grammar.", False), ("Enough grammar.", False), ("You can stop going over the particles.", False),
+                           ("Don't stop explaining the grammar.", True), ("From now on, explain the particles.", True)):
+            with self.subTest(text):
+                self.assertIs(answers.grammar_wish(text), wish)
 
     def test_the_tutor_is_told_and_what_it_explains_is_kept(self):
         self.asks("水", answers.MEAN)
@@ -176,6 +181,29 @@ class SpacingCase(Talk):
         self.assertGreaterEqual(len(seen), practice.APART - 1)
         self.assertLess(len(seen), 9)
 
+    def test_asked_again_the_question_is_set_in_another_scene_whatever_stands_behind_it(self):
+        more = 0
+        for source in practice.practice_words.BY_LINE.values():
+            for kind in (answers.SAY, answers.MEAN):
+                item = self.asks(source, kind)
+                state = self.state
+                known = [known for _, known in practice._ways(item, state, self.rng)]
+                if len(known) > 1:
+                    more += 1
+                    again = practice._again(state, self.rng)
+                    self.assertFalse([one for one in known if one in again and one in state["question"]], (item["line"], kind))
+        self.assertGreater(more, 50)
+
+    def test_three_others_come_between(self):
+        self.asks("お茶", answers.MEAN)
+        _, state = practice._open()
+        state.update(count=5)
+        practice._comes_back(state, NOW)
+        state["again"] = state.pop("late")
+        for count, back in ((8, False), (9, True)):
+            chosen = practice.choose(dict(state, count=count, again=list(state["again"])), NOW + 100, self.rng)
+            self.assertEqual(bool(chosen.get("back")), back, count)
+
     def test_a_word_that_will_not_stick_rests_until_the_next_session(self):
         item = self.asks("お茶", answers.MEAN)
         _, state = practice._open()
@@ -199,6 +227,12 @@ class WordsStayCase(Talk):
         self.assertEqual((was["mark"], was["said"], was["meaning"]), ("right", "I drink tea", "I drink tea"))
         self.assertEqual(was["word"], {"word": "お茶", "reading": "おちゃ", "meaning": "tea"})
         self.assertEqual([one["word"] for one in was["small"]], ["を"])
+
+    def test_the_answer_he_is_shown_comes_without_the_reading_of_the_question(self):
+        item = {"id": "a", "kind": answers.REPLY, "line": "猫が好きですか", "reading": "ねこがすきですか", "answer": "はい、好きです", "meaning": "do you like cats",
+                "target": "", "words": []}
+        was = practice._was(item, practice._last("はい", "", answers.RIGHT))
+        self.assertEqual((was["line"], was["reading"], was["small"]), ("はい、好きです", "", []))
 
     def test_the_same_words_in_another_spelling_are_no_other_words(self):
         self.assertEqual(practice._last("お金。", "おかね", "right")["understood"], "")

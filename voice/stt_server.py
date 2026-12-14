@@ -1,7 +1,7 @@
 """Local speech to text on banditbox's GPU, OpenAI compatible, for the hub on the tailnet.
 
 POST /v1/audio/transcriptions takes a multipart file and answers {"text", "language",
-"duration"}; POST /v1/read takes 16 kHz mono s16le samples, with the prompt in ?prompt=, and answers
+"duration"}; POST /v1/read takes 16 kHz mono s16le samples, with the prompt in X-Prompt, percent-encoded, and answers
 {"text", "duration", "took"}: one reading of a line that is still being said, or of a finished one that mixes
 two languages (voice/whole.py). GET /v1/health answers {"ok"}. Every call needs the bearer token in
 ~/.config/diablo-stt/token. One faster-whisper model, loaded on the first request and
@@ -24,6 +24,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 import anyio
 import numpy as np
@@ -236,7 +237,7 @@ def create_app(engine=None, token=None):
             if len(body) > MAX_BYTES:
                 raise HTTPException(413, "audio too large")
             audio = np.frombuffer(body[:len(body) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
-            return await anyio.to_thread.run_sync(engine.read, audio, request.query_params.get("prompt"))
+            return await anyio.to_thread.run_sync(engine.read, audio, unquote(request.headers.get("x-prompt", "")))
         except Busy as error:
             raise HTTPException(503, str(error))
         except HTTPException:

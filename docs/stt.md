@@ -217,7 +217,7 @@ A new tier, such as a smaller model on nemurenai, is settings only: add its name
 ## diablo-stt on banditbox
 
 voice/stt_server.py, run by deploy/diablo-stt.service from .venv-stt. OpenAI compatible
-`POST /v1/audio/transcriptions`, `POST /v1/read` (bare 16 kHz samples and a prompt, for the live words) and `GET /v1/health` on the tailnet address, port 8757, behind
+`POST /v1/audio/transcriptions`, `POST /v1/read` (bare 16 kHz samples, with the prompt in `X-Prompt`, so no log of the address holds it, for the live words) and `GET /v1/health` on the tailnet address, port 8757, behind
 the bearer token in ~/.config/diablo-stt/token. The hub needs that token as
 `transcription.local.api_key`; onboarding (onboarding/onboard.py), run on a box with an NVIDIA GPU,
 installs the service and sends the hub this box's tailnet URL and the token; on any other box it

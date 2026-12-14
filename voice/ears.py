@@ -3687,7 +3687,7 @@ class PracticeDesk:
             heard = self._listen(item)
         finally:
             if heard is None or heard.why:
-                self.tl.drop_live()
+                self.tl.drop_live(noise=heard is not None and heard.why == "not him")
         return heard
 
     def _listen(self, item):

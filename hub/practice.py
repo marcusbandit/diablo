@@ -211,19 +211,21 @@ def _question(item, state, rng):
     """The question as it is asked first: that its word is back when he missed it earlier, then a small scene that
     needs the word, or one where he hears it, another than the last times."""
     back = _line(lines.BACK, item, state, rng) if item.get("back") else ""
-    return f"{back} {_ways(item, state, rng)[0]}".strip()
+    return f"{back} {_plainly(_ways(item, state, rng)[0][0], item, state, rng)}".strip()
 
 
 def _ways(item, state, rng):
-    """Every way there is to put a question, the ones he has not had for its word first."""
+    """Every scene there is to put a question in, [(question, what it is known again by)], the ones he has not had for its word
+    first. That is its own words, or the sentence it is about, however it is put."""
     if item["kind"] not in lines.IN_A_LINE or item["target"] != item["line"]:
-        ways = [teaching.scene(item) or _in_a_line(item, state, rng)]
+        ways = {teaching.scene(item) or _in_a_line(item, state, rng): None}
     else:
         told = teaching.sentences(item["target"], item["meaning"], item["line"])[:SCENES_KEPT]
-        ways = [teaching.scene(item), *(_line(lines.IN_A_LINE, item, state, rng, sentence=sentence, translation=translation) for sentence, translation in told)]
+        ways = {teaching.scene(item): None, **{_line(lines.IN_A_LINE, item, state, rng, sentence=sentence, translation=translation):
+                                               translation if item["kind"] == answers.SAY else sentence for sentence, translation in told}}
     had = state.get("scenes", {}).get(item["target"], [])
-    ways = [_plainly(way, item, state, rng) for way in ways if way]
-    return sorted(ways, key=lambda way: sum(way in one or one in way for one in had))
+    ways = [(way, known or way) for way, known in ways.items() if way]
+    return sorted(ways, key=lambda way: sum(way[1] in one for one in had))
 
 
 def _plainly(question, item, state, rng):
@@ -248,8 +250,8 @@ def _again(state, rng):
     item = state["item"]
     if item["kind"] not in lines.IN_A_LINE:
         return _line(lines.AGAIN, item, state, rng)
-    ways = [way for way in _ways(item, state, rng) if way not in state["question"]]
-    return ways[0] if ways else state["question"]
+    ways = [way for way, known in _ways(item, state, rng) if known not in state["question"]]
+    return _plainly(ways[0], item, state, rng) if ways else state["question"]
 
 
 def shown_colour(item):
@@ -341,7 +343,7 @@ def choose(state, now, rng=random):
                 return _coloured(item, coach.colour_of(item["target"], held) if item["target"] else "")
         return None
 
-    found = returning(lambda back: back["at"] <= now + ANSWER_S and state["count"] - back.get("count", -APART) >= APART)
+    found = returning(lambda back: back["at"] <= now + ANSWER_S and state["count"] - back.get("count", -APART - 1) > APART)
     if found:
         return found
     skip = {*used, *tired, *(name for back in again for name in (back["item"]["line"], back["item"]["target"]))}
@@ -1526,11 +1528,11 @@ def _last(text, meant, verdict):
 def _was(item, last):
     """The line he is done with, for a screen: all of it now that nothing is given away, with the word it was for and
     the small words he is still learning."""
-    target = item["target"] if item["target"] != item["line"] else ""
+    line, target = item["answer"] or item["line"], item["target"] if item["target"] != item["line"] else ""
     word = next((word for word in item.get("words") or () if word["word"] == target), None)
-    return {"id": item["id"], "line": item["answer"] or item["line"], "reading": item["reading"], "meaning": item["meaning"],
+    return {"id": item["id"], "line": line, "reading": "" if item["answer"] else item["reading"], "meaning": item["meaning"],
             "right": last["verdict"] == answers.RIGHT, "verdict": last["verdict"], "mark": last["mark"], "said": last["text"], "understood": last["understood"],
-            "colour": item.get("colour", ""), "word": {key: word[key] for key in ("word", "reading", "meaning")} if word else None, "small": grammar.learning(item["line"]),
+            "colour": item.get("colour", ""), "word": {key: word[key] for key in ("word", "reading", "meaning")} if word else None, "small": grammar.learning(line),
             "pitch": pitch.of(item["line"], item["reading"]) if item["kind"] == answers.SAY else None}
 
 

@@ -269,8 +269,8 @@ class Rereader:
         self.left = np.zeros(0, dtype=np.float32)
         self.section, self.closed = [], []
         self.heard = self.unread = self.quiet = 0
-        self.before = self.shown = self.doubted = ""
-        self.talked = 0
+        self.before = self.shown = self.doubted = self.latest = ""
+        self.talked = self.reads = 0
         self.rest_until = 0.0
         self.waits = None
         self.began = False
@@ -303,8 +303,7 @@ class Rereader:
         audio = np.concatenate(self.section)
         closes = len(audio) >= SECTION_MOST_S * livewords.RATE or len(audio) >= SECTION_S * livewords.RATE and self.quiet >= REREAD_QUIET_S * livewords.RATE
         self.heard = self.unread = 0
-        if closes:
-            self.section = []
+        self.reads = len(self.section)
         return audio, closes
 
     def again(self, audio):
@@ -315,16 +314,20 @@ class Rereader:
         return text
 
     def put(self, text, closes):
-        """The words after a reading, or None when they stay as they are."""
+        """The words after a reading, or None when they stay as they are. A section whose closing reading gave nothing stays
+        open for another one, until it is as long as the model can hear: then it closes with the last words there were of it."""
         if not text:
+            if closes and self.reads * CHUNK >= SECTION_MOST_S * livewords.RATE:
+                self.close(self.latest)
             return None
         if whole.twice(text) and not whole.twice(self.doubted) and not closes:
             self.doubted = text
             return None
         self.doubted = text
         whole_text = " ".join([*self.closed, text])
+        self.latest = text
         if closes:
-            self.closed.append(text)
+            self.close(text)
         if self.needs_english and not self.shown and not whole.mostly_english(whole_text):
             return None
         self.began, self.waits = True, self.clock() if self.heard else None
@@ -333,6 +336,10 @@ class Rereader:
             return None
         self.shown = shown
         return shown
+
+    def close(self, text):
+        self.closed += [text] if text else []
+        self.section, self.latest = self.section[self.reads:], ""
 
     def leads(self):
         """Whether its words are the ones that show: not once he has talked on for STALE_S without a reading."""
@@ -510,6 +517,7 @@ async def main(folder):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else livewords.model_dir()))
     except KeyboardInterrupt:

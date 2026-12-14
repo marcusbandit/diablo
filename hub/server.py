@@ -1047,12 +1047,15 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied)
-        practised = out.get("backend") == practice.KIND
+        practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
         return await practice_after(out, body, source, section)
     finally:
-        keep_said(livewords.settle(body.client_id, practised))
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
+        try:
+            keep_said(livewords.settle(body.client_id, practised))
+        except Exception:
+            logger.exception("what he said could not be kept")
 
 
 def keep_said(entry):

@@ -19,6 +19,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import numpy as np
@@ -40,8 +41,8 @@ SCRIPT = re.compile("[぀-ヿ㐀-鿿々]")
 _WORD = re.compile("[぀-ヿ㐀-鿿々ー]+|[^\\W぀-ヿ㐀-鿿]+(?:'\\w+)?")
 _ROUND = re.compile(r"(.{2,40}?)[\s,.、。!?…]*(?:\1[\s,.、。!?…]*){%d,}" % TURNS, re.S)
 _PARTICLES = {"o": "を", "wo": "を", "お": "を", "ga": "が", "wa": "は", "わ": "は", "ni": "に", "de": "で", "no": "の", "mo": "も", "と": "と"}
-_NAMED = re.compile(r"\b(particles?)(\s+)(%s)(?![\w])" % "|".join(_PARTICLES), re.I)
-_NAMING = re.compile(r"(?<![\w])(%s)(\s+)(particles?)\b" % "|".join(_PARTICLES), re.I)
+_NAMED = re.compile(r"\b(particles?)(\s+)(%s)(?![\w])" % "|".join(name if name != "no" else r"no(?=\s*(?:[.,?!;:]|$|(?:is|means|goes|comes|between|marks)\b))" for name in _PARTICLES), re.I)
+_NAMING = re.compile(r"(?<![\w])(%s)(\s+)(particles?)\b" % "|".join(name if name != "no" else r"(?<=the )no" for name in _PARTICLES), re.I)
 _lock = threading.Lock()
 _state = {"until": 0.0, "base": "", "client": None}
 
@@ -106,8 +107,8 @@ def _post(audio, told, timeout):
     if _state["client"] is None:
         _state["client"] = httpx.Client()
     response = _state["client"].post(
-        f"{base}/v1/read", params={"prompt": told} if told else None, content=(np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes(),
-        headers={"Authorization": f"Bearer {TOKEN.read_text().strip()}"}, timeout=httpx.Timeout(timeout, connect=1.0))
+        f"{base}/v1/read", content=(np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes(),
+        headers={"Authorization": f"Bearer {TOKEN.read_text().strip()}", "X-Prompt": quote(told)}, timeout=httpx.Timeout(timeout, connect=1.0))
     response.raise_for_status()
     return response.json()
 

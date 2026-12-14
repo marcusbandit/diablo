@@ -202,8 +202,13 @@ _OBJECTS = re.compile(
     r"you are not (?:listening|hearing me)|you did not (?:listen|hear me|understand)(?: me)?)"
     r"(?: (?:no|listen|listen to me|at all|again|please|there|to me|look|man|milim|diablo|i said))*$")
 _EXPLAINED = r"(?:the )?(?:grammar|particles?)"
-_GRAMMAR_OFF = re.compile(rf"\b(?:stop|quit|no need to|do not|no more|without|enough)\b(?: \w+){{0,4}}? (?:explain\w* )?{_EXPLAINED}\b")
-_GRAMMAR_ON = re.compile(rf"\b(?:always|every time|each time|from now on|keep|until i)\b.*\b{_EXPLAINED}\b|\b{_EXPLAINED}\b.*\b(?:always|every time|each time|from now on|until i)\b")
+_EXPLAINING = r"(?:explain\w*|tell\w*|teach\w*|go(?:ing)? (?:into|over)|talk\w*|break\w*)"
+_GRAMMAR_OFF = re.compile(
+    rf"\b(?<!do not )(?<!never )(?:stop|quit)\b(?: \w+){{0,4}}? {_EXPLAINED}\b|\b(?:no need to|do not(?! stop)|without)(?: \w+){{0,3}}? {_EXPLAINING}(?: \w+){{0,4}}? {_EXPLAINED}\b|"
+    rf"^(?:(?:okay|ok|that is|please|and) )*(?:no more|enough)(?: (?:of|about|with))? {_EXPLAINED}\b")
+_LASTING = r"\b(?:always|every time|each time|from now on|keep|until i|do not stop|never stop)\b"
+_GRAMMAR_ON = re.compile(rf"^(?=.*{_LASTING})(?=.*\b{_EXPLAINING}\b)(?=.*\b{_EXPLAINED}\b)")
+_WONDERS = re.compile(r"^(?:(?:and|so|but|okay|ok|wait|um|uh) )*(?:what|why|how|when|where|which|who|is|are|was|did|does|i (?:do not|never|still|always|cannot|forget|forgot|am))\b")
 _MEANING_WANTED = re.compile(
     r"\b(?:means?|meaning|meant|english|translat\w+)\b|"
     r"\bwhat (?:am|is|are|was|were|did|does|do|might|could|would) (?:\w+ ){1,4}?(?:tell|ask|say|wish|warn|offer|want|complain|thank|greet|call|order|promis|announc|suggest|mention|describ|answer|reply)\w*\b", re.I)
@@ -467,6 +472,8 @@ def objects(text):
 def grammar_wish(text):
     """True when he asks to have the grammar explained from now on, False when he has had enough of it, else None."""
     words = plain(text, fold=False)
+    if _WONDERS.match(words):
+        return None
     return False if _GRAMMAR_OFF.search(words) else True if _GRAMMAR_ON.search(words) else None
 
 

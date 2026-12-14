@@ -175,6 +175,21 @@ class TestHub(Words):
         mine = [line for line in practice.view()["session"]["lines"] if line["role"] == "user"]
         self.assertEqual([(line["text"], line["client_id"]) for line in mine], [("the umbrella maybe", "ears-1")])
 
+    def test_an_answer_that_came_as_practice_ended_is_kept(self):
+        self.say("the umbrella", section="practice")
+        response = self.client.post("/v1/chat", headers=HEADERS, json={
+            "text": "The umbrella.", "client_id": "ears-1", "source": "voice", "practice": "a-question-that-is-gone"})
+        self.assertEqual(response.json()["verdict"], "ended")
+        self.assertEqual([(m["role"], m["text"]) for m in db.get_messages(10)], [("user", "The umbrella.")])
+
+    def test_words_that_cannot_be_kept_never_block_the_next_try(self):
+        self.say("turn on")
+        with mock.patch.object(server, "keep_said", side_effect=OSError("disk full")), \
+                mock.patch.object(server, "chat_turn", mock.AsyncMock(side_effect=RuntimeError)):
+            with self.assertRaises(RuntimeError):
+                self.chat()
+        self.assertEqual(self.chat()[0].status_code, 200)
+
     def test_only_noise_goes_away(self):
         self.say("turn on")
         self.say("turn on", over=True, noise=True)

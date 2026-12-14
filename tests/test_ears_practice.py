@@ -457,6 +457,17 @@ class ReadyCase(unittest.TestCase):
         self.assertEqual(fetched, ["Yes!", "Yes!"])
 
 
+class WordsCase(unittest.TestCase):
+    def test_only_the_words_of_somebody_else_are_taken_down(self):
+        for why, noise in (("not him", True), ("failed", False), ("silence", False)):
+            with self.subTest(why):
+                desk = ears.PracticeDesk.__new__(ears.PracticeDesk)
+                desk.tl = mock.Mock()
+                with mock.patch.object(desk, "_listen", return_value=practice.Answer(why=why)):
+                    desk.listen({})
+                desk.tl.drop_live.assert_called_once_with(noise=noise)
+
+
 class CardCase(unittest.TestCase):
     def test_one_card_for_the_session_that_never_shows_what_he_is_to_say(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(presence, "STATE_DIR", Path(folder)), \

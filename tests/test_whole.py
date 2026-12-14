@@ -40,7 +40,9 @@ class ReadingCase(unittest.TestCase):
 
     def test_a_particle_he_names_is_written_as_one(self):
         self.assertEqual(whole.particles("So the particle wa comes first, then the o particle"), "So the particle は comes first, then the を particle")
-        self.assertEqual(whole.particles("No, we go to the station"), "No, we go to the station")
+        self.assertEqual(whole.particles("Is that the no particle? The particle no goes there."), "Is that the の particle? The particle の goes there.")
+        for text in ("No, we go to the station", "Why is there no particle here?", "The particle no longer stands there"):
+            self.assertEqual(whole.particles(text), text)
 
     def test_a_service_that_is_away_is_left_alone_for_a_while(self):
         asked = []
@@ -143,6 +145,23 @@ class RereaderCase(unittest.TestCase):
         self.assertEqual(again.section, [])
         self.hear(again, 2.0)
         self.assertEqual(self.pass_(again, "And the second."), "The first half. And the second.")
+
+    def test_a_long_line_never_loses_its_start_to_a_reading_that_failed(self):
+        again = self.rereader()
+        self.hear(again, 10.0)
+        self.assertEqual(self.pass_(again, "The first half."), "The first half.")
+        self.hear(again, 7.0)
+        self.hear(again, 0.5, talks=False)
+        self.assertIsNone(self.pass_(again, None))
+        self.hear(again, 1.0)
+        self.hear(again, 0.5, talks=False)
+        self.assertEqual(self.pass_(again, "The first half. And more."), "The first half. And more.")
+        self.assertEqual(again.section, [])
+        self.hear(again, 2.0)
+        self.assertEqual(self.pass_(again, "Then the rest of it."), "The first half. And more. Then the rest of it.")
+        self.hear(again, livewords_server.SECTION_MOST_S)
+        self.assertIsNone(self.pass_(again, None))
+        self.assertEqual((again.section, again.closed[-1]), ([], "Then the rest of it."))
 
     def test_a_japanese_word_asked_for_is_left_to_the_other_readers(self):
         again = self.rereader(needs_english=True)

@@ -2,6 +2,7 @@ import sys
 import unittest
 import unittest.mock
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
@@ -70,7 +71,7 @@ class TestServer(unittest.TestCase):
         made, _ = engine()
         seen = []
         made.read = lambda audio, prompt=None: seen.append((len(audio), prompt)) or {"text": "It is 水"}
-        response = client(made).post("/v1/read", params={"prompt": "What is 水?"}, headers=AUTH, content=b"\x00\x01" * 160 + b"\x00")
+        response = client(made).post("/v1/read", headers={**AUTH, "X-Prompt": quote("What is 水?")}, content=b"\x00\x01" * 160 + b"\x00")
         self.assertEqual((response.json(), seen), ({"text": "It is 水"}, [(160, "What is 水?")]))
         self.assertEqual(client(made).post("/v1/read", content=b"").status_code, 401)
 
