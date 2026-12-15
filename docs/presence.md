@@ -81,7 +81,8 @@ A picture fills the bubble's width at its own proportions, at most 260 px tall, 
 full size in the image viewer. A readout shows its first six cells, a table its first five rows and
 four columns, a list its first five rows and code or a diff its first twelve lines, the code in
 `CodeBlock.qml`. Places, commits, builds, flights, html pages and the rest are a row with their kind
-and title. A click on any of them opens it whole in the central card, a table or a page through the
+and title. Of more than two in one turn only the first is drawn and the rest are such rows, so a
+bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the
 web view. A card with any of them stays at least 20 s. None of it is ever said: `hub.visuals.unspoken`
 takes every picture out of what the voice gets (voice/ears.py `spoken`, voice/spoken.py `bare`).
 `node --test tests/presence/visuals.test.mjs` and `tests/test_bubble_visuals.py` hold it, and

@@ -319,7 +319,6 @@ Rectangle {
             }
         }
 
-        // The pictures and objects of the turn (voice/visuals.py), under its words.
         Visuals {
             width: parent.width
             style: card.style

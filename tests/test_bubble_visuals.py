@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, events, livewords, server
+from hub import brains, db, devices, events, livewords, sentences, server
 from hub import visuals as hubvisuals
 from voice import ears, presence
 from voice import spoken as kept
@@ -53,6 +53,10 @@ class TestImagesInText(unittest.TestCase):
         text = "The report is at https://example.com/report.html, see notes.png and example.com/x.png."
         self.assertEqual(hubvisuals.images_in(text), [])
 
+    def test_a_path_with_spaces_counts_in_markdown(self):
+        found = hubvisuals.images_in('![a](/srv/my shots/one 1.png) ![b](</srv/two 2.png> "title")')
+        self.assertEqual([v["path"] for v in found], ["/srv/my shots/one 1.png", "/srv/two 2.png"])
+
     def test_at_most_six(self):
         text = " ".join(f"/tmp/{n}.png" for n in range(9))
         self.assertEqual(len(hubvisuals.images_in(text)), hubvisuals.IMAGES_MOST)
@@ -80,10 +84,29 @@ class TestOfReply(unittest.TestCase):
 class TestNeverSaid(unittest.TestCase):
     def test_the_voice_never_gets_a_picture(self):
         reply = "Here is the chart ![the chart](/tmp/chart.png). The file is /tmp/b.jpeg, and https://example.com/c.png too."
-        self.assertEqual(ears.spoken(reply, None), "Here is the chart . The file is , and too.")
+        self.assertEqual(ears.spoken(reply, None), "Here is the chart. The file is, and too.")
 
     def test_a_message_read_aloud_skips_its_pictures(self):
-        self.assertEqual(kept.bare("Look ![plot](/tmp/plot.png) at **this**."), "Look   at this.")
+        self.assertEqual(kept.bare("Look ![plot](/tmp/plot.png) at **this**."), "Look at this.")
+
+    def test_a_line_that_is_only_a_picture_is_not_said(self):
+        self.assertEqual(ears.spoken("![the chart](/tmp/chart.png).", None), "")
+
+    def test_a_streamed_caption_is_never_cut_into_speech(self):
+        text = "Here it is. ![Sales. By quarter, all of it](/tmp/my charts/x.v2.png) The last is best."
+        whole = sentences.split(text)
+        self.assertEqual(whole[0], "Here it is.")
+        self.assertEqual([said for said in (ears.spoken(line, None) for line in whole) if said], ["Here it is.", "The last is best."])
+        splitter = sentences.Splitter()
+        streamed = [line for at in range(0, len(text), 3) for line in splitter.feed(text[at:at + 3])] + splitter.flush()
+        self.assertEqual(streamed, whole)
+
+    def test_a_long_run_on_goes_around_a_picture(self):
+        text = "word " * 40 + "![" + "a caption that goes on " * 4 + "](/tmp/x.png) " + "more " * 30 + "end."
+        said = " ".join(ears.spoken(line, None) for line in sentences.split(text))
+        self.assertNotIn("caption", said)
+        self.assertNotIn("/tmp", said)
+        self.assertEqual(len(said.split()), 71)
 
     def test_plain_words_and_links_are_said_as_before(self):
         self.assertEqual(ears.spoken("Read [the docs](https://example.com/docs) now.", None), "Read the docs now.")

@@ -1,8 +1,4 @@
 .pragma library
-// What a bubble draws of a turn's pictures and objects (Visuals.qml), and what the central card shows of one
-// opened whole. Pure, so tests/presence/visuals.test.mjs runs the same code in node (it drops the pragma line above).
-// A visual is a picture, {kind: "image", src, caption}, or an object the brain drew (hub/visuals.py,
-// voice/visuals.py ready()).
 
 const ROWS = 5;
 const COLUMNS = 4;
@@ -53,8 +49,6 @@ function summary(visual) {
     }
 }
 
-// What the bubble draws for one visual: {shape, ...}. shape is "image", "cells", "table", "rows", "code" or
-// "preview", the last a tappable row for what only the central card shows well. null for one it can not draw.
 function compact(visual) {
     const v = visual || {};
     if (v.kind === "image")
@@ -81,8 +75,19 @@ function compact(visual) {
     return { shape: "preview", title: text(v.title, 60) || label(v), kind: label(v), detail: text(summary(v), 120) };
 }
 
-// The central card's card for one visual opened whole ({id, kind, title, big, lines, code, page}), or null for a
-// picture, which opens in the image viewer instead.
+function row(visual) {
+    const v = visual || {};
+    if (!compact(v))
+        return null;
+    const file = v.kind === "image" ? decodeURIComponent(String(v.src).split(/[?#]/)[0].split("/").pop()) : "";
+    return { shape: "preview", title: text(v.title || v.caption, 60) || file || label(v), kind: label(v), detail: text(summary(v), 120) };
+}
+
+function laid(visuals) {
+    const all = (visuals || []).map((visual, index) => ({ visual: visual, index: index, shown: compact(visual) })).filter(e => e.shown);
+    return all.length <= 2 ? all : all.map((e, i) => i === 0 ? e : Object.assign({}, e, { shown: row(e.visual) }));
+}
+
 function full(visual, id) {
     const v = visual || {};
     const card = { id: String(id), kind: "visual", title: text(v.title, 60) || label(v), big: "", lines: [] };
@@ -125,7 +130,6 @@ function full(visual, id) {
     }
 }
 
-// A picture's height in the bubble: its own proportions at the bubble's width, never taller than `most`.
 function imageHeight(naturalWidth, naturalHeight, width, most) {
     if (!(naturalWidth > 0) || !(naturalHeight > 0))
         return 0;

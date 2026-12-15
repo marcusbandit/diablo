@@ -2208,6 +2208,8 @@ def spoken(reply, limit=SPOKEN_CHARS):
     that shows a cue in backticks, goes without. Under a limit lowered by lines already said, only whole sentences go before
     "the rest is in the chat", the cut used when the hub could not sum it up."""
     text = unmarked(str(reply))
+    if not re.search(r"\w", text):
+        return ""
     if isinstance(reply, cues.Line) and (limit is None or len(text) <= limit):
         acted = cues.Line(text, " ".join(cues.between(reply.expressive, unmarked).split()))
         return acted if cues.used(acted) == cues.used(reply) else text

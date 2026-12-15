@@ -13,7 +13,8 @@ import re
 IMAGE_TYPES = ("png", "jpg", "jpeg", "gif", "webp", "svg", "bmp")
 _EXT = "|".join(IMAGE_TYPES)
 _FENCED = re.compile(r"```.*?```", re.S)
-_MARKDOWN = re.compile(r"!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_MARKDOWN = re.compile(r"!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\n]*?))(?:\s+\"[^\"\n]*\")?\s*\)")
+_LINK = re.compile(r"(?<!!)\[([^\]\n]+)\]\([^)\n]*\)")
 _URL = re.compile(rf"(?<![\w/])(https?://[^\s()<>\"'`]+?\.(?:{_EXT})(?:\?[^\s()<>\"'`]*[^\s()<>\"'`.,;:!?])?)(?=$|[\s)\]>\"'`.,;:!?])", re.I)
 _PATH = re.compile(rf"(?<![\w/:.~-])((?:~|/)[^\s()<>\"'`]*?[^\s()<>\"'`/]\.(?:{_EXT}))(?=$|[\s)\]>\"'`.,;:!?])", re.I)
 IMAGES_MOST = 6
@@ -49,7 +50,7 @@ def images_in(text):
     text = _FENCED.sub(" ", str(text or ""))
     found = []
     for match in _MARKDOWN.finditer(text):
-        image = _image(match.group(2), match.group(1))
+        image = _image(match.group(2) or match.group(3), match.group(1))
         if image is not None:
             found.append((match.start(), image))
     rest = _MARKDOWN.sub(lambda m: " " * len(m.group(0)), text)
@@ -109,7 +110,12 @@ def of_files(records):
     return out[:IMAGES_MOST]
 
 
+def _before(pattern):
+    """The pattern with the spaces before it, so nothing is left hanging where a picture stood."""
+    return re.compile(r"[ \t]*" + pattern.pattern, pattern.flags)
+
+
 def unspoken(text):
     """The text without its pictures: no Markdown image, image address or picture path is ever said."""
-    text = _MARKDOWN.sub(" ", str(text or ""))
-    return _PATH.sub(" ", _URL.sub(" ", text))
+    text = _LINK.sub(r"\1", _before(_MARKDOWN).sub("", str(text or "")))
+    return _before(_PATH).sub("", _before(_URL).sub("", text))

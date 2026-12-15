@@ -1,9 +1,6 @@
 import QtQuick
 import "visuals.js" as Shown
 
-// A turn's pictures and objects under its words in a bubble: a picture at the bubble's width, a readout, a few
-// rows of a table or list and the head of some code drawn small, and the rest as a row to tap. A click on a
-// picture opens it full size in the image viewer; on anything else it opens whole in the central card.
 Column {
     id: visuals
 
@@ -29,7 +26,7 @@ Column {
     Repeater {
         id: repeater
 
-        model: (visuals.items ?? []).map((v, i) => ({ visual: v, index: i, shown: Shown.compact(v) })).filter(e => e.shown)
+        model: Shown.laid(visuals.items)
 
         Rectangle {
             id: box

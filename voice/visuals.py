@@ -14,6 +14,7 @@ import logging
 import mimetypes
 import os
 from pathlib import Path
+from urllib.parse import unquote
 
 import httpx
 
@@ -73,6 +74,8 @@ def _fetched(cfg, visual, client=None):
 
 def _local(path):
     target = Path(os.path.expanduser(str(path or ""))).resolve()
+    if not target.is_file():
+        target = Path(os.path.expanduser(unquote(str(path or "")))).resolve()
     kind, _ = mimetypes.guess_type(target.name)
     if not target.is_file() or not (kind or "").startswith("image/") or target.stat().st_size > IMAGE_BYTES:
         return None

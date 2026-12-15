@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/visuals.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const shown = new Function(`${source}; return { compact, full, imageHeight };`)();
+const shown = new Function(`${source}; return { compact, full, imageHeight, laid };`)();
 const caps = readFileSync(new URL("../../presence/captions.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
 const cap = new Function(`${caps}; return { mine };`)();
 
@@ -78,4 +78,14 @@ test("his own words carry the pictures he sent", () => {
     const pictures = [{ kind: "image", src: "file:///tmp/p.png", caption: "" }];
     assert.deepEqual(cap.mine({ id: "u1", text: "What is this?", state: "final", visuals: pictures }, 100).visuals, pictures);
     assert.deepEqual(cap.mine({ id: "u1", text: "Hi", state: "live" }, 100).visuals, []);
+});
+
+test("one or two are drawn as they are, of more only the first and the rest are rows", () => {
+    const picture = { kind: "image", src: "file:///tmp/my%20plan.png", caption: "" };
+    const list = { kind: "list", title: "Next", items: [{ title: "Milk" }] };
+    const shapes = visuals => shown.laid(visuals).map(e => [e.index, e.shown.shape]);
+    assert.deepEqual(shapes([picture, list]), [[0, "image"], [1, "rows"]]);
+    assert.deepEqual(shapes([list, {}, picture, list]), [[0, "rows"], [2, "preview"], [3, "preview"]]);
+    assert.deepEqual(shown.laid([list, picture, list])[1].shown, { shape: "preview", title: "my plan.png", kind: "Picture", detail: "" });
+    assert.deepEqual(shown.laid(undefined), []);
 });
