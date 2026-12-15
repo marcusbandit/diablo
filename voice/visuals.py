@@ -49,6 +49,7 @@ def _fetched(cfg, visual, client=None):
     CACHE.mkdir(parents=True, exist_ok=True)
     found = next(iter(sorted(CACHE.glob(f"{file_id}.*"))), None)
     if found is not None:
+        found.touch()
         return found
     url = f"{cfg['hub_url'].rstrip('/')}/v1/files/{file_id}"
     try:
@@ -65,7 +66,7 @@ def _fetched(cfg, visual, client=None):
     if not kind.startswith("image/") and suffix not in SUFFIXES.values():
         return None
     target = CACHE / f"{file_id}{suffix}"
-    tmp = target.with_suffix(".part")
+    tmp = CACHE / f".{file_id}.{os.getpid()}.part"
     tmp.write_bytes(reply.content)
     tmp.replace(target)
     _keep_newest(CACHE, "*.*", KEEP_IMAGES)
@@ -97,7 +98,9 @@ def page(text, title=""):
     folder = presence.STATE_DIR / "pages"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"visual{hashlib.sha256(text.encode()).hexdigest()[:20]}.html"
-    if not path.exists():
+    if path.exists():
+        path.touch()
+    else:
         path.write_text(text)
     _keep_newest(folder, "visual*.html", KEEP_PAGES)
     return str(path)

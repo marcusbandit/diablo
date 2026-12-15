@@ -75,11 +75,20 @@ function compact(visual) {
     return { shape: "preview", title: text(v.title, 60) || label(v), kind: label(v), detail: text(summary(v), 120) };
 }
 
+function fileName(src) {
+    const name = String(src ?? "").split(/[?#]/)[0].split("/").pop();
+    try {
+        return decodeURIComponent(name);
+    } catch (error) {
+        return name;
+    }
+}
+
 function row(visual) {
     const v = visual || {};
     if (!compact(v))
         return null;
-    const file = v.kind === "image" ? decodeURIComponent(String(v.src).split(/[?#]/)[0].split("/").pop()) : "";
+    const file = v.kind === "image" ? fileName(v.src) : "";
     return { shape: "preview", title: text(v.title || v.caption, 60) || file || label(v), kind: label(v), detail: text(summary(v), 120) };
 }
 

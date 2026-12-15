@@ -2202,8 +2202,8 @@ def intro_first(gate, on_say):
 
 
 def shows_drawings(origin):
-    """Whether a diagram drawn on the screen also goes into the chat: not on Telegram and not
-    spoken, which never show pages."""
+    """Whether a diagram drawn on the screen also goes into the chat: not on Telegram, which
+    shows no pages, and not spoken, where the screen has it already."""
     from . import deliver
 
     return not deliver.from_telegram(origin) and not spoken(origin)

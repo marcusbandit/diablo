@@ -77,6 +77,8 @@ that turn, whether it is up yet or not). They fetch a picture from the hub's fil
 table under `pages/`. Pictures he sends with his own line come with the hub's `final` live_words
 event, and `busy.py` fetches them the same way before his bubble shows them.
 
+An answer that is only a picture, with nothing to say, gets a card for it alone.
+
 A picture fills the bubble's width at its own proportions, at most 260 px tall, and a click opens it
 full size in the image viewer. A readout shows its first six cells, a table its first five rows and
 four columns, a list its first five rows and code or a diff its first twelve lines, the code in
@@ -84,7 +86,8 @@ four columns, a list its first five rows and code or a diff its first twelve lin
 and title. Of more than two in one turn only the first is drawn and the rest are such rows, so a
 bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the
 web view. A card with any of them stays at least 20 s. None of it is ever said: `hub.visuals.unspoken`
-takes every picture out of what the voice gets (voice/ears.py `spoken`, voice/spoken.py `bare`).
+takes every picture out of what a voice gets (voice/ears.py `spoken`, voice/spoken.py `bare`, and hub/tts.py
+`speak` for the phone and voice notes).
 `node --test tests/presence/visuals.test.mjs` and `tests/test_bubble_visuals.py` hold it, and
 `shellcheck.py` draws both bubbles with a picture.
 

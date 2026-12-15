@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, events, livewords, sentences, server
+from hub import brains, cues, db, devices, events, livewords, sentences, server, tts
 from hub import visuals as hubvisuals
 from voice import ears, presence
 from voice import spoken as kept
@@ -107,6 +107,19 @@ class TestNeverSaid(unittest.TestCase):
         self.assertNotIn("caption", said)
         self.assertNotIn("/tmp", said)
         self.assertEqual(len(said.split()), 71)
+
+    def test_the_phone_and_a_voice_note_skip_pictures_too(self):
+        said = []
+        with mock.patch.object(tts.voices, "order", lambda *_, **__: ["fish"]), \
+                mock.patch.object(tts.usage, "is_out", return_value=False), \
+                mock.patch.object(tts, "_runs", lambda text, *_: said.append(text) or b"wav"):
+            tts.speak(cues.read("[laughs] The chart ![Sales](/tmp/chart.png) is up."))
+            tts.speak("Nothing to see.")
+            with self.assertRaises(RuntimeError):
+                tts.speak("![Sales](/tmp/chart.png)")
+        self.assertEqual(said, ["The chart is up.", "Nothing to see."])
+        self.assertNotIn("chart.png", said[0].expressive)
+        self.assertTrue(said[0].expressive.startswith("[laughs]"))
 
     def test_plain_words_and_links_are_said_as_before(self):
         self.assertEqual(ears.spoken("Read [the docs](https://example.com/docs) now.", None), "Read the docs now.")
@@ -211,6 +224,21 @@ class TestReady(Disk):
         visuals.ready(CFG, [{"kind": "image", "file": "f1"}], client=hub)
         self.assertEqual(len(hub.asked), 1, "a picture fetched once is kept")
 
+    def test_a_picture_half_written_is_never_taken_for_a_whole_one(self):
+        cache = self.root / "cache"
+        cache.mkdir()
+        replace = Path.replace
+        seen = []
+
+        def replacing(path, target):
+            seen.append([p.name for p in cache.glob("f1.*")])
+            return replace(path, target)
+        with mock.patch.object(Path, "replace", replacing):
+            visuals.ready(CFG, [{"kind": "image", "file": "f1"}], client=Hub({"f1": PNG}))
+            feed.fetch_picture("http://hub.example.com:8755", {}, {"file": "f1b"}, lambda request, timeout=None: Opened(PNG))
+        self.assertEqual(seen, [[], ["f1.png"]])
+        self.assertEqual(sorted(p.name for p in cache.iterdir()), ["f1.png", "f1b.png"])
+
     def test_what_is_not_here_is_left_out(self):
         (self.root / "notes.txt").write_text("hi")
         out = visuals.ready(CFG, [{"kind": "image", "path": "/nowhere/x.png"}, {"kind": "image", "path": str(self.root / "notes.txt")},
@@ -280,6 +308,20 @@ class TestOnTheCard(Disk):
         self.assertEqual(len(started), 1)
         started[0]()
         self.assertEqual(self.cards()[0]["visuals"], [{"kind": "image", "src": here.as_uri(), "caption": ""}])
+
+    def test_an_answer_that_is_only_a_picture_gets_a_card_of_its_own(self):
+        tl = ears.timeline.Timeline()
+        shown = [{"kind": "image", "url": "https://example.com/a.png", "caption": "Plan"}]
+        with mock.patch.object(ears.threading, "Thread", lambda target, **_: mock.Mock(start=target)):
+            tl.note(client_id="ears-1")
+            ears.show_visuals(CFG, tl, {"reply": "Here it is, sir.", "visuals": shown})
+            self.assertFalse((self.root / "presence.json").exists(), "its card comes with his first words")
+            tl.note(client_id="ears-2")
+            ears.show_visuals(CFG, tl, {"reply": "![Plan](https://example.com/a.png)", "persona": "milim", "visuals": shown})
+        card, = self.cards()
+        self.assertEqual((card["turn"], card["persona"], card["lines"]), ("ears-2", "milim", []))
+        self.assertEqual(card["visuals"], [{"kind": "image", "src": "https://example.com/a.png", "caption": "Plan"}])
+        self.assertNotIn("voiced", card)
 
 
 class Opened:

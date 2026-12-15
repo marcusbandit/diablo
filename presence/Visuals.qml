@@ -8,6 +8,7 @@ Column {
     required property var items
     property string owner: ""
     property real imageMost: 260
+    readonly property string drawn: JSON.stringify(visuals.items ?? [])
     signal open(var card)
 
     spacing: 8
@@ -26,7 +27,7 @@ Column {
     Repeater {
         id: repeater
 
-        model: Shown.laid(visuals.items)
+        model: Shown.laid(JSON.parse(visuals.drawn))
 
         Rectangle {
             id: box

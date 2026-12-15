@@ -728,6 +728,7 @@ def fetch_picture(base, headers, visual, opener=urllib.request.urlopen):
     CACHE.mkdir(parents=True, exist_ok=True)
     found = next(iter(sorted(CACHE.glob(f"{file_id}.*"))), None)
     if found is not None:
+        found.touch()
         return found
     with opener(urllib.request.Request(f"{base}/v1/files/{file_id}", headers=headers), timeout=20) as reply:
         data = reply.read(IMAGE_BYTES + 1)
@@ -736,7 +737,7 @@ def fetch_picture(base, headers, visual, opener=urllib.request.urlopen):
     if len(data) > IMAGE_BYTES or suffix not in SUFFIXES.values():
         return None
     target = CACHE / f"{file_id}{suffix}"
-    tmp = target.with_suffix(".part")
+    tmp = CACHE / f".{file_id}.{os.getpid()}.part"
     tmp.write_bytes(data)
     tmp.replace(target)
     for stale in sorted(CACHE.glob("*.*"), key=lambda p: p.stat().st_mtime)[:-KEEP_IMAGES]:

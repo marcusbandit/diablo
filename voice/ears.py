@@ -2112,14 +2112,18 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
 
 def show_visuals(cfg, tl, found):
     """The pictures and objects of the answer (hub/visuals.py) onto its reply card, fetched and written out
-    beside the answer so its first line is never held for them."""
+    beside the answer so its first line is never held for them. An answer with nothing to say, only a picture,
+    gets a card for them alone."""
     shown, turn = found.get("visuals"), tl.info.get("client_id")
     if not shown or not turn:
         return
 
     def run():
         try:
-            presence.attach(turn, visuals.ready(cfg, shown))
+            ready = visuals.ready(cfg, shown)
+            if ready and not presence.attach(turn, ready) and not spoken(found.get("reply") or "", None):
+                persona = personas.valid(found.get("persona")) or personas.DIABLO
+                presence.show(personas.name(persona), kind="reply", ttl=presence.VISUAL_TTL_S, persona=persona, turn=turn)
         except Exception:
             log.exception("the answer's visuals could not be shown")
     threading.Thread(target=run, name="visuals", daemon=True).start()

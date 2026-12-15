@@ -88,4 +88,6 @@ test("one or two are drawn as they are, of more only the first and the rest are 
     assert.deepEqual(shapes([list, {}, picture, list]), [[0, "rows"], [2, "preview"], [3, "preview"]]);
     assert.deepEqual(shown.laid([list, picture, list])[1].shown, { shape: "preview", title: "my plan.png", kind: "Picture", detail: "" });
     assert.deepEqual(shown.laid(undefined), []);
+    const odd = { kind: "image", src: "https://example.com/100%.png", caption: "" };
+    assert.equal(shown.laid([list, odd, list])[1].shown.title, "100%.png", "an address that is not encoded well still gets its name");
 });
