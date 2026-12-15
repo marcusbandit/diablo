@@ -129,6 +129,10 @@ class ChatIn(BaseModel):
     # decides whatever the subject; from any other client it only wins for Milim. Left out, the
     # hub picks by a name that opens the words, then by the kind of request (hub/personas.py).
     persona: Optional[str] = None
+    # Who the app's agent picker stands on, "diablo" or "milim". The line goes to that one whatever it
+    # is about, unless it opens with the other one's name, and answers only that one's questions. It
+    # never counts as spoken. Left out, the picker is on automatic and the hub decides as above.
+    agent: Optional[str] = None
     # Where he is in the app as he speaks: the page, then the sheet or field open on it, as short
     # parts ("Workout", "Logging Pull-ups", "Weight field"). Read as data, never as orders.
     where: Optional[list[str]] = None
@@ -1098,7 +1102,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
     quiet = aloud is not None and aloud.quiet
     window = aloud.persona if quiet else None
-    to = window or (personas.valid(body.persona) if source == "voice" else None)
+    words = files.unmarked(attached, text)
+    picked = personas.picked(words, body.agent)
+    to = window or (personas.valid(body.persona) if source == "voice" else None) or picked
+    own = (window or picked) in (None, personas.DIABLO)
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
@@ -1109,10 +1116,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             return practised
     if plain_line:
         interviewed = await interview_turn(text, body, source, section) \
-            if source in interview.HIS and window in (None, personas.DIABLO) else None
+            if source in interview.HIS and own else None
         if interviewed is not None:
             return interviewed
-        reminded = await reminder_turn(text, body, source, caller) if window in (None, personas.DIABLO) else None
+        reminded = await reminder_turn(text, body, source, caller) if own else None
         if reminded is not None:
             return reminded
         later = await put_off_turn(text, body, source, section, to)
@@ -1127,10 +1134,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None and not body.continues:
-        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window, to=to)
+        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window or picked, to=to)
         if quick is not None:
             return quick
-        carded = None if quiet else await workout_card_turn(conv, text, body, source, section)
+        carded = None if quiet else await workout_card_turn(conv, text, body, source, section, picked)
         if carded is not None:
             return carded
     left_open = None
@@ -1142,10 +1149,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached and not body.continues:
         found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
-                                                   spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None),
+                                                   spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
                                                    unheard=await asyncio.to_thread(followup.unheard, body.unsaid, section["id"]) if body.unsaid else (),
-                                                   window=window, called=to)
+                                                   window=window or picked, called=to)
         if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
@@ -1153,9 +1160,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if question is not None:
         persona = personas.of_message(question)
     else:
-        words = files.unmarked(attached, text)
         addressed = body.persona or (aloud.persona if aloud is not None and answering is None else None)
-        persona = (None if answering is not None else replies.persona_for(replied, words, addressed)) or \
+        persona = picked or (None if answering is not None else replies.persona_for(replied, words, addressed)) or \
             questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
     if question is not None:
         user_id = question["id"]
@@ -1774,11 +1780,13 @@ async def finish_turn(text, body, source, section, caller):
             "objects": [], "threads": [], "persona": personas.DIABLO}
 
 
-async def workout_card_turn(conv, text, body, source, section):
+async def workout_card_turn(conv, text, body, source, section, persona=None):
     """ "Start the timer", "pause", "snooze this for five minutes" while the workout card is up on
     the desk: sent to the card here with no brain turn (hub/cardwords.py). None when the line is not
     one, no card is up, a question waits for its answer, or the desk's ears have gone quiet (the
-    desk is likely off, so the line goes to the brain without waiting on ssh)."""
+    desk is likely off, so the line goes to the brain without waiting on ssh). persona is the one he
+    picked in the app, whose line it then stays."""
+    persona = personas.of(persona)
     if conv != brains.MAIN or cardwords.command(text) is None or questions.live(conv):
         return None
     age = selfrestart.ears_view().get("age")
@@ -1791,13 +1799,13 @@ async def workout_card_turn(conv, text, body, source, section):
         return None
     where = {"kind": "turn", "section": section["id"], "source": source}
     user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
-                                                                "persona": personas.DIABLO}))
+                                                                "persona": persona}))
     meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "workout",
-            "persona": personas.DIABLO}
+            "persona": persona}
     reply_id = db.add_message(source, "assistant", line, meta)
     publish(dict(where, state="done", id=reply_id))
     return {"reply": line, "backend": "workout", "id": reply_id, "section": section["id"], "user_id": user_id,
-            "objects": [], "threads": [], "persona": personas.DIABLO}
+            "objects": [], "threads": [], "persona": persona}
 
 
 CARD_EARS_FRESH_S = 60
