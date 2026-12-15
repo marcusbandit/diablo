@@ -278,6 +278,8 @@ export class FakeHub {
   reads: Record<string, number> = {};
   readsMissing = false;
   coach = new FakeCoach();
+  /** What each practice call said of who heard the line. */
+  answeredBy: unknown[] = [];
   wordsAsked: string[][] = [];
   wordAsked: string[] = [];
   sttHeard: { bytes: number; caller: string }[] = [];
@@ -748,7 +750,8 @@ export class FakeHub {
     if (path === "/v1/coach/words") return this.json(this.coach.words());
     const coach = path.match(/^\/v1\/coach\/(start|stop|answer)$/);
     if (coach && req.method === "POST") {
-      const body = (await req.json().catch(() => ({}))) as { text?: string };
+      const body = (await req.json().catch(() => ({}))) as { text?: string; spoken?: unknown };
+      this.answeredBy.push(body.spoken ?? null);
       const out = this.coach.take(coach[1], body.text ?? "");
       this.push({ kind: "coach", state: this.coach.on ? "asking" : "ended" });
       return this.json(out);

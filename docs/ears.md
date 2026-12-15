@@ -203,7 +203,8 @@ it, or he goes quiet.
   written them anew (`GET /v1/coach/ahead`).
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
   matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
-  line that only repeats the question, so the meaning can still follow, 0.9 s after a no, and 9 s after a hum. That first
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no, and 9 s after a hum. The phone
+  goes by the same rules (docs/stt.md, "An answer said to a phone"). A sentence with another particle or ending than asked for is never settled. That first
   unsettled reading goes to `POST /v1/coach/peek`, so the tutor's reply is under way by then. Both it and the answer carry
   every way the line was heard (`heard`, docs/stt.md).
 - Every line of his goes to the hub, which always has something to say to it. Only a window without words

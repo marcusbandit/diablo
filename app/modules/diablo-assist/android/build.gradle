@@ -82,6 +82,9 @@ android {
 dependencies {
   // Runs the desk's wake word models (openWakeWord features and his trained names) on the phone.
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
+  // His words in practice as he says them, from Google's speech model on the phone (PhoneModel.kt).
+  implementation 'com.google.mlkit:genai-speech-recognition:1.0.0-beta1'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.json:json:20240303'
 }

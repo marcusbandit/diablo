@@ -1,5 +1,6 @@
 import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
 import type { Persona } from "../persona";
+import type { Spoken } from "../practiceVoice.types";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -263,9 +264,10 @@ export class Hub {
     await this.call("POST", "/v1/coach/stop");
   }
 
-  /** An answer to the open practice question, typed or said. other is true when the line is not practice, so it belongs in the chat; reply is what the coach says back. */
-  async answerPractice(text: string, item: string, clientId: string, source: string): Promise<{ other: boolean; reply: string; persona: string | null }> {
-    const out = await this.call<{ other?: boolean; reply?: unknown; persona?: unknown }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source }, { timeoutMs: PRACTICE });
+  /** An answer to the open practice question, typed or said. other is true when the line is not practice, so it belongs in the chat; reply is what the coach says back. spoken says what heard a line he said, for the hub's log. */
+  async answerPractice(text: string, item: string, clientId: string, source: string, spoken?: Spoken | null): Promise<{ other: boolean; reply: string; persona: string | null }> {
+    const timed = spoken ? { spoken: { by: spoken.by, words_ms: spoken.wordsMs, sent_ms: Math.max(spoken.wordsMs, Date.now() - spoken.ended) } } : {};
+    const out = await this.call<{ other?: boolean; reply?: unknown; persona?: unknown }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source, ...timed }, { timeoutMs: PRACTICE });
     return { other: out.other === true, reply: typeof out.reply === "string" ? out.reply : "", persona: typeof out.persona === "string" ? out.persona : null };
   }
 

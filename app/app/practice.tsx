@@ -15,6 +15,7 @@ import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
 import { effective, toSay } from "../src/practiceIO";
 import { ears } from "../src/practiceVoice";
+import type { Spoken } from "../src/practiceVoice.types";
 import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, type Standing, type Was, withLive, type Word, type Words } from "../src/practice";
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state, type } from "../src/tokens";
@@ -228,17 +229,17 @@ export default function PracticeRoom() {
     ears.hush();
     void run(() => engine.stopPractice());
   };
-  const answer = async (raw: string) => {
+  const answer = async (raw: string, spoken?: Spoken | null) => {
     const text = raw.trim();
     if (!text || busy) return;
-    const took = await run(() => engine.answerPractice(text, open?.id ?? ""));
+    const took = await run(() => engine.answerPractice(text, open?.id ?? "", spoken));
     if (!took) return setDraft((cur) => cur || text);
     if (took.other) {
       void engine.send(text, undefined, undefined, undefined, undefined, undefined, agent);
       if (!split) openTalk();
     } else say(took.reply, took.persona);
   };
-  const voice = useAnswerMic(heard.speaking, (text) => void answer(text));
+  const voice = useAnswerMic(heard.speaking, p?.session?.open ?? null, (text, spoken) => void answer(text, spoken));
   const submit = () => {
     const text = draft;
     setDraft("");

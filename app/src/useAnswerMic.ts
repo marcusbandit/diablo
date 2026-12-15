@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 
 import { hearing, MIC_OFF, mic as step, type Mic } from "./practiceIO";
 import { ears, type Listen } from "./practiceVoice";
+import type { Asked, Spoken } from "./practiceVoice.types";
 
 /** Waits until the coach has stopped talking, so the microphone never hears it. */
 function quiet(): Promise<void> {
@@ -24,15 +25,18 @@ export type Said = "unheard" | "failed" | null;
 
 /**
  * His voice as an answer: a tap opens the microphone, it stays open through his pauses, a second tap sends
- * what he said. The coach is hushed first. onText gets the words once they are written down.
+ * what he said. The coach is hushed first. onText gets the words once they are written down, with what heard
+ * them. asked is the question that is open.
  */
-export function useAnswerMic(speaking: boolean, onText: (text: string) => void) {
+export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (text: string, spoken: Spoken | null) => void) {
   const [now, send] = useReducer(step, speaking ? ({ phase: "ready" } as Mic) : MIC_OFF);
   const [said, setSaid] = useState<Said>(null);
   const live = useRef<Listen | null>(null);
   const wanted = useRef(0);
   const text = useRef(onText);
   text.current = onText;
+  const question = useRef(asked);
+  question.current = asked;
   const saying = useSyncExternalStore(ears.saying.subscribe, ears.saying.get, () => false);
 
   useEffect(() => {
@@ -72,13 +76,13 @@ export function useAnswerMic(speaking: boolean, onText: (text: string) => void) 
     ears.hush();
     live.current = ears.hear({
       heard: (phase, heard) => send({ kind: "heard", phase, text: heard }),
-      done: (words, why) => {
+      done: (words, why, spoken) => {
         live.current = null;
         send({ kind: "finished" });
-        if (words) text.current(words);
+        if (words) text.current(words, spoken ?? null);
         else setSaid(why ? "failed" : "unheard");
       },
-    });
+    }, question.current);
   }, []);
 
   const press = useCallback(() => {

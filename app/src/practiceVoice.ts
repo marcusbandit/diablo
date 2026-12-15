@@ -1,7 +1,7 @@
 import { PermissionsAndroid, Platform } from "react-native";
 
 import { assist } from "../modules/diablo-assist";
-import type { Allowed, Ears, Hear, Listen } from "./practiceVoice.types";
+import type { Allowed, Asked, Ears, Hear, Listen } from "./practiceVoice.types";
 
 export type { Allowed, Ears, Hear, Listen } from "./practiceVoice.types";
 
@@ -12,7 +12,7 @@ async function allowed(): Promise<Allowed> {
   return answer === "granted" ? "yes" : answer === "never_ask_again" ? "never" : "no";
 }
 
-function hear(on: Hear): Listen {
+function hear(on: Hear, asked?: Asked | null): Listen {
   let live = true;
   let begun = false;
   const stop = () => {
@@ -31,12 +31,12 @@ function hear(on: Hear): Listen {
     begun = true;
     on.heard(now.phase === "listening" ? "listening" : "thinking", now.heard);
   });
-  const done = assist.talk.dictated((text, why) => {
+  const done = assist.talk.dictated((text, why, spoken) => {
     if (!live) return;
     stop();
-    on.done(text, why);
+    on.done(text, why, spoken);
   });
-  assist.talk.dictate(true);
+  assist.talk.dictate(true, asked ?? undefined);
   return {
     finish: () => assist.talk.finish(),
     stop: () => {

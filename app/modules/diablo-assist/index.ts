@@ -23,17 +23,22 @@ export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking"
 /** What reading replies aloud is doing: nothing, waiting for a reply or its voice, or speaking. */
 export type AloudPhase = "idle" | "waiting" | "speaking";
 
+/** The practice question a dictated line answers, and the language the hub expects it in, when the hub says. */
+type Asked = { id: string; hear?: string };
+type Dictated = { text: string; why?: string | null; by?: string | null; ended?: number | null; wordsMs?: number | null };
+type SpokenBy = { by: string; ended: number; wordsMs: number };
+
 type Native = {
   talkNow(): TalkNow;
   talkHear(): Promise<void>;
-  talkDictate?(patient?: boolean): Promise<void>;
+  talkDictate?(patient?: boolean, item?: string | null, hear?: string | null): Promise<void>;
   talkStopDictating?(): Promise<void>;
   talkFinish(): Promise<void>;
   talkStopSpeaking(): Promise<void>;
   talkQuiet(): Promise<void>;
   talkLevel(): number;
   addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
-  addListener(event: "onDictated", fn: (out: { text: string; why?: string | null }) => void): { remove(): void };
+  addListener(event: "onDictated", fn: (out: Dictated) => void): { remove(): void };
   addListener(event: "onAloud", fn: (now: { phase: AloudPhase }) => void): { remove(): void };
   addListener(event: "onAloudTick", fn: () => void): { remove(): void };
   aloudNow?(): AloudPhase;
@@ -79,9 +84,10 @@ export const assist = {
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
     /** Dictation for a text field: one line heard, its words handed back, nothing sent to him. */
     canDictate: native?.talkDictate != null,
-    dictate: (patient = false) => void native?.talkDictate?.(patient).catch(() => undefined),
+    dictate: (patient = false, answers?: Asked) => void native?.talkDictate?.(patient, answers?.id ?? null, answers?.hear ?? null).catch(() => undefined),
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
-    dictated: (fn: (text: string, why: string | null) => void) => native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null)) ?? { remove() {} },
+    dictated: (fn: (text: string, why: string | null, spoken: SpokenBy | null) => void) =>
+      native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null, out.by && out.ended != null ? { by: out.by, ended: out.ended, wordsMs: out.wordsMs ?? 0 } : null)) ?? { remove() {} },
   },
   /** Replies to lines sent from the app itself, read out loud through the phone's media output. */
   aloud: {

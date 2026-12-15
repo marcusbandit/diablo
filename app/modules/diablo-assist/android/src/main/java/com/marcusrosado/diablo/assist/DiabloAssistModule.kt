@@ -19,7 +19,9 @@ class DiabloAssistModule : Module() {
 
   private val onTalk: (Talk.Now) -> Unit = { sendEvent("onTalk", talkMap(it)) }
 
-  private val onDictated: (String, String?) -> Unit = { text, why -> sendEvent("onDictated", mapOf("text" to text, "why" to why)) }
+  private val onDictated: (String, String?, Timed?) -> Unit = { text, why, timed ->
+    sendEvent("onDictated", mapOf("text" to text, "why" to why, "by" to timed?.by, "ended" to timed?.endedAt?.toDouble(), "wordsMs" to timed?.wordsMs?.toDouble()))
+  }
 
   private val onAloud: (Aloud.Phase) -> Unit = { sendEvent("onAloud", mapOf("phase" to it.name.lowercase())) }
 
@@ -86,8 +88,11 @@ class DiabloAssistModule : Module() {
       Talk.hear(context)
     }.runOnQueue(Queues.MAIN)
 
-    // The composer's mic: one line heard, its words back to the field, nothing sent.
-    AsyncFunction("talkDictate") { patient: Boolean? -> Talk.dictate(context, patient == true) }.runOnQueue(Queues.MAIN)
+    // The composer's mic: one line heard, its words back to the field, nothing sent. On the practice page the
+    // question it answers goes along, and the language the hub expects.
+    AsyncFunction("talkDictate") { patient: Boolean?, item: String?, hear: String? ->
+      Talk.dictate(context, patient == true, Question.of(item, hear))
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("talkStopDictating") { Talk.stopDictating() }.runOnQueue(Queues.MAIN)
 
