@@ -268,7 +268,8 @@ class LoopBase(unittest.TestCase):
         settings.set_setting("proactive.night", "off")
         settings.set_setting("checkins.meal_gap_h", "4")
         if self.USUAL_IS_NOW:
-            patch = mock.patch.object(checkins, "usual_minutes", return_value=(T0 - meals.day_start(T0)) / 60 - 61)
+            patch = mock.patch.object(checkins, "usual_minutes",
+                                      side_effect=lambda cfg, now: (now - meals.day_start(now)) / 60 - 61)
             patch.start()
             self.addCleanup(patch.stop)
         self.said = []
@@ -506,6 +507,12 @@ class ServerCase(LoopBase):
         patch.start()
         self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
+
+    def test_the_usual_time_has_just_passed_on_both_sides_of_the_day_roll(self):
+        roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
+        db.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([roll - 30, roll + 30])
+        self.assertEqual(checkins.meal_asked_at(self.state), roll + 30)
 
     def test_a_spoken_not_yet_is_answered_in_milims_voice(self):
         db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
