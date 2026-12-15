@@ -12,6 +12,7 @@ from . import cues, fishaudio, personas, pronunciation, saying, settings, speech
 log = logging.getLogger("diablo.tts")
 
 CARTESIA_BASE = "https://api.cartesia.ai"
+GAP_S = 0.35
 
 def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO):
     """(pcm, words) of one request on Cartesia's streaming endpoint, raw 16 bit at
@@ -189,6 +190,22 @@ def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia", 
     if sent is not None:
         sent.append(voiced.row("".join(run for _, run in runs), "cartesia", settings.get("tts_model") or "sonic-latest"))
     return _wav_of(pcm)
+
+
+def around(before, sound, after, *said):
+    """A line with a recording in its middle, a wav of one go: before and after in the voice of speak(), which gets said. The
+    recording is left out when it does not go at their rate."""
+    found, parts, fmt = _pcm(sound), [], None
+    for text in (before, None, after):
+        if text is None:
+            parts.append(found)
+        elif str(text).strip():
+            parts.append(_pcm(speak(text, *said)))
+            fmt = parts[-1] and parts[-1][0][:16]
+    if fmt is None or None in parts[:1] + parts[2:]:
+        raise RuntimeError("no voice could say the line")
+    still = bytes(int(speechjoin.RATE * GAP_S) * 2)
+    return _wav(fmt, still.join(part[1] for part in parts if part and part[0][:16] == fmt))
 
 
 def available():

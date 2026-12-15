@@ -4125,6 +4125,10 @@ class PracticeDesk:
         ready = [line for line in (*item.get("ahead", []), item.get("filler")) if line]
         self.speaker.keep_ready([practice_lines.calmly(line) for line in ready], self.cfg())
         self.opened = item.get("id")
+        model = str((item.get("tone") or {}).get("model") or "")
+        if model and item.get("line"):
+            cfg = self.cfg()
+            self.speaker.keep_recording(practice_lines.calmly(f"{item['line']}。"), lambda: hubclient.practice_model(cfg, model), cfg)
         if item.get("ahead") and item.get("status") == "asking":
             threading.Thread(target=self.think_ahead, args=(item, ready), name="practice-ahead", daemon=True).start()
 
@@ -4225,6 +4229,8 @@ class PracticeDesk:
         tl.mark("text")
         tl.note(text=text, heard=self.readings.get(text) or [], stt_reused=heard.text is not None, recording=recordings.keep(audio, text, "practice", False))
         log.info("practice heard: %s", text)
+        if text.strip() and str(cfg.get("japanese.accent") or "on").lower() != "off":
+            hubclient.practice_voice(cfg, text, wake.wav_bytes(audio))
         return practice.Answer(text, tl=tl, readings=self.readings.get(text) or ())
 
     def send(self, item, heard):

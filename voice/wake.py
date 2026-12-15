@@ -26,6 +26,7 @@ they always have, and Milim's under DATA/milim. The ears run every trained one o
 audio (Detector) and know which name fired. Each name's takes train the other as a near miss.
 """
 
+import io
 import itertools
 import json
 import logging
@@ -160,11 +161,21 @@ def read_wav(path):
     return audio
 
 
+def wav_bytes(audio, rate=RATE):
+    held = io.BytesIO()
+    _wave_into(held, audio, rate)
+    return held.getvalue()
+
+
 def write_wav(path, audio, rate=RATE):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _wave_into(str(path), audio, rate)
+
+
+def _wave_into(target, audio, rate):
     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
-    with wave.open(str(path), "wb") as handle:
+    with wave.open(target, "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(rate)

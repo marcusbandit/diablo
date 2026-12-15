@@ -180,6 +180,12 @@ def work(pairs):
     return len(left)
 
 
+def once(line, reading):
+    """The contour of a line of his own, worked out now and not kept, or None. It takes a second or two, so never in a
+    turn of his."""
+    return of(line, reading) or _ask([[line, reading]])[0] or None
+
+
 def learn(pairs, mark):
     """Has the lines that pairs() gives worked out on a thread, once for each mark. After a failure it
     waits RETRY_S."""

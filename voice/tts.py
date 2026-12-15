@@ -322,6 +322,27 @@ class Speaker:
             if ready.get(key) is not made:
                 fishaudio.PLACES.drop(made["turn"])
 
+    def keep_recording(self, line, fetch, cfg):
+        """Has a line said by a recording, the wav fetch() gives, instead of the voice: it goes beside the lines of keep_ready()
+        and is gone with them. The voice says the line itself when there is no recording."""
+        made = {"done": threading.Event(), "face": None, "turn": slots.Turn(ahead=True)}
+
+        def get():
+            try:
+                found = fetch()
+                if found:
+                    face = dict(mouth.face_for(line, found, load=False))
+                    face["caption"] = {"text": line, **captions.timed(line, mouth.seconds(found), face.get("pieces"))}
+                    face["feelings"] = []
+                    made["face"] = TimedWav(found), face
+            except Exception:
+                log.exception("could not take a recording for a line")
+            finally:
+                made["done"].set()
+
+        self._ready = {**self._ready, self._ready_key(line, cfg): made}
+        threading.Thread(target=get, daemon=True, name="recording").start()
+
     def _make_ready(self, line, cfg):
         made, who = {"done": threading.Event(), "face": None, "turn": slots.Turn(ahead=True)}, self.persona
         named = dict(self.voices.get(who, {}))

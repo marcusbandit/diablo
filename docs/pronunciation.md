@@ -1,8 +1,20 @@
 # How his Japanese sounds
 
 Coach mode (docs/voice.md) teaches what words mean and how to find them. This is the other half: whether he said them
-the way they are said in Tokyo. A recording of a line is measured and held against the pitch accent the practice card draws
-(hub/pitch.py), by a small service beside the standby hub.
+the way they are said in Tokyo. While the lesson goes on, the recording of what he said is measured in the
+background, held against the pitch accent the practice card draws, and at a gap between two questions he hears what was
+off, how to put it right, and the line said right, and may try it again.
+
+```
+phone ─ POST /v1/stt (the clip is there already) ─┐
+ears ── POST /v1/coach/voice ─────────────────────┤
+                                                  ▼
+hub/practice.py ── what the line was ──▶ hub/accent.py ── POST /judge ──▶ accent/service.py (diablo-accent)
+                                          queue of 4, one thread           on the standby hub's box, tailnet only
+                                                  │
+hub/accent_lesson.py ◀── what was measured ───────┘
+   one thing, one fix, a drawing ──▶ the next gap
+```
 
 ## The measurement
 
@@ -110,3 +122,23 @@ hour without a request the process ends and systemd starts an empty one, which t
 **The line said right** is a native recording when there is one of that word that the check itself finds right, and else Open JTalk's
 voice with its pitch drawn anew from the steps on the card, again only when the check finds it right. Where
 neither passes, he hears no model and the lesson says the words alone.
+
+## In the lesson
+
+- **The lesson never waits.** The clip and the line meet in `hub/accent.py` by their words, go on a queue of four and one
+  thread asks the service. Away, slow or busy, the clip is dropped and nothing is tried twice; after a failure the service is
+  left alone for a minute.
+- **The recording is never written down.** It is in memory until it has been looked at, 45 seconds at most. `japanese_said` keeps
+  what was measured: the word, right or not, what was off, and the drawing. A clip without a verdict leaves nothing.
+- **One thing at a time.** Of what was off he hears the one that changes the word most: where the voice falls goes before
+  stress, and that before a length. It is told when it is beyond doubt (97%) or the same thing was off before, at a gap between
+  questions, at most once in 4 questions and 90 seconds. Older than 4 minutes it is let go.
+- **The question that was ready stays ready.** The try stands between two questions, counts as neither right nor missed and moves no
+  card. He can pass, or say nothing, and the lesson goes on.
+- **The second try** is measured like the first. At the next gap he hears whether it is right now, closer, or the same, and nothing when that
+  cannot be told. He is also told when a word he used to say wrong is right, and every eighth time that one simply was.
+- **The words that went wrong come back.** `accent.returning()` gives them to `practice.choose()` as something to say: minutes later, and the next
+  day when it was off more than once in a row. This history is apart from the colours. Knowing a word and saying it are two things.
+- **No model writes any of it.** The lines are in `hub/practice_tones.py`, filled in with the morae that were measured.
+
+The setting `japanese.accent` turns it off. `DIABLO_ACCENT_URL` on the hub points it at another box than the standby's.

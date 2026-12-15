@@ -266,6 +266,21 @@ CREATE TABLE IF NOT EXISTS japanese_grammar (
     at REAL NOT NULL,
     how TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS japanese_said (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    word TEXT NOT NULL,
+    line TEXT NOT NULL,
+    reading TEXT NOT NULL DEFAULT '',
+    at REAL NOT NULL,
+    session INTEGER,
+    right INTEGER NOT NULL,
+    problem TEXT NOT NULL DEFAULT '',
+    mora INTEGER,
+    sure REAL,
+    again INTEGER,
+    detail TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS japanese_said_word ON japanese_said (word, at);
 CREATE TABLE IF NOT EXISTS japanese_cards (
     word TEXT NOT NULL,
     how TEXT NOT NULL,
@@ -2414,6 +2429,25 @@ def japanese_grammar_add(point, how, now):
     with _lock:
         _conn.execute("INSERT INTO japanese_grammar (point, at, how) VALUES (?, ?, ?)", (point, now, how))
         _conn.commit()
+
+
+def japanese_said_add(row):
+    """Keeps how he said a word once (hub/accent.py): no recording, only what was measured. Returns its id."""
+    keys = ("word", "line", "reading", "at", "session", "right", "problem", "mora", "sure", "again")
+    with _lock:
+        cur = _conn.execute(f"INSERT INTO japanese_said ({', '.join(keys)}, detail) VALUES ({', '.join('?' * (len(keys) + 1))})",
+                            (*(row.get(key) for key in keys), json.dumps(row.get("detail") or {}, ensure_ascii=False)))
+        _conn.commit()
+        return cur.lastrowid
+
+
+def japanese_said(word=None, detail=False, limit=2000):
+    """How he said his words, oldest first, the drawing of each with detail."""
+    columns = "*" if detail else "id, word, line, reading, at, session, right, problem, mora, sure, again"
+    where, values = ("WHERE word = ?", (word,)) if word else ("", ())
+    with _lock:
+        rows = _conn.execute(f"SELECT {columns} FROM japanese_said {where} ORDER BY id DESC LIMIT ?", (*values, limit)).fetchall()
+    return [dict(row, **({"detail": json.loads(row["detail"])} if detail else {})) for row in reversed(rows)]
 
 
 def coach_save(session_id, persona, state, ended=None):

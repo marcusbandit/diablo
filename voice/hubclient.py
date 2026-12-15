@@ -1,6 +1,7 @@
 import logging
 import socket
 import threading
+from urllib.parse import quote
 
 import httpx
 
@@ -200,6 +201,29 @@ def practice_ahead(cfg, item_id):
     except (httpx.HTTPError, KeyError, ValueError, AttributeError) as error:
         log.info("no words ahead from the hub: %s", error)
         return []
+
+
+def practice_voice(cfg, text, wav):
+    """Hands the hub the recording of a line he just said in practice (POST /v1/coach/voice), so it can look at how he
+    said it. On a thread: the lesson never waits for this, and a recording that does not get there is let go."""
+    def send():
+        try:
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/voice", headers={**_headers(cfg), "X-Text": quote(text), "Content-Type": "audio/wav"},
+                       content=wav, timeout=10, verify=tls.context())
+        except (httpx.HTTPError, KeyError) as error:
+            log.info("the hub did not get how he said it: %s", error)
+
+    threading.Thread(target=send, name="practice-voice", daemon=True).start()
+
+
+def practice_model(cfg, key):
+    """The line he is to say again as it should sound (GET /v1/coach/model/{key}), a wav, or None."""
+    try:
+        response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/coach/model/{quote(key)}", headers=_headers(cfg), timeout=5, verify=tls.context())
+        return response.content if response.status_code == 200 and response.content[:4] == b"RIFF" else None
+    except (httpx.HTTPError, KeyError) as error:
+        log.info("no recording of the line from the hub: %s", error)
+        return None
 
 
 def practice_stop(cfg):
