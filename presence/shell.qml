@@ -235,7 +235,7 @@ ShellRoot {
     // or Japanese coach mode (practice cards up). The holdoff timer keeps the inhibitor on for a
     // minute after the last voice activity, so brief pauses or switching between turns do not
     // trigger a lock.
-    readonly property bool voicePresent: root.awake || root.answers.some(c => c.kind === "practice")
+    readonly property bool voicePresent: root.awake || root.practising
     readonly property bool inhibitIdle: root.voicePresent || idleHoldoff.running
     onVoicePresentChanged: if (root.voicePresent) idleHoldoff.stop(); else idleHoldoff.restart()
     Timer {
