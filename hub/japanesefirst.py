@@ -85,7 +85,8 @@ def _unsaid(english, readings):
 def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meaning="", faithful=0, kept=None, referee=None):
     """The words of a clip while expect, the Japanese asked for, is open. english is the English
     reading, readers give (text, logprob) Japanese readings in the order they are trusted, or None, and
-    biased is one told the expected words, asked only when another came close. meaning is the English of
+    biased is one told the expected words, asked only when another came close to a word: a whole sentence is left as it was
+    heard, since the words it was told could put his mistake right. meaning is the English of
     what is asked, and the first faithful readers are those that never translate. referee gives the reading of a model
     told no language, asked only where an English sentence stands against a Japanese one. kept is a list that gets every
     reading there is, two that are alike too, the one given back first, for whoever has to make sense of them together (hub/tutor.py)."""
@@ -129,8 +130,9 @@ def _picked(english, readers, expect, logprob, seconds, biased, meaning, faithfu
         translated.append(english)
         if answers.said_right(said, expect) == answers.RIGHT:
             return said
+        biased = None
     close = [text for text in readings if answers.near(text, expect) and not answers.another(text, expect)]
-    if biased and close and not answers.clearly_other(readings, expect):
+    if biased and close and len(answers.sound(close[0])) < answers.LONG_SOUND and not answers.clearly_other(readings, expect):
         text, sure = biased() or ("", None)
         if believable(text, sure, seconds) and answers.near(text, expect):
             readings.append(text.strip())

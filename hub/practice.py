@@ -924,9 +924,11 @@ def waits(flagged, source, now=None):
     return source in HEARD_FROM and state["status"] == ASKING and not state.get("aside") and now - state["asked_at"] <= OPEN_S
 
 
-def heard_for(item_id="", now=None):
-    """The question a clip answers: the one it names, or else the one asked aloud a moment ago. None when it is no answer."""
-    return question(item_id) if item_id else question() if waits(False, "phone", now) else None
+def heard_for(item_id="", now=None, strict=False):
+    """The question a clip answers: the one it names, or else the one asked aloud a moment ago, which a line that names a question
+    gone by is judged against too. None when it is no answer, and with strict when the one it names is gone."""
+    named = question(item_id) if item_id else None
+    return named if named or item_id and strict else question() if waits(False, "phone", now) else None
 
 
 def asks_for(item):

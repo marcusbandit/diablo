@@ -53,6 +53,7 @@ FAR_SOUND = 0.45
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
 _POLITE = ("des", "desu", "ne", "yo")
+_VERB_END = ("mas", "des")
 PHRASE_WORDS = 3
 
 _SOUNDS = {
@@ -573,9 +574,16 @@ def slipped(text, item):
     accepted = item.get("accept") or ()
     if item.get("kind") not in (SAY, SAY_AFTER) or _spoken_answer(text, accepted) != RIGHT:
         return False
-    heard = sound(" ".join(word for word in _TOKEN.findall(_HESITATES.sub("", str(text or "").lower())) if not _HUMMED.match(word)))
+    said = str(text or "").lower()
+    heard = {sound(" ".join(word for word in _TOKEN.findall(line) if not _HUMMED.match(word))) for line in (said, _HESITATES.sub("", said))}
     wanted = [one for one in map(sound, accepted) if one]
-    return any(len(one) >= LONG_SOUND for one in wanted) and not any(one in heard or one.startswith(heard) and one[len(heard):] in _POLITE for one in wanted)
+    return any(len(one) >= LONG_SOUND or one.endswith(_VERB_END) for one in wanted) and not any(_just(one, line) for one in wanted for line in heard)
+
+
+def _just(wanted, heard):
+    """Whether his line ends on the line asked for, give or take a polite end: ません and ますか go on after ます."""
+    before, found, after = heard.rpartition(wanted)
+    return bool(found) and after in ("", *_POLITE, "desne") or bool(heard) and wanted.startswith(heard) and wanted[len(heard):] in _POLITE
 
 
 def near(text, accepted):

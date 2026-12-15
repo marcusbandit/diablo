@@ -41,7 +41,9 @@ class Endpoint(
   var stretch = 0
     private set
   private var voiced = 0
-  private var sinceLoud = 0
+  /** Time since the last loud frame, whatever the recognizer heard after it. */
+  var sinceLoud = 0
+    private set
   private var floor = -1.0
 
   // The loud stretch running now, a few short dips allowed, and the levels of its last DRAWN_MS.

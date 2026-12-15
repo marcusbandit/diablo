@@ -315,6 +315,9 @@ object Talk {
     }, gone = {
       if (model === m) {
         stopLive()
+        // The next one hears the line from its start, so what this one had would come twice.
+        settled = ""
+        live = ""
         if (now.phase == Phase.LISTENING && recording != null) startLive(context)
       }
     })
@@ -447,8 +450,9 @@ object Talk {
     if (answering != null) voice.execute {
       try {
         HubLink.warm(context)
+        early?.reached()
       } catch (_: Exception) {
-        // The clip itself loads the model then, a few seconds later.
+        // Nothing is read early then, and the whole clip goes to whichever hub answers.
       }
     }
     val thread = Thread {
@@ -485,21 +489,23 @@ object Talk {
       }
       Chime.play(Chime.Sound.DONE)
       val shown = now.heard
+      // In practice the screen may show what the hub read of the first half: only the phone's own words can stand in.
+      val mineAlone = if (answering == null) shown else words(context).fix(heardLive())
       set(Now(Phase.THINKING, shown, "", queued = waiting))
       var heardBy = HubLink.HEARD_BY_HUB
       val own = {
         heardBy = HubLink.HEARD_BY_DEVICE
-        if (answering != null) keepRecording(context, shown, clip.wav)
-        Read(shown, liveBy)
+        if (answering != null) keepRecording(context, mineAlone, clip.wav)
+        Read(mineAlone, liveBy)
       }
       val read = try {
         val found = early?.last(clip.stretch, EARLY_WAIT_MS) ?: inPractice(answering, mine) { HubLink.transcribe(context, clip.wav, answering) }
         // Every speech to text of the hub heard nothing, and the phone did: an answer is never lost.
-        if (answering != null && found.text.isEmpty() && shown.isNotEmpty()) own() else found
+        if (answering != null && found.text.isEmpty() && mineAlone.isNotEmpty()) own() else found
       } catch (e: Exception) {
         // The hub could not hear it: what the phone heard itself still goes, if it heard anything,
         // and otherwise the clip waits for a hub that is only restarting.
-        if (shown.isNotEmpty()) own() else {
+        if (mineAlone.isNotEmpty()) own() else {
           try {
             if (e !is HubLink.Wait && answering == null) throw e
             patiently(mine, System.currentTimeMillis() + CLIP_PATIENCE_MS) { HubLink.transcribe(context, clip.wav, answering) }
@@ -622,13 +628,14 @@ object Talk {
         val step = end.frame(
           rms,
           n * 1000 / RATE,
-          // Once the hub has read it all, a recognizer that only catches up says nothing new.
-          newWords = count > wordsBefore && early?.holds(end.stretch) == null,
+          // Once the hub has read it all, a recognizer that only catches up says nothing new. A word well after the
+          // last loud frame is him, speaking softly.
+          newWords = count > wordsBefore && (early?.holds(end.stretch) == null || end.sinceLoud >= Endpoint.LATE_WORD_MS),
           anyWords = count > 0,
           trailingFiller = count > 0 && Endpoint.endsOnFiller(heard),
           needed = early?.quiet(end.stretch),
         )
-        if (answering != null && early != null && step == Endpoint.Step.GO && early.due(end.spoke, end.quiet, end.stretch)) {
+        if (answering != null && early != null && step == Endpoint.Step.GO && early.due(end.spoke, end.quiet, end.stretch, count)) {
           readEarly(context, answering, early, end.stretch, wav(pcm.toByteArray()))
         }
         wordsBefore = maxOf(wordsBefore, count)

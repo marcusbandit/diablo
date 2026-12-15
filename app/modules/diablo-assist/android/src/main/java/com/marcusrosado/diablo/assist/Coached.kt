@@ -35,21 +35,33 @@ data class Timed(val by: String, val endedAt: Long, val wordsMs: Long) {
  * Has the hub write down an answer in practice while it waits to hear whether he goes on, so the words are
  * there when his turn ends. What he said so far goes at every short pause, one clip at a time. A reading
  * holds only for the stretch of speech it heard to its end (Endpoint.stretch): a word after it makes it stale.
+ * Nothing goes before reached(): a hub that does not answer would only hold his turn up.
  */
 class EarlyRead(private val clock: () -> Long = System::currentTimeMillis) {
   private val lock = ReentrantLock()
   private val arrived = lock.newCondition()
   private var asked = -1
+  private var askedWords = 0
+  private var here = false
   private var busy = false
   private var off = false
   private var read: Read? = null
   private var of = -1
 
-  /** Whether what he said so far is to go to the hub now. The caller sends it and calls came() with what comes of it. */
-  fun due(spoke: Boolean, quiet: Int, stretch: Int): Boolean = lock.withLock {
-    val now = !off && !busy && spoke && quiet >= PAUSE_MS && stretch != asked
+  /** The hub has answered: from now on it is asked to read along. */
+  fun reached() = lock.withLock { here = true }
+
+  /**
+   * Whether what he said so far is to go to the hub now. The caller sends it and calls came() with what comes of it.
+   * words is how many the live recognizer has: when it found more after a clip went, he may have gone on too softly
+   * to start a new stretch, so once it has caught up the clip goes again.
+   */
+  fun due(spoke: Boolean, quiet: Int, stretch: Int, words: Int = 0): Boolean = lock.withLock {
+    val more = stretch == asked && words > askedWords && quiet >= Endpoint.LATE_WORD_MS
+    val now = here && !off && !busy && spoke && quiet >= PAUSE_MS && (stretch != asked || more)
     if (now) {
       asked = stretch
+      askedWords = words
       busy = true
     }
     now
@@ -58,8 +70,10 @@ class EarlyRead(private val clock: () -> Long = System::currentTimeMillis) {
   /** The reading of the clip that ended with this stretch. null: the hub has no speech to text of its own now, so it is not asked again. */
   fun came(stretch: Int, found: Read?) = lock.withLock {
     busy = false
-    if (found == null) off = true
-    else {
+    if (found == null) {
+      off = true
+      read = null
+    } else {
       read = found.copy(at = clock())
       of = stretch
     }
@@ -76,7 +90,7 @@ class EarlyRead(private val clock: () -> Long = System::currentTimeMillis) {
   fun quiet(stretch: Int): Int? = lock.withLock {
     val found = holds(stretch)
     when {
-      found == null -> if (!off && (busy || stretch != asked)) WAIT_MS else null
+      found == null -> if (here && !off && (busy || stretch != asked)) WAIT_MS else null
       found.settled -> 0
       Endpoint.endsOnFiller(found.text) -> maxOf(found.quietMs, TRAILING_MS)
       else -> found.quietMs

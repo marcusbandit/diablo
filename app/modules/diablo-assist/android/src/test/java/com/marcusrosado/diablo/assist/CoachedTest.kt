@@ -13,7 +13,7 @@ class CoachedTest {
   private val room = 60.0
   private val loud = 1_500.0
   private var now = 1_000L
-  private val early = EarlyRead { now }
+  private val early = EarlyRead { now }.apply { reached() }
 
   private fun sure(text: String) = Read(text, "local", settled = true, quietMs = 0)
 
@@ -106,7 +106,7 @@ class CoachedTest {
       early.came(1, sure("駅"))
     }
     assertEquals("駅", early.last(1, 2_000)?.text)
-    val slow = EarlyRead()
+    val slow = EarlyRead().apply { reached() }
     slow.due(true, 320, 1)
     assertNull(slow.last(1, 30))
   }
@@ -120,6 +120,38 @@ class CoachedTest {
     assertFalse(early.due(true, 300, 2))
     early.came(1, unsure("水"))
     assertTrue(early.due(true, 300, 2))
+  }
+
+  @Test
+  fun wordsSaidSoftlyAfterAReadingAreReadToo() {
+    assertTrue(early.due(true, 300, 1, words = 2))
+    early.came(1, unsure("the side with"))
+    assertFalse("the recognizer may still be catching up", early.due(true, 600, 1, words = 4))
+    assertFalse(early.due(true, 1_000, 1, words = 2))
+    assertTrue(early.due(true, 1_000, 1, words = 4))
+    assertEquals("his turn does not wait longer for it", 1_500, early.quiet(1))
+    early.came(1, unsure("the side with my good hand"))
+    assertEquals("the side with my good hand", early.last(1, 0)?.text)
+  }
+
+  @Test
+  fun aReadingThatFailedLeavesTheWholeClipToGo() {
+    assertTrue(early.due(true, 300, 1, words = 2))
+    early.came(1, unsure("the side with"))
+    assertTrue(early.due(true, 1_000, 1, words = 4))
+    early.came(1, null)
+    assertNull(early.last(1, 0))
+    assertNull(early.quiet(1))
+  }
+
+  @Test
+  fun aHubThatDoesNotAnswerNeverHoldsHisTurnUp() {
+    val unreached = EarlyRead()
+    assertFalse(unreached.due(true, 300, 1))
+    assertNull(unreached.quiet(1))
+    assertNull(unreached.last(1, 2_000))
+    unreached.reached()
+    assertTrue(unreached.due(true, 320, 1))
   }
 
   @Test

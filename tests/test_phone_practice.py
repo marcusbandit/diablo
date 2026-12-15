@@ -65,6 +65,28 @@ class FaithfulCase(unittest.TestCase):
                 self.assertEqual(answers.settled(wanted, item), answers.RIGHT)
                 self.assertEqual(answers.settled(f"えっと、{reading}", item), answers.RIGHT)
 
+    def test_a_longer_ending_is_not_the_line_that_was_asked_for(self):
+        for wanted, reading, heard in (("水を飲みます", "みずをのみます", "水を飲みません"), ("水を飲みます", "みずをのみます", "水を飲みますか"),
+                                       ("飲みます", "のみます", "飲みません"), ("飲みます", "のみます", "飲みました"), ("食べます", "たべます", "食べませんでした")):
+            with self.subTest(heard=heard):
+                item = saying(wanted, reading)
+                self.assertIsNone(answers.settled(heard, item))
+                for right in (wanted, f"{wanted}ね", f"{wanted}よ", f"{wanted}。{wanted}。"):
+                    self.assertEqual(answers.settled(right, item), answers.RIGHT, right)
+
+    def test_a_sentence_that_starts_like_a_filler_is_right(self):
+        item = saying("あの人は先生です", "あのひとはせんせいです")
+        for heard in ("あの人は先生です", "あの、あの人は先生です", "えっと、あの人は先生です。"):
+            self.assertEqual(answers.settled(heard, item), answers.RIGHT, heard)
+
+    def test_a_sentence_is_never_read_again_by_one_that_was_told_the_answer(self):
+        told = mock.Mock(return_value=("駅へ行きます", None))
+        for english, referee in (("I am going to the station.", lambda: "駅へ行くです"), ("Eki.", None)):
+            with self.subTest(english=english):
+                found = japanesefirst.pick(english, [lambda: ("駅へ行くです", None)], ["駅へ行きます", "えきへいきます"], biased=told, meaning="", referee=referee)
+                self.assertEqual(found, "駅へ行くです")
+        told.assert_not_called()
+
     def test_a_word_alone_is_never_called_a_slip(self):
         self.assertFalse(answers.slipped("ねこ", saying("猫", "ねこ")))
         self.assertFalse(answers.slipped("みっちゅ", saying("三つ", "みっつ")))
@@ -123,6 +145,12 @@ class OrderCase(Case):
         self.asked(THIS, answers.SAY)
         self.assertIs(self.ask([OWN], **{"X-Practice": "gone", "X-Stt-Early": "1"}).json()["early"], False)
         self.assertEqual(self.asks, [])
+
+    def test_a_whole_clip_for_a_question_that_is_gone_answers_the_one_open_now(self):
+        self.asked(THIS, answers.SAY)
+        self.ask([ELEVEN, OWN], **{"X-Practice": "gone"})
+        self.assertEqual(self.names(), ["local"])
+        self.assertEqual({language for _, language, _ in self.asks}, {"ja", "en"})
 
     def test_a_question_he_thought_about_for_long_is_still_heard_in_japanese(self):
         item = self.asked(THIS, answers.SAY)

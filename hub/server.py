@@ -586,7 +586,7 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     skip = tuple(part.strip() for part in (request.headers.get("x-stt-skip") or "").split(",") if part.strip())
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
     named, early = request.headers.get("x-practice") or "", request.headers.get("x-stt-early") == "1"
-    item = await asyncio.to_thread(practice.heard_for, named)
+    item = await asyncio.to_thread(practice.heard_for, named, strict=early)
     if early and item is None:
         return {"text": "", "language": "en", "backend": "", "early": False}
     try:

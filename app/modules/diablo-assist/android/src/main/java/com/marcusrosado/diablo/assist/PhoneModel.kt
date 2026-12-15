@@ -41,7 +41,7 @@ internal class PhoneModel(
   private val app = context.applicationContext
   private val main = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-  private var client: SpeechRecognizer? = null
+  @Volatile private var client: SpeechRecognizer? = null
   @Volatile private var closed = false
 
   /** Starts on the reading end of a pipe, which is closed with it. */
@@ -77,6 +77,8 @@ internal class PhoneModel(
         restUntil = SystemClock.elapsedRealtime() + (away?.rest ?: SHORT_REST_MS)
         Log.i(TAG, "the phone's speech model is not used: ${away?.message ?: e.javaClass.simpleName}")
         tell { gone(away?.message ?: e.javaClass.simpleName) }
+      } finally {
+        release()
       }
     }
   }
@@ -87,6 +89,10 @@ internal class PhoneModel(
     if (closed) return
     closed = true
     scope.cancel()
+    release()
+  }
+
+  private fun release() {
     try {
       client?.close()
     } catch (_: Exception) {
