@@ -2,7 +2,7 @@
 
 Kokoro runs in a process of its own, diablo-kokoro.service (voice/kokoro_server.py, on
 127.0.0.1:8769), never inside the ears: with torch, the misaki readers and spaCy it holds about
-2 GB of memory, and the ears already sit near their own 1500M cap. The server loads the model
+2 GB of memory, more than the ears' whole cap (deploy/diablo-ears.service). The server loads the model
 once (the GPU when there is one, else the CPU) and keeps it, so a sentence comes back in well
 under a second, about 70 ms on the desk's GPU in under a gigabyte of its memory. The ears talk
 to it through Client; when the server is down, slow or fails, the line goes to Piper and the

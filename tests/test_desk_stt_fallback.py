@@ -33,11 +33,11 @@ class DeskFallbackTest(unittest.TestCase):
         self.local = lambda url: answer(200, url, {"text": " from the gpu "})
         self.hub = lambda url: answer(200, url, {"text": " from groq ", "backend": "cloud"})
 
-    def get(self, url, params=None, headers=None, timeout=None):
+    def get(self, url, params=None, headers=None, timeout=None, **more):
         self.gets.append({"url": url, "params": params, "timeout": timeout})
         return self.local(url)
 
-    def post(self, url, headers=None, content=None, timeout=None):
+    def post(self, url, headers=None, content=None, timeout=None, **more):
         self.posts.append({"url": url, "headers": headers, "content": content})
         return self.hub(url)
 

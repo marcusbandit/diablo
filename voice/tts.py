@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken
+from . import captions, chime, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken, tls
 from . import state as vstate
 from hub import cues, feelings, fishaudio, personas, pronunciation, saying, slots, speechjoin, voices
 
@@ -417,6 +417,7 @@ class Speaker:
                 headers={"Authorization": f"Bearer {cfg.get('tts_api_key', '')}"},
                 json={"model": "tts-1", "input": said, "voice": "onyx", "response_format": "wav"},
                 timeout=60,
+                verify=tls.context(),
             )
             response.raise_for_status()
             return TimedWav(response.content).by("openai", "tts-1", said)
@@ -455,7 +456,7 @@ class Speaker:
             }
             try:
                 with httpx.stream("POST", "https://api.cartesia.ai/tts/sse", headers=headers, json=body,
-                                  timeout=60) as response:
+                                  timeout=60, verify=tls.context()) as response:
                     try:
                         response.raise_for_status()
                     except httpx.HTTPStatusError as error:

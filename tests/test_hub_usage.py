@@ -370,7 +370,7 @@ class TestApi(UsageCase):
 
         sent = []
 
-        def post(url, headers=None, json=None, timeout=None):
+        def post(url, headers=None, json=None, timeout=None, **more):
             sent.append(self.client.post("/v1/usage", headers=HEADERS, json=json).status_code)
 
         class Now:

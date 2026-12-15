@@ -702,7 +702,7 @@ class TestEars(unittest.TestCase):
             return [json.dumps(line) for line in lines]
 
         @contextlib.contextmanager
-        def http(method, url, headers, json, timeout):
+        def http(method, url, headers, json, timeout, **more):
             yield mock.Mock(headers={"content-type": "application/x-ndjson"}, iter_lines=lambda: iter(stream(json)), raise_for_status=lambda: None)
 
         tl = timeline.Timeline()

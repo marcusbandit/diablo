@@ -4,6 +4,8 @@ import threading
 
 import httpx
 
+from . import tls
+
 log = logging.getLogger("diablo.hub")
 
 
@@ -18,6 +20,7 @@ def post_message(cfg, source, role, text, meta=None):
             headers=_headers(cfg),
             json={"source": source, "role": role, "text": text, "meta": meta or {}},
             timeout=10,
+            verify=tls.context(),
         )
         response.raise_for_status()
         return True
@@ -35,6 +38,7 @@ def report_ears(cfg, state, detail=""):
             headers=_headers(cfg),
             json={"state": state, "detail": detail, "host": socket.gethostname()},
             timeout=5,
+            verify=tls.context(),
         )
         response.raise_for_status()
         found = response.json()
@@ -48,11 +52,11 @@ def get_context(cfg, limit=20):
     base = cfg["hub_url"].rstrip("/")
     try:
         messages = httpx.get(
-            f"{base}/v1/messages", headers=_headers(cfg), params={"limit": limit}, timeout=10
+            f"{base}/v1/messages", headers=_headers(cfg), params={"limit": limit}, timeout=10, verify=tls.context()
         )
         messages.raise_for_status()
         facts = httpx.get(
-            f"{base}/v1/facts", headers=_headers(cfg), params={"limit": 10}, timeout=10
+            f"{base}/v1/facts", headers=_headers(cfg), params={"limit": 10}, timeout=10, verify=tls.context()
         )
         facts.raise_for_status()
         return {
@@ -67,7 +71,7 @@ def get_context(cfg, limit=20):
 def get_settings(cfg):
     try:
         response = httpx.get(
-            f"{cfg['hub_url'].rstrip('/')}/v1/settings", headers=_headers(cfg), timeout=10
+            f"{cfg['hub_url'].rstrip('/')}/v1/settings", headers=_headers(cfg), timeout=10, verify=tls.context()
         )
         response.raise_for_status()
         return response.json().get("settings", {})
@@ -83,6 +87,7 @@ def add_fact(cfg, text, tags=None):
             headers=_headers(cfg),
             json={"text": text, "tags": tags or []},
             timeout=10,
+            verify=tls.context(),
         )
         response.raise_for_status()
         return True
@@ -98,6 +103,7 @@ def set_setting(cfg, key, value):
             headers=_headers(cfg),
             json={"value": str(value)},
             timeout=10,
+            verify=tls.context(),
         )
         response.raise_for_status()
         return True
@@ -114,7 +120,7 @@ def report_timing(cfg, body):
 
     def send():
         try:
-            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/timing", headers=_headers(cfg), json=body, timeout=5)
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/timing", headers=_headers(cfg), json=body, timeout=5, verify=tls.context())
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.debug("timing report failed: %s", error)
 
@@ -130,7 +136,7 @@ def report_cut(cfg, client_id, heard, cut_in=""):
 
     def send():
         try:
-            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/cut", headers=_headers(cfg), json=body, timeout=5)
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/cut", headers=_headers(cfg), json=body, timeout=5, verify=tls.context())
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.warning("could not tell the hub the reply was cut off: %s", error)
 
@@ -146,7 +152,7 @@ def report_sent(cfg, client_id, lines):
 
     def send():
         try:
-            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/sent", headers=_headers(cfg), json=body, timeout=5)
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/sent", headers=_headers(cfg), json=body, timeout=5, verify=tls.context())
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.warning("could not tell the hub what the voice was sent: %s", error)
 
@@ -164,7 +170,7 @@ def report_place(cfg, said, over, client_id="", message="", state=""):
 
     def send():
         try:
-            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/place", headers=_headers(cfg), json=body, timeout=5)
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/place", headers=_headers(cfg), json=body, timeout=5, verify=tls.context())
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.warning("could not tell the hub how far the voice got: %s", error)
 
@@ -177,7 +183,7 @@ def practice_peek(cfg, item_id, text, heard=()):
     def send():
         try:
             httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/peek", headers=_headers(cfg),
-                       json={"item": item_id, "text": text, "heard": list(heard)}, timeout=5)
+                       json={"item": item_id, "text": text, "heard": list(heard)}, timeout=5, verify=tls.context())
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.info("the hub could not start on the answer: %s", error)
 
@@ -188,7 +194,7 @@ def practice_ahead(cfg, item_id):
     """What practice says when this question is simply answered right, once the hub's tutor has written it (GET
     /v1/coach/ahead), or [] when there is none."""
     try:
-        response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/coach/ahead", headers=_headers(cfg), params={"item": item_id}, timeout=12)
+        response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/coach/ahead", headers=_headers(cfg), params={"item": item_id}, timeout=12, verify=tls.context())
         response.raise_for_status()
         return [str(line) for line in response.json().get("ahead") or [] if line]
     except (httpx.HTTPError, KeyError, ValueError, AttributeError) as error:
@@ -200,7 +206,7 @@ def practice_stop(cfg):
     """Ends practice on the hub when he sends the assistant away (POST /v1/coach/stop), on a thread."""
     def send():
         try:
-            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/stop", headers=_headers(cfg), timeout=10)
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/stop", headers=_headers(cfg), timeout=10, verify=tls.context())
         except (httpx.HTTPError, KeyError) as error:
             log.info("the hub did not hear that practice is over: %s", error)
 
@@ -211,7 +217,7 @@ def practice_silence(cfg, item_id, spoke=False):
     """Tells the hub a practice question got no answer (POST /v1/coach/silence), or with spoke that he
     said something no words came out of; gives what practice says to that."""
     response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/coach/silence", headers=_headers(cfg), json={"item": item_id, "spoke": spoke},
-                          timeout=8)
+                          timeout=8, verify=tls.context())
     response.raise_for_status()
     return response.json()
 
@@ -231,7 +237,7 @@ def report_usage(cfg, service, model, unit, units, origin, ok=True, failure="", 
 
     def send():
         try:
-            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/usage", headers=_headers(cfg), json=body, timeout=5)
+            httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/usage", headers=_headers(cfg), json=body, timeout=5, verify=tls.context())
         except (httpx.HTTPError, KeyError, ValueError) as error:
             log.debug("usage report failed: %s", error)
 

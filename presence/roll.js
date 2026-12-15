@@ -74,7 +74,7 @@ function coming(card) {
 }
 
 function waits(card) {
-    return pinned(card) || card.kind === "practice" || !!card.question || (card.choices || []).length > 0
+    return pinned(card) || card.kind === "practice" || card.kind === "cut-off" || !!card.question || (card.choices || []).length > 0
         || (card.code || []).some(block => block.run === true);
 }
 

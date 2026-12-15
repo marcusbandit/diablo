@@ -195,6 +195,7 @@ test("what waits on him stays as long as it is pending", () => {
     const waiting = [
         live({ id: "call", at: 1, kind: "call" }),
         live({ id: "remind", at: 2, kind: "reminder" }),
+        live({ id: "cut-off", at: 2.5, kind: "cut-off" }),
         live({ id: "coach", at: 3, kind: "practice" }),
         live(reply("ask", 4, { question: "q1", choices: ["Yes", "No"] })),
         live(reply("run", 5, { code: [{ text: "ls", run: true }] })),
