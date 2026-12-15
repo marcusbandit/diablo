@@ -52,11 +52,12 @@ class TestMidThought(unittest.TestCase):
                                   "The problem is."),
             "a list begun": ("First, the hall lamp is too bright.", "First of all, the lamp flickers.",
                              "I have two questions. What time is it?", "There are two problems. The lamp flickers.",
+                             "I have two questions. What happened last night?", "First, the lamp went out last week.",
                              "Three things. First the door, second the lamp."),
             "more announced": ("Here is the short version.", "Here's the thing.", "I have two questions.",
                                "There are three things I want to change.", "Let me think.", "Hold on.", "Give me a second.",
                                "You know what?", "Can I ask you something?", "Okay, one more thing.", "I've got an idea.",
-                               "I need the following."),
+                               "I need the following.", "Hold on a second.", "Wait, just one moment.", "It is, you know"),
             "a filler": ("Turn it up, um.", "So.", "Okay, so", "I was thinking.", "It was sort of.", "Well."),
         }
         for what, lines in groups.items():
@@ -70,14 +71,18 @@ class TestMidThought(unittest.TestCase):
     def test_whole_lines_wait_no_longer_than_before(self):
         for line in ("Next song", "Workspace 3", "Lights off", "Turn it on", "Turn it up.", "Pause.", "First song", "Next",
                      "Open Firefox", "Go back.", "Never mind.", "Do it now.", "Show me the list.", "Second workspace",
-                     "Read it again", "Yes.", "Okay.", "No.", "Add two tasks."):
+                     "Read it again", "Yes.", "Okay.", "No.", "Add two tasks.", "Call her", "Text his",
+                     "Where are we", "Where is he", "What do I need", "Yes I can"):
             with self.subTest(line=line):
                 self.assertEqual(endturn.decide(1.0, line, POLICY), "end")
         for line in ("If it rains, remind me to take a coat.", "If it rains tomorrow remind me to take a coat.",
                      "First turn off the lights, then open the blinds.", "Two things. First, the lamp. Second, the door.",
                      "I have two questions. What time is it? And is it raining?", "Let me see the kitchen camera.",
                      "Set a timer for ten minutes.", "What is that little lamp for?", "When is my next meeting?",
-                     "How many tasks do I have?", "Play the first song on it.", "That is all I wanted for now."):
+                     "How many tasks do I have?", "Play the first song on it.", "That is all I wanted for now.",
+                     "Set a timer for one minute.", "Remind me in a minute.", "Pause for a second.", "How much do you know?",
+                     "When the movie ends dim the lights.", "If it rains tomorrow cancel my run.",
+                     "When I leave lock the screen."):
             with self.subTest(line=line):
                 self.assertEqual(endturn.decide(2.0, line, POLICY), "end")
 

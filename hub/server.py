@@ -1210,7 +1210,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
     unsaid = None
     if his_line and on_cover is not None and body.unsaid is not None:
-        unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"])
+        unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
+    before_it = db.by_client_id(body.continues, section["id"])[0] if his_line and body.continues else None
     gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
@@ -1219,7 +1220,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
                                 **({"his_line": True} if his_line else {}),
-                                **({"continues": True} if his_line and body.continues else {}),
+                                **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),

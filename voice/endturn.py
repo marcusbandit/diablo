@@ -57,8 +57,9 @@ OPEN_WORDS = frozenset("""
 HANGING_WORDS = frozenset("for from about into at by my your our their every very if".split())
 BARE_WORDS = frozenset("""
     i we he she they i'm we're is are was were will would could should can want need think
-    his her when while like maybe
+    when while like maybe
 """.split())
+ASKING = frozenset("what where who whose why how which yes yeah no".split())
 
 # Short closings that stand as a full turn even when the transcript has no full stop.
 CLOSINGS = frozenset("please thanks thank you sir now again".split())
@@ -87,12 +88,14 @@ ANNOUNCES = re.compile(
     r"|\bthe (?:\w+ )?(?:thing|problem|point|idea|question|issue) is"
     r"|\blet me (?:think|see|explain|start|start over|rephrase|finish)"
     r"(?: (?:about )?(?:that|this|it|again)| for an? " + PAUSE + r")*"
-    r"|\b(?:hold on|hang on|bear with me|(?:just |wait |give me )?(?:one|a) " + PAUSE + r")"
     r"|\bthe following|\bas follows|\b(?:tell|ask) you something|\b(?:one more|another) thing"
     r"|\bi(?:'ve| have|'ve got| got| have got| had) an? (?:\w+ )?(?:idea|question|request|task|problem|thought)"
     r"|\bi(?:'m| am| was| were|'ve been) (?:just )?(?:thinking|wondering|going to say)"
-    r"|\bwhat i (?:mean|want|need) is|\b(?:you know|guess) what|\byou know|\bi mean|\b(?:sort|kind) of"
+    r"|\bwhat i (?:mean|want|need) is|(?:^|\W )(?:you know|guess) what|(?:^|, )you know|(?:^|, )i mean|\b(?:sort|kind) of"
     r")$", re.I)
+HOLDS = re.compile(
+    r"^" + LEAD + r"(?:(?:just|wait|give me)\W+)*(?:(?:hold on|hang on|bear with me)(?:\W+(?:for )?(?:just )?(?:one|an?) " + PAUSE + r")?"
+    r"|(?:just )?(?:one|an?) " + PAUSE + r")(?: please)?$", re.I)
 COUNTED = re.compile(r"\b(?P<count>" + COUNT + r")\W+(?:[\w']+\W+){0,2}?" + THINGS + r"\b", re.I)
 COUNTS = re.compile(r"^" + LEAD + r"(?:(?:i|i've|we|we've|there|there's|here|here's|it's|you)\b.*)?" + COUNTED.pattern
                     + r"(?:\W+[\w']+){0,5}$", re.I)
@@ -106,17 +109,20 @@ CLAUSE = re.compile(
     r"^" + LEAD + r"(?:if|when|while|unless|whenever|as soon as|although|even though|since|(?:every|the next|next) time)"
     r"\s+(?:i|we|you|he|she|it|they|the|my|there|that|this|someone|somebody|anyone)\b[^,]*$", re.I)
 MAIN_CLAUSE = re.compile(
-    r"(?:\W+[\w']+){3,}?\W+(?:remind|turn|tell|open|close|play|pause|start|stop|set|send|let|do|make|show|call|wake|give|"
-    r"add|put|get|ask|check|then|can|could|please|you should|i want|i'd|i'll|i will|it will|it'll)\W+\w", re.I)
+    r"(?:\W+[\w']+){2,}?\W+(?:remind|turn|tell|open|close|play|pause|start|stop|set|send|let|do|make|show|call|wake|give|"
+    r"add|put|get|ask|check|dim|cancel|lock|unlock|switch|mute|unmute|skip|move|boot|shut|launch|restart|raise|lower|increase|"
+    r"decrease|change|save|delete|remove|hide|book|order|buy|write|read|find|look|search|run|note|schedule|snooze|text|email|"
+    r"message|notify|bring|resume|then|can|could|please|you should|i want|i'd|i'll|i will|it will|it'll)\W+\w", re.I)
 CLAUSE_WORDS = 12
 FIRST_ITEM = re.compile(
     r"(?:^|[.!?;:,]\s*|\b(?:so|and|okay|well|um|uh)\s+)"
     r"(?:(?:firstly|first of all|first off|for starters|to begin with|number one|step one|for one thing|on (?:the )?one hand)\b"
     r"|first(?=\s*[,:]|\s+(?:i|we|you|the|there|it|let's|my|please)\b))", re.I)
+LAST = r"\blastly\b|\blast(?= (?:one|thing|of all|point|question)\b)|(?:^|[.!?;:,]\s*|\band (?:the )?)last(?=\s*[,:]| is\b)"
 NEXT_ITEM = re.compile(
-    r"\b(?:second(?:ly)?(?=\W)(?<!\ba second)(?<!\bone second)|third(?:ly)?|then|next|after that|number two|step two|finally|last(?:ly)?|"
+    LAST + r"|\b(?:second(?:ly)?(?=\W)(?<!\ba second)(?<!\bone second)|third(?:ly)?|then|next(?! (?:week|month|year|time|door)\b)|after that|number two|step two|finally|"
     r"on the other hand)\b", re.I)
-LAST_ITEM = re.compile(r"\b(?:finally|last(?:ly)?|that's (?:it|all)|that is (?:it|all))\b", re.I)
+LAST_ITEM = re.compile(LAST + r"|\b(?:finally|that's (?:it|all)|that is (?:it|all))\b", re.I)
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 TRAILING_MARKS = (",", ";", ":", "-", "...", "\u2026", "\u2014", "\u2013")
 
@@ -214,11 +220,12 @@ def mid_thought(text):
     if text.endswith(TRAILING_MARKS) or words[-1] in OPEN_WORDS:
         return True
     last = sentences_in(text)[-1].rstrip(" ,;:")
-    if ANNOUNCES.search(last) or COUNTS.match(last) or list_open(text):
+    if HOLDS.match(last) or ANNOUNCES.search(last) or COUNTS.match(last) or list_open(text):
         return True
     if text.endswith("?"):
         return False
-    if words[-1] in HANGING_WORDS or words[-1] in BARE_WORDS and not text.endswith(tuple(ENDING_PUNCT)):
+    bare = not text.endswith(tuple(ENDING_PUNCT)) and not ASKING.intersection(words_of(last))
+    if words[-1] in HANGING_WORDS or bare and words[-1] in BARE_WORDS:
         return True
     if STEMS.match(last):
         return True

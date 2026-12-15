@@ -1632,10 +1632,12 @@ def speaking_to(tl, text=""):
     return said or [personas.named(text) or personas.valid(tl.info.get("persona")) or ADDRESSED["persona"]]
 
 
-def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None, answer=False):
+def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None, answer=False,
+               went=False):
     """Lines the ears handle on their own: "never mind" while he thinks, "type ...", and
     "dictate". The words to say, or None when the line is not one of them. answer: the line answers
-    a question he was just asked, so only an answer to the offer to read a long reply counts."""
+    a question he was just asked, so only an answer to the offer to read a long reply counts. went: he went on with the line before,
+    so besides that he can only cancel it."""
     choice = long_choice(text)
     if choice:
         whole = LONG["text"]
@@ -1648,7 +1650,7 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         tl.note(act="open the chat", outcome="opened History" if opened else "opening History failed")
         (feedback.done if opened else feedback.failed)()
         return ""
-    if answer:
+    if answer and not (went and CANCEL.match(text)):
         return None
     waits = [who for who in speaking_to(tl, text) if PENDING.size(who)]
     if waits and CANCEL.match(text):
@@ -2870,7 +2872,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     if not quiet and commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")
         return LOOP
-    local = local_line(mic, settings, vad, text, tl, speaker, since=heard.until, tap=tap, answer=quiet)
+    local = local_line(mic, settings, vad, text, tl, speaker, since=heard.until, tap=tap, answer=quiet,
+                       **({"went": True} if went is not None else {}))
     if local is not None:
         return say_answer(mic, speaker, local, cfg, detector, tap, tl)
     if heard.early is not None:
@@ -3917,6 +3920,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if session is not None and session.holds_mic:
             # The session reads the mic now; the loop only waits for it to hand it back.
             training = True
+            GOING.close()
             near.drop()
             set_state("training")
             time.sleep(0.1)
@@ -3936,6 +3940,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             log.warning("mic input overflowed %d times", mic.overflows)
             mic.overflows = 0
         if not listening():
+            GOING.close()
             near.drop()
             set_state("off")
             live.score(0.0)

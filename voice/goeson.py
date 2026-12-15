@@ -92,16 +92,19 @@ class Watch:
         return self.active and (self.talking or backlog > BACKLOG)
 
     def glance(self, blocks):
-        """Whether the (stamp, block, own) still in the queue hold him talking on. Nothing is taken."""
+        """Whether the (stamp, block, own) still in the queue hold him talking on, or done with it. Nothing is taken."""
         if not self.active:
             return False
         self.vad.reset()
         speech = quiet = 0
+        pending = np.zeros(0, dtype=np.float32)
         for stamp, block, own in blocks:
             if stamp <= self.after:
                 continue
-            for at in range(0, len(block) - FRAME + 1, FRAME):
-                if self.vad.prob(block[at:at + FRAME]) >= SPEECH_PROB and not own:
+            pending = np.concatenate([pending, block])
+            while len(pending) >= FRAME and speech * STEP_S < TALK_S:
+                chunk, pending = pending[:FRAME], pending[FRAME:]
+                if self.vad.prob(chunk) >= SPEECH_PROB and not own:
                     speech, quiet = speech + 1, 0
                 else:
                     quiet += 1

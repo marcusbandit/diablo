@@ -109,7 +109,17 @@ class TestWatch(unittest.TestCase):
     def test_a_glance_sees_him_talking_and_takes_nothing(self):
         watch = self.watch()
         self.assertTrue(watch.glance([(stamp, block, False) for stamp, block in blocks((1.0, 0), (0.5, HIM))]))
-        self.assertFalse(watch.glance([(stamp, block, False) for stamp, block in blocks((0.5, HIM), (1.0, 0))]))
+        self.assertTrue(watch.glance([(stamp, block, False) for stamp, block in blocks((0.5, HIM), (1.0, 0))]))
+        self.assertFalse(watch.glance([(stamp, block, False) for stamp, block in blocks((0.08, HIM), (1.0, 0))]))
+
+    def test_a_glance_hears_what_feed_hears(self):
+        for said in (0.16, 0.24, 0.32, 2.0):
+            heard = blocks((0.4, 0), (said, HIM))
+            fed, watch = self.watch(), self.watch()
+            for stamp, block in heard:
+                fed.feed(stamp, block)
+            with self.subTest(said=said):
+                self.assertEqual(watch.glance([(stamp, block, False) for stamp, block in heard]), fed.talking)
         self.assertFalse(watch.talking)
 
 
@@ -309,6 +319,28 @@ class TestJoined(unittest.TestCase):
     def test_the_setting_turns_it_off(self):
         with mock.patch.object(ears, "INLINE_WAIT_S", 0.05):
             self.turn([(3.0, HIM), (5.0, 0)], "The hall lamp flickers when it rains outside.", go_on="0")
+        self.assertFalse(self.going.active)
+
+    def test_cancel_that_right_after_a_line_cancels_it(self):
+        tl = timeline.Timeline("wake")
+        tl.note(persona="diablo", client_id="c1")
+        went = {"audio": np.full(wake.RATE * 2, HIM, dtype=np.float32), "until": 12.0, "tl": tl, "mine": None}
+        job = self.pending.start(lambda say: self.answer({}, FIRST, None, None, None, tl, say), tl, FIRST)
+        self.words = "Cancel that."
+        with mock.patch.object(ears, "cancel_thinking", return_value=1) as cancel, \
+                mock.patch.object(ears, "dismissed", return_value=False):
+            ears.turn(Mic([(8.0, 0)], start=12.08), mock.Mock(get=dict), mock.Mock(), LevelVAD(), went=went)
+        cancel.assert_called_once()
+        self.assertEqual(self.sent, [(FIRST, None)])
+        self.release.set()
+        job["done"].wait(5)
+
+    def test_turning_the_ears_off_forgets_what_he_was_saying(self):
+        self.first_line()
+        off = iter([True] * 18 + [False] * 1000)
+        with mock.patch.object(ears, "listening", side_effect=lambda: next(off)), mock.patch.object(ears, "turn") as turn:
+            self.loop([(3.0, HIM), (2.0, 0)])
+        turn.assert_not_called()
         self.assertFalse(self.going.active)
 
     def test_the_rest_of_a_line_runs_no_quick_path_but_never_mind_still_counts(self):
