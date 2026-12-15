@@ -2,8 +2,9 @@
 
 The place of the fall is learned from the native words, the same words with another pitch laid over them, and the
 sentences. A dictionary is not what a speaker did: a label that a model trained on the other words finds
-absurd is left out, and so is one of a sentence, whose accents are Open JTalk's guess. Nothing of the held-out fifth of
-the words is used, for the pitch or for the lengths."""
+absurd is left out, and so is one of a sentence, whose accents are Open JTalk's guess. Natives let the voice fall late,
+often within the mora after the accent, and a learner copies the steps on the card, so those are learned as well.
+Nothing of the held-out fifth of the words is used, for the pitch or for the lengths."""
 
 import inspect
 import json
@@ -11,11 +12,12 @@ import pickle
 import zlib
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from accent import align, beats, falls, judge, sounds, track
+from accent import align, beats, falls, judge, sounds, track, voice
 from accent import alter as altering
 
 from . import alter, data
@@ -24,6 +26,14 @@ HIDDEN = 28
 TOLD, VOICED = 0.1, 0.6
 ALTERED = 4400
 ENOUGH = 60
+DRAWN, WHISPERED = 3000, 0.35
+
+
+@dataclass
+class Voice:
+    """What fit() asks of a recording that was only drawn."""
+
+    middle: float
 
 
 def _word(job):
@@ -181,6 +191,29 @@ def recordings():
     return {"words": words, **{part: kept(part, lambda: _all(_sentence, data.sentences(part))) for part in ("train", "dev", "test")}}
 
 
+def drawn(many, seed=3):
+    """Phrases said just as the card draws them: (heights, the accent, the voice). The steps are wide or narrow, a little
+    early or late, the voice sinks more or less along the way, and a mora may be whispered: without its pitch a fall there cannot be told."""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(many):
+        count = int(rng.integers(2, 8))
+        accent = int(rng.integers(0, count))
+        places, heights = voice.tune(data.one_phrase(["か"] * count, accent))
+        wide, late, sinks = rng.uniform(0.5, 1.7), rng.uniform(-0.1, 0.3), rng.uniform(-0.3, 0.25)
+
+        def height(start, end):
+            at = np.linspace(start, end, 9)
+            return float(np.median(np.interp(at - late, places, heights) * wide + sinks * at))
+
+        vowels = [(at + onset, at + 1, (1 - onset) / 3) for at, onset in enumerate(rng.uniform(0.2, 0.45, count))]
+        high = np.array([[height(start, end), height(start, start + third), height(end - third, end)] for start, end, third in vowels])
+        high -= np.median(high[:, 0])
+        if count > 2 and rng.random() < WHISPERED:
+            high[count - 1 if rng.random() < 0.5 else rng.integers(count)] = np.nan
+        out.append((high, {accent}, {"track": Voice(float(np.exp(rng.uniform(np.log(85), np.log(260)))))}))
+    return out
+
+
 def altered(examples, nets):
     """The native words once more, each with the pitch of another word laid over it whose accent is certain."""
     rng = np.random.default_rng(5)
@@ -216,7 +249,7 @@ def main():
     native += phrases(kept("altered", lambda: altered(native, first)))
     second = fit(native, 2e-3, 400)
     said = [one for one in phrases(learn["train"] + learn["dev"]) if told(one, second) > TOLD / 2]
-    nets = fit(native + said, 2e-4, 1200)
+    nets = fit(native + said + drawn(DRAWN), 2e-4, 1200)
     falls.FILE.write_text(json.dumps({"nets": {name: {key: np.round(value, 4).tolist() for key, value in net.items()} for name, net in nets.items()}}, separators=(",", ":")) + "\n")
     write_lengths(learn)
     print(f"learned from {len(native)} words and {len(said)} phrases of sentences")

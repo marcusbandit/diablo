@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from accent import accents, beats, falls, judge, sounds
+from accent import accents, beats, falls, judge, sounds, voice
 from hub import pitch, practice_words
 
 from . import alter, data, train
@@ -99,12 +99,36 @@ def _moved(one):
     out = []
     for within, sound in (("", audio), (IN_ROOM, alter.room(audio, seed))):
         out.append(_result("another accent, and right" + within, _judged(sound, data.one_phrase(morae, accent), [accent])))
-        if accent in real or data.flat(accent, count) in real:
-            continue
-        found = _judged(sound, job["contour"], job["accents"])
-        said = found["phrases"][0]["said"] if found["phrases"] else None
-        out.append({"case": "fall moved" + within, "verdict": found["verdict"], "caught": any(p["kind"] in ASKED["fall moved"] for p in found["problems"]),
-                    "placed": said == data.flat(accent, count), "other": sorted({p["kind"] for p in found["problems"] if p["kind"] not in ASKED["fall moved"]})})
+        if accent not in real and data.flat(accent, count) not in real:
+            out.append(_fell("fall moved" + within, _judged(sound, job["contour"], job["accents"]), data.flat(accent, count)))
+    return out
+
+
+def _fell(case, found, accent):
+    """What came of a fall that was put in the wrong place, after the mora accent."""
+    said = found["phrases"][0]["said"] if found["phrases"] else None
+    return {"case": case, "verdict": found["verdict"], "caught": any(one["kind"] in ASKED["fall moved"] for one in found["problems"]), "placed": said == accent,
+            "other": sorted({one["kind"] for one in found["problems"] if one["kind"] not in ASKED["fall moved"]})}
+
+
+def _drawn(one):
+    """A native word with the steps of the card for its pitch, as a learner copies them: those of its own accent and of a wrong one."""
+    seed = zlib.crc32(one["path"].encode())
+    rng, count, morae = np.random.default_rng(seed), len(one["said"]), [mora for mora, _ in one["said"]]
+    real = {data.flat(accent, count) for accent in one["accents"]}
+    if one["misfit"] > data.FITS or count < 2 or not np.isfinite(one["high"][:, 0]).mean() >= judge.READ:
+        return []
+
+    def said(accent):
+        places, heights = voice.tune(data.one_phrase(morae, accent))
+        wide, middle = rng.uniform(0.6, 1.5), one["track"].middle * 2 ** (rng.uniform(-5, 5) / 12)
+        return alter.room(alter.alter(data.load(one["path"]), alter.edges(one["said"]), lambda place: np.interp(place, places, heights) * wide, middle), seed)
+
+    out = [_result("the steps of the card" + IN_ROOM, _judged(said(one["accents"][0]), one["contour"], one["accents"]))]
+    other = [accent for accent in range(count) if accent not in real]
+    if other:
+        accent = int(rng.choice(other))
+        out.append(_fell("the steps of another accent" + IN_ROOM, _judged(said(accent), one["contour"], one["accents"]), accent))
     return out
 
 
@@ -139,7 +163,7 @@ def score():
         if ready and len(one["said"]) <= 6:
             donor = ready[rng.integers(len(ready))]
             jobs.append({"job": (one, donor, data.flat(donor["accents"][0], len(donor["said"])), int(rng.integers(1e9)))})
-    rows = _all(_word, few[:MOST]) + _all(_moved, jobs[:MOST]) + _all(_other, list(zip(few[:MOST], few[MOST:])))
+    rows = _all(_word, few[:MOST]) + _all(_moved, jobs[:MOST]) + _all(_drawn, few[:MOST]) + _all(_other, list(zip(few[:MOST], few[MOST:])))
     rows += _all(_sentence, data.sentences("test"))
     report(rows)
 

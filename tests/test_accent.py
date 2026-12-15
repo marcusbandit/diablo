@@ -247,6 +247,25 @@ def test_the_network_gives_a_chance_for_every_place():
     assert falls.falls(np.full((3, 3), np.nan), falls.load()) is None
 
 
+@pytest.mark.parametrize("middle", [100, 130, 170, 220])
+def test_the_steps_as_the_card_draws_them_are_right_in_any_voice(middle):
+    """Natives let the voice fall late, and a learner copies the steps. Both are right."""
+    places_of = {}
+    for count in range(2, 7):
+        for accent in range(count):
+            places, heights = voice.tune(data.one_phrase(["か"] * count, accent))
+            for wide in (0.6, 1.0, 1.6):
+                high = np.array([[float(np.interp(at + spot, places, heights)) * wide for spot in (0.65, 0.4, 0.9)] for at in range(count)])
+                chance = falls.falls(high - np.median(high[:, 0]), falls.load(), middle)
+                places_of[count, accent, wide] = (int(np.argmax(chance)), round(float(chance[accent]), 2))
+    assert not {key: found for key, found in places_of.items() if found[0] != key[1]}
+
+
+def test_a_fall_into_a_whispered_last_mora_is_not_told_from_none():
+    high = np.array([[-2.5, -2.5, -1.0], [2.2, 2.5, 2.1], [1.8, 2.0, 1.6], [np.nan] * 3])
+    assert falls.falls(high, falls.load(), 120)[0] < judge.OFF_SURE
+
+
 class Asked:
     """The service on this box, with a desk of the test's own."""
 
