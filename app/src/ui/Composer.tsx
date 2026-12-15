@@ -1,27 +1,33 @@
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Keyboard, Modal, PermissionsAndroid, Platform, Pressable, Switch, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
-import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
+import { ActivityIndicator, BackHandler, PermissionsAndroid, Platform, Pressable, Switch, Text, TextInput, type TextInputKeyPressEvent, View } from "react-native";
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { assist } from "../../modules/diablo-assist";
 import { PER_MESSAGE, sendable } from "../drafts";
 import { MAIN } from "../engine/engine";
+import { type Persona, PERSONAS } from "../persona";
 import { pickFiles, pickPhotos } from "../pick";
 import { S } from "../strings";
-import { color, font, radius, space, state, type } from "../tokens";
+import { color, font, radius, space, speaker, state, type } from "../tokens";
+import { pickAgent, useAgent } from "../useAgent";
 import { setReadAloud, useReadAloud, useReading } from "../useAloud";
 import { drafts, useDraft } from "../useDraft";
 import { engine } from "../useEngine";
 import { where } from "../where";
+import { Menu } from "./Dock";
 import { Attaching } from "./Files";
-import { ArrowUp, Folder, Mic, Picture, Plus, Speaker, Stop, Wave } from "./Icon";
+import { ArrowUp, Folder, MicLine, Picture, Plus, Speaker, Stop, Wave } from "./Icon";
 import { Quote } from "./Quote";
 
 const ROUND = 40;
 const INSET = 6;
+const DOT = 14;
+const DOT_W = 34;
 const LINE = type.chat.lineHeight;
 const TALLEST = 160;
 const MENU_W = assist.available ? 296 : 232;
+const AGENT_W = 184;
 const MENU_ROW = 52;
 const SAID_MS = 4000;
 /** A tap meant to stop a reply that ended just before it does not turn reading off. */
@@ -30,11 +36,14 @@ const ENDED_MS = 800;
 /** In a browser on a computer, Enter sends and Shift+Enter makes a new line. On a phone's keyboard Enter is a new line. */
 const ENTER_SENDS = Platform.OS === "web" && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
 
-/** The menu grows out of the plus, from its lower left corner. */
-const OPENING = new Keyframe({
-  0: { opacity: 0, transform: [{ translateY: 10 }, { scale: 0.94 }] },
-  100: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }], easing: Easing.out(Easing.cubic) },
-}).duration(170);
+/** Who can answer what he writes; null leaves it to the hub. */
+const AGENTS: (Persona | null)[] = [...PERSONAS, null];
+const agentName = (who: Persona | null) => (who ? S.persona.name[who] : S.agent.auto);
+
+/** Who answers, as a dot in their colour; an empty one while the hub decides. */
+function AgentDot({ who }: { who: Persona | null }) {
+  return <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 1.8, borderColor: who ? speaker[who] : color.sub, backgroundColor: who ? speaker[who] : "transparent" }} />;
+}
 
 type Dictation = "listening" | "thinking" | null;
 
@@ -61,25 +70,25 @@ function Breath() {
 
 /**
  * Where he writes, in one pill: the plus that attaches photos and files, the field that grows with
- * his lines, the mic that writes what he says into it, and one round button that opens voice
+ * his lines, the dot that says who answers, the mic that writes what he says into it, and one round button that opens voice
  * while there is nothing to send and sends once there is. While replies are read aloud a speaker
  * stands beside the mic: it turns that off, and stops the one being read. What he has not sent yet belongs to the
  * conversation, not to this field.
  */
 export function Composer({ section = MAIN, placeholder, onSent }: { section?: string; placeholder: string; onSent?: () => void }) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const pill = useRef<ComponentRef<typeof View>>(null);
   const draft = useDraft(section);
   const [focused, setFocused] = useState(false);
   const [width, setWidth] = useState(0);
-  const [menu, setMenu] = useState<{ left: number; bottom: number; width: number } | null>(null);
+  const [menu, setMenu] = useState<"attach" | "agent" | null>(null);
+  const [tall, setTall] = useState(ROUND + 2 * INSET);
+  const agent = useAgent();
   const [dictation, setDictation] = useState<Dictation>(null);
   const [heard, setHeard] = useState("");
   const [said, setSaid] = useState<string | null>(null);
   // This field asked for the words, and the native side has said it is listening for them.
   const mine = useRef(false);
   const begun = useRef(false);
-  const screen = useWindowDimensions();
   const ready = sendable(draft);
   const empty = !draft.text.trim() && !draft.tiles.length;
   // Voice only while there is nothing to send; a file still uploading keeps Send, just not yet.
@@ -164,9 +173,6 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     [],
   );
 
-  // A fold or a turn moves the pill: the menu closes rather than float where it was.
-  useEffect(() => setMenu(null), [screen.width, screen.height]);
-
   useEffect(() => {
     if (!said) return;
     const timer = setTimeout(() => setSaid(null), SAID_MS);
@@ -186,7 +192,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     const out = drafts.take(section);
     if (!out) return;
     setMenu(null);
-    void engine.send(out.text, section, undefined, out.files, where.get(section), out.reply ?? undefined);
+    void engine.send(out.text, section, undefined, out.files, where.get(section), out.reply ?? undefined, agent);
     onSent?.();
     if (ENTER_SENDS) input.current?.focus();
   };
@@ -205,25 +211,20 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     if (picked.length) drafts.attach(section, picked);
   };
 
+  const close = () => setMenu(null);
+
   // The browser has one picker for both; on the phone the plus opens its menu over the pill.
   const plus = () => {
-    if (Platform.OS === "web") return void pick("files");
-    if (menu) return setMenu(null);
-    input.current?.blur();
-    const place = () => pill.current?.measureInWindow((x, y, w) => setMenu({ left: x, bottom: screen.height - y + space(2), width: Math.min(MENU_W, w) }));
-    if (!Keyboard.isVisible()) return place();
-    // The pill rides the keyboard down first; the menu opens over where it lands.
-    let placed = false;
-    const once = () => {
-      if (placed) return;
-      placed = true;
-      hid.remove();
-      clearTimeout(late);
-      requestAnimationFrame(() => requestAnimationFrame(place));
-    };
-    const hid = Keyboard.addListener("keyboardDidHide", once);
-    const late = setTimeout(once, 600);
-    Keyboard.dismiss();
+    if (Platform.OS === "web") {
+      close();
+      return void pick("files");
+    }
+    setMenu(menu === "attach" ? null : "attach");
+  };
+
+  const choose = (who: Persona | null) => {
+    close();
+    pickAgent(who);
   };
 
   const dictate = async () => {
@@ -247,6 +248,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   };
 
   const round = { width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center" } as const;
+  const row = { height: MENU_ROW, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(5) } as const;
   const shown = dictation && heard ? joined(draft.text, heard) : draft.text;
   const options = [
     { key: "photos", label: S.attach.photos, icon: <Picture ink={color.sub} />, run: () => void pick("photos") },
@@ -259,8 +261,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
         <Text style={{ color: color.attention, fontFamily: font.body, ...type.sub, paddingHorizontal: space(4) }}>{said ?? S.attach.tooMany}</Text>
       ) : null}
       <View
-        ref={pill}
-        collapsable={false}
+        onLayout={(e) => setTall(e.nativeEvent.layout.height)}
         style={{
           backgroundColor: color.raised,
           borderRadius: radius.composer,
@@ -287,9 +288,9 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
             onPress={plus}
             accessibilityRole="button"
             accessibilityLabel={S.attach.attach}
-            accessibilityState={{ expanded: !!menu }}
+            accessibilityState={{ expanded: menu === "attach" }}
             hitSlop={space(1)}
-            style={({ pressed }) => ({ ...round, backgroundColor: pressed || menu ? color.hisLine : color.press, transform: [{ rotate: menu ? "45deg" : "0deg" }] })}
+            style={({ pressed }) => ({ ...round, opacity: pressed ? 0.5 : 1, transform: [{ rotate: menu === "attach" ? "45deg" : "0deg" }] })}
           >
             <Plus ink={color.text} size={16} />
           </Pressable>
@@ -332,6 +333,16 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
               </Pressable>
             </Animated.View>
           ) : null}
+          <Pressable
+            onPress={() => setMenu(menu === "agent" ? null : "agent")}
+            accessibilityRole="button"
+            accessibilityLabel={S.agent.who(agentName(agent))}
+            accessibilityState={{ expanded: menu === "agent" }}
+            hitSlop={space(1)}
+            style={({ pressed }) => ({ width: DOT_W, height: ROUND, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })}
+          >
+            <AgentDot who={agent} />
+          </Pressable>
           {mic ? (
             <Pressable
               onPress={() => void dictate()}
@@ -339,10 +350,10 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
               accessibilityLabel={dictation ? S.voice.dictateStop : S.voice.dictate}
               accessibilityState={{ busy: dictation === "thinking" }}
               hitSlop={space(1)}
-              style={({ pressed }) => ({ ...round, backgroundColor: dictation === "listening" ? state.listening : pressed ? color.hisLine : color.press })}
+              style={({ pressed }) => ({ ...round, backgroundColor: dictation === "listening" ? state.listening : "transparent", opacity: pressed ? 0.5 : 1 })}
             >
               {dictation === "listening" ? <Breath /> : null}
-              {dictation === "thinking" ? <ActivityIndicator size="small" color={state.listening} /> : dictation === "listening" ? <Stop ink={color.bg} /> : <Mic ink={color.sub} />}
+              {dictation === "thinking" ? <ActivityIndicator size="small" color={state.listening} /> : dictation === "listening" ? <Stop ink={color.bg} /> : <MicLine ink={color.sub} />}
             </Pressable>
           ) : null}
           {voice ? (
@@ -374,60 +385,46 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
           )}
         </View>
       </View>
-      <Modal visible={!!menu} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setMenu(null)}>
-        <Pressable onPress={() => setMenu(null)} accessibilityRole="button" accessibilityLabel={S.menu.close} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />
-        {menu ? (
-          <Animated.View
-            entering={OPENING}
-            exiting={FadeOut.duration(100)}
-            accessibilityRole="menu"
-            style={{
-              position: "absolute",
-              left: menu.left,
-              bottom: menu.bottom,
-              width: menu.width,
-              paddingVertical: space(1.5),
-              borderRadius: radius.card,
-              backgroundColor: color.raised,
-              borderWidth: 1,
-              borderColor: color.hisLine,
-              transformOrigin: "left bottom",
-              elevation: 12,
-              shadowColor: "#000",
-              shadowOpacity: 0.45,
-              shadowRadius: 20,
-              shadowOffset: { width: 0, height: 8 },
-            }}
-          >
-            {options.map((o) => (
-              <Pressable
-                key={o.key}
-                onPress={o.run}
-                accessibilityRole="menuitem"
-                style={({ pressed }) => ({ height: MENU_ROW, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(5), backgroundColor: pressed ? color.press : "transparent" })}
-              >
-                {o.icon}
-                <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{o.label}</Text>
-              </Pressable>
-            ))}
-            {assist.available ? (
-              <Pressable
-                onPress={toggleAloud}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: aloud }}
-                accessibilityLabel={S.aloud.title}
-                style={({ pressed }) => ({ height: MENU_ROW, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(5), backgroundColor: pressed ? color.press : "transparent" })}
-              >
-                <Speaker ink={color.sub} />
-                <Text style={{ flex: 1, color: color.text, fontFamily: font.body, ...type.row }}>{S.aloud.title}</Text>
-                <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
-                  <Switch value={aloud} trackColor={{ false: color.press, true: state.listening }} thumbColor={aloud ? color.text : color.sub} />
-                </View>
-              </Pressable>
-            ) : null}
-          </Animated.View>
-        ) : null}
-      </Modal>
+      {menu === "attach" ? (
+        <Menu side="left" width={MENU_W} pill={tall} onClose={close}>
+          {options.map((o) => (
+            <Pressable key={o.key} onPress={o.run} accessibilityRole="menuitem" style={({ pressed }) => ({ ...row, backgroundColor: pressed ? color.press : "transparent" })}>
+              {o.icon}
+              <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{o.label}</Text>
+            </Pressable>
+          ))}
+          {assist.available ? (
+            <Pressable
+              onPress={toggleAloud}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: aloud }}
+              accessibilityLabel={S.aloud.title}
+              style={({ pressed }) => ({ ...row, backgroundColor: pressed ? color.press : "transparent" })}
+            >
+              <Speaker ink={color.sub} />
+              <Text style={{ flex: 1, color: color.text, fontFamily: font.body, ...type.row }}>{S.aloud.title}</Text>
+              <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                <Switch value={aloud} trackColor={{ false: color.press, true: state.listening }} thumbColor={aloud ? color.text : color.sub} />
+              </View>
+            </Pressable>
+          ) : null}
+        </Menu>
+      ) : menu === "agent" ? (
+        <Menu side="right" width={AGENT_W} pill={tall} onClose={close}>
+          {AGENTS.map((who) => (
+            <Pressable
+              key={who ?? "auto"}
+              onPress={() => choose(who)}
+              accessibilityRole="radio"
+              aria-checked={agent === who}
+              style={({ pressed }) => ({ ...row, backgroundColor: pressed || agent === who ? color.press : "transparent" })}
+            >
+              <AgentDot who={who} />
+              <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{agentName(who)}</Text>
+            </Pressable>
+          ))}
+        </Menu>
+      ) : null}
     </View>
   );
 }

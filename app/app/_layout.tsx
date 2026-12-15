@@ -70,7 +70,7 @@ function Shell() {
             <TalkPane
               band={path !== "/" && path !== "/talk"}
               section={room?.section ?? MAIN}
-              placeholder={room ? S.talkAbout(room.name) : S.talk}
+              placeholder={room ? S.talkAbout(room.name) : undefined}
             />
           </Animated.View>
         ) : null}

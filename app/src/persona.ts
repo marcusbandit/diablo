@@ -6,7 +6,7 @@ export const PERSONAS: Persona[] = ["diablo", "milim"];
 
 type Said = { id: number | null; role: string; persona: string | null };
 
-const known = (persona: string | null): Persona | null => (persona === "milim" || persona === "diablo" ? persona : null);
+export const known = (persona: string | null): Persona | null => (persona === "milim" || persona === "diablo" ? persona : null);
 
 export function speakers(lines: Said[]): (Persona | null)[] {
   const out: (Persona | null)[] = new Array(lines.length).fill(null);

@@ -1,3 +1,4 @@
+import type { Persona } from "../persona";
 import type { Disk } from "./disk";
 import type { Mark } from "./unread";
 import type { Attached, Block, Message, Need, Question, ReplyLink, Section, Task } from "./wire";
@@ -8,9 +9,9 @@ export type Device = { id: number; name: string; hub: string };
 /** A line he wrote that the hub has not taken yet. */
 /**
  * `where` is the page and what was open on it when he wrote the line, so he is answered there.
- * `reply` is the line it replies to.
+ * `reply` is the line it replies to, `agent` the one he picked to answer it.
  */
-export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[]; where?: string[]; reply?: ReplyLink };
+export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[]; where?: string[]; reply?: ReplyLink; agent?: Persona };
 
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
@@ -249,8 +250,8 @@ export class Store {
     return this.lines;
   }
 
-  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink): Promise<Outgoing> {
-    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}), ...(reply ? { reply } : {}) };
+  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<Outgoing> {
+    const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}), ...(reply ? { reply } : {}), ...(agent ? { agent } : {}) };
     this.lines = [...this.lines, line];
     await this.writeOutbox();
     return line;
