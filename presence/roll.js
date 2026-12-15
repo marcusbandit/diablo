@@ -1,5 +1,9 @@
 .pragma library
 
+var LINGER_MS = [35000, 27000, 20000];
+var FADE_MS = 1600;
+var TICK_MS = 500;
+
 function pinned(card) {
     return card.kind === "call" || card.kind === "reminder";
 }
@@ -13,6 +17,14 @@ function settled(card) {
     delete out.question;
     delete out.choices;
     return out;
+}
+
+function markOf(card) {
+    const text = JSON.stringify(settled(card));
+    let sum = 0;
+    for (let i = 0; i < text.length; i++)
+        sum = (sum * 31 + text.charCodeAt(i)) | 0;
+    return `${text.length}:${sum}`;
 }
 
 function merge(entries, live, off, evicted) {
@@ -30,7 +42,7 @@ function merge(entries, live, off, evicted) {
     }
     for (const card of live || []) {
         const at = card.at || 0;
-        if (!now[card.id] || (evicted && evicted[card.id] === at))
+        if (!now[card.id] || (evicted && (evicted[card.id] === at || evicted[card.id] === markOf(card))))
             continue;
         let i = out.length;
         while (i > 0 && out[i - 1].at > at)
@@ -55,6 +67,39 @@ function keeps(entries, i) {
 
 function faded(entries, i) {
     return !entries[i].live && i < roundStart(entries);
+}
+
+function coming(card) {
+    return card.growing === true || card.spoken === "speaking";
+}
+
+function waits(card) {
+    return pinned(card) || card.kind === "practice" || !!card.question || (card.choices || []).length > 0
+        || (card.code || []).some(block => block.run === true);
+}
+
+function age(ages, entries, ms, held, linger, talking) {
+    const out = {};
+    const spent = [];
+    const newest = entries.length - 1;
+    const liveAbove = entries.slice(0, -1).some(e => e.live);
+    const said = talking || entries.some(e => e.live && coming(e.card)) ? roundStart(entries) : -1;
+    entries.forEach((entry, i) => {
+        const card = entry.card;
+        if (i === newest && (entry.live || !liveAbove))
+            return;
+        if (entry.live && (waits(card) || coming(card) || (held && held(card))))
+            return;
+        if (i === said && card.kind === "words")
+            return;
+        const mark = markOf(card);
+        const was = ages[entry.id];
+        const t = was && was.mark === mark ? was.t + ms : 0;
+        out[entry.id] = { mark: mark, t: t };
+        if (t >= linger[Math.min(Math.max(newest - i, 1), linger.length) - 1])
+            spent.push(entry.id);
+    });
+    return { ages: out, spent: spent };
 }
 
 function closing(entries) {
