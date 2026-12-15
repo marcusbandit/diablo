@@ -75,7 +75,7 @@ internal class PhoneModel(
         if (closed) return@launch
         val away = e as? Away
         restUntil = SystemClock.elapsedRealtime() + (away?.rest ?: SHORT_REST_MS)
-        Log.i(TAG, "the phone's speech model is not used: ${away?.message ?: e.javaClass.simpleName}")
+        Log.i(TAG, "the phone's speech model is not used: ${away?.message ?: e.javaClass.simpleName}", e.takeIf { away == null })
         tell { gone(away?.message ?: e.javaClass.simpleName) }
       } finally {
         release()

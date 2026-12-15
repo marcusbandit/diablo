@@ -35,7 +35,8 @@ class CoachedTest {
     return Triple(-1, null, sent)
   }
 
-  private fun talk(ms: Int) = List(ms / 20) { loud }
+  /** Speech goes up and down: one flat level would pass for a drawn out "ummm". */
+  private fun talk(ms: Int) = List(ms / 20) { loud * if (it / 4 % 2 == 0) 0.6 else 1.4 }
   private fun quiet(ms: Int) = List(ms / 20) { room }
 
   @Test
