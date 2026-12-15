@@ -19,7 +19,7 @@ HIMALAYA = '/usr/local/bin/himalaya'
 HERMES_ENV = Path.home() / '.hermes/.env'
 DIABLO_HUB_DB = Path(os.environ.get('DIABLO_HUB_DB') or os.path.expanduser('~/diablo-hub/diablo.db'))
 _saved_text = None
-CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID') or '5959415319'
+_known_chat = ''
 ATTACH_DIR = Path.home() / '.local/share/hermes/mail-attachments'
 
 HINT_RE = re.compile(
@@ -92,16 +92,34 @@ def save_state(state):
     _saved_text = text
 
 
-def diablo_token():
+def diablo_setting(key):
     try:
         conn = sqlite3.connect(f'file:{DIABLO_HUB_DB}?mode=ro', uri=True, timeout=5)
         try:
-            row = conn.execute("SELECT value FROM settings WHERE key = 'telegram_bot_token'").fetchone()
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         finally:
             conn.close()
     except Exception:
         return None
-    return row[0].strip() if row and row[0] and row[0].strip() else None
+    return str(row[0]).strip() or None if row and row[0] else None
+
+
+def diablo_token():
+    return diablo_setting('telegram_bot_token')
+
+
+def chat_id():
+    global _known_chat
+    _known_chat = (os.environ.get('TELEGRAM_CHAT_ID') or diablo_setting('telegram_owner')
+                   or diablo_setting('telegram_chat_id') or _known_chat)
+    return _known_chat
+
+
+def chat_ready():
+    if chat_id():
+        return True
+    print('no Telegram chat: set telegram_owner on the hub or TELEGRAM_CHAT_ID', file=sys.stderr, flush=True)
+    return False
 
 
 def env_token():
@@ -163,7 +181,7 @@ def telegram_multipart(method, fields, file_field, file_path):
 
 
 def send_document(file_path, state, reply_to_message_id=None, caption=None):
-    fields = {'chat_id': CHAT_ID}
+    fields = {'chat_id': chat_id()}
     if caption:
         fields['caption'] = caption
         fields['parse_mode'] = 'HTML'
@@ -178,7 +196,7 @@ def send_document(file_path, state, reply_to_message_id=None, caption=None):
 
 
 def send_telegram(text, state, reply_to_message_id=None):
-    data = {'chat_id': CHAT_ID, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': 'true'}
+    data = {'chat_id': chat_id(), 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': 'true'}
     if reply_to_message_id:
         data['reply_to_message_id'] = str(reply_to_message_id)
         data['allow_sending_without_reply'] = 'true'
@@ -192,7 +210,7 @@ def send_telegram(text, state, reply_to_message_id=None):
 def edit_telegram(message_id, text):
     try:
         return telegram_api('editMessageText', {
-            'chat_id': CHAT_ID,
+            'chat_id': chat_id(),
             'message_id': str(message_id),
             'text': text,
             'parse_mode': 'HTML',
@@ -897,6 +915,8 @@ def process_env(env, state, sent):
 
 
 def run_once():
+    if not chat_ready():
+        return
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     with LOCK.open('a') as lock_file:
         try:
