@@ -790,5 +790,74 @@ class ServerCase(Base):
         self.assertIsNone(out["coach"])
 
 
+class SessionTypeCase(Base):
+    def learn_words(self, words, at=NOW):
+        """Make words yellow by marking them right twice on separate days."""
+        for word in words:
+            coach.mark(word, True, now=at)
+            coach.mark(word, True, now=at + 86400)
+
+    def test_session_type_is_in_start_result(self):
+        out = practice.start("diablo", NOW, self.rng)
+        self.assertIn("session_type", out["coach"])
+        self.assertEqual(out["coach"]["session_type"], coach.LEARNING)
+
+    def test_session_type_announced_for_speaking(self):
+        # Learn enough words to enable speaking sessions
+        self.learn_words(["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"])
+        out = practice.start("diablo", NOW + 2 * 86400, self.rng, session_type=coach.SPEAKING)
+        self.assertEqual(out["coach"]["session_type"], coach.SPEAKING)
+        # The announcement should mention speaking or saying words
+        self.assertTrue("speak" in out["reply"].lower() or "say" in out["reply"].lower())
+
+    def test_session_type_in_state(self):
+        practice.start("diablo", NOW, self.rng, session_type=coach.LEARNING)
+        self.assertEqual(self.state["session_type"], coach.LEARNING)
+        practice.stop(NOW + 100, self.rng)
+        self.learn_words(["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"])
+        practice.start("diablo", NOW + 3 * 86400, self.rng, session_type=coach.SPEAKING)
+        self.assertEqual(self.state["session_type"], coach.SPEAKING)
+
+    def test_speaking_session_favors_say_questions(self):
+        # Learn enough words
+        words = ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本", "友達"]
+        self.learn_words(words)
+        # Start a speaking session
+        practice.start("diablo", NOW + 3 * 86400, self.rng, session_type=coach.SPEAKING)
+        # Count question types over several questions
+        say_count, mean_count = 0, 0
+        for _ in range(20):
+            if self.state["item"]["kind"] in (answers.SAY, answers.SAY_AFTER, answers.REPLY):
+                say_count += 1
+            else:
+                mean_count += 1
+            self.take(self.state["item"]["accept"][0])
+        # In a speaking session, most questions should be speaking
+        self.assertGreater(say_count, mean_count)
+
+    def test_learning_session_still_has_speaking(self):
+        # Learn some words
+        words = ["水", "猫", "犬"]
+        self.learn_words(words)
+        # Also give them a heard box of at least 2 so they qualify for speaking
+        for word in words:
+            coach.mark(word, True, now=NOW + 2 * 86400)
+        # Start a learning session
+        practice.start("diablo", NOW + 3 * 86400, self.rng, session_type=coach.LEARNING)
+        # Count question types
+        say_count = 0
+        for _ in range(30):
+            if self.state["item"]["kind"] in (answers.SAY, answers.SAY_AFTER, answers.REPLY):
+                say_count += 1
+            self.take(self.state["item"]["accept"][0])
+        # Learning sessions still have some speaking questions
+        self.assertGreater(say_count, 0)
+
+    def test_view_includes_session_type(self):
+        practice.start("diablo", NOW, self.rng, session_type=coach.LEARNING)
+        view = practice.view()
+        self.assertEqual(view["session"]["session_type"], coach.LEARNING)
+
+
 if __name__ == "__main__":
     unittest.main()

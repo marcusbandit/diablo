@@ -197,6 +197,49 @@ class HearingCase(Case):
         self.assertEqual(practice._readings("猫", "猫"), ["猫"])
 
 
+class PacingCase(Case):
+    """The coach waits after hints and partial understanding instead of rushing to the next word."""
+
+    def test_a_hint_stays_on_the_word_for_him_to_try_again(self):
+        item = self.asks(THREE)
+        out = self.he_says("Can I have a hint?", answer="none", say="It starts like meeting.", ask="Three of them. What is three?", moves=False)
+        self.assertEqual(out["coach"]["id"], item["id"], "should stay on the same word after a hint")
+        self.assertEqual(self.tries("三つ"), [], "a hint should not mark anything")
+
+    def test_a_bad_hint_complaint_gives_a_better_hint_and_stays(self):
+        item = self.asks(THREE)
+        self.he_says("I don't remember.", answer="none", say="It starts like meeting.", moves=False)
+        out = self.he_says("That was not a hint at all, give me something better.", answer="none",
+                           say="Think of three little mittens. The word is close to that sound.", ask="Three things. What is three?", moves=False)
+        self.assertEqual(out["coach"]["id"], item["id"], "should stay on the same word after hint complaint")
+        self.assertEqual(self.tries("三つ"), [], "a complaint about a hint should not mark anything")
+
+    def test_partial_understanding_stays_on_the_word(self):
+        item = self.asks("お願いします")
+        out = self.he_says("I get the します part, but what does お願い mean on its own?", answer="none",
+                           say="お願い comes from 願う, to wish. Together, it is please.", ask="So what is she asking for?", moves=False)
+        self.assertEqual(out["coach"]["id"], item["id"], "should stay on the word when he partially understands")
+
+    def test_first_wrong_gives_a_hint_and_stays(self):
+        item = self.asks(THREE)
+        out = self.he_says("ふたつ", answer="wrong", say="Close, but that's two. Think of the number after.", moves=False)
+        self.assertEqual(out["coach"]["id"], item["id"], "first wrong should stay on the word")
+        self.assertEqual(self.state["missed"], 0, "first wrong should not count as missed yet")
+
+    def test_second_wrong_reveals_and_moves_on(self):
+        item = self.asks(THREE)
+        self.he_says("ふたつ", answer="wrong", say="Not two. Think of one more.", moves=False)
+        out = self.he_says("よっつ", answer="wrong", say="That's four. The word is 三つ, like meeting.", moves=True, missed=["三つ"])
+        self.assertNotEqual(out["coach"]["id"], item["id"], "second wrong should move on")
+
+    def test_just_tell_me_after_trying_reveals_and_moves_on(self):
+        item = self.asks(THREE)
+        self.he_says("I don't know.", answer="none", say="Have a guess.", moves=False)
+        self.he_says("ふたつ", answer="wrong", say="Close, but that's two. Think of one more.", moves=False)
+        out = self.he_says("Just tell me.", answer="none", say="It is 三つ, as in 三つください, three please.", moves=True, missed=["三つ"])
+        self.assertNotEqual(out["coach"]["id"], item["id"], "should move on after he explicitly gives up")
+
+
 class TalkCase(Case):
     def test_a_question_about_the_context_gets_a_scene_and_his_reply_is_a_reply_to_it(self):
         item = self.asks(THREE)
