@@ -266,9 +266,12 @@ export function runs(values: number[]): [number, number][] {
 }
 
 export function pace(l: Limit): "fast" | "slow" | null {
-  if (l.even === null || l.state === "out" || l.overuse > 0) return null;
+  if (l.even === null || l.state === "out" || l.left <= 0) return null;
   return l.left < l.even - 0.05 ? "fast" : l.left > l.even + 0.05 ? "slow" : null;
 }
+
+/** True for a service that refuses calls while every limit listed for it has room, as when a window the page leaves out is used up. */
+export const stopped = (s: Service) => s.status === "out" && !s.limits.some((l) => l.state === "out");
 
 /** The limit closest to its end. A derived one is left out: Claude goes on answering when a day's share is gone. */
 export function tightest(u: Usage): { service: Service; limit: Limit } | null {

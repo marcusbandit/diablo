@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, overLook, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, tintOf, ticks, tightest, type Usage } from "../src/usage";
+import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, overLook, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, stopped, tintOf, ticks, tightest, type Usage } from "../src/usage";
 import { Hub } from "../src/engine/hub";
 import { CODE, FakeHub } from "./fakehub";
 import { usageReport } from "./fakeusage";
@@ -182,6 +182,19 @@ test("an overrun day is a minus figure, and never the limit the den warns about"
   const [daily] = of(u, "claude").limits;
   expect([daily.left, overLook(daily.overuse)?.text, pace(daily)]).toEqual([0, "-40%", null]);
   expect(tightest(u)?.limit.label).toBe("This week");
+});
+
+test("a day's share that is gone to the last percent is on no pace", () => {
+  const [daily] = of(read(1), "claude").limits;
+  expect(pace({ ...daily, left: 0, overuse: 0, even: 0.5 })).toBeNull();
+});
+
+test("a service that refuses calls while its listed limits have room is stopped", () => {
+  const claude = of(read(1), "claude");
+  expect(stopped(claude)).toBe(false);
+  expect(stopped({ ...claude, status: "out" })).toBe(true);
+  expect(stopped(of(read(1, "out"), "cartesia"))).toBe(false);
+  expect(stopped({ ...claude, status: "out", limits: [] })).toBe(true);
 });
 
 test("an overrun bar fills red from the right, a tone darker for each day over, as banditshell draws it", () => {

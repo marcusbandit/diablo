@@ -120,7 +120,7 @@ export function Usage() {
                                   {resets}
                                 </span>
                               ) : null}
-                              <span className={over > 0 ? "mono limit-over" : "mono"}>{over > 0 ? `-${Math.round(over * 100)}%` : `${pct}%`}</span>
+                              <span className={over > 0 ? "mono limit-over" : "mono"}>{over > 0 ? `${Math.round(over * -100) || 0}%` : `${pct}%`}</span>
                             </span>
                           </div>
                           <div className="limit-track">

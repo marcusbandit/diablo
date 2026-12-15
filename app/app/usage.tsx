@@ -17,7 +17,7 @@ import { Meter } from "../src/ui/Charts";
 import { LeftControl } from "../src/ui/LeftControl";
 import { SetupNotice } from "../src/ui/SetupNotice";
 import { UsageChart } from "../src/ui/UsageChart";
-import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, meterLook, modelRows, money, overLook, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, tintOf, type Usage } from "../src/usage";
+import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, meterLook, modelRows, money, overLook, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, stopped, tintOf, type Usage } from "../src/usage";
 import { engine, useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
 import { useWhere } from "../src/where";
@@ -241,7 +241,7 @@ function Limits({ u, reload }: { u: Usage; reload: () => void }) {
             <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.display, ...type.title }}>
               {s.name}
             </Text>
-            {s.balance ? <Text style={{ color: color.text, fontFamily: font.medium, ...type.row, ...tabular }}>{T.left(amountIn(s.balance.amount, s.balance.unit))}</Text> : s.status === "out" && !s.limits.length ? <Text style={{ color: color.attention, fontFamily: font.medium, ...type.row }}>{T.state.out}</Text> : null}
+            {s.balance ? <Text style={{ color: color.text, fontFamily: font.medium, ...type.row, ...tabular }}>{T.left(amountIn(s.balance.amount, s.balance.unit))}</Text> : stopped(s) ? <Text style={{ color: color.attention, fontFamily: font.medium, ...type.row }}>{T.state.out}</Text> : null}
           </View>
           {s.limits.map((l, i) => (
             <LimitRow key={`${l.label}${i}`} l={l} id={s.id} now={now} />

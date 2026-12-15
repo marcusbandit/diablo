@@ -172,6 +172,13 @@ class TestSummary(Case):
         self.assertIn("Daily limit: overrun by 40% of a day's share, resets at 05:00.",
                       self.summary(utilization=0.2, resetsAt=WEEK_ENDS))
 
+    def test_a_hair_over_is_nothing_left(self):
+        self.assertIn("Daily limit: 0% left", self.summary(utilization=0.143, resetsAt=WEEK_ENDS))
+
+    def test_it_says_nothing_of_the_day_when_claude_is_not_the_brain(self):
+        settings.set_setting("brain.backend", "opencode")
+        self.assertNotIn("Daily limit", self.summary(utilization=0.1, resetsAt=WEEK_ENDS))
+
     def test_it_says_nothing_of_a_day_it_cannot_work_out(self):
         self.assertNotIn("Daily limit", self.summary(utilization=0.2))
 

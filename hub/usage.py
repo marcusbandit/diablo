@@ -1145,11 +1145,12 @@ def left_line(service):
 def day_line(service):
     """One sentence on today's share of the week, for a service that has one."""
     day = next((limit for limit in service["limits"] if limit.get("derived")), None)
-    if not day:
+    if not day or service["status"] == "off":
         return ""
     resets = datetime.datetime.fromtimestamp(day["resets_at"], dailylimit.COPENHAGEN).strftime("%H:%M")
-    if day["overuse"]:
-        where = f"overrun by {dailylimit.whole(day['overuse'] * 100)}% of a day's share"
+    over = dailylimit.whole(day["overuse"] * 100)
+    if over:
+        where = f"overrun by {over}% of a day's share"
     else:
         where = f"{dailylimit.whole(100 - day['used'])}% left"
     return f"Daily limit: {where}, resets at {resets}."
