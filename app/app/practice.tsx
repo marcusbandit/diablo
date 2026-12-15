@@ -16,13 +16,16 @@ import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, t
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state, type } from "../src/tokens";
 import { RubyText } from "../src/ui/Markdown";
+import type { Tone } from "../src/tone";
 import { PitchSteps } from "../src/ui/PitchSteps";
+import { ToneGraph } from "../src/ui/ToneGraph";
 import { engine, useEngine } from "../src/useEngine";
 
 const T = S.practice;
 const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
 const DOT: Record<Colour, string> = { ...learned, new: color.dim };
 const INK: Record<Colour, string> = { ...learned, new: color.sub };
+const OFF_SHOWN = 6;
 /** The two words a button sends are read by the hub like any answer he types. */
 const HINT = "Give me a hint";
 const UNKNOWN = "I don't know";
@@ -69,6 +72,16 @@ function ColourMark({ of: { colour, word } }: { of: Standing }) {
 }
 
 const ink = ({ colour }: Standing) => (colour ? INK[colour] : color.sub);
+
+/** How he said a line, as a card of its own once it is no longer the question. */
+function Told({ tone }: { tone: Tone }) {
+  return (
+    <View style={{ gap: space(3), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
+      <RubyText text={`${tone.line}  ${tone.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
+      <ToneGraph tone={tone} ink={tone.colour ? INK[tone.colour] : color.sub} />
+    </View>
+  );
+}
 
 /** The line he answered last, in its new colour. */
 function Before({ was }: { was: Was }) {
@@ -228,6 +241,7 @@ export default function PracticeRoom() {
 
   const on = p?.session ?? null;
   const open = on?.open ?? null;
+  const asked = on?.tone && !on.tone.result ? on.tone : null;
   const size = open ? bigSize(open.big) : 0;
   const said = on ? exchanges(withLive(on.lines, s.practiceLive)) : [];
   const score = on ?? p?.last ?? null;
@@ -270,15 +284,21 @@ export default function PracticeRoom() {
                     <View style={{ flexShrink: 1, minWidth: 0 }}>
                       <RubyText text={open.big} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
                     </View>
-                    {open.pitch ? (
+                    {open.pitch && !asked ? (
                       <View style={{ flexShrink: 1, paddingBottom: space(2) }}>
                         <PitchSteps phrases={open.pitch} ink={ink(open)} label={T.pitch} room={room} />
                       </View>
                     ) : null}
                   </View>
                   {open.small ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{open.small}</Text> : null}
+                  {asked ? (
+                    <View style={{ paddingTop: space(3) }}>
+                      <ToneGraph tone={asked} ink={ink(open)} />
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
+              {on?.tone?.result ? <Told tone={on.tone} /> : null}
               {on?.was ? <Before was={on.was} /> : null}
               {p ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(3) }}>
@@ -307,6 +327,19 @@ export default function PracticeRoom() {
                   ))}
                 </View>
               ) : null}
+            {shown?.off.length ? (
+              <View>
+                <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.tone.words}</Text>
+                {shown.off.slice(0, OFF_SHOWN).map((w) => (
+                  <View key={w.word} style={{ flexDirection: "row", alignItems: "center", gap: space(3), paddingVertical: space(2.5), borderBottomWidth: 1, borderBottomColor: color.line }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <RubyText text={w.word} style={{ color: color.text, fontFamily: font.medium, ...type.title }} />
+                    </View>
+                    <Text style={{ flex: 1, minWidth: 0, color: state.trouble, fontFamily: font.medium, ...type.body }}>{T.tone.kind[w.kind] ?? ""}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             {shown ? (
               <View style={{ gap: space(2), paddingBottom: space(1) }}>
                 <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.words}</Text>

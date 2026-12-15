@@ -142,3 +142,11 @@ neither passes, he hears no model and the lesson says the words alone.
 - **No model writes any of it.** The lines are in `hub/practice_tones.py`, filled in with the morae that were measured.
 
 The setting `japanese.accent` turns it off. `DIABLO_ACCENT_URL` on the hub points it at another box than the standby's.
+
+## The drawing
+
+`GET /v1/coach` and the practice part of a reply carry `tone` on the open item: the phrases with their steps, his voice on the
+same scale (0 the low step, 1 the high one, five semitones apart, moved to fit but never stretched), how long he held
+each mora, the morae that went wrong, and for a second try the one before. `presence/ToneGraph.qml` draws it at the desk and
+`app/src/ui/ToneGraph.tsx` in the app. The web app's Japanese page (`web/src/views/Japanese.tsx`) lists every word he has said, the ones
+that are wrong first, with each time he said it drawn under the other (`GET /v1/coach/said?word=`).

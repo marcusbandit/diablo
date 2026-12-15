@@ -392,6 +392,14 @@ def seed():
     tasks.save("thread-fake-2", {"title": "Tidy the build cache", "kind": "self_improvement", "machine": "box-two",
                                  "state": "working", "step": "Running the tests"})
 
+    # How he said two words in practice: one that came right after two tries, and one held too short.
+    flat = json.loads("""[{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}]""")
+    fell = json.loads("""[{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}]""")
+    held = [{"moras": [["お", 1], ["お", 0], ["き", 0], ["い", 0]], "drop": False, "held": [0.14, 0.05, 0.15, 0.16], "off": [1],
+             "his": [[[0.2, 0.9], [0.8, 1.0]], [[0.4, 0.5]], [[0.5, 0.1]], [[0.2, 0.0], [0.8, -0.1]]]}]
+    for word, kind, drawn, before in (("友達", "fall", fell, 2 * day), ("友達", "fall", fell, day), ("友達", "", flat, 3600), ("大きい", "short", held, 1800)):
+        db.japanese_said_add({"word": word, "line": word, "reading": "", "at": now - before, "right": int(not kind), "problem": kind,
+                              "detail": {"phrases": drawn, "kind": kind}})
     # Claude's plan windows, so Usage shows when they start over.
     settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
         "five_hour": {"utilization": 0.41, "resetsAt": now + 3 * 3600 + 20 * 60},

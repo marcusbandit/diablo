@@ -16,6 +16,7 @@ Column {
     readonly property string question: practice.info.question ?? ""
     readonly property var was: practice.info.was ?? null
     readonly property var mine: Cap.practised(practice.info, practice.spoken)
+    readonly property var tone: practice.info.tone ?? null
     readonly property int asked: (practice.info.right ?? 0) + (practice.info.missed ?? 0)
 
     spacing: 14
@@ -82,7 +83,7 @@ Column {
             readonly property real start: asked.used + 24
             readonly property bool beside: pitch.longest <= parent.width - pitch.start
 
-            visible: pitch.phrases.length > 0
+            visible: pitch.phrases.length > 0 && !graph.visible
             x: pitch.beside ? pitch.start : 0
             y: pitch.beside ? Math.max(0, asked.height - pitch.height - 6) : asked.height + 12
             width: pitch.beside ? pitch.longest : parent.width
@@ -91,6 +92,16 @@ Column {
             textColor: practice.style.strong
             family: practice.style.family
         }
+    }
+
+    ToneGraph {
+        id: graph
+
+        width: parent.width
+        visible: !!practice.tone && !practice.tone.result
+        style: practice.style
+        tone: visible ? practice.tone : ({})
+        ink: practice.info.colour ? standing.ink : practice.style.quiet
     }
 
     Said {
@@ -114,6 +125,22 @@ Column {
             width: parent.width
             height: 1
             color: practice.style.faint
+        }
+    }
+
+    ToneGraph {
+        width: parent.width
+        visible: !!practice.tone?.result
+        style: practice.style
+        tone: visible ? practice.tone : ({})
+        ink: hue.colour ? hue.ink : practice.style.quiet
+
+        WordColour {
+            id: hue
+
+            visible: false
+            style: practice.style
+            colour: practice.tone?.colour ?? ""
         }
     }
 

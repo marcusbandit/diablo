@@ -467,6 +467,13 @@ export const S = {
     words: "Words",
     colour: { green: "Green", yellow: "Yellow", red: "Red", new: "New" },
     pitch: "Pitch pattern",
+    tone: {
+      kind: { "no fall": "Voice stayed up", fall: "Fell by mistake", early: "Fell too soon", late: "Fell too late", short: "Held too short", long: "Held too long", stress: "Beat pushed too hard" } as Record<string, string>,
+      result: { better: "All right now", right: "All right now", closer: "Closer than before" } as Record<string, string>,
+      him: "Your voice",
+      target: "Tokyo target",
+      words: "Words to practise",
+    },
     none: { green: "No green words yet, sir.", yellow: "No yellow words, sir.", red: "No red words, sir.", new: "No new words, sir." },
     offline: "I can't reach the hub, sir.",
   },
