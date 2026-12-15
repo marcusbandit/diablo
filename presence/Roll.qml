@@ -30,6 +30,7 @@ Item {
     signal close(string id)
     signal pick(string id, int index)
     signal dismiss(string id)
+    signal openWhole(var whole)
 
     readonly property real most: roll.screenHeight * 0.65
     property int count: 10
@@ -418,6 +419,7 @@ Item {
                 onExpressiveToggled: on => roll.expressiveToggled(on)
                 onAct: verb => roll.act(verb)
                 onPick: (id, index) => roll.pick(id, index)
+                onOpenWhole: whole => roll.openWhole(whole)
                 onClose: id => {
                     roll.close(id);
                     roll.remove(id, "here");

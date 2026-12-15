@@ -59,6 +59,7 @@ Rectangle {
     readonly property var want: panel.view !== "now" || panel.windowed ? null : panel.coding ? { w: 0, h: panel.chrome + nowPage.below + codeColumn.implicitHeight }
         : panel.listing ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
     signal itemToggled(int section, int item, bool done)
+    signal openWhole(var whole)
     signal closeRequested
     signal viewRequested(string view)
     signal followChanged(bool on)
@@ -432,7 +433,7 @@ Rectangle {
             id: nowText
 
             parent: nowPage.flows ? listView.contentItem : nowPage
-            readonly property bool hasText: !!(panel.card?.title || panel.card?.big || (panel.card?.lines ?? []).length)
+            readonly property bool hasText: !!(panel.card?.title || panel.card?.big || (panel.card?.lines ?? []).length || (panel.card?.visuals ?? []).length)
 
             // Over a list it keeps the card's usual width, so the lines wrap the same however
             // wide the list makes the card.
@@ -529,6 +530,15 @@ Rectangle {
                         format: Text.AutoText
                     }
                 }
+            }
+
+            Visuals {
+                width: nowText.width
+                style: panel.style
+                items: panel.card?.visuals ?? []
+                owner: panel.card?.id ?? ""
+                imageMost: 520
+                onOpen: whole => panel.openWhole(whole)
             }
         }
 

@@ -3,7 +3,8 @@
 The orb reads ~/.local/state/diablo/presence.json and his state from ears.json; this module
 writes the cards. A card is {id, kind, title, big, lines, at, ttl}: a short title, one big
 figure, and a few lines, gone after ttl seconds or a click. A reply card also carries `persona`,
-who says it, and its title is that persona's name.
+who says it, and its title is that persona's name, and `visuals`, the pictures and objects its turn shows
+(voice/visuals.py).
 """
 
 import json
@@ -70,14 +71,15 @@ def kept(cards):
 
 
 def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None,
-         message=None):
+         message=None, turn=None):
     """Puts a card beside the orb. Returns its id. With `video` (a file path) the card plays
     it once and offers copy, save and open. With card_id of a card still up, that card grows
     in place instead of a new one joining it, unless `persona` says someone else is speaking now:
     then the new words get a card of their own. A `voiced` card is about to be spoken: it shows
     nothing until his first line is heard, then each line as he says it (voice/captions.py).
     `message` is the id of the chat message being read aloud: the chat it is read from follows the
-    card, and the orb leaves it out."""
+    card, and the orb leaves it out. `turn` is the client id of the line it answers: what that turn
+    shows beside its words (attach) goes on the card, whichever comes first."""
     card = {"id": card_id or uuid.uuid4().hex[:10], "kind": kind, "title": str(title or "")[:60], "big": str(big or "")[:24],
             "lines": [str(line) for line in lines if str(line).strip()][:6], "at": time.time(), "ttl": float(ttl)}
     if video:
@@ -88,16 +90,26 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         card["persona"] = persona
     if message:
         card["message"] = str(message)
+    if turn:
+        card["turn"] = str(turn)
     with _lock, _file_lock():
+        if turn and _turns.get(str(turn)):
+            card["visuals"] = _turns[str(turn)]
+            card["ttl"] = max(card["ttl"], VISUAL_TTL_S)
         cards = _read()
         at = next((i for i, c in enumerate(cards) if c.get("id") == card["id"]), None)
         if at is not None and (cards[at].get("persona") or None) != (persona or None):
             card["id"], at = uuid.uuid4().hex[:10], None
         if at is None:
+            if card.get("visuals"):
+                for other in cards:
+                    if other.get("turn") == card["turn"]:
+                        other.pop("visuals", None)
             cards = kept(cards + [card])
         else:
             old = cards[at]
             card.update({k: old[k] for k in _SPOKEN_KEYS if k in old})
+            card.update({k: old[k] for k in ("visuals", "turn") if k in old and k not in card})
             began = float(old.get("at") or card["at"])
             ends = max(began + float(old.get("ttl") or 0), card["at"] + card["ttl"])
             card["at"], card["ttl"] = began, round(ends - began, 3)
@@ -109,6 +121,30 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
 
 
 _voiced = {"id": None, "at": 0.0, "taken": None}
+VISUAL_TTL_S = 20.0
+TURNS_KEPT = 20
+_turns = {}
+
+
+def attach(turn, visuals, now=None):
+    """What a turn shows beside its words (voice/visuals.py ready()), on its newest reply card: the card up for
+    that turn gets them now, one put up later takes them over as it comes. A card with pictures stays at least
+    VISUAL_TTL_S from now. True when a card on screen took them."""
+    if not turn or not visuals:
+        return False
+    now = time.time() if now is None else now
+    with _lock, _file_lock():
+        _turns[str(turn)] = list(visuals)
+        while len(_turns) > TURNS_KEPT:
+            _turns.pop(next(iter(_turns)))
+        cards = _read()
+        card = next((c for c in reversed(cards) if c.get("turn") == str(turn)), None)
+        if card is None:
+            return False
+        card["visuals"] = list(visuals)
+        _hold_until(card, now + VISUAL_TTL_S)
+        _write(cards)
+    return True
 
 
 def _words(text):
@@ -235,7 +271,7 @@ def show_practice(item, was=None, persona=None):
         _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 
-def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None, message=None):
+def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None, message=None, turn=None):
     """What he says, to read as well: a card that stays about as long as it takes to say, headed
     with the name of the persona saying it (Diablo when none is named). With card_id the reply
     already on screen grows instead of a second card appearing, as long as the same persona is
@@ -247,4 +283,4 @@ def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None, messag
     persona = personas.valid(persona) or personas.DIABLO
     seconds = ttl if ttl is not None else max(TTL_S, len(words) / 14 + 6)
     return show(personas.name(persona), "", [words], kind="reply", ttl=seconds, card_id=card_id, voiced=voiced,
-                persona=persona, message=message)
+                persona=persona, message=message, turn=turn)

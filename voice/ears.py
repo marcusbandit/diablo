@@ -38,9 +38,10 @@ import numpy as np
 
 from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, floor, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
 from . import spoken as kept
-from . import livewords, whole
+from . import livewords, visuals, whole
 from . import state as vstate
 from hub import coach, cues, feelings, personas, practice_lines, sentences
+from hub import visuals as hubvisuals
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
 
@@ -2042,6 +2043,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         return hubaway.line() if isinstance(error, httpx.TransportError) else "I can't reach my hub right now."
     tl.mark("hub_back")
     heard_persona(found.get("persona"))
+    show_visuals(cfg, tl, found)
     interview_from(found)
     tl.topic = next((floor.topic(each.get("title")) for each in found.get("threads") or [] if isinstance(each, dict)), "")
     tl.note(hub=found.get("timing"), backend=found.get("backend"))
@@ -2106,6 +2108,25 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         # Its one long line was held back for the sum-up that failed, so its opening is said instead.
         reply, left = cues.Line(found.get("reply") or "", found.get("expressive")), room
     return said_aloud(REST_IN_CHAT if held and begun else reply, say, left)
+
+
+def show_visuals(cfg, tl, found):
+    """The pictures and objects of the answer (hub/visuals.py) onto its reply card, fetched and written out
+    beside the answer so its first line is never held for them. An answer with nothing to say, only a picture,
+    gets a card for them alone."""
+    shown, turn = found.get("visuals"), tl.info.get("client_id")
+    if not shown or not turn:
+        return
+
+    def run():
+        try:
+            ready = visuals.ready(cfg, shown)
+            if ready and not presence.attach(turn, ready) and not spoken(found.get("reply") or "", None):
+                persona = personas.valid(found.get("persona")) or personas.DIABLO
+                presence.show(personas.name(persona), kind="reply", ttl=presence.VISUAL_TTL_S, persona=persona, turn=turn)
+        except Exception:
+            log.exception("the answer's visuals could not be shown")
+    threading.Thread(target=run, name="visuals", daemon=True).start()
 
 
 LONG = {"text": "", "at": 0.0, "client_id": ""}
@@ -2191,6 +2212,8 @@ def spoken(reply, limit=SPOKEN_CHARS):
     that shows a cue in backticks, goes without. Under a limit lowered by lines already said, only whole sentences go before
     "the rest is in the chat", the cut used when the hub could not sum it up."""
     text = unmarked(str(reply))
+    if not re.search(r"\w", text):
+        return ""
     if isinstance(reply, cues.Line) and (limit is None or len(text) <= limit):
         acted = cues.Line(text, " ".join(cues.between(reply.expressive, unmarked).split()))
         return acted if cues.used(acted) == cues.used(reply) else text
@@ -2207,6 +2230,7 @@ def spoken(reply, limit=SPOKEN_CHARS):
 
 def unmarked(text):
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = hubvisuals.unspoken(text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+", "", text)
@@ -2945,7 +2969,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             tl.note(reply=words[:300])
         if shows:
             about = {"message": tl.info["message"]} if tl.info.get("message") else {}
-            presence.show_reply(words, voiced=True, persona=speaking_as(tl), **about)
+            presence.show_reply(words, voiced=True, persona=speaking_as(tl), turn=tl.info.get("client_id"), **about)
     else:
         words = told(words, tl, first, shows, REPLY_GEN["n"])
     after = "listening" if STICKY.get("loop") else "asleep"
@@ -3021,7 +3045,8 @@ def told(lines, tl, first, shows, gen=None):
         spoke(tl, line, gen)
         log.info("%s: %s", "first" if first else "reply", line[:200])
         if shows:
-            card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who, **about)
+            card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who,
+                                       turn=tl.info.get("client_id") if tl is not None else None, **about)
         if not first:
             tl.note(reply=" ".join(said)[:300])
         yield line

@@ -274,7 +274,10 @@ threads change, with `tags: {"<message id>": [...]}` when messages were re-filed
 `POST /v1/chat {"text", "section", "source", "client_id"}` runs one turn and returns
 `{"reply", "id", "user_id", "section", "objects", "backend"}`. The stored reply's `meta.steps` lists
 the tool steps that made it, `[{step, tool}]` as in the `turn` event, when there were any. `client_id` makes a retry safe: the
-same id never runs twice. `objects` are blocks, the same kinds a panel uses.
+same id never runs twice. `objects` are blocks, the same kinds a panel uses. `visuals` is what the
+bubbles beside the orb draw under the reply (hub/visuals.py): the pictures its text points at, a
+Markdown image, a picture's path or an http(s) address of one, as `{"kind": "image", "path" | "url",
+"caption"}`, then its objects, a picture object as `{"kind": "image", "file" | "url" | "path", "caption"}`.
 
 An app turn may add `"where": ["Workout", "Logging Pull-ups", "3 × 6 at +5 kg", "In the Weight field"]`,
 the page he is on and what is open on it, at most 6 parts of 80 characters. The brain gets it as one
@@ -1196,7 +1199,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   event and when the stream breaks. `section` is `diablo`, or `practice` for an answer in Japanese
   practice, whose line carries the same `client_id` in `GET /v1/coach`. A client that connects mid
   sentence gets the words so far first. The live ones are never stored (hub/livewords.py); a line that got no answer is, with
-  `unanswered` in its meta.
+  `unanswered` in its meta. A `final` event for a line with pictures attached carries them in `visuals`,
+  `[{"kind": "image", "file", "name", "caption"}]`, by their id in the file store.
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":

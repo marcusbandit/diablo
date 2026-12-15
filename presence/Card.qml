@@ -9,7 +9,7 @@ Rectangle {
     id: card
 
     required property var style
-    required property var info   // {id, kind, title, big, lines, at, ttl, video?, page?}
+    required property var info   // {id, kind, title, big, lines, at, ttl, video?, page?, visuals?}
     readonly property string video: info.video ?? ""
     // An HTML page: this spot is kept free and the web view (webcard.py) is drawn over it.
     readonly property string page: info.page ?? ""
@@ -36,6 +36,7 @@ Rectangle {
     signal act(string verb)
     signal close(string id)
     signal pick(string id, int index)
+    signal openWhole(var whole)
     readonly property bool isCall: card.info.kind === "call"
     // Who says it, for a reply: its header and outline take a little of that persona's colour.
     readonly property string persona: card.info.persona ?? ""
@@ -316,6 +317,14 @@ Rectangle {
                 family: card.style.family
                 size: card.style.body
             }
+        }
+
+        Visuals {
+            width: parent.width
+            style: card.style
+            items: card.info.visuals ?? []
+            owner: card.info.id ?? ""
+            onOpen: whole => card.openWhole(whole)
         }
 
         // The answers a due reminder takes (hub/duereminders.py), each one a pick of its question.

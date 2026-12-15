@@ -75,6 +75,35 @@ The bubbles are staggered like a text conversation. The column is a little wider
 corners, the history and that the pill never moves a bubble; CI runs it, as it runs
 `node --test tests/presence/roll.test.mjs`.
 
+### Pictures and objects in the bubbles
+
+A bubble shows what its turn shows beside its words (`Visuals.qml`, rules in `visuals.js`). The hub
+sends them with the reply as `visuals` (hub/visuals.py, docs/api.md Talking): every picture the reply
+points at, a Markdown image, a path or an http(s) address of a picture, then each object the brain drew
+with emit_object. The ears make them ready on this machine (voice/visuals.py) and put them on the
+reply card in `presence.json` (`presence.attach`, by the turn's client id, on the newest card of
+that turn, whether it is up yet or not). They fetch a picture from the hub's file store into
+`~/.cache/diablo/visuals`, leave out a path that is not on this machine, and write an html page and a
+table under `pages/`. Pictures he sends with his own line come with the hub's `final` live_words
+event, and `busy.py` fetches them the same way before his bubble shows them.
+
+An answer that is only a picture, with nothing to say, gets a card for it alone. A picture's address is loaded as
+the bubble comes up, from the open web only, never from this machine or the home network. A page opened from a bubble
+has the cards' colours as the theme's variables and loads nothing from the network, and only his click opens a link.
+"Enlarge this" shows the reply in the central card with its pictures and objects (`Panel.qml`).
+
+A picture fills the bubble's width at its own proportions, at most 260 px tall, and a click opens it
+full size in the image viewer. A readout shows its first six cells, a table its first five rows and
+four columns, a list its first five rows and code or a diff its first twelve rows, the code in
+`CodeBlock.qml`. Places, commits, builds, flights, html pages and the rest are a row with their kind
+and title. Of more than two in one turn only the first is drawn and the rest are such rows, so a
+bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the
+web view. A card with any of them stays at least 20 s. None of it is ever said: `hub.visuals.unspoken`
+takes every picture out of what a voice gets (voice/ears.py `spoken`, voice/spoken.py `bare`, and hub/tts.py
+`speak` for the phone and voice notes).
+`node --test tests/presence/visuals.test.mjs` and `tests/test_bubble_visuals.py` hold it, and
+`shellcheck.py` draws both bubbles with a picture.
+
 ## Locked to the cursor, held with Control
 
 The orb and his cards are locked to the cursor: every time Hyprland reports it (as fast as it
@@ -200,7 +229,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 | File | Written by | Holds |
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
-| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}], "away": {persona: time}}`, the newest three cards and every due reminder, and when each persona's replies were last sent away; a reply adds `persona` (diablo or milim) and is titled with that name, and a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py) |
+| `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}], "away": {persona: time}}`, the newest three cards and every due reminder, and when each persona's replies were last sent away; a reply adds `persona` (diablo or milim) and is titled with that name, a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py), and one whose turn shows something `turn` and `visuals` (Pictures and objects in the bubbles) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock; a rest before a pause has a third value, when the voice is gone |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |

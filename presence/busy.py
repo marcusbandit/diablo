@@ -699,18 +699,81 @@ def duck(event, opener=urllib.request.urlopen):
 
 
 WORDS_ID = [""]
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")) / "diablo" / "visuals"
+IMAGE_BYTES = 20 * 1024 * 1024
+KEEP_IMAGES = 60
+SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
+            "image/svg+xml": ".svg", "image/bmp": ".bmp"}
 
 
-def words_line(event):
+def words_line(event, pictures=None):
     """His words while he says them (hub/livewords.py) as a line for shell.qml: {"words": ...}, with None
-    when those it shows are gone. None when the event is about others than the ones on screen."""
+    when those it shows are gone. None when the event is about others than the ones on screen. pictures are
+    the ones he sent with the line, ready to draw ({"kind": "image", "src", "caption"}, mine_pictures)."""
     client_id = str(event.get("id") or "")
     if event.get("state") == "gone" or not event.get("text"):
         return {"words": None} if client_id == WORDS_ID[0] else None
     WORDS_ID[0] = client_id
     return {"words": {"id": client_id, "text": str(event["text"]), "persona": str(event.get("persona") or ""),
                       "section": str(event.get("section") or ""), "state": str(event.get("state") or "live"),
-                      "since": number(event.get("since"), time.time()), "ttl_s": number(event.get("ttl_s"), 6)}}
+                      "since": number(event.get("since"), time.time()), "ttl_s": number(event.get("ttl_s"), 6),
+                      **({"visuals": pictures} if pictures else {})}}
+
+
+def fetch_picture(base, headers, visual, opener=urllib.request.urlopen):
+    """A picture from the hub's file store, kept in the cache voice/visuals.py shares. Its path, or None."""
+    file_id = "".join(ch for ch in str(visual.get("file") or "") if ch.isalnum() or ch in "-_")[:64]
+    if not file_id:
+        return None
+    CACHE.mkdir(parents=True, exist_ok=True)
+    found = next(iter(sorted(CACHE.glob(f"{file_id}.*"))), None)
+    if found is not None:
+        found.touch()
+        return found
+    with opener(urllib.request.Request(f"{base}/v1/files/{file_id}", headers=headers), timeout=20) as reply:
+        data = reply.read(IMAGE_BYTES + 1)
+        kind = str(reply.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    suffix = SUFFIXES.get(kind) or Path(str(visual.get("name") or "")).suffix.lower()
+    if len(data) > IMAGE_BYTES or suffix not in SUFFIXES.values():
+        return None
+    target = CACHE / f"{file_id}{suffix}"
+    tmp = CACHE / f".{file_id}.{os.getpid()}.part"
+    tmp.write_bytes(data)
+    tmp.replace(target)
+    for stale in sorted(CACHE.glob("*.*"), key=lambda p: p.stat().st_mtime)[:-KEEP_IMAGES]:
+        stale.unlink(missing_ok=True)
+    return target
+
+
+def mine_pictures(event, base, headers, opener=urllib.request.urlopen):
+    """The pictures he sent with his line (the `visuals` of a final live_words event), fetched and ready to draw."""
+    out = []
+    for visual in event.get("visuals") or []:
+        if not isinstance(visual, dict) or visual.get("kind") != "image":
+            continue
+        try:
+            target = fetch_picture(base, headers, visual, opener)
+        except Exception as error:
+            sys.stderr.write(f"picture: {error}\n")
+            continue
+        if target is not None:
+            out.append({"kind": "image", "src": target.as_uri(), "caption": str(visual.get("caption") or "")})
+    return out
+
+
+def say_words(event, base, headers):
+    """His words to shell.qml at once, and again with his pictures once they are fetched, while they are still up."""
+    words = words_line(event)
+    if words is not None:
+        say(words)
+    if words is None or not words["words"] or not event.get("visuals"):
+        return
+
+    def fetch():
+        pictures = mine_pictures(event, base, headers)
+        if pictures and WORDS_ID[0] == words["words"]["id"]:
+            say(words_line(event, pictures))
+    threading.Thread(target=fetch, daemon=True).start()
 
 
 def check_load(base, headers, fresh=False):
@@ -809,9 +872,7 @@ def follow(cfg):
                         keep_needs(event.get("needs"))
                         say_needs()
                     elif isinstance(event, dict) and event.get("kind") == "live_words":
-                        words = words_line(event)
-                        if words is not None:
-                            say(words)
+                        say_words(event, base, headers)
                     elif isinstance(event, dict) and event.get("kind") == "screen":
                         try:
                             show(event)
