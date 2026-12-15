@@ -3625,6 +3625,7 @@ _cut_lock = threading.Lock()
 CUT_SAY = {
     "ask": "I crashed while you were talking. What I caught is on your screen. You can say the rest, or should I go on with it?",
     "ask_type": "I crashed while you were dictating. What I caught is on your screen. Should I type it into the window you are in now?",
+    "ask_again": "I put that on the end. Should I go on with it now?",
     "practice": "I crashed and cut off your answer. Please answer again.",
     "lost": "I crashed and cut you off. What you said is lost, so you have to say it again.",
     "maybe_lost": "I crashed while listening. If you were saying something, it is lost.",
@@ -3644,6 +3645,10 @@ YES = re.compile(r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|correct|righ
 GO_ON = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please|absolutely|of course)\W+)*(?:go on|go ahead|carry on|continue|send it|use (?:it|that)|run (?:it|that))"
                    r"(?:\W+and (?:send|type|use|run|do|finish) (?:it|that))?"
                    r"(?:\W+(?:with (?:it|that)|then|please|" + NAME_WORDS + r"))*\W*$", re.I)
+AGREED = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure)\W+(?:that'?s (?:fine|good|great|ok(?:ay)?)|you (?:can|may|should)|i do)|"
+                    r"(?:(?:yes|yeah|yep|sure)\W+)?that would be (?:great|good|nice|perfect))(?:\W+please)?\W*$", re.I)
+TYPE_IT = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please|go ahead|go on|and)\W+)*(?:type|paste) (?:it|that)(?: (?:in|out|here|there|now|in here|in there))?"
+                     r"(?:\W+(?:please|" + NAME_WORDS + r"))*\W*$", re.I)
 _IT = r"(?:it|that|this|them|anything|any of (?:it|that)|the (?:line|message|request))"
 DROP = re.compile(r"^\W*(?:(?:no|nah|nope|not|oh|please|just|actually|ok(?:ay)?|well|yeah)\W+)*(?:no|nah|nope|stop(?: (?:it|that))?|never ?mind|forget (?:it|that|about (?:it|that))|"
                   r"(?:drop|skip|leave|ignore|delete|remove|discard|scrap|clear) " + _IT + r"|cancel(?: " + _IT + r")?|"
@@ -3654,12 +3659,15 @@ WAIT = re.compile(r"^\W*(?:(?:oh|um|uh|no|ok(?:ay)?|just|please)\W+)*(?:wait|hol
                   r"(?:just )?(?:one|a) (?:second|sec|moment|minute)|give me (?:one|a) (?:second|sec|moment|minute)|let me (?:think|see|look|read(?: it)?)|"
                   r"i don'?t know|i'?m not sure|not sure|(?:it|that)'?s (?:fine|ok(?:ay)?)|what|huh|h+m+|sorry|pardon)"
                   r"(?:\W+(?:thanks?|thank you|please|" + NAME_WORDS + r"))*\W*$", re.I)
-# A word that may be turning the line down or asking for time. An answer with one in it is never taken for the rest of the
-# line when it is short or opens with it: nothing is sent, and the line goes on waiting.
+# A word that may be turning the line down, asking for time or asking about it. An answer with one in it, when it is short or
+# opens with it, changes nothing and the line goes on waiting.
 DOUBT = re.compile(r"\b(?:no|nah|nope|not|never|nothing|none|don'?t|do not|won'?t|can'?t|shouldn'?t|didn'?t|wasn'?t|isn'?t|stop|quit|abort|enough|cancel|forget|"
-                   r"drop|skip|leave|delete|remove|scrap|rid|rather|changed|wait|hold|hang|later|mind|unsure|sure|maybe|second|moment|minute)\b", re.I)
+                   r"drop|skip|leave|delete|remove|scrap|rid|rather|changed|wait|hold|hang|later|mind|unsure|sure|maybe|seconds?|moments?|minutes?|"
+                   r"ignore|dismiss|discard|clear|throw|let it go|wouldn'?t|doesn'?t|negative|already|crash(?:ed)?|catch|caught|read it|it say)\b", re.I)
+# How the rest of a sentence plainly opens. Only such words are sent along at once; any others he is asked about first.
 GOES_ON_WITH = re.compile(r"^\W*(?:and|or|then|with|to|in|on|at|for|from|of|so that|because)\b", re.I)
 DOUBT_WORDS, DOUBT_OPENS = 6, 4
+SAYS_YES = re.compile(r"^\W*(?:yes|yeah|yep|sure)\b", re.I)
 NOT_THAT = re.compile(r"^\W*(?:no|nah|nope)\b", re.I)
 
 
@@ -3771,11 +3779,9 @@ def ask_about(found):
 def tell_cut(say, persona, n=None, line_id=""):
     """Says it as soon as the ears are free, unless they stay busy or off for CUT_TELL_S. With n it asks about that
     cut off line, unless he has settled it by then. From then on what he says may be about it."""
-    try:
-        _tell_cut(say, persona, n, line_id)
-    finally:
+    if _tell_cut(say, persona, n, line_id) and n is not None:
         with _cut_lock:
-            if n is not None and CUT["n"] == n:
+            if CUT["n"] == n:
                 CUT["told"] = True
 
 
@@ -3783,8 +3789,9 @@ def _tell_cut(say, persona, n, line_id):
     until = time.monotonic() + CUT_TELL_S
     while time.monotonic() < until and (n is None or CUT["n"] == n and CUT["text"]):
         if offer(say, ask=n is not None, persona=persona, key=f"cut-off-{line_id or os.getpid()}")[0]:
-            return
+            return True
         time.sleep(CUT_POLL_S)
+    return False
 
 
 def take_cut(card=True):
@@ -3818,30 +3825,42 @@ def goes_on(text):
 
 
 def doubtful(words):
-    """Whether an answer may be turning the cut off line down, or asking for time, without saying so in words DROP and
-    WAIT know."""
+    """Whether an answer may be turning the cut off line down, asking for time or asking about it, in words DROP and WAIT
+    do not know."""
     said = words.split()
-    opens = not GOES_ON_WITH.match(words) and DOUBT.search(" ".join(said[:DOUBT_OPENS]))
-    return bool(opens or len(said) <= DOUBT_WORDS and DOUBT.search(words))
+    return bool(DOUBT.search(" ".join(said[:DOUBT_OPENS])) or len(said) <= DOUBT_WORDS and DOUBT.search(words))
+
+
+def add_to_cut(words):
+    """What may be the rest of the cut off line goes on the end of it, on the card, and he is asked again."""
+    with _cut_lock:
+        if not CUT["text"]:
+            return
+        text, n, line = f"{CUT['text']} {words}", CUT["n"], CUT["lines"][-1]
+        CUT.update(text=text, question=_plain(CUT_SAY["ask_again"]))
+    presence.show(CUT_SAY["title"], "", [text], kind=CUT_CARD, ttl=caught.KEEP_S, persona=line.persona)
+    threading.Thread(target=tell_cut, args=(CUT_SAY["ask_again"], line.persona, n, f"{line.id}-{len(text)}"),
+                     name="cut-off-again", daemon=True).start()
 
 
 def cut_line(text, answer_to):
-    """What a line of his does with the one a crash cut off, as (text, kind): the whole request when he says to go
-    on with it or says the rest of it, ("", kind) when he lets it go or wants a moment, which leaves it waiting, and None
-    when the line is about something else.
+    """What a line of his does with the one a crash cut off, as (text, kind): the whole request when he says to go on
+    with it or plainly says the rest of it, ("", kind) when that is all it does for now, and None when it is about
+    something else. ("", kind) lets the line go on a no. Any answer that is neither a yes nor a no leaves it waiting, with
+    the words on the end of it and the question asked again when they may be the rest.
     Only an answer to that very question may be a bare yes, or the rest. Once he asks for something else, the cut off
-    line is let go and only its card stays, so a "go on" later on is never taken for it. Nothing he says before he was
-    asked is about it."""
+    line is let go and only its card stays, so a "go on" later on is never taken for it."""
     with _cut_lock:
         held, kind, question, told = CUT["text"], CUT["kind"], CUT["question"], CUT["told"]
-    if not held or not told:
+    if not held:
         return None
     asks_now = _plain((answer_to or {}).get("question"))
-    asked = bool(asks_now) and (asks_now in question or question in asks_now)
+    asked = told and bool(asks_now) and (asks_now in question or question in asks_now)
     if answer_to is not None and not asked:
         return None
     words = personas.strip_name(text).strip().replace("\u2019", "'")
-    if GO_ON.match(words) or asked and YES.match(words):
+    typed, agreed = kind == "dictation", bool(YES.match(words) or AGREED.match(words))
+    if GO_ON.match(words) or typed and TYPE_IT.match(words) or asked and agreed:
         return held, kind
     if asked and DROP.match(words):
         let_go_cut()
@@ -3849,19 +3868,23 @@ def cut_line(text, answer_to):
     if asked and WAIT.match(words):
         return "", kind
     if not asked or opens_request(text):
-        if not bare_name(text) and not misfired(text):
+        # Nothing he says before he was asked is about it, and a yes by itself asks for nothing else.
+        if told and not agreed and not bare_name(text) and not misfired(text):
             let_go_cut(card=False)
         return None
     if NOT_THAT.match(words):
         let_go_cut()
         return None
-    if doubtful(words):
+    if doubtful(words) or typed and SAYS_YES.match(words):
         return "", kind
-    if kind == "dictation":
+    if typed:
         # He was asked whether to type it, not for the rest of it.
         let_go_cut(card=False)
         return None
-    return f"{held} {words}", kind
+    if GOES_ON_WITH.match(words) and not DOUBT.search(words):
+        return f"{held} {words}", kind
+    add_to_cut(words)
+    return "", kind
 
 
 def type_cut(cfg, text, tl):

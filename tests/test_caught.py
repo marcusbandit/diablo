@@ -328,6 +328,15 @@ class TestRecover:
         assert not run.is_alive() and files() == []
         assert [each[0] for each in offers] == [ears.CUT_SAY["ask_type"], ears.CUT_SAY["ask"]]
 
+    def test_a_question_he_never_heard_is_not_settled_by_something_else(self, cards, reads, monkeypatch):
+        monkeypatch.setattr(ears, "offer", lambda *a, **k: (False, "busy"))
+        monkeypatch.setattr(ears, "CUT_TELL_S", 0.05)
+        monkeypatch.setattr(ears, "CUT_POLL_S", 0.01)
+        cut_off()
+        ears.recover(caught.left(), Settings())
+        assert ears.cut_line("what time is it", None) is None
+        assert ears.cut_line("Diablo, go on", None) == (reads["text"], "wake")
+
     def test_what_he_says_before_he_was_asked_is_not_about_it(self, cards, reads, monkeypatch):
         said = []
         monkeypatch.setattr(ears, "offer", lambda *a, **k: (said.append(ears.cut_line("what time is it", None)) or True, ""))
@@ -483,8 +492,27 @@ class TestHisAnswer:
         assert ears.CUT["text"] == "make a list of the birds in the garden" and files() != []
         assert self.answered("Diablo, go on with it", asked=False) == ["make a list of the birds in the garden"]
 
-    @pytest.mark.parametrize("said", ["and don't forget the ones in the hedge", "with the ones that never come back in spring", "in the hedge"])
-    def test_the_rest_may_sound_like_a_no(self, said):
+    @pytest.mark.parametrize("said", ["Throw it away.", "Let it go.", "Ignore everything.", "Negative.", "I wouldn't.", "Give me five minutes.",
+                                      "Just a few minutes, please.", "What did you catch?", "What does it say?", "Read it to me.",
+                                      "Why did you crash?", "and don't send it", "I think you should just not do that",
+                                      "I think it's better if you don't", "you know what let's just forget about it",
+                                      "in that case don't send it to anyone please"])
+    def test_nothing_is_sent_for_an_answer_that_is_no_yes(self, said):
+        assert self.answered(said) == []
+        assert ears.CUT["text"].startswith("make a list of the birds in the garden") and files() != []
+
+    def test_what_may_be_the_rest_goes_on_the_card_and_he_is_asked_again(self, offers):
+        assert self.answered("hedge behind the house") == []
+        until = time.monotonic() + 5
+        while len(offers) < 2 and time.monotonic() < until:
+            time.sleep(0.01)
+        whole = "make a list of the birds in the garden hedge behind the house"
+        assert offers[-1] == (ears.CUT_SAY["ask_again"], True, "diablo")
+        assert self.cards.show.call_args.args[2] == [whole]
+        assert ears.cut_line("Yes.", {"question": ears.CUT_SAY["ask_again"]}) == (whole, "wake")
+
+    @pytest.mark.parametrize("said", ["and the ones in the hedge", "with their names in Latin", "in the hedge"])
+    def test_words_that_plainly_go_on_are_sent_along(self, said):
         assert self.answered(said) == ["make a list of the birds in the garden " + said]
 
     def test_a_request_by_name_is_never_taken_for_a_doubt(self):
@@ -513,6 +541,20 @@ class TestHisAnswer:
         typed.assert_called_once_with("make a list of the birds in the garden")
         assert files() == []
         assert self.tl.info["text"] == "Yes."
+
+    @pytest.mark.parametrize("said, asked", [("Yes, that's fine.", True), ("Type it in.", True), ("Yes, paste it.", True), ("That would be great.", True),
+                                             ("Yes, please type it in.", True), ("Diablo, type it.", False), ("Diablo, yes, type it.", False)])
+    def test_every_yes_types_it(self, said, asked):
+        ears.CUT["kind"] = "dictation"
+        with mock.patch.object(ears.commands, "type_text", return_value=(True, "")) as typed, mock.patch.object(ears, "say_answer"), \
+                mock.patch.object(ears, "feedback"):
+            assert self.answered(said, asked=asked) == []
+        typed.assert_called_once_with("make a list of the birds in the garden")
+
+    def test_a_yes_he_was_not_asked_for_loses_nothing(self):
+        ears.CUT["kind"] = "dictation"
+        assert self.answered("Diablo, yes.", asked=False) == ["Diablo, yes."]
+        assert ears.CUT["text"] and files() != []
 
     def test_anything_but_a_yes_types_nothing(self):
         ears.CUT["kind"] = "dictation"
