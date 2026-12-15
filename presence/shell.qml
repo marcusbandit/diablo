@@ -243,7 +243,7 @@ ShellRoot {
     Timer {
         id: idleHoldoff
         interval: 60000
-        onRunningChanged: if (!running && !root.voicePresent) idleReset.start()
+        onRunningChanged: if (!running && !root.voicePresent) idleReset.running = true
     }
 
     Process {
