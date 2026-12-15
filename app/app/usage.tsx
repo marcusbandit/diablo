@@ -234,7 +234,6 @@ function UnreadRow({ u }: { u: Unread }) {
         <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.body }}>{u.label}</Text>
         <Text style={{ color: color.dim, fontFamily: font.medium, ...type.row }}>{T.notReported}</Text>
       </View>
-      <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.notReportedWhy}</Text>
     </View>
   );
 }

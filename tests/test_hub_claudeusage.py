@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from hub import brains, claudeusage, db, settings, usage
 
 RESET = "2026-12-18T04:00:00.320350+00:00"
-RESET_EPOCH = round(datetime.datetime.fromisoformat(RESET).timestamp())
+RESET_EPOCH = int(datetime.datetime.fromisoformat(RESET).timestamp())
 
 
 def report(**windows):
@@ -58,6 +58,13 @@ class TestReading(Case):
             five_hour={"utilization": 41, "resets_at": "2026-12-15T22:00:00+00:00"}, seven_day=weekly()))
         self.assertEqual(windows["five_hour"]["utilization"], 0.41)
         self.assertEqual(set(windows), {"five_hour", "seven_day"})
+
+    def test_the_reset_does_not_wander_with_the_reports_sub_second_part(self):
+        keys = {claudeusage.window_of({"utilization": 10, "resets_at": f"2026-12-18T04:00:00.{part}+00:00"})["resetsAt"]
+                for part in ("000001", "320350", "741672", "963528")}
+        self.assertEqual(keys, {RESET_EPOCH})
+        zulu = claudeusage.window_of({"utilization": 10, "resets_at": "2026-12-18T04:00:00.5Z"})
+        self.assertEqual(zulu["resetsAt"], RESET_EPOCH)
 
     def test_a_window_without_a_figure_is_not_a_window(self):
         self.assertEqual(claudeusage.windows_of(report(five_hour={"resets_at": RESET}, seven_day=None)), {})

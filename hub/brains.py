@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, charter, claudeauth, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -996,23 +996,24 @@ def unprompted(conv, persona, text):
 
 def record_limits(info):
     """Keep the subscription's latest usage windows from the claude CLI, for the mail handler's limit warnings."""
-    try:
-        stored = json.loads(settings.get("limits.claude") or "{}")
-    except ValueError:
-        stored = {}
-    windows = dict(stored.get("windows") or {})
-    for name, window in (info.get("unifiedWindows") or {}).items():
-        if isinstance(window, dict):
-            windows[name] = window
-    named = info.get("rateLimitType")
-    if named and named not in (info.get("unifiedWindows") or {}):
-        merged = dict(windows.get(named) or {})
-        merged.update({key: info[key] for key in ("status", "resetsAt", "utilization") if info.get(key) is not None})
-        windows[named] = merged
-    try:
-        settings.set_setting("limits.claude", json.dumps({**stored, "windows": windows, "at": time.time()}))
-    except Exception:
-        logger.exception("could not store the usage limits")
+    with claudeusage.LOCK:
+        try:
+            stored = json.loads(settings.get("limits.claude") or "{}")
+        except ValueError:
+            stored = {}
+        windows = dict(stored.get("windows") or {})
+        for name, window in (info.get("unifiedWindows") or {}).items():
+            if isinstance(window, dict):
+                windows[name] = window
+        named = info.get("rateLimitType")
+        if named and named not in (info.get("unifiedWindows") or {}):
+            merged = dict(windows.get(named) or {})
+            merged.update({key: info[key] for key in ("status", "resetsAt", "utilization") if info.get(key) is not None})
+            windows[named] = merged
+        try:
+            settings.set_setting("limits.claude", json.dumps({**stored, "windows": windows, "at": time.time()}))
+        except Exception:
+            logger.exception("could not store the usage limits")
 
 
 class Lanes:

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -30,6 +31,7 @@ WARN_AT = 0.9
 STATE = Path.home() / ".local" / "state" / "diablo"
 
 _guard = threading.Lock()
+LOCK = threading.RLock()
 _running = {"thread": None, "tried": 0.0}
 
 
@@ -54,8 +56,10 @@ def stored():
 
 
 def _epoch(text):
+    """Whole seconds, cut off rather than rounded: the report's sub-second part wanders between reads, and the
+    events of a running turn carry whole seconds, so the mail handler's once-per-window key stays one value."""
     try:
-        return round(datetime.datetime.fromisoformat(str(text)).timestamp())
+        return int(datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp())
     except ValueError:
         return None
 
@@ -91,11 +95,19 @@ def windows_of(limits):
 def keep(limits, now=None):
     """Writes what the CLI reported. Its windows replace what was stored, the ones it left null go."""
     now = time.time() if now is None else now
-    previous = stored()
-    windows = {name: found for name, found in (previous.get("windows") or {}).items() if name not in WINDOWS}
-    windows.update(windows_of(limits))
-    settings.set_setting(KEY, json.dumps({"windows": windows, "at": now, "read": now}))
+    with LOCK:
+        previous = stored()
+        windows = {name: found for name, found in (previous.get("windows") or {}).items() if name not in WINDOWS}
+        windows.update(windows_of(limits))
+        settings.set_setting(KEY, json.dumps({**previous, "windows": windows, "at": now, "read": now}))
     return windows
+
+
+def _kill(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def ask():
@@ -113,7 +125,7 @@ def ask():
          "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", ""],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(where), env=env,
         text=True, start_new_session=True)
-    timer = threading.Timer(TIMEOUT_S, proc.kill)
+    timer = threading.Timer(TIMEOUT_S, lambda: _kill(proc))
     timer.start()
     try:
         proc.stdin.write(json.dumps({"type": "control_request", "request_id": "usage",
@@ -139,10 +151,7 @@ def ask():
         raise RuntimeError("claude exited before it answered")
     finally:
         timer.cancel()
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
+        _kill(proc)
         proc.wait()
 
 
