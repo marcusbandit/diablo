@@ -177,7 +177,7 @@ class TestLimits(ViewCase):
             "seven_day": {"utilization": 0.4, "resetsAt": NOW + 2 * DAY, "status": "allowed"}}}))
         self.told("openrouter", **openrouter(credits=20, credits_used=5, free_requests={"used": 0, "limit": 50}))
         _, shown = self.read(7)
-        week = shown["claude"]["limits"][0]
+        week = shown["claude"]["limits"][1]
         self.assertEqual((week["label"], week["left"], week["amount"], week["resets_at"]), ("This week", 0.6, None, NOW + 2 * DAY))
         self.assertAlmostEqual(week["even"], 2 / 7, places=3)
         credit = shown["openrouter"]["limits"]

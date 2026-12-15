@@ -1303,7 +1303,7 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `plan_month` | what a flat subscription costs in USD a month, from `usage.claude.plan_month` (empty by default), else null. It is what was really paid where `cost_kind` is `api value` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
-| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`, read from the claude CLI's own usage report every few minutes, `hub/claudeusage.py`; a window the report leaves null is not listed), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about |
+| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate, renews, derived, overuse}]`: Claude Code's plan windows (`unit` `percent`, read from the claude CLI's own usage report every few minutes, `hub/claudeusage.py`; a window the report leaves null is not listed, and the five hour one is in `watch`) with today's share of the weekly one before it, `Daily` (below), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about, `derived` true for a share the hub worked out itself, which never counts in `status` and is never warned about, `overuse` how many of its periods it is overrun by |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
 | `history`, `history_unit` | the last 14 days, or `days` of them, oldest first, `[{day, value, calls, cost, tokens, unpriced}]`; `cost` is null on a day nothing had a price |
 | `hours` | today by the hour so far, oldest first, `[{at, calls, cost, tokens, unpriced}]`; `at` is the unix time the hour starts, counted from local midnight, and the last one is still running. Name an hour from `at`, never from its place in the list: a day the clocks change has 23 or 25 of them |
@@ -1312,8 +1312,18 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
 | `figure` | where the amount left comes from, or null: `{live, left, unit, since, set, editable}`. `live` is the provider's own number; false is the hub's estimate, `since` when its starting value was set by hand. `editable` says it may be set, which a live figure never allows |
 | `setup` | why the real number cannot be read and how to fix it, or null: `{code, message, steps, link}`, below |
-| `watch` | limits the hub keeps for its own warnings and does not show |
+| `watch` | limits the hub keeps for its own warnings and does not show, like Claude's five hour window, which still counts in `status` |
 | `shown` | what to show for the service over `days`, below, else null |
+
+### Claude's daily limit
+
+Claude reports no daily window, so the hub works one out from the weekly one (hub/dailylimit.py), the
+way banditshell's AI limits widget does. Each day gets a seventh of the week and turns over at 05:00
+Copenhagen time. What a day leaves unused is there the next day, and what it overruns is taken from
+the days after. `used` is the percent of today's share that is gone, `overuse` how many days' shares
+it is over by, and `resets_at` the next 05:00. It counts from the provider's whole percent, the figure
+the widget sees. There is no daily limit while the weekly reading or its reset time is missing.
+Nothing stops when it is used up, so it is never in `status`, the spend watch or the den's panel.
 
 ### What the numbers mean
 
@@ -1329,8 +1339,7 @@ and only draws. The fields above are counts and raw figures; a client that shows
 | `counts` | whether its cost is part of `total.cost`. A flat plan's and plan credits' never are |
 | `plan_month` | what a flat plan costs a month, null when `usage.claude.plan_month` is not set or it is no plan |
 | `tokens`, `calls`, `call_word` | tokens in and out, calls, and what one call of it is (`turn`, `line`, `clip`, `call`) |
-| `unread` | `[{name, label}]`: plan windows the provider gives no figure for right now, so far only Claude's `five_hour`. The page says so on that row instead of leaving it out |
-| `limits` | `[{label, left, amount, unit, resets_at, starts_at, even, renews, state}]`. `left` is the share left, 0 to 1, and `state` is `ok`, `near` (a fifth or less left, never for credit that tops itself up) or `out`. `amount` is what is left in `unit`, null for a plan window (`percent`). `even` is the share that would be left at an even pace since the period began. A service that refuses calls for want of credit has 0 left, whatever was counted. A rate limit nothing has touched is left out |
+| `limits` | `[{label, left, amount, unit, resets_at, starts_at, even, renews, derived, overuse, state}]`. `left` is the share left, 0 to 1, and `state` is `ok`, `near` (a fifth or less left, never for credit that tops itself up) or `out`. `amount` is what is left in `unit`, null for a plan window (`percent`). `even` is the share that would be left at an even pace since the period began. A service that refuses calls for want of credit has 0 left, whatever was counted. A rate limit nothing has touched is left out. A `derived` limit is always `ok`; when `overuse` is over 0 show it as a minus percent, `0.4` as -40% |
 | `balance` | `{amount, unit}` when there is credit left that no limit already says, else null |
 | `figure`, `setup` | the service's own, above. List a service with a `setup` even when it is not `active` |
 | `models` | `[{model, calls, tokens, cost, cost_state}]`, most first. `model` is null for cost no model explains |

@@ -1,4 +1,4 @@
-export const USAGE_MODES = ["full", "calm", "empty", "unpriced", "failed", "out", "down", "slow", "old", "setup", "weekly"] as const;
+export const USAGE_MODES = ["full", "calm", "empty", "unpriced", "failed", "out", "down", "slow", "old", "setup", "over"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];
 
 type Rates = { id: string; name: string; word: string; state: string; cost: number; tokens: number; calls: number; every: number; models: [string, number][] };
@@ -81,11 +81,13 @@ export function usageReport(days: number, mode: UsageMode = "full", now = Date.n
   });
 
   const sum = (id: string, key: "cost" | "tokens") => round(points.reduce((all, p) => all + (p[key][id] ?? 0), 0));
+  const over = { over: 0.4, out: 2.4 }[mode as string] ?? 0;
   const week = { label: "This week", left: mode === "out" ? 0.12 : 0.58, amount: null, unit: "percent", resets_at: midnight + 3 * 86400 + 32400, starts_at: midnight - 4 * 86400 + 32400, even: 0.43, renews: false, state: mode === "out" ? "near" : "ok" };
-  const five = { label: "5 hour window", left: mode === "out" ? 0 : 0.31, amount: null, unit: "percent", resets_at: now + 2.2 * 3600, starts_at: now - 2.8 * 3600, even: 0.44, renews: false, state: mode === "out" ? "out" : "ok" };
+  const turns = midnight + (now < midnight + 5 * 3600 ? 5 : 29) * 3600;
+  const daily = { label: "Daily", left: over ? 0 : 0.31, amount: null, unit: "percent", resets_at: turns, starts_at: turns - 86400, even: Math.min(1, (turns - now) / 86400), renews: false, derived: true, overuse: over, state: "ok" };
   const credit = (label: string, left: number, max: number, unit: string, renews: boolean) => ({ label, left: left / max, amount: left, unit, resets_at: null, starts_at: null, even: null, renews, state: left <= 0 ? "out" : "ok" });
   const limits: Record<string, unknown[]> = {
-    claude: mode === "weekly" ? [week] : [five, week],
+    claude: [daily, week],
     openrouter: mode === "failed" ? [] : [credit("Credit", 11.4, 14, "usd", true)],
     cartesia: [{ ...credit("Plan credits this period", mode === "out" ? 0 : 61_500, 100_000, "characters", false), resets_at: midnight + 9 * 86400, starts_at: midnight - 21 * 86400, even: 0.3 }],
     fish: [credit("Credit", 18.2, 30, "usd", true)],
@@ -116,7 +118,6 @@ export function usageReport(days: number, mode: UsageMode = "full", now = Date.n
         call_word: s.word,
         unplaced: extra,
         limits: shownLimits,
-        unread: mode === "weekly" && s.id === "claude" ? [{ name: "five_hour", label: "5 hour window" }] : [],
         balance: mode === "calm" && s.id === "fish" ? { amount: 18.2, unit: "usd" } : null,
         models: none ? [] : [...s.models.map(([model, share]) => ({ model, calls: Math.max(1, Math.round(calls * share)), tokens: Math.round(sum(s.id, "tokens") * share), cost: cost === null ? null : round(cost * share), cost_state: state })), ...(extra ? [{ model: null, calls: 0, tokens: 0, cost: extra, cost_state: "exact" }] : [])],
       },

@@ -10,7 +10,7 @@ TOOLS = [
     {
         "name": "usage_summary",
         "description": (
-            "How much Marcus has used of every paid service behind you this month: Claude Code's plan windows, "
+            "How much Marcus has used of every paid service behind you this month: Claude Code's daily and weekly limits, "
             "OpenRouter and Fireworks spend, Groq Whisper and Cartesia voice. Each line says whether the number "
             "comes from the provider or is counted by the hub."
         ),
@@ -68,7 +68,7 @@ def panel(section):
         tiles.append({"label": service["name"], "value": figure, "icon": "insights"})
         rows.append({
             "title": service["name"],
-            "detail": " ".join(part for part in (f"{words}.", usage.left_line(service), service["source_note"]) if part),
+            "detail": " ".join(part for part in (f"{words}.", usage.day_line(service), usage.left_line(service), service["source_note"]) if part),
             "trailing": STATUS.get(service["status"], service["status"]),
         })
     days = services[0]["history"] if services else []

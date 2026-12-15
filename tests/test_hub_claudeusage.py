@@ -51,7 +51,7 @@ class TestReading(Case):
     def test_only_the_weekly_window_arrives(self):
         windows = claudeusage.windows_of(report(seven_day=weekly()))
         self.assertEqual(list(windows), ["seven_day"])
-        self.assertEqual(windows["seven_day"], {"status": "allowed", "utilization": 0.759, "resetsAt": RESET_EPOCH})
+        self.assertEqual(windows["seven_day"], {"status": "allowed", "utilization": 0.759, "percent": 76, "resetsAt": RESET_EPOCH})
 
     def test_the_short_window_arrives_beside_it(self):
         windows = claudeusage.windows_of(report(
@@ -153,26 +153,16 @@ class TestAsking(Case):
 
 
 class TestReport(Case):
-    def test_only_the_weekly_window_leaves_the_short_one_unread(self):
-        claudeusage.keep(report(seven_day=weekly()))
-        claude = self.claude()
-        self.assertEqual([limit["label"] for limit in claude["limits"]], ["This week"])
-        self.assertEqual(claude["unread"], [{"name": "five_hour", "label": "5 hour window"}])
-        self.assertEqual(usage.report(days=1)["services"][0]["shown"]["unread"], claude["unread"])
-
-    def test_both_windows_leave_nothing_unread(self):
+    def test_the_short_window_is_watched_and_not_shown(self):
         claudeusage.keep(report(five_hour={"utilization": 41, "resets_at": RESET}, seven_day=weekly()))
-        claude = self.claude()
-        self.assertEqual({limit["label"] for limit in claude["limits"]}, {"5 hour window", "This week"})
-        self.assertEqual(claude["unread"], [])
+        found = usage.report(days=1)["services"][0]
+        self.assertNotIn("5 hour window", [limit["label"] for limit in found["limits"] + found["shown"]["limits"]])
+        self.assertEqual([(limit["label"], limit["used"]) for limit in found["watch"]], [("5 hour window", 41)])
 
-    def test_an_event_with_no_figure_leaves_it_unread(self):
-        brains.record_limits({"status": "allowed", "resetsAt": time.time() + 600, "rateLimitType": "five_hour"})
-        self.assertEqual([row["name"] for row in self.claude()["unread"]], ["five_hour"])
-
-    def test_a_brain_that_is_not_claude_says_nothing_of_it(self):
-        settings.set_setting("brain.backend", "opencode")
-        self.assertEqual(self.claude()["unread"], [])
+    def test_without_the_short_window_nothing_is_said_of_it(self):
+        claudeusage.keep(report(seven_day=weekly()))
+        self.assertEqual(self.claude()["watch"], [])
+        self.assertNotIn("5 hour", json.dumps(usage.report(days=1)))
 
 
 if __name__ == "__main__":

@@ -143,14 +143,15 @@ class TestStatus(UsageCase):
             "seven_day": {"utilization": 0.4, "resetsAt": later, "status": "allowed"}}, "at": time.time()}))
         claude = self.service("claude")
         self.assertEqual(claude["status"], "near")
-        self.assertEqual({l["label"] for l in claude["limits"]}, {"5 hour window", "This week"})
+        self.assertEqual([l["label"] for l in claude["limits"]], ["Daily", "This week"])
+        self.assertEqual([l["label"] for l in claude["watch"]], ["5 hour window"])
 
     def test_a_window_past_its_reset_reads_as_empty(self):
         db.set_setting("limits.claude", json.dumps({"windows": {
             "five_hour": {"utilization": 1.0, "resetsAt": time.time() - 60, "status": "rejected"}}}))
         claude = self.service("claude")
         self.assertEqual(claude["status"], "ok")
-        self.assertEqual(claude["limits"][0]["fraction"], 0)
+        self.assertEqual(claude["watch"][0]["fraction"], 0)
 
     def test_openrouter_out_of_credit(self):
         usage._cache["openrouter"] = {"at": time.time(), "read": time.time(), "error": "", "data": {

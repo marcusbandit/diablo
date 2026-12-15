@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, tintOf, ticks, tightest, type Usage } from "../src/usage";
+import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, overLook, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, tintOf, ticks, tightest, type Usage } from "../src/usage";
 import { Hub } from "../src/engine/hub";
 import { CODE, FakeHub } from "./fakehub";
 import { usageReport } from "./fakeusage";
-import { color, service as tints } from "../src/tokens";
+import { color, overuse, service as tints } from "../src/tokens";
 
 const NOON = new Date(2026, 11, 9, 12, 30).getTime() / 1000;
 const read = (days: number, mode: Parameters<typeof usageReport>[1] = "full", now = NOON): Usage => {
@@ -100,10 +100,10 @@ test("a line joins only neighbours that both used something", () => {
 
 test("the pace is told only for a limit with a period, and the tightest one leads", () => {
   const u = read(1);
-  const [five, week] = of(u, "claude").limits;
-  expect([pace(five), pace(week)]).toEqual(["fast", "slow"]);
+  const [daily, week] = of(u, "claude").limits;
+  expect([pace(daily), pace(week)]).toEqual(["fast", "slow"]);
   expect(pace(of(u, "fish").limits[0])).toBeNull();
-  expect(tightest(u)?.limit.label).toBe("5 hour window");
+  expect(tightest(u)?.limit.label).toBe("This week");
 });
 
 test("the fake hub answers the report the page reads", async () => {
@@ -165,20 +165,33 @@ test("a cost kept past midnight is not today's any more", () => {
   expect(stillToday(null, NOON * 1000)).toBeNull();
 });
 
-test("when only the weekly window arrives the 5 hour one is named as not reported, not left out", () => {
-  const claude = of(read(1, "weekly"), "claude");
-  expect(claude.limits.map((l) => l.label)).toEqual(["This week"]);
-  expect(claude.unread).toEqual([{ name: "five_hour", label: "5 hour window" }]);
-  expect(of(read(1, "weekly"), "fish").unread).toEqual([]);
+test("the daily share sits right above the week, and a hub that does not know it yet is read too", () => {
+  const [daily, week] = of(read(1), "claude").limits;
+  expect([daily.label, daily.derived, daily.overuse, week.label, week.derived]).toEqual(["Daily", true, 0, "This week", false]);
+  expect(daily.resets).toBe(new Date(2026, 11, 10, 5).getTime() / 1000);
+  const old = usageReport(1) as { services: { shown: { limits: Record<string, unknown>[] } }[] };
+  for (const l of old.services.flatMap((s) => s.shown.limits)) {
+    delete l.derived;
+    delete l.overuse;
+  }
+  expect(readUsage(old)?.services.flatMap((s) => s.limits).every((l) => !l.derived && l.overuse === 0)).toBe(true);
 });
 
-test("with both windows reported nothing is unread, and an answer from an older hub has none either", () => {
-  const claude = of(read(1), "claude");
-  expect(claude.limits.map((l) => l.label)).toEqual(["5 hour window", "This week"]);
-  expect(claude.unread).toEqual([]);
-  const old = usageReport(1) as { services: { shown: Record<string, unknown> }[] };
-  for (const s of old.services) delete s.shown.unread;
-  expect(readUsage(old)?.services.every((s) => s.unread.length === 0)).toBe(true);
+test("an overrun day is a minus figure, and never the limit the den warns about", () => {
+  const u = read(1, "over");
+  const [daily] = of(u, "claude").limits;
+  expect([daily.left, overLook(daily.overuse)?.text, pace(daily)]).toEqual([0, "-40%", null]);
+  expect(tightest(u)?.limit.label).toBe("This week");
+});
+
+test("an overrun bar fills red from the right, a tone darker for each day over, as banditshell draws it", () => {
+  expect(overLook(0)).toBeNull();
+  expect(overLook(0.4)).toEqual({ text: "-40%", ink: overuse[0], share: 0.4, fill: overuse[0], track: null });
+  expect(overLook(1)).toMatchObject({ text: "-100%", share: 1, fill: overuse[0], track: null });
+  expect(overLook(1.8)).toMatchObject({ text: "-180%", ink: overuse[0], fill: overuse[1], track: overuse[0] });
+  expect(overLook(1.8)?.share).toBeCloseTo(0.8, 9);
+  expect(overLook(6.5)).toMatchObject({ fill: overuse[5], track: overuse[5] });
+  expect(overLook(0.004)?.text).toBe("0%");
 });
 
 test("a bar wears its service's colour, and a warning rides on an outline and not on the fill", () => {

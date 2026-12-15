@@ -1,6 +1,6 @@
 import { clock } from "./days";
 import { S } from "./strings";
-import { color, service as tints } from "./tokens";
+import { color, overuse as overTones, service as tints } from "./tokens";
 
 export type CostState = "exact" | "at least" | "unknown" | "plan" | "credits";
 export type Metric = "cost" | "tokens" | "limits";
@@ -8,8 +8,7 @@ export type Counted = "cost" | "tokens";
 export const METRICS: Metric[] = ["cost", "tokens", "limits"];
 export const SPANS = [1, 7, 30, 90] as const;
 
-export type Limit = { label: string; left: number; amount: number | null; unit: string; resets: number | null; even: number | null; state: "ok" | "near" | "out" };
-export type Unread = { name: string; label: string };
+export type Limit = { label: string; left: number; amount: number | null; unit: string; resets: number | null; even: number | null; overuse: number; derived: boolean; state: "ok" | "near" | "out" };
 export type Model = { name: string | null; calls: number; tokens: number; cost: number | null; state: CostState };
 export type Figure = { live: boolean; left: number | null; unit: string; since: number | null; set: boolean; editable: boolean };
 export type Setup = { code: string; message: string; steps: string[]; link: { label: string; url: string } | null };
@@ -30,7 +29,6 @@ export type Service = {
   calls: number;
   word: string;
   limits: Limit[];
-  unread: Unread[];
   balance: { amount: number; unit: string } | null;
   models: Model[];
   unplaced: number;
@@ -107,9 +105,10 @@ export function readUsage(body: unknown): Usage | null {
           unit: str(l.unit),
           resets: maybe(l.resets_at),
           even: maybe(l.even),
+          overuse: Math.max(0, num(l.overuse)),
+          derived: l.derived === true,
           state: l.state === "near" || l.state === "out" ? l.state : "ok",
         })),
-        unread: arr(v.unread).map((u) => ({ name: str(u.name), label: str(u.label) })).filter((u) => u.label),
         balance: maybe(b.amount) === null ? null : { amount: num(b.amount), unit: str(b.unit) },
         models: arr(v.models).map((m) => ({ name: typeof m.model === "string" ? m.model : null, calls: num(m.calls), tokens: num(m.tokens), cost: maybe(m.cost), state: stateOf(m.cost_state) })),
         unplaced: num(v.unplaced),
@@ -267,12 +266,13 @@ export function runs(values: number[]): [number, number][] {
 }
 
 export function pace(l: Limit): "fast" | "slow" | null {
-  if (l.even === null || l.state === "out") return null;
+  if (l.even === null || l.state === "out" || l.overuse > 0) return null;
   return l.left < l.even - 0.05 ? "fast" : l.left > l.even + 0.05 ? "slow" : null;
 }
 
+/** The limit closest to its end. A derived one is left out: Claude goes on answering when a day's share is gone. */
 export function tightest(u: Usage): { service: Service; limit: Limit } | null {
-  const all = u.services.flatMap((service) => service.limits.filter((l) => l.resets !== null || l.state !== "ok").map((limit) => ({ service, limit })));
+  const all = u.services.flatMap((service) => service.limits.filter((l) => !l.derived && (l.resets !== null || l.state !== "ok")).map((limit) => ({ service, limit })));
   return all.sort((a, b) => a.limit.left - b.limit.left)[0] ?? null;
 }
 
@@ -281,4 +281,14 @@ export const tintOf = (id: string) => tints[id] ?? color.sub;
 /** What a limit's bar wears: its service's own colour as the fill, and an outline in attention's colour once it is nearly or fully used, so the warning never rests on the fill alone. */
 export function meterLook(id: string, state: Limit["state"]): { fill: string; edge: string | null; tick: string; tickEdge: string } {
   return { fill: tintOf(id), edge: state === "ok" ? null : color.attention, tick: color.text, tickEdge: color.bg };
+}
+
+const overTone = (level: number) => overTones[Math.max(1, Math.min(overTones.length, level)) - 1];
+
+/** How a day's share that is overrun is drawn, as banditshell's PaceBar does it: the day being eaten into fills red from the right, over the tone of the full days before it, a step darker for each. */
+export function overLook(overuse: number): { text: string; ink: string; share: number; fill: string; track: string | null } | null {
+  if (!(overuse > 0)) return null;
+  const full = Math.ceil(overuse) - 1;
+  const percent = Math.round(overuse * 100);
+  return { text: percent ? `-${percent}%` : "0%", ink: overTone(1), share: overuse - full, fill: overTone(full + 1), track: full ? overTone(full) : null };
 }

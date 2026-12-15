@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import claudeusage, db, fishaudio, settings, usagesetup, usageview
+from . import claudeusage, dailylimit, db, fishaudio, settings, usagesetup, usageview
 
 logger = logging.getLogger(__name__)
 
@@ -607,7 +607,7 @@ def _hours(rows, service, midnight, now):
 def _status(limits, configured=True, out=False):
     if not configured:
         return "off"
-    limits = [limit for limit in limits if not limit.get("renews")]
+    limits = [limit for limit in limits if not limit.get("renews") and not limit.get("derived")]
     if out or any((limit.get("fraction") or 0) >= 1 for limit in limits):
         return "out"
     if any((limit.get("fraction") or 0) >= NEAR for limit in limits):
@@ -616,17 +616,19 @@ def _status(limits, configured=True, out=False):
 
 
 def _limit(label, used, maximum, unit, resets=None, note="", starts=None, period=None, steps=None, pace=True,
-           rate=None, renews=False):
+           rate=None, renews=False, derived=False, overuse=0.0):
     """One limit of a service. starts and resets bound its period, period names it for the spend
     watch (one notice per step per period), steps are the fractions it warns at, pace says whether
     a run-out projection is worth telling, and rate is its use per second when the period alone
-    cannot give one. renews marks credit that tops itself up, so running low is nothing to tell."""
+    cannot give one. renews marks credit that tops itself up, so running low is nothing to tell.
+    derived marks a share the hub worked out itself, which no provider enforces: it is shown, and never
+    warned about or counted in the status. overuse is how many of its periods it is overrun by."""
     fraction = None
     if maximum:
         fraction = round(max(0.0, float(used or 0)) / float(maximum), 4)
     return {"label": label, "used": used, "max": maximum, "unit": unit, "fraction": fraction, "resets_at": resets,
             "note": note, "starts_at": starts, "period": period, "steps": list(steps) if steps else None,
-            "pace": pace, "rate": rate, "renews": renews}
+            "pace": pace, "rate": rate, "renews": renews, "derived": derived, "overuse": overuse}
 
 
 def _number(key):
@@ -658,13 +660,26 @@ def _setup(service, name, has_key, code):
     return usagesetup.problem(service, code, name) if code else None
 
 
+def _claude_day(window, resets, now):
+    """Today's share of the weekly window as a list of one limit, empty when it cannot be worked out.
+    It counts from the provider's whole percent when there is one, the figure other clients see."""
+    used = window.get("percent")
+    if used is None:
+        used = round(float(window["utilization"]) * 100, 1)
+    day = dailylimit.from_weekly(used, resets, now)
+    if not day:
+        return []
+    return [_limit("Daily", day["used"], 100, "percent", day["resets_at"], starts=day["resets_at"] - dailylimit.DAY_S,
+                   period=f"daily-{int(day['resets_at'] // 3600)}", pace=False, derived=True, overuse=day["overuse"])]
+
+
 def _claude(now):
     claudeusage.refresh(now)
     try:
         stored = json.loads(settings.get("limits.claude") or "{}")
     except ValueError:
         stored = {}
-    limits, rejected = [], False
+    limits, watch, rejected = [], [], False
     for name, window in sorted((stored.get("windows") or {}).items()):
         if not isinstance(window, dict):
             continue
@@ -681,17 +696,19 @@ def _claude(now):
         length = 5 * 3600 if short else 7 * 86400
         starts = float(resets) - length if resets and not note else None
         period = f"{name}-{int(float(resets) // 3600)}" if resets and not note else None
-        limits.append(_limit(WINDOWS.get(name, name.replace("_", " ")), round(float(utilization) * 100, 1), 100,
-                             "percent", resets if not note else None, note, starts=starts, period=period,
-                             steps=(0.9,) if short else None, pace=not short))
+        if name == "seven_day":
+            limits += _claude_day(window, resets if not note else None, now)
+        (watch if short else limits).append(
+            _limit(WINDOWS.get(name, name.replace("_", " ")), round(float(utilization) * 100, 1), 100,
+                   "percent", resets if not note else None, note, starts=starts, period=period,
+                   steps=(0.9,) if short else None, pace=not short))
     on = str(settings.get("brain.backend") or "claude") == "claude"
-    named = {name for name, window in (stored.get("windows") or {}).items() if isinstance(window, dict) and window.get("utilization") is not None}
-    unread = [{"name": "five_hour", "label": WINDOWS["five_hour"]}] if on and "five_hour" not in named else []
     return {
         "id": "claude", "name": "Claude Code", "does": "the warm session that answers him",
         "source": "both", "unit": "tokens",
         "source_note": "Plan windows from the Claude CLI, tokens and model mix counted by us. Cost is the API value; the subscription covers it.",
-        "cost_kind": "api value", "limits": limits, "unread": unread, "status": _status(limits, on, rejected),
+        "cost_kind": "api value", "limits": limits, "watch": watch,
+        "status": _status(limits + watch, on, rejected),
         "plan_month": _number("usage.claude.plan_month") or None,
         "checked": stored.get("at"), "provider": None, "error": "",
     }
@@ -1006,7 +1023,6 @@ def report(since=None, now=None, wait=False, days=None):
         service.setdefault("setup", None)
         service.setdefault("figure", _figure(True) if service["limits"] or service["balance"] else None)
         service.setdefault("out", None)
-        service.setdefault("unread", [])
         service.setdefault("plan_month", None)
         service["session"] = _span(session.get(sid), unit) if since else None
         service["today"] = _span(today.get(sid), unit)
@@ -1093,7 +1109,8 @@ def headline(service):
         figure = f"{_money(service['plan_month'])} a month" if service["plan_month"] else "a flat plan"
     else:
         figure = _amount(month["units"], service["unit"])
-    worst = max((limit for limit in service["limits"] if not limit.get("renews")), key=lambda limit: limit.get("fraction") or 0, default=None)
+    shown = service["limits"] + (service.get("watch") or [] if service["id"] == "claude" else [])
+    worst = max((limit for limit in shown if not limit.get("renews") and not limit.get("derived")), key=lambda limit: limit.get("fraction") or 0, default=None)
     if service["status"] == "off":
         words = "not set up"
     elif service["status"] == "out":
@@ -1125,6 +1142,19 @@ def left_line(service):
     return " ".join(parts)
 
 
+def day_line(service):
+    """One sentence on today's share of the week, for a service that has one."""
+    day = next((limit for limit in service["limits"] if limit.get("derived")), None)
+    if not day:
+        return ""
+    resets = datetime.datetime.fromtimestamp(day["resets_at"], dailylimit.COPENHAGEN).strftime("%H:%M")
+    if day["overuse"]:
+        where = f"overrun by {dailylimit.whole(day['overuse'] * 100)}% of a day's share"
+    else:
+        where = f"{dailylimit.whole(100 - day['used'])}% left"
+    return f"Daily limit: {where}, resets at {resets}."
+
+
 def summary():
     lines = []
     for service in report()["services"]:
@@ -1132,5 +1162,5 @@ def summary():
         span = "" if service["cost_kind"] == "api value" else f" {service.get('span') or 'this month'}"
         lines.append(" ".join(part for part in (
             f"{service['name']} ({service['does']}): {figure}{span}, {words}.",
-            left_line(service), service["source_note"]) if part))
+            day_line(service), left_line(service), service["source_note"]) if part))
     return "\n".join(lines)

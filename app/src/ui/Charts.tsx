@@ -355,12 +355,12 @@ export function Trend({ dots, ink, labels, height = 130, whole = true, format, o
   );
 }
 
-/** A length against a full track, with an optional tick where it usually stands or should stand. */
-export function Meter({ share, tick, tickInk = color.text, tickEdge, edge, ink, height = 8 }: { share: number; tick?: number | null; tickInk?: string; tickEdge?: string; edge?: string | null; ink: string; height?: number }) {
+/** A length against a full track, with an optional tick where it usually stands or should stand. fromRight fills it from its end, and track colours what is behind. */
+export function Meter({ share, fromRight = false, track, tick, tickInk = color.text, tickEdge, edge, ink, height = 8 }: { share: number; fromRight?: boolean; track?: string | null; tick?: number | null; tickInk?: string; tickEdge?: string; edge?: string | null; ink: string; height?: number }) {
   return (
     <View style={{ height: height + 6, justifyContent: "center" }}>
-      <View style={{ height, borderRadius: height / 2, backgroundColor: color.press, overflow: "hidden" }}>
-        <View style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%`, height, borderRadius: height / 2, backgroundColor: ink }} />
+      <View style={{ height, borderRadius: height / 2, backgroundColor: track ?? color.press, overflow: "hidden" }}>
+        <View style={{ alignSelf: fromRight ? "flex-end" : "flex-start", minWidth: fromRight ? height : 0, width: `${Math.max(0, Math.min(1, share)) * 100}%`, height, borderRadius: height / 2, backgroundColor: ink }} />
       </View>
       {edge ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 3, height, borderRadius: height / 2, borderWidth: 2, borderColor: edge }} /> : null}
       {tick !== null && tick !== undefined ? <View style={{ position: "absolute", left: `${Math.max(0, Math.min(1, tick)) * 100}%`, marginLeft: tickEdge ? -2.5 : -1.5, width: tickEdge ? 5 : 3, top: 0, bottom: 0, borderRadius: 2.5, backgroundColor: tickInk, borderWidth: tickEdge ? 1 : 0, borderColor: tickEdge ?? undefined }} /> : null}

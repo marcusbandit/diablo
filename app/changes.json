@@ -1,4 +1,8 @@
 {
+  "0.71.0": [
+    "Usage shows Claude's daily limit instead of the 5 hour one",
+    "Over today's share, the Daily bar shows a red minus percent"
+  ],
   "0.70.0": [
     "Open the camera from the plus menu to attach a photo",
     "Long messages now use the full width above the buttons",

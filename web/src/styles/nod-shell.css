@@ -925,6 +925,10 @@ body {
   color: var(--nod-muted);
 }
 
+.limit-over {
+  color: var(--nod-fail);
+}
+
 .limit-track {
   height: 7px;
   border-radius: var(--nod-radius-full);

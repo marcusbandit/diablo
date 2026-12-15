@@ -185,6 +185,10 @@ export type UsageLimit = {
   note?: string;
   /** Credit that tops itself up, so running low is no warning. */
   renews?: boolean;
+  /** A share the hub worked out itself, like Claude's daily one, so nothing stops when it is gone. */
+  derived?: boolean;
+  /** How many of its periods it is overrun by, 1 for one whole day's share. */
+  overuse?: number;
 };
 
 export type UsageModelRow = {
@@ -280,6 +284,8 @@ export type UsageLeft = {
   /** The share that would be left at an even pace since the period began. */
   even: number | null;
   renews: boolean;
+  derived: boolean;
+  overuse: number;
   state: "ok" | "near" | "out";
 };
 

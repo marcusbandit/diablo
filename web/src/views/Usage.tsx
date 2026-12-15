@@ -107,7 +107,8 @@ export function Usage() {
                   <div className="limit-list">
                     {s.limits.map((lim, i) => {
                       const pct = Math.min(100, Math.max(0, Math.round((lim.fraction ?? 0) * 100)));
-                      const tone = lim.renews ? "good" : pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
+                      const over = lim.overuse ?? 0;
+                      const tone = over > 0 ? "fail" : lim.renews || lim.derived ? "good" : pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
                       const resets = resetsIn(lim.resets_at, now);
                       return (
                         <div key={i} className="limit-row" title={lim.note || undefined}>
@@ -119,7 +120,7 @@ export function Usage() {
                                   {resets}
                                 </span>
                               ) : null}
-                              <span className="mono">{pct}%</span>
+                              <span className={over > 0 ? "mono limit-over" : "mono"}>{over > 0 ? `-${Math.round(over * 100)}%` : `${pct}%`}</span>
                             </span>
                           </div>
                           <div className="limit-track">

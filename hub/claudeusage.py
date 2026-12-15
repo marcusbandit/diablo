@@ -65,7 +65,8 @@ def _epoch(text):
 
 
 def window_of(raw):
-    """One window in the shape of a rate limit event, or None when the provider has none open."""
+    """One window in the shape of a rate limit event, or None when the provider has none open. `percent` is
+    the provider's own whole figure, which rounds up, beside the precise `utilization`."""
     if not isinstance(raw, dict):
         return None
     figure = raw.get("utilization_precise")
@@ -76,6 +77,9 @@ def window_of(raw):
     share = max(0.0, float(figure)) / 100
     status = "rejected" if share >= 1 else "allowed_warning" if share >= WARN_AT else "allowed"
     found = {"status": status, "utilization": round(share, 4)}
+    whole = raw.get("utilization")
+    if isinstance(whole, (int, float)) and not isinstance(whole, bool):
+        found["percent"] = whole
     resets = _epoch(raw.get("resets_at")) if raw.get("resets_at") else None
     if resets:
         found["resetsAt"] = resets

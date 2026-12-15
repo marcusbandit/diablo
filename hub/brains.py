@@ -1009,6 +1009,8 @@ def record_limits(info):
         if named and named not in (info.get("unifiedWindows") or {}):
             merged = dict(windows.get(named) or {})
             merged.update({key: info[key] for key in ("status", "resetsAt", "utilization") if info.get(key) is not None})
+            if info.get("utilization") is not None:
+                merged.pop("percent", None)
             windows[named] = merged
         try:
             settings.set_setting("limits.claude", json.dumps({**stored, "windows": windows, "at": time.time()}))
