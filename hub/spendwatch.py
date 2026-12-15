@@ -14,7 +14,8 @@ rate limits, Claude's plan windows). A limit warns:
             limit that never renews (OpenRouter credits) warns when it runs out within PACE_DAYS
 
 Each step and the pace warning are told once per period of the limit, so a new month or a top-up
-starts over. A limit that refills within REFILL_S is left alone: it is back before a notice helps.
+starts over. A limit that refills within REFILL_S is left alone: it is back before a notice helps. So is
+Claude's daily share, which the hub works out itself (hub/dailylimit.py) and nothing enforces.
 A service that refused a call for want of credits (usage.mark_out) is told once per period too.
 
 All new notices of one pass go out as one app message, and as one short spoken line when he is at
@@ -118,7 +119,7 @@ def check(services, now, told):
 
 def _limit_notice(service, limit, now, told):
     fraction = limit.get("fraction")
-    if fraction is None or not limit.get("max") or limit.get("renews"):
+    if fraction is None or not limit.get("max") or limit.get("renews") or limit.get("derived"):
         return None
     resets = limit.get("resets_at")
     if resets and float(resets) - now < REFILL_S:

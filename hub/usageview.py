@@ -64,7 +64,8 @@ def cost_of(service, start, unpriced_at=None):
 def limits_of(service, now):
     """What is left of each limit, as a share and, where it is an amount, as that amount. even is the
     share that would be left had it been used evenly since the period began. A service refusing calls
-    for want of credit has none left, whatever our own count says."""
+    for want of credit has none left, whatever our own count says. A derived share is always ok: nothing
+    stops when it is gone, and overuse says how far over it is."""
     out = []
     for limit in service["limits"]:
         if not limit["max"]:
@@ -84,8 +85,8 @@ def limits_of(service, now):
         label = limit["label"]
         out.append({"label": label[:-5] if label.lower().endswith(" used") else label, "left": round(left, 4),
                     "amount": amount, "unit": limit["unit"], "resets_at": resets, "starts_at": starts, "even": even,
-                    "renews": limit["renews"],
-                    "state": "out" if left <= 0 else "near" if left <= NEARLY and not limit["renews"] else "ok"})
+                    "renews": limit["renews"], "overuse": limit["overuse"], "derived": limit["derived"],
+                    "state": "ok" if limit["derived"] else "out" if left <= 0 else "near" if left <= NEARLY and not limit["renews"] else "ok"})
     return out
 
 
@@ -138,7 +139,6 @@ def shown(service, rows, start, now, hourly, unpriced_at=None):
         "call_word": CALL_WORDS.get(service["id"], "call"),
         "unplaced": round(gap, 6) if gap >= CENT else 0.0,
         "limits": limits,
-        "unread": service.get("unread") or [],
         "balance": _balance(service, limits),
         "figure": service.get("figure"),
         "setup": service.get("setup"),
