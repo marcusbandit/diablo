@@ -3,8 +3,9 @@
 Fish Audio counts requests in flight per account and answers 429 past its limit (hub/fishaudio.py).
 Every line this process has spoken takes a place here first. A line made ahead of time waits while a spoken
 one does, and never takes the last `spare` places, so a line asked for now starts now. Once a spoken line has
-been refused, nothing made ahead starts until it is said, so its next try never races one for the place another
-box left free.
+been refused, nothing made ahead starts until it is settled (said or given up), so its next try never races one
+for the place another box left free. That holds lines made ahead back for the whole retried line; the reply's
+own next lines are spoken ones and are not held.
 """
 
 import contextlib
@@ -17,20 +18,18 @@ class Dropped(Exception):
 
 
 class Turn:
-    """One line's claim on a place. ahead marks one made before anybody asked to hear it, pressed one that
-    was refused and is being tried again."""
+    """One line's claim on a place. ahead marks one made before anybody asked to hear it."""
 
     def __init__(self, ahead=False):
         self.ahead = ahead
         self.dropped = False
-        self.pressed = False
 
 
 class Slots:
     def __init__(self, size, spare=1, clock=time.monotonic):
         self.size, self.spare, self._clock = size, spare, clock
         self._changed = threading.Condition()
-        self._queue, self._running, self._resting = [], [], []
+        self._queue, self._running, self._resting, self._pressed = [], [], [], []
         self._shut_until = 0.0
 
     def _may(self, turn):
@@ -40,8 +39,7 @@ class Slots:
             return False
         if not turn.ahead:
             return True
-        return (all(each.ahead for each in (*self._queue, *self._resting))
-                and not any(each.pressed and not each.ahead for each in self._running)
+        return (all(each.ahead for each in (*self._queue, *self._resting, *self._pressed))
                 and sum(each.ahead for each in self._running) < self.size - self.spare)
 
     @contextlib.contextmanager
@@ -68,16 +66,24 @@ class Slots:
 
     def rest(self, turn, seconds):
         """Waits before the turn's next try, its place given up meanwhile. No line made ahead starts
-        while a spoken one rests, nor while it tries again."""
+        while a spoken one rests, nor after, until it is settled."""
         until = self._clock() + seconds
         with self._changed:
-            turn.pressed = True
+            if turn not in self._pressed:
+                self._pressed.append(turn)
             self._resting.append(turn)
             try:
                 while not turn.dropped and (left := until - self._clock()) > 0:
                     self._changed.wait(left)
             finally:
                 self._resting.remove(turn)
+                self._changed.notify_all()
+
+    def settle(self, turn):
+        """The turn's line is said or given up: lines made ahead that waited behind its retries may start."""
+        with self._changed:
+            if turn in self._pressed:
+                self._pressed.remove(turn)
                 self._changed.notify_all()
 
     def shut(self, seconds):
