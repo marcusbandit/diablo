@@ -40,9 +40,9 @@ def _vowel(spans):
 
 
 def parts(said):
-    """Everything in a line that can be timed: {mora, kind, beat, time, pace, last, few}. mora is the one that holds, or the
+    """Everything in a line that can be timed: {mora, kind, beat, time, pace, last, few, alone}. mora is the one that holds, or the
     plain one; beat says whether a beat is written there, pace how long the other morae are, paces the shortest and the longest of them, and few that there is only one
-    of those. said is [(mora, [(phoneme, start, end), ...]), ...]."""
+    of those; alone says the same where a last mora was cut down to the only other one. said is [(mora, [(phoneme, start, end), ...]), ...]."""
     morae = [mora for mora, _ in said]
     holding = sounds.holds(morae)
     lengths = held(said)
@@ -54,7 +54,7 @@ def parts(said):
             rest.append(min(lengths[-1] / FINAL, max(rest)))
         if rest and time > 0:
             out.append({"mora": mora, "kind": kind, "beat": beat, "time": time, "pace": float(np.median(rest)), "paces": (min(rest), max(rest)), "last": max(within) == len(said) - 1,
-                        "few": len(rest) < FEW})
+                        "few": len(rest) < FEW, "alone": len(set(rest)) < 2})
 
     for at, mora in enumerate(morae):
         ahead = at + 1 < len(morae)

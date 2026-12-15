@@ -14,6 +14,7 @@ MOST = 400
 NOISES = (20, 10, 5, 0)
 ASKED = {"fall moved": ("no fall", "fall", "early", "late"), "beat cut": ("short",), "mora held": ("long", "stress"), "stressed": ("stress", "long")}
 IN_ROOM = ", in a quiet room"
+ROOMS = {IN_ROOM: (), ", with more of it": (1.5,), ", in a louder one": (alter.ROOM_S, 17)}
 
 
 def _tools():
@@ -36,21 +37,23 @@ def _result(case, found, asked=None):
     return {"case": case, "verdict": found["verdict"], "why": found["why"], "kinds": sorted({one[0] for one in kinds})}
 
 
-def _both(case, audio, contour, right, asked, rng):
+def _both(case, audio, contour, right, asked, seed):
     """A mistake as the file has it, and again in a quiet room."""
-    return [_result(case + within, _judged(sound, contour, right), asked) for within, sound in (("", audio), (IN_ROOM, alter.room(audio, rng)))]
+    return [_result(case + within, _judged(sound, contour, right), asked) for within, sound in (("", audio), (IN_ROOM, alter.room(audio, seed)))]
 
 
 def _word(one):
     """Every test made from one native word that training never saw."""
-    rng = np.random.default_rng(zlib.crc32(one["path"].encode()))
+    seed = zlib.crc32(one["path"].encode())
+    rng = np.random.default_rng(seed)
     audio, contour, said = data.load(one["path"]), one["contour"], one["said"]
     morae, right, out = [mora for mora, _ in said], one["accents"], []
     count, at, middle = len(morae), alter.edges(said), one["track"].middle
     out.append(_result(f"native, {one['who']} voice", _judged(audio, contour, right)))
     if one["misfit"] > data.FITS:
         return out
-    out.append(_result("native, in a quiet room", _judged(alter.room(audio, rng), contour, right)))
+    for within, room in ROOMS.items():
+        out.append(_result("native" + within, _judged(alter.room(audio, seed, *room), contour, right)))
     for above in NOISES:
         out.append(_result(f"noise {above} dB", _judged(alter.noisy(audio, above, rng), contour, right)))
     level = np.sqrt(np.mean(audio ** 2))
@@ -68,17 +71,17 @@ def _word(one):
         spot, stretch = int(rng.choice(cut)), np.ones(count)
         stretch[spot] = 0.12
         stretch[spot - 1] = 0.9
-        out += _both("beat cut", alter.alter(audio, at, tune, middle, stretch=stretch), contour, right, (0, spot), rng)
+        out += _both("beat cut", alter.alter(audio, at, tune, middle, stretch=stretch), contour, right, (0, spot), seed)
     plain = [spot for spot in range(count - 1) if not holding[spot] and not holding[spot + 1] and said[spot][1][-1][0] in sounds.VOWELS]
     if plain:
         spot, stretch = int(rng.choice(plain)), np.ones(count)
         stretch[spot] = rng.uniform(2.2, 2.8)
-        out += _both("mora held", alter.alter(audio, at, tune, middle, stretch=stretch), contour, right, (0, spot), rng)
+        out += _both("mora held", alter.alter(audio, at, tune, middle, stretch=stretch), contour, right, (0, spot), seed)
         stretch[spot], gain = rng.uniform(1.7, 2.1), np.zeros(count)
         gain[spot] = rng.uniform(7, 10)
         up = rng.uniform(2, 4)
         louder = alter.alter(audio, at, lambda place: tune(place) + up * np.exp(-((place - spot - 0.5) / 0.6) ** 2), middle, stretch=stretch, gain=gain)
-        out += _both("stressed", louder, contour, right, (0, spot), rng)
+        out += _both("stressed", louder, contour, right, (0, spot), seed)
     return out
 
 
@@ -94,7 +97,7 @@ def _moved(one):
     audio = alter.alter(data.load(job["path"]), alter.edges(job["said"]), lambda place: tune(place) * depth, job["track"].middle)
     morae = [mora for mora, _ in job["said"]]
     out = []
-    for within, sound in (("", audio), (IN_ROOM, alter.room(audio, rng))):
+    for within, sound in (("", audio), (IN_ROOM, alter.room(audio, seed))):
         out.append(_result("another accent, and right" + within, _judged(sound, data.one_phrase(morae, accent), [accent])))
         if accent in real or data.flat(accent, count) in real:
             continue
@@ -108,7 +111,9 @@ def _moved(one):
 def _other(pair):
     """A native word held against the line of another one."""
     one, other = pair
-    return [_result("another word", _judged(data.load(one["path"]), other["contour"], other["accents"]))]
+    audio, seed = data.load(one["path"]), zlib.crc32(one["path"].encode())
+    sounds_as = {"": audio, **{within: alter.room(audio, seed, *room) for within, room in ROOMS.items()}}
+    return [_result("another word" + within, _judged(sound, other["contour"], other["accents"])) for within, sound in sounds_as.items()]
 
 
 def _sentence(one):

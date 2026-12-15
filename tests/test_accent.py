@@ -118,10 +118,27 @@ def test_a_recording_cut_close_to_the_voice_needs_more_certainty(desk, mouth):
     assert found["clear"] is None and not [one for one in found["problems"] if one["kind"] in ("long", "stress")]
 
 
-def test_another_word_gets_no_verdict(desk, mouth):
-    audio, _ = mouth("図書館", "としょかん", 2)
-    found = desk.judge(audio, "飲み物", data.one_phrase(pitch.morae("のみもの"), 2))
-    assert (found["verdict"], found["why"]) == ("none", "words")
+@pytest.mark.parametrize("room", [None, (0.35, 30), (1.5, 30), (4.0, 30), (0.35, 17)])
+def test_another_word_gets_no_verdict_however_much_room_is_around_it(desk, mouth, room):
+    for said, kana, asked, other in (("図書館", "としょかん", "飲み物", "のみもの"), ("友達", "ともだち", "先生", "せんせい"), ("先生", "せんせい", "友達", "ともだち")):
+        audio, _ = mouth(said, kana, 2)
+        found = desk.judge(alter.room(audio, 3, *room) if room else audio, asked, data.one_phrase(pitch.morae(other), 2))
+        assert (found["verdict"], found["why"]) == ("none", "words"), (said, asked)
+
+
+@pytest.mark.parametrize("seconds, under", [(0.35, 30), (4.0, 30), (6.0, 30), (0.35, 15)])
+def test_the_voice_is_found_in_any_room(desk, mouth, seconds, under):
+    audio, _ = mouth("友達", "ともだち", 2)
+    start, end = judge.spoken(audio)
+    voice = audio[start:end]
+    first, last = judge.spoken(alter.room(voice, 2, seconds, under))
+    lead = int(seconds * RATE)
+    assert abs(first - lead) < 0.12 * RATE and abs(last - lead - len(voice)) < 0.2 * RATE
+
+
+def test_one_clipped_mora_makes_the_next_no_longer():
+    said = [("う", [("u", 0.0, 0.06)]), ("ら", [("r", 0.06, 0.18), ("a", 0.18, 0.34)]), ("み", [("m", 0.34, 0.4), ("i", 0.4, 0.55)])]
+    assert not judge._lengths(beats.beats(said, beats.load()), data.one_phrase(["う", "ら", "み"], 3), False)
 
 
 def test_his_pitch_comes_back_mora_by_mora(desk, mouth):
@@ -180,7 +197,7 @@ def test_the_room_before_a_word_is_no_part_of_its_first_mora(desk, mouth):
         start, end = judge.spoken(audio)
         plain = judge.judge(audio[start:end], contour, desk.tools)["phrases"][0]["held"][0]
         for seed in range(4):
-            found = judge.judge(alter.room(audio[start:end], np.random.default_rng(seed)), contour, desk.tools)
+            found = judge.judge(alter.room(audio[start:end], seed), contour, desk.tools)
             assert not found["phrases"] or abs(found["phrases"][0]["held"][0] - plain) < 0.06, (line, seed)
             heard += bool(found["phrases"])
             assert not [one for one in found["problems"] if one["kind"] in ("short", "long")], (line, seed)

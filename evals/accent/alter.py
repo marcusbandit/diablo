@@ -27,9 +27,9 @@ def noisy(audio, above, rng):
     return (audio + noise * np.sqrt(np.mean(audio ** 2) / np.mean(noise ** 2) / 10 ** (above / 10))).astype(np.float32)
 
 
-def room(audio, rng):
-    """audio as a microphone brings it: a quiet room before and after the voice, ROOM_DB under it."""
-    still = np.zeros(int(ROOM_S * RATE), np.float32)
-    hiss = np.sqrt(np.mean(audio ** 2)) / 10 ** (ROOM_DB / 20)
+def room(audio, seed, seconds=ROOM_S, under=ROOM_DB):
+    """audio as a microphone brings it: a quiet room before and after the voice, that many dB under it."""
+    rng, still = np.random.default_rng(seed), np.zeros(int(seconds * RATE), np.float32)
+    hiss = np.sqrt(np.mean(audio ** 2)) / 10 ** (under / 20)
     out = np.concatenate([still, audio, still])
     return (out + rng.normal(0, hiss, len(out))).astype(np.float32)
