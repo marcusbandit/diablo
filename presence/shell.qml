@@ -234,13 +234,30 @@ ShellRoot {
     // Voice activity keeps the screen from locking: talking, listening, a voice loop, dictation,
     // or Japanese coach mode (practice cards up). The holdoff timer keeps the inhibitor on for a
     // minute after the last voice activity, so brief pauses or switching between turns do not
-    // trigger a lock.
+    // trigger a lock. Uses systemd-inhibit instead of Wayland IdleInhibitor because the orb window
+    // is hidden when asleep. When the inhibitor is released, a small mouse move resets hypridle's
+    // timer so it counts from now, not from when the mouse last moved.
     readonly property bool voicePresent: root.awake || root.practising
     readonly property bool inhibitIdle: root.voicePresent || idleHoldoff.running
     onVoicePresentChanged: if (root.voicePresent) idleHoldoff.stop(); else idleHoldoff.restart()
     Timer {
         id: idleHoldoff
         interval: 60000
+        onRunningChanged: if (!running && !root.voicePresent) idleReset.running = true
+    }
+
+    Process {
+        id: idleInhibitor
+        command: ["systemd-inhibit", "--what=idle", "--mode=block", "--who=diablo", "--why=voice activity", "cat"]
+        running: root.inhibitIdle
+    }
+
+    // A tiny mouse move when the inhibitor ends resets hypridle's timer, so it counts from now
+    // rather than from when the mouse last moved. Without this, the screen would lock immediately
+    // after a long voice session because the mouse has been still the whole time.
+    Process {
+        id: idleReset
+        command: ["ydotool", "mousemove", "-x", "0", "-y", "0"]
     }
 
     // The hub's running turns, oldest first, as busy.py last printed them. A line comes at least
@@ -1153,13 +1170,6 @@ ShellRoot {
             Region {
                 item: root.reachable ? needsHit : null
             }
-        }
-
-        // Voice activity keeps the screen from locking while he is talking, listening, in a voice
-        // loop, dictating, or in Japanese coach mode.
-        IdleInhibitor {
-            window: follow
-            enabled: root.inhibitIdle
         }
 
         anchors {
