@@ -158,6 +158,13 @@ def route(text, addressed=None, now=None, spoken=False):
     return named(text) or (MILIM if addressed == MILIM else None) or kind(text) or addressed or recent(FOLLOW_S, now)
 
 
+def picked(text, agent):
+    """Who a line goes to when the app's agent picker stands on one of them: a name that opens the
+    words, for that line alone, else the one picked. None when he left it on automatic."""
+    agent = valid(agent)
+    return (named(text) or agent) if agent else None
+
+
 def voice(settings, persona):
     """The voice id of a persona from a settings mapping (anything with get). Milim falls back to
     Diablo's voice while hers is unset, so a missing setting never leaves a reply silent."""

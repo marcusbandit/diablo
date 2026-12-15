@@ -2,8 +2,7 @@ import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { FadeIn, LinearTransition, useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
+import Animated, { FadeIn, LinearTransition, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { doing, needsYou } from "../src/engine/derive";
@@ -13,12 +12,15 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, motion, radius, space, state, type, type State } from "../src/tokens";
 import { poseOf } from "../src/poses";
+import { S } from "../src/strings";
 import { Working } from "../src/ui/Bubble";
 import { Composer } from "../src/ui/Composer";
+import { MenuLayer, useDock } from "../src/ui/Dock";
 import { SpanSwitch, Stepper, Strip } from "../src/ui/Charts";
 import { ExerciseIcon } from "../src/ui/ExerciseIcon";
 import { RoomTalk } from "../src/ui/RoomTalk";
 import { groupInk, TrainingHistory, windowOf } from "../src/ui/WorkoutCharts";
+import { useAgent } from "../src/useAgent";
 import { engine, useEngine } from "../src/useEngine";
 import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { useWhere } from "../src/where";
@@ -487,11 +489,8 @@ export default function Workout() {
     else load();
   };
 
-  const keyboard = useReanimatedKeyboardAnimation();
-  const pad = space(3.5);
-  const inset = insets.bottom;
-  const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
-  const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
+  const dock = useDock(space(3.5));
+  const agent = useAgent();
   const layout = reduce ? undefined : LinearTransition.duration(motion.glide);
 
   const logger_ = target ? (
@@ -749,7 +748,8 @@ export default function Workout() {
   ) : null;
 
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, dock.lift]}>
+      <MenuLayer dock={dock} side={space(3.5)}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
       <MoodBlock
         mood={{ ...m, headline: T.title }}
@@ -787,11 +787,12 @@ export default function Workout() {
       {split ? (
         <View style={{ height: insets.bottom }} />
       ) : (
-        <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2), gap: space(2) }, bar]}>
+        <Animated.View style={[{ paddingHorizontal: space(3.5), paddingTop: space(2), gap: space(2) }, dock.bar]}>
           <RoomTalk section={SECTION} open={talkOpen} seeing={focused} onOpen={() => setTalkOpen(true)} onClose={() => setTalkOpen(false)} />
-          <Composer section={SECTION} placeholder={T.talk} />
+          <Composer section={SECTION} placeholder={agent ? S.talkTo(S.persona.name[agent]) : T.talk} />
         </Animated.View>
       )}
+      </MenuLayer>
     </Animated.View>
   );
 }

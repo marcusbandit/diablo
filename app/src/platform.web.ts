@@ -3,6 +3,7 @@
 // another one for development.
 import type { Disk, Secrets } from "./engine/disk";
 import type { EngineOptions } from "./engine/engine";
+import { known, type Persona } from "./persona";
 
 const TOKEN = "diablo-token";
 
@@ -121,6 +122,11 @@ export const voiceCues = {
 export const readAloud = {
   read: async () => false,
   write: async (_on: boolean) => undefined,
+};
+
+export const agentPick = {
+  read: async () => known(window.localStorage.getItem("diablo-agent-pick")),
+  write: async (who: Persona | null) => (who ? window.localStorage.setItem("diablo-agent-pick", who) : window.localStorage.removeItem("diablo-agent-pick")),
 };
 
 /** How he takes part in Japanese practice from this browser: the Listening and Speaking toggles. */

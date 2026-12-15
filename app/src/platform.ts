@@ -10,6 +10,7 @@ import { Share } from "react-native";
 import type { Disk, Secrets } from "./engine/disk";
 import type { EngineOptions } from "./engine/engine";
 import type { Fetch } from "./engine/hub";
+import { known, type Persona } from "./persona";
 
 const TOKEN = "hub-token";
 
@@ -126,6 +127,11 @@ export const voiceCues = {
 export const readAloud = {
   read: async () => (await SecureStore.getItemAsync("read-aloud")) === "1",
   write: (on: boolean) => SecureStore.setItemAsync("read-aloud", on ? "1" : "0"),
+};
+
+export const agentPick = {
+  read: async () => known(await SecureStore.getItemAsync("agent-pick")),
+  write: (who: Persona | null) => (who ? SecureStore.setItemAsync("agent-pick", who) : SecureStore.deleteItemAsync("agent-pick")),
 };
 
 /** How he takes part in Japanese practice from this phone: the Listening and Speaking toggles. */

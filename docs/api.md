@@ -177,7 +177,13 @@ home. Who answers a turn: a name that opens the words ("Milim, ...", with Whispe
 Milym), else Milim when the client sends `persona` "milim" on `POST /v1/chat` (the ears send the name
 that woke the turn and nothing on a follow-up; the phone sends the wake word), else the kind of
 request, so "remind me" after the Diablo wake word is Milim's, else the `persona` sent, else whoever
-answered in the last three minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
+answered in the last three minutes, else Diablo. The app's agent picker sends `agent` ("diablo" or
+"milim") instead: the line goes to that one whatever it is about, also when it replies to a line of the
+other one's, unless a name opens the words, and that name counts for the one line. It answers only
+that one's open questions; the other one's card stays open. The exception is a question in plain words
+about a command as root, which his very next line settles whoever it was for: a line to the other one
+closes it unapproved. `agent` never makes a line count as spoken the way a phone's `persona` does; left
+out, the picker is on automatic. A tap on a card still goes to whoever asked. Each has a claude session of her own with her own charter, her own rolling
 history and summary, and her own facts beside the shared ones (AGENTS.md, Two brains). The line he
 said carries the persona in `meta.persona` as soon as it is stored, and so does the reply (`persona`
 on the chat answer too, on Telegram as well), so an app can show the right name; a message without

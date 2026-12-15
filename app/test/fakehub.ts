@@ -243,6 +243,7 @@ export class FakeHub {
   };
   /** The words each chat line carried for where he was in the app. */
   places: string[][] = [];
+  agents: (string | null)[] = [];
   workoutRecent = ["push-ups", "squats", "inverted rows", "plank"];
   /** The groceries room's rows: invented items. */
   groceries: { id: number; name: string; state: "need" | "got" | "home" | "used" | "tossed" | "dropped" }[] = [
@@ -513,7 +514,7 @@ export class FakeHub {
       return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
     }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[]; reply_to?: number; aloud?: boolean };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; agent?: string; where?: string[]; reply_to?: number; aloud?: boolean };
       this.attempts.push(body.client_id);
       if (this.chatHangs > 0) {
         this.chatHangs -= 1;
@@ -529,6 +530,8 @@ export class FakeHub {
       this.running.add(body.client_id);
       this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}), ...(body.aloud ? { aloud: true } : {}) });
       this.places.push(body.where ?? []);
+      this.agents.push(body.agent ?? null);
+      const by = body.agent ?? body.persona ?? "diablo";
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
       const original = body.reply_to == null ? null : this.messages.find((m) => m.id === body.reply_to);
       if (body.reply_to != null && !original) return this.json({ detail: "no such message to reply to" }, 404);
@@ -537,11 +540,11 @@ export class FakeHub {
         : null;
       const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
       if (this.chatDelayMs) await this.slowTurn(body.section);
-      const reply = this.say(this.replies.shift() ?? `Heard: ${body.text}`, body.section);
+      const reply = this.say(this.replies.shift() ?? `Heard: ${body.text}`, body.section, "assistant", body.agent ? { persona: by } : {});
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
       this.running.delete(body.client_id);
-      return this.json({ ...out, section: body.section, objects: [], persona: body.persona ?? "diablo" });
+      return this.json({ ...out, section: body.section, objects: [], persona: by });
     }
     if (path === "/v1/needs" && !this.needsMissing) return this.json({ needs: this.needs(), now: Date.now() / 1000 });
     const dismiss = path.match(/^\/v1\/tasks\/([^/]+)\/dismiss$/);

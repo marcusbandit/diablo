@@ -21,6 +21,7 @@ export const S = {
   receipt: "Got it, after this step.",
 
   talk: "Talk to Diablo",
+  talkTo: (name: string) => `Talk to ${name}`,
   talkAbout: (room: string) => `Talk about ${room}`,
   den: "Den",
   backToDen: "Back to the den",
@@ -901,6 +902,8 @@ export const S = {
     name: { diablo: "Diablo", milim: "Milim" } as Record<Persona, string>,
     filter: "Show the conversation with",
   },
+
+  agent: { auto: "Automatic", who: (name: string) => `Who answers: ${name}` },
 
   voiceCues: { title: "Voice cues", dropped: "Cues not spoken" },
 

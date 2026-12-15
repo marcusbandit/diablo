@@ -1,7 +1,6 @@
 import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { BackHandler, Image, type LayoutChangeEvent, Platform, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeIn, FadeOut, runOnJS, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +21,7 @@ import { choosePersona, only, type Persona, speakers, useChosenPersona } from ".
 import { linkOf, linkTo } from "../replies";
 import { S } from "../strings";
 import { color, font, radius, space, speaker, tone, type } from "../tokens";
+import { useAgent } from "../useAgent";
 import { engine, useEngine } from "../useEngine";
 import { drafts, useDraft } from "../useDraft";
 import { useNow } from "../useNow";
@@ -29,6 +29,7 @@ import { useVoiceCues } from "../useVoiceCues";
 import { Blocks, drawn } from "./Blocks";
 import { bubble, His, Working } from "./Bubble";
 import { Composer } from "./Composer";
+import { MenuLayer, useDock } from "./Dock";
 import { ArrowDown, Back } from "./Icon";
 import { Sent } from "./Files";
 import { drawsMail } from "../mail";
@@ -284,12 +285,13 @@ function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: nu
  * and the input at the bottom riding on the keyboard. On a phone it is the Talk page under a
  * band; unfolded it is the right half, beside whatever is open on the left.
  */
-export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, header, notices, open = true, seeing = true, composer = true }: { band: boolean; open?: boolean; composer?: boolean; seeing?: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
+export function TalkPane({ band, onBack, section = MAIN, placeholder, header, notices, open = true, seeing = true, composer = true }: { band: boolean; open?: boolean; composer?: boolean; seeing?: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
   const typed = useDraft(section).text;
   const who = useChosenPersona();
+  const agent = useAgent();
   const [limit, setLimit] = useState(PAGE);
   // A new section is a new conversation: start again from its newest lines, at the end.
   const view = `${section}:${who ?? ""}`;
@@ -472,13 +474,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
     return () => clearTimeout(timer);
   }, [day]);
 
-  // Numbers only inside the worklets: they run on the UI thread, where a plain JS function such
-  // as space() cannot be called.
-  const keyboard = useReanimatedKeyboardAnimation();
-  const pad = space(2.5);
-  const inset = insets.bottom;
-  const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
-  const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
+  const dock = useDock(space(2.5));
 
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -507,7 +503,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
   );
 
   return (
-    <Animated.View ref={frame} onLayout={(e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+    <Animated.View ref={frame} onLayout={(e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={[{ flex: 1, backgroundColor: color.bg }, dock.lift]}>
+      <MenuLayer dock={dock} side={space(3)} column={COLUMN}>
       <OriginScope>
       {header ??
         (band ? (
@@ -593,13 +590,14 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
       ) : null}
       {notices}
       {composer ? (
-        <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
-          <Composer section={section} placeholder={placeholder} onSent={() => setEnd(true)} />
+        <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, dock.bar]}>
+          <Composer section={section} placeholder={placeholder ?? (agent ? S.talkTo(S.persona.name[agent]) : S.talk)} onSent={() => setEnd(true)} />
         </Animated.View>
       ) : (
         <View style={{ height: insets.bottom + space(3) }} />
       )}
       </OriginScope>
+      </MenuLayer>
       {held ? <LineMenu held={held} size={size} top={insets.top} onReply={onReply} onClose={() => setHeld(null)} /> : null}
     </Animated.View>
   );

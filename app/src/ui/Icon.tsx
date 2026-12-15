@@ -114,6 +114,14 @@ export function Mic({ ink }: { ink: string }) {
   );
 }
 
+export const MicLine = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M12 2.500a3.200 3.200 0 0 1 3.200 3.200v5.600a3.200 3.200 0 0 1-6.400 0V5.700A3.200 3.200 0 0 1 12 2.500Z" />
+      <Path d="M5.200 11.200a6.800 6.800 0 0 0 13.600 0" />
+      <Path d="M12 18v3.500" />
+  </Glyph>
+);
+
 /** Four short bars of different heights: his voice, for opening voice mode. */
 export function Wave({ ink }: { ink: string }) {
   return (

@@ -3,8 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, FlatList, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { useSyncExternalStore } from "react";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { doing, needsYou } from "../src/engine/derive";
@@ -24,9 +23,11 @@ import type { Tone } from "../src/tone";
 import { PitchSteps } from "../src/ui/PitchSteps";
 import { ToneGraph } from "../src/ui/ToneGraph";
 import { useAnswerMic } from "../src/useAnswerMic";
+import { useAgent } from "../src/useAgent";
 import { engine, useEngine } from "../src/useEngine";
 import { flipPracticeIo, usePracticeIo } from "../src/usePracticeIo";
 import { Composer } from "../src/ui/Composer";
+import { MenuLayer, useDock } from "../src/ui/Dock";
 import { IoSwitches, MicButton, ModeSwitch } from "../src/ui/PracticeBar";
 
 const T = S.practice;
@@ -174,6 +175,7 @@ export default function PracticeRoom() {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const who = useChosenPersona();
+  const agent = useAgent();
   const now = doing(s, false);
   const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
 
@@ -232,7 +234,7 @@ export default function PracticeRoom() {
     const took = await run(() => engine.answerPractice(text, open?.id ?? ""));
     if (!took) return setDraft((cur) => cur || text);
     if (took.other) {
-      void engine.send(text);
+      void engine.send(text, undefined, undefined, undefined, undefined, undefined, agent);
       if (!split) openTalk();
     } else say(took.reply, took.persona);
   };
@@ -265,11 +267,7 @@ export default function PracticeRoom() {
     }, []),
   );
 
-  const keyboard = useReanimatedKeyboardAnimation();
-  const pad = space(3.5);
-  const inset = insets.bottom;
-  const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
-  const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
+  const dock = useDock(space(3.5));
 
   const on = p?.session ?? null;
   const open = on?.open ?? null;
@@ -288,7 +286,8 @@ export default function PracticeRoom() {
   const colour = picked ?? (shown ? firstColour(shown) : "green");
 
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
+    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, dock.lift]}>
+      <MenuLayer dock={dock} side={space(3.5)}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
       <MoodBlock
         mood={{ ...m, headline: S.rooms.practice }}
@@ -393,7 +392,7 @@ export default function PracticeRoom() {
         }
         ListEmptyComponent={shown ? <Text style={{ paddingTop: space(3), color: color.sub, fontFamily: font.regular, ...type.body }}>{T.none[colour]}</Text> : undefined}
       />
-      <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
+      <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, dock.bar]}>
         {open ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(2) }}>
             {!ask ? (
@@ -433,6 +432,7 @@ export default function PracticeRoom() {
           <Composer section={PRACTICE_SECTION} placeholder={T.io.askPlaceholder} onSent={() => (split ? undefined : openTalk())} />
         )}
       </Animated.View>
+      </MenuLayer>
     </Animated.View>
   );
 }

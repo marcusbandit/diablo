@@ -1,4 +1,5 @@
 import type { Voice } from "../cues";
+import type { Persona } from "../persona";
 import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
@@ -454,9 +455,10 @@ export class Engine {
 
   /**
    * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
-   * `answers`, so the ask stays answered across a restart until that line is thrown away.
+   * `answers`, so the ask stays answered across a restart until that line is thrown away. `agent` is the one he
+   * picked to answer; without it the hub decides.
    */
-  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = [], reply?: ReplyLink): Promise<void> {
+  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<void> {
     const line = text.trim();
     if (!line && !files.length) return;
     await this.opened;
@@ -465,7 +467,7 @@ export class Engine {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
-    await this.store.enqueue(section, line, clientId, files, undefined, where, reply);
+    await this.store.enqueue(section, line, clientId, files, undefined, where, reply, agent);
     this.change(section, said);
     this.show(section);
     this.awaitAloud();
@@ -1348,7 +1350,7 @@ export class Engine {
     const abort = new AbortController();
     this.inflight = abort;
     const gone = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new HubError(0, "the hub went away")), { once: true }));
-    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal, line.reply?.id, this.readsAloud());
+    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal, line.reply?.id, this.readsAloud(), line.agent);
     return Promise.race([sent, gone]).finally(() => {
       if (this.inflight === abort) this.inflight = null;
     });

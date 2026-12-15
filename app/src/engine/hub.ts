@@ -1,4 +1,5 @@
 import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { Persona } from "../persona";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -98,9 +99,9 @@ export class Hub {
     return (await this.call<{ id: number }>("POST", "/v1/read", { section, id })).id;
   }
 
-  /** One turn. The hub never runs the same client id twice, so a retry is safe. `aloud` says the reply will be read out here. */
-  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number, aloud = false): Promise<ChatReply> {
-    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}), ...(aloud ? { aloud: true } : {}) };
+  /** One turn. The hub never runs the same client id twice, so a retry is safe. `aloud` says the reply will be read out here, `agent` who he picked to answer. */
+  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number, aloud = false, agent?: Persona): Promise<ChatReply> {
+    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}), ...(aloud ? { aloud: true } : {}), ...(agent ? { agent } : {}) };
     const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG, signal });
     return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered, persona: out.persona };
   }
