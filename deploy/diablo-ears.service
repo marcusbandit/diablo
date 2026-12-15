@@ -12,8 +12,7 @@ Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESH
 ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.ears run
 Restart=always
 RestartSec=3
-# 840 MB warm, and about 1300 MB expected at the longest line the ears take (480 s). The most ever measured is
-# 1496 MB, when the old 1500M killed a line half said (#740). See docs/ears.md, Memory.
+# The old 1500M killed a line half said (#740). What the ears need, measured: docs/ears.md, Memory.
 MemoryMax=2000M
 MemorySwapMax=0
 
