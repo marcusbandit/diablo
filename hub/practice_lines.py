@@ -121,6 +121,17 @@ START = {
     personas.DIABLO: ("Let's begin.", "Very well, Japanese it is.", "With pleasure."),
     personas.MILIM: ("Let's go.", "Japanese time.", "Yay, let's practise."),
 }
+# Session type announcements: said after the greeting when the type is not learning.
+START_SPEAKING = {
+    personas.DIABLO: ("Today we focus on speaking the words you know.",
+                      "We shall practise saying words you have learned.",
+                      "This time, speaking what you know.",
+                      "Let us speak the Japanese you have."),
+    personas.MILIM: ("Today let's practise saying words you know.",
+                     "Speaking practice this time, with words you have.",
+                     "Let's say some Japanese you know.",
+                     "Time to speak what you've learned."),
+}
 END = {
     personas.DIABLO: ("Good work. {summary}", "We'll leave it there. {summary}", "That will do for now. {summary}"),
     personas.MILIM: ("Good job. {summary}", "That was fun. {summary}", "Okay, done. {summary}"),

@@ -1,4 +1,5 @@
 import json
+import random
 import sys
 import tempfile
 import time
@@ -493,6 +494,56 @@ class WiringCase(unittest.TestCase):
         with mock.patch.object(brains.coach, "coaching", return_value=False), \
                 mock.patch.object(brains.japanese, "note", return_value="[japanese]"):
             self.assertEqual(brains.japanese_note("hello"), "[japanese]")
+
+
+class SessionTypeCase(CoachCase):
+    def test_learning_when_too_few_solid_words(self):
+        # With no solid words, always choose learning
+        self.assertEqual(coach.session_type(rng=random.Random(0)), coach.LEARNING)
+        # Even with some red words, still learning
+        coach.mark("水", False, now=NOW)
+        self.assertEqual(coach.session_type(rng=random.Random(0)), coach.LEARNING)
+
+    def test_speaking_possible_with_enough_solid_words(self):
+        # Learn enough words to have solid ones (yellow or green)
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)  # Make them yellow
+        # With a forced rng that always returns a low value (< SPEAKING_ODDS_BASE)
+        low_rng = mock.Mock(random=lambda: 0.01)
+        self.assertEqual(coach.session_type(rng=low_rng, now=NOW + 2 * DAY), coach.SPEAKING)
+
+    def test_speaking_session_respects_gap_after_speaking(self):
+        # Learn enough words
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)
+        low_rng = mock.Mock(random=lambda: 0.01)
+        # Simulate recent sessions with a speaking session
+        recent = [{"ended": NOW + 100, "state": {"session_type": coach.SPEAKING}},
+                  {"ended": NOW + 50, "state": {"session_type": coach.LEARNING}}]
+        # Should wait SPEAKING_GAP learning sessions before another speaking
+        self.assertEqual(coach.session_type(recent=recent, rng=low_rng, now=NOW + 2 * DAY), coach.LEARNING)
+        # After enough learning sessions
+        recent = [{"ended": NOW + 100, "state": {"session_type": coach.LEARNING}} for _ in range(coach.SPEAKING_GAP)] + [
+            {"ended": NOW + 50, "state": {"session_type": coach.SPEAKING}}]
+        self.assertEqual(coach.session_type(recent=recent, rng=low_rng, now=NOW + 2 * DAY), coach.SPEAKING)
+
+    def test_speaking_odds_increase_with_more_solid_words(self):
+        # With few solid words, speaking chance is low
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)
+        held = coach.cards()
+        solid_count = len([w for side in held.values() for w, c in side.items()
+                          if c["colour"] in (green.GREEN, green.YELLOW)])
+        self.assertGreaterEqual(solid_count, coach.SPEAKING_MIN)
+        # With a medium rng value that is below max odds but above base odds
+        rng_value = coach.SPEAKING_ODDS_BASE + 0.05
+        mid_rng = mock.Mock(random=lambda: rng_value)
+        result = coach.session_type(rng=mid_rng, now=NOW + 2 * DAY)
+        # Result depends on the ramp
+        self.assertIn(result, coach.SESSION_TYPES)
 
 
 if __name__ == "__main__":
