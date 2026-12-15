@@ -1,0 +1,112 @@
+# How his Japanese sounds
+
+Coach mode (docs/voice.md) teaches what words mean and how to find them. This is the other half: whether he said them
+the way they are said in Tokyo. A recording of a line is measured and held against the pitch accent the practice card draws
+(hub/pitch.py), by a small service beside the standby hub.
+
+## The measurement
+
+`accent/` is numpy with three small models and needs no GPU. One clip of a word takes about 0.2 s on one core.
+
+1. **Morae.** `accent/align.py` lays the kana of the line along the sound: a phoneme model (pydomino's, MIT) gives a chance for
+   every phoneme every 10 ms and a Viterbi search finds the one way through. When the sound fits any other kana much better
+   than the line, he said something else, and there is no verdict.
+2. **Pitch.** `accent/track.py` reads the pitch twice, with SwiftF0 and with WORLD's Harvest, and keeps only what the two agree on
+   within a semitone. That is what catches an octave jump. Heights are semitones from his own middle, so his range and his
+   voice do not matter. Devoiced vowels and consonants have no pitch and are left empty, never guessed.
+3. **Where the voice falls.** Japanese pitch comes down to one thing for each phrase: the mora after which the voice falls, or that it
+   never does. `accent/falls.py` is a small network over the heights of the morae that gives a chance for every place.
+4. **Lengths.** `accent/beats.py` holds a long vowel, っ or ん against the other morae of the same line. Never against a clock: a
+   line said slowly is not wrong for that. A last mora that is drawn out does not count against the ones before it.
+5. **Stress.** One mora that is louder, longer and higher than the rest is how English and Danish mark a word. A Japanese man's voice is 7 to 8 dB
+   louder by itself on the mora it falls after, so only more than that is called stress, and most mild stress goes unsaid.
+
+`accent/judge.py` puts them together. What it may say: `no fall`, `fall`, `early`, `late`, `short`, `long`, `stress`, each with the
+mora, the kind and how sure it is.
+
+### When it says nothing
+
+A wrong correction is worse than none, so every doubt ends in no verdict: a clip that is too short, quiet or noisy, another word
+than the one asked for, two trackers that disagree, less than 60% of the morae with a voice in them, a place of the fall that is
+not at least 90% sure. Besides that:
+
+- A word that falls after its last mora and one that never falls sound the same until something follows. 橋 and 端 alone are both right
+  either way.
+- Where a dictionary gives a word more than one accent, each of them is right (`accent/accents.py`: UniDic and Kanjium's list).
+  Where no dictionary backs the accent the card draws, the pitch is never called wrong. Of the 116 phrases in
+  hub/practice_words.py that is so for 17.
+- A length or a stress that is suspect without being sure is not told, but then the line is not called right either.
+- A recording cut so close to the voice that its noise cannot be told needs as much certainty as a whole sentence.
+- A noun that falls after its last mora and goes on with の: most lose the fall there, 男の, and some keep it.
+- An ん at the very end of a line is never called short: where it dies away cannot be heard sharply enough.
+- A line of several phrases needs more certainty, and neither stress nor a drawn out mora is told in one, since in a sentence anyone
+  stresses and draws out what they mean.
+
+**It does not judge single sounds.** An r, an f or a つ that comes out wrong is not measured by any of this, so nothing is
+said about tongue or lips. Where the voice falls is made in the voice and not in the mouth, and the lines say so.
+
+## How good it is
+
+`python -m evals.accent fetch`, `train`, and then `python -m evals.accent` alone, 2026-12-15. Scored on native recordings of words that training never saw
+(Tofugu and WaniKani, CC BY-SA 4.0, one man and one woman) and the same recordings with one thing changed by WORLD: the pitch of
+another word laid over it, a beat cut to an eighth, a mora held, stressed or buried in noise, so what is wrong is known exactly.
+The sentences are from FLEURS (CC BY 4.0), where the accent is a dictionary's guess.
+
+| The recording | n | Called right | Called wrong | Says nothing | Found |
+|---|---|---|---|---|---|
+| A native, the low voice | 95 | 58.9% | 2.1% | 38.9% | |
+| A native, the high voice | 305 | 54.8% | 2.0% | 43.3% | |
+| **Another accent, and right** | 400 | 60.0% | **0.2%** | 39.8% | |
+| The same, noise 20 dB under the voice | 376 | 55.6% | 2.1% | 42.3% | |
+| 10 dB | 376 | 52.9% | 2.4% | 44.7% | |
+| 5 dB | 376 | 30.6% | 1.6% | 67.8% | |
+| As loud as the voice | 376 | 8.8% | 1.1% | 90.2% | |
+| Only noise, or silence | 752 | 0% | 0% | 100% | |
+| Cut off halfway | 376 | 0.3% | 0% | 99.7% | |
+| Another word | 400 | 0% | 0% | 100% | |
+| **The voice falls in the wrong place** | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
+| A long vowel, っ or ん cut short | 177 | 40.7% | 20.3% | 39.0% | 15.8% |
+| A plain mora held | 273 | 19.8% | 12.5% | 67.8% | 9.2% |
+| A mora stressed | 273 | 24.5% | 7.7% | 67.8% | 5.1% |
+| A whole sentence by a native | 109 | 0% | 4.6% | 95.4% | |
+
+So a word whose pitch is wrong is told as wrong four times out of ten, then nearly always with the right mora, and passes as right once or twice in a hundred.
+A wrong length or stress is mostly missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
+Many of these recordings are cut so close to the voice that the stricter rule holds for them. Where there is a moment of room
+around the voice, as in his own clips, more is told: before that rule stood for them, 55.6% of the misplaced falls and 0.5% false ones.
+
+A recording by a native that is called wrong is mostly one where the dictionary and the speaker differ: 後ろ is listed flat and
+the narrator's voice plainly falls after ろ. The row where the accent is known for certain, "another accent, and right", is
+the fair one.
+
+`tests/test_accent.py` holds the promises: the right accent is never called wrong, a wrong one is named with its mora, and
+noise, silence and other words get no verdict.
+
+None of these are his voice, his microphone or his room. What it does with a learner's voice is only known once he practises.
+
+### Decisions
+
+- **No Open JTalk voices in training.** They were, until it turned out that its voices do not follow the accent they are given on
+  short words: asked for 先生 with a fall, Mei's voice rises to the end. The network had learned that as right.
+- **No praat-parselmouth** (GPLv3) and **no VOICEVOX** (its terms on synthetic speech).
+- **Not on the Pi.** It takes 190 to 215 MB while it runs, beside a hub that needs 500 MB of the 2 GB that are free there. It runs
+  where the standby hub does, which is on as much as the Pi is.
+
+## The service
+
+`deploy/accent-install.sh` installs `diablo-accent.service` on the box the standby hub runs on: a copy of `accent/`, its own venv,
+the models (each checked against its sha256) and the native recordings. Run it again after a pull that changes `accent/`. It answers
+the tailnet only, on port 8761.
+
+| Path | What |
+|---|---|
+| `POST /judge` | A wav, or raw 16 bit mono at 16 kHz, with `X-Line`, percent-encoded JSON `{line, contour}`. Answers `{verdict, why, phrases, problems}`. |
+| `POST /say` | `{line, contour}`, answers the line said right as a wav, 422 when there is no version it is sure of. |
+| `GET /health` | `{ok, loaded, waiting}`: whether the models are in memory, and how many requests are in hand. |
+
+Four requests may wait and the next is told 503. The unit has a hard limit of 700 MB and one and a half cores. After a quarter of an
+hour without a request the process ends and systemd starts an empty one, which takes 100 MB.
+
+**The line said right** is a native recording when there is one of that word that the check itself finds right, and else Open JTalk's
+voice with its pitch drawn anew from the steps on the card, again only when the check finds it right. Where
+neither passes, he hears no model and the lesson says the words alone.
