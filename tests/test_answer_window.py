@@ -302,6 +302,22 @@ class TestEars(unittest.TestCase):
                       tl=timeline.Timeline("follow-up"), window=window)
         return sent, record, card, dismissed, local
 
+    def test_talk_over_the_end_of_a_reply_on_a_call_is_not_an_answer(self):
+        lead = (np.zeros(1600, dtype=np.float32), 10.0, True)
+        for calls, records in (({7}, False), (set(), True)):
+            with self.subTest(calls=calls), mock.patch.object(ears.TAIL, "lead", return_value=lead), \
+                    mock.patch.object(ears.duck.DUCK, "calls", return_value=calls):
+                self.window("Which one do you like better?")
+                sent, record, *_ = self.turn("No, I think we should go tomorrow.", ears.QUESTION_FOLLOW_S)
+                self.assertEqual((record.called, bool(sent)), (records, records))
+
+    def test_an_answer_after_the_reply_on_a_call_still_counts(self):
+        with mock.patch.object(ears.TAIL, "lead", return_value=(None, None, False)), \
+                mock.patch.object(ears.duck.DUCK, "calls", return_value={7}):
+            self.window("Which one do you like better?")
+            sent, record, *_ = self.turn("The second one.", ears.QUESTION_FOLLOW_S)
+        self.assertTrue(record.called and sent)
+
     def test_a_one_word_answer_in_the_window_runs_no_quick_path(self):
         self.window("Here is 草薙素子.", "And here is Ado. Which one do you like better?")
         sent, record, card, dismissed, local = self.turn("Stop.", ears.QUESTION_FOLLOW_S)
