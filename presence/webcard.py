@@ -17,6 +17,7 @@ With --snapshot PAGE OUT.png it renders PAGE once at 900x600 and saves a PNG, fo
 import json
 import sys
 import threading
+from pathlib import PurePath
 
 import gi
 
@@ -61,6 +62,11 @@ def settings():
     return s
 
 
+def sealed(path):
+    """A page the brain drew into a chat (voice/visuals.py) never leaves by itself: only his own click opens an address."""
+    return PurePath(path).name.startswith("visual")
+
+
 def read_page(path):
     try:
         with open(path, encoding="utf-8") as handle:
@@ -97,6 +103,9 @@ class Card:
         if kind == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
             action = decision.get_navigation_action()
             uri = action.get_request().get_uri() or ""
+            if sealed(self.page) and not action.is_user_gesture() and uri.startswith(("http://", "https://")):
+                decision.ignore()
+                return True
             if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED and uri.startswith("https://"):
                 Gtk.UriLauncher.new(uri).launch(None, None, None, None)
                 decision.ignore()

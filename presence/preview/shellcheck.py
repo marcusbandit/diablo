@@ -301,6 +301,85 @@ def steady(shell, where, at):
     shell.shot(f"pill-{where.replace(' ', '-')}")
 
 
+def picture(rig):
+    image = QImage(640, 360, QImage.Format_RGB32)
+    image.fill(QColor("#22303c"))
+    painter = QPainter(image)
+    for i, colour in enumerate(("#7fb3d4", "#e0915a", "#6fc49a", "#a98fe0")):
+        painter.fillRect(60 + i * 140, 300 - 50 * (i + 1), 100, 50 * (i + 1), QColor(colour))
+    painter.end()
+    path = rig / "chart.png"
+    image.save(str(path))
+    return QUrl.fromLocalFile(str(path)).toString()
+
+
+def pictures(shell, rig):
+    src = picture(rig)
+    shell.cards([])
+    shell.js("root.wordsDone = false")
+    shell.cursor(420, 560)
+    shell.ears("listening")
+    line = {"words": {"id": "V", "text": "What is on this chart?", "persona": "diablo", "section": "diablo", "state": "final",
+                      "since": time.time(), "ttl_s": 20, "visuals": [{"kind": "image", "src": src, "caption": ""}]}}
+    shell.js(f"root.hubLine({json.dumps(json.dumps(line))})")
+    shell.wait(500)
+    shell.ears("speaking")
+    card = {"id": "Vr", "kind": "reply", "title": "Diablo", "persona": "diablo", "big": "", "lines": ["Sales by quarter, sir. The last one is the best."],
+            "at": time.time(), "ttl": 60, "visuals": [
+                {"kind": "image", "src": src, "caption": "Sales by quarter"},
+                {"kind": "readout", "title": "Totals", "cells": [{"v": "412", "k": "orders"}, {"v": "98%", "k": "on time"}, {"v": "3", "k": "late"}]}]}
+    shell.cards([card])
+    shell.wait(900)
+    up = {b["id"]: b for b in shell.bubbles()}
+    check({"words-V", "Vr"} <= set(up), "bubbles with pictures and objects come up", list(up))
+    loaded = json.loads(shell.js("""JSON.stringify(Array.from(cards.children).filter(c => c.cid !== undefined).map(c => {
+        const found = [];
+        const walk = item => { if (item.status !== undefined && item.source !== undefined && item.fillMode !== undefined) found.push(item.status); Array.from(item.children ?? []).forEach(walk); };
+        walk(c);
+        return found.length ? found.every(s => s === 1) : null; }).filter(x => x !== null))"""))
+    check(len(loaded) == 2 and all(loaded), "the pictures load in his bubble and in the reply", loaded)
+    if "Vr" in up:
+        check(up["Vr"]["h"] > 380, "the reply grows to hold its picture and objects", up["Vr"])
+    ordered = sorted(up.values(), key=lambda b: b["y"])
+    check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 for b in ordered), "bubbles with pictures stay on screen", ordered)
+    check(all(a["y"] + a["h"] < b["y"] for a, b in zip(ordered, ordered[1:])), "bubbles with pictures never overlap", ordered)
+    shell.shot("pictures")
+    many = [{"kind": "table", "title": "Quarters", "head": ["Quarter", "Orders"], "rows": [["Q1", "80"], ["Q2", "100"], ["Q3", "110"], ["Q4", "122"]]},
+            {"kind": "image", "src": src, "caption": "Sales by quarter"},
+            {"kind": "list", "title": "Next", "items": [{"title": "Restock", "trailing": "Monday"}]},
+            {"kind": "places", "title": "Shops", "places": [{"name": "Example Street 12"}, {"name": "Sometown Square"}]}]
+    shell.ears("listening")
+    shell.words("And the numbers behind it?", "W")
+    shell.wait(400)
+    shell.ears("speaking")
+    shell.cards([card, dict(card, id="Vm", lines=["Here they are, sir."], at=time.time(), visuals=many)])
+    shell.wait(1200)
+    ordered = shell.bubbles()
+    check([b["id"] for b in ordered][-2:] == ["words-W", "Vm"], "a reply with four objects leaves room for his words", ordered)
+    check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 for b in ordered), "a reply with four objects stays on screen", ordered)
+    shell.shot("objects")
+    shell.js("""(() => { const card = Array.from(cards.children).find(c => c.cid === "Vm").card; card.openWhole(({ id: "Vm-v3", kind: "visual", title: "Shops", big: "", lines: ["Example Street 12"] })); })()""")
+    shell.wait(300)
+    opened = json.loads(shell.js("JSON.stringify({ open: root.panelState.open, view: root.panelState.view, id: root.panelState.card?.id })"))
+    check(opened == {"open": True, "view": "now", "id": "Vm-v3"}, "an object tapped opens whole in the central card", opened)
+    shell.js(f"root.setPanel(({{ open: true, view: 'now', card: {json.dumps(card)} }}))")
+    shell.wait(900)
+    drawn = shell.js("""(() => { let found = 0; const walk = item => { if (item.status === 1 && item.fillMode !== undefined && String(item.source).endsWith("chart.png")) found++;
+        Array.from(item.children ?? []).forEach(walk); }; walk(panel); return found; })()""")
+    check(drawn == 1, "a reply made big keeps its picture", drawn)
+    shell.shot("big")
+    shell.js('root.setPanel({ open: false, card: null })')
+    shell.cards([])
+    endless = dict(card, id="Ve", at=time.time(), visuals=[{"kind": "code", "code": "x = 1; " * 3000}])
+    shell.cards([endless])
+    shell.wait(900)
+    ordered = shell.bubbles()
+    check(ordered[-1]["id"] == "Ve" and ordered[-1]["y"] >= 12 and ordered[-1]["h"] < 520, "one endless line of code stays small", ordered)
+    shell.cards([])
+    shell.js("root.wordsDone = true; cards.quietMs = 700")
+    shell.wait(1500)
+
+
 def ageing(shell):
     shell.js("root.away = ({}); cards.quietMs = 600000; cards.fadeMs = 800")
     shell.cursor(420, 560)
@@ -438,6 +517,7 @@ def main():
         shell.shot("closed")
         check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
 
+        pictures(shell, rig)
         ageing(shell)
 
         check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))

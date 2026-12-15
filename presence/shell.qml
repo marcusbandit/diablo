@@ -1566,6 +1566,7 @@ ShellRoot {
             base: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge)
             room: Place.panelRoom({ w: follow.width, h: follow.height }, follow.edge)
             onItemToggled: (section, item, done) => root.tick(section, item, done)
+            onOpenWhole: whole => root.setPanel({ open: true, view: "now", card: whole, page: "" })
             page: root.panelState.page ?? ""
             pageAt: root.panelState.page_at ?? 0
             followCursor: root.followCursor
@@ -1668,6 +1669,7 @@ ShellRoot {
             onAct: verb => root.callAct(verb)
             onClose: id => root.closeCard(id)
             onPick: (id, index) => root.answerCard(id, index)
+            onOpenWhole: whole => root.setPanel({ open: true, view: "now", card: whole, page: "" })
             onDismiss: id => {
                 if (cardCommands.running(id))
                     return;

@@ -105,6 +105,16 @@ def earlier(line):
     return next((each for each in reversed(before(line)) if each.place == line.place), None)
 
 
+def goes_on(line, message_id, unsaid=()):
+    """What he went straight on from, for a line sent with `continues`: the line of that message while it is
+    worked on, else None, and the unsaid answers to it, its own or the one its turn joined."""
+    if line is None or not message_id:
+        return None, []
+    running = next((each for each in before(line) if each.message_id == message_id and each.place == line.place), None)
+    answered = ((db.get_message(message_id) or {}).get("meta") or {}).get("answered_by")
+    return running, [pair for pair in unsaid or () if pair[0] and pair[0]["id"] == message_id or answered and pair[1]["id"] == answered]
+
+
 def working_on(line):
     """What he said before this line that the same persona still works on, wherever he said it."""
     return [each.said for each in before(line) if each.said]
@@ -136,22 +146,33 @@ STARTED = ("(You already read this line in the turn before, which failed. What y
            "it twice, and say how it came out.)")
 
 
-def join_note(line):
+CARRIES_ON = "He paused to think and then talked straight on, so read the two as one line. "
+
+
+def join_note(line, carries_on=False):
     """Above a line that goes into the turn still working on the one before it."""
-    return (f"(He said this while you were still working on \"{clip(line.said, LINE_CHARS)}\". No answer to that has been said aloud: "
+    return (f"(He said this while you were still working on \"{clip(line.said, LINE_CHARS)}\". {CARRIES_ON if carries_on else ''}No answer to that has been said aloud: "
             f"anything you wrote for it was held back, and he heard at most the quick line. {ONE_ANSWER})")
 
 
-def unsaid_rows(client_ids, persona, section):
+def questions_in(reply):
+    """The ids of the questions a reply asks."""
+    blocks = [o for o in (reply["meta"] or {}).get("objects") or [] if isinstance(o, dict)]
+    return [o["id"] for o in blocks if o.get("kind") == "question" and o.get("id")]
+
+
+def unsaid_rows(client_ids, persona, section, continues=None):
     """[(his line or None, the reply)] for the answers of this persona the ears hold unsaid, oldest first.
-    One that asks him something is left out: the ears ask it themselves and wait for his pick."""
+    One that asks him something is left out: the ears ask it themselves and wait for his pick. The one to the
+    line he goes on from (the client id continues) stays in: what he says now may well be what it asks."""
     out = []
     for client_id in [each for each in client_ids or [] if each][:8]:
         his, reply = db.by_client_id(client_id, section)
         if reply is None or personas.of_message(reply) != personas.of(persona):
             continue
         meta = reply["meta"] or {}
-        if meta.get("backend") in SILENT_BACKENDS or any(isinstance(o, dict) and o.get("kind") == "question" for o in meta.get("objects") or []):
+        asks = any(isinstance(o, dict) and o.get("kind") == "question" for o in meta.get("objects") or [])
+        if meta.get("backend") in SILENT_BACKENDS or asks and client_id != continues:
             continue
         if heard.aloud(meta) not in (None, "none") or isinstance(meta.get("cut_off"), dict):
             continue
@@ -165,7 +186,7 @@ def unheard(client_ids, section):
     return {reply["id"] for reply in replies if reply is not None}
 
 
-def unsaid_note(pairs):
+def unsaid_note(pairs, carries_on=False):
     """For a turn that takes over answers he has not heard: they are dropped, so this one says it all."""
     told = []
     for his, reply in pairs:
@@ -173,7 +194,7 @@ def unsaid_note(pairs):
         about = f"to \"{clip(his['text'], LINE_CHARS)}\" " if his else ""
         told.append(f"your answer {about}was \"{clip(reply['text'], HEARD_CHARS)}\"" + (f" (done for it: {clip(did, LINE_CHARS)})" if did else ""))
     return (f"(He said this before he heard what you last wrote, and he will not hear that now: {'; '.join(told)}. "
-            f"Your reply is the only one he hears. {ONE_ANSWER})")
+            f"Your reply is the only one he hears. {CARRIES_ON if carries_on else ''}{ONE_ANSWER})")
 
 
 def waiting_note(pairs):

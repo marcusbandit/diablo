@@ -7,7 +7,7 @@ import tempfile
 
 import httpx
 
-from . import cues, fishaudio, personas, pronunciation, saying, settings, speechjoin, usage, voiced, voices
+from . import cues, fishaudio, personas, pronunciation, saying, settings, speechjoin, usage, visuals, voiced, voices
 
 log = logging.getLogger("diablo.tts")
 
@@ -201,6 +201,8 @@ def speak(text, voice_note=False, language="en", origin="voice note", persona=No
     The cloud voices in tts.order are tried in turn (hub/voices.py); one out of credits is skipped,
     one that fails hands the line to the next. A reply with expression cues (cues.Line) keeps them on
     Fish alone. sent, a list, gets what the voice that spoke was sent (hub/voiced.py)."""
+    if visuals.images_in(text):
+        text = cues.Line(visuals.unspoken(text), visuals.unspoken(cues.expressive(text)))
     if not saying.calm(text).strip():
         raise RuntimeError("nothing to say")
     persona = personas.valid(persona) or personas.current()

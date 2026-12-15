@@ -2202,8 +2202,8 @@ def intro_first(gate, on_say):
 
 
 def shows_drawings(origin):
-    """Whether a diagram drawn on the screen also goes into the chat: not on Telegram and not
-    spoken, which never show pages."""
+    """Whether a diagram drawn on the screen also goes into the chat: not on Telegram, which
+    shows no pages, and not spoken, where the screen has it already."""
     from . import deliver
 
     return not deliver.from_telegram(origin) and not spoken(origin)
@@ -2245,17 +2245,24 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
     Such a line runs no quick path: Jev is not asked, and no desktop act, light change or boot fires
     on it, unless a name opens it. line: the spoken line this turn answers (hub/followup.py). unsaid:
     [(his line, the reply)] for the answers the ears have not said yet, [] when there are none and None
-    from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place."""
+    from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place.
+    continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
+    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it."""
     started = time.time()
-    quiet = bool(answers) and getattr(answers, "quiet", True)
     earlier = followup.earlier(line) if line is not None else None
+    went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
+    carries_on = went_from is not None or bool(went_unsaid)
+    if carries_on:
+        earlier = went_from
+        unsaid = unsaid if unsaid is None else went_unsaid
+    quiet = carries_on or bool(answers) and getattr(answers, "quiet", True)
     if line is not None and (unsaid or followup.others(line)):
         # The ears say no quick line while another answer is on its way, so none is written: noted as
         # said, it would be missing from the answer.
@@ -2418,12 +2425,13 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     remembered = None
     just_written = []
     apart = chosen == "claude" and spoken(origin) and parallel_ok() and runs_beside(answer, said)
-    beside = apart and (busy(conv) or earlier is not None)
+    beside = apart and (busy(conv) or earlier is not None) or \
+        carries_on and earlier is None and busy(conv) and chosen == "claude" and spoken(origin) and parallel_ok()
     if earlier is not None and chosen == "claude" and not beside:
         rules = packs.for_turn(needed)[0]
         known = facts_note(conv, chosen, said, None, False, True, persona)
         told = ([rules] if rules else []) + ([handover] if handover else []) + ([known.text] if known is not None and known.text else [])
-        told += list(notes or []) + [followup.join_note(earlier)]
+        told += list(notes or []) + [followup.join_note(earlier, carries_on)]
         line.threads = list(picked.attach) if filed else []
         try:
             joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), line)
@@ -2451,13 +2459,16 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             # Its answer was written a moment ago: the ears have this line, so they have not said it.
             written = await earlier.reply()
             meta = (db.get_message(written) or {}).get("meta") or {} if written else {}
-            just_written = followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"))
+            just_written = followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"),
+                                                meta.get("client_id") if carries_on else None)
             unsaid = [pair for pair in unsaid if pair[1]["id"] != written] + just_written
     if unsaid and apart:
         notes = list(notes or []) + [followup.waiting_note(unsaid)]
     elif unsaid and on_cover is not None and (time.time() - (arrived or started) < followup.COVER_WITHIN_S or just_written):
         await on_cover([reply["meta"]["client_id"] for _, reply in unsaid])
-        notes = list(notes or []) + [followup.unsaid_note(unsaid)]
+        for question_id in [each for _, reply in unsaid for each in followup.questions_in(reply)]:
+            questions.cancel(question_id=question_id)
+        notes = list(notes or []) + [followup.unsaid_note(unsaid, carries_on)]
     else:
         unsaid = None
     working = followup.working_on(line) if beside and line is not None else []

@@ -1,7 +1,7 @@
 """Sentences out of text as it streams, so each one can be spoken the moment it ends.
 
 A sentence ends at . ! or ? followed by a space, or near LIMIT characters for a run-on, at a
-comma or a space but never inside a word or a link. A list item is said without its bullet or
+comma or a space but never inside a word, a link or a Markdown picture. A list item is said without its bullet or
 number, as a sentence of its own, with a full stop when it has no stop of its own. Code fences,
 table rows and headings are for reading, not for the ear: their text never comes out.
 """
@@ -24,6 +24,8 @@ HEADING_START = re.compile(r"#{1,6}")
 BREAKS = (", ", "; ", ": ")
 STOPS = ".!?…:;,"
 CLOSERS = "\"')]”’"
+PICTURE = re.compile(r"!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
+PICTURE_OPEN = re.compile(r"!\[[^\]\n]{0,300}(?:\](?:\([^\n]{0,1000})?)?")
 LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)", re.I)
 
 
@@ -135,8 +137,20 @@ class Splitter:
             rest += "."
         return out + ([rest] if rest else [])
 
+    def _picture(self, at):
+        """The Markdown picture a cut at `at` would fall inside, as (start, end), end None while it is still coming."""
+        start = self.prose.rfind("![", 0, at)
+        if start < 0:
+            return None
+        whole = PICTURE.match(self.prose, start)
+        if whole:
+            return (start, whole.end()) if whole.end() > at else None
+        return (start, None) if PICTURE_OPEN.fullmatch(self.prose, start) else None
+
     def _boundary(self):
         for found in END.finditer(self.prose):
+            if self._picture(found.end()):
+                continue
             before = self.prose[:found.start()]
             word = re.split(r"[\s(\[\]>]", before)[-1].lower() if before else ""
             if word in ABBREVIATIONS or before.count("`") % 2:
@@ -146,6 +160,9 @@ class Splitter:
 
     def _runon(self):
         end = self._runon_end()
+        picture = self._picture(end) if end else None
+        if picture:
+            return picture[0] or picture[1]
         opened = self.prose.rfind("[", 0, end or 0)
         if opened > 0 and end - opened <= CUE_CHARS and "]" not in self.prose[opened:end]:
             return opened

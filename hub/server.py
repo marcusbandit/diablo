@@ -27,6 +27,7 @@ from . import talk
 from . import duereminders
 from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
 from . import cues
+from . import visuals
 from . import heard as heard_place
 from . import followup
 from . import voiced as voiced_lines
@@ -141,6 +142,7 @@ class ChatIn(BaseModel):
     # client that sends it can drop one: {"covers": [client id]} on the stream says this turn's answer
     # takes their place (hub/followup.py).
     unsaid: Optional[list[str]] = None
+    continues: str = ""
     # With practice: every way speech to text heard the line, the one in text first (hub/practice.py).
     heard: Optional[list[str]] = None
     # Which client sent the line when its source alone does not say (the banditshell launcher
@@ -1019,6 +1021,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 "section": section["id"],
                 "user_id": earlier["id"] if earlier else (answered["meta"] or {}).get("question"),
                 "objects": (answered["meta"] or {}).get("objects") or [],
+                "visuals": visuals.of_reply(answered["text"], (answered["meta"] or {}).get("objects")),
                 "persona": (answered["meta"] or {}).get("persona") or personas.DIABLO,
             }
         if earlier is not None and (earlier["meta"] or {}).get("answered_by") is not None:
@@ -1030,7 +1033,8 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             db.delete_message(earlier["id"])
         RUNNING.add(running)
     practised = False
-    livewords.final(body.client_id, text, body.persona if body.persona in personas.PERSONAS else None)
+    livewords.final(body.client_id, text, body.persona if body.persona in personas.PERSONAS else None,
+                    visuals=visuals.of_files(attached))
     try:
         # A retry is answered from what is stored above, so a quoted line removed since cannot fail it.
         replied = None
@@ -1048,7 +1052,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied)
         practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
-        return await practice_after(out, body, source, section)
+        return with_visuals(await practice_after(out, body, source, section))
     finally:
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
@@ -1056,6 +1060,13 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
             keep_said(livewords.settle(body.client_id, practised))
         except Exception:
             logger.exception("what he said could not be kept")
+
+
+def with_visuals(out):
+    """A reply with what it shows beside its words (hub/visuals.py), for the bubbles beside the orb."""
+    if isinstance(out, dict) and "visuals" not in out:
+        out["visuals"] = visuals.of_reply(out.get("reply"), out.get("objects"))
+    return out
 
 
 def keep_said(entry):
@@ -1086,7 +1097,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     to = window or (personas.valid(body.persona) if source == "voice" else None)
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
-    plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN
+    plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
+        and not body.continues
     if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
@@ -1110,7 +1122,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             return offered
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
-    if picking is None and question is None and edited is None and not attached and replied is None:
+    if picking is None and question is None and edited is None and not attached and replied is None and not body.continues:
         quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window, to=to)
         if quick is not None:
             return quick
@@ -1124,7 +1136,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                          always=bool(picking[3]) if len(picking) > 3 else False)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
-    elif question is None and edited is None and not attached:
+    elif question is None and edited is None and not attached and not body.continues:
         found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None),
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
@@ -1208,7 +1220,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
     unsaid = None
     if his_line and on_cover is not None and body.unsaid is not None:
-        unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"])
+        unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
+    before_it = db.by_client_id(body.continues, section["id"])[0] if his_line and body.continues else None
     gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
@@ -1217,6 +1230,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
                                 **({"his_line": True} if his_line else {}),
+                                **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),

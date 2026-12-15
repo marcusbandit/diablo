@@ -252,6 +252,7 @@ Window {
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
         "panel-tasks-empty": { mood: "asleep", panel: { view: "tasks", tasks: "none" } },
+        "panel-visuals": { mood: "asleep", panel: { view: "now", card: { id: "v", kind: "reply", title: "Diablo", persona: "diablo", lines: ["Sales by quarter, sir."], visuals: [{ kind: "image", src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360'%3E%3Crect width='640' height='360' fill='%2322303c'/%3E%3Crect x='60' y='250' width='100' height='50' fill='%237fb3d4'/%3E%3Crect x='200' y='200' width='100' height='100' fill='%23e0915a'/%3E%3Crect x='340' y='150' width='100' height='150' fill='%236fc49a'/%3E%3Crect x='480' y='100' width='100' height='200' fill='%23a98fe0'/%3E%3C/svg%3E", caption: "Sales by quarter" }, { kind: "readout", title: "Totals", cells: [{ v: "412", k: "orders" }, { v: "98%", k: "on time" }] }] } } },
         "panel-now": { mood: "asleep", panel: { view: "now", tasks: "all", card: { title: "Weather", big: "7°", lines: ["Cloudy, feels like 4°. Rain from 16:00.", "Tomorrow 4 to 8 degrees, light rain."] } } },
         "panel-list": { mood: "asleep", panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },
         "panel-list-desk": { mood: "asleep", screen: [5120, 1440], panel: { view: "now", card: { title: "Packing list", sections: win.packing } } },

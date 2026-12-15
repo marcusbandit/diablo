@@ -564,10 +564,33 @@ have (the same speech to text as the final one, and the words are reused, so a f
 sentence is no slower than before). If the words end a sentence, the turn ends. If they
 trail off, the turn stays open until `ears.silence_open_s` of quiet: a comma, a dash, three
 dots, no full stop, or a last word like and, but, because, or, to, the, uh, um. A full stop
-or question mark after a number, or after "please", ends it. Past 6 s of his talk none of
-that counts: he is telling something at length, so only `ears.silence_long_s` of quiet ends
-the turn, and the words are not read for it. If the check fails, the base quiet decides, or
+or question mark after a number, or after "please", ends it. Past 6 s of his talk he is telling
+something at length, so nothing under `ears.silence_long_s` of quiet ends the turn, and the words
+are read only then. If the check fails, the base quiet decides, or
 the long quiet after long talk; with `ears.adaptive` 0, as in dictation, the base quiet alone.
+
+Whisper ends a half line with a full stop too, and "I was thinking" is as short as "next song",
+so until 2026-12-15 the first waited 2 s and the second 1 s. `endturn.mid_thought` now reads what a
+line leaves open, whatever mark it ends on and however short it is:
+
+| It leaves open | For example |
+|---|---|
+| a clause with no second half | "When I get home.", "Could you", "I was thinking about." |
+| a list he has begun | "First, the lamp flickers.", "I have two questions. What time is it?" |
+| that more is coming | "Here is the short version.", "Let me think.", "There are three things I want to change." |
+| a filler | "Turn it up, um.", "Okay, so" |
+
+Such a line waits `ears.silence_open_s`, or `ears.silence_think_s` after more than 6 s of talk, and
+Jev does not end it early. Seconds of quiet that end a line, before and after:
+
+| Line | Before | After |
+|---|---|---|
+| a command of 4 words or fewer | 1.0 | 1.0 |
+| a whole sentence | 2.0 | 2.0 |
+| 4 words or fewer, mid thought | 1.0 | 4.5 |
+| a full stop, mid thought | 2.0 | 4.5 |
+| over 6 s of talk, whole | 4.5 | 4.5 |
+| over 6 s of talk, mid thought | 4.5 | 7.0 |
 
 While the turn is held open the state stays `listening` and `ears.json`, `GET /v1/ears` and
 `GET /v1/ears/live` carry `"holding": true`; the Voice page then reads "Still listening.
@@ -577,12 +600,14 @@ Take your time." No sound is added.
 |---|---|---|
 | `ears.silence_s` | 2.0 | quiet that ends a short turn whose words are finished |
 | `ears.silence_open_s` | 4.5 | quiet that ends a turn whose words trail off |
-| `ears.silence_long_s` | 4.5 | quiet that ends a turn after more than 6 s of talk, whatever the words read like |
+| `ears.silence_long_s` | 4.5 | quiet that ends a turn after more than 6 s of talk |
+| `ears.silence_think_s` | 7.0 | the same, when the words leave something open |
 | `ears.silence_short_s` | 1.0 | quiet that ends a short command: 4 words or fewer, said in under 1.8 s, not ending on "and", "the" or a comma |
+| `ears.go_on_s` | 5 | seconds after a line is sent in which he can go on without the name, 0 for off (next section) |
 | `ears.turn_max_s` | 480 | longest turn, in seconds |
 | `ears.loop_turn_max_s` | 90 | longest line in speech control, so music cannot hold the mic |
 | `ears.adaptive` | 1 | 0 reads no words and always waits the base quiet |
-| `ears.own_voice_end` | 1 | 0 lets any voice keep a turn open, as before (next section) |
+| `ears.own_voice_end` | 1 | 0 lets any voice keep a turn open, as before ("Only his voice keeps a turn open") |
 
 Change one with `PUT /v1/settings/ears.silence_s` and `{"value": "2.4"}`. The ears reread the
 hub's settings every minute, so it is live within one. The same keys in
@@ -590,6 +615,26 @@ hub's settings every minute, so it is live within one. The same keys in
 when the hub is down. The old `silence_tail_s` only counts when no `ears.silence_s` is set,
 and the hub always sends one, so change the hub setting. A restart of `diablo-ears` is needed once, to
 load this code; the settings need none after that.
+
+## Going on after the line closed
+
+A line still closes on him now and then. The burst joins what he says next, but only when it woke the
+ears with the name again: the mic was drained once a line was sent. For `ears.go_on_s` (5 s) after a
+line goes to the hub, while its answer is on its way, `voice/goeson.py` listens on:
+
+- The answer is held from the moment he talks. With nobody talking it is said as soon as it is in,
+  as before, so this adds no wait.
+- After 1.6 s of speech the voice is checked, and it has to be his for certain, since no name opened
+  this: `ownvoice.surely_his` wants 0.82 against his windows in the line he just said and 0.75 against
+  `talk.npy`. Another voice, talk too short to judge (under 1.2 s) or doubt that lasts 4 s is let go and the
+  answer is said. On the LibriSpeech turns below, 78% of a speaker's own talk was taken within 4 s; of
+  strangers' talk none at the first check and 2% within 4 s.
+- What he says is a line of its own to the same persona, sent with `continues`. The hub never runs it beside
+  the first, as a quick path or as the answer to an open question, so it joins the turn still working or takes
+  over the answer not said yet, and he hears one answer (see "He never hears the same thing twice").
+- The name goes first: "Diablo, lights off" in those seconds is a wake like any other.
+- It is off in speech control, practice and an interview, and talk while he dictates, is on a call or has guests over
+  is not taken.
 
 ## Only his voice keeps a turn open
 
@@ -604,6 +649,12 @@ now judges whose talk it is while he speaks:
   plus 0.06 against `talk.npy`; before that, when it is under `talk_min` less 0.05. On 1.6 s windows strangers in a room scored 0.50 to
   0.70 against `talk.npy`, too close to his 0.66 to 0.90, but against his windows in the same
   turn 95% of theirs sat at 0.66 or under and 99% of his at 0.78 or over.
+- Between his and clearly someone else's a window is unsure: 0.60 to 0.68 against the turn's print, or up to
+  0.06 under the bar of `talk.npy` before there is one. It has no vote, so talk that runs straight on from his own
+  stays his and is neither quiet nor cut (2026-12-15: 2 s of his own talk was called someone else's and closed
+  his line). After a pause of 1 s, after 6.4 s of speech with no window of his, or before any window was his, an
+  unsure window counts as someone else's, as before. The Timeline has `own_unsure`, the unsure windows, and
+  `own_low`, the lowest score against the turn's print.
 - With sound from the speakers during the window, or before the name, `talk.npy` alone never
   calls a window someone else's: his talk over a song scored 0.43, and a song alone 0.44 to
   0.56. The turn's own print still can, with the barge-in slack of 0.1.
@@ -624,6 +675,18 @@ now judges whose talk it is while he speaks:
 - Normal turns, speech control lines and dictation pieces all use it. A dictation piece needs
   1.6 s of speech before it gets a window, so short pieces are as before; a long one ends on
   his own pause, and the room's talk is not typed.
+
+The unsure band was set on 24 LibriSpeech speakers, four turns each, every turn in a simulated room of its
+own and the talk print made from the speaker's other three turns. Share of the windows not sure to be the
+speaker that were called someone else's once the turn had a print:
+
+| Someone else's under | The speaker's own windows | Strangers' windows |
+|---|---|---|
+| 0.68, before | 12.8% | 69% |
+| 0.60, now | 5.0% | 47% |
+
+So more of a stranger's windows are unsure now. That holds the turn only when they start within 1 s of
+him, and for 6.4 s at most. His own recordings have not been measured with the band yet.
 
 Measured with `scripts/ownvoice_eval.py` on 12 of his held out dictations of 5 to 14 s,
 each mixed in a room with a LibriSpeech stranger or a song, cleaned with RNNoise and replayed
