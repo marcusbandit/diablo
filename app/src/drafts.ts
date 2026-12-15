@@ -53,6 +53,7 @@ export class Drafts {
   private held: Record<string, Draft> = {};
   private listeners = new Set<() => void>();
   private next = 1;
+  private loaded = false;
   private going = 0;
   private line: (() => Promise<void>)[] = [];
 
@@ -63,8 +64,17 @@ export class Drafts {
     private readonly own: Keeping | null = null,
   ) {}
 
-  /** Brings back what he had not sent when the app was closed. Answers the copies it still needs. */
+  /**
+   * Brings back what he had not sent when the app was closed, once: the app's screen can go and come back
+   * with this still here. Answers the copies it still needs.
+   */
   async load(): Promise<string[]> {
+    if (!this.loaded) await this.restore();
+    return Object.values(this.held).flatMap((d) => d.tiles.flatMap((t) => (t.local ? [t.local] : [])));
+  }
+
+  private async restore(): Promise<void> {
+    this.loaded = true;
     const text = await this.own?.disk?.read(KEY).catch(() => null);
     let was: Written = {};
     try {
@@ -79,7 +89,6 @@ export class Drafts {
       const d = this.get(section);
       this.set(section, { ...d, text: d.text || w.text, reply: d.reply ?? w.reply, tiles: [...tiles, ...d.tiles].slice(0, PER_MESSAGE) });
     }
-    return Object.values(this.held).flatMap((d) => d.tiles.flatMap((t) => (t.local ? [t.local] : [])));
   }
 
   /** Remembers which conversation he is picking something for, since Android may close the app behind the camera. */
@@ -122,14 +131,14 @@ export class Drafts {
     const room = PER_MESSAGE - d.tiles.length;
     const tiles = picked.slice(0, room).map((p): Tile => ({ ...p, key: `f${this.next++}`, state: p.size > FILE_BYTES ? "big" : p.size === 0 ? "empty" : "sending", kept: null, local: null }));
     this.set(section, { ...d, tiles: [...d.tiles, ...tiles], over: picked.length > room });
-    for (const t of tiles) if (t.state === "sending") this.queue(section, t);
+    for (const t of tiles) if (t.state === "sending") void this.start(section, t);
   }
 
   again(section: string, key: string) {
     const t = this.get(section).tiles.find((x) => x.key === key);
     if (t?.state !== "failed") return;
     this.patch(section, key, { state: "sending" });
-    this.queue(section, t);
+    void this.start(section, t);
   }
 
   remove(section: string, key: string) {
@@ -149,10 +158,18 @@ export class Drafts {
     return { text: d.text.trim(), files: d.tiles.map(leaving), reply: d.reply };
   }
 
-  private queue(section: string, t: Tile) {
-    this.line.push(() => this.send(section, t));
+  /** Every file is copied at once, so the message can go; only the uploads wait for each other. */
+  private async start(section: string, t: Tile) {
+    const local = (await this.own?.keep(t.name, t.path ? { uri: t.path } : { bytes: t.read }).catch(() => null)) ?? null;
+    if (local) {
+      if (!this.here(section, t)) return this.own!.letGo(local);
+      this.patch(section, t.key, { state: "ready", local });
+    }
+    this.line.push(() => this.send(section, t, local));
     this.go();
   }
+
+  private here = (section: string, t: Tile) => this.get(section).tiles.some((x) => x.key === t.key);
 
   private go() {
     while (this.going < AT_ONCE && this.line.length) {
@@ -164,14 +181,8 @@ export class Drafts {
     }
   }
 
-  private async send(section: string, t: Tile) {
-    const here = () => this.get(section).tiles.some((x) => x.key === t.key);
-    if (!here()) return;
-    const local = await this.own?.keep(t.name, t.path ? { uri: t.path } : { bytes: t.read }).catch(() => null);
-    if (local) {
-      if (!here()) return this.own!.letGo(local);
-      this.patch(section, t.key, { state: "ready", local });
-    }
+  private async send(section: string, t: Tile, local: string | null) {
+    if (!this.here(section, t)) return;
     try {
       const kept = local ? await this.own!.upload(local, t.name, t.type) : await this.upload(t.name, t.type, await t.read());
       this.patch(section, t.key, { state: "ready", kept });

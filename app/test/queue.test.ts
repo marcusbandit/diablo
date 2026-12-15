@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { Drafts, type Picked, sendable } from "../src/drafts";
 import { memoryDisk, memorySecrets, type Disk } from "../src/engine/disk";
-import { Engine, MAIN } from "../src/engine/engine";
+import { Engine, MAIN, type EngineOptions } from "../src/engine/engine";
 import { memoryShelf, picturesOf, trim } from "../src/engine/vault";
 import { S } from "../src/strings";
 import { FakeHub, until } from "./fakehub";
@@ -25,7 +25,7 @@ function fakeHub(): FakeHub {
 }
 
 /** The app opened on this phone: the same disk and files as last time, a new process. */
-function open(bases: string[], p: Phone): Engine {
+function open(bases: string[], p: Phone, more: Partial<EngineOptions> = {}): Engine {
   const e = new Engine({
     disk: p.disk,
     secrets: p.secrets,
@@ -38,6 +38,7 @@ function open(bases: string[], p: Phone): Engine {
     retryMs: 40,
     streamRetryMs: 40,
     pingS: 5,
+    ...more,
   });
   engines.push(e);
   return e;
@@ -278,6 +279,82 @@ describe("with the app closed", () => {
     expect(await (await closed(hub, p)).deliver()).toBe(true);
   });
 
+  test("a turn that fails after the app was closed again gives the line back the next time", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const first = await offline(hub, p);
+    const local = await boat(first);
+    await first.stop();
+    hub.down = false;
+    hub.chatDelayMs = 900;
+    hub.chatBreaks = 1;
+    const away = await closed(hub, p);
+    expect(await away.deliver()).toBe(true);
+    const disk = memoryDisk(Object.fromEntries((p.disk as ReturnType<typeof memoryDisk>).data));
+    await away.stop();
+    await Bun.sleep(500);
+    p.out.data.set(local, { bytes: BOAT.buffer as ArrayBuffer, at: 0 });
+    const later = await online(hub, { ...p, disk });
+    await until(() => texts(later).join() === "failed:Look at this");
+    await later.sweep([]);
+    expect(p.out.data.has(local)).toBe(true);
+    await later.retry(later.state.conversations[MAIN][0].clientId!);
+    await until(() => texts(later).length === 2);
+    expect(hub.received).toHaveLength(2);
+  });
+
+  test("a turn that ends after the app was closed is over the next time, and the copy goes", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const first = await offline(hub, p);
+    await boat(first);
+    await first.stop();
+    hub.down = false;
+    hub.chatDelayMs = 900;
+    const away = await closed(hub, p);
+    expect(await away.deliver()).toBe(true);
+    const disk = memoryDisk(Object.fromEntries((p.disk as ReturnType<typeof memoryDisk>).data));
+    await away.stop();
+    const later = await online(hub, { ...p, disk });
+    await until(() => texts(later).length === 2);
+    await until(() => p.out.data.size === 0);
+    expect(texts(later)).toEqual(["sent:Look at this", "sent:Heard: Look at this"]);
+    expect(hub.received).toHaveLength(1);
+  });
+
+  test("the run that sends is never called off by its own sending", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const first = await offline(hub, p);
+    await first.send("one");
+    await first.send("two");
+    await first.stop();
+    p.told.length = 0;
+    const e = open([hub.base], p);
+    e.setForeground(false);
+    expect(await e.deliver()).toBe(false);
+    hub.down = false;
+    hub.chatFails = [503];
+    expect(await e.deliver()).toBe(false);
+    expect(await e.deliver()).toBe(true);
+    expect(p.told).toEqual([]);
+    expect(hub.received.map((r) => r.text)).toEqual(["one", "two"]);
+  });
+
+  test("a send that hung before the app went away does not hold up the rest", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const e = open([hub.base], { ...p }, { stuckMs: 60 });
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.chatHangs = 1;
+    await e.send("hello");
+    await until(() => hub.attempts.length === 1);
+    e.setForeground(false);
+    expect(await e.deliver()).toBe(true);
+    expect(hub.received.map((r) => r.text)).toEqual(["hello"]);
+  });
+
   test("the phone is told when lines wait and when none do", async () => {
     const hub = fakeHub();
     const p = phone();
@@ -338,6 +415,23 @@ describe("what stays on the phone", () => {
     expect(disk).not.toContain("not yet");
   });
 
+  test("a photo on its way into the pictures when he unpairs does not stay", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const put = p.seen.put;
+    const e = await online(hub, p);
+    hub.chatDelayMs = 400;
+    p.seen.put = async (name, from) => {
+      await Bun.sleep(80);
+      await put(name, from);
+    };
+    await boat(e);
+    await until(() => texts(e)[0] === "sent:Look at this");
+    await e.unpair();
+    await Bun.sleep(200);
+    expect(p.seen.data.size + p.out.data.size).toBe(0);
+  });
+
   test("unpaired from the hub's side, the conversation goes and his unsent words stay", async () => {
     const hub = fakeHub();
     const p = phone();
@@ -395,6 +489,30 @@ describe("a draft on the phone", () => {
     const last = drafts(e, p);
     expect(await last.load()).toEqual([]);
     expect(last.get(MAIN).text).toBe("");
+  });
+
+  test("the app's screen coming back does not attach the photos again", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const d = drafts(await offline(hub, p), p);
+    await d.load();
+    d.attach(MAIN, [picked("boat.png")]);
+    await until(() => sendable(d.get(MAIN)));
+    await until(() => (p.disk as ReturnType<typeof memoryDisk>).data.get("drafts")?.includes("boat.png") ?? false);
+    expect(await d.load()).toHaveLength(1);
+    expect(d.get(MAIN).tiles).toHaveLength(1);
+  });
+
+  test("every photo is copied at once, however slow the uploads are", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const e = await online(hub, p);
+    let up = 0;
+    const d = new Drafts((n, t, b) => e.upload(n, t, b), { keep: (n, f) => e.keep(n, f), letGo: (l) => e.letGo(l), upload: () => (up++, new Promise(() => undefined)), uri: (l) => e.kept(null, l), disk: p.disk });
+    d.attach(MAIN, ["a", "b", "c", "d"].map((n) => picked(`${n}.png`)));
+    await until(() => sendable(d.get(MAIN)));
+    expect(up).toBeLessThanOrEqual(2);
+    expect(p.out.data.size).toBe(4);
   });
 
   test("a photo taken out of it leaves no copy", async () => {

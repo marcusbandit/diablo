@@ -34,7 +34,7 @@ export const S = {
     close: "Close",
   },
 
-  /** Attaching photos and files to a message. */
+  /** A message that waits on the phone, or that could not go. */
   outbox: {
     waiting: "Waiting for connection",
     queued: "Queued",
@@ -43,6 +43,8 @@ export const S = {
     tryAgain: "Try again",
     fileGone: "File no longer on phone",
   },
+
+  /** Attaching photos and files to a message. */
   attach: {
     attach: "Attach",
     camera: "Camera",

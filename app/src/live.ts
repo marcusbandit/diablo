@@ -1,12 +1,9 @@
-import { MAIN } from "./engine/engine";
+import { convOf } from "./engine/engine";
 import type { BusyTurn } from "./engine/wire";
 import { S } from "./strings";
 
 /** A turn the engine follows in one section, as far as the live line needs it. */
 export type LiveTurn = { state: string; step: string; tool: string; since: number };
-
-/** The hub's conversation behind a section: the main one, or `sec-<id>`. */
-export const convOf = (section: string) => (section === MAIN ? "main" : `sec-${section}`);
 
 const SSH_ARGS = new Set(["-o", "-i", "-p", "-l", "-F", "-J", "-L", "-R", "-D", "-E", "-b", "-c", "-m", "-S", "-W", "-w"]);
 const LAUNCH = new Set(["t3_thread_launch", "create_threads", "delegate_task", "t3_thread_send"]);

@@ -16,6 +16,9 @@ export type Outgoing = { clientId: string; section: string; text: string; create
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
 
+/** How a line the hub has, with no answer yet, is marked on disk. */
+const GIVEN = "given";
+
 /** An ask he answered with a line in Talk, and the line that carries the answer. */
 export type Answered = { key: string; clientId: string };
 
@@ -54,6 +57,7 @@ export class Store {
   private meta: Meta;
   private sectionList: Section[];
   private lines: Outgoing[];
+  private given: Outgoing[];
   private den: Den;
   private bySection = new Map<string, Map<number, Message>>();
   private dirty = new Set<string>();
@@ -65,14 +69,16 @@ export class Store {
   ) {
     this.meta = { device: null, hubs: [], cursors: {}, answered: [], links: [], marks: {}, ...parse<Partial<Meta>>(raw.meta, {}) };
     this.sectionList = parse<Section[]>(raw.sections, []);
-    this.lines = parse<Outgoing[]>(raw.outbox, []);
+    const lines = parse<(Omit<Outgoing, "state"> & { state: string })[]>(raw.outbox, []);
+    this.lines = lines.filter((l): l is Outgoing => l.state !== GIVEN);
+    this.given = lines.filter((l) => l.state === GIVEN).map((l) => ({ ...l, state: "queued" }));
     this.den = { questions: [], tasks: [], needs: null, ...parse<Partial<Den>>(raw.den, {}) };
   }
 
   static async open(disk: Disk): Promise<Store> {
     const [meta, sections, outbox, den] = await Promise.all(["meta", "sections", "outbox", "den"].map((k) => disk.read(k)));
     const store = new Store(disk, { meta, sections, outbox, den });
-    const ids = new Set([...store.sectionList.map((s) => s.id), ...store.lines.map((l) => l.section)]);
+    const ids = new Set([...store.sectionList.map((s) => s.id), ...[...store.lines, ...store.given].map((l) => l.section)]);
     await Promise.all(
       [...ids].map(async (id) => {
         const list = parse<Message[]>(await disk.read(`messages:${id}`), []);
@@ -175,6 +181,7 @@ export class Store {
     this.fresh.set(section, fresh);
     this.dirty.add(`messages:${section}`);
     if (taken.size && this.lines.some((l) => taken.has(l.clientId))) {
+      this.given = [...this.given, ...this.lines.filter((l) => taken.has(l.clientId))];
       this.lines = this.lines.filter((l) => !taken.has(l.clientId));
       this.dirty.add("outbox");
     }
@@ -250,6 +257,11 @@ export class Store {
     return this.lines;
   }
 
+  /** Lines the hub has whose turn is not known to have ended: one that fails there is kept nowhere but here. */
+  get handed(): Outgoing[] {
+    return this.given;
+  }
+
   async enqueue(section: string, text: string, clientId: string, files: Leaving[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<Outgoing> {
     const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}), ...(reply ? { reply } : {}), ...(agent ? { agent } : {}) };
     this.lines = [...this.lines, line];
@@ -262,6 +274,7 @@ export class Store {
     const failed: Outgoing = { ...line, state: "failed", error };
     const held = this.lines.some((l) => l.clientId === line.clientId);
     this.lines = held ? this.lines.map((l) => (l.clientId === line.clientId ? failed : l)) : [...this.lines, failed];
+    this.given = this.given.filter((l) => l.clientId !== line.clientId);
     const said = this.bySection.get(line.section);
     for (const m of said?.values() ?? []) {
       if (m.role !== "user" || String(m.meta?.client_id) !== line.clientId) continue;
@@ -283,12 +296,13 @@ export class Store {
 
   async drop(clientId: string): Promise<void> {
     this.lines = this.lines.filter((l) => l.clientId !== clientId);
+    this.given = this.given.filter((l) => l.clientId !== clientId);
     await this.writeOutbox();
   }
 
   private async writeOutbox(): Promise<void> {
     this.dirty.delete("outbox");
-    await this.disk.write("outbox", JSON.stringify(this.lines));
+    await this.disk.write("outbox", this.serialize("outbox"));
   }
 
   // ---- what needs him -------------------------------------------------------------------
@@ -336,7 +350,8 @@ export class Store {
     this.meta.marks = {};
     this.den = { questions: [], tasks: [], needs: null };
     this.sectionList = [];
-    for (const key of ["meta", "den", "sections"]) this.dirty.add(key);
+    this.given = [];
+    for (const key of ["meta", "den", "sections", "outbox"]) this.dirty.add(key);
   }
 
   /** Forgets everything, his unsent lines too, for a device that is no longer paired. */
@@ -359,7 +374,7 @@ export class Store {
   private serialize(key: string): string {
     if (key === "meta") return JSON.stringify(this.meta);
     if (key === "sections") return JSON.stringify(this.sectionList);
-    if (key === "outbox") return JSON.stringify(this.lines);
+    if (key === "outbox") return JSON.stringify([...this.lines, ...this.given.map((l) => ({ ...l, state: GIVEN }))]);
     if (key === "den") return JSON.stringify(this.den);
     return JSON.stringify(this.messages(key.slice("messages:".length)).slice(-KEEP));
   }

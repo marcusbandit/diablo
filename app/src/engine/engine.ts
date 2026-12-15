@@ -23,6 +23,9 @@ const ALOUD_S = 30 * 60;
 
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
+
+/** The hub's conversation behind a section: the main one, or `sec-<id>`. */
+export const convOf = (section: string) => (section === MAIN ? "main" : `sec-${section}`);
 const SHARE_MS = 1000;
 const LEAVE_MS = 1000;
 const FROZEN_MS = 150_000;
@@ -149,6 +152,7 @@ export type EngineOptions = {
   vault?: Vault;
   /** Told when lines start to wait and when none do, so the device can send them with the app closed. */
   later?: (waiting: boolean) => void;
+  stuckMs?: number;
   leaveMs?: number;
   shareMs?: number;
 };
@@ -163,6 +167,8 @@ const LEFT_S = 24 * 3600;
 const TAKEN_MS = 700;
 const TAKEN_MOST_MS = 5000;
 const DELIVER_MS = 9 * 60_000;
+/** A send from before the app was closed gets this long to come through before it starts over. */
+const STUCK_MS = 30_000;
 
 function failed(error: unknown): Failed {
   return error instanceof HubError ? { error: error.message, status: error.status } : { error: String(error), status: 0 };
@@ -227,6 +233,11 @@ export class Engine {
   /** Lines written here since the app opened: the stored one keeps the key it had while it waited. */
   private mine = new Set<string>();
   private told = false;
+  /** The device is sending with the app closed, and that run's own answer says whether to come again. */
+  private delivering = 0;
+  private delivery: Promise<boolean> | null = null;
+  /** Bumped when pictures are wiped, so one on its way into the store then does not stay. */
+  private wipes = 0;
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
   private flushTries = 0;
@@ -277,7 +288,7 @@ export class Engine {
   };
 
   constructor(options: EngineOptions) {
-    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, ...options };
+    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, stuckMs: STUCK_MS, ...options };
   }
 
   subscribe = (fn: () => void) => {
@@ -536,9 +547,7 @@ export class Engine {
    */
   async reconnect(): Promise<void> {
     await this.opened;
-    this.flushRun += 1;
-    this.flushing = false;
-    this.dropInflight();
+    this.restartSends();
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.flushTries = 0;
@@ -919,7 +928,7 @@ export class Engine {
   /** Deletes a copy, unless a line that waits still needs it. */
   letGo(local: string): void {
     const needs = (l: Outgoing) => l.files?.some((f) => f.local === local);
-    if (this.store?.outbox.some(needs) || [...this.posts.values()].some((p) => !p.gone && needs(p.line))) return;
+    if ([...(this.store?.outbox ?? []), ...(this.store?.handed ?? [])].some(needs) || [...this.posts.values()].some((p) => !p.gone && needs(p.line))) return;
     this.uploads.get(local)?.abort.abort();
     for (const [id, held] of this.copies) if (held === local) this.copies.delete(id);
     void this.o.vault.out.remove(local).catch(() => undefined);
@@ -929,7 +938,7 @@ export class Engine {
   async sweep(named: string[]): Promise<void> {
     await this.opened;
     const old = Date.now() / 1000 - LEFT_S;
-    const keep = new Set([...named, ...this.store.outbox.flatMap((l) => l.files?.map((f) => f.local) ?? [])]);
+    const keep = new Set([...named, ...[...this.store.outbox, ...this.store.handed].flatMap((l) => l.files?.map((f) => f.local) ?? [])]);
     for (const f of await this.o.vault.out.list()) if (f.at < old && !keep.has(f.name)) await this.o.vault.out.remove(f.name);
   }
 
@@ -973,6 +982,7 @@ export class Engine {
     if (!seen) return false;
     if (seen.uri(id)) return true;
     const hub = this.hub;
+    const wipes = this.wipes;
     if (!hub || !this.token || hub.standby || Date.now() - (this.denied.get(id) ?? 0) < DENIED_MS) return false;
     let going = this.fetching.get(id);
     if (!going) {
@@ -987,7 +997,7 @@ export class Engine {
     await going;
     if (!seen.uri(id)) return false;
     // Unpaired while it came down: nothing of his stays.
-    if (!this.token) {
+    if (wipes !== this.wipes) {
       await seen.remove(id);
       return false;
     }
@@ -1014,10 +1024,12 @@ export class Engine {
   /** The hub has a line for good: its copies go, its pictures stay as the conversation's. */
   private async delivered(line: Outgoing) {
     const { out, seen } = this.o.vault;
+    const wipes = this.wipes;
     for (const f of line.files ?? []) {
       if (!f.local) continue;
       const from = out.uri(f.local);
       if (seen && from && f.id && isPicture(f)) await seen.put(f.id, { uri: from }).then(() => trim(seen)).catch(() => undefined);
+      if (seen && f.id && wipes !== this.wipes) await seen.remove(f.id).catch(() => undefined);
       this.letGo(f.local);
     }
     if (line.files?.some((f) => f.local)) this.set({});
@@ -1267,8 +1279,8 @@ export class Engine {
     }
     await this.o.secrets.set(null);
     this.token = null;
-    this.dropInflight();
     for (const p of this.posts.values()) p.gone = true;
+    this.dropInflight();
     this.hub = null;
     this.stopStream();
     await this.store.forgetAll();
@@ -1287,7 +1299,10 @@ export class Engine {
 
   /** Takes what the hub sent off this device: the conversations, what needs him and the pictures. */
   private async forget(his: boolean) {
+    this.wipes += 1;
+    const { handed } = this.store;
     this.store.forgetHub();
+    for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
     this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null });
     this.showAll();
     this.denied.clear();
@@ -1398,6 +1413,7 @@ export class Engine {
           if (status === 0 || status === 401 || status === 403) throw error;
         }
       }
+      await this.askHanded(hub);
       if (away === this.away) this.behind = false;
       this.shareSoon();
       await this.syncDen(hub);
@@ -1590,6 +1606,31 @@ export class Engine {
     }
   }
 
+  /**
+   * Lines the hub took whose end was never heard here, because the app was closed or the connection broke.
+   * The hub deletes a line whose turn failed, so one it no longer has comes back to him as not sent.
+   */
+  private async askHanded(hub: Hub): Promise<void> {
+    const open = this.store.handed.filter((l) => !this.posts.has(l.clientId));
+    if (!open.length || hub.standby) return;
+    const busy = new Set((await hub.busy()).map((t) => t.conv));
+    for (const line of open) {
+      const own = this.store.messages(line.section).filter((m) => String(m.meta?.client_id) === line.clientId);
+      const said = own.find((m) => m.role === "user");
+      if (said && !own.some((m) => m.role === "assistant")) {
+        if (busy.has(convOf(line.section))) continue;
+        const now = await hub.messages(line.section, { after: said.id - 1, limit: 200 });
+        if (!now.some((m) => String(m.meta?.client_id) === line.clientId)) {
+          await this.store.markFailed(line, S.outbox.notSent);
+          this.show(line.section);
+          continue;
+        }
+      }
+      await this.store.drop(line.clientId);
+      void this.delivered(line);
+    }
+  }
+
   /** Puts the files of a line on the hub that are not there yet. */
   private async pack(line: Outgoing, again = false): Promise<void> {
     let files = line.files ?? [];
@@ -1636,9 +1677,16 @@ export class Engine {
       this.show(line.section);
       this.settleAloud();
     }
-    if (outcome === "taken" && !post.gone) void this.delivered(line);
+    if (outcome === "taken" && !post.gone && !this.store.handed.some((l) => l.clientId === line.clientId)) void this.delivered(line);
     this.tellLater();
     this.saveSoon();
+  }
+
+  /** Gives up on the send that is running, whatever it waits for, so the next one starts clean. */
+  private restartSends() {
+    this.flushRun += 1;
+    this.flushing = false;
+    this.dropInflight();
   }
 
   private dropInflight() {
@@ -1653,7 +1701,8 @@ export class Engine {
 
   /** Lets the device know when lines start to wait and when the last one went. */
   private tellLater() {
-    const waiting = Boolean(this.store?.outbox.some((l) => l.state === "queued"));
+    if (this.delivering) return;
+    const waiting = this.state.link !== "refused" && Boolean(this.store?.outbox.some((l) => l.state === "queued"));
     if (waiting === this.told) return;
     this.told = waiting;
     this.o.later(waiting);
@@ -1664,8 +1713,33 @@ export class Engine {
    * something still waits that a later call could send.
    */
   async deliver(limitMs = DELIVER_MS): Promise<boolean> {
-    await this.opened;
+    const run = this.sendClosed(limitMs);
+    this.delivery = run;
+    const all = await run;
+    // The device may ask again before the last time ended: both then end with the newer answer.
+    return this.delivery === run ? all : this.delivery;
+  }
+
+  private async sendClosed(limitMs: number): Promise<boolean> {
+    this.delivering += 1;
+    let all = false;
+    try {
+      await this.start();
+      await this.opened;
+      return (all = await this.sendWaiting(limitMs));
+    } finally {
+      this.delivering -= 1;
+      if (!this.delivering) {
+        this.told = !all;
+        this.tellLater();
+      }
+    }
+  }
+
+  private async sendWaiting(limitMs: number): Promise<boolean> {
     const end = Date.now() + limitMs;
+    const stuck = this.flushing ? this.flushRun : null;
+    const stuckAt = Date.now() + this.o.stuckMs;
     const waiting = () => this.store.outbox.some((l) => l.state === "queued");
     while (waiting() && Date.now() < end && !this.stopped) {
       if (!this.token || this.state.link === "refused") return true;
@@ -1677,7 +1751,10 @@ export class Engine {
           await Promise.race([this.flushOutbox(), sleep(end - Date.now())]);
           if (waiting()) return (this.state.link as LinkState) === "refused";
         }
-      } else await sleep(TAKEN_MS);
+      } else {
+        await sleep(Math.min(TAKEN_MS, this.o.stuckMs));
+        if (!this.foreground && this.flushing && this.flushRun === stuck && Date.now() > stuckAt) this.restartSends();
+      }
     }
     await this.store.save();
     return !waiting();
@@ -1820,7 +1897,9 @@ export class Engine {
           });
         } else {
           this.setTurn(section, null);
-          void this.pull(hub, section).catch(() => undefined);
+          void this.pull(hub, section)
+            .then(() => this.askHanded(hub))
+            .catch(() => undefined);
         }
         break;
       }

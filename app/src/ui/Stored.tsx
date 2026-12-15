@@ -30,7 +30,8 @@ function useKept(id: string | null, local?: string) {
     });
     return () => void (live = false);
   }, [id, uri, hub, link]);
-  const onLoad = useCallback(() => void (drawn.current = id), [id]);
+  // One drawn from the phone's own copy is fetched again if that copy makes room for newer ones.
+  const onLoad = useCallback(() => void (drawn.current = uri ? null : id), [id, uri]);
   const near = useMemo(() => (uri ? { uri } : null), [uri]);
   return { source: near ?? (far && far.id === id ? far.source : null), onLoad };
 }
