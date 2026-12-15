@@ -45,7 +45,8 @@ class Desk:
         self.m.STATE_DIR.mkdir(parents=True, exist_ok=True)
         self.m.save_config({**self.m.load_config(), "split": dict.fromkeys(schedule.WEEKDAYS, "full"), "exercises": list(MOVES),
                             "gear": ["chair", "table", "parallettes"], "sound": False, "session_every_min": 45,
-                            "session_every_max": 60, "interval_min": 35, "interval_max": 50, **over})
+                            "session_every_max": 60, "interval_min": 35, "interval_max": 50,
+                            "earliest": "00:00", **over})
         self.now, self.away, self.cards, self.bubbles = at(0, 11), [], [], []
         self.answer = answer or (lambda offer, desk: {"result": "done", "did": offer[0]["goal"], "exercise": offer[0]["exercise"]})
         for name, fake in (("overlay", self.overlay), ("session_locked", self.locked), ("pause_all", lambda *_: []),
@@ -145,6 +146,45 @@ def kinds(names):
 
 
 class RoundCase(unittest.TestCase):
+    class Enough(Exception):
+        pass
+
+    def run_daemon(self, desk, hours, events=(), real=False, **over):
+        m, start, shown, events = desk.m, desk.now, [], sorted(events, key=lambda e: e[0])
+        here, real_sleep = threading.get_ident(), time.sleep
+        for seen in (m.SEEN_EXERCISES, m.ONBOARDED):
+            m.write_text(seen, "")
+
+        def sleep(seconds):
+            if threading.get_ident() != here:
+                return real_sleep(seconds)
+            desk.now += max(seconds, 5)
+            while events and desk.now - start >= events[0][0] * MINUTE:
+                events.pop(0)[1]()
+            if desk.now - start > hours * HOUR:
+                raise self.Enough
+
+        def remind(cfg, *_a, **_k):
+            shown.append((desk.now - start) / MINUTE)
+            m.SESSION_RAN[0] = True
+            desk.now += 5 * MINUTE
+            m.log_event(reps=5, did=5, exercise="squats", result="done")
+            return "done"
+
+        fakes = {"remind": remind, "speaking": lambda *_: False, "hypr_env": lambda: {}, "busy_why": lambda *_a, **_k: "",
+                 "discord_call": lambda *_: False, "meal_card_up": lambda *_: False, "pending_rest_timer": lambda *_: None, "run_intro": lambda *_a, **_k: None, **over}
+        if real:
+            del fakes["remind"]
+        with contextlib.ExitStack() as stack:
+            for name, fake in fakes.items():
+                if hasattr(m, name):
+                    stack.enter_context(mock.patch.object(m, name, fake))
+            stack.enter_context(mock.patch("time.sleep", sleep))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.suppress(self.Enough))
+            m.cmd_daemon(None)
+        return shown
+
     def assertAreasMove(self, desk, day):
         """No card works the body area of the one before it."""
         groups = [rounds.group(name) for name in desk.asked(day)]
@@ -468,43 +508,6 @@ class TestTiming(RoundCase):
 
 class TestDaemon(RoundCase):
     """The loop itself: a lock holds the card, a config change moves it, with no restart."""
-
-    class Enough(Exception):
-        pass
-
-    def run_daemon(self, desk, hours, events=()):
-        m, start, shown, events = desk.m, desk.now, [], sorted(events, key=lambda e: e[0])
-        here, real_sleep = threading.get_ident(), time.sleep
-        for seen in (m.SEEN_EXERCISES, m.ONBOARDED):
-            m.write_text(seen, "")
-
-        def sleep(seconds):
-            if threading.get_ident() != here:
-                return real_sleep(seconds)
-            desk.now += max(seconds, 5)
-            while events and desk.now - start >= events[0][0] * MINUTE:
-                events.pop(0)[1]()
-            if desk.now - start > hours * HOUR:
-                raise self.Enough
-
-        def remind(cfg, *_a, **_k):
-            shown.append((desk.now - start) / MINUTE)
-            m.SESSION_RAN[0] = True
-            desk.now += 5 * MINUTE
-            m.log_event(reps=5, did=5, exercise="squats", result="done")
-            return "done"
-
-        fakes = {"remind": remind, "speaking": lambda *_: False, "hypr_env": lambda: {}, "busy_why": lambda *_a, **_k: "",
-                 "discord_call": lambda *_: False, "meal_card_up": lambda *_: False, "pending_rest_timer": lambda *_: None, "run_intro": lambda *_a, **_k: None}
-        with contextlib.ExitStack() as stack:
-            for name, fake in fakes.items():
-                if hasattr(m, name):
-                    stack.enter_context(mock.patch.object(m, name, fake))
-            stack.enter_context(mock.patch("time.sleep", sleep))
-            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            stack.enter_context(contextlib.suppress(self.Enough))
-            m.cmd_daemon(None)
-        return shown
 
     def test_the_spacing_is_the_configs(self):
         shown = self.run_daemon(Desk(self), 8)

@@ -322,7 +322,7 @@ class TestCards(GameCase):
         self.m = load_pushup(self.tmp / "home")
         self.m.pause_game = self.m.real_pause_game
         self.client, self.server = self.game()
-        self.cfg = {**self.m.load_config(), "sound": False, "sets": 1, "game_pause_seconds": 20, "game_match_minutes": 5}
+        self.cfg = {**self.m.load_config(), "sound": False, "sets": 1, "earliest": "00:00", "game_pause_seconds": 20, "game_match_minutes": 5}
         for name, value in (("hypr_env", lambda: {}), ("pause_videos", lambda: []), ("session_locked", lambda: False),
                             ("run", lambda cmd, env=None, **kw: json.dumps(self.window(self.client)) if "activewindow" in cmd else "")):
             patch = mock.patch.object(self.m, name, value)

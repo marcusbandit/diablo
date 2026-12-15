@@ -95,6 +95,11 @@ overlay layer, so it lands on top of fullscreen video and games.
 - The clock runs on behind the lock screen. A card that came due there waits until five minutes after you
   unlock, and one that is up when the screen locks closes without counting as a skip and comes back then too.
   A restart keeps the time the next card was due, and a new spacing in the config moves it at once.
+- No card comes up by itself from `day_ends` (03:00) until `earliest` (12:00). One due in between, overdue after a
+  start or an unlock, or snoozed into those hours comes once at 12:00, and a session under way ends when its rest is
+  snoozed into them. A session still running at 03:00 is finished. A card you ask for (`pushup now`, the launcher, a set
+  said to Diablo) opens at any hour, and so does its snooze. `pushup earliest 10:00` moves it; a time no later than
+  `day_ends` leaves no quiet hours.
 - The card leads with the move's name and one line on how to do it. The coach's line sits small
   under it.
 - Below that it is the number, a slider and a Log button. The big number follows the slider. The
@@ -256,6 +261,8 @@ Links `pushup` into `~/.local/bin`, installs zsh and bash completion, and enable
     pushup pause 2h      quiet for a while (30m, 2h, tomorrow)
     pushup resume
     pushup level hard    easy 5-12, normal 10-20, hard 15-30, or two numbers
+    pushup earliest 12:00
+                         no card by itself before this time
     pushup spice mild    mild or spicy coach
     pushup stats 14      reps per day
     pushup graph         the receipts; --tab overview|body|moves|timeline opens one

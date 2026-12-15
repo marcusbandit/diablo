@@ -1,7 +1,7 @@
 _pushup() {
     local cur=${COMP_WORDS[COMP_CWORD]}
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=($(compgen -W "now card status challenge stretches sync stats graph log train hurt add exercises gear pause resume level spice intro check thaw daemon" -- "$cur"))
+        COMPREPLY=($(compgen -W "now card status challenge stretches sync stats graph log train hurt add exercises gear pause resume level earliest spice intro check thaw daemon" -- "$cur"))
         return
     fi
     local IFS=$'\n'
@@ -16,6 +16,7 @@ _pushup() {
         hurt:*) COMPREPLY=($(compgen -W "left right arms back legs core $(pushup names muscles 2>/dev/null | tr ' ' '_')" -- "$cur")) ;;
         pause:2) COMPREPLY=($(compgen -W $'15m\n30m\n1h\n2h\n3h\ntomorrow' -- "$cur")) ;;
         level:2) COMPREPLY=($(compgen -W $'easy\nnormal\nhard' -- "$cur")) ;;
+        earliest:2) COMPREPLY=($(compgen -W $'09:00\n10:00\n11:00\n12:00\n13:00\n14:00' -- "$cur")) ;;
         stats:2) COMPREPLY=($(compgen -W $'7\n14\n30' -- "$cur")) ;;
         spice:2) COMPREPLY=($(compgen -W $'mild\nspicy' -- "$cur")) ;;
         stretches:2) COMPREPLY=($(compgen -W $'on\noff' -- "$cur")) ;;

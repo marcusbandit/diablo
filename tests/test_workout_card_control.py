@@ -134,7 +134,7 @@ class TestSnoozes(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.m = load_pushup(Path(self.tmp.name))
-        self.cfg = {**self.m.load_config(), "sound": False}
+        self.cfg = {**self.m.load_config(), "sound": False, "earliest": "00:00"}
         self.media = []
         for name, fn in (("pause_videos", lambda: (self.media.append("pause"), [{"name": "mpv"}])[1]),
                          ("resume", lambda ps: self.media.append(("play", len(ps))))):
