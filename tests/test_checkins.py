@@ -250,8 +250,8 @@ class GitHubCase(unittest.TestCase):
 
 
 class LoopBase(unittest.TestCase):
-    """A desk and a hub for the loop. A case on the real clock has his usual time count as having just
-    passed, whatever hour it is; one on a fixed clock turns USUAL_IS_NOW off."""
+    """A desk and a hub for the loop. His usual time counts as having just passed at every tick, whatever
+    hour it is; a case about when he usually eats turns USUAL_IS_NOW off."""
     USUAL_IS_NOW = True
 
     def setUp(self):
@@ -268,7 +268,8 @@ class LoopBase(unittest.TestCase):
         settings.set_setting("proactive.night", "off")
         settings.set_setting("checkins.meal_gap_h", "4")
         if self.USUAL_IS_NOW:
-            patch = mock.patch.object(checkins, "usual_minutes", return_value=(T0 - meals.day_start(T0)) / 60 - 61)
+            patch = mock.patch.object(checkins, "usual_minutes",
+                                      side_effect=lambda cfg, now: (now - meals.day_start(now)) / 60 - 61)
             patch.start()
             self.addCleanup(patch.stop)
         self.said = []
@@ -493,6 +494,20 @@ class GitHubLoopCase(LoopBase):
         self.ticks([T0, T0 + 60, T0 + 200, T0 + 400])
         self.assertEqual(self.said, [("tell", f"ci failed on main in not-{own}.", personas.DIABLO)])
         self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [])
+
+
+class DayRollCase(LoopBase):
+    def asked(self, *times):
+        roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
+        db.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([roll + at for at in times])
+        return checkins.meal_asked_at(self.state) - roll
+
+    def test_the_usual_time_has_just_passed_before_the_day_rolls(self):
+        self.assertEqual(self.asked(-90, -30), -30)
+
+    def test_the_usual_time_has_just_passed_when_the_day_rolls_between_two_looks(self):
+        self.assertEqual(self.asked(-30, 30), 30)
 
 
 class ServerCase(LoopBase):
