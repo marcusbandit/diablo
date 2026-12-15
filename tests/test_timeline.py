@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from voice import ears, timeline
 
 
@@ -75,6 +77,18 @@ class TestTimeline(unittest.TestCase):
         page = timeline.html_report(rows)
         self.assertIn("Louder.", page)
         self.assertIn("3.91 s", page)
+
+    def test_a_note_json_can_not_write_never_costs_the_turn(self):
+        hooked = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(timeline, "ON_SAVE", [hooked.append]):
+            path = Path(tmp) / "turns.jsonl"
+            tl = timeline.Timeline()
+            tl.note(text="Lights off.", own_low=np.float32(0.5), own_windows=np.int64(3), other=Path("a"))
+            with mock.patch.object(timeline, "LOG", path):
+                ears.close(tl)
+            row = timeline.load(path)[0]
+        self.assertEqual((row["own_low"], row["own_windows"], row["other"], row["text"]), (0.5, 3, "a", "Lights off."))
+        self.assertEqual(len(hooked), 1)
 
     def test_the_cli_writes_a_page(self):
         with tempfile.TemporaryDirectory() as tmp:

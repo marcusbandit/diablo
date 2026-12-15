@@ -4,6 +4,7 @@ The voiceprint is stubbed: his audio is a level of 0.5, other people's 0.3, and 
 someone else's when most of it is at 0.3. Windows are judged in feed(), so a replay gives the
 same verdicts every run."""
 
+import json
 import threading
 import time
 import unittest
@@ -383,6 +384,15 @@ class TestVoice(unittest.TestCase):
         voice = ownvoice.Voice(0.62, TALK, mine=at_print(0.8))
         with mock.patch.object(wake, "talk_embedding", return_value=at_print(0.60, side=2)):
             self.assertFalse(voice(np.zeros(16000, dtype=np.float32), 1.0, 2.6))
+
+    def test_the_lowest_score_is_a_plain_number_the_turn_log_takes(self):
+        voice = ownvoice.Voice(0.62, TALK)
+        for emb in (at_print(0.8), at_print(0.60), at_print(0.55)):
+            with mock.patch.object(wake, "talk_embedding", return_value=emb):
+                voice(np.zeros(16000, dtype=np.float32), 1.0, 2.6)
+        self.assertIs(type(voice.low), float)
+        self.assertLess(voice.low, 1.0)
+        self.assertEqual(json.loads(json.dumps({"own_low": voice.low})), {"own_low": voice.low})
 
     def test_no_voiceprint_is_no_verdict(self):
         self.assertEqual(self.verdicts(None), [None])
