@@ -129,8 +129,9 @@ readable by his user alone and gone when he logs out. Without it nothing is kept
   with no cloud behind it, puts the words on a card and asks whether to go on. The question never repeats his words, since
   others may be in the room. Nothing runs on them by itself.
 - "Yes" or "go on" sends the line as the request it was, under the same locked screen and guest rules as any other; the rest
-  of the sentence is added to it; "no" lets it go. A dictation is typed instead, never on a locked screen. Once he asks for
-  something else the line is let go and only the card stays.
+  of the sentence is added to it; "no", "stop" or "don't send it" lets it go; "wait" or "not now" leaves it waiting. A dictation
+  is typed instead, only on a yes, and never on a locked screen. Once he asks for something else the line is let go and only
+  the card stays. A dictation and a request that were both cut off are asked about one after the other.
 - When nothing could be read of it he is told the line is lost. Speech control talk that was not to him by name is never
   shown, and a practice answer is shown and asked for again.
 - The line and its card go when he has answered, and after 10 minutes (`caught.KEEP_S`) whatever happens. The card is in

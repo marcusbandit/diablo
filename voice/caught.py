@@ -129,6 +129,8 @@ class Line:
             self._over = True
             self._lead.clear()
             self._close()
+            with _open_lock:
+                _open.pop(self.id, None)
             kept, self._kept = self._kept, False
             also, self.also = self.also, []
         for line in also:
@@ -138,6 +140,8 @@ class Line:
                 path.unlink(missing_ok=True)
 
     def _start(self):
+        with _open_lock:
+            _open[self.id] = self
         try:
             if not folder().parent.is_dir():
                 raise FileNotFoundError(f"no {folder().parent}")
@@ -150,8 +154,6 @@ class Line:
         except OSError as error:
             self._fail(error)
             return False
-        with _open_lock:
-            _open[self.id] = self
         return True
 
     def _save(self):
@@ -161,7 +163,8 @@ class Line:
             log.debug("the words of a line were not kept: %s", error)
 
     def _fail(self, error):
-        log.warning("this line is not kept, a crash would lose it: %s", error)
+        """Nothing more of the line can be written. What is on file stays until done(), like any other line's."""
+        log.warning("the rest of this line is not kept, a crash would lose it: %s", error)
         self._over = True
         self._close()
 
@@ -169,8 +172,6 @@ class Line:
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None
-        with _open_lock:
-            _open.pop(self.id, None)
 
 
 def handled(line_id):

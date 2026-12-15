@@ -163,7 +163,7 @@ class LiveWords:
         self._lead, self._lead_n = [], 0
         self._new = threading.Condition()
         self._text, self._spoke, self._over, self._sent = "", False, False, False
-        self._started, self._link, self._behind = False, None, False
+        self._started, self._link, self._behind, self._handed = False, None, False, False
 
     def feed(self, block, speech=True, spoke=True):
         """A block of the turn, from the mic loop. Nothing is written down before there is speech in it,
@@ -194,6 +194,7 @@ class LiveWords:
 
     def hand_over(self):
         """The chat request goes out now, under this id; its text replaces the words."""
+        self._handed = True
         self._end()
         return self.id
 
@@ -201,7 +202,8 @@ class LiveWords:
         """The turn came to nothing. What he said is kept by the hub, as text when there is a full transcription of it,
         and only noise goes away. Nothing happens once the words are handed over."""
         ours = self._end()
-        if ours and self.caught is not None:
+        if not self._handed and self.caught is not None:
+            # Also when the words themselves ended early, with the service away.
             self.caught.done()
         if ours and self._sent:
             threading.Thread(target=self._leave, args=(str(text or "").strip() or self._text, noise), name="livewords-drop", daemon=True).start()

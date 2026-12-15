@@ -18,6 +18,8 @@ one of asleep, waking, listening, thinking, speaking, untrained, training, off.
 
 import atexit
 import collections
+import functools
+import itertools
 import json
 import logging
 import os
@@ -1037,6 +1039,17 @@ def close(tl):
 CANCEL = re.compile(r"^\W*(?:" + NAME_WORDS + r"\W+)?(?:never\s*mind|cancel(?:\s+(?:that|it|this))?|forget\s+(?:it|that)|stop\s+thinking)\W*$", re.I)
 
 
+def until_handled(work, line_id):
+    """work, after which the line with this id is not kept any more, whether or not the hub ever got it."""
+    @functools.wraps(work)
+    def run(*args, **kwargs):
+        try:
+            return work(*args, **kwargs)
+        finally:
+            caught.handled(line_id)
+    return run
+
+
 def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fill_s=0.0):
     """Runs work(say) (the hub call and any act) and returns its words when it is quick and alone.
     Otherwise returns None and leaves it thinking: a lone turn says its first line as soon as it
@@ -1044,9 +1057,7 @@ def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fil
     or unsaid joins that one's burst, whose answers are said one after the other (voice/burst.py).
     until, an Event, says the full brain has the turn: before that, up to until_s, the wait goes on, and
     fill() runs once when it has lasted fill_s."""
-    if tl.live is not None:
-        tl.live.hand_over()
-    job = PENDING.start(work, tl, said)
+    job = PENDING.start(work if tl.live is None else until_handled(work, tl.live.hand_over()), tl, said)
     alone = PENDING.alone(job)
     if until is not None:
         give_up, filled = time.monotonic() + until_s, time.monotonic() + fill_s
@@ -2798,15 +2809,16 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         # He answered about the line a crash cut off: let go, typed, or said as the request it was.
         text, kind = cut_off
         if not text:
-            tl.note(outcome="cut off line let go")
+            tl.note(outcome="cut off line let go" if not CUT["text"] else "cut off line still waiting")
             chime.play("done")
             set_state("asleep")
             return False
         for line in take_cut():
             tl.live.caught.also.append(line)
-        tl.note(text=text, cut_off=True)
+        tl.note(cut_off=True)
         if kind == "dictation":
             return say_answer(mic, speaker, type_cut(cfg, text, tl), cfg, detector, tap, tl)
+        tl.note(text=text)
         answer_to, quiet, heard.early = None, False, None
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
@@ -3623,13 +3635,23 @@ CUT_CARD = "cut-off"
 # would hold the voiceprint thread while a wake waits for it.
 CUT_CHECK_S = 8.0
 CUT_TELL_S = 120.0
+CUT_POLL_S = 0.5
+# Never joined with a line of another sort: one is typed, one is asked for again, and every other one is sent.
+CUT_APART = ("dictation", "practice")
 CUT_READ_WAITS = (0, 2, 5, 10)
 YES = re.compile(r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|correct|right|exactly|do it|go for it|that'?s (?:it|right)|"
                  r"that was it|type it|please do|do|just)\W*)+$", re.I)
 GO_ON = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please)\W+)*(?:go on|go ahead|carry on|continue|send it|use (?:it|that)|run (?:it|that))"
                    r"(?:\W+(?:with (?:it|that)|then|please|" + NAME_WORDS + r"))*\W*$", re.I)
-DROP = re.compile(r"^\W*(?:(?:no|nah|nope|not|oh)\W+)*(?:no|nah|nope|never ?mind|forget (?:it|that|about it)|drop (?:it|that)|leave it|"
-                  r"delete (?:it|that)|cancel(?: (?:it|that))?|don'?t(?: (?:type it|do (?:it|that)|bother))?)"
+_IT = r"(?:it|that|this|them|anything|any of (?:it|that)|the (?:line|message|request))"
+DROP = re.compile(r"^\W*(?:(?:no|nah|nope|not|oh|please|just|actually)\W+)*(?:no|nah|nope|stop(?: (?:it|that))?|never ?mind|forget (?:it|that|about (?:it|that))|"
+                  r"(?:drop|skip|leave|ignore|delete|remove|discard|scrap|clear) " + _IT + r"|cancel(?: " + _IT + r")?|"
+                  r"(?:please )?(?:don'?t|do not)(?: (?:bother|go on|continue|(?:type|send|do|use|run|say|keep|want|need) " + _IT + r"))?(?: with " + _IT + r")?|"
+                  r"i (?:don'?t|do not) (?:want|need) " + _IT + r"(?: to)?|not " + _IT + r"|(?:it'?s|that'?s) not (?:it|that|right|needed)|no need)"
+                  r"(?:\W+(?:any ?more|thanks?|thank you|please|" + NAME_WORDS + r"))*\W*$", re.I)
+WAIT = re.compile(r"^\W*(?:(?:oh|um|uh|no|ok(?:ay)?|just|please)\W+)*(?:wait|hold on|hang on|not (?:now|yet)|later|maybe(?: later)?|"
+                  r"(?:just )?(?:one|a) (?:second|sec|moment|minute)|give me (?:one|a) (?:second|sec|moment|minute)|let me (?:think|see|look|read(?: it)?)|"
+                  r"i don'?t know|i'?m not sure|not sure|(?:it|that)'?s (?:fine|ok(?:ay)?)|what|huh|h+m+|sorry|pardon)"
                   r"(?:\W+(?:thanks?|thank you|please|" + NAME_WORDS + r"))*\W*$", re.I)
 NOT_THAT = re.compile(r"^\W*(?:no|nah|nope)\b", re.I)
 
@@ -3657,11 +3679,16 @@ def reread(line, cfg):
     or sound with no words in it. Read on this box only, with no cloud behind it."""
     if line.read:
         return line.words
-    audio = line.audio() if line.again() else np.zeros(0, dtype=np.float32)
+    # The setting that sends every clip to the hub does not count here: from there it may go on to a cloud.
+    cfg = {**cfg, "stt_via": "gvoice"}
+    audio, so_far = line.audio() if line.again() else np.zeros(0, dtype=np.float32), line.words
     if len(audio) and not talk_ok(_stretches(audio), cfg, slack=line.slack)[0]:
         log.info("the line cut off was not his voice")
-        return None
-    words = line.words if line.kind == "practice" else ""
+        if not line.said:
+            return None
+        # Somebody else spoke in the open piece of a dictation; the pieces before it are his.
+        audio, so_far = audio[:0], ""
+    words = so_far if line.kind == "practice" else ""
     silent = False
     if len(audio) and not words:
         for wait in CUT_READ_WAITS:
@@ -3673,7 +3700,7 @@ def reread(line, cfg):
             except Exception as error:
                 log.warning("the line cut off could not be read yet: %s", error)
     if stt.is_noise(words):
-        words = line.words
+        words = so_far
     words = " ".join(part for part in (line.said, words) if part.strip()).strip()
     if bare_name(words) or line.kind == "loop" and words and not loop_to_claude(cfg, words):
         return ""
@@ -3703,6 +3730,16 @@ def recover(lines, settings):
             log.warning("a line was cut off by the end of the last run, and nothing of it could be recovered")
             tell_cut(CUT_SAY["lost" if lines else "maybe_lost"], lines[-1].persona if lines else None)
         return
+    for _, some in itertools.groupby(found, key=lambda each: each[0].kind if each[0].kind in CUT_APART else ""):
+        while CUT["text"]:
+            # One question at a time: the one before is still his to answer.
+            time.sleep(CUT_POLL_S)
+        ask_about(list(some))
+
+
+def ask_about(found):
+    """Puts recovered lines of one sort on the card, as (line, words), and asks about them, or only says it again
+    for a practice answer."""
     line = found[-1][0]
     text = " ".join(words for _, words in found)
     log.info("a line of %d words was cut off by the end of the last run, asking him about it", len(text.split()))
@@ -3731,7 +3768,7 @@ def tell_cut(say, persona, n=None):
     while time.monotonic() < until and (n is None or CUT["n"] == n and CUT["text"]):
         if offer(say, ask=n is not None, persona=persona, key=f"cut-off-{os.getpid()}")[0]:
             return
-        time.sleep(0.5)
+        time.sleep(CUT_POLL_S)
 
 
 def take_cut(card=True):
@@ -3766,7 +3803,8 @@ def goes_on(text):
 
 def cut_line(text, answer_to):
     """What a line of his does with the one a crash cut off, as (text, kind): the whole request when he says to go
-    on with it or says the rest of it, ("", kind) when he lets it go, and None when the line is about something else.
+    on with it or says the rest of it, ("", kind) when he lets it go or wants a moment, which leaves it waiting, and None
+    when the line is about something else.
     Only an answer to that very question may be a bare yes, or the rest. Once he asks for something else, the cut off
     line is let go and only its card stays, so a "go on" later on is never taken for it."""
     with _cut_lock:
@@ -3780,15 +3818,21 @@ def cut_line(text, answer_to):
     words = personas.strip_name(text).strip()
     if GO_ON.match(words) or asked and YES.match(words):
         return held, kind
+    if asked and DROP.match(words):
+        let_go_cut()
+        return "", kind
+    if asked and WAIT.match(words):
+        return "", kind
     if not asked or opens_request(text):
         if not bare_name(text) and not misfired(text):
             let_go_cut(card=False)
         return None
-    if DROP.match(words):
-        let_go_cut()
-        return "", kind
     if NOT_THAT.match(words):
         let_go_cut()
+        return None
+    if kind == "dictation":
+        # He was asked whether to type it, not for the rest of it.
+        let_go_cut(card=False)
         return None
     return f"{held} {words}", kind
 

@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -287,9 +288,47 @@ class TestRecover:
         assert (ears.CUT["text"], ears.CUT["kind"]) == ("Dear Alex, see you on Friday", "dictation")
         assert offers[0][0] == ears.CUT_SAY["ask_type"]
 
+    def test_the_pieces_of_a_dictation_stay_when_somebody_else_spoke_last(self, cards, offers, reads):
+        reads["his"] = False
+        line = caught.Line(kind="dictation", persona="diablo")
+        line.settle("Dear Alex,")
+        line.feed(BLOCK)
+        line.words("buy now")
+        ears.recover(caught.left(), Settings())
+        assert ears.CUT["text"] == "Dear Alex," and reads["seconds"] == []
+
+    def test_a_dictation_and_a_request_are_never_one_line(self, cards, offers, reads, monkeypatch):
+        monkeypatch.setattr(ears, "CUT_POLL_S", 0.01)
+        reads["text"] = httpx.ConnectError("away")
+        for kind, words in (("dictation", "Dear Alex, see you"), ("wake", "what time is it")):
+            line = cut_off(0.1, kind=kind)
+            line.about["words"] = words
+            line._save()
+        run = threading.Thread(target=ears.recover, args=(caught.left(), Settings()), daemon=True)
+        run.start()
+        for kind, words, asks in (("dictation", "Dear Alex, see you", "ask_type"), ("wake", "what time is it", "ask")):
+            until = time.monotonic() + 5
+            while ears.CUT["text"] != words and time.monotonic() < until:
+                time.sleep(0.01)
+            assert (ears.CUT["text"], ears.CUT["kind"]) == (words, kind)
+            assert ears.CUT["question"] == ears._plain(ears.CUT_SAY[asks])
+            ears.let_go_cut()
+        run.join(5)
+        assert not run.is_alive() and files() == []
+
+    def test_the_sound_stays_on_this_box_also_when_the_hub_does_the_listening(self, cards, offers, reads, monkeypatch):
+        seen = []
+        monkeypatch.setattr(ears, "transcribe", lambda audio, cfg, **more: seen.append(cfg["stt_via"]) or "make a list")
+        settings = Settings()
+        settings.get = lambda: {"stt_via": "hub"}
+        cut_off()
+        ears.recover(caught.left(), settings)
+        assert seen == ["gvoice"]
+
     def test_another_crash_before_he_answers_asks_again_without_reading_again(self, cards, offers, reads):
         cut_off()
         ears.recover(caught.left(), Settings())
+        ears.CUT["text"] = ""
         ears.recover(caught.left(), Settings())
         assert len(reads["seconds"]) == 1
         assert ears.CUT["text"] == reads["text"]
@@ -382,7 +421,7 @@ class TestHisAnswer:
                 mock.patch.object(ears, "answer_or_background", side_effect=background):
             ears.recordings.keep.return_value = "1"
             around.Snapshot.return_value.get.return_value = ([], None)
-            tl = timeline.Timeline("follow-up")
+            tl = self.tl = timeline.Timeline("follow-up")
             ears.turn(None, Settings(), None, mock.Mock(), tl=tl, window=window if asked else None)
             tl.drop_live()
         return sent
@@ -399,6 +438,23 @@ class TestHisAnswer:
     def test_no_lets_it_go(self):
         assert self.answered("No, forget it.") == []
         assert files() == [] and ears.CUT["text"] == ""
+
+    @pytest.mark.parametrize("said", ["Don't send it.", "Stop.", "Skip it.", "I don't want that.", "No, don't do that.", "Please don't.",
+                                      "Delete that.", "No thanks, Diablo.", "Diablo, no.", "Diablo, forget it."])
+    def test_every_way_of_saying_no_lets_it_go(self, said):
+        assert self.answered(said) == []
+        assert files() == [] and ears.CUT["text"] == ""
+        self.cards.clear.assert_called_with(ears.CUT_CARD)
+
+    @pytest.mark.parametrize("said", ["Wait.", "Not now.", "Later.", "Hold on.", "One second.", "I don't know.", "What?", "That's fine."])
+    def test_a_moment_to_think_sends_nothing_and_keeps_it(self, said):
+        assert self.answered(said) == []
+        assert ears.CUT["text"] == "make a list of the birds in the garden" and files() != []
+        assert self.answered("Diablo, go on with it", asked=False) == ["make a list of the birds in the garden"]
+
+    @pytest.mark.parametrize("said", ["and don't forget the ones in the hedge", "wait until Friday with it", "stop at ten of them"])
+    def test_the_rest_may_sound_like_a_no(self, said):
+        assert self.answered(said) == ["make a list of the birds in the garden " + said]
 
     def test_no_and_something_else_is_only_that(self):
         assert self.answered("No, what time is it?") == ["No, what time is it?"]
@@ -421,6 +477,14 @@ class TestHisAnswer:
                 mock.patch.object(ears, "feedback"):
             assert self.answered("Yes.") == []
         typed.assert_called_once_with("make a list of the birds in the garden")
+        assert files() == []
+        assert self.tl.info["text"] == "Yes."
+
+    def test_anything_but_a_yes_types_nothing(self):
+        ears.CUT["kind"] = "dictation"
+        with mock.patch.object(ears.commands, "type_text") as typed:
+            assert self.answered("what time is it") == ["what time is it"]
+        typed.assert_not_called()
         assert files() == []
 
     def test_nothing_is_typed_on_a_locked_screen(self):
@@ -470,6 +534,25 @@ class TestHandledByTheHub(unittest.TestCase):
     def test_a_turn_that_came_to_nothing_leaves_nothing(self):
         self.line().drop_live()
         self.assertEqual(files(), [])
+
+    def test_it_leaves_nothing_either_when_the_live_words_are_down(self):
+        tl = self.line()
+        tl.live._over = True
+        tl.drop_live()
+        self.assertEqual((files(), caught.open_lines()), ([], 0))
+
+    def test_work_that_never_reaches_the_hub_leaves_nothing(self):
+        tl = self.line()
+        ears.until_handled(lambda say: "done", tl.live.hand_over())(None)
+        self.assertEqual((files(), caught.open_lines()), ([], 0))
+
+    def test_a_line_that_could_not_be_written_to_its_end_goes_too(self):
+        tl = self.line()
+        with mock.patch.object(caught.os, "write", side_effect=OSError(28, "No space left on device")):
+            tl.live.caught.feed(BLOCK)
+        self.assertEqual(len(files()), 2)
+        caught.handled(tl.live.hand_over())
+        self.assertEqual((files(), caught.open_lines()), ([], 0))
 
 
 if __name__ == "__main__":
