@@ -301,6 +301,61 @@ def steady(shell, where, at):
     shell.shot(f"pill-{where.replace(' ', '-')}")
 
 
+def picture(rig):
+    image = QImage(640, 360, QImage.Format_RGB32)
+    image.fill(QColor("#22303c"))
+    painter = QPainter(image)
+    for i, colour in enumerate(("#7fb3d4", "#e0915a", "#6fc49a", "#a98fe0")):
+        painter.fillRect(60 + i * 140, 300 - 50 * (i + 1), 100, 50 * (i + 1), QColor(colour))
+    painter.end()
+    path = rig / "chart.png"
+    image.save(str(path))
+    return QUrl.fromLocalFile(str(path)).toString()
+
+
+def pictures(shell, rig):
+    src = picture(rig)
+    shell.cards([])
+    shell.js("root.wordsDone = false")
+    shell.cursor(420, 560)
+    shell.ears("listening")
+    line = {"words": {"id": "V", "text": "What is on this chart?", "persona": "diablo", "section": "diablo", "state": "final",
+                      "since": time.time(), "ttl_s": 20, "visuals": [{"kind": "image", "src": src, "caption": ""}]}}
+    shell.js(f"root.hubLine({json.dumps(json.dumps(line))})")
+    shell.wait(500)
+    shell.ears("speaking")
+    card = {"id": "Vr", "kind": "reply", "title": "Diablo", "persona": "diablo", "big": "", "lines": ["Sales by quarter, sir. The last one is the best."],
+            "at": time.time(), "ttl": 60, "visuals": [
+                {"kind": "image", "src": src, "caption": "Sales by quarter"},
+                {"kind": "readout", "title": "Totals", "cells": [{"v": "412", "k": "orders"}, {"v": "98%", "k": "on time"}, {"v": "3", "k": "late"}]},
+                {"kind": "table", "title": "Quarters", "head": ["Quarter", "Orders"], "rows": [["Q1", "80"], ["Q2", "100"], ["Q3", "110"], ["Q4", "122"]]},
+                {"kind": "places", "title": "Shops", "places": [{"name": "Example Street 12"}, {"name": "Sometown Square"}]}]}
+    shell.cards([card])
+    shell.wait(900)
+    up = {b["id"]: b for b in shell.bubbles()}
+    check({"words-V", "Vr"} <= set(up), "bubbles with pictures and objects come up", list(up))
+    loaded = shell.js("""Array.from(cards.children).filter(c => c.cid !== undefined).map(c => {
+        const found = [];
+        const walk = item => { if (item.status !== undefined && item.source !== undefined && item.fillMode !== undefined) found.push(item.status); Array.from(item.children ?? []).forEach(walk); };
+        walk(c);
+        return found.length ? found.every(s => s === 1) : null; }).filter(x => x !== null)""")
+    check(len(loaded) == 2 and all(loaded), "the pictures load in his bubble and in the reply", loaded)
+    if "Vr" in up:
+        check(up["Vr"]["h"] > 420, "the reply grows to hold its picture and objects", up["Vr"])
+    ordered = sorted(up.values(), key=lambda b: b["y"])
+    check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 for b in ordered), "bubbles with pictures stay on screen", ordered)
+    check(all(a["y"] + a["h"] < b["y"] for a, b in zip(ordered, ordered[1:])), "bubbles with pictures never overlap", ordered)
+    shell.shot("pictures")
+    shell.js("""(() => { const card = Array.from(cards.children).find(c => c.cid === "Vr").card; card.openWhole(({ id: "Vr-v3", kind: "visual", title: "Shops", big: "", lines: ["Example Street 12"] })); })()""")
+    shell.wait(300)
+    opened = json.loads(shell.js("JSON.stringify({ open: root.panelState.open, view: root.panelState.view, id: root.panelState.card?.id })"))
+    check(opened == {"open": True, "view": "now", "id": "Vr-v3"}, "an object tapped opens whole in the central card", opened)
+    shell.js('root.setPanel({ open: false, card: null })')
+    shell.cards([])
+    shell.js("root.wordsDone = true; cards.quietMs = 700")
+    shell.wait(1500)
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if out:
@@ -351,6 +406,8 @@ def main():
         shell.wait(1500)
         shell.shot("closed")
         check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
+
+        pictures(shell, rig)
 
         check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))
     sys.exit(1 if FAILED else 0)

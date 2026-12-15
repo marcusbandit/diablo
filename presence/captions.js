@@ -101,7 +101,7 @@ function mine(words, at) {
     return { id: `words-${words.id}`, kind: "words", persona: "you", title: "You", big: "", voiced: true,
         to: words.persona || "", section: words.section || "",
         growing: words.state !== "final", lines: [words.text], at: at, ttl: 86400,
-        said: [{ text: words.text, at: 0, words: [], growing: true }] };
+        said: [{ text: words.text, at: 0, words: [], growing: true }], visuals: words.visuals || [] };
 }
 
 function among(cards, words) {

@@ -34,7 +34,8 @@ _closed: "OrderedDict[str, None]" = OrderedDict()
 def _event(entry, state=None):
     return {"kind": KIND, "id": entry["id"], "text": entry["text"], "persona": entry["persona"],
             "section": entry["section"], "state": state or entry["state"],
-            "ttl_s": FINAL_TTL_S if entry["state"] == FINAL else LIVE_TTL_S, "since": entry["since"]}
+            "ttl_s": FINAL_TTL_S if entry["state"] == FINAL else LIVE_TTL_S, "since": entry["since"],
+            **({"visuals": entry["visuals"]} if entry.get("visuals") else {})}
 
 
 def _close(client_id):
@@ -99,9 +100,9 @@ def leave(client_id, text="", persona=None, section=CHAT, now=None):
     return dict(entry)
 
 
-def final(client_id, text, persona=None, now=None):
+def final(client_id, text, persona=None, now=None, visuals=None):
     """The full transcription is here: it takes the place of the words, and no more of them are taken,
-    also when none had come yet."""
+    also when none had come yet. visuals are the pictures he sent with the line (hub/visuals.py), shown with it."""
     if client_id is None:
         return
     with _lock:
@@ -111,6 +112,8 @@ def final(client_id, text, persona=None, now=None):
         else:
             entry["persona"] = persona or entry["persona"]
             entry.update(text=str(text)[:MAX_CHARS], state=FINAL, at=time.time() if now is None else now)
+            if visuals:
+                entry["visuals"] = list(visuals)
             events.publish(_event(entry))
 
 

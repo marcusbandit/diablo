@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from hub import personas, saying, sentences
+from hub import personas, saying, sentences, visuals
 
 from . import mouth
 
@@ -144,8 +144,8 @@ def _prune(folder):
 
 
 def bare(text):
-    """A message's Markdown without its marks, the line breaks kept so lists and code still show as such."""
-    return _MARKS.sub("", _URL.sub("", _LINK.sub(r"\1", str(text or ""))))
+    """A message's Markdown without its marks and pictures, the line breaks kept so lists and code still show as such."""
+    return _MARKS.sub("", _URL.sub("", _LINK.sub(r"\1", visuals.unspoken(text))))
 
 
 def lines(text, persona):

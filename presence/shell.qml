@@ -1638,6 +1638,7 @@ ShellRoot {
             onAct: verb => root.callAct(verb)
             onClose: id => root.closeCard(id)
             onPick: (id, index) => root.answerCard(id, index)
+            onOpenWhole: whole => root.setPanel({ open: true, view: "now", card: whole, page: "" })
             onDismiss: id => {
                 if (cardCommands.running(id))
                     return;
