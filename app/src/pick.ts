@@ -1,22 +1,38 @@
-// Android's own pickers: the photo picker, which needs no permission, and the file picker.
+// Android's own pickers: the photo picker, which needs no permission, the file picker, and the phone's camera app.
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
-import { launchImageLibraryAsync } from "expo-image-picker";
+import { getCameraPermissionsAsync, type ImagePickerAsset, launchCameraAsync, launchImageLibraryAsync } from "expo-image-picker";
 
 import type { Picked } from "./drafts";
 
 const read = (uri: string) => () => new File(uri).arrayBuffer() as Promise<BodyInit>;
 const sizeOf = (uri: string, said?: number | null) => said || new File(uri).size || 0;
 
+function photo(a: ImagePickerAsset, called: string): Picked {
+  // The picker writes every photo but a PNG again as a JPEG, yet names the type it had before.
+  const png = a.uri.toLowerCase().endsWith(".png");
+  return { name: `${called.replace(/\.[^.]+$/, "")}.${png ? "png" : "jpg"}`, type: png ? "image/png" : "image/jpeg", size: sizeOf(a.uri), uri: a.uri, read: read(a.uri) };
+}
+
 export async function pickPhotos(room: number): Promise<Picked[]> {
   const out = await launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: room > 1, selectionLimit: room, quality: 0.8 });
-  if (out.canceled) return [];
-  return out.assets.map((a) => {
-    // The picker writes every photo but a PNG again as a JPEG, yet names the type it had before.
-    const png = a.uri.toLowerCase().endsWith(".png");
-    const name = (a.fileName || a.uri.split("/").pop() || "photo").replace(/\.[^.]+$/, "");
-    return { name: `${name}.${png ? "png" : "jpg"}`, type: png ? "image/png" : "image/jpeg", size: sizeOf(a.uri), uri: a.uri, read: read(a.uri) };
-  });
+  return out.canceled ? [] : out.assets.map((a) => photo(a, a.fileName || a.uri.split("/").pop() || "photo"));
+}
+
+/**
+ * Opens the phone's camera and gives the picture taken, or null when he backed out or said no to the
+ * permission. `refused` is when Android will not ask him again.
+ */
+export async function takePhoto(): Promise<Picked | null | "refused" | "failed"> {
+  try {
+    const out = await launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 });
+    if (out.canceled || !out.assets.length) return null;
+    return photo(out.assets[0], `photo-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}`);
+  } catch {
+    const asked = await getCameraPermissionsAsync().catch(() => null);
+    if (!asked || asked.granted) return "failed";
+    return asked.canAskAgain ? null : "refused";
+  }
 }
 
 export async function pickFiles(): Promise<Picked[]> {

@@ -14,3 +14,5 @@ export async function pickFiles(): Promise<Picked[]> {
 }
 
 export const pickPhotos = (_room: number) => pickFiles();
+
+export const takePhoto = async (): Promise<Picked | null | "refused" | "failed"> => (await pickFiles())[0] ?? null;

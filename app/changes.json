@@ -1,4 +1,9 @@
 {
+  "0.70.0": [
+    "Open the camera from the plus menu to attach a photo",
+    "Long messages now use the full width above the buttons",
+    "The agent picker shows the name as you write long messages"
+  ],
   "0.69.0": [
     "Usage shows Claude's 5 hour limit beside the weekly one",
     "Usage bars now wear the colour of their service"

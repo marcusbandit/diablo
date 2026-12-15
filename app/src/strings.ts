@@ -38,6 +38,9 @@ export const S = {
   /** Attaching photos and files to a message. */
   attach: {
     attach: "Attach",
+    camera: "Camera",
+    cameraRefused: "Allow camera in phone settings",
+    cameraFailed: "Couldn't open the camera",
     photos: "Photos",
     files: "Files",
     remove: (name: string) => `Remove ${name}`,
