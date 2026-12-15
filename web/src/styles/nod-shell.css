@@ -1629,18 +1629,20 @@ h3 {
 
 .said-list {
   display: grid;
+  align-content: start;
+  scroll-margin-top: 16px;
   gap: 14px;
   min-width: 0;
 }
 
 .tone {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
   margin: 10px 0;
 }
 
 .tone svg {
-  min-width: 0;
+  flex: none;
   overflow: visible;
 }
 
@@ -1670,7 +1672,6 @@ h3 {
 
 .tone-kana {
   fill: var(--nod-ink);
-  font-size: 18px;
   font-weight: 500;
   text-anchor: middle;
 }

@@ -1765,10 +1765,11 @@ def _past(row):
 
 def _job(session, item, readings, verdict):
     """What accent.said() is to know of a line of his, or None when there is no Japanese in it to look at. It is the line of the
-    question when that is what was heard, also where he only said it back, and else a line of his own with its word in it."""
+    question when that is what was heard, also where he only said it back, and else a line of his own with its word in it, whose
+    meaning is not known."""
     tone = item.get("tone")
     word = item["target"] or item["line"]
-    job = {"line": item["line"], "reading": item["reading"], "word": word, "meaning": _meaning_of(item), "colour": item.get("colour", ""), "session": session,
+    job = {"line": item["line"], "reading": item["reading"], "word": word, "meaning": item["meaning"], "colour": item.get("colour", ""), "session": session,
            "own": "", "again": None}
     if tone:
         return {**job, "word": tone["word"], "meaning": tone["meaning"], "again": tone["said"], "problem": tone["problem"]}
@@ -1779,7 +1780,7 @@ def _job(session, item, readings, verdict):
     reading = furigana.hiragana(furigana.in_kana(own))
     named = next((one["reading"] for one in item["words"] if one["word"] == item["target"]), "")
     if verdict == answers.RIGHT and own and item["kind"] in answers.SPEAKING and OWN_LINE.fullmatch(own) and romaji.from_kana(reading) and named and named in reading:
-        return {**job, "line": own, "reading": reading, "own": named}
+        return {**job, "line": own, "reading": reading, "meaning": "", "own": named}
     return None
 
 
@@ -1806,6 +1807,14 @@ def _heard_him(job, contour, found, now=None, rng=random):
     said = accent.note(job, right, wrong, drawn, now)
     tone = {**drawn, "line": job["line"], "reading": job["reading"], "word": job["word"], "meaning": job["meaning"], "colour": job["colour"], "at": now,
             "said": said, "problem": wrong, "model": "", "result": "", "before": None}
+    _weighed(job, contour, found, wrong, before, tone, now, rng)
+    _, state = _open()
+    events.publish({"kind": KIND, "state": state["status"] if state else "ended"})
+
+
+def _weighed(job, contour, found, wrong, before, tone, now, rng):
+    """Keeps what is to be said of a clip for the next gap, when there is anything."""
+    right = not wrong
     _, state = _open()
     if state is None or job["session"] != db.coach_session()["id"]:
         return
@@ -1844,7 +1853,6 @@ def _heard_him(job, contour, found, now=None, rng=random):
         else:
             return
         db.coach_save(session, state["persona"], state)
-    events.publish({"kind": KIND, "state": state["status"]})
 
 
 accent.listener["tell"] = _heard_him

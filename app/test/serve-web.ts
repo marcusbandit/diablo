@@ -3,7 +3,7 @@
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // POST /fake/camera {"on": false} turns the room camera off, as if Diablo had.
-// POST /fake/practice {"at": 6} opens that question of the fake practice (6 a line said wrong, 7 its second try), -1 ends it.
+// POST /fake/practice {"at": 6} opens that question of the fake practice (6 a line said wrong, 7 its second try, 8 a whole sentence), -1 ends it.
 import { join } from "node:path";
 
 import { addDays } from "../src/periods";

@@ -16,8 +16,8 @@ Column {
     readonly property int rise: 46
     readonly property int room: 34
     readonly property int gap: 18
-    readonly property real count: graph.phrases.reduce((sum, one) => sum + one.moras.length + (one.drop ? 0.5 : 0), 0)
-    readonly property real each: Math.min(64, (graph.width - graph.gap * Math.max(0, graph.phrases.length - 1)) / Math.max(1, graph.count))
+    readonly property var fit: Tone.fit(graph.phrases, graph.width, graph.gap)
+    readonly property real each: graph.fit.each
 
     spacing: 12
 
@@ -30,7 +30,8 @@ Column {
         font.weight: Font.DemiBold
     }
 
-    Row {
+    Flow {
+        width: graph.width
         spacing: graph.gap
 
         Repeater {
@@ -83,7 +84,7 @@ Column {
                             text: mora.modelData[0]
                             color: mora.off ? graph.style.fail : graph.style.strong
                             font.family: graph.style.family
-                            font.pixelSize: graph.style.read
+                            font.pixelSize: graph.fit.kana
                             textFormat: Text.PlainText
                         }
 

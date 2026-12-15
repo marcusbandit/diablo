@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { bigSize, exchanges, firstColour, readPractice, readWords, withLive } from "../src/practice";
 import { segments } from "../src/furigana";
-import { beats, runs, steps } from "../src/tone";
+import { beats, fit, runs, steps } from "../src/tone";
 import { FakeCoach } from "./fakehub";
 
 describe("reading the session", () => {
@@ -130,6 +130,17 @@ describe("how he said a line", () => {
   test("a mora without voice breaks the line, and the step down behind a word is drawn", () => {
     expect(runs([[[0.5, 0]], [], [[0.2, 1], [0.8, 1]]])).toEqual([[[0.5, 0]], [[2.2, 1], [2.8, 1]]]);
     expect(steps({ moras: [["い", 0], ["ぬ", 1]], drop: true })).toEqual([[0, 0], [1, 0], [1, 1], [2, 1], [2, 0], [2.5, 0]]);
+  });
+
+  test("a whole sentence goes on rows before its morae get narrow, and no kana is wider than its mora", () => {
+    const phrase = (kana: string[]) => ({ moras: kana.map((one): [string, 0 | 1] => [one, 1]), drop: false });
+    const short = fit([phrase(["い", "ぬ"])], 300, 18);
+    expect(short).toEqual({ each: 64, kana: 20 });
+    const whole = fit([phrase(["あ", "し", "た", "は"]), phrase(["きょ", "う", "と", "に"]), phrase(["い", "き", "ま", "す", "か"])], 300, 18);
+    expect(whole).toEqual({ each: 34, kana: 16 });
+    const long = fit([phrase(Array(15).fill("か"))], 300, 18);
+    expect(long.each * 15).toBeLessThan(300);
+    expect(long.kana).toBeLessThan(long.each);
   });
 
   test("how long each was held shows only when the length was off", () => {

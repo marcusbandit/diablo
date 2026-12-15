@@ -253,6 +253,8 @@ Window {
         "card-ruby-practice-tone-again": win.practising("diablo", win.heardLine({ tone: Object.assign({ result: "better", before: win.tones.flat.phrases }, win.tones.fixed) }), win.answered.right),
         "card-ruby-practice-tone-long": win.practising("milim", Object.assign({ id: "t2", question: "The う in ひこうき was too short. Give it a beat of its own. Now you.", ask: "飛行機", say: "", colour: "yellow", word: "",
             pitch: [{ moras: [["ひ", 0], ["こ", 1], ["う", 0], ["き", 0]], drop: false }], right: 6, missed: 1, last: null }, { tone: win.tones.short }), win.answered.right),
+        "card-ruby-practice-tone-sentence": win.practising("diablo", Object.assign({ id: "t3", question: "Your voice stayed low in あした. Let it rise on し. Now you.", ask: "京都は明日雨が降ります", say: "", colour: "yellow", word: "",
+            pitch: null, right: 6, missed: 1, last: null }, { tone: win.tones.sentence }), win.answered.right),
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
@@ -365,7 +367,8 @@ Window {
     readonly property var tones: ({
         flat: {"phrases": [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}], "kind": "fall", "colour": "green"},
         fixed: {"phrases": [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}], "kind": "", "colour": "green"},
-        short: {"kind": "short", "colour": "yellow", "phrases": [{"moras": [["ひ", 0], ["こ", 1], ["う", 0], ["き", 0]], "drop": false, "his": [[], [[0.4, 1.05], [0.8, 1.0]], [[0.5, 0.2]], [[0.6, -0.1], [0.9, -0.25]]], "held": [0.14, 0.19, 0.06, 0.2], "off": [2]}]}
+        short: {"kind": "short", "colour": "yellow", "phrases": [{"moras": [["ひ", 0], ["こ", 1], ["う", 0], ["き", 0]], "drop": false, "his": [[], [[0.4, 1.05], [0.8, 1.0]], [[0.5, 0.2]], [[0.6, -0.1], [0.9, -0.25]]], "held": [0.14, 0.19, 0.06, 0.2], "off": [2]}]},
+        sentence: {"kind": "early", "colour": "yellow", "phrases": [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}]}
     })
     readonly property var answered: ({
         right: { id: "q1", line: "天気", reading: "てんき", meaning: "weather", right: true, mark: "right", said: "The weather.", understood: "", colour: "green", pitch: null, word: null, small: [] },

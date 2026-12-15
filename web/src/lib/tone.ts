@@ -56,3 +56,17 @@ export function beats(line: Pick<SaidLine, "kind">, phrase: TonePhrase): number[
 
 /** How wide a phrase is, in morae. */
 export const span = (phrase: Pick<TonePhrase, "moras" | "drop">) => phrase.moras.length + (phrase.drop ? 0.5 : 0);
+
+const WIDEST = 64;
+const ROOMY = 34;
+const KANA = 20;
+
+/** How wide a mora is drawn in the room there is, and how tall its kana: phrases that do not fit beside each other go on
+ * rows of their own before their morae get narrow. */
+export function fit(phrases: Pick<TonePhrase, "moras" | "drop">[], room: number, gap: number): { each: number; kana: number } {
+  const spans = phrases.map(span);
+  const beside = (room - 1 - gap * (spans.length - 1)) / spans.reduce((sum, one) => sum + one, 0);
+  const each = Math.max(1, beside >= ROOMY ? Math.min(WIDEST, beside) : Math.min(ROOMY, (room - 1) / Math.max(...spans)));
+  const longest = Math.max(...phrases.flatMap((one) => one.moras.map(([kana]) => kana.length)));
+  return { each, kana: Math.max(1, Math.min(KANA, (each - 2) / longest)) };
+}

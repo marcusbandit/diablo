@@ -12,17 +12,24 @@ export function Japanese() {
   const toast = useToast();
   const [said, setSaid] = useState<Record<string, SaidStanding> | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [history, setHistory] = useState<SaidHistory | null>(null);
 
   const load = useCallback(() => {
-    hub.said().then(setSaid, (e) => {
-      setSaid((prev) => prev ?? {});
-      toast(errorText(e), "fail");
-    });
+    hub.said().then(
+      (found) => {
+        setSaid(found);
+        setFailed(false);
+      },
+      (e) => {
+        setFailed(true);
+        toast(errorText(e), "fail");
+      },
+    );
   }, [hub, toast]);
   useEffect(load, [load]);
   useHubEvents((e) => {
-    if (e.kind === "message") load();
+    if (e.kind === "message" || e.kind === "coach") load();
   });
 
   const words = useMemo(() => inOrder(said ?? {}), [said]);
@@ -39,13 +46,31 @@ export function Japanese() {
     );
   }, [hub, toast, word, at]);
 
+  const list = useRef<HTMLDivElement>(null);
+  const tapped = useRef(false);
+  useEffect(() => {
+    if (!tapped.current || history?.word !== word) return;
+    tapped.current = false;
+    list.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [history, word]);
+  const pick = (one: string) => {
+    tapped.current = true;
+    setPicked(one);
+    if (one === word) setHistory((found) => found && { ...found });
+  };
+
   const now = Date.now() / 1000;
   return (
     <div className="page nod-page">
       <header className="pagehead">
         <h1>Japanese</h1>
       </header>
-      {said === null ? (
+      {said === null && failed ? (
+        <div className="empty-card">
+          <strong>Your words could not be loaded</strong>
+          <button type="button" className="button" onClick={load}>Try again</button>
+        </div>
+      ) : said === null ? (
         <div className="empty-card">Loading your words</div>
       ) : !open ? (
         <div className="empty-card">
@@ -56,13 +81,13 @@ export function Japanese() {
         <div className="memory-grid said-grid">
           <div className="memory-list">
             {words.map((one) => (
-              <button key={one.word} type="button" className={`memory-row ${one.word === word ? "on" : ""}`} aria-current={one.word === word ? "true" : undefined} onClick={() => setPicked(one.word)}>
+              <button key={one.word} type="button" className={`memory-row ${one.word === word ? "on" : ""}`} aria-current={one.word === word ? "true" : undefined} onClick={() => pick(one.word)}>
                 <span className="memory-row-text" lang="ja">{one.word}</span>
                 <span className={`memory-row-meta ${one.last === "off" ? "tone-bad" : "tone-good"}`}>{howSaid(one)}</span>
               </button>
             ))}
           </div>
-          <div className="said-list">
+          <div className="said-list" ref={list}>
             {history?.word === word
               ? [...history.said].reverse().map((line) => (
                   <section key={line.id} className="nod-card">

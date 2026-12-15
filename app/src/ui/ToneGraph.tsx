@@ -4,13 +4,12 @@ import Svg, { Circle, Polyline } from "react-native-svg";
 
 import { S } from "../strings";
 import { color, font, space, state, type } from "../tokens";
-import { beats, type Point, runs, span, steps, type Tone } from "../tone";
+import { beats, fit, type Point, runs, span, steps, type Tone } from "../tone";
 
 const RISE = 46;
 const ROOM = 34;
 const PLOT = RISE + 2 * ROOM;
 const GAP = 18;
-const WIDEST = 64;
 
 const T = S.practice.tone;
 
@@ -41,14 +40,14 @@ export function ToneGraph({ tone, ink }: { tone: Tone; ink: string }) {
   const { phrases, kind, before } = tone;
   const good = tone.result === "better" || tone.result === "right";
   const mark = good ? state.speaking : state.trouble;
-  const each = room ? Math.min(WIDEST, (room - GAP * (phrases.length - 1)) / phrases.reduce((sum, one) => sum + span(one), 0)) : 0;
+  const { each, kana: size } = fit(phrases, room, GAP);
   const at = (points: Point[]): Point[] => points.map(([x, height]) => [x * each, ROOM + (1 - height) * RISE]);
   const label = toneLabel(tone);
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} accessible accessibilityLabel={[label, ...phrases.map((p) => p.off.map((n) => p.moras[n]?.[0]).join(" "))].join(" ")} style={{ gap: space(3) }}>
       {label ? <Text style={{ color: mark, fontFamily: font.heavy, ...type.body }}>{label}</Text> : null}
-      {each ? (
-        <View style={{ flexDirection: "row", gap: GAP }}>
+      {room ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: GAP, rowGap: GAP }}>
           {phrases.map((phrase, number) => {
             const width = span(phrase) * each;
             const held = beats(kind, phrase);
@@ -71,7 +70,7 @@ export function ToneGraph({ tone, ink }: { tone: Tone; ink: string }) {
                     const tint = phrase.off.includes(n) ? state.trouble : null;
                     return (
                       <View key={n} style={{ width: each, alignItems: "center", gap: space(1) }}>
-                        <Text numberOfLines={1} style={{ color: tint ?? color.text, fontFamily: font.medium, ...type.title }}>{kana}</Text>
+                        <Text numberOfLines={1} style={{ color: tint ?? color.text, fontFamily: font.medium, ...type.title, fontSize: size }}>{kana}</Text>
                         {held.length ? <View style={{ width: Math.max(0, each - 12) * held[n], height: 4, borderRadius: 2, backgroundColor: tint ?? color.dim }} /> : null}
                       </View>
                     );

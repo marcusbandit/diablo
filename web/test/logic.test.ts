@@ -9,7 +9,7 @@ import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
-import { beats, howSaid, inOrder, runs, steps } from "../src/lib/tone";
+import { beats, fit, howSaid, inOrder, runs, steps } from "../src/lib/tone";
 import { applyTurnEvent, turnWords } from "../src/views/turns";
 
 const msg = (id: number, meta: Message["meta"] = null, text = `m${id}`): Message => ({ id, role: "assistant", text, ts: id, meta });
@@ -249,6 +249,16 @@ describe("how his Japanese sounds", () => {
   test("a mora without voice breaks his line, a fall behind the last mora is drawn", () => {
     expect(runs([[[0.5, 0]], [], [[0.5, 1]]])).toEqual([[[0.5, 0]], [[2.5, 1]]]);
     expect(steps({ moras: [["い", 0], ["ぬ", 1]], drop: true }).at(-1)).toEqual([2.5, 0]);
+  });
+  test("a whole sentence goes on rows before its morae get narrow, and no kana is wider than its mora", () => {
+    const phrase = (kana: string[]) => ({ moras: kana.map((one): [string, number] => [one, 1]), drop: false });
+    const short = fit([phrase(["い", "ぬ"])], 300, 18);
+    expect(short).toEqual({ each: 64, kana: 20 });
+    const whole = fit([phrase(["あ", "し", "た", "は"]), phrase(["きょ", "う", "と", "に"]), phrase(["い", "き", "ま", "す", "か"])], 300, 18);
+    expect(whole).toEqual({ each: 34, kana: 16 });
+    const long = fit([phrase(Array(15).fill("か"))], 300, 18);
+    expect(long.each * 15).toBeLessThan(300);
+    expect(long.kana).toBeLessThan(long.each);
   });
   test("bars only where a length was off", () => {
     const phrase = { moras: [], drop: false, his: [], held: [0.1, 0.05, 0.1], off: [1] } as TonePhrase;
