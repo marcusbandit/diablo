@@ -13,6 +13,7 @@ NAMES = ("add_reminder", "list_reminders", "update_reminder", "cancel_reminder")
 WRITES = ("add_reminder", "update_reminder", "cancel_reminder")
 _cache = Cache(10, keep_none=True)
 CACHES = (_cache,)
+HELD = "When you are home"
 
 TOOLS = [
     {
@@ -198,6 +199,8 @@ def _when(row):
 
 
 def _detail(row):
+    if row.get("home_only") and not row.get("next"):
+        return HELD
     day, clock = _when(row)
     return f"{day} at {clock}" if day and clock else day or row.get("next") or ""
 

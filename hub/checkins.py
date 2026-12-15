@@ -1553,6 +1553,12 @@ def minutes_words(minutes):
 _loop = Loop()
 
 
+def last_touch():
+    """When the pointer or the focused window at his desk was last seen to move, by the offers' loop or this
+    one, whichever of them looks; 0 for never."""
+    return max(proactive.watched()[1], _loop.desk.moved_at, _loop.eyes.moved_at)
+
+
 def status():
     return _loop.last
 

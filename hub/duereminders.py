@@ -247,6 +247,20 @@ def kept_for_home(found):
     return home_only(found) and not athome.is_home()
 
 
+def called_off(client_id):
+    """What he changed while his phone was asked: "cancelled", "anywhere" for one that may come wherever he is
+    now, or ""."""
+    row = own_row(parse_client(client_id)[0])
+    if row.get("status") == "cancelled":
+        return "cancelled"
+    return "anywhere" if row.get("home_only") is False else ""
+
+
+def still_open(client_id, path=None):
+    """The entry while it has no answer and its question is pending, else None."""
+    return next((found for found in open_ones(path=path) if found["client_id"] == client_id), None)
+
+
 def arrive(client_id, said, now=None, path=None, at_home=False):
     """A due reminder from the reminder service. Its ledger entry and question, made once per client id:
     a retry or a restart gets the same ones back. None for a notify that is not a due reminder, the word
@@ -422,6 +436,8 @@ def say_again(client_id, now=None, path=None):
     if kept_for_home(found):
         note(client_id, path, not_home_until=now + NOT_HOME_S)
         return None
+    if still_open(client_id, path) is None:
+        return None
     said = say(LINES["again"].format(text=found.get("text") or found.get("said") or ""), f"{client_id}-again")
     if not said.get("ok"):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
@@ -526,7 +542,8 @@ async def ping_again(send, now=None, path=None):
         if await asyncio.to_thread(kept_for_home, found):
             note(found["client_id"], path, pushed=dict(pushed, at=now, tries=int(pushed.get("tries") or 1) + 1))
             continue
-        await ping(found, send, path, now)
+        if still_open(found["client_id"], path) is not None:
+            await ping(found, send, path, now)
 
 
 def recover(path=None):

@@ -96,9 +96,10 @@ def cmd_cancel(args, store, now):
     before = store.get(args.id)
     if before is None:
         raise ValueError(f"there is no reminder #{args.id}")
+    waited = store.waits(args.id)
     row = store.cancel(args.id, now=now)
     view = _view(row, store, now)
-    if before["status"] != "active":
+    if before["status"] != "active" and not waited:
         return view, f"Reminder #{args.id} was already {before['status']}: {row['text']}"
     return view, f"Reminder #{args.id} cancelled: {row['text']}"
 

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import athome, db, duereminders, fleetview, proactive, questions, server, settings
+from hub import athome, checkins, db, duereminders, fleetview, proactive, questions, server, settings
 from hub.modules import reminders
 from tests import test_duereminders as due
 from tests.test_duereminders import CLIENT, HEADERS, NOON, SAID
@@ -86,30 +86,26 @@ class LookCase(Set):
 
 
 class DeskCase(Set):
-    def at_desk(self, screen="unlocked", ears="asleep", age=3, lines=(), idle=None):
+    def at_desk(self, screen="unlocked", lines=(), touched=0.0):
         with mock.patch("hub.lockguard.screen", return_value=screen), \
-                mock.patch("hub.selfrestart.ears_view", return_value={"state": ears, "age": age}), \
                 mock.patch("hub.waiting.desk_lines", return_value=list(lines)), \
-                mock.patch.object(proactive, "config", return_value={"active_min": 5, "poll_s": 60}), \
-                mock.patch.object(proactive, "idle", return_value=idle):
+                mock.patch.object(proactive, "config", return_value={"active_min": 5}), \
+                mock.patch.object(checkins, "last_touch", return_value=touched):
             return athome.at_desk(NOW)
 
     def test_recent_signs_of_him_count_and_old_ones_do_not(self):
-        self.assertTrue(self.at_desk(ears="listening"))
-        self.assertTrue(self.at_desk(lines=[NOW - 60]))
-        self.assertTrue(self.at_desk(idle=30))
-        for case in ({}, {"ears": "off"}, {"ears": None, "age": None}, {"ears": "listening", "age": 900},
-                     {"lines": [NOW - 1200]}, {"idle": 900}, {"screen": "locked", "idle": 5}, {"screen": "unknown", "lines": [NOW - 5]}):
+        self.assertTrue(self.at_desk(lines=[NOW - 900, NOW - 60]))
+        self.assertTrue(self.at_desk(touched=NOW - 30))
+        for case in ({}, {"lines": [NOW - 1200]}, {"touched": NOW - 900}, {"screen": "locked", "touched": NOW - 5},
+                     {"screen": "unknown", "lines": [NOW - 5]}):
             with self.subTest(case=case):
                 self.assertFalse(self.at_desk(**case))
 
-    def test_the_offers_last_look_is_used_only_while_it_is_fresh(self):
-        with mock.patch.object(proactive._loop, "last", {"at": NOW - 20, "desk": {"idle_s": 10}}), \
-                mock.patch.object(proactive, "config", return_value={"poll_s": 60}):
-            self.assertEqual(proactive.idle(NOW), 30)
-            self.assertIsNone(proactive.idle(NOW + 600))
-        with mock.patch.object(proactive._loop, "last", {"why": ["off"]}), mock.patch.object(proactive, "config", return_value={"poll_s": 60}):
-            self.assertIsNone(proactive.idle(NOW))
+    def test_a_touch_counts_whichever_loop_saw_it(self):
+        loops = (proactive._loop, "desk"), (checkins._loop, "desk"), (checkins._loop, "eyes")
+        for loop, name in loops:
+            with self.subTest(name=name), mock.patch.object(loop, name, proactive.Desk(moved_at=NOW - 7)):
+                self.assertEqual(checkins.last_touch(), NOW - 7)
 
 
 class AskPhoneCase(unittest.TestCase):
@@ -168,6 +164,17 @@ class NotifyCase(due.ServerCase):
         self.assertTrue(self.arrives(home_only=True)["repeat"])
         self.assertEqual((self.looks, len(self.sends)), (looks, 1))
 
+    def test_what_he_changes_while_the_phone_is_asked_counts(self):
+        self.row.update(home_only=False)
+        self.assertNotIn("held", self.arrives(home_only=True))
+        self.assertEqual(len(self.sends), 1)
+
+    def test_one_cancelled_while_the_phone_is_asked_stays_silent(self):
+        self.where = "home"
+        self.row.update(home_only=True, status="cancelled")
+        self.assertTrue(self.arrives(home_only=True)["held"])
+        self.assertEqual((self.lines(), self.sends), ([], []))
+
     def test_an_ordinary_one_never_looks(self):
         self.assertNotIn("held", self.arrives())
         self.assertEqual((self.looks, len(self.sends), self.entry().get("home_only")), (0, 1, None))
@@ -207,6 +214,32 @@ class AgainCase(due.Base):
         self.assertEqual(send.await_count, 1)
         asyncio.run(duereminders.ping_again(send, at + 200, self.state))
         self.assertEqual(send.await_count, 2)
+
+    def test_one_answered_during_the_look_is_not_raised_again(self):
+        self.row["home_only"] = True
+        made = self.arrive()
+        send = mock.AsyncMock(return_value={"state": "pending", "claimed": False})
+        asyncio.run(duereminders.push(CLIENT, send, self.state))
+        at = self.entry()["pushed"]["at"]
+        duereminders.note(CLIENT, self.state, state="away")
+
+        def look():
+            duereminders.note(CLIENT, self.state, answer="done")
+            questions.cancel(question_id=made["question"])
+            return True
+
+        self.looked.side_effect = look
+        asyncio.run(duereminders.ping_again(send, at + 40, self.state))
+        self.assertEqual(send.await_count, 1)
+
+    def test_the_ask_at_the_desk_is_not_said_when_answered_during_the_look(self):
+        self.row["home_only"] = True
+        self.arrive()
+        duereminders.note(CLIENT, self.state, state="away")
+        self.looked.side_effect = lambda: duereminders.note(CLIENT, self.state, answer="done") is not None
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertIsNone(duereminders.say_again(CLIENT, NOON + 60, self.state))
+        self.assertEqual(self.said, [])
 
     def test_the_flag_as_it_is_now_counts(self):
         self.assertFalse(duereminders.home_only({"reminder": 31}))
@@ -248,6 +281,12 @@ class ToolCase(Set):
         for arguments in ({"id": 16}, {"id": 16, "home_only": "yes"}, {"home_only": True}):
             said, argv = self.call("update_reminder", arguments)
             self.assertEqual((said[:7], argv), ("not set", None))
+
+    def test_a_held_single_one_has_words_in_the_panel(self):
+        row = {"id": 1, "text": "tea", "repeats": "once", "next": None, "next_words": None, "home_only": True}
+        with mock.patch.object(reminders, "upcoming", return_value=[row]):
+            self.assertEqual(reminders.summary()["value"], reminders.HELD)
+            self.assertEqual(reminders.panel({})[0]["items"][0]["detail"], reminders.HELD)
 
     def test_a_hub_without_a_home_says_so(self):
         with mock.patch.dict("os.environ", {athome.KEY: ""}):

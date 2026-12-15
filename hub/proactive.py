@@ -618,15 +618,6 @@ def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=N
 _loop = Loop()
 
 
-def idle(now):
-    """Seconds since the pointer or the focused window at the desk last moved, from the offers' own last look,
-    or None when that look is old or saw nothing."""
-    at, seen = float(_loop.last.get("at") or 0), (_loop.last.get("desk") or {}).get("idle_s")
-    if seen is None or not 0 <= now - at <= 3 * config()["poll_s"]:
-        return None
-    return now - at + seen
-
-
 async def run():
     """The loop the hub starts: one look every proactive.poll_s seconds, never two at once."""
     while True:

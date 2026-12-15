@@ -284,12 +284,13 @@ in the Pi's local.env:
 
 - Home is within 200 m, plus what the fix says its own error may be. It is then delivered like any other.
 - Away is farther than that. The hub answers `held`, and nothing shows anywhere.
-- Unknown is a location older than five minutes, one more than 300 m wrong, none, or no home set. A line, the
-  pointer or the focused window at his unlocked desk in the last `proactive.active_min` minutes, or a
-  conversation with the ears, then counts as home. Otherwise it is held too.
+- Unknown is a location older than five minutes, one more than 300 m wrong, none, or no home set. A line of
+  his, the pointer or the focused window at his unlocked desk in the last `proactive.active_min` minutes then
+  counts as home. Otherwise it is held too.
 
 The hold is in the reminder service, as a delivery still pending, so a restart of either changes nothing. It
-asks again every five minutes while he is away and every two while nobody can tell. At 21:00 on the day it
+asks again every five minutes while he is away and every two while nobody can tell, and a last time just
+before the limit. At 21:00 on the day it
 came due it is dropped without a word (`dropped` in `remind list --all`); one due at 21:00 or later has until
 midnight. A repeating one has moved on to its next time already, and is never brought twice in a day. It
 never falls back to Telegram, since only the hub can tell where he is.

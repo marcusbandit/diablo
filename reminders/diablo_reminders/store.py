@@ -64,6 +64,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE INDEX IF NOT EXISTS deliveries_ready ON deliveries(status, next_attempt_at);
 """
 
+ADDED = (
+    ("reminders", "kind", "TEXT NOT NULL DEFAULT 'remind'"),
+    ("reminders", "home_only", "INTEGER NOT NULL DEFAULT 0"),
+    ("deliveries", "held", "INTEGER NOT NULL DEFAULT 0"),
+)
+
 
 def default_path():
     return Path(os.environ.get("REMIND_DB") or DEFAULT_PATH)
@@ -79,12 +85,11 @@ class Store:
         self.conn.execute("PRAGMA synchronous=FULL")
         self.conn.execute("PRAGMA busy_timeout=30000")
         self.conn.executescript(SCHEMA)
-        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(reminders)")}
-        for name, kind in (("kind", "TEXT NOT NULL DEFAULT 'remind'"), ("home_only", "INTEGER NOT NULL DEFAULT 0")):
-            if name in columns:
+        for table, name, kind in ADDED:
+            if name in {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}:
                 continue
             try:
-                self.conn.execute(f"ALTER TABLE reminders ADD COLUMN {name} {kind}")
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
             except sqlite3.OperationalError as error:
                 if "duplicate column" not in str(error):
                     raise
@@ -152,14 +157,18 @@ class Store:
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone()
             if row is None:
                 return None
-            waits = conn.execute("SELECT 1 FROM deliveries WHERE reminder_id = ? AND status IN ('pending', 'sending')", (row["id"],)).fetchone()
-            if row["status"] != "active" and not waits:
+            if row["status"] != "active" and not self.waits(row["id"]):
                 raise ValueError(f"reminder #{row['id']} is already {row['status']}")
             if home_only and row["kind"] == "task":
                 raise ValueError(TASK_AT_HOME)
             conn.execute("UPDATE reminders SET home_only = ?, updated_at = ? WHERE id = ?", (int(bool(home_only)), stamp, row["id"]))
             conn.execute("UPDATE deliveries SET next_attempt_at = ? WHERE reminder_id = ? AND status = 'pending'", (stamp, row["id"]))
         return self.get(reminder_id)
+
+    def waits(self, reminder_id):
+        """Whether an occurrence of it has come due and is still on its way."""
+        return self.conn.execute("SELECT 1 FROM deliveries WHERE reminder_id = ? AND status IN ('pending', 'sending')",
+                                 (int(reminder_id),)).fetchone() is not None
 
     def cancel(self, reminder_id, now=None):
         """Cancel a reminder and any of its deliveries not yet sent. Returns the row or None."""
@@ -168,7 +177,7 @@ class Store:
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone()
             if row is None:
                 return None
-            if row["status"] == "active":
+            if row["status"] == "active" or (row["status"] == "done" and self.waits(row["id"])):
                 conn.execute(
                     "UPDATE reminders SET status = 'cancelled', next_local = NULL, next_due = NULL, updated_at = ? WHERE id = ?",
                     (stamp, row["id"]),
@@ -294,6 +303,15 @@ class Store:
             conn.execute(
                 "UPDATE deliveries SET status = 'pending', last_error = ?, next_attempt_at = ? WHERE id = ? AND status = 'sending'",
                 (str(error)[:500], next_attempt_at, delivery_id),
+            )
+
+    def mark_held(self, delivery_id, why, next_attempt_at, now):
+        """He is not known to be home. Tried again later, or at once when it may come wherever he is by now."""
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE deliveries SET status = 'pending', held = 1, last_error = ?, next_attempt_at = CASE WHEN"
+                " (SELECT home_only FROM reminders WHERE id = reminder_id) THEN ? ELSE ? END WHERE id = ? AND status = 'sending'",
+                (str(why)[:500], next_attempt_at, now.timestamp(), delivery_id),
             )
 
     def mark_dropped(self, delivery_id):

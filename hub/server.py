@@ -2939,9 +2939,10 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if kind == "reminder" and duereminders.parse_client(body.client_id):
         if body.home_only and duereminders.entry(body.client_id) is None:
             found = await asyncio.to_thread(athome.look)
-            if found["state"] != athome.HOME:
+            changed = await asyncio.to_thread(duereminders.called_off, body.client_id)
+            if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
                 return {"ok": True, "id": None, "telegram": False, "repeat": False, "held": True, "why": found["why"],
-                        "retry_s": athome.RETRY_S[found["state"]]}
+                        "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
         due = await asyncio.to_thread(duereminders.arrive, body.client_id, text, at_home=body.home_only)
     block = (await asyncio.to_thread(duereminders.question_block, due)) if due else None
     done = await delivery.deliver(text, kind, objects=[block] if block else None, origin=body.origin,

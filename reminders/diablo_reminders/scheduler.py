@@ -37,6 +37,7 @@ GIVE_UP_AFTER = 24 * 3600
 MAX_SLEEP = 15
 TASK_STALE_AFTER = 2 * 3600
 HOME_RETRY_MAX = 300
+LAST_LOOK_S = 60
 
 
 def backoff(attempts, retry_after=None):
@@ -46,13 +47,20 @@ def backoff(attempts, retry_after=None):
     return delay
 
 
+def before_limit(delay, until, now):
+    """The wait until the next try, cut short so that the last one comes just before the limit."""
+    last = (until - now).total_seconds() - LAST_LOOK_S
+    return min(delay, last) if last > 0 else delay
+
+
 def deliver_ready(store, sender, now):
     """Try every delivery whose attempt is due. Returns how many were sent. The ones that are only for when he
     is home go last, since the hub waits for his phone before it answers."""
     sent = 0
     for row in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
         home_only = bool(row["home_only"])
-        if home_only and now >= schedule.held_until(schedule.parse_wall(row["due_local"])):
+        until = schedule.held_until(schedule.parse_wall(row["due_local"])) if home_only else None
+        if home_only and now >= until:
             store.mark_dropped(row["id"])
             log.info("reminder %s dropped: he was not home in time", row["reminder_id"])
             continue
@@ -72,7 +80,7 @@ def deliver_ready(store, sender, now):
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
         except Held as held:
-            store.mark_retry(row["id"], held, now.timestamp() + held.retry_after)
+            store.mark_held(row["id"], held, now.timestamp() + before_limit(held.retry_after, until, now), now)
             if str(held) != row["last_error"]:
                 log.info("reminder %s held: %s", row["reminder_id"], held)
             continue
@@ -83,7 +91,7 @@ def deliver_ready(store, sender, now):
             else:
                 delay = backoff(attempts, getattr(error, "retry_after", None))
                 if home_only:
-                    delay = min(delay, HOME_RETRY_MAX)
+                    delay = before_limit(min(delay, HOME_RETRY_MAX), until, now)
                 store.mark_retry(row["id"], error, now.timestamp() + delay)
                 log.warning("reminder %s send failed (attempt %s), retry in %ss: %s", row["reminder_id"], attempts, int(delay), error)
             continue

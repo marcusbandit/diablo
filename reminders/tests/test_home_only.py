@@ -130,6 +130,44 @@ class TestHolding(Base):
         self.run_until(local(15, 10), local(15, 14))
         self.assertEqual((len(self.house.sent), self.states()), (1, ["dropped", "sent"]))
 
+    def test_home_just_before_the_limit_still_gets_it(self):
+        self.add()
+        self.house.home = False
+        self.run_until(local(14, 14, 1), local(14, 20, 56))
+        self.house.home = True
+        self.run_until(local(14, 20, 57), local(14, 21, 5), minutes=1)
+        self.assertEqual((len(self.house.sent), self.states()), (1, ["sent"]))
+
+    def test_the_flag_cleared_while_the_phone_is_asked_brings_it_at_once(self):
+        reminder = self.add()
+
+        def send(text, meta=None):
+            self.store.set_home_only(reminder, False, now=local(14, 14))
+            raise Held("his phone is not at home", 300)
+
+        with mock.patch.object(self.house, "send", send):
+            scheduler.tick(self.store, self.house, local(14, 14))
+        scheduler.tick(self.store, self.house, local(14, 14, 1))
+        self.assertEqual(len(self.house.sent), 1)
+
+    def test_a_single_one_that_is_held_is_cancelled_in_so_many_words(self):
+        self.add("none")
+        self.house.home = False
+        scheduler.tick(self.store, self.house, local(14, 14))
+        _, said = self.remind("cancel", "1")
+        self.assertEqual((said["message"], said["result"]["status"]), (f"Reminder #1 cancelled: {TEXT}", "cancelled"))
+        self.assertIn("already cancelled", self.remind("cancel", "1")[1]["message"])
+
+    def test_one_late_for_another_reason_does_not_say_he_was_out(self):
+        self.add()
+        self.house.down = True
+        self.run_until(local(14, 14), local(14, 14, 10))
+        self.house.down = False
+        self.run_until(local(14, 14, 15), local(14, 14, 25))
+        [(text, _)] = self.house.sent
+        self.assertNotIn("until you were home", text)
+        self.assertIn("arrives late", text)
+
     def test_cancelling_ends_a_held_one(self):
         reminder = self.add()
         self.house.home = False

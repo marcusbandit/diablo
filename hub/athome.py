@@ -7,8 +7,9 @@ report, the way phone_status with fresh does, and judges its location:
     away      outside that, however wrong the fix may be
     unknown   no location from the last FRESH_S, one too rough to tell, or no home set
 
-While the phone cannot tell, a sign of him at his desk counts as home: the ears in a conversation, or a line,
-the pointer or the focused window there in the last proactive.active_min minutes, with the screen unlocked.
+While the phone cannot tell, a sign of him at his desk counts as home: a line he said or typed there, or the
+pointer or the focused window moving, in the last proactive.active_min minutes, with the screen unlocked. The
+ears being awake is no such sign, since a noise or a line of Diablo's own does that too.
 Nothing here is ever taken for home by default. Coordinates stay out of every answer and every log line.
 
 look() waits for the phone, so it runs in a worker thread. An answer serves for KEEP_S, so several
@@ -91,17 +92,12 @@ def judge(report, now):
 
 def at_desk(now):
     """Whether something he did at his desk shows he is there."""
-    from . import lockguard, proactive, selfrestart, waiting
-    from .duereminders import EARS_AWAY, EARS_FRESH_S
+    from . import checkins, lockguard, proactive, waiting
 
     if lockguard.screen() != "unlocked":
         return False
-    ears = selfrestart.ears_view()
-    if ears["age"] is not None and ears["age"] <= EARS_FRESH_S and ears["state"] not in (None, "asleep", *EARS_AWAY):
-        return True
-    window = proactive.config()["active_min"] * 60
-    lines, idle = waiting.desk_lines(now), proactive.idle(now)
-    return bool(lines and now - lines[-1] <= window) or (idle is not None and idle <= window)
+    seen = max([checkins.last_touch(), *waiting.desk_lines(now)])
+    return 0 <= now - seen <= proactive.config()["active_min"] * 60
 
 
 def look(now=None):
