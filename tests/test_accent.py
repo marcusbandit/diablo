@@ -109,6 +109,15 @@ def test_what_cannot_be_heard_gets_no_verdict(desk, mouth, spoil):
     assert found["verdict"] == "none" and found["why"] and not found["problems"]
 
 
+def test_a_recording_cut_close_to_the_voice_needs_more_certainty(desk, mouth):
+    audio, contour = mouth("飲み物", "のみもの", 2)
+    said, _ = desk.tools.aligner.align(desk.tools.aligner.hear(audio), pitch.morae("のみもの"))
+    close = audio[int((said[0][1][0][1] - 0.02) * RATE):int((said[-1][1][-1][2] + 0.02) * RATE)]
+    assert judge.judge(audio, contour, desk.tools)["clear"] > judge.NOISE_DB
+    found = judge.judge(close, contour, desk.tools)
+    assert found["clear"] is None and not [one for one in found["problems"] if one["kind"] in ("long", "stress")]
+
+
 def test_another_word_gets_no_verdict(desk, mouth):
     audio, _ = mouth("図書館", "としょかん", 2)
     found = desk.judge(audio, "飲み物", data.one_phrase(pitch.morae("のみもの"), 2))
@@ -177,6 +186,10 @@ def test_accents_know_what_follows_a_word(desk):
     assert right("食べます", "たべます", 3) == [3]
     assert right("食べます", "たべます", 2) is None
     assert 0 in right("友達が", "ともだちが", 0)
+    assert right("食べません", "たべません", 4) == [4]
+    assert right("友達です。", "ともだちです", 5) == right("友達です", "ともだちです", 5) == [5]
+    assert right("男の", "おとこの", 3) is None and right("男の", "おとこの", 0) is None
+    assert right("男が", "おとこが", 3) == [3]
     assert accents.count("きょう") == 2
 
 
@@ -244,6 +257,16 @@ def test_a_recording_that_is_too_long_is_refused(desk):
     assert Asked(desk)("POST", "/judge", b"\0" * (service.MOST_BYTES + 2), LINE)[0] == 413
 
 
+def test_a_wav_no_microphone_makes_is_refused_before_it_is_read(desk):
+    for rate in (1, 100, 192000):
+        assert Asked(desk)("POST", "/judge", voice.wav(np.zeros(4000, np.float32), rate), LINE)[0] == 400
+
+
+def test_a_box_without_the_models_is_a_fault_and_no_refusal():
+    for path, body, line in (("/judge", b"\0" * 32000, LINE), ("/say", json.dumps(LINE).encode(), None)):
+        assert Asked(service.Desk("/nonexistent"))("POST", path, body, line)[0] == 500
+
+
 def test_only_a_few_may_wait_and_the_next_is_told_busy():
     desk, go, done = service.Desk("/nonexistent"), threading.Event(), []
     waiting = [threading.Thread(target=lambda: done.append(desk.in_turn(go.wait))) for _ in range(service.WAITING + 1)]
@@ -265,6 +288,11 @@ def test_the_models_go_when_nobody_asks():
     now[0] = service.IDLE + 1
     assert not desk.idle()
     desk.tools = object()
+    assert desk.idle()
+    with desk.request():
+        assert not desk.idle()
+    assert not desk.idle()
+    now[0] *= 3
     assert desk.idle()
     desk.in_turn(lambda: None)
     assert not desk.idle()

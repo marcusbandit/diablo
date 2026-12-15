@@ -9,6 +9,7 @@ nothing of it is logged. One is looked at at a time and WAITING may wait; a furt
 load on the first request and go with the process after DIABLO_ACCENT_IDLE seconds without one: it ends, and systemd
 starts an empty one."""
 
+import contextlib
 import io
 import ipaddress
 import json
@@ -23,6 +24,9 @@ from urllib.parse import unquote
 
 import numpy as np
 
+from . import sounds
+from .sounds import Unsaid
+
 log = logging.getLogger("diablo.accent")
 
 PORT = 8761
@@ -33,13 +37,20 @@ IDLE = float(os.environ.get("DIABLO_ACCENT_IDLE") or 900)
 RATE = 16000
 SAID_RATE = 24000
 MOST_BYTES = 2_000_000
+MOST_S = 16.0
+RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 MOST_PHRASES, MOST_MORAE = 12, 60
 WAITING = 4
 READ_S = 10.0
+LAST_S = 30.0
 
 
 class Busy(RuntimeError):
     """More recordings are waiting than may."""
+
+
+class Unheard(ValueError):
+    """What came is not a recording that can be read."""
 
 
 class Desk:
@@ -53,7 +64,19 @@ class Desk:
         self.room = threading.BoundedSemaphore(WAITING + 1)
         self.turn = threading.Lock()
         self.count = threading.Lock()
-        self.inside = 0
+        self.inside = self.asking = 0
+
+    @contextlib.contextmanager
+    def request(self):
+        """Counts a request from its first byte to its last, so the process does not end under one."""
+        with self.count:
+            self.asking += 1
+        try:
+            yield
+        finally:
+            with self.count:
+                self.used = self.clock()
+                self.asking -= 1
 
     def in_turn(self, work):
         if not self.room.acquire(blocking=False):
@@ -78,10 +101,12 @@ class Desk:
             self.voice = voice.Voice(self.natives)
             self.tools = judge.Tools(aligner, track.Tracker(), falls.load(), beats.load())
 
-    def judge(self, audio, line, contour):
+    def judge(self, body, line, contour):
+        """What judge() finds in a recording, a wav or bare samples as bytes."""
         from . import judge
 
         def work():
+            audio = samples(body) if isinstance(body, bytes) else body
             self._load()
             return judge.judge(audio, contour, self.tools, self.listed.accepted(line, contour, judge.accent_of))
 
@@ -99,7 +124,7 @@ class Desk:
         return self.in_turn(work)
 
     def idle(self):
-        return self.tools is not None and not self.inside and self.clock() - self.used > IDLE
+        return self.tools is not None and not self.inside and not self.asking and self.clock() - self.used > IDLE
 
 
 def allowed(address):
@@ -129,17 +154,22 @@ def asked(raw):
 
 
 def samples(body):
-    """The audio of a request as float32 at RATE. ValueError when it is a wav that cannot be read."""
+    """The audio of a request as float32 at RATE, no more of it than judge() needs to call it too long. Unheard when it is a
+    wav that cannot be read, or one no microphone makes."""
     if body[:4] != b"RIFF":
-        return np.frombuffer(body[:len(body) // 2 * 2], "<i2").astype(np.float32) / 32768
+        return np.frombuffer(body[:len(body) // 2 * 2], "<i2")[:int(MOST_S * RATE)].astype(np.float32) / 32768
     import soundfile
 
     from . import voice
 
     try:
-        audio, rate = soundfile.read(io.BytesIO(body), dtype="float32")
+        with soundfile.SoundFile(io.BytesIO(body)) as file:
+            rate = file.samplerate
+            if rate not in RATES or file.channels > 2:
+                raise Unheard(f"{rate} Hz, {file.channels} channels")
+            audio = file.read(int(MOST_S * rate), dtype="float32")
     except soundfile.LibsndfileError as error:
-        raise ValueError("no wav") from error
+        raise Unheard("no wav") from error
     return voice.resampled(audio.mean(1) if audio.ndim > 1 else audio, rate)
 
 
@@ -174,6 +204,10 @@ def handler_for(desk):
             self._send(200, {"ok": True, "loaded": desk.tools is not None, "waiting": desk.inside})
 
         def do_POST(self):
+            with desk.request():
+                self._answer()
+
+        def _answer(self):
             if not allowed(self.client_address[0]):
                 return self._send(403, {"detail": "tailnet only"})
             if self.path not in ("/judge", "/say"):
@@ -188,20 +222,23 @@ def handler_for(desk):
             body = self.rfile.read(length)
             try:
                 line, contour = asked(unquote(self.headers.get("X-Line") or "") if self.path == "/judge" else body)
-                audio = samples(body) if self.path == "/judge" else None
             except (ValueError, KeyError, TypeError):
-                return self._send(400, {"detail": "no line with a contour, or no audio"})
+                return self._send(400, {"detail": "no line with a contour"})
             started = time.monotonic()
             try:
                 if self.path == "/say":
                     sound, who = desk.say(line, contour)
                     return self._send(200, sound, "audio/wav", X_Voice=who)
-                found = desk.judge(audio, line, contour)
+                found = desk.judge(body, line, contour)
             except Busy:
                 return self._send(503, {"detail": "busy"})
+            except Unheard:
+                return self._send(400, {"detail": "no recording that can be read"})
+            except (Unsaid, sounds.Unknown):
+                return self._send(422, {"detail": "no version of the line that is sure to be right"})
             except Exception as error:
                 log.warning("%s failed: %s", self.path, type(error).__name__)
-                return self._send(422 if self.path == "/say" else 500, {"detail": type(error).__name__})
+                return self._send(500, {"detail": type(error).__name__})
             found["took"] = round(time.monotonic() - started, 2)
             log.info("judged in %.2f s", found["took"])
             self._send(200, found)
@@ -231,6 +268,10 @@ def main():
         time.sleep(5)
     log.info("idle, letting the models go")
     server.shutdown()
+    time.sleep(0.5)
+    until = time.monotonic() + LAST_S
+    while desk.asking and time.monotonic() < until:
+        time.sleep(0.1)
 
 
 if __name__ == "__main__":

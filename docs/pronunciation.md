@@ -36,6 +36,8 @@ not at least 90% sure. Besides that:
   Where no dictionary backs the accent the card draws, the pitch is never called wrong. Of the 116 phrases in
   hub/practice_words.py that is so for 17.
 - A length or a stress that is suspect without being sure is not told, but then the line is not called right either.
+- A recording cut so close to the voice that its noise cannot be told needs as much certainty as a whole sentence.
+- A noun that falls after its last mora and goes on with の: most lose the fall there, 男の, and some keep it.
 - An ん at the very end of a line is never called short: where it dies away cannot be heard sharply enough.
 - A line of several phrases needs more certainty, and neither stress nor a drawn out mora is told in one, since in a sentence anyone
   stresses and draws out what they mean.
@@ -53,23 +55,25 @@ The sentences are from FLEURS (CC BY 4.0), where the accent is a dictionary's gu
 | The recording | n | Called right | Called wrong | Says nothing | Found |
 |---|---|---|---|---|---|
 | A native, the low voice | 95 | 58.9% | 2.1% | 38.9% | |
-| A native, the high voice | 305 | 62.0% | 2.3% | 35.7% | |
-| **Another accent, and right** | 400 | 64.5% | **0.5%** | 35.0% | |
-| The same, noise 20 dB under the voice | 376 | 61.4% | 2.9% | 35.6% | |
-| 10 dB | 376 | 59.0% | 3.2% | 37.8% | |
-| 5 dB | 376 | 37.0% | 3.7% | 59.3% | |
-| As loud as the voice | 376 | 9.3% | 2.7% | 88.0% | |
+| A native, the high voice | 305 | 54.8% | 2.0% | 43.3% | |
+| **Another accent, and right** | 400 | 60.0% | **0.2%** | 39.8% | |
+| The same, noise 20 dB under the voice | 376 | 55.6% | 2.1% | 42.3% | |
+| 10 dB | 376 | 52.9% | 2.4% | 44.7% | |
+| 5 dB | 376 | 30.6% | 1.6% | 67.8% | |
+| As loud as the voice | 376 | 8.8% | 1.1% | 90.2% | |
 | Only noise, or silence | 752 | 0% | 0% | 100% | |
-| Cut off halfway | 376 | 0.3% | 0.3% | 99.5% | |
+| Cut off halfway | 376 | 0.3% | 0% | 99.7% | |
 | Another word | 400 | 0% | 0% | 100% | |
-| **The voice falls in the wrong place** | 198 | 2.0% | 56.1% | 41.9% | 55.6%, on the right mora in 99.1% of them |
-| A long vowel, っ or ん cut short | 177 | 43.5% | 29.4% | 27.1% | 24.9% |
-| A plain mora held | 273 | 22.3% | 24.2% | 53.5% | 19.4% |
-| A mora stressed | 273 | 27.5% | 16.8% | 55.7% | 12.1% |
+| **The voice falls in the wrong place** | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
+| A long vowel, っ or ん cut short | 177 | 40.7% | 20.3% | 39.0% | 15.8% |
+| A plain mora held | 273 | 19.8% | 12.5% | 67.8% | 9.2% |
+| A mora stressed | 273 | 24.5% | 7.7% | 67.8% | 5.1% |
 | A whole sentence by a native | 109 | 0% | 4.6% | 95.4% | |
 
-So a word whose pitch is wrong is told as wrong about every second time, then nearly always with the right mora, and passes as right once in fifty.
+So a word whose pitch is wrong is told as wrong four times out of ten, then nearly always with the right mora, and passes as right once or twice in a hundred.
 A wrong length or stress is mostly missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
+Many of these recordings are cut so close to the voice that the stricter rule holds for them. Where there is a moment of room
+around the voice, as in his own clips, more is told: before that rule stood for them, 55.6% of the misplaced falls and 0.5% false ones.
 
 A recording by a native that is called wrong is mostly one where the dictionary and the speaker differ: 後ろ is listed flat and
 the narrator's voice plainly falls after ろ. The row where the accent is known for certain, "another accent, and right", is
@@ -98,7 +102,7 @@ the tailnet only, on port 8761.
 |---|---|
 | `POST /judge` | A wav, or raw 16 bit mono at 16 kHz, with `X-Line`, percent-encoded JSON `{line, contour}`. Answers `{verdict, why, phrases, problems}`. |
 | `POST /say` | `{line, contour}`, answers the line said right as a wav, 422 when there is no version it is sure of. |
-| `GET /health` | Whether the models are loaded, and the memory. |
+| `GET /health` | `{ok, loaded, waiting}`: whether the models are in memory, and how many requests are in hand. |
 
 Four requests may wait and the next is told 503. The unit has a hard limit of 700 MB and one and a half cores. After a quarter of an
 hour without a request the process ends and systemd starts an empty one, which takes 100 MB.

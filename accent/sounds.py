@@ -25,6 +25,10 @@ for _small, _vowel in zip("ぁぃぇぉ", "aieo"):
     TABLE["ふ" + _small], TABLE["ゔ" + _small] = ["f", _vowel], ["v", _vowel]
 
 
+class Unsaid(ValueError):
+    """There is no version of a line that is sure to be right."""
+
+
 class Unknown(ValueError):
     """A mora the aligner has no sound for."""
 

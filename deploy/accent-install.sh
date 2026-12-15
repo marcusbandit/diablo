@@ -6,7 +6,10 @@
 set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 dest="$HOME/.local/share/diablo-accent"
+LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
+[ -f "$LOCAL_ENV" ] && . "$LOCAL_ENV"
 models="${DIABLO_ACCENT_MODELS:-$dest/models}"
+natives="${DIABLO_ACCENT_NATIVES:-$dest/natives/lib/ogg}"
 pydomino="https://raw.githubusercontent.com/DwangoMediaVillage/pydomino/4930396642fdd85618884c7a209218a628fd3c34"
 kanjium="https://raw.githubusercontent.com/mifunetoshiro/kanjium/685d4d723d6d20bf9beb169103aeac188eb067ad"
 
@@ -25,13 +28,14 @@ fetch accents.txt "$kanjium/data/source_files/raw/accents.txt" 8bd0dd127dab32cee
 
 command -v uv >/dev/null || { echo "accent-install: needs uv" >&2; exit 1; }
 words="https://github.com/tofugu/japanese-vocabulary-pronunciation-audio"
-if [ ! -d "$dest/natives/lib/ogg" ]; then
+if [ ! -d "$natives" ]; then
   rm -rf "$dest/natives.part"
   git clone -q --filter=blob:none --no-checkout "$words" "$dest/natives.part"
   git -C "$dest/natives.part" sparse-checkout set lib/ogg
   git -C "$dest/natives.part" checkout -q 9725e0e7d628ab616e8b14e126d3daa33eba8d36
-  rm -rf "$dest/natives.part/.git"
-  mv "$dest/natives.part" "$dest/natives"
+  mkdir -p "$(dirname "$natives")"
+  mv "$dest/natives.part/lib/ogg" "$natives"
+  rm -rf "$dest/natives.part"
 fi
 mkdir -p "$dest/accent" "$HOME/.config/systemd/user"
 cp "$repo"/accent/*.py "$repo"/accent/*.json "$dest/accent/"

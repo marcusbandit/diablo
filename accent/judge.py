@@ -117,14 +117,14 @@ def _stressed(said, track, high, timed):
 
 
 def _noise(track, said):
-    """How far the voice stands above what is around it, in dB."""
+    """How far the voice stands above what is around it, in dB, or None for a recording cut so close that nothing is."""
     start, end = said[0][1][0][1], said[-1][1][-1][2]
     inside = (track.at >= start) & (track.at <= end)
     around = track.loud[(track.at < start - 0.05) | (track.at > end + 0.05)]
     voice = track.loud[inside & np.isfinite(track.height)]
     if not len(voice):
         return 0.0
-    return float(np.median(voice) - np.percentile(around, 25)) if len(around) >= 4 else 99.0
+    return round(float(np.median(voice) - np.percentile(around, 25)), 1) if len(around) >= 4 else None
 
 
 def _none(why, **more):
@@ -134,7 +134,8 @@ def _none(why, **more):
 def judge(audio, contour, tools, accepted=None, strict=False):
     """The verdict on a recording (float32, 16 kHz) of the line with this contour. accepted gives, phrase by phrase, the
     accents that are right beside the contour's own, or None where no dictionary backs that one: such a phrase is never
-    called wrong. strict is for a line of several phrases, where the fall is harder to place."""
+    called wrong. strict asks for more certainty: it is on for
+    a line of several phrases, where the fall is harder to place, and where nothing around the voice tells the noise."""
     seconds = len(audio) / 16000
     if seconds < SHORT_S:
         return _none("short")
@@ -157,12 +158,12 @@ def judge(audio, contour, tools, accepted=None, strict=False):
     track = tools.tracker.track(audio)
     if not np.isfinite(track.height).any():
         return _none("quiet", misfit=misfit)
-    clear = round(_noise(track, said), 1)
+    clear = _noise(track, said)
     measured = {"misfit": misfit, "clear": clear, "agree": round(track.agree, 2), "voice": round(track.middle, 1)}
-    if clear < NOISE_DB or track.agree < AGREE:
+    if clear is not None and clear < NOISE_DB or track.agree < AGREE:
         return _none("noise", **measured)
 
-    strict = strict or len(contour) > 1
+    strict = strict or len(contour) > 1 or clear is None
     high, line = heights(said, track), curve(said, track)
     timed, held = beats.beats(said, tools.beats), beats.held(said)
     stressed, doubt = _stressed(said, track, high, timed)

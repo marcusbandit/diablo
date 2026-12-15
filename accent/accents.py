@@ -11,6 +11,7 @@ import functools
 import re
 
 KANA = re.compile("[ァ-ヶ]")
+SPOKEN = re.compile("[ぁ-ゖー]")
 STAYS = ("が", "を", "は", "も", "に", "へ", "で", "と", "の", "から", "まで", "か", "ね", "よ")
 FALLS = ("です", "でした", "でしょう", "だ", "だった")
 POLITE = {"ません": 2, "ましょう": 2, "まし": 1, "ます": 1}
@@ -48,11 +49,13 @@ class Accents:
         return ()
 
     def words(self, line):
-        """[(surface, reading, kind, whether it is in its dictionary form, its accents)] of a line."""
+        """[(surface, reading, kind, whether it is in its dictionary form, its accents)] of a line, without its punctuation."""
         out = []
         for one in self.tagger(line):
             of = one.feature
             reading = hiragana(of.kana or one.surface)
+            if not SPOKEN.search(reading):
+                continue
             held = tuple(int(part) for part in str(of.aType or "").split(",") if part.strip().isdigit())
             plain = of.pos1 not in BENDS or one.surface == of.orthBase
             out.append((one.surface, reading, of.pos1, plain, tuple(dict.fromkeys(held + self.find(one.surface, reading)))))
@@ -79,7 +82,7 @@ class Accents:
         return out
 
     def _phrase(self, words, accent, size):
-        polite = next((at for at, one in enumerate(words) if at and one[0].startswith(tuple(POLITE)) and words[at - 1][2] in BENDS), 0)
+        polite = next((at for at, one in enumerate(words) if at and "".join(part[0] for part in words[at:]).startswith(tuple(POLITE)) and words[at - 1][2] in BENDS), 0)
         if polite:
             end = "".join(one[0] for one in words[polite:])
             stem = sum(count(one[1]) for one in words[:polite])
@@ -110,7 +113,10 @@ class Accents:
     @staticmethod
     def _with(accent, long, tail):
         """The accent of a word with what follows it: one that falls keeps its place, and after a flat word です
-        brings a fall of its own."""
+        brings a fall of its own. A fall on the last mora goes before の in most words, 男の, and stays in some, so
+        there it is not known."""
+        if accent == long and tail.startswith("の"):
+            return None
         if accent or not tail:
             return accent
         if tail.startswith(FALLS[:3]):

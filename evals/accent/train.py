@@ -5,15 +5,18 @@ sentences. A dictionary is not what a speaker did: a label that a model trained 
 absurd is left out, and so is one of a sentence, whose accents are Open JTalk's guess. Nothing of the held-out fifth of
 the words is used, for the pitch or for the lengths."""
 
+import inspect
 import json
 import pickle
 import zlib
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import numpy as np
 
-from accent import beats, falls, judge
+from accent import align, beats, falls, judge, sounds, track
+from accent import alter as altering
 
 from . import alter, data
 
@@ -48,9 +51,16 @@ def _all(work, jobs):
         return [one for one in pool.map(work, jobs, chunksize=20) if one]
 
 
+def _measured():
+    """A name for how recordings are measured now: the code that does it and the phoneme model."""
+    files = [Path(one.__file__) for one in (align, sounds, track, altering, alter)] + [data.MODELS / "phonemes.onnx"]
+    parts = [file.read_bytes() for file in files] + [inspect.getsource(one).encode() for one in (judge.heights, judge._rhyme, data.read, data.one_phrase)]
+    return f"{zlib.crc32(b''.join(parts)):08x}"
+
+
 def kept(name, make):
-    """What make() gives, from the cache when it was made before."""
-    file = data.CACHE / f"{name}.pickle"
+    """What make() gives, from the cache when it was made before with the same measuring."""
+    file = data.CACHE / f"{name}-{_measured()}.pickle"
     if not file.exists():
         file.write_bytes(pickle.dumps(make()))
     return pickle.loads(file.read_bytes())

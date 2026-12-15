@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import alter, judge
+from .sounds import Unsaid
 
 SPEED = 0.85
 LOUD = 0.7
@@ -21,10 +22,6 @@ ROOM_S = 0.12
 MIDDLE = 190.0
 LOW, HIGH, FALLEN = -2.5, 2.5, -4.0
 SINKS = 0.35
-
-
-class Unsaid(ValueError):
-    """There is no version of the line that is sure to be right."""
 
 
 def tune(contour):
