@@ -376,12 +376,37 @@ class TestSlots(unittest.TestCase):
         self.assertIn("ahead 2 dropped", self.order)
 
     def test_nothing_made_ahead_starts_while_a_spoken_line_waits_to_try_again(self):
-        resting = threading.Thread(target=self.places.rest, args=(slots.Turn(), 0.3), daemon=True)
+        spoken = slots.Turn()
+        resting = threading.Thread(target=self.places.rest, args=(spoken, 0.3), daemon=True)
         resting.start()
         time.sleep(0.05)
         started = self.hold("ahead", slots.Turn(ahead=True))
         self.assertFalse(started.wait(0.1))
+        resting.join(2)
+        self.places.settle(spoken)
         self.assertTrue(started.wait(2))
+
+    def test_nothing_made_ahead_starts_beside_a_spoken_line_tried_again(self):
+        spoken = slots.Turn()
+        resting = threading.Thread(target=self.places.rest, args=(spoken, 0.1), daemon=True)
+        resting.start()
+        time.sleep(0.02)
+        started = self.hold("ahead", slots.Turn(ahead=True))
+        resting.join(2)
+        self.assertFalse(started.wait(0.1))
+        self.assertTrue(self.hold("spoken", spoken).wait(2))
+        self.assertFalse(started.wait(0.1))
+        self.assertEqual(self.order, ["spoken"])
+        self.places.settle(spoken)
+        self.assertTrue(started.wait(2))
+
+    def test_a_line_given_up_lets_the_lines_made_ahead_go(self):
+        with mock.patch.object(fishaudio, "PLACES", self.places), \
+                mock.patch.object(fishaudio, "_by_tier", side_effect=fishaudio.Error("refused", 400)), \
+                mock.patch.object(fishaudio, "retry_in", side_effect=[0.01, None]):
+            with self.assertRaises(fishaudio.Error):
+                fishaudio.speak("Hello.", "key", "voice")
+        self.assertTrue(self.hold("ahead", slots.Turn(ahead=True)).wait(2))
 
 
 class TestBank(unittest.TestCase):

@@ -351,28 +351,32 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
     them would say the line."""
     turn = turn or slots.Turn()
     asked, first_refusal, tries, broke = time.monotonic(), None, 0, False
-    while True:
-        tries += 1
-        try:
-            with PLACES.place(turn):
-                began = time.monotonic()
-                said = _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now, volume)
-            if stats is not None:
-                stats.update(tries=tries, waited_s=began - asked)
-            return said
-        except (Error, httpx.TransportError) as error:
-            broke = broke or getattr(error, "unpaid", False)
-            first_refusal = first_refusal or time.monotonic()
-            wait = retry_in(error, tries, time.monotonic() - first_refusal)
-            if wait is None:
-                if broke and isinstance(error, Error):
-                    error.credits = True
-                raise
-            log.info("fish refused a line in passing (%s), trying again in %.2f s",
-                     getattr(error, "status", None) or type(error).__name__, wait)
-            if getattr(error, "retry_after", None):
-                PLACES.shut(error.retry_after)
-            PLACES.rest(turn, wait)
+    try:
+        while True:
+            tries += 1
+            try:
+                with PLACES.place(turn):
+                    began = time.monotonic()
+                    said = _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now,
+                                    volume)
+                if stats is not None:
+                    stats.update(tries=tries, waited_s=began - asked)
+                return said
+            except (Error, httpx.TransportError) as error:
+                broke = broke or getattr(error, "unpaid", False)
+                first_refusal = first_refusal or time.monotonic()
+                wait = retry_in(error, tries, time.monotonic() - first_refusal)
+                if wait is None:
+                    if broke and isinstance(error, Error):
+                        error.credits = True
+                    raise
+                log.info("fish refused a line in passing (%s), trying again in %.2f s",
+                         getattr(error, "status", None) or type(error).__name__, wait)
+                if getattr(error, "retry_after", None):
+                    PLACES.shut(error.retry_after)
+                PLACES.rest(turn, wait)
+    finally:
+        PLACES.settle(turn)
 
 
 def _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now, volume):
