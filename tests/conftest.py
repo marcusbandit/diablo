@@ -5,6 +5,7 @@ from pathlib import Path
 # Tests never read this box's own values: no local.env, a made-up tailnet and home subnet.
 os.environ["DIABLO_LOCAL_ENV"] = "/nonexistent/diablo-local.env"
 os.environ["DIABLO_HUB_CONFIG"] = "/nonexistent/hub.toml"
+os.environ["DIABLO_HEARING"] = "/nonexistent/diablo-hearing.txt"
 os.environ["DIABLO_TAILNET"] = "tailnet.example.ts.net"
 os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
 os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@example.com"

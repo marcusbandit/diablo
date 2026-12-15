@@ -20,7 +20,7 @@ import time
 
 import httpx
 
-from . import answers, hearing, japanesefirst, settings, usage
+from . import answers, coach, hearing, japanesefirst, settings, usage
 
 log = logging.getLogger("diablo.stt")
 
@@ -190,16 +190,16 @@ def _content_type(filename):
 
 def _keyterms():
     terms = []
-    for rule in hearing.rules():
-        term = re.sub(r"[<>{}\[\]\\]", "", rule["right"]).strip()
+    for right in hearing.terms():
+        term = re.sub(r"[<>{}\[\]\\]", "", right).strip()
         if term and len(term) <= 50 and len(term.split()) <= 5 and term not in terms:
             terms.append(term)
     return terms[:KEYTERMS_MAX]
 
 
-def _request(b, filename, language="", words=()):
+def _request(b, filename, language="", words=(), prompt=""):
     """URL, headers and form fields for one clip, in the backend's own dialect. language tells it what
-    is spoken and words what it may hear."""
+    is spoken and words what it may hear. prompt is the listed names, for a Whisper backend."""
     if b["kind"] == "elevenlabs":
         fields = [("model_id", b["model"]), ("tag_audio_events", "false")]
         fields += [("language_code", language)] if language else []
@@ -208,12 +208,13 @@ def _request(b, filename, language="", words=()):
         return f"{b['base_url']}/speech-to-text", {"xi-api-key": b["api_key"]}, fields
     fields = [("model", b["model"])]
     fields += [("language", language)] if language else []
-    fields += [("prompt", "\u3001".join(words))] if words else []
+    prompt = "\u3001".join(words) if words else prompt
+    fields += [("prompt", prompt)] if prompt else []
     return f"{b['base_url']}/audio/transcriptions", _auth(b), fields
 
 
-def _post(b, data, filename, language="", words=()):
-    url, headers, fields = _request(b, filename, language, words)
+def _post(b, data, filename, language="", words=(), prompt=""):
+    url, headers, fields = _request(b, filename, language, words, prompt)
     response = httpx.post(
         url,
         headers=headers,
@@ -234,11 +235,22 @@ def _post(b, data, filename, language="", words=()):
     return str(body.get("text", "")).strip(), _language(body.get("language") or body.get("language_code")), model
 
 
+def _biased(b, data, filename):
+    """One plain reading, with Whisper told the listed names. Not in coach mode, where a prompt in
+    Latin letters would pull his Japanese away from its own script. A reading that is only the
+    prompt read back is taken again without it."""
+    told = "" if b.get("kind") == "elevenlabs" or coach.coaching() else hearing.prompt()
+    if not told:
+        return _post(b, data, filename)
+    heard = _post(b, data, filename, prompt=told)
+    return _post(b, data, filename) if hearing.echoes(heard[0], told) else heard
+
+
 def _heard(b, data, filename, expect, meaning, readings=None):
     """(text, language, model) from one backend. While expect, the Japanese asked for, is open, the
     clip is heard as Japanese, and as English too, so what was plainly English stays so."""
     if not expect:
-        return _post(b, data, filename)
+        return _biased(b, data, filename)
 
     def told():
         try:

@@ -1,6 +1,8 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -57,6 +59,59 @@ class TestNameInContext(unittest.TestCase):
     def test_a_capital_rule_is_kept_as_written(self):
         table = hearing.parse("iPhone = i phone")
         self.assertEqual(hearing.fix("I phone is dead", table), "iPhone is dead")
+
+
+class TestPlaceNames(unittest.TestCase):
+    table = hearing.parse((Path(__file__).resolve().parent.parent / "hub" / "hearing.example.txt").read_text())
+
+    def test_a_split_name_before_its_second_word(self):
+        self.assertEqual(hearing.fix("drive to tender centrum", self.table), "drive to T\u00f8nder Centrum")
+
+    def test_the_same_words_elsewhere_stay(self):
+        for said in ("cook it until tender", "the tender offer is in the data center", "is the meat tender or not"):
+            self.assertEqual(hearing.fix(said, self.table), said)
+
+    def test_a_word_alone_on_the_list_of_mishearings(self):
+        self.assertEqual(hearing.fix("the ferry from Aerosko bing", self.table), "the ferry from \u00c6r\u00f8sk\u00f8bing")
+
+    def test_japanese_stays_as_it_was(self):
+        for said in ("What does \u306f\u306a mean?", "\u99c5\u306f\u3069\u3053\u3067\u3059\u304b", "I said tenki, is that weather?"):
+            self.assertEqual(hearing.fix(said, self.table), said)
+
+
+class TestListedFile(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "hearing.txt"
+        for patch in (mock.patch.object(hearing, "PATH", self.path),
+                      mock.patch.object(hearing.settings, "get", lambda key: self.setting)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.setting = ""
+
+    def test_no_file_means_no_rules_and_no_prompt(self):
+        self.assertEqual((hearing.rules(), hearing.terms(), hearing.prompt()), ([], [], ""))
+
+    def test_the_file_joins_the_setting_and_is_read_again(self):
+        self.setting = "Zorvane = Sore Vane"
+        self.path.write_text("# places\nPlimbeck = plim back\nQuorle\n", encoding="utf-8")
+        self.assertEqual(hearing.fix("sore vane to plim back"), "Zorvane to Plimbeck")
+        self.assertEqual(hearing.terms(), ["Zorvane", "Plimbeck", "Quorle"])
+        self.assertEqual(hearing.prompt(), "Names that may come up: Plimbeck, Quorle.")
+        self.path.write_text("Quorle = coral\n", encoding="utf-8")
+        self.assertEqual(hearing.fix("coral"), "Quorle")
+
+    def test_the_prompt_stays_short_and_holds_no_address(self):
+        self.path.write_text("sam@example.com\n" + "\n".join(f"Placename{n:03d}" for n in range(200)), encoding="utf-8")
+        self.assertLessEqual(len(hearing.prompt()), hearing.PROMPT_CHARS)
+        self.assertNotIn("@", hearing.prompt())
+
+    def test_the_prompt_read_back_is_known(self):
+        told = "Names that may come up: Zorvane, Plimbeck, Quorle."
+        self.assertTrue(hearing.echoes("Names that may come up.", told))
+        self.assertFalse(hearing.echoes("Zorvane Plimbeck", told))
+        self.assertFalse(hearing.echoes("take me to Zorvane and Quorle", told))
 
 
 if __name__ == "__main__":
