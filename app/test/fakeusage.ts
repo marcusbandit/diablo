@@ -1,4 +1,4 @@
-export const USAGE_MODES = ["full", "calm", "empty", "unpriced", "failed", "out", "down", "slow", "old", "setup"] as const;
+export const USAGE_MODES = ["full", "calm", "empty", "unpriced", "failed", "out", "down", "slow", "old", "setup", "weekly"] as const;
 export type UsageMode = (typeof USAGE_MODES)[number];
 
 type Rates = { id: string; name: string; word: string; state: string; cost: number; tokens: number; calls: number; every: number; models: [string, number][] };
@@ -85,7 +85,7 @@ export function usageReport(days: number, mode: UsageMode = "full", now = Date.n
   const five = { label: "5 hour window", left: mode === "out" ? 0 : 0.31, amount: null, unit: "percent", resets_at: now + 2.2 * 3600, starts_at: now - 2.8 * 3600, even: 0.44, renews: false, state: mode === "out" ? "out" : "ok" };
   const credit = (label: string, left: number, max: number, unit: string, renews: boolean) => ({ label, left: left / max, amount: left, unit, resets_at: null, starts_at: null, even: null, renews, state: left <= 0 ? "out" : "ok" });
   const limits: Record<string, unknown[]> = {
-    claude: [five, week],
+    claude: mode === "weekly" ? [week] : [five, week],
     openrouter: mode === "failed" ? [] : [credit("Credit", 11.4, 14, "usd", true)],
     cartesia: [{ ...credit("Plan credits this period", mode === "out" ? 0 : 61_500, 100_000, "characters", false), resets_at: midnight + 9 * 86400, starts_at: midnight - 21 * 86400, even: 0.3 }],
     fish: [credit("Credit", 18.2, 30, "usd", true)],
@@ -116,6 +116,7 @@ export function usageReport(days: number, mode: UsageMode = "full", now = Date.n
         call_word: s.word,
         unplaced: extra,
         limits: shownLimits,
+        unread: mode === "weekly" && s.id === "claude" ? [{ name: "five_hour", label: "5 hour window" }] : [],
         balance: mode === "calm" && s.id === "fish" ? { amount: 18.2, unit: "usd" } : null,
         models: none ? [] : [...s.models.map(([model, share]) => ({ model, calls: Math.max(1, Math.round(calls * share)), tokens: Math.round(sum(s.id, "tokens") * share), cost: cost === null ? null : round(cost * share), cost_state: state })), ...(extra ? [{ model: null, calls: 0, tokens: 0, cost: extra, cost_state: "exact" }] : [])],
       },

@@ -356,13 +356,13 @@ export function Trend({ dots, ink, labels, height = 130, whole = true, format, o
 }
 
 /** A length against a full track, with an optional tick where it usually stands or should stand. */
-export function Meter({ share, tick, tickInk = color.text, ink, height = 8 }: { share: number; tick?: number | null; tickInk?: string; ink: string; height?: number }) {
+export function Meter({ share, tick, tickInk = color.text, tickEdge, edge, ink, height = 8 }: { share: number; tick?: number | null; tickInk?: string; tickEdge?: string; edge?: string | null; ink: string; height?: number }) {
   return (
     <View style={{ height: height + 6, justifyContent: "center" }}>
-      <View style={{ height, borderRadius: height / 2, backgroundColor: color.press, overflow: "hidden" }}>
+      <View style={{ height, borderRadius: height / 2, backgroundColor: color.press, overflow: "hidden", borderWidth: edge ? 2 : 0, borderColor: edge ?? undefined }}>
         <View style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%`, height, borderRadius: height / 2, backgroundColor: ink }} />
       </View>
-      {tick !== null && tick !== undefined ? <View style={{ position: "absolute", left: `${Math.max(0, Math.min(1, tick)) * 100}%`, marginLeft: -1.5, width: 3, top: 0, bottom: 0, borderRadius: 1.5, backgroundColor: tickInk }} /> : null}
+      {tick !== null && tick !== undefined ? <View style={{ position: "absolute", left: `${Math.max(0, Math.min(1, tick)) * 100}%`, marginLeft: tickEdge ? -2.5 : -1.5, width: tickEdge ? 5 : 3, top: 0, bottom: 0, borderRadius: 2.5, backgroundColor: tickInk, borderWidth: tickEdge ? 1 : 0, borderColor: tickEdge ?? undefined }} /> : null}
     </View>
   );
 }

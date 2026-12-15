@@ -5,8 +5,8 @@ import { runOnJS } from "react-native-reanimated";
 import Svg, { Circle, Line, Path } from "react-native-svg";
 
 import { S } from "../strings";
-import { color, font, radius, service as tint, space, type } from "../tokens";
-import { across, type Chart, type Counted, heightOn, logScale, runs, type Service, type Slot, slots, slotText, ticks } from "../usage";
+import { color, font, radius, space, type } from "../tokens";
+import { across, type Chart, type Counted, heightOn, logScale, runs, type Service, type Slot, slots, slotText, ticks, tintOf } from "../usage";
 
 const FOOT = 24;
 const TOP = 10;
@@ -19,7 +19,7 @@ const DAY_TICK = 40;
 const BLANK = 72;
 const tabular = { fontVariant: ["tabular-nums"] } as const;
 
-export const tintOf = (id: string) => tint[id] ?? color.sub;
+export { tintOf };
 
 function Reading({ slot, metric, width, left, right }: { slot: Slot; metric: Counted; width: number; left?: number; right?: number }) {
   return (

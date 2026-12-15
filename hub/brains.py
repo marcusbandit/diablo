@@ -1010,7 +1010,7 @@ def record_limits(info):
         merged.update({key: info[key] for key in ("status", "resetsAt", "utilization") if info.get(key) is not None})
         windows[named] = merged
     try:
-        settings.set_setting("limits.claude", json.dumps({"windows": windows, "at": time.time()}))
+        settings.set_setting("limits.claude", json.dumps({**stored, "windows": windows, "at": time.time()}))
     except Exception:
         logger.exception("could not store the usage limits")
 

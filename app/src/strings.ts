@@ -421,6 +421,8 @@ export const S = {
     pace: { fast: "On pace to run out", slow: "Room to spare" },
     state: { near: "Nearly used up", out: "Used up" },
     noLimits: "No limits to show",
+    notReported: "Not reported",
+    notReportedWhy: "Claude gives no figure right now. Shows here when reported.",
     failed: (name: string, why: string) => `${name} ${why}.`,
     failedSince: (name: string, why: string, when: string) => `${name} ${why}. Numbers from ${when}.`,
     empty: "Nothing used yet, sir.",
