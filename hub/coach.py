@@ -54,6 +54,17 @@ GLUE = re.compile("です|[はがをにのともかでね。、？！]")
 _ON = ("on", "1", "true", "yes")
 _lock = threading.RLock()
 
+# Session types: the coach picks one when a session starts.
+LEARNING = "learning"  # new words plus review (like now)
+SPEAKING = "speaking"  # almost no new words, questions from known words asked English to Japanese
+SESSION_TYPES = (LEARNING, SPEAKING)
+SPEAKING_MIN = 8  # at least this many yellow/green words to run a speaking session
+SPEAKING_ODDS_BASE = 0.15  # base chance of a speaking session
+SPEAKING_ODDS_MAX = 0.5  # max chance once he has many solid words
+SPEAKING_RAMP = 30  # how many solid words until max odds
+SPEAKING_GAP = 2  # wait this many learning sessions before another speaking session
+RECENT_SESSIONS = 10  # how many past sessions to check for recent mix
+
 
 def coaching(get=settings.get):
     return str(get("japanese.coach") or "off").strip().lower() in _ON
@@ -340,6 +351,55 @@ def pace(held=None):
 
 def _green(held):
     return list(dict.fromkeys(word for side in held.values() for word, card in side.items() if card["colour"] == green.GREEN))
+
+
+def _solid(held):
+    """Words solid enough to speak from: yellow or green."""
+    return list(dict.fromkeys(word for side in held.values() for word, card in side.items()
+                              if card["colour"] in (green.GREEN, green.YELLOW)))
+
+
+def session_type(held=None, recent=None, rng=None, now=None):
+    """The session type to start: LEARNING or SPEAKING. Decides from how many words are solid enough to say,
+    how many said cards are due, and the recent mix of sessions.
+
+    Early on (few solid words) it mostly chooses learning with a short speaking session now and then.
+    As his known list grows, speaking sessions become more likely. After a speaking session, wait at
+    least SPEAKING_GAP learning sessions before another. A speaking session needs at least SPEAKING_MIN
+    eligible words to fill it without repeating heavily."""
+    import random
+    rng = rng or random
+    now = time.time() if now is None else now
+    held = held or cards()
+
+    solid = _solid(held)
+    if len(solid) < SPEAKING_MIN:
+        return LEARNING
+
+    # Count recent sessions of each type
+    recent = recent if recent is not None else db.coach_sessions(RECENT_SESSIONS)
+    types = [row["state"].get("session_type", LEARNING) for row in recent if row.get("ended")]
+
+    # Wait at least SPEAKING_GAP learning sessions after a speaking session
+    # (but allow speaking if there have been no sessions yet)
+    if types:
+        since_speaking = next((i for i, t in enumerate(types) if t == SPEAKING), len(types))
+        if since_speaking < SPEAKING_GAP:
+            return LEARNING
+
+    # How many said cards are due? More due = more reason for a speaking session
+    said_due = len(due_cards(now, SAID, held))
+
+    # Odds ramp up as he learns more words
+    solid_count = len(solid)
+    ramp = min(1.0, solid_count / SPEAKING_RAMP)
+    odds = SPEAKING_ODDS_BASE + (SPEAKING_ODDS_MAX - SPEAKING_ODDS_BASE) * ramp
+
+    # Boost odds when many said cards are due
+    if said_due >= 5:
+        odds = min(SPEAKING_ODDS_MAX + 0.1, odds + 0.1)
+
+    return SPEAKING if rng.random() < odds else LEARNING
 
 
 def green_words(get=settings.get):

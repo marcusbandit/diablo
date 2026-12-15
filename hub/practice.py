@@ -324,16 +324,21 @@ def _line_for(card, held, used, rng, may=lambda word: True):
     return alone or _of_card(card)
 
 
-def choose(state, now, rng=random):
+def choose(state, now, rng=random, held=None):
     """The next question. A missed word that is to come back goes first. Then it is the few words he is
     working on, with every REVIEW_EVERY question one of the others that is due, a new word when its turn has
-    come, and now and then something to say in Japanese. A red word that is not among the few waits."""
-    held = coach.cards()
+    come, and now and then something to say in Japanese. A red word that is not among the few waits.
+
+    In a speaking session: almost no new words, questions drawn from words he already knows (yellow/green),
+    asked English to Japanese, with echo only as a fallback after a miss.
+    In a learning session: nudge the mix a bit toward speaking for words that qualify."""
+    held = held or coach.cards()
     used = state["used"][-RECENT_LINES:]
     tired = state.get("rest", [])
     done = [word for word, one in state["words"].items() if one["stuck"]] + tired
     pool = state["pool"] = coach.working(held, state["pool"], done, now)
     again = sorted(state["again"], key=lambda back: back["at"])
+    session_type = state.get("session_type", coach.LEARNING)
 
     def returning(ready):
         for back in again:
@@ -381,6 +386,21 @@ def choose(state, now, rng=random):
                 return _item(source, answers.SAY_AFTER if failed else answers.SAY, card["word"], colour=card["colour"])
         return None
 
+    def speaking_solid():
+        """Speaking from solid (yellow/green) words only, for a speaking session. Due said cards first,
+        then any solid word that qualifies."""
+        solid = [card for word, card in heard.items() if card["colour"] in (green.GREEN, green.YELLOW) and word not in skip]
+        due = [card for card in coach.due_cards(now, coach.SAID, held) if card["word"] not in skip
+               and card["colour"] in (green.GREEN, green.YELLOW)]
+        # Shuffle to avoid always asking the same words
+        rng.shuffle(solid)
+        for card in due + solid:
+            source = _line_for(dict(card, box=0), held, skip, rng)
+            if source:
+                failed = card["how"] == coach.SAID and (card["last_wrong"] or 0) > (card["last_right"] or 0)
+                return _item(source, answers.SAY_AFTER if failed else answers.SAY, card["word"], colour=card["colour"])
+        return None
+
     def replying():
         if coach.reach(held) < 1:
             return None
@@ -396,6 +416,32 @@ def choose(state, now, rng=random):
     def resting():
         return listening(sorted(heard.values(), key=lambda card: card.get("last_right") or 0))
 
+    # Speaking session: almost all questions are speaking from solid words
+    if session_type == coach.SPEAKING:
+        # First check returning words
+        found = returning(lambda back: state["count"] - back.get("count", 0) >= APART)
+        if found:
+            return found
+        # Mostly speaking, with occasional review by ear (10%) and rare new word (5%)
+        roll = rng.random()
+        if roll < 0.05 and state["since_new"] + 1 >= coach.pace(held):
+            found = new()
+            if found:
+                return found
+        if roll < 0.15:
+            # Review by ear to mix it up
+            found = reviewing() or resting()
+            if found:
+                return found
+        # Main path: speaking solid words
+        for make in (speaking_solid, replying, speaking, reviewing, resting):
+            found = make()
+            if found:
+                return found
+        # Fallback to new word if nothing else
+        return new() or resting()
+
+    # Learning session: original behavior (speaking chance remains at 40%)
     if state["since_new"] + 1 >= coach.pace(held):
         found = new()
         if found:
@@ -535,6 +581,7 @@ def public(state, now=None):
         "meaning": item["meaning"], "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "if_known": bool(item.get("if_known")), "right": state["right"], "missed": state["missed"], "question": state["question"], "persona": state["persona"], "status": state["status"],
         "last": state.get("last"), "ahead": [state["plan"]["right"], state["plan"]["question"]] if state.get("plan") else [],
         "filler": lines.FILLER[state["persona"]][state["count"] % len(lines.FILLER[state["persona"]])],
+        "session_type": state.get("session_type", coach.LEARNING),
     }
 
 
@@ -601,8 +648,9 @@ def overheard(text, client_id=None, now=None, verdict="unheard"):
     return True
 
 
-def start(persona=None, now=None, rng=random, greet=True):
-    """Opens a session and gives its first question, or the open question when one is running."""
+def start(persona=None, now=None, rng=random, greet=True, session_type=None):
+    """Opens a session and gives its first question, or the open question when one is running.
+    session_type may be forced; otherwise the coach decides from how many words are solid enough to say."""
     now = _now(now)
     with _lock:
         session, state = _open()
@@ -612,15 +660,24 @@ def start(persona=None, now=None, rng=random, greet=True):
         past = db.coach_sessions(1)
         before = past[0]["state"] if past else {}
         left = {word for word, one in before.get("words", {}).items() if not one["stuck"]}
+        # Decide session type (uses its own rng call only when there are enough solid words)
+        held = coach.cards()
+        if session_type not in coach.SESSION_TYPES:
+            recent = db.coach_sessions(coach.RECENT_SESSIONS)
+            session_type = coach.session_type(held, recent, rng, now)
         state = {"left": bool(left & set(before.get("pool", []))), "told": {word: at for word, at in before.get("told", {}).items() if now - at < SPACED_S}, "pool": sorted(before.get("pool", []), key=lambda word: word not in left),
                  "words": {}, "persona": persona, "status": ASKING, "item": None, "asked_at": now, "silences": 0, "count": 0, "since_new": 0,
-                 "right": 0, "missed": 0, "new": [], "used": [], "again": [], "late": [], "phrases": [], "started": now, "scenes": dict(before.get("scenes", {})), "times": {}, "last": None}
-        first = choose(state, now, rng)
+                 "right": 0, "missed": 0, "new": [], "used": [], "again": [], "late": [], "phrases": [], "started": now, "scenes": dict(before.get("scenes", {})), "times": {}, "last": None,
+                 "session_type": session_type}
+        first = choose(state, now, rng, held)
         _ask(state, first, _question(first, state, rng), now, rng)
         session = db.coach_open(persona, state, now)
         if not coach.coaching():
             settings.set_setting("japanese.coach", "on")
-        said = [lines.vary(lines.START, state["phrases"], rng, persona=persona) if greet else "", state["question"]]
+        # Announce the session type after the greeting
+        greeting = lines.vary(lines.START, state["phrases"], rng, persona=persona) if greet else ""
+        type_line = lines.vary(lines.START_SPEAKING, state["phrases"], rng, persona=persona) if session_type == coach.SPEAKING else ""
+        said = [f"{greeting} {type_line}".strip() if type_line else greeting, state["question"]]
         result = _result(state, said, "start")
         _keep(session, state, said, "start", now, result=result)
     return result
@@ -1575,6 +1632,7 @@ def view():
     return {"on": True, "last": None, "session": {
         "id": session, "persona": state["persona"], "status": state["status"], "started": state["started"],
         "right": state["right"], "missed": state["missed"], "item": shown, "was": state.get("was"), "last": state.get("last"),
+        "session_type": state.get("session_type", coach.LEARNING),
         "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text,
                    "verdict": (row["meta"] or {}).get("verdict", ""), "understood": _last(row["text"], (row["meta"] or {}).get("heard", ""), "")["understood"], "client_id": row["client_id"]} for row, text in _told(db.coach_lines(session, 60), item)],
     }}
@@ -1583,7 +1641,8 @@ def view():
 def _past(row):
     state = row["state"]
     return {"id": row["id"], "started": row["started"], "ended": row["ended"], "persona": row["persona"],
-            "right": state.get("right", 0), "missed": state.get("missed", 0), "new": state.get("new", [])}
+            "right": state.get("right", 0), "missed": state.get("missed", 0), "new": state.get("new", []),
+            "session_type": state.get("session_type", coach.LEARNING)}
 
 
 def needed(now=None):

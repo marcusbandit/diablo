@@ -220,7 +220,23 @@ fallback and Telegram voice notes stay on the free ones. Only the phone sends it
 `Right = wrong, other wrong`. Every transcript the hub makes (hub/hearing.py) has the wrong
 forms replaced by the right one, whole words in any case. The phone reads the same rules from
 `GET /v1/hearing`, biases its live recognizer towards the right forms and fixes what it shows.
-Names of real people belong in this setting on the hub, never in the repo.
+Names of real people and places belong on the hub, never in the repo.
+
+The same lines can stand in `~/.config/diablo/hearing.txt` on the hub's box, the easier place for a
+long list: `hub/hearing.example.txt` shows the form, `DIABLO_HEARING` names another path, and it
+is read again on every use. The standby hub needs its own copy. A line may also be a name alone,
+which replaces nothing.
+
+The hub tells diablo-stt and Groq the file's names that open with a capital, in the Whisper prompt,
+up to 400 characters, and logs how many did not fit. The setting's names and lower case phrases
+such as `call Alex` stay out, since Whisper could write them over a noise. A reading with nothing in
+it but the prompt's words is taken again without it. Coach mode gets no such prompt, so Japanese
+keeps its own script. ElevenLabs gets the names of both as keyterms. The phone's own recognizer is
+biased only by rules with a wrong form, so a name alone does nothing there.
+
+The desk ears hear through gvoice, which has its own vocabulary in the dictation project
+(`~/Projects/voice`), in the same line form. A place name it gets wrong goes there and in
+`hearing.txt`.
 
 A new tier, such as a smaller model on nemurenai, is settings only: add its name to
 `transcription.backends` and set its keys.
