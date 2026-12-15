@@ -11,7 +11,7 @@ import numpy as np
 
 from hub import japanesefirst, localenv, personas
 
-from . import bilingual, livewords, whole
+from . import bilingual, livewords, tls, whole
 
 HALLUCINATION = re.compile(
     r"^(?:thank you(?: for watching)?|thanks for watching|bye bye?)\s*[.!?]*$",
@@ -138,7 +138,7 @@ def _ask(path, cfg, params, what="file", timeout=None, tries=3):
     for attempt in range(tries):
         try:
             response = httpx.get(f"{base}/{what}" + (f"/{path}" if what == "file" else ""), params=params,
-                                 headers={"X-Gvoice-Token": token}, timeout=timeout)
+                                 headers={"X-Gvoice-Token": token}, timeout=timeout, verify=tls.context())
             if response.status_code in BUSY:
                 raise Busy(f"daemon busy: {response.status_code}")
             response.raise_for_status()
@@ -377,6 +377,7 @@ def transcribe_via_hub(path, cfg, skip=""):
                 headers=headers,
                 content=data,
                 timeout=httpx.Timeout(45, connect=4),
+                verify=tls.context(),
             )
         except httpx.ConnectError:
             if attempt:
@@ -394,7 +395,7 @@ def dictation_status(cfg, timeout=1.0):
     if not token_path.is_file():
         raise FileNotFoundError(f"no gvoice token at {token_path}")
     response = httpx.get(f"{cfg['gvoice_base'].rstrip('/')}/status",
-                         headers={"X-Gvoice-Token": token_path.read_text().strip()}, timeout=timeout)
+                         headers={"X-Gvoice-Token": token_path.read_text().strip()}, timeout=timeout, verify=tls.context())
     response.raise_for_status()
     return response.json()
 
@@ -410,6 +411,7 @@ def is_dictating(cfg, ttl=1.0):
             f"{base}/status",
             headers={"X-Gvoice-Token": token},
             timeout=2,
+            verify=tls.context(),
         )
         response.raise_for_status()
         value = bool(response.json().get("listening", False))

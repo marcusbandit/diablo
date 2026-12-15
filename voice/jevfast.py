@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 
-from . import hubclient
+from . import hubclient, tls
 
 log = logging.getLogger("diablo.jevfast")
 
@@ -34,7 +34,7 @@ def refresh_threads():
 
             cfg = settings.get()
             response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/voice/threads",
-                                 headers={"X-Diablo-Token": cfg.get("hub_token", "")}, timeout=10)
+                                 headers={"X-Diablo-Token": cfg.get("hub_token", "")}, timeout=10, verify=tls.context())
             response.raise_for_status()
             rows = response.json().get("threads")
             if isinstance(rows, list):

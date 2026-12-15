@@ -117,6 +117,46 @@ so far to the hub (`POST /v1/ears/words`, docs/api.md).
 - In speech control only a line said to him by name shows, the same test that decides what reaches Claude.
   Dictation and "animate me" show nothing.
 
+### A line outlives a crash
+
+A crash in the middle of a long line used to take every word of it (#740). Now `voice/caught.py` writes each line, as he says
+it, to `$XDG_RUNTIME_DIR/diablo-ears`: the sound, and beside it who it was for and the words so far. That folder is memory,
+readable by his user alone and gone when he logs out. Without it nothing is kept; a line never goes to the disk instead.
+
+- The files go the moment the line is handled: the hub has the request, or the turn ended any other way. A dictation keeps
+  the text of its closed pieces and lets their sound go.
+- What is there when the ears start was cut off. `ears.recover` checks it is his voice, has it written down on this box,
+  with no cloud behind it, puts the words on a card and asks whether to go on. The question never repeats his words, since
+  others may be in the room. Nothing runs on them by itself.
+- "Yes" or "go on" sends the line as the request it was, under the same locked screen and guest rules as any other; the rest
+  of the sentence is added to it; "no" lets it go. A dictation is typed instead, never on a locked screen. Once he asks for
+  something else the line is let go and only the card stays.
+- When nothing could be read of it he is told the line is lost. Speech control talk that was not to him by name is never
+  shown, and a practice answer is shown and asked for again.
+- The line and its card go when he has answered, and after 10 minutes (`caught.KEEP_S`) whatever happens. The card is in
+  `presence.json` like every other card, until then.
+
+### Memory
+
+The ears hold about 840 MB when warm and may use 2000M (`deploy/diablo-ears.service`). The old cap of 1500M killed them at
+1496 MB, in the middle of a long line. What drove it up, measured away from the desk with the same load, speeded up:
+
+| | Before | Now |
+|---|---|---|
+| Voice check of a 480 s line, at its peak | +479 MB | +163 MB |
+| 240 replies with 300 s lines between them, at the peak | 911 MB | 689 MB |
+| The same run, at its end | 524 MB | 417 MB |
+
+- The voice check ran a whole line through the model at once, after making a Python object of every sample. It now goes in
+  batches (`voiceid._utterance`), with the same voiceprint as a result.
+- Every request to the hub and the dictation daemon built its own TLS setup, several a second. They share one (`voice/tls.py`).
+- The check for a second voice kept the whole line where it reads only the last stretch (`ownvoice.Judge`).
+- The unit caps glibc's arenas, so freed memory goes back instead of staying with each thread.
+
+The longest line the ears take is 480 s (`ears.turn_max_s`). It adds about 450 MB to the warm size, so about 1300 MB at the
+desk, and the line's own file is at most 19 MB of the same budget. The rest of the cap is headroom. Read the real numbers with
+`systemctl --user show diablo-ears -p MemoryCurrent -p MemoryPeak`.
+
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to

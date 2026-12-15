@@ -36,7 +36,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, floor, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, voiceid, wake, window
+from . import burst, captions, caught, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, floor, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, whole
 from . import state as vstate
@@ -872,9 +872,6 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
         context = list(context or []) + ["Just done by voice, oldest first: " + "; ".join(recent)]
-    cut = take_cut()
-    if cut:
-        context = list(context or []) + [cut]
     if context:
         body["context"] = list(context)
     if shot and surroundings.points_at_screen(text):
@@ -891,6 +888,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         headers={"X-Diablo-Token": cfg.get("hub_token", "")},
         json=body,
         timeout=httpx.Timeout(600, read=TURN_READ_S),
+        verify=tls.context(),
     ) as response:
         response.raise_for_status()
         caught.handled(body["client_id"])
@@ -1472,7 +1470,7 @@ def cancel_thinking(cfg, who=None):
             unsaid(cfg, job)
     try:
         httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/turns/stop", headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-                   json={"section": "", "persona": who or ""}, timeout=5)
+                   json={"section": "", "persona": who or ""}, timeout=5, verify=tls.context())
     except httpx.HTTPError as error:
         log.warning("could not stop the hub's turn: %s", error)
     return len(dropped)
@@ -1494,6 +1492,7 @@ def control(cfg, text, desktop):
         headers={"X-Diablo-Token": cfg.get("hub_token", "")},
         json={"text": text, "desktop": desktop, "host": socket.gethostname()},
         timeout=10,
+        verify=tls.context(),
     )
     response.raise_for_status()
     found = response.json()
@@ -1847,7 +1846,16 @@ def dictate(mic, settings, vad, tl, speaker=None, first="", ended=False, since=N
     what he said in the same breath as "dictate", and ended that it already closed there:
     "dictate hello there, dictation done" types at once. since is where the line that started
     it stopped reading the mic, so words he goes straight on with are not lost."""
+    line = caught.Line(kind="dictation", persona=tl.info.get("persona") or ADDRESSED["persona"])
+    line.settle(first)
     tl.drop_live()
+    try:
+        return _dictate(mic, settings, vad, tl, speaker, first, ended, since, tap, line)
+    finally:
+        line.done()
+
+
+def _dictate(mic, settings, vad, tl, speaker, first, ended, since, tap, line):
     cfg = dict(settings.get())
     cfg.update({"ears.adaptive": "0", "ears.turn_max_s": DICTATION_PIECE_MAX_S,
                 "ears.silence_s": cfg.get("ears.dictation_pause_s") or DICTATION_PAUSE_S})
@@ -1865,7 +1873,8 @@ def dictate(mic, settings, vad, tl, speaker=None, first="", ended=False, since=N
     if since is not None and 0 <= after - since < DICTATION_CATCH_S:
         after = since
     while not ended and listening() and time.monotonic() - last < DICTATION_IDLE_S:
-        heard = record(mic, cfg, after, vad, no_speech_s=10, judge=own_voice(cfg, tap))
+        line.settle(" ".join(pieces))
+        heard = record(mic, cfg, after, vad, no_speech_s=10, judge=own_voice(cfg, tap), line=line)
         after = time.monotonic()
         audio, spoke = heard
         if not spoke:
@@ -2042,6 +2051,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
                     **({"on_cover": on_cover} if on_say is not None and on_cover is not None else {}))
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hub chat failed: %s", error)
+        caught.handled(client_id)
         if on_cover is not None:
             on_cover([])
         if fits():
@@ -2133,7 +2143,7 @@ def sum_up(cfg, text, said="", persona="", tl=None):
     try:
         response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/voice/sum-up",
                               headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-                              json={"text": text, "said": said, "persona": persona or ""}, timeout=SUM_UP_TIMEOUT_S)
+                              json={"text": text, "said": said, "persona": persona or ""}, timeout=SUM_UP_TIMEOUT_S, verify=tls.context())
         response.raise_for_status()
         found = response.json() or {}
     except (httpx.HTTPError, ValueError) as error:
@@ -2179,7 +2189,7 @@ def open_chat(cfg):
     """Opens the central card on History, where the whole reply is. True when the hub took it."""
     try:
         httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/screen/open", headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-                   json={"page": "history"}, timeout=10).raise_for_status()
+                   json={"page": "history"}, timeout=10, verify=tls.context()).raise_for_status()
         return True
     except httpx.HTTPError as error:
         log.warning("opening the chat failed: %s", error)
@@ -2329,8 +2339,7 @@ def live_words(cfg, tl, slack=0.0, **more):
     coached = more.get("section") == "practice" or coach.coaching(cfg.get)
     persona = tl.info.get("persona") or ADDRESSED["persona"]
     tl.live = livewords.LiveWords(cfg, persona=persona, coach=coached, **more)
-    tl.live.caught = caught.Line(tl.live.id, kind=str(tl.info.get("kind") or "wake"), persona=persona,
-                                 section=more.get("section") or "diablo", slack=slack)
+    tl.live.caught = caught.Line(tl.live.id, kind=str(tl.info.get("kind") or "wake"), persona=persona, slack=slack)
     return tl.live
 
 
@@ -2726,7 +2735,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             after = time.monotonic() + chime.seconds("listen") * 0.6
         heard = record(mic, cfg, after, vad, start_audio=lead,
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
-                       early=lambda words: None if answer_to is not None and not opens_request(words) else
+                       early=lambda words: None if answer_to is not None and not opens_request(words) or goes_on(words) else
                        early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop),
                        judge=own_voice(cfg, tap, slack), live=live_words(cfg, tl, slack=slack),
                        **({"no_speech_s": window} if window else {}))
@@ -2784,6 +2793,21 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     # A line in the window after a question is his answer to it: no card, goodbye, mode word or quick
     # path fires on it. Only a name that opens it makes it a request like any other.
     quiet = answer_to is not None and not opens_request(text)
+    cut_off = None if answering else cut_line(text, answer_to)
+    if cut_off is not None:
+        # He answered about the line a crash cut off: let go, typed, or said as the request it was.
+        text, kind = cut_off
+        if not text:
+            tl.note(outcome="cut off line let go")
+            chime.play("done")
+            set_state("asleep")
+            return False
+        for line in take_cut():
+            tl.live.caught.also.append(line)
+        tl.note(text=text, cut_off=True)
+        if kind == "dictation":
+            return say_answer(mic, speaker, type_cut(cfg, text, tl), cfg, detector, tap, tl)
+        answer_to, quiet, heard.early = None, False, None
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
         log.info("misfire, he says: %s", text)
@@ -3492,8 +3516,10 @@ def run():
         log.warning("no %s found: pasting, keys and windows may fail until the session is up",
                     " or ".join(missing))
     cfg = load_config()
+    cut_off, was_listening = caught.left(), listened_lately()
     REPORT = HubReport(cfg)
     atexit.register(REPORT.stop)
+    atexit.register(rested)
     timeline.ON_SAVE.append(lambda row: hubclient.report_timing(cfg, timeline.hub_report(row)))
     settings = Settings(cfg)
     # Jev straight from here for speech control and early ends, on the hub's own rules.
@@ -3530,7 +3556,7 @@ def run():
     duck.DUCK.start()
     atexit.register(duck.DUCK.stop)
     atexit.register(speakers.shutdown)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    signal.signal(signal.SIGTERM, stopped)
     with Mic(cfg) as mic:
         ears = {"detector": None, "tap": speakers.Speakers()}
 
@@ -3565,10 +3591,223 @@ def run():
         except OSError as error:
             log.warning("control panel unavailable: %s", error)
         reload()
+        if cut_off or was_listening:
+            threading.Thread(target=recover, args=(cut_off, settings), name="cut-off", daemon=True).start()
         loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dictation)
 
 
 WARM_WAIT_S = 20
+
+
+def stopped(*_):
+    """The service is being stopped: a line he is in the middle of stays on file for the next run."""
+    caught.hold()
+    sys.exit(0)
+
+
+# A line the last run was killed in the middle of (voice/caught.py): what was caught of it waits here for his
+# word, and nothing runs on it without that. The question never repeats his words: they are on the card only, since
+# others may be in the room.
+CUT = {"text": "", "kind": "", "question": "", "lines": [], "n": 0}
+_cut_lock = threading.Lock()
+CUT_SAY = {
+    "ask": "I crashed while you were talking. What I caught is on your screen. You can say the rest, or should I go on with it?",
+    "ask_type": "I crashed while you were dictating. What I caught is on your screen. Should I type it into the window you are in now?",
+    "practice": "I crashed and cut off your answer. Please answer again.",
+    "lost": "I crashed and cut you off. What you said is lost, so you have to say it again.",
+    "maybe_lost": "I crashed while listening. If you were saying something, it is lost.",
+    "title": "What I caught",
+}
+CUT_CARD = "cut-off"
+# The voice check of a recovered line hears this much of it, from its start, middle and end: the whole of a long one
+# would hold the voiceprint thread while a wake waits for it.
+CUT_CHECK_S = 8.0
+CUT_TELL_S = 120.0
+CUT_READ_WAITS = (0, 2, 5, 10)
+YES = re.compile(r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|correct|right|exactly|do it|go for it|that'?s (?:it|right)|"
+                 r"that was it|type it|please do|do|just)\W*)+$", re.I)
+GO_ON = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please)\W+)*(?:go on|go ahead|carry on|continue|send it|use (?:it|that)|run (?:it|that))"
+                   r"(?:\W+(?:with (?:it|that)|then|please|" + NAME_WORDS + r"))*\W*$", re.I)
+DROP = re.compile(r"^\W*(?:(?:no|nah|nope|not|oh)\W+)*(?:no|nah|nope|never ?mind|forget (?:it|that|about it)|drop (?:it|that)|leave it|"
+                  r"delete (?:it|that)|cancel(?: (?:it|that))?|don'?t(?: (?:type it|do (?:it|that)|bother))?)"
+                  r"(?:\W+(?:thanks?|thank you|please|" + NAME_WORDS + r"))*\W*$", re.I)
+NOT_THAT = re.compile(r"^\W*(?:no|nah|nope)\b", re.I)
+
+
+def listened_lately():
+    """Whether the last run ended, within caught.KEEP_S, while the ears were listening to him."""
+    try:
+        was = json.loads(STATE_FILE.read_text())
+        return was.get("state") == "listening" and 0 <= time.time() - float(was.get("at") or 0) <= caught.KEEP_S
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def _stretches(audio):
+    """CUT_CHECK_S of audio from its start, its middle and its end, or all of it when it is not longer."""
+    size = int(CUT_CHECK_S * wake.RATE)
+    if len(audio) <= 3 * size:
+        return audio
+    middle = (len(audio) - size) // 2
+    return np.concatenate([audio[:size], audio[middle:middle + size], audio[-size:]])
+
+
+def reread(line, cfg):
+    """The words of a cut off line, "" when they are lost, or None when it was no line of his: somebody else's voice,
+    or sound with no words in it. Read on this box only, with no cloud behind it."""
+    if line.read:
+        return line.words
+    audio = line.audio() if line.again() else np.zeros(0, dtype=np.float32)
+    if len(audio) and not talk_ok(_stretches(audio), cfg, slack=line.slack)[0]:
+        log.info("the line cut off was not his voice")
+        return None
+    words = line.words if line.kind == "practice" else ""
+    silent = False
+    if len(audio) and not words:
+        for wait in CUT_READ_WAITS:
+            time.sleep(wait)
+            try:
+                words = transcribe(audio, cfg)
+                silent = stt.is_noise(words)
+                break
+            except Exception as error:
+                log.warning("the line cut off could not be read yet: %s", error)
+    if stt.is_noise(words):
+        words = line.words
+    words = " ".join(part for part in (line.said, words) if part.strip()).strip()
+    if bare_name(words) or line.kind == "loop" and words and not loop_to_claude(cfg, words):
+        return ""
+    if not words:
+        return None if silent else ""
+    line.keep(words)
+    return words
+
+
+def recover(lines, settings):
+    """Tells him about the lines the last run was cut off in: what was caught of them on a card, and a question
+    whether to go on with it, or plainly that it is lost. On a thread, so the ears hear his name meanwhile."""
+    found, lost = [], not lines
+    for line in lines:
+        try:
+            words = reread(line, settings.get())
+        except Exception:
+            log.exception("a line cut off could not be recovered")
+            words = ""
+        if words:
+            found.append((line, words))
+        else:
+            line.done()
+            lost = lost or words == ""
+    if not found:
+        if lost:
+            log.warning("a line was cut off by the end of the last run, and nothing of it could be recovered")
+            tell_cut(CUT_SAY["lost" if lines else "maybe_lost"], lines[-1].persona if lines else None)
+        return
+    line = found[-1][0]
+    text = " ".join(words for _, words in found)
+    log.info("a line of %d words was cut off by the end of the last run, asking him about it", len(text.split()))
+    practised = line.kind == "practice"
+    say = CUT_SAY["practice" if practised else "ask_type" if line.kind == "dictation" else "ask"]
+    presence.show(CUT_SAY["title"], "", [text], kind=CUT_CARD, ttl=caught.KEEP_S, persona=line.persona)
+    n = None
+    if practised:
+        for each, _ in found:
+            each.done()
+    else:
+        with _cut_lock:
+            CUT["n"] += 1
+            CUT.update(text=text, kind=line.kind, question=_plain(say), lines=[each for each, _ in found])
+            n = CUT["n"]
+        timer = threading.Timer(caught.KEEP_S, let_go_cut, args=(n,))
+        timer.daemon = True
+        timer.start()
+    tell_cut(say, line.persona, n)
+
+
+def tell_cut(say, persona, n=None):
+    """Says it as soon as the ears are free, unless they stay busy or off for CUT_TELL_S. With n it asks about that
+    cut off line, unless he has settled it by then."""
+    until = time.monotonic() + CUT_TELL_S
+    while time.monotonic() < until and (n is None or CUT["n"] == n and CUT["text"]):
+        if offer(say, ask=n is not None, persona=persona, key=f"cut-off-{os.getpid()}")[0]:
+            return
+        time.sleep(0.5)
+
+
+def take_cut(card=True):
+    """The cut off line stops waiting for him, and leaves the screen unless card is False. Gives its files, for
+    whoever handles it."""
+    with _cut_lock:
+        lines = CUT["lines"]
+        CUT.update(text="", kind="", question="", lines=[])
+    if lines and card:
+        presence.clear(CUT_CARD)
+    return lines
+
+
+def let_go_cut(n=None, card=True):
+    """Nothing comes of the cut off line: it goes for good. With n, only when it is still that one."""
+    if n is None or n == CUT["n"]:
+        for line in take_cut(card):
+            line.done()
+
+
+def rested():
+    """A run that was stopped with nobody talking leaves no word of listening behind, so the next one does not take it
+    for a crash."""
+    if _last_state == "listening" and not caught.open_lines():
+        set_state("asleep")
+
+
+def goes_on(text):
+    """Whether he says to go on with the line that was cut off."""
+    return bool(CUT["text"] and GO_ON.match(personas.strip_name(text)))
+
+
+def cut_line(text, answer_to):
+    """What a line of his does with the one a crash cut off, as (text, kind): the whole request when he says to go
+    on with it or says the rest of it, ("", kind) when he lets it go, and None when the line is about something else.
+    Only an answer to that very question may be a bare yes, or the rest. Once he asks for something else, the cut off
+    line is let go and only its card stays, so a "go on" later on is never taken for it."""
+    with _cut_lock:
+        held, kind, question = CUT["text"], CUT["kind"], CUT["question"]
+    if not held:
+        return None
+    asks_now = _plain((answer_to or {}).get("question"))
+    asked = bool(asks_now) and (asks_now in question or question in asks_now)
+    if answer_to is not None and not asked:
+        return None
+    words = personas.strip_name(text).strip()
+    if GO_ON.match(words) or asked and YES.match(words):
+        return held, kind
+    if not asked or opens_request(text):
+        if not bare_name(text) and not misfired(text):
+            let_go_cut(card=False)
+        return None
+    if DROP.match(words):
+        let_go_cut()
+        return "", kind
+    if NOT_THAT.match(words):
+        let_go_cut()
+        return None
+    return f"{held} {words}", kind
+
+
+def type_cut(cfg, text, tl):
+    """Types a dictation that was cut off where he is now. The words to say: empty when it worked."""
+    if locked():
+        tl.note(outcome="refused, the screen is locked")
+        feedback.failed()
+        return "The screen is locked, so I left it alone."
+    ok, why = commands.type_text(text)
+    tl.mark("act_done")
+    tl.note(act="dictation", outcome=f"typed {len(text)} cut off characters" if ok else f"typing failed: {why}")
+    if ok:
+        feedback.dictation(False)
+        return ""
+    keep_unpasted(cfg, text, "Dictated")
+    feedback.failed()
+    return f"That didn't work: {why}. The words are in the chat."
 
 
 def timed_turn(tl, *args, **kwargs):
@@ -4220,7 +4459,7 @@ def hub_timings(last):
     cfg = load_config()
     try:
         response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/voice/timing", params={"last": last},
-                             headers={"X-Diablo-Token": cfg.get("hub_token", "")}, timeout=10)
+                             headers={"X-Diablo-Token": cfg.get("hub_token", "")}, timeout=10, verify=tls.context())
         response.raise_for_status()
         found = response.json()
     except (httpx.HTTPError, KeyError, ValueError) as error:

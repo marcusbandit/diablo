@@ -1291,13 +1291,11 @@ def _recall(streams, threshold, patience):
 
 # ---------------------------------------------------------------- speaker check
 
-def _voice_embed(audio, timeout=None):
-    from resemblyzer import preprocess_wav
-
+def _voice_embed(audio, timeout=None, wav=None):
     encoder = voiceid._load_encoder()
     if encoder is None:
         return None
-    wav = preprocess_wav(audio.astype(np.float32), source_sr=RATE)
+    wav = voiceid.speech(audio, RATE) if wav is None else wav
     if len(wav) < RATE // 4:
         return None
     try:
@@ -1389,11 +1387,10 @@ def talk_embedding(audio):
     TALK_MIN_S of speech, or the voiceprint thread held up."""
     if not TALK_PRINT.exists():
         return None
-    from resemblyzer import preprocess_wav
-
-    if len(preprocess_wav(audio.astype(np.float32), source_sr=RATE)) < TALK_MIN_S * RATE:
+    wav = voiceid.speech(audio, RATE)
+    if len(wav) < TALK_MIN_S * RATE:
         return None
-    emb = _voice_embed(audio, timeout=voiceid.LIVE_TIMEOUT_S)
+    emb = _voice_embed(audio, timeout=voiceid.LIVE_TIMEOUT_S, wav=wav)
     if emb is None:
         return None
     return emb / (np.linalg.norm(emb) + 1e-9)

@@ -306,12 +306,10 @@ def _wake_frames(audio):
 
 def _voice_parts(audio):
     """resemblyzer's 1.6 s pieces of the speech in a clip, the same length the live check scores."""
-    from resemblyzer import preprocess_wav
-
     from . import voiceid
 
     encoder = voiceid._load_encoder()
-    wav = preprocess_wav(audio.astype(np.float32), source_sr=16000)
+    wav = voiceid.speech(audio)
     voiced = len(wav) / 16000
     if encoder is None or voiced < 0.8:
         return None, voiced

@@ -220,7 +220,7 @@ class TestEars(unittest.TestCase):
             def json(self):
                 return {"reply": "ok", "persona": bodies[-1].get("persona")}
 
-        def stream(method, url, headers, json, timeout):
+        def stream(method, url, headers, json, timeout, **more):
             bodies.append(json)
             return Stream()
 

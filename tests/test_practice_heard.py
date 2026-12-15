@@ -145,7 +145,7 @@ class Desk(unittest.TestCase):
         cfg = {"stt_via": "gvoice", "gvoice_token_path": str(token), "gvoice_base": "http://127.0.0.1:8756"}
         stt._local_served()
 
-        def get(url, params=None, headers=None, timeout=None):
+        def get(url, params=None, headers=None, timeout=None, **more):
             if "pieces" in params:
                 body = {"pieces": [[0.2, 0.7]]}
             else:

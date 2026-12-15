@@ -8,7 +8,7 @@ nothing is kept; a line is never written to the disk instead.
 
 A file goes the moment its line is handled: the hub has the request, or the turn ended without one. What is there
 when the ears start was cut off by the end of the last run, and ears.recover() shows it to him and asks. Nothing
-ever runs on it by itself. Files older than KEEP_S are removed unread.
+ever runs on it by itself. It goes once he has answered, and KEEP_S after it was last touched whatever happens.
 """
 
 import collections
@@ -53,7 +53,8 @@ def _pcm(block):
 class Line:
     """One line being said. feed() takes every block from the mic loop and keeps the last LEAD_S of it until
     he is talking; from then on the line is on file. about is what recovery needs to know: kind (wake,
-    follow-up, loop, practice, dictation, animate), persona, section, slack."""
+    follow-up, loop, loop-name, practice, dictation), persona, slack. also are the Left lines this one takes over,
+    which go when it does."""
 
     def __init__(self, line_id="", **about):
         self.id = line_id or f"ears-{uuid.uuid4()}"
@@ -61,6 +62,7 @@ class Line:
         self._lock = threading.Lock()
         self._lead, self._lead_n, self._bytes = collections.deque(), 0, 0
         self._fd, self._over, self._kept = None, False, False
+        self.also = []
 
     @property
     def _sound(self):
@@ -127,11 +129,13 @@ class Line:
             self._over = True
             self._lead.clear()
             self._close()
-            if not self._kept:
-                return
-            self._kept = False
-        for path in (self._sound, self._note):
-            path.unlink(missing_ok=True)
+            kept, self._kept = self._kept, False
+            also, self.also = self.also, []
+        for line in also:
+            line.done()
+        if kept:
+            for path in (self._sound, self._note):
+                path.unlink(missing_ok=True)
 
     def _start(self):
         try:
@@ -177,6 +181,12 @@ def handled(line_id):
         line.done()
 
 
+def open_lines():
+    """How many lines are on file and not handled yet."""
+    with _open_lock:
+        return len(_open)
+
+
 def hold():
     """The ears are being stopped: a line still open stays on file for the next run, whatever the turn's own
     clean up says on the way out."""
@@ -194,9 +204,9 @@ class Left:
         self.id = str(self.about.get("id") or note.stem)
         self.kind = str(self.about.get("kind") or "wake")
         self.persona = str(self.about.get("persona") or "diablo")
-        self.section = str(self.about.get("section") or "diablo")
         self.said = str(self.about.get("said") or "")
         self.words = str(self.about.get("words") or "")
+        self.read = bool(self.about.get("read"))
         self.slack = float(self.about.get("slack") or 0.0)
 
     def audio(self):
@@ -206,15 +216,25 @@ class Left:
             return np.zeros(0, dtype=np.float32)
         return np.frombuffer(data[:len(data) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
 
-    def again(self):
-        """Counts this try at reading it. False when it was tried often enough: a line that takes the ears
-        down with it must not do so for ever."""
-        self.about["tries"] = int(self.about.get("tries") or 0) + 1
+    def keep(self, words):
+        """What was read of it, so that another crash before he answers does not cost it a second time."""
+        self.said, self.words, self.read = "", words, True
+        self.about.update(said="", words=words, read=True)
+        self._save()
+        self.note.with_suffix(".pcm").unlink(missing_ok=True)
+
+    def _save(self):
         try:
             _write(self.note, json.dumps(self.about).encode())
         except OSError:
             return False
-        return self.about["tries"] <= TRIES
+        return True
+
+    def again(self):
+        """Counts this try at reading it. False when it was tried often enough: a line that takes the ears
+        down with it must not do so for ever."""
+        self.about["tries"] = int(self.about.get("tries") or 0) + 1
+        return self._save() and self.about["tries"] <= TRIES
 
     def done(self):
         for path in (self.note.with_suffix(".pcm"), self.note):

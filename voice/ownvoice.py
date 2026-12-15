@@ -17,6 +17,7 @@ picks up again over them, quiet that comes from other people's talk ends a turn 
 than real quiet, which is about how long his voice takes to win a window back.
 """
 
+import collections
 import logging
 import threading
 
@@ -65,7 +66,8 @@ class Judge:
         self.verdict, self.background = verdict, background
         self.lock = threading.Lock()
         self.wake = threading.Condition(self.lock)
-        self.pos, self.chunks, self.at, self.run = [], [], [], []
+        self.pos, self.at, self.run = [], [], []
+        self.chunks = collections.deque(maxlen=WINDOW)
         self.votes, self.label = [], []
         self.last_his, self.his_count = -1, 0
         self.spans, self.version = [], 0
@@ -98,7 +100,7 @@ class Judge:
                 self._refresh()
             if len(self.pos) >= self.next_window:
                 start = len(self.pos) - WINDOW
-                window = (start, len(self.pos), np.concatenate(self.chunks[start:]), self.at[start], at)
+                window = (start, len(self.pos), np.concatenate(self.chunks), self.at[start], at)
                 self.next_window += STRIDE
                 if self.background:
                     self.pending, window = window, None

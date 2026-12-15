@@ -125,6 +125,16 @@ def mouth_off_the_live_orb(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def caught_lines_off_the_live_ears(tmp_path, monkeypatch):
+    """What the ears keep of a line while he says it goes to a temp folder, never beside the lines of this box."""
+    try:
+        from voice import caught
+    except ImportError:
+        return
+    monkeypatch.setattr(caught, "folder", lambda: tmp_path / "diablo-ears")
+
+
+@pytest.fixture(autouse=True)
 def ears_state_off_the_live_orb(tmp_path, monkeypatch):
     """The ears' state file in tests is a temp one, never the ears.json the orb reads, and who
     is on (STICKY persona) and who he speaks to (ADDRESSED, CALLED, the floor) start the same in every test."""

@@ -156,11 +156,11 @@ class TestVoiceprintThread(unittest.TestCase):
 
         with mock.patch.object(voiceid, "_encoder", Encoder()), mock.patch.object(voiceid, "_one_thread"), \
                 mock.patch.object(voiceid, "_pool", None):
-            voiceid.embed(1)
-            other = threading.Thread(target=voiceid.embed, args=(2,))
+            voiceid.embed(b"1")
+            other = threading.Thread(target=voiceid.embed, args=(b"2",))
             other.start()
             other.join(5)
-            voiceid.embed(3)
+            voiceid.embed(b"3")
             voiceid._worker().shutdown(wait=True)
         self.assertEqual(len(seen), 3)
         self.assertEqual(len(set(seen)), 1)
@@ -173,11 +173,7 @@ class TestLiveVoiceprintTimeout(unittest.TestCase):
 
         from voice import voiceid, wake
 
-        import sys
-        import types
-
-        fake = types.SimpleNamespace(preprocess_wav=lambda a, source_sr: a)
-        with mock.patch.dict(sys.modules, {"resemblyzer": fake}), \
+        with mock.patch.object(voiceid, "speech", side_effect=lambda audio, rate: audio), \
                 mock.patch.object(voiceid, "_load_encoder", return_value=object()), \
                 mock.patch.object(voiceid, "embed", side_effect=TimeoutError) as embed:
             self.assertIsNone(wake._voice_embed(np.ones(16000, dtype=np.float32), timeout=0.1))
