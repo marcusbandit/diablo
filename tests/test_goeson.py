@@ -187,7 +187,7 @@ class TestJoined(unittest.TestCase):
         mute = ["set_state", "recordings", "hears", "chime", "thinking_changed", "heard_line", "live_words"]
         patches = [mock.patch.object(*each) for each in fixed] + [mock.patch.object(ears, name) for name in mute]
         patches += [
-            mock.patch.object(ears.feedback, "thinking"), mock.patch.object(ears, "listening", lambda: True),
+            mock.patch.object(ears.feedback, "thinking"), mock.patch.object(ears.feedback, "back"), mock.patch.object(ears, "listening", lambda: True),
             mock.patch.object(ears.Ambient, "feed", lambda *a: None), mock.patch.object(ears.speakers, "Hold"),
             mock.patch.object(ears, "tour_line", return_value=None), mock.patch.object(ears, "card_line", return_value=None),
             mock.patch.object(ears.surroundings, "Snapshot", return_value=mock.Mock(get=lambda: ([], None), desktop=None)),
