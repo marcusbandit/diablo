@@ -30,7 +30,7 @@ QUIET = np.zeros(1280, dtype=np.float32)
 def nothing_left_over(monkeypatch):
     monkeypatch.setitem(caught._state, "held", False)
     monkeypatch.setattr(caught, "_open", {})
-    monkeypatch.setattr(ears, "CUT", {"text": "", "kind": "", "question": "", "lines": [], "n": 0})
+    monkeypatch.setattr(ears, "CUT", {"text": "", "kind": "", "question": "", "lines": [], "n": 0, "told": False})
 
 
 @pytest.fixture
@@ -42,9 +42,12 @@ def cards(monkeypatch):
 
 @pytest.fixture
 def offers(monkeypatch):
-    said = []
+    said, keys = [], set()
 
     def offer(text, ask=True, interview=False, persona=None, key=None):
+        if key in keys:
+            return True, ""
+        keys.add(key)
         said.append((text, ask, persona))
         return True, ""
 
@@ -146,6 +149,14 @@ class TestLine:
         caught.hold()
         line.done()
         assert len(caught.left()) == 1
+
+    def test_words_that_could_not_be_written_leave_no_piece_behind(self):
+        line = caught.Line()
+        line.feed(BLOCK)
+        with mock.patch.object(Path, "replace", side_effect=OSError(28, "No space left on device")):
+            line.words("make a list")
+        line.done()
+        assert files() == []
 
     def test_old_lines_go_unread(self):
         cut_off()
@@ -315,6 +326,15 @@ class TestRecover:
             ears.let_go_cut()
         run.join(5)
         assert not run.is_alive() and files() == []
+        assert [each[0] for each in offers] == [ears.CUT_SAY["ask_type"], ears.CUT_SAY["ask"]]
+
+    def test_what_he_says_before_he_was_asked_is_not_about_it(self, cards, reads, monkeypatch):
+        said = []
+        monkeypatch.setattr(ears, "offer", lambda *a, **k: (said.append(ears.cut_line("what time is it", None)) or True, ""))
+        cut_off()
+        ears.recover(caught.left(), Settings())
+        assert said == [None]
+        assert ears.CUT["text"] == reads["text"] and files() != []
 
     def test_the_sound_stays_on_this_box_also_when_the_hub_does_the_listening(self, cards, offers, reads, monkeypatch):
         seen = []
@@ -431,6 +451,15 @@ class TestHisAnswer:
         assert files() == [] and ears.CUT["text"] == ""
         self.cards.clear.assert_called_with(ears.CUT_CARD)
 
+    @pytest.mark.parametrize("said", ["Absolutely.", "Of course.", "Yes, go ahead and send it.", "Please do."])
+    def test_every_way_of_saying_yes_sends_it(self, said):
+        assert self.answered(said) == ["make a list of the birds in the garden"]
+
+    def test_a_stuck_transcript_does_not_hang_the_turn(self):
+        began = time.perf_counter()
+        ears.cut_line("please do " * 400 + "x", {"question": ears.CUT_SAY["ask"]})
+        assert time.perf_counter() - began < 1
+
     def test_the_rest_of_it_goes_on_from_there(self):
         assert self.answered("and put it in my notes") == ["make a list of the birds in the garden and put it in my notes"]
         assert files() == []
@@ -440,21 +469,26 @@ class TestHisAnswer:
         assert files() == [] and ears.CUT["text"] == ""
 
     @pytest.mark.parametrize("said", ["Don't send it.", "Stop.", "Skip it.", "I don't want that.", "No, don't do that.", "Please don't.",
-                                      "Delete that.", "No thanks, Diablo.", "Diablo, no.", "Diablo, forget it."])
+                                      "Delete that.", "Okay, stop.", "OK never mind.", "No thanks, Diablo.", "Don\u2019t send it.", "Diablo, no.", "Diablo, forget it."])
     def test_every_way_of_saying_no_lets_it_go(self, said):
         assert self.answered(said) == []
         assert files() == [] and ears.CUT["text"] == ""
         self.cards.clear.assert_called_with(ears.CUT_CARD)
 
-    @pytest.mark.parametrize("said", ["Wait.", "Not now.", "Later.", "Hold on.", "One second.", "I don't know.", "What?", "That's fine."])
+    @pytest.mark.parametrize("said", ["Wait.", "Not now.", "Later.", "Hold on.", "One second.", "I don't know.", "What?", "That's fine.", "Wait a minute.", "Yes but wait.", "Don't go ahead.",
+                                      "Absolutely not.", "I'd rather not.", "Get rid of it.", "I changed my mind.", "Not right now.", "Cancel everything.",
+                                      "I really don't want you to send that to anybody at all."])
     def test_a_moment_to_think_sends_nothing_and_keeps_it(self, said):
         assert self.answered(said) == []
         assert ears.CUT["text"] == "make a list of the birds in the garden" and files() != []
         assert self.answered("Diablo, go on with it", asked=False) == ["make a list of the birds in the garden"]
 
-    @pytest.mark.parametrize("said", ["and don't forget the ones in the hedge", "wait until Friday with it", "stop at ten of them"])
+    @pytest.mark.parametrize("said", ["and don't forget the ones in the hedge", "with the ones that never come back in spring", "in the hedge"])
     def test_the_rest_may_sound_like_a_no(self, said):
         assert self.answered(said) == ["make a list of the birds in the garden " + said]
+
+    def test_a_request_by_name_is_never_taken_for_a_doubt(self):
+        assert self.answered("Diablo, stop the music.") == ["Diablo, stop the music."]
 
     def test_no_and_something_else_is_only_that(self):
         assert self.answered("No, what time is it?") == ["No, what time is it?"]
@@ -493,6 +527,7 @@ class TestHisAnswer:
                 mock.patch.object(ears, "say_answer"), mock.patch.object(ears, "feedback"):
             self.answered("Yes.")
         typed.assert_not_called()
+        assert ears.CUT["text"] and files() != []
 
 
 class TestHandledByTheHub(unittest.TestCase):

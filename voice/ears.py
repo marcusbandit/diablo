@@ -2809,15 +2809,15 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         # He answered about the line a crash cut off: let go, typed, or said as the request it was.
         text, kind = cut_off
         if not text:
-            tl.note(outcome="cut off line let go" if not CUT["text"] else "cut off line still waiting")
-            chime.play("done")
+            waiting = bool(CUT["text"])
+            tl.note(outcome="cut off line still waiting" if waiting else "cut off line let go")
+            chime.play("never" if waiting else "done")
             set_state("asleep")
             return False
-        for line in take_cut():
-            tl.live.caught.also.append(line)
         tl.note(cut_off=True)
         if kind == "dictation":
             return say_answer(mic, speaker, type_cut(cfg, text, tl), cfg, detector, tap, tl)
+        tl.live.caught.also.extend(take_cut())
         tl.note(text=text)
         answer_to, quiet, heard.early = None, False, None
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
@@ -3620,7 +3620,7 @@ def stopped(*_):
 # A line the last run was killed in the middle of (voice/caught.py): what was caught of it waits here for his
 # word, and nothing runs on it without that. The question never repeats his words: they are on the card only, since
 # others may be in the room.
-CUT = {"text": "", "kind": "", "question": "", "lines": [], "n": 0}
+CUT = {"text": "", "kind": "", "question": "", "lines": [], "n": 0, "told": False}
 _cut_lock = threading.Lock()
 CUT_SAY = {
     "ask": "I crashed while you were talking. What I caught is on your screen. You can say the rest, or should I go on with it?",
@@ -3639,12 +3639,13 @@ CUT_POLL_S = 0.5
 # Never joined with a line of another sort: one is typed, one is asked for again, and every other one is sent.
 CUT_APART = ("dictation", "practice")
 CUT_READ_WAITS = (0, 2, 5, 10)
-YES = re.compile(r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|correct|right|exactly|do it|go for it|that'?s (?:it|right)|"
-                 r"that was it|type it|please do|do|just)\W*)+$", re.I)
-GO_ON = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please)\W+)*(?:go on|go ahead|carry on|continue|send it|use (?:it|that)|run (?:it|that))"
+YES = re.compile(r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|correct|right|exactly|absolutely|definitely|of course|do it|go for it|"
+                 r"that'?s (?:it|right)|that was it|type it|do|just)\W*)+$", re.I)
+GO_ON = re.compile(r"^\W*(?:(?:yes|yeah|yep|sure|ok(?:ay)?|please|absolutely|of course)\W+)*(?:go on|go ahead|carry on|continue|send it|use (?:it|that)|run (?:it|that))"
+                   r"(?:\W+and (?:send|type|use|run|do|finish) (?:it|that))?"
                    r"(?:\W+(?:with (?:it|that)|then|please|" + NAME_WORDS + r"))*\W*$", re.I)
 _IT = r"(?:it|that|this|them|anything|any of (?:it|that)|the (?:line|message|request))"
-DROP = re.compile(r"^\W*(?:(?:no|nah|nope|not|oh|please|just|actually)\W+)*(?:no|nah|nope|stop(?: (?:it|that))?|never ?mind|forget (?:it|that|about (?:it|that))|"
+DROP = re.compile(r"^\W*(?:(?:no|nah|nope|not|oh|please|just|actually|ok(?:ay)?|well|yeah)\W+)*(?:no|nah|nope|stop(?: (?:it|that))?|never ?mind|forget (?:it|that|about (?:it|that))|"
                   r"(?:drop|skip|leave|ignore|delete|remove|discard|scrap|clear) " + _IT + r"|cancel(?: " + _IT + r")?|"
                   r"(?:please )?(?:don'?t|do not)(?: (?:bother|go on|continue|(?:type|send|do|use|run|say|keep|want|need) " + _IT + r"))?(?: with " + _IT + r")?|"
                   r"i (?:don'?t|do not) (?:want|need) " + _IT + r"(?: to)?|not " + _IT + r"|(?:it'?s|that'?s) not (?:it|that|right|needed)|no need)"
@@ -3653,6 +3654,12 @@ WAIT = re.compile(r"^\W*(?:(?:oh|um|uh|no|ok(?:ay)?|just|please)\W+)*(?:wait|hol
                   r"(?:just )?(?:one|a) (?:second|sec|moment|minute)|give me (?:one|a) (?:second|sec|moment|minute)|let me (?:think|see|look|read(?: it)?)|"
                   r"i don'?t know|i'?m not sure|not sure|(?:it|that)'?s (?:fine|ok(?:ay)?)|what|huh|h+m+|sorry|pardon)"
                   r"(?:\W+(?:thanks?|thank you|please|" + NAME_WORDS + r"))*\W*$", re.I)
+# A word that may be turning the line down or asking for time. An answer with one in it is never taken for the rest of the
+# line when it is short or opens with it: nothing is sent, and the line goes on waiting.
+DOUBT = re.compile(r"\b(?:no|nah|nope|not|never|nothing|none|don'?t|do not|won'?t|can'?t|shouldn'?t|didn'?t|wasn'?t|isn'?t|stop|quit|abort|enough|cancel|forget|"
+                   r"drop|skip|leave|delete|remove|scrap|rid|rather|changed|wait|hold|hang|later|mind|unsure|sure|maybe|second|moment|minute)\b", re.I)
+GOES_ON_WITH = re.compile(r"^\W*(?:and|or|then|with|to|in|on|at|for|from|of|so that|because)\b", re.I)
+DOUBT_WORDS, DOUBT_OPENS = 6, 4
 NOT_THAT = re.compile(r"^\W*(?:no|nah|nope)\b", re.I)
 
 
@@ -3753,20 +3760,29 @@ def ask_about(found):
     else:
         with _cut_lock:
             CUT["n"] += 1
-            CUT.update(text=text, kind=line.kind, question=_plain(say), lines=[each for each, _ in found])
+            CUT.update(text=text, kind=line.kind, question=_plain(say), told=False, lines=[each for each, _ in found])
             n = CUT["n"]
         timer = threading.Timer(caught.KEEP_S, let_go_cut, args=(n,))
         timer.daemon = True
         timer.start()
-    tell_cut(say, line.persona, n)
+    tell_cut(say, line.persona, n, line.id)
 
 
-def tell_cut(say, persona, n=None):
+def tell_cut(say, persona, n=None, line_id=""):
     """Says it as soon as the ears are free, unless they stay busy or off for CUT_TELL_S. With n it asks about that
-    cut off line, unless he has settled it by then."""
+    cut off line, unless he has settled it by then. From then on what he says may be about it."""
+    try:
+        _tell_cut(say, persona, n, line_id)
+    finally:
+        with _cut_lock:
+            if n is not None and CUT["n"] == n:
+                CUT["told"] = True
+
+
+def _tell_cut(say, persona, n, line_id):
     until = time.monotonic() + CUT_TELL_S
     while time.monotonic() < until and (n is None or CUT["n"] == n and CUT["text"]):
-        if offer(say, ask=n is not None, persona=persona, key=f"cut-off-{os.getpid()}")[0]:
+        if offer(say, ask=n is not None, persona=persona, key=f"cut-off-{line_id or os.getpid()}")[0]:
             return
         time.sleep(CUT_POLL_S)
 
@@ -3801,21 +3817,30 @@ def goes_on(text):
     return bool(CUT["text"] and GO_ON.match(personas.strip_name(text)))
 
 
+def doubtful(words):
+    """Whether an answer may be turning the cut off line down, or asking for time, without saying so in words DROP and
+    WAIT know."""
+    said = words.split()
+    opens = not GOES_ON_WITH.match(words) and DOUBT.search(" ".join(said[:DOUBT_OPENS]))
+    return bool(opens or len(said) <= DOUBT_WORDS and DOUBT.search(words))
+
+
 def cut_line(text, answer_to):
     """What a line of his does with the one a crash cut off, as (text, kind): the whole request when he says to go
     on with it or says the rest of it, ("", kind) when he lets it go or wants a moment, which leaves it waiting, and None
     when the line is about something else.
     Only an answer to that very question may be a bare yes, or the rest. Once he asks for something else, the cut off
-    line is let go and only its card stays, so a "go on" later on is never taken for it."""
+    line is let go and only its card stays, so a "go on" later on is never taken for it. Nothing he says before he was
+    asked is about it."""
     with _cut_lock:
-        held, kind, question = CUT["text"], CUT["kind"], CUT["question"]
-    if not held:
+        held, kind, question, told = CUT["text"], CUT["kind"], CUT["question"], CUT["told"]
+    if not held or not told:
         return None
     asks_now = _plain((answer_to or {}).get("question"))
     asked = bool(asks_now) and (asks_now in question or question in asks_now)
     if answer_to is not None and not asked:
         return None
-    words = personas.strip_name(text).strip()
+    words = personas.strip_name(text).strip().replace("\u2019", "'")
     if GO_ON.match(words) or asked and YES.match(words):
         return held, kind
     if asked and DROP.match(words):
@@ -3830,6 +3855,8 @@ def cut_line(text, answer_to):
     if NOT_THAT.match(words):
         let_go_cut()
         return None
+    if doubtful(words):
+        return "", kind
     if kind == "dictation":
         # He was asked whether to type it, not for the rest of it.
         let_go_cut(card=False)
@@ -3838,11 +3865,13 @@ def cut_line(text, answer_to):
 
 
 def type_cut(cfg, text, tl):
-    """Types a dictation that was cut off where he is now. The words to say: empty when it worked."""
+    """Types a dictation that was cut off where he is now. The words to say: empty when it worked. On a locked screen it
+    goes on waiting."""
     if locked():
         tl.note(outcome="refused, the screen is locked")
         feedback.failed()
         return "The screen is locked, so I left it alone."
+    tl.live.caught.also.extend(take_cut())
     ok, why = commands.type_text(text)
     tl.mark("act_done")
     tl.note(act="dictation", outcome=f"typed {len(text)} cut off characters" if ok else f"typing failed: {why}")
