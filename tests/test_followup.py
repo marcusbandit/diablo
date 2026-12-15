@@ -131,9 +131,9 @@ class Case(unittest.TestCase):
 
         return mock.patch.object(brains.ClaudeSession, "warm", warm)
 
-    async def say(self, text, client_id, unsaid=(), persona=None):
+    async def say(self, text, client_id, unsaid=(), persona=None, continues=""):
         """One spoken line through the streamed chat. The lines of its stream, the last one the answer."""
-        body = server.ChatIn(text=text, source="voice", client_id=client_id, stream=True, persona=persona,
+        body = server.ChatIn(text=text, source="voice", client_id=client_id, stream=True, persona=persona, continues=continues,
                              unsaid=None if unsaid is None else list(unsaid))
         return [json.loads(line) async for line in server.chat_lines(body, {"master": True})]
 
@@ -180,6 +180,41 @@ class TestWhileItWorks(Case):
         self.assertEqual(rows[1]["meta"]["answered_by"], rows[2]["id"])
         self.assertEqual(two[-1]["done"]["answered_by"], rows[2]["id"])
         self.assertEqual([step["step"] for step in rows[2]["meta"]["steps"]], ["book_table"], "what was done stays with the answer")
+
+    def test_the_rest_of_a_line_joins_it_whatever_jev_says_and_runs_no_quick_path(self):
+        rest = "Close the example window when you are done."
+        self.jev = SEPARATE
+
+        async def run():
+            cli = FakeClaude(lambda lines: f"One answer to {len(lines)} lines.")
+            with self.claude(cli):
+                one = asyncio.create_task(self.say(FIRST, "c1"))
+                await asyncio.wait_for(cli.working.wait(), 5)
+                two = asyncio.create_task(self.say(rest, "c2", continues="c1"))
+                while cli.inbox.empty():
+                    await asyncio.sleep(0.01)
+                cli.work.set()
+                return cli, await asyncio.wait_for(asyncio.gather(one, two), 10)
+
+        with mock.patch.object(server.answering_mod, "match") as match:
+            match.return_value = (None, None)
+            cli, (one, two) = asyncio.run(run())
+        self.assertEqual(match.call_count, 1, "the rest of a line answers no open question")
+        self.assertEqual(self.aloud(one) + self.aloud(two), ["One answer to 2 lines."])
+        self.assertIn("talked straight on", cli.read[1])
+        self.assertEqual(brains.jev_answer.call_count, 1)
+
+    def test_the_rest_of_a_line_takes_over_an_answer_not_said_yet(self):
+        async def run():
+            cli = FakeClaude(asked, tool=False)
+            with self.claude(cli):
+                await self.say(FIRST, "c1")
+                return cli, await self.say(SECOND, "c2", unsaid=["c1"], continues="c1")
+
+        self.jev = SEPARATE
+        cli, two = asyncio.run(run())
+        self.assertIn(["c1"], [line["covers"] for line in two if "covers" in line])
+        self.assertIn("talked straight on", cli.read[1])
 
     def test_a_correction_while_the_answer_is_written_holds_that_answer_back(self):
         async def run():

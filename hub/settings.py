@@ -84,6 +84,8 @@ DEFAULTS = {
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",
+    "ears.silence_think_s": "7.0",
+    "ears.go_on_s": "5",
     "ears.silence_short_s": "1.0",
     "ears.turn_max_s": "480",
     "ears.loop_turn_max_s": "90",

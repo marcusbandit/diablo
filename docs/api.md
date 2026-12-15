@@ -343,6 +343,9 @@ same thing twice") comes back with an empty `reply`, `id` 0 and `answered_by`, t
 which answers both; his stored line keeps it as `meta.answered_by`. `unsaid` in the request holds the client ids of the
 answers the ears have not said yet, `[]` for none. A client that sends it must take `{"covers": [client id]}`: those
 answers are replaced by this turn's, unless it ends with `failed` true, which any turn that ended in an error carries.
+`continues` is the client id of the line this one goes straight on from, when the ears heard him talk on after it closed
+(docs/ears.md, "Going on after the line closed"). While that line is worked on or its answer is unsaid, the new one always
+joins it, runs no quick path and answers no open question.
 
 A turn cannot be rewritten once answered, since the brain's session already holds it, so editing
 and answering again are new turns that say what they replace:

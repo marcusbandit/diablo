@@ -42,6 +42,53 @@ class TestTrailsOff(unittest.TestCase):
         self.assertFalse(endturn.trails_off("  "))
 
 
+class TestMidThought(unittest.TestCase):
+    """Lines Whisper ends with a full stop, or that are as short as a command, with more to come."""
+
+    def test_the_words_leave_something_open(self):
+        groups = {
+            "unfinished clause": ("When I get home.", "If the door is still open", "And when it rains.", "I want to",
+                                  "Could you", "Can you please", "Because of my", "I was thinking about.", "And then I",
+                                  "The problem is."),
+            "a list begun": ("First, the hall lamp is too bright.", "First of all, the lamp flickers.",
+                             "I have two questions. What time is it?", "There are two problems. The lamp flickers.",
+                             "Three things. First the door, second the lamp."),
+            "more announced": ("Here is the short version.", "Here's the thing.", "I have two questions.",
+                               "There are three things I want to change.", "Let me think.", "Hold on.", "Give me a second.",
+                               "You know what?", "Can I ask you something?", "Okay, one more thing.", "I've got an idea.",
+                               "I need the following."),
+            "a filler": ("Turn it up, um.", "So.", "Okay, so", "I was thinking.", "It was sort of.", "Well."),
+        }
+        for what, lines in groups.items():
+            for line in lines:
+                with self.subTest(what=what, line=line):
+                    self.assertTrue(endturn.mid_thought(line))
+                    self.assertFalse(endturn.is_command(line))
+                    self.assertEqual(endturn.decide(3.4, line, POLICY), "wait")
+                    self.assertEqual(endturn.decide(3.5, line, POLICY), "end")
+
+    def test_whole_lines_wait_no_longer_than_before(self):
+        for line in ("Next song", "Workspace 3", "Lights off", "Turn it on", "Turn it up.", "Pause.", "First song", "Next",
+                     "Open Firefox", "Go back.", "Never mind.", "Do it now.", "Show me the list.", "Second workspace",
+                     "Read it again", "Yes.", "Okay.", "No.", "Add two tasks."):
+            with self.subTest(line=line):
+                self.assertEqual(endturn.decide(1.0, line, POLICY), "end")
+        for line in ("If it rains, remind me to take a coat.", "If it rains tomorrow remind me to take a coat.",
+                     "First turn off the lights, then open the blinds.", "Two things. First, the lamp. Second, the door.",
+                     "I have two questions. What time is it? And is it raining?", "Let me see the kitchen camera.",
+                     "Set a timer for ten minutes.", "What is that little lamp for?", "When is my next meeting?",
+                     "How many tasks do I have?", "Play the first song on it.", "That is all I wanted for now."):
+            with self.subTest(line=line):
+                self.assertEqual(endturn.decide(2.0, line, POLICY), "end")
+
+    def test_long_talk_that_leaves_something_open_waits_longest(self):
+        policy = endturn.Policy.from_cfg({})
+        line = "The lamp flickers. The door sticks. And then there is the"
+        self.assertEqual(endturn.decide(6.9, line, policy, talk_s=20.0), "wait")
+        self.assertEqual(endturn.decide(7.0, line, policy, talk_s=20.0), "end")
+        self.assertEqual(endturn.decide(4.5, "The lamp flickers. The door sticks.", policy, talk_s=20.0), "end")
+
+
 SENTENCE = "Start Spotify on the big speakers."
 
 
@@ -113,6 +160,12 @@ class TestPolicy(unittest.TestCase):
         policy = endturn.Policy.from_cfg({"ears.silence_s": "2.4", "ears.silence_open_s": "4",
                                           "ears.turn_max_s": "45", "ears.adaptive": "0"})
         self.assertEqual((policy.base_s, policy.open_s, policy.max_s, policy.adaptive), (2.4, 4.0, 45.0, False))
+
+    def test_the_longest_quiet_and_the_listening_on_are_settings(self):
+        policy = endturn.Policy.from_cfg({})
+        self.assertEqual((policy.think_s, policy.go_on_s), (7.0, 5.0))
+        policy = endturn.Policy.from_cfg({"ears.silence_think_s": "2", "ears.go_on_s": "0"})
+        self.assertEqual((policy.think_s, policy.go_on_s), (4.5, 0.0))
 
     def test_old_key_still_sets_the_base(self):
         self.assertEqual(endturn.Policy.from_cfg({"silence_tail_s": 0.5}).base_s, 0.5)
@@ -192,6 +245,30 @@ class TestReplay(unittest.TestCase):
         self.assertEqual(heard.text, "Next song")
         self.assertEqual(events, [])
 
+    def test_a_short_line_that_stops_mid_thought_is_not_taken_for_a_command(self):
+        mic = stream((1.0, 1), (3.0, 0), (2.0, 1), (6.0, 0))
+        heard, events = self.run_record(mic, Probe("I was thinking", "I was thinking the hall lamp is too bright."))
+        self.assertEqual(heard.text, "I was thinking the hall lamp is too bright.")
+        self.assertEqual(events, [True, False])
+
+    def test_a_list_with_only_its_first_point_is_held(self):
+        mic = stream((2.5, 1), (3.5, 0), (1.5, 1), (6.0, 0))
+        heard, _ = self.run_record(mic, Probe("Two things. First, the lamp.", "Two things. First, the lamp. Second, the door."))
+        self.assertEqual(heard.text, "Two things. First, the lamp. Second, the door.")
+
+    def test_long_talk_that_stops_mid_clause_is_held_past_the_long_quiet(self):
+        mic = stream((8.0, 1), (6.0, 0), (2.0, 1), (9.0, 0))
+        heard, _ = self.run_record(mic, Probe("The lamp flickers, and then there is the", "The lamp flickers, and then there is the door."))
+        self.assertEqual(heard.text, "The lamp flickers, and then there is the door.")
+        self.assertLess(len(heard[0]) / wake.RATE, 16.0 + 4.9)
+
+    def test_a_sure_command_inside_a_thought_does_not_end_the_turn(self):
+        act = {"act": {"action": "pause"}, "confidence": 0.99}
+        for words, ends in (("First, pause the music.", False), ("Pause the music.", True)):
+            heard = ears.record(FakeMic(stream((1.0, 1), (6.0, 0))), {}, 0.0, FakeVAD(), probe=lambda clip: words,
+                                early=lambda text: act)
+            self.assertEqual(heard.early is not None, ends, words)
+
     def run_record(self, mic_blocks, probe=None, cfg=None):
         events = []
         heard = ears.record(FakeMic(mic_blocks), cfg or {}, 0.0, FakeVAD(), probe=probe, hold=events.append)
@@ -252,7 +329,8 @@ class TestReplay(unittest.TestCase):
         probe = Probe(*["I want a very quick toggle for whether or not he is."] * 40)
         (audio, spoke), _ = self.run_record(mic, probe)
         self.assertTrue(spoke)
-        self.assertEqual(probe.calls, [])
+        self.assertEqual(len(probe.calls), 1, "no pause inside it was read, only the last quiet")
+        self.assertGreaterEqual(probe.calls[0], spoken + 4.5)
         seconds = len(audio) / wake.RATE
         self.assertGreaterEqual(seconds, spoken + 4.5)
         self.assertLess(seconds, spoken + 5.0)

@@ -136,9 +136,12 @@ STARTED = ("(You already read this line in the turn before, which failed. What y
            "it twice, and say how it came out.)")
 
 
-def join_note(line):
+CARRIES_ON = "He paused to think and then talked straight on, so read the two as one line. "
+
+
+def join_note(line, carries_on=False):
     """Above a line that goes into the turn still working on the one before it."""
-    return (f"(He said this while you were still working on \"{clip(line.said, LINE_CHARS)}\". No answer to that has been said aloud: "
+    return (f"(He said this while you were still working on \"{clip(line.said, LINE_CHARS)}\". {CARRIES_ON if carries_on else ''}No answer to that has been said aloud: "
             f"anything you wrote for it was held back, and he heard at most the quick line. {ONE_ANSWER})")
 
 
@@ -165,7 +168,7 @@ def unheard(client_ids, section):
     return {reply["id"] for reply in replies if reply is not None}
 
 
-def unsaid_note(pairs):
+def unsaid_note(pairs, carries_on=False):
     """For a turn that takes over answers he has not heard: they are dropped, so this one says it all."""
     told = []
     for his, reply in pairs:
@@ -173,7 +176,7 @@ def unsaid_note(pairs):
         about = f"to \"{clip(his['text'], LINE_CHARS)}\" " if his else ""
         told.append(f"your answer {about}was \"{clip(reply['text'], HEARD_CHARS)}\"" + (f" (done for it: {clip(did, LINE_CHARS)})" if did else ""))
     return (f"(He said this before he heard what you last wrote, and he will not hear that now: {'; '.join(told)}. "
-            f"Your reply is the only one he hears. {ONE_ANSWER})")
+            f"Your reply is the only one he hears. {CARRIES_ON if carries_on else ''}{ONE_ANSWER})")
 
 
 def waiting_note(pairs):
