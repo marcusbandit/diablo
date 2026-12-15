@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
 from . import cues
 from . import visuals
 from . import heard as heard_place
@@ -288,6 +288,7 @@ class NotifyIn(BaseModel):
     kind: str = "report"
     origin: str = ""
     client_id: Optional[str] = None
+    home_only: bool = False
 
 
 class ScheduledIn(BaseModel):
@@ -2936,7 +2937,13 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
         return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
     due = None
     if kind == "reminder" and duereminders.parse_client(body.client_id):
-        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text)
+        if body.home_only and duereminders.entry(body.client_id) is None:
+            found = await asyncio.to_thread(athome.look)
+            changed = await asyncio.to_thread(duereminders.called_off, body.client_id)
+            if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
+                return {"ok": True, "id": None, "telegram": False, "repeat": False, "held": True, "why": found["why"],
+                        "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
+        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text, at_home=body.home_only)
     block = (await asyncio.to_thread(duereminders.question_block, due)) if due else None
     done = await delivery.deliver(text, kind, objects=[block] if block else None, origin=body.origin,
                                   client_id=body.client_id)

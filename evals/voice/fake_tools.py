@@ -25,6 +25,7 @@ DEFAULTS = {
     "add_reminder": "Reminder saved.",
     "list_reminders": "No reminders.",
     "cancel_reminder": "Cancelled.",
+    "update_reminder": "Changed.",
     "mail_recent": "No new mail in either inbox.",
     "mail_search": "No mails found in gmail and rosado.",
     "mail_read": "not found: there is no mail with that id any more; search for it again",
