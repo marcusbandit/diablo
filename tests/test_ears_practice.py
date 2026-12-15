@@ -457,6 +457,53 @@ class ReadyCase(unittest.TestCase):
         self.assertEqual(fetched, ["Yes!", "Yes!"])
 
 
+class SoundCase(unittest.TestCase):
+    def test_the_line_said_right_comes_from_its_recording(self):
+        wav = ears.wake.wav_bytes(np.zeros(2400, dtype=np.float32), 24000)
+        speaker = tts.Speaker({}, mock.Mock(), spawn=mock.Mock())
+        desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), speaker, None)
+        item = question("友達", answers.SAY_AFTER, ahead=[], tone={"model": "m1"}, status="asking", persona="diablo")
+        with mock.patch.object(ears.hubclient, "practice_model", return_value=wav) as asked, mock.patch.object(speaker, "_make_ready", return_value={}), \
+                mock.patch.object(ears.hubclient, "practice_ahead", return_value=[]), mock.patch.object(speaker, "_fetch") as voice:
+            desk.prepare(item)
+            found, face = speaker.fetch_face("友達。", {})
+        self.assertEqual((bytes(found), face["caption"]["text"]), (wav, "友達。"))
+        self.assertEqual(asked.call_args.args[1], "m1")
+        voice.assert_not_called()
+
+    def test_without_a_recording_the_voice_says_it(self):
+        speaker = tts.Speaker({}, mock.Mock(), spawn=mock.Mock())
+        with mock.patch.object(speaker, "_fetch", return_value=b"RIFF") as voice, mock.patch.object(tts.mouth, "face_for", return_value={}), \
+                mock.patch.object(tts.mouth, "seconds", return_value=1.0), mock.patch.object(tts.feelings, "tag_soon", return_value=lambda wait: None):
+            speaker.keep_recording("友達。", lambda: None, {})
+            self.assertEqual(speaker.fetch_face("友達。", {})[0], b"RIFF")
+        voice.assert_called_once()
+
+    def test_his_answer_goes_to_the_hub_to_be_looked_at_unless_that_is_off(self):
+        for value, sent in (("on", 1), ("off", 0)):
+            desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {"japanese.accent": value}), mock.Mock(), None)
+            audio = np.zeros(1600, dtype=np.float32)
+            heard = mock.MagicMock(text="友達")
+            heard.__iter__.return_value = iter((audio, True))
+            with mock.patch.object(ears, "record", return_value=heard), mock.patch.object(ears, "talk_ok", return_value=(True, 1.0)), \
+                    mock.patch.object(ears.recordings, "keep"), mock.patch.object(ears, "set_state"), mock.patch.object(ears, "own_voice"), \
+                    mock.patch.object(ears, "live_words"), mock.patch.object(ears.TAIL, "lead", return_value=(None, None, False)), \
+                    mock.patch.object(ears.speakers, "Hold"), mock.patch.object(ears.hubclient, "practice_voice") as voice:
+                self.assertEqual(desk._listen(question("友達", answers.SAY)).text, "友達")
+            self.assertEqual(voice.call_count, sent)
+            if sent:
+                self.assertEqual((voice.call_args.args[1], voice.call_args.args[2][:4]), ("友達", b"RIFF"))
+
+    def test_a_hub_that_is_gone_is_no_trouble(self):
+        with mock.patch.object(ears.hubclient.httpx, "post", side_effect=ears.httpx.ConnectError("gone")) as post:
+            ears.hubclient.practice_voice({"hub_url": "http://127.0.0.1:9", "hub_token": "t"}, "友達", b"RIFF")
+            for _ in range(100):
+                if post.called:
+                    break
+                time.sleep(0.01)
+        self.assertEqual(post.call_args.kwargs["headers"]["X-Text"], "%E5%8F%8B%E9%81%94")
+
+
 class WordsCase(unittest.TestCase):
     def test_only_the_words_of_somebody_else_are_taken_down(self):
         for why, noise in (("not him", True), ("failed", False), ("silence", False)):

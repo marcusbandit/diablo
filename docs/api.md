@@ -514,11 +514,18 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `word` `{word, reading, meaning}` of its word when the line holds
   more, and `small` the small words in it he is still learning, `[{word, does}]`. `session.last` is the last thing he said,
   `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id}`.
-  The outer `last` is the score of the last session.
+  The outer `last` is the score of the last session. `item.tone` is the drawing of how he said a word, or null: `{line, reading, meaning, colour, word, kind, result,
+  model, phrases, before}`. `kind` is what was off (docs/pronunciation.md), empty when nothing was; `result` what came of his second try
+  (`better`, `closer`, `same`, `right`), empty before it; `before` the phrases of the first try. A phrase is as in `pitch`, with `his` (for each kana up to three
+  `[place in it 0 to 1, height]`), `held` (seconds of each) and `off` (the kana that went wrong, from 0). `model` is the key of the line said right, or empty.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
   first. `ruby` is the word's `[base, reading]` pairs, one per kanji run and none over kana (Furigana above). `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
-  make a word green.
+  make a word green. `said` is how he says them, `{word: {right, off, last, problem, at, streak}}`, only the words that were heard clearly.
+- `GET /v1/coach/said?word=`: `{word, standing, said: [{id, at, line, right, problem, again, kind, phrases}]}`, every time he said that word, the last one last, at most 40.
+- `POST /v1/coach/voice`: the ears' wav of a line he said in practice, its words percent-encoded in `X-Text`. It answers at once and the recording is never written down.
+  A phone sends nothing for this: the clip it sends to `/v1/stt` is used.
+- `GET /v1/coach/model/{key}`: the line of a `tone` said right, a wav, 404 when it is gone. `POST /v1/speech` with the question that holds it plays it in its place by itself.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
 - `POST /v1/coach/answer` `{text, client_id, source, heard}` answers the open question. `heard`, optional, is every way

@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import time
 from typing import Optional, Union
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
+from . import accent, agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
 from . import cues
 from . import visuals
 from . import heard as heard_place
@@ -582,6 +582,8 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
         asked = {"expect": expect, "meaning": meaning, "readings": readings} if expect else {}
         text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, **asked)
         practice.remember(text, readings)
+        if await asyncio.to_thread(practice.listening):
+            accent.clip(text, data if data[:4] == b"RIFF" else None)
     except stt.TranscriptionError as error:
         raise HTTPException(status_code=503, detail=str(error))
     return {"text": text, "language": language, "backend": backend}
@@ -659,7 +661,9 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     persona = personas.valid(body.persona) or personas.current()
     felt = feelings.soon(lambda: feelings.track(text, persona=persona))
     try:
-        audio = await asyncio.to_thread(tts.speak, text, False, body.language or "en", "phone", body.persona, sent)
+        model = await asyncio.to_thread(practice.modelled, str(text))
+        said_by = (False, body.language or "en", "phone", body.persona, sent)
+        audio = await asyncio.to_thread(tts.around, *model, *said_by) if model else await asyncio.to_thread(tts.speak, text, *said_by)
     except Exception:
         logger.exception("speech failed")
         raise HTTPException(status_code=502, detail="the voice failed")
@@ -1421,7 +1425,39 @@ def coach_view(_: dict = Depends(require_token)):
 @app.get("/v1/coach/words")
 def coach_words(_: dict = Depends(require_token)):
     """His Japanese words by colour (hub/green.py), and on how many separate days a green one was right."""
-    return {"words": coach.colour_list(), "green_days": green.days_needed()}
+    return {"words": coach.colour_list(), "green_days": green.days_needed(), "said": accent.standing()}
+
+
+@app.get("/v1/coach/said")
+def coach_said(word: str, _: dict = Depends(require_token)):
+    """How he has said a word over time (hub/accent.py), with the drawing of each."""
+    return accent.history(word)
+
+
+@app.post("/v1/coach/voice")
+async def coach_voice(request: Request, _: dict = Depends(require_token)):
+    """The ears' recording of a line he just said in practice, its words percent-encoded in X-Text: a wav, looked at in the
+    background and never written down. The answer does not wait for it."""
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if not 0 < declared <= accent.MOST_BYTES:
+        raise HTTPException(status_code=413 if declared else 411, detail="no recording, or one that is too long")
+    data = await request.body()
+    if data[:4] != b"RIFF":
+        raise HTTPException(status_code=400, detail="not a wav")
+    accent.clip(unquote(request.headers.get("x-text") or ""), data)
+    return {"ok": True}
+
+
+@app.get("/v1/coach/model/{key}")
+def coach_model(key: str, _: dict = Depends(require_token)):
+    """The line of a tone said right, a wav."""
+    sound = accent.sound(key)
+    if sound is None:
+        raise HTTPException(status_code=404, detail="no such recording")
+    return Response(content=sound, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/v1/coach/start")

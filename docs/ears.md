@@ -208,6 +208,9 @@ it, or he goes quiet.
 - The reply to an order comes first, even when it takes a while, then the question again. When that reply asks something, his answer to
   it comes first too.
 - It runs inside speech control as well. Sending him away, or turning the ears off, ends it.
+- The recording of every line he says in practice goes to the hub after the line itself (`POST /v1/coach/voice`, on a thread of
+  its own), which listens to how he said it (docs/pronunciation.md). When the hub asks him to say a line again and has a recording of it said right, the ears fetch that and
+  play it in the place of the line. `japanese.accent` off sends nothing.
 - `diablo-ears restart` waits for practice to end.
 
 Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real

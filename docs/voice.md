@@ -496,6 +496,10 @@ any of it: a line it does not know, or reads another way than the practice line,
 170 MB of memory, so it runs in a process of its own for a second or two when new words came in, and the answers stay in
 `pitch.json` beside the database. A line he is to say in Japanese shows its staircase only after his answer.
 
+**How he says it** is measured while the lesson goes on, and at a gap between two questions he may hear one thing that was
+off, how to put it right and the line said right, and is asked to say it once more: docs/pronunciation.md. It marks no word,
+and no question waits for it.
+
 **Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
 the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
 quiet, a return from another topic. One that the tutor wrote without naming the language gets "In English." or "In Japanese." after it. A bare word with a question mark sounds the same for both, so there is none.
