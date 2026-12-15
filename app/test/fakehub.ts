@@ -326,6 +326,9 @@ export class FakeHub {
   /** How long a chat turn takes; while it runs the hub reports it as busy, like the real one. */
   chatDelayMs = 0;
 
+  /** Chat turns whose agent fails: the line was stored, then taken away again. */
+  chatBreaks = 0;
+
   /** Chat requests that never answer, like one sent just before the hub restarted. */
   chatHangs = 0;
 
@@ -539,10 +542,19 @@ export class FakeHub {
         ? { id: original.id, speaker: original.role === "user" ? "marcus" : ((original.meta?.persona as string) ?? "diablo"), ts: original.ts, source: "phone", excerpt: original.text.replace(/\s+/g, " ").slice(0, 160) }
         : null;
       const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
-      if (this.chatDelayMs) await this.slowTurn(body.section);
+      this.push({ kind: "message", section: body.section, id: user.id });
+      const ended = this.chatDelayMs ? await this.slowTurn(body.section) : (_state: "done" | "failed") => undefined;
+      if (this.chatBreaks > 0) {
+        this.chatBreaks -= 1;
+        this.messages = this.messages.filter((m) => m !== user);
+        ended("failed");
+        this.running.delete(body.client_id);
+        return this.json({ detail: "the agent failed" }, 502);
+      }
       const reply = this.say(this.replies.shift() ?? `Heard: ${body.text}`, body.section, "assistant", body.agent ? { persona: by } : {});
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
+      ended("done");
       this.running.delete(body.client_id);
       return this.json({ ...out, section: body.section, objects: [], persona: by });
     }
@@ -792,8 +804,8 @@ export class FakeHub {
     return this.json({ detail: "not found" }, 404);
   }
 
-  /** A turn that takes `chatDelayMs`, told to the stream the way the hub tells it. */
-  private async slowTurn(sectionId: string) {
+  /** A turn that takes `chatDelayMs`, told to the stream the way the hub tells it. Answers what ends it, once its reply is stored. */
+  private async slowTurn(sectionId: string): Promise<(state: "done" | "failed") => void> {
     const conv = sectionId === "diablo" ? "main" : `sec-${sectionId}`;
     const turn: BusyTurn = { id: Date.now(), conv, origin: "phone", since: Date.now() / 1000, words: "thinking", step: "" };
     this.busy = [...this.busy, turn];
@@ -805,9 +817,11 @@ export class FakeHub {
     this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     this.push({ kind: "turn", section: sectionId, state: "doing", step: turn.step, tool: "lights" });
     await new Promise((r) => setTimeout(r, this.chatDelayMs / 2));
-    this.busy = this.busy.filter((b) => b !== turn);
-    this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
-    this.push({ kind: "turn", section: sectionId, state: "done" });
+    return (state) => {
+      this.busy = this.busy.filter((b) => b !== turn);
+      this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+      this.push({ kind: "turn", section: sectionId, state });
+    };
   }
 
   memoryPage(q: string) {

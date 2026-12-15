@@ -10,7 +10,7 @@ import { drawnWords, dropped, voiceName, written } from "../cues";
 import { clock } from "../days";
 import { doing } from "../engine/derive";
 import { MAIN, type Shown } from "../engine/engine";
-import { type Attached, type Block, NO_WORDS } from "../engine/wire";
+import { type Block, type Leaving, NO_WORDS } from "../engine/wire";
 import { face } from "../faces";
 import { clearFocus, focusLine, useFocus } from "../focus";
 import { arrange, dayTitle, firstUnread, headTime, type Sender } from "../groups";
@@ -27,7 +27,7 @@ import { drafts, useDraft } from "../useDraft";
 import { useNow } from "../useNow";
 import { useVoiceCues } from "../useVoiceCues";
 import { Blocks, drawn } from "./Blocks";
-import { bubble, His, Working } from "./Bubble";
+import { bubble, Ghost, His, Waiting, Working } from "./Bubble";
 import { Composer } from "./Composer";
 import { MenuLayer, useDock } from "./Dock";
 import { ArrowDown, Back } from "./Icon";
@@ -109,6 +109,8 @@ function Placed({ l, who, sender, head, receipt, marked, joined, tail, onPlace, 
   // A drag to the right pulls the line over and lets go into a reply; a long press opens its menu.
   const pull = useSharedValue(0);
   const reduce = useReducedMotion();
+  // One the hub does not have yet can be copied or taken back, but not replied to.
+  const waits = l.role === "user" && (l.state === "queued" || l.state === "failed");
   const replyable = id != null && (l.role === "user" || l.role === "assistant");
   const gesture = useMemo(() => {
     const reply = () => onReply(l, who);
@@ -128,13 +130,13 @@ function Placed({ l, who, sender, head, receipt, marked, joined, tail, onPlace, 
         pull.value = reduce ? 0 : withSpring(0, { damping: 24, stiffness: 260, overshootClamping: true });
       });
     const press = Gesture.LongPress()
-      .enabled(replyable)
+      .enabled(replyable || waits)
       .minDuration(HOLD_MS)
       .onStart((e) => {
         runOnJS(hold)(e.absoluteX, e.absoluteY);
       });
     return Gesture.Race(drag, press);
-  }, [l, who, replyable, onReply, onHold, pull, reduce]);
+  }, [l, who, replyable, waits, onReply, onHold, pull, reduce]);
   const slid = useAnimatedStyle(() => ({ transform: [{ translateX: pull.value }] }));
   const hint = useAnimatedStyle(() => {
     const t = Math.min(1, pull.value / REPLY_AT);
@@ -167,10 +169,11 @@ function Placed({ l, who, sender, head, receipt, marked, joined, tail, onPlace, 
 const Line = memo(function Line({ l, who, sender, head, receipt, tail }: { l: Shown; who: Persona | null; sender: Sender; head: string | null; receipt: boolean; tail: boolean }) {
   const section = useContext(BlockSection);
   const cues = useVoiceCues();
+  const link = useEngine((s) => (l.state === "queued" ? s.link : null));
   if (l.role === "user") {
     const failed = l.state === "failed";
-    const waiting = l.state === "queued";
-    const files = Array.isArray(l.meta?.attachments) ? (l.meta.attachments as Attached[]) : [];
+    const ghost = l.state === "queued" || l.state === "sending";
+    const files = Array.isArray(l.meta?.attachments) ? (l.meta.attachments as Leaving[]) : [];
     const said = files.length && l.text === NO_WORDS ? "" : l.text;
     const ink = failed ? color.text : color.mineInk;
     const quoted = linkOf(l.meta);
@@ -178,23 +181,18 @@ const Line = memo(function Line({ l, who, sender, head, receipt, tail }: { l: Sh
     return (
       <View style={{ alignItems: "flex-end", gap: space(1) }}>
         {head != null ? <Head sender={sender} time={head} /> : null}
-        <Pressable
-          disabled={!failed}
-          onPress={() => l.clientId && void engine.retry(l.clientId)}
-          accessibilityRole={failed ? "button" : undefined}
-          accessibilityLabel={failed ? `${said || files.map((f) => f.name).join(", ")}. ${S.retry}` : undefined}
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2), maxWidth: "84%" }}
-        >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space(2), maxWidth: "84%" }}>
           {failed ? (
             <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: color.attention, alignItems: "center", justifyContent: "center" }}>
               <Text style={{ color: color.attentionInk, fontFamily: font.heavy, ...type.body }}>!</Text>
             </View>
           ) : null}
           <View style={came || l.state === "live" ? { flexShrink: 1, paddingTop: BADGE_ROOM.top, paddingRight: BADGE_ROOM.right } : { flexShrink: 1 }}>
-          <View
+          <Ghost
+            on={ghost}
             style={[
               bubble(true, tail),
-              { flexShrink: 1, gap: space(1.5), backgroundColor: failed ? "transparent" : color.mine, opacity: waiting ? 0.6 : 1 },
+              { flexShrink: 1, gap: space(1.5), backgroundColor: failed ? "transparent" : color.mine },
               failed ? { borderWidth: 2, borderColor: color.attention } : null,
             ]}
           >
@@ -203,10 +201,19 @@ const Line = memo(function Line({ l, who, sender, head, receipt, tail }: { l: Sh
             {said ? (
               <RubyText selectable={WEB_SELECTS && !failed} style={{ color: ink, fontFamily: font.body, ...type.chat }} text={said} />
             ) : null}
-          </View>
+          </Ghost>
           {came ? <OriginBadge origin={came} /> : null}
           </View>
-        </Pressable>
+        </View>
+        {l.clientId && (failed || l.state === "queued") ? (
+          <Waiting
+            failed={failed}
+            since={l.ts}
+            why={failed ? (l.error === S.outbox.fileGone ? l.error : S.outbox.notSent) : link === "offline" || l.held ? S.outbox.waiting : S.outbox.queued}
+            onAgain={() => void engine.retry(l.clientId!)}
+            onRemove={() => void engine.discard(l.clientId!)}
+          />
+        ) : null}
         {receipt ? <Text style={small}>{S.receipt}</Text> : null}
       </View>
     );
@@ -246,8 +253,11 @@ const Line = memo(function Line({ l, who, sender, head, receipt, tail }: { l: Sh
 function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: number; oy: number }; size: { w: number; h: number }; top: number; onReply: (l: Shown, who: Persona | null) => void; onClose: () => void }) {
   const cues = useVoiceCues();
   const words = held.l.text.trim() && held.l.text !== NO_WORDS ? written(held.l, cues) : "";
-  const items: { label: string; run: () => void }[] = [{ label: S.reply.reply, run: () => onReply(held.l, held.who) }];
+  const waits = held.l.id == null ? held.l.clientId : null;
+  const items: { label: string; run: () => void }[] = waits ? [] : [{ label: S.reply.reply, run: () => onReply(held.l, held.who) }];
   if (words) items.push({ label: S.reply.copy, run: () => void Clipboard.setStringAsync(words).catch(() => undefined) });
+  if (waits && held.l.state === "failed") items.push({ label: S.outbox.tryAgain, run: () => void engine.retry(waits) });
+  if (waits) items.push({ label: S.outbox.remove, run: () => void engine.discard(waits) });
   const tall = items.length * MENU_ROW + space(2);
   const x = held.x - held.ox;
   const y = held.y - held.oy;
@@ -437,7 +447,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder, header, no
   const state = doing(s, typed.length > 0);
   const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
   const since = turnSince(s.busy, s.turns, section);
-  const receipt = receiptFor(shown, since);
+  // Only the hub's own clock tells whether a turn began before his line came.
+  const receipt = receiptFor(shown, turnSince(s.busy, {}, section));
   const live = liveLine(s.busy, s.turns, now, section);
 
   // A drag to the left slides every line over to show its time, iMessage style, and springs back on

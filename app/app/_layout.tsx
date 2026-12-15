@@ -20,6 +20,7 @@ import { TalkPane } from "../src/ui/TalkPane";
 import { useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
 import { WordPopupHost } from "../src/ui/Words";
+import { loadDrafts } from "../src/useDraft";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
 
@@ -86,6 +87,7 @@ function Shell() {
 export default function Root() {
   useEngineLifecycle();
   useUpdateChecks();
+  useEffect(() => void loadDrafts(), []);
   const [loaded, failed] = useFonts({
     [font.display]: require("../assets/fonts/BricolageGrotesque-Medium.ttf"),
     [font.displayHeavy]: require("../assets/fonts/BricolageGrotesque-ExtraBold.ttf"),

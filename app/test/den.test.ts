@@ -161,11 +161,17 @@ describe("the receipt", () => {
   const lines = [
     { key: "a", role: "user", state: "sent", ts: 80 },
     { key: "b", role: "assistant", state: "sent", ts: 81 },
-    { key: "c", role: "user", state: "sending", ts: 99 },
+    { key: "c", role: "user", state: "sent", ts: 99 },
   ];
 
   test("a line sent while an older turn runs gets the receipt", () => {
     expect(receiptFor(lines, turnSince([busy({ since: 95 })], {}, "diablo"))).toBe("c");
+  });
+
+  test("a line the hub does not have yet gets none, nor one already answered", () => {
+    const since = turnSince([busy({ since: 95 })], {}, "diablo");
+    expect(receiptFor([...lines.slice(0, 2), { ...lines[2], state: "sending" }], since)).toBeNull();
+    expect(receiptFor([...lines, { key: "d", role: "assistant", state: "sent", ts: 100 }], since)).toBeNull();
   });
 
   test("a line that started its own turn gets none", () => {

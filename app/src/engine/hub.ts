@@ -394,8 +394,8 @@ export class Hub {
   }
 
   /** Stores one file on the hub; a message then names it by its id. */
-  upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
-    return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes } });
+  upload(name: string, type: string, bytes: BodyInit, signal?: AbortSignal): Promise<Attached> {
+    return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes }, signal });
   }
 
   /** A stored file, with the token header the hub wants. */

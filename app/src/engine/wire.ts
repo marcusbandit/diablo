@@ -7,6 +7,8 @@ export type Block = { kind: string; [field: string]: unknown };
 
 /** A file the hub keeps, from `POST /v1/files`. */
 export type Attached = { id: string; name: string; size: number; media_type: string };
+/** A file on its way to the hub: `local` names the app's own copy of it, and `id` is empty until the hub has it. */
+export type Leaving = Attached & { local?: string };
 
 /** A reminder as GET /v1/reminders lists it; `next_due_utc` is ISO 8601 in UTC, null when it will not fire again. */
 export type Reminder = { id: number | string; text: string; kind?: string; repeats?: string; next_local?: string | null; next_due_utc: string | null };

@@ -1,8 +1,10 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -57,12 +59,12 @@ class TestPhoneNeverReported(unittest.TestCase):
     def test_a_fresh_ask_waits_only_briefly_for_a_phone_that_never_reported(self):
         clock = {"now": 1000.0}
 
+        # Only fleetview gets this clock: a thread another test left running sleeps on the real one.
         def sleep(seconds):
             clock["now"] += seconds
 
         with mock.patch.object(fleetview.urllib.request, "urlopen") as urlopen, \
-                mock.patch.object(fleetview.time, "time", side_effect=lambda: clock["now"]), \
-                mock.patch.object(fleetview.time, "sleep", side_effect=sleep), \
+                mock.patch.object(fleetview, "time", SimpleNamespace(time=lambda: clock["now"], sleep=sleep)), \
                 mock.patch.object(fleetview, "_stored_phone", return_value=(None, 0.0)):
             answer = fleetview.phone_status(fresh=True)
         self.assertEqual(answer, "the phone has not reported to the hub yet")
@@ -73,7 +75,7 @@ class TestPhoneNeverReported(unittest.TestCase):
         calls = iter([({"ts": 1}, 10.0), ({"ts": 1}, 10.0), ({"ts": 2}, 20.0)])
         with mock.patch.object(fleetview.urllib.request, "urlopen"), \
                 mock.patch.object(fleetview, "_stored_phone", side_effect=lambda: next(calls)), \
-                mock.patch.object(fleetview.time, "sleep"), \
+                mock.patch.object(fleetview, "time", SimpleNamespace(time=time.time, sleep=lambda _: None)), \
                 mock.patch.object(fleetview, "phone_summary", side_effect=lambda row, **_: row["received"]):
             self.assertEqual(fleetview.phone_status(fresh=True), 20.0)
 

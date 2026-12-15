@@ -138,7 +138,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const begun = useRef(false);
   const ready = sendable(draft);
   const empty = !draft.text.trim() && !draft.tiles.length;
-  // Voice only while there is nothing to send; a file still uploading keeps Send, just not yet.
+  // Voice only while there is nothing to send; a file still being copied keeps Send, just not yet.
   const voice = assist.available && empty && !dictation;
   const mic = assist.talk.canDictate;
   const aloud = useReadAloud() && assist.available;
@@ -278,7 +278,9 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const shoot = async () => {
     setMenu(null);
     if (drafts.get(section).tiles.length >= PER_MESSAGE) return setSaid(S.attach.tooMany);
+    await drafts.shooting(section);
     const out = await takePhoto();
+    void drafts.shooting(null);
     if (out === "refused") setSaid(S.attach.cameraRefused);
     else if (out === "failed") setSaid(S.attach.cameraFailed);
     else if (out) drafts.attach(section, [out]);

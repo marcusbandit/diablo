@@ -27,12 +27,21 @@ export const S = {
   backToDen: "Back to the den",
   back: "Back",
   older: "Earlier",
-  retry: "Not sent. Tap to send again.",
 
   /** The badge on his line and the sheet behind it: what sent it, and what came with it. */
   origin: {
     expand: "Expand",
     close: "Close",
+  },
+
+  /** A message that waits on the phone, or that could not go. */
+  outbox: {
+    waiting: "Waiting for connection",
+    queued: "Queued",
+    remove: "Remove",
+    notSent: "Not sent",
+    tryAgain: "Try again",
+    fileGone: "File no longer on phone",
   },
 
   /** Attaching photos and files to a message. */
