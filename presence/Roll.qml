@@ -34,15 +34,19 @@ Item {
     readonly property real most: roll.screenHeight * 0.65
     property int count: 10
     property int quietMs: 15000
+    property var linger: Rolling.LINGER_MS
+    property int fadeMs: Rolling.FADE_MS
 
     property var entries: []
     property var evicted: ({})
+    property var ages: ({})
     property real upper: roll.faceY
     property real lower: roll.faceY
     property real newestHeight: 0
     property bool up: false
     property int hovers: 0
-    readonly property bool hovered: roll.hovers > 0 || span.hovered
+    property bool pointed: false
+    readonly property bool hovered: roll.hovers > 0 || span.hovered || roll.pointed
     property string shape: ""
 
     height: roll.screenHeight
@@ -87,6 +91,32 @@ Item {
             roll.take(roll.entries.filter(e => e.id !== id), how);
     }
 
+    function held(card: var): bool {
+        return !!roll.commands && roll.commands.holds(card.id, Date.now() / 1000);
+    }
+
+    function covers(p: point): bool {
+        return roll.up && p.x >= roll.x && p.x <= roll.x + roll.width && p.y >= roll.upper && p.y <= roll.lower;
+    }
+
+    function judge(ms: int) {
+        const got = Rolling.age(roll.ages, roll.seen(), ms, roll.held, roll.linger, roll.talking);
+        roll.ages = got.ages;
+        for (let i = 0; i < rows.count; i++) {
+            const spent = got.spent.includes(rows.get(i).cid);
+            if (rows.get(i).exit === "" && rows.get(i).spent !== spent)
+                rows.setProperty(i, "spent", spent);
+        }
+    }
+
+    function expire(id: string) {
+        const entry = roll.entries.find(e => e.id === id);
+        if (!entry)
+            return;
+        roll.evicted[id] = Rolling.markOf(entry.card);
+        roll.take(roll.entries.filter(e => e.id !== id), "here");
+    }
+
     function take(next: var, how: var) {
         roll.entries = next;
         const seen = roll.seen();
@@ -108,9 +138,10 @@ Item {
                 if (after >= 0 && at > after)
                     rows.move(at, after, 1);
             } else {
-                rows.insert(after < 0 ? rows.count : after, row);
+                rows.insert(after < 0 ? rows.count : after, Object.assign({ spent: false }, row));
             }
         }
+        roll.judge(0);
         Qt.callLater(roll.lay);
     }
 
@@ -176,7 +207,7 @@ Item {
     function pageCard(): var {
         for (let i = bubbles.count - 1; i >= 0; i--) {
             const slot = bubbles.itemAt(i);
-            if (slot && slot.exit === "" && slot.card.page && slot.resting)
+            if (slot && slot.exit === "" && slot.card.page && slot.resting && !slot.fading)
                 return slot.card;
         }
         return null;
@@ -191,6 +222,13 @@ Item {
         interval: roll.quietMs
         running: !roll.talking && !roll.hovered && roll.entries.some(e => !e.live) && Rolling.closing(roll.entries) !== roll.entries
         onTriggered: roll.take(Rolling.closing(roll.entries), "close")
+    }
+
+    Timer {
+        interval: Rolling.TICK_MS
+        repeat: true
+        running: !roll.hovered && roll.entries.length > 1
+        onTriggered: roll.judge(Rolling.TICK_MS)
     }
 
     NumberAnimation {
@@ -229,7 +267,9 @@ Item {
             required property string json
             required property bool live
             required property bool faded
+            required property bool spent
             required property string exit
+            readonly property bool fading: slot.spent && !roll.hovered && slot.exit === ""
             readonly property alias card: card
             property real rel: 0
             property real shift: 0
@@ -265,13 +305,23 @@ Item {
             opacity: slot.shown * (slot.faded ? 0.92 : 1)
             z: slot.exit === "" ? 1 : 0
 
+            onFadingChanged: {
+                if (slot.exit !== "")
+                    return;
+                dim.stop();
+                dim.to = slot.fading ? 0 : 1;
+                dim.duration = slot.fading ? roll.fadeMs : 180;
+                dim.start();
+            }
             onHeightChanged: Qt.callLater(roll.lay)
             Component.onCompleted: Qt.callLater(roll.lay)
             onExitChanged: {
+                dim.stop();
                 if (slot.exit === "") {
                     goAway.stop();
                     slot.done = false;
                     card.scale = 1;
+                    card.opacity = 1;
                     appear.start();
                     slide.start();
                 } else {
@@ -311,6 +361,15 @@ Item {
                 duration: 300
                 easing.type: Easing.OutBack
                 easing.overshoot: 1.2
+            }
+
+            NumberAnimation {
+                id: dim
+
+                target: card
+                property: "opacity"
+                easing.type: Easing.InOutSine
+                onFinished: if (slot.fading) roll.expire(slot.cid)
             }
 
             SequentialAnimation {

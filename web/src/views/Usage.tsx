@@ -1,6 +1,6 @@
 import type { UsageReport, UsageService } from "@diablo/hub";
 import { useCallback, useEffect, useState } from "react";
-import { ago, fullDate, resetsIn } from "../lib/format";
+import { fullDate, resetsIn } from "../lib/format";
 import { errorText, useHub } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
@@ -155,11 +155,6 @@ export function Usage() {
                     ))}
                   </div>
                 ) : null}
-
-                <footer className="usage-note">
-                  {s.source_note}
-                  {s.checked ? ` Checked ${ago(s.checked, now)}.` : ""}
-                </footer>
               </article>
             ))}
           </div>

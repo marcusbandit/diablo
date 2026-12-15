@@ -1,5 +1,6 @@
 import type { Block, BrainInfo, HubEvent, Message, Pending as PendingAsk, Section } from "@diablo/hub";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import restingFace from "../../../assets/faces/resting/1.png";
 import { BlockContext, Blocks, knownBlocks, type BlockCtx } from "../blocks";
 import { asksIn, questionHeader, questionText } from "../lib/asks";
 import { clock, day, fullDate, sameDay } from "../lib/format";
@@ -55,11 +56,15 @@ function Attachments({ meta }: { meta: Message["meta"] }) {
 function Entry({ message }: { message: Message }) {
   const blocks = blocksOf(message);
   const role = message.role === "user" || message.role === "assistant" ? message.role : "system";
+  const milim = role === "assistant" && message.meta?.persona === "milim";
   return (
-    <article className={`msg ${role}`}>
-      <time className="gutter" title={fullDate(message.ts)} dateTime={new Date(message.ts * 1000).toISOString()}>
-        {clock(message.ts)}
-      </time>
+    <article className={`msg ${role}${milim ? " milim" : ""}`}>
+      <div className="gutter">
+        {role === "system" ? null : <span className="who">{role === "user" ? "You" : milim ? "Milim" : "Diablo"}</span>}
+        <time title={fullDate(message.ts)} dateTime={new Date(message.ts * 1000).toISOString()}>
+          {clock(message.ts)}
+        </time>
+      </div>
       <div className="msgbody">
         {role === "user" ? (
           <>
@@ -423,7 +428,10 @@ export function SectionView({
                 })}
                 {waiting.map((p) => (
                   <article key={p.clientId} className={`msg user pending ${p.state}`}>
-                    <span className="gutter">{clock(p.ts)}</span>
+                    <span className="gutter">
+                      <span className="who">You</span>
+                      {clock(p.ts)}
+                    </span>
                     <div className="msgbody">
                       <div className="you">{p.text}</div>
                       {p.state === "failed" ? (
@@ -442,7 +450,10 @@ export function SectionView({
                 ))}
                 {saying.map((s) => (
                   <article key={s.clientId} className="msg user">
-                    <span className="gutter">{clock(s.ts)}</span>
+                    <span className="gutter">
+                      <span className="who">You</span>
+                      {clock(s.ts)}
+                    </span>
                     <div className="msgbody">
                       <div className="you">{s.text}</div>
                     </div>
@@ -451,8 +462,8 @@ export function SectionView({
                 {turn ? <Working turn={turn} onStop={stop} /> : null}
                 {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
                   <div className="emptystate">
-                    <span className="accent" />
-                    <h2>{section.name}</h2>
+                    <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
+                    <h2>How may I help, sir?</h2>
                   </div>
                 ) : null}
               </div>
@@ -466,7 +477,7 @@ export function SectionView({
               }}
               running={!!turn}
               onStop={stop}
-              placeholder={`Ask Diablo in ${section.name}`}
+              placeholder={id === "diablo" ? "Talk to Diablo" : `Talk about ${section.name}`}
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}
