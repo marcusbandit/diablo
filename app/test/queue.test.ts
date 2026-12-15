@@ -322,6 +322,25 @@ describe("with the app closed", () => {
     expect(hub.received).toHaveLength(1);
   });
 
+  test("a conversation deleted on the hub meanwhile does not keep the app offline", async () => {
+    const hub = fakeHub();
+    const p = phone();
+    const first = await offline(hub, p);
+    await first.send("hello");
+    await first.stop();
+    hub.down = false;
+    hub.chatDelayMs = 900;
+    const away = await closed(hub, p);
+    expect(await away.deliver()).toBe(true);
+    const disk = memoryDisk(Object.fromEntries((p.disk as ReturnType<typeof memoryDisk>).data));
+    await away.stop();
+    hub.busy = [];
+    hub.broken.add(MAIN);
+    const later = await online(hub, { ...p, disk });
+    expect(later.state.link).toBe("online");
+    await until(() => !(disk as ReturnType<typeof memoryDisk>).data.get("outbox")?.includes("given"));
+  });
+
   test("the run that sends is never called off by its own sending", async () => {
     const hub = fakeHub();
     const p = phone();

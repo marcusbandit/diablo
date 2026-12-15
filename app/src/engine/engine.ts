@@ -1619,8 +1619,12 @@ export class Engine {
       const said = own.find((m) => m.role === "user");
       if (said && !own.some((m) => m.role === "assistant")) {
         if (busy.has(convOf(line.section))) continue;
-        const now = await hub.messages(line.section, { after: said.id - 1, limit: 200 });
-        if (!now.some((m) => String(m.meta?.client_id) === line.clientId)) {
+        // A conversation deleted on the hub has nothing left to give back.
+        const now = await hub.messages(line.section, { after: said.id - 1, limit: 200 }).catch((e) => {
+          if (e instanceof HubError && e.status === 404) return null;
+          throw e;
+        });
+        if (now && !now.some((m) => String(m.meta?.client_id) === line.clientId)) {
           await this.store.markFailed(line, S.outbox.notSent);
           this.show(line.section);
           continue;
