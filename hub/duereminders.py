@@ -36,6 +36,11 @@ Every turn of his now carries the open ones with their ids (open_note), so a lat
 that only told him to get up clears itself once he is talking, and hub/waiting.py brings what is left up once
 at the desk (bring_back).
 
+A reminder can be only for when he is home (add_reminder's home_only). Then POST /v1/notify asks hub/athome.py
+before arrive() is called: while he is not known to be home it answers that the reminder is held, nothing is
+stored, shown, said or pinged, and the reminder service asks again until he is or the day's limit passes. The
+second tries make the same check: the phone ping (ping_again) and the ask at the desk (say_again).
+
 A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
 shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
 """
@@ -148,6 +153,7 @@ CREATINE_LOOK_S = 60
 CANCELLED_LOOK_S = 60
 PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
+NOT_HOME_S = 300
 
 _lock = threading.RLock()
 
@@ -229,7 +235,19 @@ def own_row(reminder_id):
     return own_rows().get(reminder_id, {})
 
 
-def arrive(client_id, said, now=None, path=None):
+def home_only(found):
+    """Whether a reminder is only for when he is home, as it is set now, else as it was when it came due."""
+    return bool(own_row(found.get("reminder")).get("home_only", found.get("home_only")))
+
+
+def kept_for_home(found):
+    """Whether it must stay quiet now because he is not known to be home. Asks his phone, so never on the loop."""
+    from . import athome
+
+    return home_only(found) and not athome.is_home()
+
+
+def arrive(client_id, said, now=None, path=None, at_home=False):
     """A due reminder from the reminder service. Its ledger entry and question, made once per client id:
     a retry or a restart gets the same ones back. None for a notify that is not a due reminder, the word
     about a task that came too late to run among them."""
@@ -252,7 +270,7 @@ def arrive(client_id, said, now=None, path=None):
         "options": [{"label": label} for label in LABELS], "recommended": None,
     }, now=now, ttl_s=QUESTION_TTL_S, action={"kind": KIND, "client_id": str(client_id)}, origin="reminder")
     made = {"client_id": str(client_id), "reminder": reminder_id, "due": due, "text": text, "said": str(said or ""),
-            "at": now, "question": asked["id"], "state": "waiting"}
+            "at": now, "question": asked["id"], "state": "waiting", **({"home_only": True} if at_home else {})}
 
     def kept(state):
         prune(state, now)
@@ -378,6 +396,8 @@ def bring_back(now=None, path=None):
     for found in open_ones(now, path):
         if found.get("again_at") or checkins.creatine_reminder(found.get("text")):
             continue
+        if now < float(found.get("not_home_until") or 0):
+            continue
         if gets_up(found) and now - float(found.get("at") or 0) < AWAKE_S:
             continue
         late = found.get("state") == "spoken" and now - float(found.get("spoken_at") or now) >= LATE_S
@@ -398,6 +418,9 @@ def say_again(client_id, now=None, path=None):
         return None
     if gets_up(found):
         close(found, "up", "he was already up", now, path)
+        return None
+    if kept_for_home(found):
+        note(client_id, path, not_home_until=now + NOT_HOME_S)
         return None
     said = say(LINES["again"].format(text=found.get("text") or found.get("said") or ""), f"{client_id}-again")
     if not said.get("ok"):
@@ -498,8 +521,12 @@ async def ping_again(send, now=None, path=None):
         if now - float(pushed.get("at") or 0) < min(PUSH_AGAIN_MOST_S, PUSH_AGAIN_S * 2 ** (int(pushed.get("tries") or 1) - 1)):
             continue
         asked = questions.get(found.get("question") or "", now)
-        if asked is not None and asked.get("state") == "pending":
-            await ping(found, send, path, now)
+        if asked is None or asked.get("state") != "pending":
+            continue
+        if await asyncio.to_thread(kept_for_home, found):
+            note(found["client_id"], path, pushed=dict(pushed, at=now, tries=int(pushed.get("tries") or 1) + 1))
+            continue
+        await ping(found, send, path, now)
 
 
 def recover(path=None):
@@ -859,11 +886,11 @@ def minutes_words(minutes):
     return "a minute" if minutes == 1 else f"{minutes} minutes"
 
 
-def set_again(text, minutes):
+def set_again(text, minutes, home_only=False):
     """A new reminder through the remind CLI. (id or None, the CLI's line)."""
     from .modules import reminders
 
-    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m"})
+    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m", **({"home_only": True} if home_only else {})})
     if said.startswith("not set"):
         return None, said
     found = re.search(r"#(\d+)", said)
@@ -894,7 +921,7 @@ def answer(question, now=None, path=None, again=None):
         settle_creatine(found["text"], now, float(found.get("at") or now))
     elif picked == SNOOZE:
         minutes = int(minutes or SNOOZE_DEFAULT_MIN)
-        made, said = (again or set_again)(found["text"], minutes)
+        made, said = (again or set_again)(found["text"], minutes, **({"home_only": True} if home_only(found) else {}))
         if made is None and said.startswith("not set"):
             logger.warning("reminder %s could not be snoozed: %s", found.get("reminder"), said)
             raise questions.Problem(503, LINES["snooze_failed"].format(why=said.removeprefix("not set: ")))

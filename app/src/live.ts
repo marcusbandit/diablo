@@ -31,6 +31,7 @@ const WORDS: Record<string, string> = {
   add_reminder: "setting a reminder",
   list_reminders: "checking reminders",
   cancel_reminder: "cancelling a reminder",
+  update_reminder: "changing a reminder",
   watch_t3_thread: "watching T3",
   update_task: "updating a task",
   emit_object: "making a card",

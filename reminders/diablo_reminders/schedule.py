@@ -20,6 +20,7 @@ TZ = ZoneInfo(TZ_NAME)
 RECURRENCES = ("none", "daily", "weekly", "weekdays")
 WALL_FORMAT = "%Y-%m-%dT%H:%M"
 EVENING = 18
+HOME_UNTIL = 21
 
 _RELATIVE = re.compile(r"^\+\s*((?:\d+\s*[mhd]\s*)+)$")
 _RELATIVE_PART = re.compile(r"(\d+)\s*([mhd])")
@@ -57,6 +58,13 @@ def format_wall(wall):
 
 def parse_wall(text):
     return datetime.strptime(text, WALL_FORMAT)
+
+
+def held_until(wall):
+    """When an occurrence that is only for when Marcus is home is given up: 21:00 on the day it came due, or
+    the end of that day for one due at 21:00 or later."""
+    day = datetime(wall.year, wall.month, wall.day)
+    return to_utc(day + (timedelta(hours=HOME_UNTIL) if wall.hour < HOME_UNTIL else timedelta(days=1)))
 
 
 def normalize_recurrence(value):

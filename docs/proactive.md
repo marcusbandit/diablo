@@ -272,6 +272,31 @@ prints that beside the service's own "sent". A retry or a hub restart finds the 
 nothing; the ears also take each client id once, so an answer lost on the way never makes him say it
 twice. `reminders.speak` off leaves the card and the phone ping.
 
+### Only when he is home
+
+A daily reminder that makes sense only at home went off while he was out. `add_reminder` takes `home_only`
+(`remind add --home-only`), and `update_reminder` (`remind home <id> on|off`) sets or clears it on one that
+is already there. It is kept with the reminder, so it holds for every repeat and over restarts.
+
+When one comes due, the hub asks his phone for a new report before anything is stored, shown, said or pinged
+(hub/athome.py), waits up to 15 seconds in a worker thread, and measures the distance to `DIABLO_HOME_AT`
+in the Pi's local.env:
+
+- Home is within 200 m, plus what the fix says its own error may be. It is then delivered like any other.
+- Away is farther than that. The hub answers `held`, and nothing shows anywhere.
+- Unknown is a location older than five minutes, one more than 300 m wrong, none, or no home set. A line, the
+  pointer or the focused window at his unlocked desk in the last `proactive.active_min` minutes, or a
+  conversation with the ears, then counts as home. Otherwise it is held too.
+
+The hold is in the reminder service, as a delivery still pending, so a restart of either changes nothing. It
+asks again every five minutes while he is away and every two while nobody can tell. At 21:00 on the day it
+came due it is dropped without a word (`dropped` in `remind list --all`); one due at 21:00 or later has until
+midnight. A repeating one has moved on to its next time already, and is never brought twice in a day. It
+never falls back to Telegram, since only the hub can tell where he is.
+
+Once delivered, the second tries look again: the phone ping that no phone took, and the ask at the desk for
+one still open. A snooze of one keeps the flag.
+
 ## Bedtime reading
 
 Marcus asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long

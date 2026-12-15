@@ -810,7 +810,9 @@ deploy: with `all` every message above also goes to Telegram, mail approvals wit
 `POST /v1/notify {"text", "kind", "origin", "client_id"}` with any token delivers one such message
 and answers `{"ok": true, "id", "telegram", "repeat"}`. `kind` defaults to `report`; `origin`
 names the turn it belongs to (a Telegram origin also sends it there); a `client_id` already
-delivered is not stored again and answers `repeat: true`. The reminder service, the MCP server's
+delivered is not stored again and answers `repeat: true`. `home_only: true` on a due reminder asks first
+whether he is home (docs/proactive.md, Only when he is home), which can take 20 seconds: when he is not, or
+nobody can tell, nothing is stored or sent and the answer is `{"ok": true, "held": true, "why", "retry_s"}`. The reminder service, the MCP server's
 `notify` and the desktop's task-notify use it.
 
 A due reminder (`kind: "reminder"` with the reminder service's client id) also gets a question with Done,
@@ -952,7 +954,8 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 `GET /v1/modules` lists the modules, their brain tools and whether they take actions.
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
-repeats, next_local, next_due_utc}], "now"}`. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
+repeats, next_local, next_due_utc, home_only}], "now"}`. `home_only` is true for one that comes only when he is
+home; a single one that waits for that stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
 `task`; it is null on a row with no next time. `now` is the hub's clock in Unix seconds. A 503 means the
 reminder service did not answer, and that answer is kept for 10 s.
 
