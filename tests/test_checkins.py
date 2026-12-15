@@ -250,8 +250,8 @@ class GitHubCase(unittest.TestCase):
 
 
 class LoopBase(unittest.TestCase):
-    """A desk and a hub for the loop. A case on the real clock has his usual time count as having just
-    passed, whatever hour it is; one on a fixed clock turns USUAL_IS_NOW off."""
+    """A desk and a hub for the loop. His usual time counts as having just passed at every tick, whatever
+    hour it is; a case about when he usually eats turns USUAL_IS_NOW off."""
     USUAL_IS_NOW = True
 
     def setUp(self):
@@ -496,6 +496,20 @@ class GitHubLoopCase(LoopBase):
         self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [])
 
 
+class DayRollCase(LoopBase):
+    def asked(self, *times):
+        roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
+        db.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([roll + at for at in times])
+        return checkins.meal_asked_at(self.state) - roll
+
+    def test_the_usual_time_has_just_passed_before_the_day_rolls(self):
+        self.assertEqual(self.asked(-90, -30), -30)
+
+    def test_the_usual_time_has_just_passed_when_the_day_rolls_between_two_looks(self):
+        self.assertEqual(self.asked(-30, 30), 30)
+
+
 class ServerCase(LoopBase):
     def setUp(self):
         super().setUp()
@@ -507,12 +521,6 @@ class ServerCase(LoopBase):
         patch.start()
         self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
-
-    def test_the_usual_time_has_just_passed_on_both_sides_of_the_day_roll(self):
-        roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
-        db.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
-        self.ticks([roll - 30, roll + 30])
-        self.assertEqual(checkins.meal_asked_at(self.state), roll + 30)
 
     def test_a_spoken_not_yet_is_answered_in_milims_voice(self):
         db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
