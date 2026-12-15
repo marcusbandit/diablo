@@ -241,7 +241,7 @@ the wallet). Those are the limits the spend watch warns on. Fish is marked out o
 
 ### Setup
 
-`.venv-voice/bin/python -m onboarding.onboard` has a Fish Audio step: it plays the voice's sample,
+The voice step of `diablo setup` (docs/setup.md) offers Fish Audio first: it plays the voice's sample,
 says what it costs, opens the API keys page, takes the key, says a test line with it and shows the
 time to first sound and the credit left. Enter skips it. A key on an account with no API credit is
 kept, and he speaks on the free tier until credit is added under API Billing.
