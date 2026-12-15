@@ -67,32 +67,47 @@ The sentences are from FLEURS (CC BY 4.0), where the accent is a dictionary's gu
 
 | The recording | n | Called right | Called wrong | Says nothing | Found |
 |---|---|---|---|---|---|
-| A native, the low voice | 95 | 60.0% | 2.1% | 37.9% | |
-| A native, the high voice | 305 | 55.1% | 2.0% | 43.0% | |
-| A native, in a quiet room | 376 | 60.9% | 2.7% | 36.4% | |
-| With a second and a half of it on each side | 376 | 61.7% | 2.9% | 35.4% | |
-| In a louder room, 17 dB under the voice | 376 | 48.1% | 2.9% | 48.9% | |
-| Another accent, and right | 400 | 60.5% | 0.2% | 39.2% | |
-| **The same, in a quiet room** | 400 | 64.2% | **0.8%** | 35.0% | |
-| A native, noise 20 dB under the voice | 376 | 55.3% | 2.4% | 42.3% | |
-| 10 dB | 376 | 53.5% | 2.1% | 44.4% | |
-| 5 dB | 376 | 31.9% | 1.6% | 66.5% | |
-| As loud as the voice | 376 | 9.0% | 1.1% | 89.9% | |
+| **The steps of the card, in a quiet room** | 355 | 74.9% | **0.3%** | 24.8% | |
+| **The steps of another accent, in a quiet room** | 354 | 1.7% | 71.5% | 26.8% | **71.5%**, on the right mora in 99.2% |
+| A native's pitch, another accent, and right, in a quiet room | 400 | 61.8% | 0.8% | 37.5% | |
+| The same, cut close | 400 | 55.2% | 0.5% | 44.2% | |
+| A native's pitch falls in the wrong place, in a quiet room | 181 | 0.6% | 45.3% | 54.1% | 45.3%, on the right mora in 97.6% |
+| The same, cut close | 181 | 0% | 25.4% | 74.6% | 25.4%, on the right mora in 97.8% |
+| A native, the low voice | 95 | 53.7% | 4.2% | 42.1% | |
+| A native, the high voice | 305 | 53.8% | 1% | 45.2% | |
+| A native, in a quiet room | 376 | 59.3% | 2.9% | 37.8% | |
+| With a second and a half of it on each side | 376 | 59.8% | 2.9% | 37.2% | |
+| In a louder room, 17 dB under the voice | 376 | 46% | 3.2% | 50.8% | |
+| A native, noise 20 dB under the voice | 376 | 52.9% | 1.6% | 45.5% | |
+| 10 dB | 376 | 48.4% | 1.6% | 50% | |
+| 5 dB | 376 | 31.9% | 1.3% | 66.8% | |
+| As loud as the voice | 376 | 8.2% | 0.8% | 91% | |
 | Only noise, or silence | 752 | 0% | 0% | 100% | |
 | Cut off halfway | 376 | 0% | 0% | 100% | |
 | Another word | 400 | 0.5% | 0.8% | 98.8% | |
-| Another word, in a quiet room | 400 | 0.5% | 1.2% | 98.2% | |
-| The voice falls in the wrong place | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
-| **The same, in a quiet room** | 198 | 1.5% | 52.5% | 46.0% | **52.5%**, on the right mora in 97.1% |
-| A long vowel, っ or ん cut short, in a quiet room | 177 | 40.1% | 16.9% | 42.9% | 14.7% |
-| A plain mora held, in a quiet room | 273 | 23.8% | 22.0% | 54.2% | 13.6% |
+| Another word, in a quiet room | 400 | 0.5% | 0.8% | 98.8% | |
+| A long vowel, っ or ん cut short, in a quiet room | 177 | 37.9% | 17.5% | 44.6% | 14.7% |
+| A plain mora held, in a quiet room | 273 | 22.7% | 22.3% | 54.9% | 13.6% |
 | A mora stressed, in a quiet room | 273 | 27.5% | 17.9% | 54.6% | 11.4% |
-| A whole sentence by a native | 109 | 0% | 4.6% | 95.4% | |
+| A whole sentence by a native | 109 | 0% | 3.7% | 96.3% | |
 
 The rows in a quiet room are the ones that look like his clips: a third of a second of room before and after the voice, 30 dB under
-it. The others are cut close to the voice, where the stricter rule holds. So a word whose pitch is wrong is told as wrong about
-half the time, then nearly always with the right mora, and passes as right once or twice in a hundred. A wrong length or stress is mostly
-missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
+it. The others are cut close to the voice, where the stricter rule holds.
+
+The steps of the card are what a learner copies: a clean rise and a clean drop. Natives let the voice fall later, often
+within the mora after the accent. A network that only knew natives called 2.3% of the right steps wrong, mostly as a fall
+too soon, and caught 64.1% of the wrong ones, so the drawn steps are part of what it learns. In those two rows the words are
+new to it and the shape of the steps is not: they are drawn the way training draws them, up to 0.4 of a mora late, where
+training goes to 0.6. The price is that a native's own fall in the wrong place is caught a little less, 45.3% where it was 48.6%, and
+that the low voice is called wrong in 4 of 95 words where it was 2.
+
+A whole sentence asks for far more certainty (0.998, set on other sentences than these). One that is called wrong is still kept
+in his history and can bring a word back, though the lesson only tells what was off in a sentence when the same thing was
+off before.
+
+So a word whose pitch is wrong is told as wrong in about half to two thirds of the tries, then nearly always with the
+right mora, and it hardly ever passes as right. A wrong length or stress is mostly missed: the cuts and the stress run
+from barely heard to plain, and only the plain ones are told.
 
 Two things about the room. What is before and after the voice (`judge.spoken()`) is faded to nothing first, since hiss ahead of a word was
 taken for the opening of its first vowel, which then seemed held for three beats. And how badly the sound fits the line is
@@ -100,8 +115,9 @@ measured over the voice alone: over the whole clip, silence thinned it out, and 
 passed for any other.
 
 A recording by a native that is called wrong is mostly one where the dictionary and the speaker differ: 後ろ is listed flat and
-the narrator's voice plainly falls after ろ. The rows where the accent is known for certain, "another accent, and right", are
-the fair ones.
+the narrator's voice plainly falls after ろ. The rows where the accent is known for certain, the first six, are the
+fair ones. Whose pitch is laid over another word there is decided by a network that learned from the other half of these words, never by
+the one that is scored.
 
 `tests/test_accent.py` holds the promises: the right accent is never called wrong, a wrong one is named with its mora, and
 noise, silence and a word that is plainly another get no verdict. In the table two or three other words in a hundred still get one, so the hub only
