@@ -159,12 +159,13 @@ The ears hold 960 to 1160 MB when warm and may use 2000M (`deploy/diablo-ears.se
 
 Measured at the desk on 2026-12-15 with every model loaded, in a copy of the unit's limits: 1060 MB after 160 replies,
 1260 MB at the top of a 481 s line said at real speed, and 1140 MB once it was over. The line's own file is 15 MB of
-that. The rest of the cap is headroom.
+that. In the same decimal MB the cap of 2000M is 2097 MB, so the rest is headroom. 480 s is the longest line by default;
+`ears.turn_max_s` goes up to 600 s, which needs more than was measured here.
 
 `MemoryPeak` is no measure of this. Loading the mouth model reads a 1.2 GB file, and the kernel counts that file's cache
 to the ears until something else wants the memory, so the peak after a start is anywhere from 1500 MB to the cap itself. Cache
 goes when the ears need the room and never kills them. What they really hold is `anon`, `shmem` and `kernel` in `memory.stat`
-of their cgroup:
+of their cgroup, in bytes. Run this only while the ears are up: with the unit stopped it reads the whole machine.
 `grep -E '^(anon|shmem|kernel) ' /sys/fs/cgroup$(systemctl --user show diablo-ears -p ControlGroup --value)/memory.stat`.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
