@@ -52,7 +52,7 @@
   --accent: var(--nod-accent);
   --accent-ink: var(--nod-accent-ink);
   --ok: var(--nod-good);
-  --warn: var(--attention);
+  --warn: var(--nod-warn);
   --fail: var(--nod-fail);
   --hover: color-mix(in srgb, var(--nod-ink) 6%, transparent);
   --press: var(--nod-surface-subtle);
@@ -74,6 +74,8 @@
   --diablo: #6a4fd0;
   --milim: #c2447a;
   --nod-good: #1f7a52;
+  --nod-warn: #96511a;
+  --tone-ink: #ffffff;
   --nod-fail: #b91c1c;
 }
 
@@ -1235,11 +1237,20 @@ h3 {
   border-radius: var(--nod-radius-full);
 }
 
-.kind-question:has(.qopts) {
+.card.kind-question:has(.qopts) {
   border: 1.5px solid var(--attention);
 }
 
-.msg.assistant .msgbody {
+.card.notice.fail {
+  border: 1.5px solid var(--fail);
+}
+
+.notice .cardbar .mark {
+  display: block;
+  border-radius: var(--nod-radius-full);
+}
+
+.msg.assistant:not(.working) .msgbody {
   border-left: 3px solid var(--diablo);
   padding-left: 12px;
 }
@@ -1291,8 +1302,10 @@ h3 {
   border: 1.5px solid var(--fail);
 }
 
-.streaminner {
-  padding-inline: 24px;
+@media (min-width: 761px) {
+  .streaminner {
+    padding-inline: 24px;
+  }
 }
 
 .daysep {
@@ -1396,6 +1409,10 @@ h3 {
   background: var(--press);
 }
 
+.card .stat.link:hover {
+  background: var(--line-strong);
+}
+
 .readout {
   border: 0;
   border-radius: var(--nod-radius-md);
@@ -1486,7 +1503,7 @@ h3 {
 .memory-add textarea:focus,
 .memory-add input:focus {
   outline: none;
-  border-color: var(--line-strong);
+  border-color: var(--listening);
 }
 
 .qopt {
@@ -1501,7 +1518,8 @@ h3 {
   background: var(--press);
 }
 
-.qopt:has(em) {
+.qopt:has(em),
+.qopt:has(em):hover:not(:disabled) {
   background: var(--attention);
   color: var(--attention-ink);
 }
