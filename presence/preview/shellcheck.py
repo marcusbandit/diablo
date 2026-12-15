@@ -111,7 +111,7 @@ QUICKSHELL = {
     function waitForJob() {}
 }""",
     },
-    "Quickshell.Wayland": {"WaylandStub": "QtObject {}"},
+    "Quickshell.Wayland": {"IdleInhibitor": "QtObject { property var window: null; property bool enabled: false }"},
     "Quickshell.Hyprland": {
         "Hyprland": """QtObject {
     property var toplevels: ({ values: [] })
@@ -301,6 +301,57 @@ def steady(shell, where, at):
     shell.shot(f"pill-{where.replace(' ', '-')}")
 
 
+def ageing(shell):
+    shell.js("root.away = ({}); cards.quietMs = 600000; cards.fadeMs = 800")
+    shell.cursor(420, 560)
+    shell.ears("listening", "milim")
+    shell.cursor(420, 560)
+    shell.talk("A")
+    shell.ears("asleep")
+    shell.wait(400)
+    ids = lambda: [b["id"] for b in shell.bubbles()]
+    faded = lambda: json.loads(shell.js("""JSON.stringify(Array.from(cards.children).filter(c => c.cid !== undefined && c.exit === "" && c.card.opacity < 0.95)
+        .map(c => c.cid))"""))
+    before = ids()
+    shell.shot("age-before")
+    shell.js("cards.hovers += 1; cards.linger = [2600, 1800, 1000]")
+    shell.wait(3500)
+    check(ids() == before and not faded(), "with the pointer on the stack nothing ages", (ids(), faded()))
+    shell.js("cards.hovers -= 1")
+    for _ in range(40):
+        if faded():
+            break
+        shell.wait(100)
+    shell.wait(250)
+    check(bool(faded()) and before[-1] not in faded(), "an older bubble fades before it leaves", faded())
+    shell.shot("age-fading")
+    shell.js("cards.hovers += 1")
+    shell.wait(400)
+    check(not faded(), "the pointer on the stack brings a fading one back", faded())
+    shell.js("cards.hovers -= 1")
+    shell.wait(6000)
+    check(ids() == before[-1:], "older bubbles leave on their own and the newest stays", (before, ids()))
+    rows = shell.js("Array.from(cards.children).filter(c => c.cid !== undefined).length")
+    check(rows == 1, "faded bubbles take no room", rows)
+    shell.shot("age-after")
+    shell.cards(shell.desk)
+    shell.wait(500)
+    check(ids() == before[-1:], "a faded bubble does not come back while its card is still on the desk", ids())
+
+    practice = {"id": "coach", "kind": "practice", "title": "Japanese", "big": "", "lines": [], "at": time.time(), "ttl": 600,
+                "practice": {"id": "w1", "question": "How do you ask for water?", "ask": "", "say": "water", "right": 2, "missed": 0, "last": None, "was": None}}
+    ask = {"id": "ask", "kind": "reminder", "title": "Reminder", "big": "", "lines": ["Water the basil."], "question": "q1",
+           "choices": ["Done", "Later"], "at": time.time(), "ttl": 600}
+    shell.cards([practice, ask])
+    shell.reply("C1", "diablo", "Close, sir. Try it once more.")
+    shell.wait(300)
+    shell.cards([practice, ask])
+    shell.reply("C2", "diablo", "That is the one.")
+    shell.wait(7000)
+    check(ids() == ["coach", "ask", "C2"], "the practice card and an open question stay, the old replies go", ids())
+    shell.shot("age-pending")
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if out:
@@ -309,6 +360,7 @@ def main():
         rig = Path(tmp)
         build(rig)
         shell = Shell(rig, out)
+        shell.js("cards.linger = [600000]")
 
         side(shell, "L", (420, 560), True)
         steady(shell, "middle", (420, 560))
@@ -351,6 +403,8 @@ def main():
         shell.wait(1500)
         shell.shot("closed")
         check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
+
+        ageing(shell)
 
         check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))
     sys.exit(1 if FAILED else 0)

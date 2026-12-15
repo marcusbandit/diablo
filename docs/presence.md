@@ -44,6 +44,14 @@ newest bubble hangs from the middle of his face, or stands above it when the poi
 or there is no room under. A new one rises into place from the bottom and fades in while the ones
 before it glide up. A card that only ran out of time stays as history, drawn a little back.
 
+History also ages out on its own, in every mode. Once a bubble is no longer the newest it lingers,
+then fades over 1.6 s and leaves: 35 s for the one just above the newest, 27 s for the next, 20 s
+for everything older (`LINGER_MS` and `FADE_MS` in `roll.js`). A bubble that says something new
+starts its wait again. The pointer on the stack stops the clock and brings a fading one back. What
+is pending never ages while its card is up: a call, a reminder, the practice card, a question with
+its answers, a command to run or one running, a reply still being written or said, and what he said
+while that reply is coming.
+
 History takes at most 65% of the screen's height and ten bubbles; the oldest fade out at the top to
 make room. The round being talked about (what he said and everything after it) is the last to make
 room, so his words stay readable through the reply to them. Near the top edge the whole stack sits
