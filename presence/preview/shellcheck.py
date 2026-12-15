@@ -351,6 +351,40 @@ def ageing(shell):
     check(ids() == ["coach", "ask", "C2"], "the practice card and an open question stay, the old replies go", ids())
     shell.shot("age-pending")
 
+    def two(tag):
+        shell.js('root.cards = []; root.dismissed = ({}); cards.evicted = ({}); cards.entries = []; cards.take([], "here"); cards.linger = [600000]')
+        shell.wait(600)
+        shell.words("What time is it?", tag, "final")
+        shell.cards([])
+        shell.reply(f"{tag}r", "diablo", "Nine, sir.")
+        shell.wait(900)
+        shell.js("cards.linger = [700]")
+        for _ in range(40):
+            if faded():
+                break
+            shell.wait(100)
+
+    shell.js("root.cards = []")
+    two("D")
+    shell.js('cards.hovers += 1; root.closeCard("Dr"); cards.remove("Dr", "here")')
+    shell.wait(300)
+    shell.js("cards.hovers -= 1")
+    shell.wait(2500)
+    check(ids() == ["words-D"] and not faded(), "the last bubble left never ages out", (ids(), faded()))
+
+    two("E")
+    shell.js('cards.veiled = c => c.kind === "words"; cards.refresh()')
+    shell.wait(100)
+    shell.js("cards.veiled = c => false; cards.refresh()")
+    shell.wait(100)
+    check("words-E" in ids(), "a bubble veiled mid fade comes back", ids())
+    shell.wait(4000)
+    check(ids() == ["Er"], "a bubble veiled mid fade still ages out", (ids(), faded()))
+
+    box = json.loads(shell.js("JSON.stringify({ x: cards.x + cards.width / 2, y: (cards.upper + cards.lower) / 2 })"))
+    check(shell.js(f"cards.covers(Qt.point({box['x']}, {box['y']}))") and not shell.js("cards.covers(Qt.point(-5, -5))"),
+          "the stack knows when the pointer is over it, also over a page", box)
+
 
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else None

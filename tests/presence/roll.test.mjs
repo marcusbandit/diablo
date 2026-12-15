@@ -216,6 +216,14 @@ test("what he said stays while the reply to it is still coming", () => {
     assert.deepEqual(run(entries, 60000).spent, ["old"]);
 });
 
+test("what he said stays while he is still being thought about", () => {
+    const entries = [past(words("w", 1)), live(reply("ack", 2))];
+    assert.deepEqual(run(entries, 60000).spent, ["w"]);
+    let got = roll.age({}, entries, 500, null, linger, true);
+    got = roll.age(got.ages, entries, 60000, null, linger, true);
+    assert.deepEqual(got.spent, []);
+});
+
 test("a bubble that changes starts its wait again, one that only went into history does not", () => {
     const first = [live(reply("a", 1, { growing: false })), live(reply("b", 2))];
     let got = run(first, 1500);

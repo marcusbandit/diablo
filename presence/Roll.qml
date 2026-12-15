@@ -45,7 +45,8 @@ Item {
     property real newestHeight: 0
     property bool up: false
     property int hovers: 0
-    readonly property bool hovered: roll.hovers > 0 || span.hovered
+    property bool pointed: false
+    readonly property bool hovered: roll.hovers > 0 || span.hovered || roll.pointed
     property string shape: ""
 
     height: roll.screenHeight
@@ -94,8 +95,12 @@ Item {
         return !!roll.commands && roll.commands.holds(card.id, Date.now() / 1000);
     }
 
-    function tick() {
-        const got = Rolling.age(roll.ages, roll.seen(), Rolling.TICK_MS, roll.held, roll.linger);
+    function covers(p: point): bool {
+        return roll.up && p.x >= roll.x && p.x <= roll.x + roll.width && p.y >= roll.upper && p.y <= roll.lower;
+    }
+
+    function judge(ms: int) {
+        const got = Rolling.age(roll.ages, roll.seen(), ms, roll.held, roll.linger, roll.talking);
         roll.ages = got.ages;
         for (let i = 0; i < rows.count; i++) {
             const spent = got.spent.includes(rows.get(i).cid);
@@ -126,8 +131,6 @@ Item {
             const at = roll.rowOf(e.id);
             const after = k + 1 < seen.length ? roll.rowOf(seen[k + 1].id) : -1;
             if (at >= 0) {
-                if (rows.get(at).exit !== "" || Rolling.markOf(JSON.parse(rows.get(at).json)) !== Rolling.markOf(e.card))
-                    rows.setProperty(at, "spent", false);
                 for (const name in row) {
                     if (rows.get(at)[name] !== row[name])
                         rows.setProperty(at, name, row[name]);
@@ -138,6 +141,7 @@ Item {
                 rows.insert(after < 0 ? rows.count : after, Object.assign({ spent: false }, row));
             }
         }
+        roll.judge(0);
         Qt.callLater(roll.lay);
     }
 
@@ -224,7 +228,7 @@ Item {
         interval: Rolling.TICK_MS
         repeat: true
         running: !roll.hovered && roll.entries.length > 1
-        onTriggered: roll.tick()
+        onTriggered: roll.judge(Rolling.TICK_MS)
     }
 
     NumberAnimation {
@@ -312,6 +316,7 @@ Item {
             onHeightChanged: Qt.callLater(roll.lay)
             Component.onCompleted: Qt.callLater(roll.lay)
             onExitChanged: {
+                dim.stop();
                 if (slot.exit === "") {
                     goAway.stop();
                     slot.done = false;

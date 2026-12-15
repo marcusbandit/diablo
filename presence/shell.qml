@@ -1645,6 +1645,7 @@ ShellRoot {
             off: c => root.gone(c)
             veiled: c => c.kind === "words" && root.inHistory
             talking: root.talking
+            pointed: root.reachable && root.webUp && cards.covers(Qt.point(root.cursor.x - (follow.screen?.x ?? 0), root.cursor.y - (follow.screen?.y ?? 0)))
             still: root.still
             labelled: root.labelled
             expressive: root.expressive

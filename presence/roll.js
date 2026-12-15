@@ -78,12 +78,12 @@ function waits(card) {
         || (card.code || []).some(block => block.run === true);
 }
 
-function age(ages, entries, ms, held, linger) {
+function age(ages, entries, ms, held, linger, talking) {
     const out = {};
     const spent = [];
     const newest = entries.length - 1;
     const liveAbove = entries.slice(0, -1).some(e => e.live);
-    const said = entries.some(e => e.live && coming(e.card)) ? roundStart(entries) : -1;
+    const said = talking || entries.some(e => e.live && coming(e.card)) ? roundStart(entries) : -1;
     entries.forEach((entry, i) => {
         const card = entry.card;
         if (i === newest && (entry.live || !liveAbove))
