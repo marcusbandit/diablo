@@ -173,6 +173,20 @@ def test_a_line_said_slowly_is_not_held_too_long(desk, mouth):
         assert not [one for one in desk.judge(slow, line, contour)["problems"] if one["kind"] in ("short", "long")], line
 
 
+def test_the_room_before_a_word_is_no_part_of_its_first_mora(desk, mouth):
+    heard = 0
+    for line, kana, accent in (("内堀", "うちぼり", 0), ("浮世絵", "うきよえ", 3), ("友達", "ともだち", 0)):
+        audio, contour = mouth(line, kana, accent)
+        start, end = judge.spoken(audio)
+        plain = judge.judge(audio[start:end], contour, desk.tools)["phrases"][0]["held"][0]
+        for seed in range(4):
+            found = judge.judge(alter.room(audio[start:end], np.random.default_rng(seed)), contour, desk.tools)
+            assert not found["phrases"] or abs(found["phrases"][0]["held"][0] - plain) < 0.06, (line, seed)
+            heard += bool(found["phrases"])
+            assert not [one for one in found["problems"] if one["kind"] in ("short", "long")], (line, seed)
+    assert heard >= 8
+
+
 def test_the_morae_that_hold_are_known():
     assert sounds.holds(["が", "っ", "こ", "う"]) == [False, True, False, True]
     assert sounds.holds(["せ", "ん", "せ", "い"]) == [False, True, False, True]

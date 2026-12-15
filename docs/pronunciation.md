@@ -66,30 +66,37 @@ The sentences are from FLEURS (CC BY 4.0), where the accent is a dictionary's gu
 
 | The recording | n | Called right | Called wrong | Says nothing | Found |
 |---|---|---|---|---|---|
-| A native, the low voice | 95 | 58.9% | 2.1% | 38.9% | |
+| A native, the low voice | 95 | 60.0% | 2.1% | 37.9% | |
 | A native, the high voice | 305 | 54.8% | 2.0% | 43.3% | |
-| **Another accent, and right** | 400 | 60.0% | **0.2%** | 39.8% | |
-| The same, noise 20 dB under the voice | 376 | 55.6% | 2.1% | 42.3% | |
-| 10 dB | 376 | 52.9% | 2.4% | 44.7% | |
-| 5 dB | 376 | 30.6% | 1.6% | 67.8% | |
-| As loud as the voice | 376 | 8.8% | 1.1% | 90.2% | |
+| A native, in a quiet room | 376 | 63.0% | 2.7% | 34.3% | |
+| Another accent, and right | 400 | 60.5% | 0.2% | 39.2% | |
+| **The same, in a quiet room** | 400 | 67.2% | **0.8%** | 32.0% | |
+| A native, noise 20 dB under the voice | 376 | 53.7% | 2.7% | 43.6% | |
+| 10 dB | 376 | 47.9% | 2.7% | 49.5% | |
+| 5 dB | 376 | 29.0% | 1.1% | 69.9% | |
+| As loud as the voice | 376 | 8.5% | 0.8% | 90.7% | |
 | Only noise, or silence | 752 | 0% | 0% | 100% | |
 | Cut off halfway | 376 | 0.3% | 0% | 99.7% | |
-| Another word | 400 | 0% | 0% | 100% | |
-| **The voice falls in the wrong place** | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
-| A long vowel, っ or ん cut short | 177 | 40.7% | 20.3% | 39.0% | 15.8% |
-| A plain mora held | 273 | 19.8% | 12.5% | 67.8% | 9.2% |
-| A mora stressed | 273 | 24.5% | 7.7% | 67.8% | 5.1% |
-| A whole sentence by a native | 109 | 0% | 4.6% | 95.4% | |
+| Another word | 400 | 0% | 0.2% | 99.8% | |
+| The voice falls in the wrong place | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
+| **The same, in a quiet room** | 198 | 1.5% | 54.5% | 43.9% | **54.5%**, on the right mora in 97.2% |
+| A long vowel, っ or ん cut short, in a quiet room | 177 | 45.8% | 15.8% | 38.4% | 13.6% |
+| A plain mora held, in a quiet room | 273 | 24.2% | 20.5% | 55.3% | 13.6% |
+| A mora stressed, in a quiet room | 273 | 25.3% | 18.3% | 56.4% | 13.6% |
+| A whole sentence by a native | 109 | 0% | 5.5% | 94.5% | |
 
-So a word whose pitch is wrong is told as wrong four times out of ten, then nearly always with the right mora, and passes as right once or twice in a hundred.
-A wrong length or stress is mostly missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
-Many of these recordings are cut so close to the voice that the stricter rule holds for them. Where there is a moment of room
-around the voice, as in his own clips, more is told: before that rule stood for them, 55.6% of the misplaced falls and 0.5% false ones.
+The rows in a quiet room are the ones that look like his clips: a third of a second of room before and after the voice, 30 dB under
+it. The others are cut close to the voice, where the stricter rule holds. So a word whose pitch is wrong is told as wrong about
+half the time, then nearly always with the right mora, and passes as right once or twice in a hundred. A wrong length or stress is mostly
+missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
+
+The room before a word is faded to nothing before the morae are laid along the sound (`judge.hushed()`). It used to be
+taken for the opening of a first vowel, which then seemed held for three beats: 2.2% of the right words in a quiet room were called
+wrong, most of them for that.
 
 A recording by a native that is called wrong is mostly one where the dictionary and the speaker differ: 後ろ is listed flat and
-the narrator's voice plainly falls after ろ. The row where the accent is known for certain, "another accent, and right", is
-the fair one.
+the narrator's voice plainly falls after ろ. The rows where the accent is known for certain, "another accent, and right", are
+the fair ones.
 
 `tests/test_accent.py` holds the promises: the right accent is never called wrong, a wrong one is named with its mora, and
 noise, silence and other words get no verdict.
