@@ -231,6 +231,18 @@ ShellRoot {
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(root.ears.state ?? "asleep")
         || !!root.ears.loop || !!root.ears.dictation
 
+    // Voice activity keeps the screen from locking: talking, listening, a voice loop, dictation,
+    // or Japanese coach mode (practice cards up). The holdoff timer keeps the inhibitor on for a
+    // minute after the last voice activity, so brief pauses or switching between turns do not
+    // trigger a lock.
+    readonly property bool voicePresent: root.awake || root.practising
+    readonly property bool inhibitIdle: root.voicePresent || idleHoldoff.running
+    onVoicePresentChanged: if (root.voicePresent) idleHoldoff.stop(); else idleHoldoff.restart()
+    Timer {
+        id: idleHoldoff
+        interval: 60000
+    }
+
     // The hub's running turns, oldest first, as busy.py last printed them. A line comes at least
     // every ten seconds while the link holds; a feed silent for hubStaleMs counts as gone.
     property var hubTurns: []
@@ -1141,6 +1153,13 @@ ShellRoot {
             Region {
                 item: root.reachable ? needsHit : null
             }
+        }
+
+        // Voice activity keeps the screen from locking while he is talking, listening, in a voice
+        // loop, dictating, or in Japanese coach mode.
+        IdleInhibitor {
+            window: follow
+            enabled: root.inhibitIdle
         }
 
         anchors {
