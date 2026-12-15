@@ -12,7 +12,7 @@ import type { Groceries } from "../groceries";
 import { S } from "../strings";
 import { type Stack, taskTime } from "../tasks";
 import { color, font, radius, space, type } from "../tokens";
-import { money, tightest, type Usage } from "../usage";
+import { money, stopped, tightest, type Usage } from "../usage";
 import { useNow } from "../useNow";
 import { openAsk } from "./Ask";
 import { Path, StatusChip } from "./Flight";
@@ -174,7 +174,9 @@ export const WorkPanel = memo(function WorkPanel({ stack }: { stack: Stack }) {
 });
 
 export const UsagePanel = memo(function UsagePanel({ u }: { u: Usage | null }) {
+  const out = u?.services.find((s) => s.active && stopped(s));
   const near = u ? tightest(u) : null;
+  const limit = out ? { name: out.name, left: 0, state: "out" } : near ? { name: near.service.name, left: near.limit.left, state: near.limit.state } : null;
   return (
     <Panel title={S.rooms.usage} onPress={() => router.push("/usage")}>
       {u ? (
@@ -184,9 +186,9 @@ export const UsagePanel = memo(function UsagePanel({ u }: { u: Usage | null }) {
             <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{u.total.cost === null ? S.usage.unknown : money(u.total.cost)}</Text>
             {` ${S.usage.spentToday}`}
           </Text>
-          {near ? (
-            <Text numberOfLines={1} style={{ flexShrink: 1, color: near.limit.state === "ok" ? color.sub : color.attention, fontFamily: font.medium, ...type.sub, ...tabular }}>
-              {`${near.service.name} ${near.limit.state === "out" ? S.usage.state.out.toLowerCase() : S.usage.left(`${Math.round(near.limit.left * 100)}%`)}`}
+          {limit ? (
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: limit.state === "ok" ? color.sub : color.attention, fontFamily: font.medium, ...type.sub, ...tabular }}>
+              {`${limit.name} ${limit.state === "out" ? S.usage.state.out.toLowerCase() : S.usage.left(`${Math.round(limit.left * 100)}%`)}`}
             </Text>
           ) : null}
         </View>

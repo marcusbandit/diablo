@@ -1,9 +1,13 @@
 {
-  "0.71.0": [
+  "0.72.0": [
     "Send messages and photos without a connection",
     "They wait faded and send in order, even with the app closed",
     "You can remove a waiting message",
     "Recent chat and its pictures open without a connection"
+  ],
+  "0.71.0": [
+    "Usage shows Claude's daily limit instead of the 5 hour one",
+    "Over today's share, the Daily bar shows a red minus percent"
   ],
   "0.70.0": [
     "Open the camera from the plus menu to attach a photo",
