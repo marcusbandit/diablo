@@ -29,7 +29,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Diablo next",
   slug: "diablo-next",
-  version: "0.69.0",
+  version: "0.70.0",
   scheme: "diablo-next",
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -37,9 +37,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: "./assets/images/icon.png",
   android: {
     package: "com.marcusrosado.diablo.next",
-    versionCode: 88,
-    // The photo picker needs no permission, and nothing here opens the camera.
-    blockedPermissions: ["android.permission.CAMERA"],
+    versionCode: 89,
     allowBackup: false,
     predictiveBackGestureEnabled: true,
     softwareKeyboardLayoutMode: "resize",
