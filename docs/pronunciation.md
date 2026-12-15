@@ -136,9 +136,9 @@ neither passes, he hears no model and the lesson says the words alone.
 - **The question that was ready stays ready.** The try stands between two questions, counts as neither right nor missed and moves no
   card. He can pass, or say nothing, and the lesson goes on.
 - **The second try** is measured like the first. At the next gap he hears whether it is right now, closer, or the same, and nothing when that
-  cannot be told. He is also told when a word he used to say wrong is right, and every eighth time that one simply was.
+  cannot be told. It waits while the next question is about the same word. He is also told when a word he used to say wrong is right, and every eighth time that one simply was.
 - **The words that went wrong come back.** `accent.returning()` gives them to `practice.choose()` as something to say: minutes later, and the next
-  day when it was off more than once in a row. This history is apart from the colours. Knowing a word and saying it are two things.
+  day when it was off more than once in a row. Each comes once in a session, and three of them at most. This history is apart from the colours. Knowing a word and saying it are two things.
 - **No model writes any of it.** The lines are in `hub/practice_tones.py`, filled in with the morae that were measured.
 
 The setting `japanese.accent` turns it off. `DIABLO_ACCENT_URL` on the hub points it at another box than the standby's.

@@ -120,6 +120,56 @@ class Between(Lesson):
         self.hears({"verdict": "none", "why": "noise", "phrases": [], "problems": []}, at=NOW + 10, again=1, problem={"kind": "fall"})
         self.assertNotIn("tone_say", self.state)
 
+    def test_the_question_that_was_ready_survives_a_question_of_his(self):
+        self.toned()
+        ready = self.state["plan"]["item"]["line"]
+        self.assertIsNone(self.take("what does pitch mean in Japanese", at=NOW + 9))
+        back = practice.resume(now=NOW + 12, rng=self.rng)
+        self.assertEqual(back["coach"]["line"], "友達")
+        self.assertEqual(self.take("友達", at=NOW + 20)["coach"]["line"], ready)
+
+    def test_what_was_not_said_because_of_an_order_is_said_when_practice_goes_on(self):
+        self.asked()
+        self.hears(found("fall"))
+        session, state = practice._open()
+        out = practice._taken(session, state["item"]["id"], "weather, and turn off the lights", "voice", None, answers.RIGHT, "", NOW + 3, self.rng, passed=True)
+        self.assertEqual(out["say"], [])
+        told = self.state["item"]["tone"]["say"]
+        self.assertEqual(practice.resume(now=NOW + 6, rng=self.rng)["say"][1:], told)
+        self.assertNotEqual(practice.resume(now=NOW + 12, rng=self.rng)["say"][1:], told)
+
+    def test_the_result_waits_while_the_next_question_is_about_the_same_word(self):
+        self.asked()
+        self.hears(found("fall", sure=0.85))
+        self.hears(found(), at=NOW + 3)
+        session, state = practice._open()
+        plan = json.loads(json.dumps(state["plan"]))
+        state["plan"]["item"].update(target="友達", line="友達", kind=answers.SAY, accept=["ともだち", "友達"])
+        db.coach_save(session, state["persona"], state)
+        out = self.take("weather", at=NOW + 5)
+        self.assertNotIn("ともだち", " ".join(out["say"]))
+        self.assertIsNone(out["coach"]["tone"])
+        session, state = practice._open()
+        state["plan"] = plan
+        db.coach_save(session, state["persona"], state)
+        out = self.take("友達", at=NOW + 9)
+        self.assertIn("ともだち", out["say"][-2])
+        self.assertEqual(out["coach"]["tone"]["result"], "better")
+
+    def test_a_correction_that_waits_goes_when_he_says_the_word_right(self):
+        self.asked()
+        self.hears(found("fall"))
+        self.hears(found(), at=NOW + 4)
+        self.assertIsNone(self.state["tone_next"])
+
+    def test_what_is_said_at_a_gap_is_kept_with_the_line(self):
+        self.asked()
+        self.hears(found("fall", sure=0.85))
+        self.hears(found(), at=NOW + 3)
+        out = self.take("weather", at=NOW + 5)
+        self.assertIn("ともだち", out["reply"])
+        self.assertEqual([row["text"] for row in db.coach_lines(practice._open()[0], 9) if row["role"] == "assistant"][-1], out["reply"])
+
 
 class Pace(Lesson):
     def test_one_unsure_mistake_is_kept_but_not_spoken_of_until_it_comes_again(self):
@@ -185,11 +235,25 @@ class Pace(Lesson):
             item = practice.choose(state, NOW + 400, random.Random(1))
         self.assertIn(item["kind"], (answers.SAY, answers.SAY_AFTER))
         self.assertEqual(item["line"], "友達")
+        state["resaid"] = ["友達"]
+        with mock.patch.object(practice, "TONE_CHANCE", 1.0), mock.patch.object(coach, "working", return_value=["友達"]):
+            self.assertFalse(practice.choose(state, NOW + 400, random.Random(1)).get("resaid"))
         db.japanese_said_add({"word": "友達", "line": "友達", "reading": "ともだち", "at": NOW + 500, "right": 1, "problem": ""})
         self.assertEqual(accent.returning(NOW + 10_000), [])
 
 
 class Queue(Lesson):
+    def test_a_clip_keeps_its_age_while_it_waits_in_the_queue(self):
+        with mock.patch.object(accent, "_run"), mock.patch.object(time, "monotonic") as clock:
+            clock.return_value = 100.0
+            accent.clip("友達", WAV)
+            clock.return_value = 140.0
+            accent.said("友達", self.job())
+            self.assertEqual([job["at"] for job in accent._queue], [100.0])
+            clock.return_value = 146.0
+            accent.sweep()
+            self.assertFalse(accent._queue)
+
     def test_the_lesson_does_not_wait_for_a_service_that_hangs(self):
         hangs = threading.Event()
         self.addCleanup(hangs.set)

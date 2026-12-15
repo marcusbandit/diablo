@@ -24,7 +24,7 @@ STEP = 5.0
 ROOM = (-0.7, 1.7)
 PITCH = ("no fall", "fall", "early", "late")
 WEIGHT = {"no fall": 4, "fall": 4, "early": 3, "late": 3, "stress": 3.5, "short": 2.5, "long": 2}
-STOPS = {"stop": "っ", "nasal": "ん"}
+BROUGHT_BACK = 3
 
 
 def kana(phrase):

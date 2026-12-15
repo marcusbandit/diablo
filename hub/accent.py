@@ -61,10 +61,13 @@ def _fresh(kept, now):
 
 
 def sweep():
-    """Forgets the clips no line came for, also when no other clip follows."""
+    """Forgets the clips that are too old, also when no other clip follows."""
     with _lock:
+        now = time.monotonic()
         for kept in (_clips, _lines):
-            _fresh(kept, time.monotonic())
+            _fresh(kept, now)
+        while _queue and now - _queue[0]["at"] > CLIP_S:
+            _queue.popleft()
 
 
 def _named(text):
@@ -97,7 +100,7 @@ def _meet(mine, other, text, what):
             _fresh(mine, now)
             return
         found = {**match, **what}
-        _queue.append({**found["job"], "audio": found["audio"], "at": now})
+        _queue.append({**found["job"], "audio": found["audio"], "at": now if "audio" in what else match["at"]})
         while len(_queue) > WAITING:
             _queue.popleft()
         if _work["thread"] is None:
