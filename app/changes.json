@@ -1,4 +1,8 @@
 {
+  "0.69.0": [
+    "Usage shows Claude's 5 hour limit beside the weekly one",
+    "Usage bars now wear the colour of their service"
+  ],
   "0.68.0": [
     "Pick Diablo or Milim from the dot beside the mic",
     "The plus menu now opens right above the message box",

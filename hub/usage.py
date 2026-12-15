@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import db, fishaudio, settings, usagesetup, usageview
+from . import claudeusage, db, fishaudio, settings, usagesetup, usageview
 
 logger = logging.getLogger(__name__)
 
@@ -659,6 +659,7 @@ def _setup(service, name, has_key, code):
 
 
 def _claude(now):
+    claudeusage.refresh(now)
     try:
         stored = json.loads(settings.get("limits.claude") or "{}")
     except ValueError:
@@ -684,11 +685,13 @@ def _claude(now):
                              "percent", resets if not note else None, note, starts=starts, period=period,
                              steps=(0.9,) if short else None, pace=not short))
     on = str(settings.get("brain.backend") or "claude") == "claude"
+    named = {name for name, window in (stored.get("windows") or {}).items() if isinstance(window, dict) and window.get("utilization") is not None}
+    unread = [{"name": "five_hour", "label": WINDOWS["five_hour"]}] if on and "five_hour" not in named else []
     return {
         "id": "claude", "name": "Claude Code", "does": "the warm session that answers him",
         "source": "both", "unit": "tokens",
         "source_note": "Plan windows from the Claude CLI, tokens and model mix counted by us. Cost is the API value; the subscription covers it.",
-        "cost_kind": "api value", "limits": limits, "status": _status(limits, on, rejected),
+        "cost_kind": "api value", "limits": limits, "unread": unread, "status": _status(limits, on, rejected),
         "plan_month": _number("usage.claude.plan_month") or None,
         "checked": stored.get("at"), "provider": None, "error": "",
     }
@@ -1003,6 +1006,7 @@ def report(since=None, now=None, wait=False, days=None):
         service.setdefault("setup", None)
         service.setdefault("figure", _figure(True) if service["limits"] or service["balance"] else None)
         service.setdefault("out", None)
+        service.setdefault("unread", [])
         service.setdefault("plan_month", None)
         service["session"] = _span(session.get(sid), unit) if since else None
         service["today"] = _span(today.get(sid), unit)
@@ -1057,6 +1061,7 @@ def clear_left(service):
 
 
 def warm():
+    claudeusage.refresh()
     try:
         db.prune_usage(time.time() - KEEP_DAYS * 86400, {"fish": "usage.fish.spent_before"})
     except Exception as error:

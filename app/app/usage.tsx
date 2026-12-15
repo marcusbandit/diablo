@@ -16,8 +16,8 @@ import { color, font, radius, space, type } from "../src/tokens";
 import { Meter } from "../src/ui/Charts";
 import { LeftControl } from "../src/ui/LeftControl";
 import { SetupNotice } from "../src/ui/SetupNotice";
-import { tintOf, UsageChart } from "../src/ui/UsageChart";
-import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, modelRows, money, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, type Usage } from "../src/usage";
+import { UsageChart } from "../src/ui/UsageChart";
+import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, meterLook, modelRows, money, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, tintOf, type Unread, type Usage } from "../src/usage";
 import { engine, useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
 import { useWhere } from "../src/where";
@@ -208,27 +208,39 @@ function Spending({ u, metric, wide }: { u: Usage; metric: Counted; wide: boolea
   );
 }
 
-function LimitRow({ l, now }: { l: Limit; now: number }) {
+function LimitRow({ l, id, now }: { l: Limit; id: string; now: number }) {
   const ink = l.state === "ok" ? color.text : color.attention;
+  const look = meterLook(id, l.state);
   const left = l.amount === null ? `${Math.round(l.left * 100)}%` : amountIn(l.amount, l.unit);
   const speed = pace(l);
   const resets = l.resets === null ? "" : l.resets > now ? T.resets(countdown(l.resets, now)) : T.resetNow;
-  const under = [resets, speed ? T.pace[speed] : ""].filter(Boolean).join(S.live.sep);
+  const under = [l.state === "near" ? T.state.near : "", resets, speed ? T.pace[speed] : ""].filter(Boolean).join(S.live.sep);
   return (
     <View accessible style={{ gap: space(2) }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
         <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.body }}>{l.label}</Text>
         <Text style={{ color: ink, fontFamily: font.medium, ...type.row, ...tabular }}>{l.state === "out" ? T.state.out : T.left(left)}</Text>
       </View>
-      <Meter share={l.left} tick={l.state === "out" ? null : l.even} tickInk={color.sub} ink={ink} height={10} />
+      <Meter share={l.left} tick={l.state === "out" ? null : l.even} tickInk={look.tick} tickEdge={look.tickEdge} edge={look.edge} ink={look.fill} height={10} />
       {under ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub, ...tabular }}>{under}</Text> : null}
+    </View>
+  );
+}
+
+function UnreadRow({ u }: { u: Unread }) {
+  return (
+    <View accessible style={{ gap: space(2) }}>
+      <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(3) }}>
+        <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.medium, ...type.body }}>{u.label}</Text>
+        <Text style={{ color: color.dim, fontFamily: font.medium, ...type.row }}>{T.notReported}</Text>
+      </View>
     </View>
   );
 }
 
 function Limits({ u, reload }: { u: Usage; reload: () => void }) {
   const now = useNow(true, 30_000);
-  const list = u.services.filter((s) => s.limits.length || s.balance || s.status === "out" || s.error || s.setup || s.figure?.editable);
+  const list = u.services.filter((s) => s.limits.length || s.unread.length || s.balance || s.status === "out" || s.error || s.setup || s.figure?.editable);
   if (!list.length) return <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.noLimits}</Text>;
   return (
     <View style={{ gap: space(3) }}>
@@ -241,8 +253,11 @@ function Limits({ u, reload }: { u: Usage; reload: () => void }) {
             </Text>
             {s.balance ? <Text style={{ color: color.text, fontFamily: font.medium, ...type.row, ...tabular }}>{T.left(amountIn(s.balance.amount, s.balance.unit))}</Text> : s.status === "out" && !s.limits.length ? <Text style={{ color: color.attention, fontFamily: font.medium, ...type.row }}>{T.state.out}</Text> : null}
           </View>
+          {s.unread.map((u) => (
+            <UnreadRow key={u.name} u={u} />
+          ))}
           {s.limits.map((l, i) => (
-            <LimitRow key={`${l.label}${i}`} l={l} now={now} />
+            <LimitRow key={`${l.label}${i}`} l={l} id={s.id} now={now} />
           ))}
           {s.figure ? (
             <LeftControl

@@ -1,5 +1,6 @@
 import { clock } from "./days";
 import { S } from "./strings";
+import { color, service as tints } from "./tokens";
 
 export type CostState = "exact" | "at least" | "unknown" | "plan" | "credits";
 export type Metric = "cost" | "tokens" | "limits";
@@ -8,6 +9,7 @@ export const METRICS: Metric[] = ["cost", "tokens", "limits"];
 export const SPANS = [1, 7, 30, 90] as const;
 
 export type Limit = { label: string; left: number; amount: number | null; unit: string; resets: number | null; even: number | null; state: "ok" | "near" | "out" };
+export type Unread = { name: string; label: string };
 export type Model = { name: string | null; calls: number; tokens: number; cost: number | null; state: CostState };
 export type Figure = { live: boolean; left: number | null; unit: string; since: number | null; set: boolean; editable: boolean };
 export type Setup = { code: string; message: string; steps: string[]; link: { label: string; url: string } | null };
@@ -28,6 +30,7 @@ export type Service = {
   calls: number;
   word: string;
   limits: Limit[];
+  unread: Unread[];
   balance: { amount: number; unit: string } | null;
   models: Model[];
   unplaced: number;
@@ -106,6 +109,7 @@ export function readUsage(body: unknown): Usage | null {
           even: maybe(l.even),
           state: l.state === "near" || l.state === "out" ? l.state : "ok",
         })),
+        unread: arr(v.unread).map((u) => ({ name: str(u.name), label: str(u.label) })).filter((u) => u.label),
         balance: maybe(b.amount) === null ? null : { amount: num(b.amount), unit: str(b.unit) },
         models: arr(v.models).map((m) => ({ name: typeof m.model === "string" ? m.model : null, calls: num(m.calls), tokens: num(m.tokens), cost: maybe(m.cost), state: stateOf(m.cost_state) })),
         unplaced: num(v.unplaced),
@@ -270,4 +274,11 @@ export function pace(l: Limit): "fast" | "slow" | null {
 export function tightest(u: Usage): { service: Service; limit: Limit } | null {
   const all = u.services.flatMap((service) => service.limits.filter((l) => l.resets !== null || l.state !== "ok").map((limit) => ({ service, limit })));
   return all.sort((a, b) => a.limit.left - b.limit.left)[0] ?? null;
+}
+
+export const tintOf = (id: string) => tints[id] ?? color.sub;
+
+/** What a limit's bar wears: its service's own colour as the fill, and an outline in attention's colour once it is nearly or fully used, so the warning never rests on the fill alone. */
+export function meterLook(id: string, state: Limit["state"]): { fill: string; edge: string | null; tick: string; tickEdge: string } {
+  return { fill: tintOf(id), edge: state === "ok" ? null : color.attention, tick: color.text, tickEdge: color.bg };
 }

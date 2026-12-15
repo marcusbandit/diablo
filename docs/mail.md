@@ -157,7 +157,7 @@ in half an hour as automatic answers.
 ## Limit warnings
 
 The hub keeps the subscription's usage windows from every `rate_limit_event` the claude CLI emits
-(hub setting `limits.claude`). When a window passes `mail.limit_warn` (0.9) or stops being
+(hub setting `limits.claude`), and asks the CLI for its usage report every few minutes without a model turn (`hub/claudeusage.py`; a window it leaves null is dropped from the setting). When a window passes `mail.limit_warn` (0.9) or stops being
 `allowed`, and Diablo and Jorbis wrote to each other within the last hour, Diablo mails Jorbis once
 for that window: how full it is and when it resets. A new window warns again.
 

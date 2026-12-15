@@ -138,6 +138,7 @@ def shown(service, rows, start, now, hourly, unpriced_at=None):
         "call_word": CALL_WORDS.get(service["id"], "call"),
         "unplaced": round(gap, 6) if gap >= CENT else 0.0,
         "limits": limits,
+        "unread": service.get("unread") or [],
         "balance": _balance(service, limits),
         "figure": service.get("figure"),
         "setup": service.get("setup"),

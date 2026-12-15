@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { across, compact, costText, heightOn, logScale, modelRows, money, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, ticks, tightest, type Usage } from "../src/usage";
+import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, tintOf, ticks, tightest, type Usage } from "../src/usage";
 import { Hub } from "../src/engine/hub";
 import { CODE, FakeHub } from "./fakehub";
 import { usageReport } from "./fakeusage";
+import { color, service as tints } from "../src/tokens";
 
 const NOON = new Date(2026, 11, 9, 12, 30).getTime() / 1000;
 const read = (days: number, mode: Parameters<typeof usageReport>[1] = "full", now = NOON): Usage => {
@@ -162,4 +163,51 @@ test("a cost kept past midnight is not today's any more", () => {
   expect(stillToday(u, NOON * 1000)).toBe(u);
   expect(stillToday(u, (NOON + 12 * 3600) * 1000)).toBeNull();
   expect(stillToday(null, NOON * 1000)).toBeNull();
+});
+
+test("when only the weekly window arrives the 5 hour one is named as not reported, not left out", () => {
+  const claude = of(read(1, "weekly"), "claude");
+  expect(claude.limits.map((l) => l.label)).toEqual(["This week"]);
+  expect(claude.unread).toEqual([{ name: "five_hour", label: "5 hour window" }]);
+  expect(of(read(1, "weekly"), "fish").unread).toEqual([]);
+});
+
+test("with both windows reported nothing is unread, and an answer from an older hub has none either", () => {
+  const claude = of(read(1), "claude");
+  expect(claude.limits.map((l) => l.label)).toEqual(["5 hour window", "This week"]);
+  expect(claude.unread).toEqual([]);
+  const old = usageReport(1) as { services: { shown: Record<string, unknown> }[] };
+  for (const s of old.services) delete s.shown.unread;
+  expect(readUsage(old)?.services.every((s) => s.unread.length === 0)).toBe(true);
+});
+
+test("a bar wears its service's colour, and a warning rides on an outline and not on the fill", () => {
+  const ids = ["claude", "openrouter", "fireworks", "groq", "cartesia", "fish"];
+  for (const id of ids) {
+    expect(meterLook(id, "ok")).toMatchObject({ fill: tints[id], edge: null });
+    expect(tintOf(id)).toBe(tints[id]);
+    for (const state of ["near", "out"] as const) expect(meterLook(id, state)).toMatchObject({ fill: tints[id], edge: color.attention });
+  }
+  expect(new Set(ids.map((id) => meterLook(id, "ok").fill)).size).toBe(ids.length);
+  expect(tintOf("unknown")).toBe(color.sub);
+});
+
+function contrast(a: string, b: string): number {
+  const light = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test("every bar colour stands out from the track it fills, and the pace mark from every bar", () => {
+  for (const [id, fill] of Object.entries(tints)) {
+    expect(contrast(fill, color.press)).toBeGreaterThanOrEqual(3);
+    expect(contrast(fill, color.raised)).toBeGreaterThanOrEqual(3);
+    const look = meterLook(id, "ok");
+    expect(contrast(look.tick, look.tickEdge)).toBeGreaterThanOrEqual(7);
+    expect(contrast(look.tickEdge, fill)).toBeGreaterThanOrEqual(3);
+  }
+  expect(contrast(color.attention, color.raised)).toBeGreaterThanOrEqual(3);
 });
