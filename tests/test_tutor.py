@@ -220,10 +220,22 @@ class PacingCase(Case):
                            say="お願い comes from 願う, to wish. Together, it is please.", ask="So what is she asking for?", moves=False)
         self.assertEqual(out["coach"]["id"], item["id"], "should stay on the word when he partially understands")
 
+    def test_first_wrong_gives_a_hint_and_stays(self):
+        item = self.asks(THREE)
+        out = self.he_says("ふたつ", answer="wrong", say="Close, but that's two. Think of the number after.", moves=False)
+        self.assertEqual(out["coach"]["id"], item["id"], "first wrong should stay on the word")
+        self.assertEqual(self.state["missed"], 0, "first wrong should not count as missed yet")
+
+    def test_second_wrong_reveals_and_moves_on(self):
+        item = self.asks(THREE)
+        self.he_says("ふたつ", answer="wrong", say="Not two. Think of one more.", moves=False)
+        out = self.he_says("よっつ", answer="wrong", say="That's four. The word is 三つ, like meeting.", moves=True, missed=["三つ"])
+        self.assertNotEqual(out["coach"]["id"], item["id"], "second wrong should move on")
+
     def test_just_tell_me_after_trying_reveals_and_moves_on(self):
         item = self.asks(THREE)
         self.he_says("I don't know.", answer="none", say="Have a guess.", moves=False)
-        self.he_says("ふたつ", answer="wrong", say="Not two, it is three.", moves=False)
+        self.he_says("ふたつ", answer="wrong", say="Close, but that's two. Think of one more.", moves=False)
         out = self.he_says("Just tell me.", answer="none", say="It is 三つ, as in 三つください, three please.", moves=True, missed=["三つ"])
         self.assertNotEqual(out["coach"]["id"], item["id"], "should move on after he explicitly gives up")
 
