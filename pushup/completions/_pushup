@@ -20,6 +20,7 @@ _pushup() {
         'pause:no sets for a while'
         'resume:end a pause'
         'level:reps per set'
+        'earliest:the earliest time of day a card comes up by itself'
         'spice:how mean it talks'
         'intro:show the first-run walkthrough again'
         'check:what it sees right now: calls, lock, the game in front, players'
@@ -58,6 +59,7 @@ _pushup() {
                    [[ $words[3] == start ]] && _values 'option' '--over[begin again from day 1]' ;;
             esac ;;
         level) (( CURRENT == 3 )) && _values 'level' 'easy[5 to 12]' 'normal[10 to 20]' 'hard[15 to 30]' ;;
+        earliest) (( CURRENT == 3 )) && compadd 09:00 10:00 11:00 12:00 13:00 14:00 ;;
         stats) (( CURRENT == 3 )) && _values 'days' 7 14 30 ;;
         spice) (( CURRENT == 3 )) && _values 'spice' 'mild[clean language]' 'spicy[swearing]' ;;
         stretches) (( CURRENT == 3 )) && _values 'stretches' 'on[stretch cards come round]' 'off[no stretch cards]' ;;

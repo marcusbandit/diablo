@@ -103,7 +103,7 @@ def run(cmd, minutes=None, wait=ACK_WAIT_S):
             # The card closed on it: a snooze or a stop that ended the card.
             return {"said": "snoozed", "m": order.get("minutes")} if cmd == "snooze" else {"said": "no_card"}
         if state.get("ack") == order["id"]:
-            return {"said": state.get("said") or "", **{k: state[k] for k in ("n", "m") if k in state},
+            return {"said": state.get("said") or "", **{k: state[k] for k in ("n", "m", "back_at") if k in state},
                     **({"name": state["about"]} if state.get("about") else {})}
         time.sleep(0.05)
     return {"said": "unreachable"}

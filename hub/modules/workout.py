@@ -173,7 +173,8 @@ TOOLS = [
             "list by family and the settings. "
             "Also his weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
             "his training goals (planche, front_lever, core, climbing, physique, legs, flexibility), "
-            "and his home gear (chair, table, bar, chairs, parallettes, gym). Synced to pushup through the inbox."
+            "his home gear (chair, table, bar, chairs, parallettes, gym), and the earliest time of day a workout card "
+            "comes up by itself. Synced to pushup through the inbox."
         ),
         "inputSchema": {
             "type": "object",
@@ -183,6 +184,7 @@ TOOLS = [
                 "split": {"type": "object", "description": "partial or full map of weekday (mon..sun) to focus (push, pull, legs, core, planche, lever, full, climbing, gym, rest)"},
                 "goals": {"type": "array", "items": {"type": "string"}, "description": "list of active goals"},
                 "gear": {"type": "array", "items": {"type": "string"}, "description": "list of gear available at home"},
+                "earliest": {"type": "string", "description": "no card by itself before this time of day, 24 hour HH:MM"},
             },
         },
     },
@@ -764,6 +766,12 @@ def night(ts, data=None):
     return hour >= end_h or hour < DAY_ROLL_H
 
 
+def clock_text(value):
+    """A time of day as HH:MM, or None when it isn't one."""
+    m = re.fullmatch(r"(\d{1,2})(?::([0-5]\d))?", str(value).strip())
+    return f"{int(m[1]):02d}:{m[2] or '00'}" if m and int(m[1]) < 24 else None
+
+
 def _rest_minutes(arguments):
     raw = arguments.get("rest_minutes")
     if raw is None or raw == "":
@@ -852,6 +860,12 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     span = (end.hour * 60 + end.minute) - (begin.hour * 60 + begin.minute)
     if span < 60:
         begin, span = dt.time(10), 600
+    count = per_day
+    earliest = dt.time.fromisoformat(clock_text((overview() or {}).get("earliest")) or "00:00")
+    if earliest > begin:
+        first = earliest.hour * 60 + earliest.minute
+        span = min(max(60, begin.hour * 60 + begin.minute + span - first), max(0, 1425 - first))
+        begin, count = earliest, max(1, min(per_day, span // 60))
     week = (overview() or {}).get("plan", {}).get("week")
     week = week if isinstance(week, dict) else {}
     have = recent(lines, tail, limit=20)
@@ -868,8 +882,8 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
         timed_moves = set((planned or {}).get("timed") or [])
         if not planned and WEEKDAYS[day.weekday()] == rest:
             continue
-        for index in range(per_day):
-            minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / per_day / 15) * 15
+        for index in range(count):
+            minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / count / 15) * 15
             at = dt.datetime.combine(day, dt.time(minute // 60 % 24, minute % 60))
             if at < now_dt + dt.timedelta(minutes=30):
                 continue
@@ -1065,6 +1079,10 @@ def config_update(arguments, now=None, run=None):
         if bad:
             raise ValueError(f"unknown gear {bad}; pick from {', '.join(VALID_GEAR)}")
         payload["gear"] = [str(g).strip().lower() for g in args["gear"]]
+    if args.get("earliest") not in (None, ""):
+        payload["earliest"] = clock_text(args["earliest"])
+        if not payload["earliest"]:
+            raise ValueError(f"earliest must be a time like 12:00, not {args['earliest']!r}")
     if changing:
         moves, said = list_change(args, (overview() or {}).get("plan") or {}, run)
         payload.update(moves)
@@ -1073,7 +1091,7 @@ def config_update(arguments, now=None, run=None):
     if not payload:
         plan_data = (overview() or {}).get("plan") or {}
         if not plan_data:
-            return "no workout config synced yet; pass add, remove, split, goals, or gear to set them"
+            return "no workout config synced yet; pass add, remove, split, goals, gear, or earliest to set them"
         lines = []
         if plan_data.get("list"):
             blocked = [f"{exercises.name_of(e.get('id'))} ({e['needs']})" for e in plan_data["list"] if e.get("needs")]
@@ -1088,6 +1106,8 @@ def config_update(arguments, now=None, run=None):
             lines.append("goals: " + ", ".join(plan_data["goals"]))
         if "gear" in plan_data:
             lines.append("gear: " + (", ".join(plan_data["gear"]) or "floor and wall only"))
+        if (overview() or {}).get("earliest"):
+            lines.append("no card by itself before: " + overview()["earliest"])
         return "\n".join(lines) or "no workout config set yet"
     entry = _base(now, now, "diablo")
     entry.update(result="config", **payload)
@@ -1106,6 +1126,8 @@ def config_update(arguments, now=None, run=None):
         summary_parts.append("goals " + ", ".join(payload["goals"]))
     if "gear" in payload:
         summary_parts.append("gear " + (", ".join(payload["gear"]) or "none"))
+    if "earliest" in payload:
+        summary_parts.append("no card by itself before " + payload["earliest"])
     return "; ".join(["updated workout config (" + "; ".join(summary_parts) + "); pushup applies it on next sync", *said])
 
 
@@ -1425,7 +1447,7 @@ def day_start(day):
         return None
 
 
-def pace(challenge, extra, now=None, day=None):
+def pace(challenge, extra, now=None, day=None, earliest=None):
     now = time.time() if now is None else now
     done = int(challenge.get("done") or 0) + extra
     target = int(challenge.get("target") or 0)
@@ -1433,6 +1455,11 @@ def pace(challenge, extra, now=None, day=None):
         return "Done for today. Anything more is a bonus."
     deadline = float(challenge.get("deadline") or 0)
     begin = day_start(day) or deadline - 20 * 3600
+    opens = clock_text(earliest)
+    if opens and day_start(day):
+        begin = max(begin, dt.datetime.fromisoformat(f"{day}T{opens}").timestamp())
+    if begin >= deadline:
+        begin = day_start(day) or deadline - 20 * 3600
     if not deadline or now <= begin:
         return f"{max(0, target - done)} to go"
     share = min(1.0, (now - begin) / (deadline - begin))
@@ -1656,7 +1683,7 @@ def panel(section):
         blocks.append({
             "kind": "goal", "title": "Push-ups today", "icon": "dumbbell",
             "value": int(challenge.get("done") or 0) + extra, "max": int(challenge.get("target") or 1),
-            "caption": stale or pace(challenge, extra, day=data.get("day")),
+            "caption": stale or pace(challenge, extra, day=data.get("day"), earliest=data.get("earliest")),
             "updated": updated(data, now), "stale": bool(stale),
             "badges": [
                 {"icon": "flame", "label": f"{streak} day streak"},

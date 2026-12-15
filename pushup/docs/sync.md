@@ -47,7 +47,7 @@ Rewritten after every log line and every 15 minutes by the daemon, so a reader n
 pushup's rules. `schema` goes up when a field changes meaning.
 
 - `schema`: 1. `generated`: unix time. `day`: the date the day counts as; a day runs until 07:00.
-- `mode`: `mixed` or `challenge`.
+- `mode`: `mixed` or `challenge`. `day_ends` is the hour the day's cards stop, `earliest` the time (`12:00`) they start.
 - `today`: `sets`, `line` (the day in words: "10 sets: 99 push-ups in 7 sets, ..."), `trained` (sessions).
 - `streak`: days in a row with a set or training. `last`: the last set, `{ts, exercise, did}`.
 - `week`: the last seven days on the body. `work` and `stretch` are 0 to 1 per muscle, `work_raw` in
@@ -135,3 +135,4 @@ first, within seconds of syncing in:
 
 - `add` and `remove` change the list, or the stretches for a stretch. The last move left stays.
 - `split`, `goals` and `gear` replace those settings; a partial `split` only changes the days it names.
+- `earliest` (`"12:00"`) is the time of day before which no card comes up by itself.

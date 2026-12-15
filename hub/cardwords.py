@@ -108,6 +108,7 @@ SAY = {
     "stopped": "Stopped. {n} seconds logged.",
     "cancelled": "Countdown cancelled.",
     "snoozed": "Snoozed. Back in {m} minutes.",
+    "snoozed_until": "Snoozed. Back at {back_at}.",
     "next_set": "Very well. Next set.",
     "session_ended": "Session ended.",
     "no_timer": "No timer on this card.",
@@ -129,8 +130,9 @@ SAY = {
 
 def spoken(answer):
     """What Diablo says for the card's answer: {"said": code, "n": seconds, "m": minutes,
-    "name": the move}."""
+    "back_at": the time a snoozed card waits for, "name": the move}."""
     answer = answer or {}
-    line = SAY.get(str(answer.get("said") or ""), SAY["no_card"])
+    said = str(answer.get("said") or "")
+    line = SAY.get("snoozed_until" if said == "snoozed" and answer.get("back_at") else said, SAY["no_card"])
     return line.format(n=int(answer.get("n") or 0), m=int(answer.get("m") or SNOOZE_DEFAULT),
-                       name=str(answer.get("name") or "it"))
+                       back_at=str(answer.get("back_at") or ""), name=str(answer.get("name") or "it"))

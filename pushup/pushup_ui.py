@@ -3390,7 +3390,8 @@ class Card:
             out = {"result": "snooze", "minutes": m}
             if not self.resting:
                 out["exercise"] = self.exercise
-            return "snoozed", {"m": m, "close": True, "close_with": json.dumps(out)}
+            at = self.args.back_at(m) if hasattr(self.args, "back_at") else ""
+            return "snoozed", {"m": m, **({"back_at": at} if at else {}), "close": True, "close_with": json.dumps(out)}
         if self.resting:
             if cmd == "pause":
                 if not self.rest_paused:

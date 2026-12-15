@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state GDK_BACKEND=broadway BROADWAY_DISPLAY=:5
 export PUSHUP_OVERLAY_ARGS="--close-after 2 --arm-delay 0" PUSHUP_TEST_GAP=6
 mkdir -p "$XDG_CONFIG_HOME/pushup"
-printf 'sound = false\nmode = "challenge"\nchallenge_start = "%s"\n' "$(date -d '-3 hours' +%F)" > "$XDG_CONFIG_HOME/pushup/config.toml"
+printf 'sound = false\nearliest = "00:00"\nmode = "challenge"\nchallenge_start = "%s"\n' "$(date -d '-3 hours' +%F)" > "$XDG_CONFIG_HOME/pushup/config.toml"
 touch "$XDG_CONFIG_HOME/pushup/onboarded" "$XDG_CONFIG_HOME/pushup/seen-moves-2"
 pgrep -x gtk4-broadwayd >/dev/null || { gtk4-broadwayd :5 >/dev/null 2>&1 & }
 timeout 25 ./pushup daemon
