@@ -34,6 +34,8 @@ KNOWS, TELL, SENTENCE = "knows", "tell", "sentence"
 MEAN, SAY_AFTER, SAY, REPLY = "mean", "repeat", "say", "answer"
 SPEAKING = (SAY_AFTER, SAY, REPLY)
 
+SETTLED = (RIGHT, GIVE_UP, REPEAT, STOP, HINT, SENTENCE)
+CLOSE_S, UNSURE_S, ECHO_S, THINKING_S = 0.9, 1.5, 3.0, 9.0
 FUZZY_CHARS = 7
 FUZZY_RATIO = 0.9
 MAX_WORDS = 14
@@ -50,6 +52,7 @@ CLOSE_SOUND = 0.6
 FAR_SOUND = 0.45
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
+_POLITE = ("des", "desu", "ne", "yo")
 PHRASE_WORDS = 3
 
 _SOUNDS = {
@@ -161,6 +164,7 @@ _ASKS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|um+|uh+|okay|then|by the way
 _GUESS = re.compile(r"^(?:(?:and|also|but|so|oh|wait|or|okay|then) )*(?:is|was|could|would|does) (?:it|that|this)(?: be| mean| like)*(?: \w+){0,2}$")
 _TAG = re.compile(r"^(?:(?:is|was) (?:it|that|this) (?:right|correct|it|okay|good|not)|(?:is|was|does|do|are|did) (?:not )?(?:it|that|he|she|you|they)(?: not)?|"
                   r"did i (?:say|get) (?:it|that)(?: right)?)$")
+_HESITATES = re.compile("^(?:(?:えー?っ?と|ええと|あのー?|うーん)[、。,.\\s]*)+")
 _FILLERS = re.compile(r"^(?:\W*\b(?:um+|uh+|er+m?|hm+|oh|ah+|okay|ok|so)\b\W*)+", re.I)
 _QUESTION = re.compile(r"^(?:(?:and|also|but|so|oh|wait|okay) )*(?:is|does|did|can|could|would|should|what|which|why|how|who|where|when)\b")
 _ORDER = re.compile(r"^(?:(?:and|also|oh|okay|now|then|please) )*(?:turn|switch|set|open|close|play|pause|start|remind|tell|call|send|add|"
@@ -563,12 +567,50 @@ def said_right(text, accepted):
     return CLOSE if best >= CLOSE_SOUND else ""
 
 
+def slipped(text, item):
+    """Whether a sentence of his counts as the one asked for while it is not quite that: another particle, another
+    ending. The ears mishear, so said_right() forgives that much, and whoever answers him has to see it."""
+    accepted = item.get("accept") or ()
+    if item.get("kind") not in (SAY, SAY_AFTER) or _spoken_answer(text, accepted) != RIGHT:
+        return False
+    heard = sound(" ".join(word for word in _TOKEN.findall(_HESITATES.sub("", str(text or "").lower())) if not _HUMMED.match(word)))
+    wanted = [one for one in map(sound, accepted) if one]
+    return any(len(one) >= LONG_SOUND for one in wanted) and not any(one in heard or one.startswith(heard) and one[len(heard):] in _POLITE for one in wanted)
+
+
 def near(text, accepted):
     """Whether what was asked for, or something that sounds a little like it, is in his Japanese, so it was more
     likely misheard than wrong."""
     heard = sound(text)
     return bool(said_right(text, accepted)) or len(heard) > TINY_SOUND and any(
         len(wanted) >= LONG_WORD and len(heard) > len(wanted) and likeness(wanted, heard) >= NEAR_SOUND for wanted in map(sound, accepted or ()))
+
+
+def settled(text, item):
+    """The verdict when his words so far already answer the open question, else None."""
+    found = judge(text, item)[0] if str(text or "").strip() else None
+    if found not in SETTLED or may_guess(text, item, found) or aside(found, text, item) or found == RIGHT and slipped(text, item):
+        return None
+    return found
+
+
+def may_guess(text, item, found):
+    """Whether he only said he does not know a word he was asked about, and did not ask to be told it. A
+    guess may follow, so his turn waits as long as after a near answer."""
+    return bool(found == GIVE_UP and (item or {}).get("if_known") and not tells(text))
+
+
+def quiet_s(text, item):
+    """Seconds of quiet that end his turn after these words: none after a clear answer, long after a hum or the line said to
+    himself, some after anything else."""
+    if settled(text, item):
+        return 0.0
+    found = judge(text, item)[0] if str(text or "").strip() else HUM
+    if found == HUM:
+        return THINKING_S
+    if found == ECHO:
+        return ECHO_S
+    return CLOSE_S if may_guess(text, item, found) or found == CLOSE and not aside(found, text, item) else UNSURE_S
 
 
 def another(text, accepted):

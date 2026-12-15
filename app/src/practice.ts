@@ -11,7 +11,8 @@ export type Phrase = { moras: [string, 0 | 1][]; drop: boolean };
 export type Standing = { colour: Colour | null; word: string; pitch: Phrase[] | null };
 /** big is what stands large: the Japanese line, or the English when he is to say it in Japanese. */
 /** question is what the coach says to ask it, for reading it aloud. */
-export type Open = { id: string; ask: Ask; big: string; small: string; question: string } & Standing;
+/** hear is the language the answer is expected in, left out by a hub too old to say. */
+export type Open = { id: string; ask: Ask; big: string; small: string; question: string; hear?: string } & Standing;
 /** The line he answered last, in the colour his answer gave its word. */
 export type Was = { line: string; meaning: string; right: boolean } & Standing;
 export type Session = { id: number; asking: boolean; right: number; missed: number; open: Open | null; was: Was | null; tone: Tone | null; lines: Said[] };
@@ -69,7 +70,7 @@ function open(v: unknown): Open | null {
   const meaning = str(x.meaning);
   const big = ask === "say" ? meaning : line;
   if (!big) return null;
-  return { id: str(x.id), ask, big, small: ask === "repeat" ? meaning : "", question: str(x.question), ...standing(x), ...(ask === "say" ? { word: "", pitch: null } : {}) };
+  return { id: str(x.id), ask, big, small: ask === "repeat" ? meaning : "", question: str(x.question), ...standing(x), ...(ask === "say" ? { word: "", pitch: null } : {}), ...(str(x.hear) ? { hear: str(x.hear) } : {}) };
 }
 
 function lines(v: unknown): Said[] {

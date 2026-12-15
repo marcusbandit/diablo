@@ -2,8 +2,14 @@ import type { Can } from "./practiceIO";
 
 export type Hear = {
   heard: (phase: "listening" | "thinking", text: string) => void;
-  done: (text: string, why: string | null) => void;
+  done: (text: string, why: string | null, spoken?: Spoken | null) => void;
 };
+
+/** The practice question an answer is for, and the language the hub expects it in, when the hub says. */
+export type Asked = { id: string; hear?: string };
+
+/** What heard an answer, when he stopped talking, and how long after that the words were there. */
+export type Spoken = { by: string; ended: number; wordsMs: number };
 
 export type Listen = { finish: () => void; stop: () => void };
 
@@ -16,5 +22,5 @@ export type Ears = {
   hush: () => void;
   saying: { subscribe: (fn: () => void) => () => void; get: () => boolean };
   allowed: () => Promise<Allowed>;
-  hear: (on: Hear) => Listen;
+  hear: (on: Hear, asked?: Asked | null) => Listen;
 };

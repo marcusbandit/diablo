@@ -37,6 +37,9 @@ class Endpoint(
   /** Quiet since the last speech, as heard by this endpoint. */
   var quiet = 0
     private set
+  /** Counts the stretches of speech: one more each time he speaks again after quiet. */
+  var stretch = 0
+    private set
   private var voiced = 0
   private var sinceLoud = 0
   private var floor = -1.0
@@ -50,7 +53,8 @@ class Endpoint(
   /**
    * One frame. [newWords] is true when the live recognizer's word count just grew, [anyWords]
    * when it has heard anything at all, and [trailingFiller] when its last word is a filler or a
-   * word a sentence cannot end on.
+   * word a sentence cannot end on. [needed] is the quiet that ends the line when whoever read his
+   * words knows better than the sound alone.
    */
   fun frame(
     rms: Double,
@@ -58,6 +62,7 @@ class Endpoint(
     newWords: Boolean = false,
     anyWords: Boolean = false,
     trailingFiller: Boolean = false,
+    needed: Int? = null,
   ): Step {
     totalMs += ms
     val chiming = totalMs <= chimeMs
@@ -72,6 +77,7 @@ class Endpoint(
     if (voiced >= ONSET_MS || anyWords) spoke = true
     track(loud, rms, ms)
 
+    val before = quiet
     when {
       loud -> quiet = 0
       !chiming -> quiet += ms
@@ -80,10 +86,12 @@ class Endpoint(
       quiet = if (sinceLoud < LATE_WORD_MS) minOf(quiet, WORDS_LAG_MS) else 0
     }
 
-    val needed = if (trailingFiller || drawnOut) holdMs else quietMs
+    if (before > 0 && quiet == 0) stretch++
+
+    val enough = needed ?: if (trailingFiller || drawnOut) holdMs else quietMs
     return when {
       !spoke && totalMs > waitMs -> Step.UNHEARD
-      spoke && quiet >= needed -> Step.DONE
+      spoke && quiet >= enough -> Step.DONE
       totalMs >= maxMs -> Step.DONE
       else -> Step.GO
     }
@@ -147,11 +155,18 @@ class Endpoint(
       "and", "but", "or", "because", "cause", "the", "a", "an", "to",
       "øh", "øhm", "og", "men", "eller", "fordi",
     )
+    private val JAPANESE_FILLERS = listOf("えっと", "えーと", "ええと", "あの", "あのー", "うーん")
+
+    private val JAPANESE = Regex("[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff]")
+
+    /** How many words the live recognizer has. Japanese has no spaces, so there each letter counts. */
+    fun words(text: String): Int =
+      if (text.isBlank()) 0 else text.trim().split(Regex("\\s+")).size + JAPANESE.findAll(text).count()
 
     /** Whether a line that stops on this text is likely to go on. */
     fun endsOnFiller(text: String): Boolean {
       val last = text.trim().substringAfterLast(' ').trim { !it.isLetter() }.lowercase()
-      return last.isNotEmpty() && last in FILLERS
+      return last.isNotEmpty() && (last in FILLERS || JAPANESE_FILLERS.any { last.endsWith(it) })
     }
   }
 }

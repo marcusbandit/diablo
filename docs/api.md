@@ -72,6 +72,12 @@ answers `{"text", "language", "backend"}`, transcribed the way voice notes are. 
 is a 503. Ears on a box without a GPU use it (`stt_via = "hub"`), and the desk's ears send a clip
 here with `X-Stt-Skip: local` when gvoice failed, so Groq transcribes it.
 
+A clip that answers a practice question names it in `X-Practice`, the id of the question. The answer then also has
+`settled`, the verdict when the words already answer the question, else empty, and `quiet_ms`, how much quiet ends his turn
+after them. `X-Stt-Early: 1` beside it says he may still be talking: only Whisper on his own box is asked, and
+`"early": false` with no text comes back when that is away or the question is gone. `POST /v1/stt/warm` has that Whisper load
+its model for a line that is about to come. docs/stt.md, "An answer said to a phone".
+
 `POST /v1/speech {"text", "language", "persona", "expressive", "message"}` with a token answers the reply as `audio/wav`,
 rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
 `tts_voice_id` for Diablo or `milim.voice_id` for Milim). Without `persona` it is whoever answered
@@ -539,7 +545,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
 - `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
   ("asking" or "paused"), started, right, missed, item, was, last, lines}`. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
-  they would give it away. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
+  they would give it away. `hear` is the language an answer is expected in, `ja-JP` or `en-US`; the `coach` of a chat reply has it too. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
   word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
   `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
   line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, colour, word, small, pitch}`. `said` is his answer and
@@ -557,11 +563,13 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   make a word green. `said` is how he says them, `{word: {right, off, last, problem, at, streak}}`, only the words that were heard clearly.
 - `GET /v1/coach/said?word=`: `{word, standing, said: [{id, at, line, right, problem, again, kind, phrases}]}`, every time he said that word, the last one last, at most 40.
 - `POST /v1/coach/voice`: the ears' wav of a line he said in practice, its words percent-encoded in `X-Text`. It answers at once and the recording is never written down.
-  A phone sends nothing for this: the clip it sends to `/v1/stt` is used.
+  A phone sends it only when the hub could not write the clip down; else the clip it sends to `/v1/stt` is used.
 - `GET /v1/coach/model/{key}`: the line of a `tone` said right, a wav, 404 when it is gone. `POST /v1/speech` with the question that holds it plays it in its place by itself.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
-- `POST /v1/coach/answer` `{text, client_id, source, heard}` answers the open question. `heard`, optional, is every way
+- `POST /v1/coach/answer` `{text, client_id, source, heard, spoken}` answers the open question. `spoken`, from a phone, here and in
+  `POST /v1/chat`, is `{by, words_ms, sent_ms}`: what heard the line, and how long after the end of his speech the words were there and
+  the line was sent. It is only logged. `heard`, optional, is every way
   speech to text wrote the line down; a clip sent to `/v1/stt` is known by its text. `other` true means the
   line is not practice and belongs in the chat.
 - `POST /v1/coach/silence` `{item, spoke}`: the ears heard nothing, or with `spoke` talk that no words came out of. `POST /v1/coach/peek` `{item, text, heard}`: what they

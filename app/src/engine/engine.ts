@@ -1,5 +1,6 @@
 import type { Voice } from "../cues";
 import type { Persona } from "../persona";
+import type { Spoken } from "../practiceVoice.types";
 import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
@@ -1070,9 +1071,9 @@ export class Engine {
   }
 
   /** The coach's answer to a line, "chat" in other when it is not practice and belongs in the conversation, or null when no hub took it. */
-  async answerPractice(text: string, item: string): Promise<{ other: boolean; reply: string; persona: string | null } | null> {
+  async answerPractice(text: string, item: string, spoken?: Spoken | null): Promise<{ other: boolean; reply: string; persona: string | null } | null> {
     if (!this.hub || !this.token) return null;
-    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source).catch(() => null);
+    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source, spoken).catch(() => null);
   }
 
   /** The words of each Japanese text, or null while no hub can cut them. */

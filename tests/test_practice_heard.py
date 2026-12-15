@@ -284,7 +284,7 @@ class HubCase(Case):
     def test_an_open_speaking_question_is_heard_as_japanese_first(self):
         self.asked(THIS, answers.SAY)
         self.assertEqual(self.clip("Hold it.", "これ"), "これ")
-        self.assertEqual(self.asks, [("ja", ()), ("en", ())])
+        self.assertCountEqual(self.asks, [("ja", ()), ("en", ())])
         self.assertEqual(self.clip("This.", "これ"), "This.")
         self.assertEqual(self.clip("I don't know.", "アイドンノー"), "I don't know.")
         self.assertEqual(self.clip("How much?", "ハウマッチ", biased="これ"), "How much?")
@@ -292,8 +292,10 @@ class HubCase(Case):
 
     def test_a_meaning_question_is_heard_in_english(self):
         self.asked(RIGHT_SIDE, answers.MEAN)
-        self.assertEqual(self.clip("Ready.", "レディ"), "Ready.")
+        self.assertEqual(self.clip("Right.", "ライト"), "Right.")
         self.assertEqual(self.asks, [("", ())])
+        self.assertEqual(self.clip("Ready.", "レディ"), "Ready.")
+        self.assertEqual(self.asks, [("", ()), ("ja", ())])
 
     def test_the_expected_word_goes_to_the_model_as_the_model_takes_it(self):
         openai = {"kind": "openai", "base_url": "https://stt.example.com/v1", "model": "m", "api_key": "k"}

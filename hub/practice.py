@@ -636,8 +636,13 @@ def public(state, now=None):
         "meaning": item["meaning"], "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "if_known": bool(item.get("if_known")), "right": state["right"], "missed": state["missed"], "question": state["question"], "persona": state["persona"], "status": state["status"],
         "last": state.get("last"), "ahead": [state["plan"]["right"], state["plan"]["question"]] if state.get("plan") else [],
         "filler": lines.FILLER[state["persona"]][state["count"] % len(lines.FILLER[state["persona"]])],
-        "session_type": state.get("session_type", coach.LEARNING), "tone": _tone(state),
+        "session_type": state.get("session_type", coach.LEARNING), "tone": _tone(state), "hear": hears(item),
     }
+
+
+def hears(item):
+    """The language an answer to this question is expected in, for a phone that shows his words itself as he says them."""
+    return "ja-JP" if item["kind"] in answers.SPEAKING else "en-US"
 
 
 def _tone(state):
@@ -919,21 +924,48 @@ def waits(flagged, source, now=None):
     return source in HEARD_FROM and state["status"] == ASKING and not state.get("aside") and now - state["asked_at"] <= OPEN_S
 
 
-def expected(now=None):
-    """(the Japanese the open question asks him to say, its English) for speech to text to listen for,
-    or ((), "")."""
-    now = _now(now)
-    _, state = _open()
-    if state is None or not state.get("item") or state["status"] != ASKING or state.get("aside") or now - state["asked_at"] > OPEN_S:
-        return (), ""
-    item = state["item"]
-    return (tuple(item["accept"]), item["meaning"]) if item["kind"] in answers.SPEAKING else ((), "")
+def heard_for(item_id="", now=None):
+    """The question a clip answers: the one it names, or else the one asked aloud a moment ago. None when it is no answer."""
+    return question(item_id) if item_id else question() if waits(False, "phone", now) else None
+
+
+def asks_for(item):
+    """What speech to text listens for while this question is open, as hub/stt.py takes it."""
+    return {"expect": tuple(item["accept"]), "meaning": item["meaning"]} if item["kind"] in answers.SPEAKING else {}
+
+
+def soon(item, text, readings):
+    """Has the tutor start on a line no rule settles, while it still has to be seen whether he goes on. True when it has."""
+    verdict = answers.judge(text, item)[0] if str(text or "").strip() else answers.HUM
+    thought = verdict in (answers.UNSURE, answers.CLOSE) or answers.aside(verdict, text, item) or answers.slipped(text, item)
+    return bool(thought and not item.get("tone")) and peek(item["id"], text, heard=readings)
+
+
+def timed(spoken, begun, found):
+    """One line in the log for an answer he said to a phone: what heard it, and the time from the end of his speech to the words
+    and to the reply. spoken is the phone's own account, {by, words_ms, sent_ms}; begun is when the line came in."""
+    def ms(key):
+        value = (spoken or {}).get(key)
+        return round(value) if isinstance(value, (int, float)) and 0 <= value < 600_000 else None
+
+    words, sent = ms("words_ms"), ms("sent_ms")
+    if words is None or sent is None:
+        return
+    by = re.sub(r"[^\w.-]", "", str(spoken.get("by") or ""))[:40] or "unknown"
+    logger.info("practice answer heard by %s: words after %d ms, reply after %d ms, %s", by, words, sent + (time.monotonic() - begun) * 1000, found.get("verdict"))
 
 
 def listening():
     """Whether a question is open, so that a clip may be an answer to it."""
+    return question() is not None
+
+
+def question(item_id=""):
+    """The open question, or None when there is none, or it is another than item_id."""
     _, state = _open()
-    return state is not None and state["status"] == ASKING
+    if state is None or not state.get("item") or state["status"] != ASKING or item_id and state["item"]["id"] != item_id:
+        return None
+    return state["item"]
 
 
 def aside():
@@ -1079,7 +1111,7 @@ def _plain(verdict, text, item):
     to have a moment. A line of his own with the word in it deserves a reply to what it says."""
     if verdict == answers.RIGHT:
         return not (answers.aside(verdict, text, item) or item["kind"] == answers.REPLY or _in_his_line(item, [text])
-                    or answers.doubted(text, item["accept"]))
+                    or answers.doubted(text, item["accept"]) or answers.slipped(text, item))
     return verdict in (answers.STOP, answers.REPEAT, answers.WAIT, answers.HUM)
 
 
@@ -1746,7 +1778,7 @@ def view():
     hidden = item["kind"] == answers.SAY
     shown = {"id": item["id"], "kind": item["kind"], "question": state["question"], "asked_at": state["asked_at"],
              "line": "" if hidden else item["line"], "reading": "" if hidden else item["reading"],
-             "meaning": item["meaning"] if hidden else "", "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "tone": _tone(state)}
+             "meaning": item["meaning"] if hidden else "", "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "tone": _tone(state), "hear": hears(item)}
     return {"on": True, "last": None, "session": {
         "id": session, "persona": state["persona"], "status": state["status"], "started": state["started"],
         "right": state["right"], "missed": state["missed"], "item": shown, "was": state.get("was"), "last": state.get("last"),

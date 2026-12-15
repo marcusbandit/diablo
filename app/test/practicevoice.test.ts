@@ -25,6 +25,18 @@ describe("the hub calls of practice by voice and of the word popup", () => {
     expect(chat).toEqual({ other: true, reply: "", persona: null });
   });
 
+  test("an answer he said goes with what heard it and how long that took, a typed one without", async () => {
+    const { fake, hub } = start();
+    await hub.startPractice("diablo");
+    await hub.answerPractice("weather", "q0", "c1", "phone", { by: "local", ended: Date.now() - 900, wordsMs: 820 });
+    await hub.answerPractice("weather", "q1", "c2", "phone", null);
+    const [, said, typed] = fake.answeredBy as ({ by: string; words_ms: number; sent_ms: number } | null)[];
+    expect(said).toMatchObject({ by: "local", words_ms: 820 });
+    expect(said!.sent_ms).toBeGreaterThanOrEqual(900);
+    expect(said!.sent_ms).toBeLessThan(5000);
+    expect(typed).toBeNull();
+  });
+
   test("a spoken answer goes to the hub as a wav for the phone, and comes back as words", async () => {
     const { fake, hub } = start();
     fake.sttSays = "weather";

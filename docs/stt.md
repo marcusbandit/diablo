@@ -13,7 +13,8 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
 | Wake word (voice/wake.py) | in process on banditbox | openWakeWord features and diablo.onnx, no transcript |
 | Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on banditbox, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
-| Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | ElevenLabs Scribe v3 (`transcription.phone.backends`), then the desk's order |
+| Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | `transcription.phone.backends`, then the desk's order |
+| An answer in practice said to the phone (the same, and the practice page) | the hub, while he still talks and again at the end ("An answer said to a phone" below); Google's speech model on the phone, or Android's recognizer, shows the words live in the language the question expects | Whisper on the desk box, Whisper at Groq, then ElevenLabs |
 | Phone and desktop app screens | they send text | none |
 
 ## The desk's fallback (voice/stt.py)
@@ -149,9 +150,8 @@ Japanese reading comes first (hub/japanesefirst.py):
   while gvoice works), and, only as far as needed, by gvoice told Japanese, on the whole clip, and on the speech alone
   when one of those two is missing.
 - A whole sentence of English with Japanese in it is taken from the reading of the whole clip (voice/whole.py).
-- On the hub (`POST /v1/stt`, so the phone and a box without gvoice) the backend is told Japanese first
-  and English only when that is not the word. It is told the expected word (`prompt`, or `keyterms` for
-  ElevenLabs) only when an unbiased reading already came close to it.
+- On the hub (`POST /v1/stt`, so the phone and a box without gvoice) the backend is told Japanese
+  and English side by side. It is told the expected word (`prompt`; ElevenLabs never is) only when an unbiased reading already came close to it.
 
 The first reading that is the word asked for is taken. English stays English when it steers practice
 ("I don't know", "hint", "skip", "in a sentence", "end coach mode", also heard as code mode), holds a name, is a whole confident sentence, or
@@ -180,6 +180,49 @@ answers, each also read while leaning to words of practice that were not said:
 | 3.5 | 31 | 14 | |
 
 The 1050 are each recording with the words most like it. The check let the reader lean at all in 55 of the 6593.
+
+## An answer said to a phone
+
+In practice the phone waits for nothing it can have done before his turn ends (app/modules/diablo-assist, Coached.kt, Talk.kt):
+
+- A question comes with the language its answer is expected in (`hear`), and when the microphone opens for it the phone has the
+  hub warm Whisper on the desk box. That lets go of its model after 10 minutes idle and takes 2 to 8 s to load it.
+- At every pause of 0.3 s the phone sends what he said so far (`X-Stt-Early`). The hub writes it down, says whether that
+  settles the question and how much quiet ends his turn after it, by the same rules as the ears (`answers.quiet_s`), and the tutor starts
+  on a line that needs it. A clear answer ends the turn as soon as that comes back. Any sound after it makes it
+  stale, and the next pause sends the whole line again. When the turn ends, its words are there already.
+- Only Whisper on his own box reads early, so nothing paid or counted is asked several times a line. With the desk box off the
+  pause alone ends the turn, 3.5 s on the practice page, 1.2 s in the overlay, and the clip goes once.
+- When no speech to text of the hub hears the clip, what the phone wrote down itself is the answer, and the recording follows
+  for the look at how he said it (docs/pronunciation.md). When that is empty too, the clip waits for the hub.
+
+**The coach has to see his mistakes.** On 2026-12-15, 19 made-up lines with wrong particles, wrong endings, restarts, fillers and
+corrections in the middle of a sentence, in Japanese, English and both, said by Kokoro's voices:
+
+| What wrote it down | Mistakes put right | One reading, sent from the desk box |
+| --- | --- | --- |
+| Whisper large-v3-turbo on the desk box, told Japanese for Japanese and English for English | none; "I, I think" once as "as I think" | 0.2 s |
+| The same at Groq (10 of the lines, then its limit) | none; the same "as I think" | 0.3 to 0.8 s through the hub |
+| ElevenLabs Scribe v3 | 食べるました became 食べました, and "I, I think" lost its restart | 0.6 to 6.8 s through the hub |
+| Whisper told the wrong language | six of the twelve Japanese lines came back as English sentences of its own, and mixed lines lost one of the languages | 0.2 s |
+
+A Japanese word alone inside an English sentence is still often misheard as English (天気 as "thank you"), by all of them.
+
+So while a question is open:
+
+- Whisper comes before ElevenLabs, whatever `transcription.phone.backends` says, and ElevenLabs is never told the word it should hear.
+- An English sentence that stands against a Japanese one is checked by a third reading that is told no language, and goes when that one is Japanese.
+- The matcher counts a long line with another particle or ending as right, since the ears mishear. Such a line is a slip
+  (`answers.slipped`): it never ends the turn at once, and the tutor answers it, so he is told.
+- An unsettled line in answer to "what does it mean" is heard as Japanese too, for the tutor to read beside it.
+- Google's speech model on the phone (ML Kit, advanced mode) and Android's recognizer are only for the eye, and for when the hub has
+  nothing. Whether they tidy what he says could not be checked without his phone: the model runs on no emulator. `HearProbe` (adb only)
+  plays a wav through it and logs what it wrote and how late.
+
+The two readings go out side by side, and the whole step, with the readings it adds, took 0.59 s at the median and 1.9 s at most for 18 of those lines, sent
+from the desk box itself. The old way, 15 clips from 2026-12-13 to 15 by ElevenLabs, took 3.3 s at the median and 14.9 s at
+most, after the pause. The hub logs each answer said to a phone: `practice answer heard by local: words after 1040 ms, reply after 1310 ms, right`, counted from
+the end of his speech. The phone logs the same under DiabloTalk.
 
 ## hub/stt.py
 
@@ -212,7 +255,8 @@ way with `scribe_v3`; it needs only `transcription.eleven.api_key`.
 
 `X-Stt-For` names the caller. When `transcription.<caller>.backends` is set, that order serves
 it instead of `transcription.backends`, so the phone can use a paid service while the desk's
-fallback and Telegram voice notes stay on the free ones. Only the phone sends it today.
+fallback and Telegram voice notes stay on the free ones. Only the phone sends it today. An open practice question changes the order
+("An answer said to a phone" above).
 
 ## Words it gets wrong
 

@@ -146,6 +146,9 @@ class ChatIn(BaseModel):
     continues: str = ""
     # With practice: every way speech to text heard the line, the one in text first (hub/practice.py).
     heard: Optional[list[str]] = None
+    # With practice, from a phone: {"by", "words_ms", "sent_ms"}, what heard the line and how long after the end of his
+    # speech the words were there and the line was sent. Only logged.
+    spoken: Optional[dict] = None
     # Which client sent the line when its source alone does not say (the banditshell launcher
     # sends source desktop with client "launcher", the phone assistant source phone with "assist"),
     # how he put it in ("typed", "voice"), what the device is ("phone", "desktop", "laptop") and
@@ -560,7 +563,11 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     """A clip from ears on another box, transcribed the way voice notes are: diablo-stt on banditbox
     first, Groq when it is not up. The body is the audio itself, a wav unless X-Filename says otherwise.
     X-Stt-Skip lists backends to try last, local when the desk's own Whisper just failed. X-Stt-For
-    names the caller, phone, whose own transcription.<caller>.backends order applies when set."""
+    names the caller, phone, whose own transcription.<caller>.backends order applies when set.
+
+    X-Practice is the practice question the clip answers: the reply says then whether the words settle it and how much quiet
+    ends his turn after them, and the tutor starts on a line that needs it. With X-Stt-Early he may still be talking: only
+    a Whisper of his own box is asked, and early is false when there is none."""
     try:
         declared = int(request.headers.get("content-length") or 0)
     except ValueError:
@@ -578,17 +585,33 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     name = re.sub(r"[^\w.-]", "", request.headers.get("x-filename") or "") or "clip.wav"
     skip = tuple(part.strip() for part in (request.headers.get("x-stt-skip") or "").split(",") if part.strip())
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
+    named, early = request.headers.get("x-practice") or "", request.headers.get("x-stt-early") == "1"
+    item = await asyncio.to_thread(practice.heard_for, named)
+    if early and item is None:
+        return {"text": "", "language": "en", "backend": "", "early": False}
     try:
-        expect, meaning = await asyncio.to_thread(practice.expected)
         readings = []
-        asked = {"expect": expect, "meaning": meaning, "readings": readings} if expect else {}
-        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, **asked)
+        asked = {"readings": readings, "enough": lambda text: bool(answers.settled(text, item)), **practice.asks_for(item)} if item else {}
+        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, own=early, **asked)
         practice.remember(text, readings)
         if await asyncio.to_thread(practice.listening):
             accent.clip(text, data if data[:4] == b"RIFF" else None)
     except stt.TranscriptionError as error:
+        if early:
+            return {"text": "", "language": "en", "backend": "", "early": False}
         raise HTTPException(status_code=503, detail=str(error))
-    return {"text": text, "language": language, "backend": backend}
+    out = {"text": text, "language": language, "backend": backend}
+    if item and named:
+        practice.soon(item, text, readings)
+        out.update(settled=answers.settled(text, item) or "", quiet_ms=round(answers.quiet_s(text, item) * 1000))
+    return out
+
+
+@app.post("/v1/stt/warm")
+def stt_warm(_: dict = Depends(require_token)):
+    """A practice answer is about to be said: the Whisper of his own box loads its model now."""
+    stt.warm()
+    return {"ok": True}
 
 
 @app.get("/v1/hearing")
@@ -1374,13 +1397,17 @@ async def practice_turn(text, body, source, aloud=None):
     if earlier:
         return None if earlier.get("passed") else practice_out(earlier)
     persona = body.persona or (aloud.persona if aloud is not None else None)
-    found = None
+    found, begun = None, time.monotonic()
     if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
         # A phone sends whoever answered last with every line; only the ears send it for a name he called.
         named = bool(body.persona) and not body.practice and source != "phone"
         found = await practice.take(text, source, client_id, named=named, item_id=body.practice, heard=body.heard or ())
     if found is None and aloud_now and practice.starts(text):
         found = await asyncio.to_thread(practice.start, persona or personas.named(text))
+        if source == "phone":
+            stt.warm()
+    elif found is not None:
+        practice.timed(body.spoken, begun, found)
     if found is None:
         await asyncio.to_thread(practice.aside)
         return None
@@ -1418,6 +1445,7 @@ class PracticeIn(BaseModel):
     heard: list[str] = []
     source: str = "app"
     client_id: Optional[str] = None
+    spoken: Optional[dict] = None
 
 
 @app.get("/v1/coach")
@@ -1468,6 +1496,7 @@ def coach_model(key: str, _: dict = Depends(require_token)):
 async def coach_start(body: PracticeIn, _: dict = Depends(require_token)):
     found = await asyncio.to_thread(practice.start, body.persona)
     practice.ready()
+    stt.warm()
     return practice_out(found)
 
 
@@ -1483,7 +1512,10 @@ async def coach_answer(body: PracticeIn, _: dict = Depends(require_token)):
     sends it to the chat instead."""
     if not body.text.strip():
         raise HTTPException(status_code=400, detail="empty text")
+    begun = time.monotonic()
     found = await practice.take(body.text.strip(), body.source, body.client_id, item_id=body.item, heard=body.heard)
+    if found:
+        practice.timed(body.spoken, begun, found)
     practice.ready()
     return practice_out(found) if found else {"reply": "", "coach": None, "other": True}
 

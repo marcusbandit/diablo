@@ -43,6 +43,13 @@ describe("reading the session", () => {
     expect(now?.open).toMatchObject({ word: "買う", colour: "green" });
   });
 
+  test("the language an answer is expected in is passed on, and left out where the hub does not say", () => {
+    const item = { id: "a", kind: "say", meaning: "dog", hear: "ja-JP" };
+    const open = (more: object) => readPractice({ on: true, session: { id: 1, status: "asking", item: { ...item, ...more } } })?.session?.open;
+    expect(open({})?.hear).toBe("ja-JP");
+    expect(open({ hear: undefined })).not.toHaveProperty("hear");
+  });
+
   test("a hub that sends no colour or a broken pitch shows neither", () => {
     const item = { id: "a", kind: "mean", line: "犬", colour: "blue", pitch: [{ moras: [] }] };
     expect(readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.open).toEqual({ id: "a", ask: "mean", big: "犬", small: "", question: "", colour: null, word: "", pitch: null });

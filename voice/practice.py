@@ -21,18 +21,14 @@ import time
 import numpy as np
 
 from hub import answers
+from hub.answers import CLOSE_S, ECHO_S, THINKING_S, UNSURE_S
 
 from . import endturn
 
 log = logging.getLogger("diablo.ears.practice")
 
-SETTLED = (answers.RIGHT, answers.GIVE_UP, answers.REPEAT, answers.STOP, answers.HINT, answers.SENTENCE)
 LISTEN_S = 12.0
-CLOSE_S = 0.9
-UNSURE_S = 1.5
 TRAILING_S = 2.6
-ECHO_S = 3.0
-THINKING_S = 9.0
 FILL_S = 0.8
 TALK_MAX_S = 40
 EARLY_TALK_S = 30.0
@@ -128,16 +124,7 @@ def verdict(item, text):
 
 def settled(item, text):
     """The verdict when his words so far already answer the question, else None."""
-    found = verdict(item, text) if str(text or "").strip() else None
-    if _may_guess(item, found, text):
-        return None
-    return found if found in SETTLED and not answers.aside(found, text, item) else None
-
-
-def _may_guess(item, found, text):
-    """Whether he only said he does not know a word he was asked about, and did not ask to be told it. A
-    guess may follow, so his turn waits as long as after a near answer."""
-    return bool(found == answers.GIVE_UP and (item or {}).get("if_known") and not answers.tells(text))
+    return answers.settled(text, item)
 
 
 def ends(item, quiet, text):
@@ -145,18 +132,8 @@ def ends(item, quiet, text):
     only said the line to himself, last when he only hums, and in between for anything else."""
     if text is None:
         return quiet >= TRAILING_S
-    found = verdict(item, text) if text.strip() else answers.HUM
-    if _may_guess(item, found, text):
-        return quiet >= CLOSE_S
-    if found in SETTLED and not answers.aside(found, text, item):
-        return True
-    if found == answers.HUM:
-        return quiet >= THINKING_S
-    if found == answers.ECHO:
-        return quiet >= ECHO_S
-    if found == answers.CLOSE and not answers.aside(found, text, item):
-        return quiet >= CLOSE_S
-    return quiet >= (TRAILING_S if endturn.trails_off(text) else UNSURE_S)
+    needed = answers.quiet_s(text, item)
+    return quiet >= (TRAILING_S if needed == UNSURE_S and endturn.trails_off(text) else needed)
 
 
 class Tail:
