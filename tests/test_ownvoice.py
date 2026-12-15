@@ -14,6 +14,7 @@ import numpy as np
 from voice import ears, ownvoice, wake
 
 HIM, THEM = 0.5, 0.3
+LOW = 0.4
 
 
 class FakeMic:
@@ -46,6 +47,18 @@ def stream(*parts, start=10.0):
 
 def stub(clip, since=None, until=None):
     return bool(np.mean(np.isclose(clip, THEM)) <= 0.5)
+
+
+def unsure(clip, since=None, until=None):
+    """As stub, but his talk at LOW is doubtful: a window mostly of it is neither his nor clearly theirs."""
+    if np.mean(np.isclose(clip, THEM)) > 0.5:
+        return False
+    return ownvoice.UNSURE if np.mean(np.isclose(clip, LOW)) > 0.5 else True
+
+
+def rejects(clip, since=None, until=None):
+    """The judge as it was: the same doubtful talk called someone else's."""
+    return unsure(clip) is True
 
 
 def seconds_of(audio, level):
@@ -125,6 +138,48 @@ class TestRecord(unittest.TestCase):
             self.assertEqual(len(heard[0]), len(before[0]))
             self.assertEqual(heard.cut_s, 0.0)
             self.assertGreater(j.windows, 0)
+
+    def test_a_doubtful_stretch_of_his_own_talk_keeps_the_turn_open(self):
+        parts = [(3.0, HIM), (4.0, LOW), (3.0, HIM), (8.0, 0)]
+        before, _ = run(parts, verdict=rejects)
+        self.assertLess(seconds_of(before[0], LOW), 3.0)
+        heard, j = run(parts, verdict=unsure)
+        self.assertGreater(j.unsure_windows, 0)
+        self.assertEqual(j.other_windows, 0)
+        self.assertEqual(heard.cut_s, 0.0)
+        self.assertAlmostEqual(seconds_of(heard[0], LOW), 4.0, delta=0.1)
+        self.assertAlmostEqual(seconds_of(heard[0], HIM), 6.0, delta=0.1)
+
+    def test_a_breath_in_the_doubtful_stretch_changes_nothing(self):
+        heard, _ = run([(3.0, HIM), (0.5, 0), (2.5, LOW), (0.5, 0), (2.0, LOW), (8.0, 0)], verdict=unsure)
+        self.assertEqual(heard.cut_s, 0.0)
+        self.assertAlmostEqual(seconds_of(heard[0], LOW), 4.5, delta=0.1)
+
+    def test_doubt_before_anything_was_his_counts_as_someone_else(self):
+        heard, _ = run([(20.0, LOW), (8.0, 0)], verdict=unsure)
+        before, _ = run([(20.0, LOW), (8.0, 0)], verdict=rejects)
+        self.assertEqual(len(heard.full), len(before.full))
+        self.assertEqual(heard[1], before[1])
+
+    def test_doubt_without_end_does_not_hold_the_turn(self):
+        heard, j = run([(3.0, HIM), (40.0, LOW), (8.0, 0)], verdict=unsure)
+        self.assertGreater(j.other_windows, 0)
+        self.assertLess(len(heard.full) / wake.RATE, 3.0 + ownvoice.DOUBT_S + ownvoice.LAG_S + 5.0)
+
+    def test_a_doubtful_voice_after_a_pause_is_someone_else(self):
+        parts = [(3.0, HIM), (1.3, 0), (20.0, LOW), (8.0, 0)]
+        heard, _ = run(parts, verdict=unsure)
+        before, _ = run(parts, verdict=rejects)
+        self.assertEqual(len(heard.full), len(before.full))
+        self.assertEqual(heard.cut_s, before.cut_s)
+
+    def test_a_clear_stranger_is_still_cut_when_the_judge_can_doubt(self):
+        parts = [(3.0, HIM), (0.3, 0), (20.0, THEM), (5.0, 0)]
+        heard, _ = run(parts, verdict=unsure)
+        before, _ = run(parts)
+        self.assertEqual(len(heard.full), len(before.full))
+        self.assertEqual(heard.cut_s, before.cut_s)
+        self.assertGreater(heard.cut_s, 0.0)
 
     def test_the_end_of_turn_check_reads_only_his_words(self):
         clips = []
@@ -293,7 +348,13 @@ class TestVoice(unittest.TestCase):
     def test_before_a_sure_window_the_print_decides(self):
         self.assertEqual(self.verdicts(at_print(0.60)), [True])
         self.assertEqual(self.verdicts(at_print(0.62 - ownvoice.MARGIN + 1e-4)), [True])
-        self.assertEqual(self.verdicts(at_print(0.55)), [False])
+        self.assertEqual(self.verdicts(at_print(0.50)), [False])
+
+    def test_a_window_that_only_leans_away_from_him_is_unsure(self):
+        self.assertEqual(self.verdicts(at_print(0.55)), [ownvoice.UNSURE])
+        self.assertEqual(self.verdicts(at_print(0.8), at_print(0.45)), [True, True])
+        self.assertEqual(self.verdicts(at_print(0.8), at_print(0.05)), [True, ownvoice.UNSURE])
+        self.assertEqual(self.verdicts(at_print(0.8), at_print(-0.05)), [True, False])
 
     def test_after_a_sure_window_his_windows_in_the_turn_decide(self):
         his = at_print(0.8)
@@ -318,6 +379,11 @@ class TestVoice(unittest.TestCase):
                          [True, True, False])
         self.assertEqual(self.verdicts(at_print(0.8), at_print(0.60, side=2), sound=loud), [True, True])
 
+    def test_the_print_of_the_line_before_counts_from_the_first_window(self):
+        voice = ownvoice.Voice(0.62, TALK, mine=at_print(0.8))
+        with mock.patch.object(wake, "talk_embedding", return_value=at_print(0.60, side=2)):
+            self.assertFalse(voice(np.zeros(16000, dtype=np.float32), 1.0, 2.6))
+
     def test_no_voiceprint_is_no_verdict(self):
         self.assertEqual(self.verdicts(None), [None])
 
@@ -333,6 +399,36 @@ def ownvoice_voiceid():
     from voice import voiceid
 
     return voiceid
+
+
+class TestSurelyHis(unittest.TestCase):
+    """Nothing but the voice opens the ears here, so doubt is never him."""
+
+    def ask(self, emb, mine=None, busy=False, meta=None):
+        with mock.patch.object(wake, "meta", return_value={"talk_min": 0.62} if meta is None else meta), \
+                mock.patch.object(ownvoice_voiceid(), "busy", return_value=busy), \
+                mock.patch.object(ownvoice.np, "load", return_value=TALK), \
+                mock.patch.object(wake, "talk_embedding", return_value=emb):
+            return ownvoice.surely_his(np.zeros(16000, dtype=np.float32), mine)
+
+    def test_his_voice_as_in_the_line_before_is_his(self):
+        self.assertIs(self.ask(at_print(0.78), mine=at_print(0.8)), True)
+
+    def test_a_stranger_is_not_him(self):
+        self.assertIs(self.ask(at_print(0.55, side=2), mine=at_print(0.8)), False)
+
+    def test_one_print_alone_is_not_enough(self):
+        self.assertIsNone(self.ask(at_print(0.80, side=2), mine=at_print(0.8)))
+        self.assertIsNone(self.ask(at_print(0.70), mine=at_print(0.8)))
+        self.assertIs(self.ask(at_print(0.50), mine=at_print(0.8)), False)
+
+    def test_without_a_print_of_the_line_nothing_is_taken(self):
+        self.assertIsNone(self.ask(at_print(0.95)))
+
+    def test_a_voice_that_cannot_be_known_is_not_taken(self):
+        self.assertIsNone(self.ask(None, mine=at_print(0.8)))
+        self.assertIsNone(self.ask(at_print(0.8), busy=True))
+        self.assertIsNone(self.ask(at_print(0.8), meta={}))
 
 
 class TestSetting(unittest.TestCase):
