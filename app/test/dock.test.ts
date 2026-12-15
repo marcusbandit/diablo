@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Glob } from "bun";
 
 import { lifted, MENU_GAP, menuBottom, under } from "../src/dock";
 
@@ -6,7 +7,6 @@ const PAD = 10;
 const BAR = 24;
 const KEYBOARD = 336;
 const at = (progress: number) => ({ height: -KEYBOARD * progress, progress });
-/** The top of the composer's pill, up from the bottom of the page, as the page lays it out. */
 const pillTop = (keys: { height: number; progress: number }, pill: number) => lifted(keys) + under(keys, BAR, PAD) + pill;
 
 describe("a menu over the composer", () => {
@@ -25,4 +25,18 @@ describe("a menu over the composer", () => {
   test("leaves the navigation bar's room out while the keyboard covers it", () => {
     expect(menuBottom(at(1), BAR, PAD, 52)).toBe(KEYBOARD + PAD + 52 + MENU_GAP);
   });
+});
+
+test("every page with a composer has the layer its menus are drawn in", async () => {
+  const pages: string[] = [];
+  for (const dir of ["app", "src"]) {
+    const root = `${import.meta.dir}/../${dir}`;
+    for await (const file of new Glob("**/*.tsx").scan(root)) {
+      const text = await Bun.file(`${root}/${file}`).text();
+      if (!text.includes("<Composer ")) continue;
+      pages.push(file);
+      expect({ file, layer: text.includes("<MenuLayer ") }).toEqual({ file, layer: true });
+    }
+  }
+  expect(pages.length).toBeGreaterThan(2);
 });

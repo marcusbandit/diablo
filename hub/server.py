@@ -129,9 +129,6 @@ class ChatIn(BaseModel):
     # decides whatever the subject; from any other client it only wins for Milim. Left out, the
     # hub picks by a name that opens the words, then by the kind of request (hub/personas.py).
     persona: Optional[str] = None
-    # Who the app's agent picker stands on, "diablo" or "milim". The line goes to that one whatever it
-    # is about, unless it opens with the other one's name, and answers only that one's questions. It
-    # never counts as spoken. Left out, the picker is on automatic and the hub decides as above.
     agent: Optional[str] = None
     # Where he is in the app as he speaks: the page, then the sheet or field open on it, as short
     # parts ("Workout", "Logging Pull-ups", "Weight field"). Read as data, never as orders.

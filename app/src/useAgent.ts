@@ -33,7 +33,6 @@ export function pickAgent(next: Persona | null) {
   void agentPick.write(next).catch(() => undefined);
 }
 
-/** Who he picked to answer what he writes, or null while the hub decides. Kept on this device, automatic until he picks. */
 export function useAgent(): Persona | null {
   return useSyncExternalStore(subscribe, () => picked, () => picked);
 }

@@ -124,7 +124,6 @@ export const readAloud = {
   write: async (_on: boolean) => undefined,
 };
 
-/** Who he picked to answer what he writes; nothing kept is automatic. */
 export const agentPick = {
   read: async () => known(window.localStorage.getItem("diablo-agent-pick")),
   write: async (who: Persona | null) => (who ? window.localStorage.setItem("diablo-agent-pick", who) : window.localStorage.removeItem("diablo-agent-pick")),

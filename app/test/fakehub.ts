@@ -243,7 +243,6 @@ export class FakeHub {
   };
   /** The words each chat line carried for where he was in the app. */
   places: string[][] = [];
-  /** Who each line was picked to go to, null for automatic. */
   agents: (string | null)[] = [];
   workoutRecent = ["push-ups", "squats", "inverted rows", "plank"];
   /** The groceries room's rows: invented items. */

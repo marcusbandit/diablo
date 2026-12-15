@@ -1,4 +1,3 @@
-// The agent picker: who a line goes to is decided when he sends it, and travels with it.
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { type Disk, memoryDisk, memorySecrets } from "../src/engine/disk";

@@ -129,7 +129,6 @@ export const readAloud = {
   write: (on: boolean) => SecureStore.setItemAsync("read-aloud", on ? "1" : "0"),
 };
 
-/** Who he picked to answer what he writes; nothing kept is automatic. */
 export const agentPick = {
   read: async () => known(await SecureStore.getItemAsync("agent-pick")),
   write: (who: Persona | null) => (who ? SecureStore.setItemAsync("agent-pick", who) : SecureStore.deleteItemAsync("agent-pick")),

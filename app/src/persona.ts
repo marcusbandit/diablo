@@ -44,6 +44,12 @@ export function choosePersona(who: Persona | null) {
   listeners.forEach((fn) => fn());
 }
 
+export function reveal(who: Persona | null) {
+  if (who && chosen && who !== chosen) choosePersona(null);
+}
+
+export const chosenPersona = () => chosen;
+
 export function useChosenPersona(): Persona | null {
-  return useSyncExternalStore(subscribe, () => chosen, () => chosen);
+  return useSyncExternalStore(subscribe, chosenPersona, chosenPersona);
 }

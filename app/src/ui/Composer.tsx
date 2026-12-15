@@ -6,7 +6,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, 
 import { assist } from "../../modules/diablo-assist";
 import { PER_MESSAGE, sendable } from "../drafts";
 import { MAIN } from "../engine/engine";
-import { type Persona, PERSONAS } from "../persona";
+import { type Persona, PERSONAS, reveal } from "../persona";
 import { pickFiles, pickPhotos } from "../pick";
 import { S } from "../strings";
 import { color, font, radius, space, speaker, state, type } from "../tokens";
@@ -36,11 +36,9 @@ const ENDED_MS = 800;
 /** In a browser on a computer, Enter sends and Shift+Enter makes a new line. On a phone's keyboard Enter is a new line. */
 const ENTER_SENDS = Platform.OS === "web" && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
 
-/** Who can answer what he writes; null leaves it to the hub. */
 const AGENTS: (Persona | null)[] = [...PERSONAS, null];
 const agentName = (who: Persona | null) => (who ? S.persona.name[who] : S.agent.auto);
 
-/** Who answers, as a dot in their colour; an empty one while the hub decides. */
 function AgentDot({ who }: { who: Persona | null }) {
   return <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 1.8, borderColor: who ? speaker[who] : color.sub, backgroundColor: who ? speaker[who] : "transparent" }} />;
 }
@@ -192,6 +190,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     const out = drafts.take(section);
     if (!out) return;
     setMenu(null);
+    reveal(agent);
     void engine.send(out.text, section, undefined, out.files, where.get(section), out.reply ?? undefined, agent);
     onSent?.();
     if (ENTER_SENDS) input.current?.focus();
