@@ -1,11 +1,12 @@
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, PermissionsAndroid, Platform, Pressable, ScrollView, Switch, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, BackHandler, PermissionsAndroid, Platform, Pressable, Switch, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { assist } from "../../modules/diablo-assist";
 import { above, compactRoom, MEASURED, tallest } from "../composer";
-import { PER_MESSAGE, sendable } from "../drafts";
+import { PER_MESSAGE, sendable, type Tile } from "../drafts";
 import { MAIN } from "../engine/engine";
 import { type Persona, PERSONAS, reveal } from "../persona";
 import { pickFiles, pickPhotos, takePhoto } from "../pick";
@@ -75,6 +76,39 @@ function Breath() {
   }, [reduce, t]);
   const ring = useAnimatedStyle(() => ({ opacity: 0.45 * (1 - t.value), transform: [{ scale: 1 + 0.45 * t.value }] }));
   return <Animated.View pointerEvents="none" style={[{ position: "absolute", width: ROUND, height: ROUND, borderRadius: ROUND / 2, backgroundColor: state.listening }, ring]} />;
+}
+
+/** What he attached, in one row that shows the newest, or the first one that keeps the message from going. */
+function Tiles({ section, tiles }: { section: string; tiles: Tile[] }) {
+  const row = useRef<ComponentRef<typeof ScrollView>>(null);
+  const at = useRef<Record<string, number>>({});
+  const held = useRef(0);
+  const stuck = tiles.find((t) => t.state === "failed" || t.state === "big" || t.state === "empty")?.key ?? null;
+  const show = () => {
+    if (stuck) row.current?.scrollTo({ x: at.current[stuck] ?? 0 });
+    else if (tiles.length > held.current) row.current?.scrollToEnd({ animated: false });
+    held.current = tiles.length;
+  };
+  useEffect(() => {
+    if (stuck) show();
+  }, [stuck]);
+  return (
+    <ScrollView
+      ref={row}
+      horizontal={!WEB}
+      onContentSizeChange={WEB ? undefined : show}
+      keyboardShouldPersistTaps="always"
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0, marginHorizontal: space(1.5) }}
+      contentContainerStyle={{ flexDirection: "row", flexWrap: WEB ? "wrap" : "nowrap", gap: GAP, paddingTop: space(1) }}
+    >
+      {tiles.map((t) => (
+        <View key={t.key} onLayout={(e) => void (at.current[t.key] = e.nativeEvent.layout.x)}>
+          <Attaching t={t} onRemove={() => drafts.remove(section, t.key)} onAgain={() => drafts.again(section, t.key)} />
+        </View>
+      ))}
+    </ScrollView>
+  );
 }
 
 /**
@@ -212,6 +246,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     lift.value = reduce ? (up ? 1 : 0) : withTiming(up ? 1 : 0, { duration: SWITCH_MS, easing: Easing.out(Easing.cubic) });
   }, [up, reduce, lift]);
   const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -lift.value * ASIDE }, { translateY: -lift.value * RISE }] }));
+  const ride = useAnimatedStyle(() => ({ transform: [{ translateY: -lift.value * RISE }] }));
   const grow = useAnimatedStyle(() => ({ top: -lift.value * RISE }));
 
   // A browser's text area keeps its height; let it follow the text the way the phone's does.
@@ -242,6 +277,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
 
   const shoot = async () => {
     setMenu(null);
+    if (drafts.get(section).tiles.length >= PER_MESSAGE) return setSaid(S.attach.tooMany);
     const out = await takePhoto();
     if (out === "refused") setSaid(S.attach.cameraRefused);
     else if (out === "failed") setSaid(S.attach.cameraFailed);
@@ -316,23 +352,17 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
             ]}
           />
         </View>
-        {draft.reply ? (
-          <View style={{ paddingHorizontal: space(1.5) }}>
-            <Quote link={draft.reply} ink={color.text} onClose={() => drafts.replyTo(section, null)} />
+        {draft.reply || draft.tiles.length ? (
+          <View collapsable={false} style={{ transform: [{ translateY: up ? RISE : 0 }] }}>
+            <Animated.View style={[{ gap: GAP }, ride]}>
+              {draft.reply ? (
+                <View style={{ paddingHorizontal: space(1.5) }}>
+                  <Quote link={draft.reply} ink={color.text} onClose={() => drafts.replyTo(section, null)} />
+                </View>
+              ) : null}
+              {draft.tiles.length ? <Tiles section={section} tiles={draft.tiles} /> : null}
+            </Animated.View>
           </View>
-        ) : null}
-        {draft.tiles.length ? (
-          <ScrollView
-            horizontal={!WEB}
-            keyboardShouldPersistTaps="always"
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, marginHorizontal: space(1.5) }}
-            contentContainerStyle={{ flexDirection: "row", flexWrap: WEB ? "wrap" : "nowrap", gap: GAP, paddingTop: space(1) }}
-          >
-            {draft.tiles.map((t) => (
-              <Attaching key={t.key} t={t} onRemove={() => drafts.remove(section, t.key)} onAgain={() => drafts.again(section, t.key)} />
-            ))}
-          </ScrollView>
         ) : null}
         <View>
           <View
@@ -359,7 +389,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
                 multiline
                 rows={WEB ? 1 : undefined}
                 style={{
-                  marginRight: up ? 0 : -SPILL,
+                  marginRight: up || !shown ? 0 : -SPILL,
                   minHeight: ROUND - 2 * (padV - inner),
                   maxHeight: most,
                   ...(WEB ? ({ outlineStyle: "none", colorScheme: "dark", scrollbarWidth: "thin" } as object) : null),
@@ -463,8 +493,8 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
       </View>
       <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, overflow: "hidden", opacity: 0 }}>
         <View style={{ width: 8 * MEASURED * 4, alignItems: "flex-start" }}>
-          <Text numberOfLines={1} onLayout={(e) => setOneLine(e.nativeEvent.layout.width)} style={{ fontFamily: font.body, ...type.chat }}>
-            {shown.length > MEASURED ? "" : shown}
+          <Text numberOfLines={1} onLayout={(e) => setOneLine(e.nativeEvent.layout.width)} style={{ ...(WEB ? ({ whiteSpace: "pre" } as object) : null), fontFamily: font.body, ...type.chat }}>
+            {shown.slice(0, MEASURED).replace(/\n/g, " ")}
           </Text>
         </View>
       </View>
