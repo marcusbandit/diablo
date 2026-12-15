@@ -888,9 +888,10 @@ export class Engine {
     return this.hub.practiceWords().catch(() => null);
   }
 
-  async startPractice(persona?: string | null): Promise<boolean> {
-    if (!this.hub || !this.token) return false;
-    return this.hub.startPractice(persona).then(() => true, () => false);
+  /** What the coach says to begin, or null when no hub took it. */
+  async startPractice(persona?: string | null): Promise<{ reply: string; persona: string | null } | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.startPractice(persona).catch(() => null);
   }
 
   async stopPractice(): Promise<boolean> {
@@ -898,10 +899,34 @@ export class Engine {
     return this.hub.stopPractice().then(() => true, () => false);
   }
 
-  /** "chat" when the line is not practice and belongs in the conversation, null when no hub took it. */
-  async answerPractice(text: string, item: string): Promise<"practice" | "chat" | null> {
+  /** The coach's answer to a line, "chat" in other when it is not practice and belongs in the conversation, or null when no hub took it. */
+  async answerPractice(text: string, item: string): Promise<{ other: boolean; reply: string; persona: string | null } | null> {
     if (!this.hub || !this.token) return null;
-    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source).then((other) => (other ? "chat" : "practice"), () => null);
+    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source).catch(() => null);
+  }
+
+  /** The words of each Japanese text, or null while no hub can cut them. */
+  async japaneseWords(texts: string[]): Promise<unknown[] | null> {
+    if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
+    return this.hub.japaneseWords(texts);
+  }
+
+  /** What the hub knows of one word, or null when it cannot say. */
+  async japaneseWord(surface: string, reading: string, lemma: string): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.japaneseWord(surface, reading, lemma).catch(() => null);
+  }
+
+  /** A line said in a persona's voice as a wav, or null when no voice answers. */
+  async speech(text: string, persona: string | null): Promise<ArrayBuffer | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.speech(text, persona).catch(() => null);
+  }
+
+  /** What a recording of his voice says, or null when it could not be heard. */
+  async transcribe(wav: ArrayBuffer): Promise<string | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.transcribe(wav).catch(() => null);
   }
 
   async setting(key: string): Promise<string | null | undefined> {

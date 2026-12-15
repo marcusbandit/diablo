@@ -284,7 +284,7 @@ function LineMenu({ held, size, top, onReply, onClose }: { held: Held & { ox: nu
  * and the input at the bottom riding on the keyboard. On a phone it is the Talk page under a
  * band; unfolded it is the right half, beside whatever is open on the left.
  */
-export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, header, notices, open = true, seeing = true }: { band: boolean; open?: boolean; seeing?: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
+export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, header, notices, open = true, seeing = true, composer = true }: { band: boolean; open?: boolean; composer?: boolean; seeing?: boolean; onBack?: () => void; section?: string; placeholder?: string; header?: ReactNode; notices?: ReactNode }) {
   const insets = useSafeAreaInsets();
   const s = useEngine((x) => x);
   const asks = useAsks();
@@ -592,9 +592,13 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder = S.talk, h
         </Animated.View>
       ) : null}
       {notices}
-      <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
-        <Composer section={section} placeholder={placeholder} onSent={() => setEnd(true)} />
-      </Animated.View>
+      {composer ? (
+        <Animated.View style={[{ paddingHorizontal: space(3), paddingTop: space(2), width: "100%", maxWidth: COLUMN, alignSelf: "center" }, bar]}>
+          <Composer section={section} placeholder={placeholder} onSent={() => setEnd(true)} />
+        </Animated.View>
+      ) : (
+        <View style={{ height: insets.bottom + space(3) }} />
+      )}
       </OriginScope>
       {held ? <LineMenu held={held} size={size} top={insets.top} onReply={onReply} onClose={() => setHeld(null)} /> : null}
     </Animated.View>

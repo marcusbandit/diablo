@@ -10,12 +10,12 @@ describe("reading the session", () => {
     const coach = new FakeCoach();
     coach.take("start", "");
     expect(readPractice(coach.view())?.session?.open).toEqual({
-      id: "q0", ask: "mean", big: "天気", small: "", colour: "red", word: "",
+      id: "q0", ask: "mean", big: "天気", small: "", question: "A red one. 天気. Do you know what that means?", colour: "red", word: "",
       pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }],
     });
     coach.take("answer", "weather");
     const now = readPractice(coach.view())?.session;
-    expect(now?.open).toEqual({ id: "q1", ask: "say", big: "water, please", small: "", colour: "yellow", word: "", pitch: null });
+    expect(now?.open).toEqual({ id: "q1", ask: "say", big: "water, please", small: "", question: "A yellow one. How do you say water, please?", colour: "yellow", word: "", pitch: null });
     expect(now?.was).toEqual({ line: "天気", meaning: "weather", right: true, colour: "yellow", word: "", pitch: null });
     expect(now?.right).toBe(1);
   });
@@ -45,7 +45,7 @@ describe("reading the session", () => {
 
   test("a hub that sends no colour or a broken pitch shows neither", () => {
     const item = { id: "a", kind: "mean", line: "犬", colour: "blue", pitch: [{ moras: [] }] };
-    expect(readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.open).toEqual({ id: "a", ask: "mean", big: "犬", small: "", colour: null, word: "", pitch: null });
+    expect(readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.open).toEqual({ id: "a", ask: "mean", big: "犬", small: "", question: "", colour: null, word: "", pitch: null });
   });
 });
 

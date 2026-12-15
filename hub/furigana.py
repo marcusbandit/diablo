@@ -11,6 +11,9 @@ Clients ask with POST /v1/furigana and walk the pairs along the text as they dra
 "Furigana"). Without sudachipy the hub answers ok false and no readings, and the clients draw the
 plain text.
 
+words() cuts a text into the words Marcus can tap for a card of one word (hub/wordtap.py, POST
+/v1/japanese/words): a verb with its endings is one word, a particle or a mark one of its own.
+
 READINGS overrides the dictionary for words whose everyday reading is not the one Sudachi picks,
 such as 明日, which a beginner hears as あした.
 """
@@ -29,6 +32,9 @@ _HAS_KANJI = re.compile(f"[{KANJI}]")
 _PARTS = re.compile(f"[{KANJI}]+|[^{KANJI}]+")
 _RUN = re.compile(f"[{KANJI}]+")
 _CLOCK = re.compile(r"\d[:：.．/]$")
+_JAPANESE = re.compile(f"[぀-ヿｦ-ﾟ{KANJI}]")
+_BENDS = ("動詞", "形容詞", "形状詞", "助動詞")
+_ENDINGS = ("て", "で", "ちゃ", "じゃ", "ば")
 
 READINGS = {
     "明日": "あした",
@@ -173,6 +179,94 @@ def leans(text):
         tokenizer, mode = _tokenizer()
         first = next(iter(tokenizer.tokenize(str(text or ""), mode)), None)
     return first is not None and first.part_of_speech()[0] in ("助詞", "助動詞", "接尾辞", "補助記号") and first.part_of_speech()[1] != "括弧開"
+
+
+def _joins(word, before, morpheme):
+    """Whether a morpheme is part of the word before it: what follows a prefix, a suffix such as 様, さん or 達,
+    a counter after digits, the endings that conjugate a verb or adjective with the いる of ている, and the する
+    of 勉強する. Particles never are, but for the て and で of 食べて."""
+    kind = morpheme.part_of_speech()
+    if word is None or word["kind"] != "word" or kind[0] in ("補助記号", "記号", "空白"):
+        return False
+    was = before.part_of_speech()
+    if was[0] == "接頭辞":
+        return kind[0] != "助詞"
+    if kind[0] == "接尾辞":
+        return True
+    if was[1] == "数詞":
+        return kind[0] == "名詞" and (kind[1] == "数詞" or kind[2] == "助数詞可能")
+    if word["bends"]:
+        return (kind[0] == "助動詞" or kind[1] == "助動詞語幹"
+                or kind[1] == "接続助詞" and morpheme.surface() in _ENDINGS
+                or kind[:2] == ("動詞", "非自立可能") and before.surface() in ("て", "で")
+                or kind[:2] == ("形容詞", "非自立可能") and morpheme.normalized_form() == "無い")
+    return was[2] == "サ変可能" and morpheme.normalized_form() == "為る"
+
+
+def _lemma(morpheme):
+    return morpheme.surface() if morpheme.is_oov() else morpheme.dictionary_form()
+
+
+@lru_cache(maxsize=512)
+def _cut(text):
+    with _lock:
+        tokenizer, mode = _tokenizer()
+        found = list(tokenizer.tokenize(text, mode))
+    out, word, before = [], None, None
+    for morpheme in found:
+        surface, kind = morpheme.surface(), morpheme.part_of_speech()
+        if not surface:
+            continue
+        if kind[0] == "空白":
+            word, before = None, morpheme
+            continue
+        if _joins(word, before, morpheme):
+            word["parts"].append(morpheme)
+            if word["stem"] is None:
+                word["stem"] = morpheme
+                word["bends"] = kind[0] in _BENDS
+            elif morpheme.normalized_form() == "為る" and not word["bends"]:
+                word["bends"] = word["does"] = True
+        else:
+            word = {"parts": [morpheme], "does": False,
+                    "kind": "particle" if kind[0] == "助詞" else "mark" if kind[0] in ("補助記号", "記号") else "word"}
+            word["stem"] = None if kind[0] == "接頭辞" else morpheme
+            word["bends"] = kind[0] in _BENDS
+            out.append(word)
+        before = morpheme
+    return tuple(_entry(word) for word in out)
+
+
+def _entry(word):
+    parts = word["parts"]
+    surface = "".join(part.surface() for part in parts)
+    if word["kind"] == "mark":
+        return parts[0].begin(), parts[-1].end(), surface, surface, "", "mark"
+    stem = word["stem"]
+    if stem is not None and word["bends"]:
+        lead = "".join(part.surface() for part in parts[:parts.index(stem)])
+        lemma = lead + _lemma(stem) + ("する" if word["does"] else "")
+    else:
+        lemma = "".join(map(_lemma, parts))
+    reading = READINGS.get(surface) or hiragana("".join(part.reading_form() for part in parts))
+    return parts[0].begin(), parts[-1].end(), surface, lemma, reading, word["kind"]
+
+
+def words(text):
+    """The words of a Japanese text left to right, each {at, end, surface, lemma, reading, kind}, at and end in
+    characters. A verb or adjective comes with the endings that conjugate it, a noun with its suffix, digits with
+    their counter. kind is word, particle or mark; a mark has no reading. Stretches with no Japanese in them and
+    spaces get no entry, and a text without a reader gets []."""
+    text = str(text or "")[:MAX_CHARS]
+    if not _JAPANESE.search(text) or not available():
+        return []
+    try:
+        found = _cut(text)
+    except Exception:
+        logger.exception("could not cut %r into words", text[:80])
+        return []
+    return [{"at": at, "end": end, "surface": surface, "lemma": lemma, "reading": reading, "kind": kind}
+            for at, end, surface, lemma, reading, kind in found if kind == "mark" or _JAPANESE.search(surface)]
 
 
 @lru_cache(maxsize=512)

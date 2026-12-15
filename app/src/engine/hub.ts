@@ -253,17 +253,52 @@ export class Hub {
     return this.call("GET", "/v1/coach/words");
   }
 
-  async startPractice(persona?: string | null): Promise<void> {
-    await this.call("POST", "/v1/coach/start", persona ? { persona } : {});
+  async startPractice(persona?: string | null): Promise<{ reply: string; persona: string | null }> {
+    const out = await this.call<{ reply?: unknown; persona?: unknown }>("POST", "/v1/coach/start", persona ? { persona } : {});
+    return { reply: typeof out.reply === "string" ? out.reply : "", persona: typeof out.persona === "string" ? out.persona : null };
   }
 
   async stopPractice(): Promise<void> {
     await this.call("POST", "/v1/coach/stop");
   }
 
-  /** An answer typed in practice. True when the line is not practice, so it belongs in the chat. */
-  async answerPractice(text: string, item: string, clientId: string, source: string): Promise<boolean> {
-    return (await this.call<{ other?: boolean }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source }, { timeoutMs: PRACTICE })).other === true;
+  /** An answer to the open practice question, typed or said. other is true when the line is not practice, so it belongs in the chat; reply is what the coach says back. */
+  async answerPractice(text: string, item: string, clientId: string, source: string): Promise<{ other: boolean; reply: string; persona: string | null }> {
+    const out = await this.call<{ other?: boolean; reply?: unknown; persona?: unknown }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source }, { timeoutMs: PRACTICE });
+    return { other: out.other === true, reply: typeof out.reply === "string" ? out.reply : "", persona: typeof out.persona === "string" ? out.persona : null };
+  }
+
+  /** The words of each Japanese text, or null from a hub that cannot cut them. */
+  async japaneseWords(texts: string[]): Promise<unknown[] | null> {
+    try {
+      const out = await this.call<{ ok?: boolean; words?: unknown[] }>("POST", "/v1/japanese/words", { texts });
+      return out.ok === false || !Array.isArray(out.words) ? null : out.words;
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /** What the hub knows of one word: its meaning and pitch accent, each empty when it does not know. */
+  japaneseWord(surface: string, reading: string, lemma: string): Promise<unknown> {
+    return this.call("POST", "/v1/japanese/word", { surface, reading, lemma });
+  }
+
+  /** A line in the voice of a persona, as a wav. */
+  async speech(text: string, persona: string | null): Promise<ArrayBuffer> {
+    const response = await this.fetchFn(`${this.base}/v1/speech`, {
+      method: "POST",
+      headers: this.headers(true, true),
+      body: JSON.stringify({ text, ...(persona ? { persona } : {}) }),
+    });
+    if (!response.ok) throw new HubError(response.status, `speech ${response.status}`);
+    return response.arrayBuffer();
+  }
+
+  /** What a recording says, written down by the hub, which also keeps the clip for the pitch check while a practice question is open. */
+  async transcribe(wav: ArrayBuffer): Promise<string> {
+    const out = await this.call<{ text?: unknown }>("POST", "/v1/stt", undefined, { timeoutMs: 60_000, raw: { type: "audio/wav", bytes: wav }, headers: { "X-Filename": "answer.wav", "X-Stt-For": "phone" } });
+    return typeof out.text === "string" ? out.text.trim() : "";
   }
 
   async setting(key: string): Promise<string | null> {
@@ -426,7 +461,7 @@ export class Hub {
     return h;
   }
 
-  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; signal?: AbortSignal } = {}): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
     const controller = new AbortController();
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs);
@@ -435,7 +470,7 @@ export class Hub {
     try {
       response = await this.fetchFn(`${this.base}${path}`, {
         method,
-        headers: { ...this.headers(opts.auth !== false, body !== undefined), ...(opts.raw ? { "Content-Type": opts.raw.type } : null) },
+        headers: { ...this.headers(opts.auth !== false, body !== undefined), ...(opts.raw ? { "Content-Type": opts.raw.type } : null), ...opts.headers },
         body: opts.raw ? opts.raw.bytes : body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });

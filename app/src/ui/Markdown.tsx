@@ -10,6 +10,9 @@ import { useReadings } from "../useReadings";
 import { Check } from "./Icon";
 import { Ruby } from "./Ruby";
 import { rubySize } from "./rubySize";
+import { Parts } from "./Words";
+import type { Cut } from "../lookup";
+import { useCuts, useCutsOf } from "../useWords";
 
 const MONO = Platform.select({ android: "monospace", ios: "Menlo", default: "ui-monospace, monospace" });
 
@@ -18,7 +21,7 @@ export const Selectable = createContext(true);
 
 const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
-type Marks = { pieces: (Piece[] | null)[] | null; reserve: boolean };
+type Marks = { pieces: (Piece[] | null)[] | null; reserve: boolean; cuts?: (Cut[] | null)[] };
 
 const NONE: Marks = { pieces: null, reserve: false };
 
@@ -43,9 +46,10 @@ export function RubyText({ text, known, style, selectable }: { text: string; kno
   const pairs = known ?? asked.pairs;
   const expect = known ? known.length > 0 : asked.expect;
   const pieces = useMemo(() => (pairs ? segments(text, pairs).pieces : null), [text, pairs]);
+  const cuts = useCuts(text);
   return (
     <Text selectable={selectable} style={reserved(style, expect)}>
-      {pieces ? <Pieces pieces={pieces} style={style} /> : text}
+      {cuts ? <Parts pieces={pieces ?? [{ text }]} cuts={cuts} style={style} /> : pieces ? <Pieces pieces={pieces} style={style} /> : text}
     </Text>
   );
 }
@@ -64,9 +68,10 @@ function Spans({ spans, base: plainBase, marks = NONE }: { spans: Span[]; base: 
           ...(s.link ? { textDecorationLine: "underline", color: color.text } : null),
         };
         const pieces = marks.pieces?.[i];
+        const cuts = s.link || s.code ? null : (marks.cuts?.[i] ?? null);
         return (
           <Text key={i} style={style} onPress={s.link ? () => open(s.link!) : undefined} accessibilityRole={s.link ? "link" : undefined}>
-            {pieces ? <Pieces pieces={pieces} style={{ ...plainBase, ...style }} /> : s.text}
+            {cuts ? <Parts pieces={pieces ?? [{ text: s.text }]} cuts={cuts} style={{ ...plainBase, ...style }} /> : pieces ? <Pieces pieces={pieces} style={{ ...plainBase, ...style }} /> : s.text}
           </Text>
         );
       })}
@@ -174,17 +179,21 @@ function above(b: Md, before: Md | undefined): number {
 export const Markdown = memo(function Markdown({ text, ink = color.text }: { text: string; ink?: string }) {
   const blocks = useMemo(() => parse(text), [text]);
   const { pairs, expect } = useReadings(text);
+  const lists = useMemo(() => blocks.map(spanLists), [blocks]);
+  const spanTexts = useMemo(() => lists.flat(2).map((s) => (s.code || s.link ? "" : s.text)), [lists]);
+  const cuts = useCutsOf(spanTexts);
   const marks = useMemo(() => {
-    const lists = blocks.map(spanLists);
     const flat = walk(lists.flat(), pairs);
     let at = 0;
+    let span = 0;
     return lists.map((ls) =>
       ls.map((spans): Marks => {
         const pieces = flat[at++];
-        return { pieces: pieces.some(Boolean) ? pieces : null, reserve: expect && spans.some((s) => !s.code && hasKanji(s.text)) };
+        const own = spans.map(() => cuts[span++]);
+        return { pieces: pieces.some(Boolean) ? pieces : null, reserve: expect && spans.some((s) => !s.code && hasKanji(s.text)), cuts: own };
       }),
     );
-  }, [blocks, pairs, expect]);
+  }, [lists, pairs, expect, cuts]);
   return (
     <View>
       {blocks.map((b, i) => (

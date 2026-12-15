@@ -1,5 +1,5 @@
 // Serves the exported browser build with a fake hub on the same origin, as the real hub serves
-// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--groups | --long | --flight | --mail | --work | --milim | --cues | --empty] [--no-food | --few-days | --not-yet | --targets] [--claude-out]
+// /app. For looking at the browser build by hand: bun test/serve-web.ts [port] [--groups | --long | --flight | --mail | --work | --milim | --cues | --japanese | --empty] [--no-food | --few-days | --not-yet | --targets] [--claude-out]
 // --claude-out starts with Claude's login run out; the fake sign-in page's code is fake-code-1234.
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // POST /fake/camera {"on": false} turns the room camera off, as if Diablo had.
@@ -7,7 +7,7 @@
 import { join } from "node:path";
 
 import { addDays } from "../src/periods";
-import { fakeSay, FakeHub, seed, seedCues, seedFlight, seedGroups, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
+import { fakeSay, FakeHub, seed, seedCues, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
 import { USAGE_MODES, type UsageMode } from "./fakeusage";
 
 const hub = new FakeHub();
@@ -17,6 +17,7 @@ if (process.argv.includes("--long")) seedLong(hub);
 if (process.argv.includes("--groups")) seedGroups(hub);
 if (process.argv.includes("--milim")) seedMilim(hub);
 if (process.argv.includes("--cues")) seedCues(hub);
+if (process.argv.includes("--japanese")) seedJapanese(hub);
 if (process.argv.includes("--flight")) seedFlight(hub);
 if (process.argv.includes("--mail")) seedMail(hub);
 if (process.argv.includes("--work")) seedWork(hub);
