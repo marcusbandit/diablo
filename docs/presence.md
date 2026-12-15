@@ -51,8 +51,8 @@ starts its wait again. The pointer on the stack, also on an HTML page over a car
 and brings a fading one back. A newest bubble that is already history ages too when something live
 stands above it, as the old replies under a practice card do. What
 is pending never ages while its card is up: a call, a reminder, the practice card, a question with
-its answers, a command to run or one running, a reply still being written or said, and what he said
-while that reply is coming or being thought about.
+its answers, what was caught of a line a crash cut off, a command to run or one running, a reply
+still being written or said, and what he said while that reply is coming or being thought about.
 
 History takes at most 65% of the screen's height and ten bubbles; the oldest fade out at the top to
 make room. The round being talked about (what he said and everything after it) is the last to make
