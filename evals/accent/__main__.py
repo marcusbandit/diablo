@@ -5,12 +5,13 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from accent import accents, beats, falls, judge, sounds, voice
+from accent import accents, beats, falls, judge, sounds
 from hub import pitch, practice_words
 
 from . import alter, data, train
 
 MOST = 400
+LATE = 0.4
 NOISES = (20, 10, 5, 0)
 ASKED = {"fall moved": ("no fall", "fall", "early", "late"), "beat cut": ("short",), "mora held": ("long", "stress"), "stressed": ("stress", "long")}
 IN_ROOM = ", in a quiet room"
@@ -114,13 +115,13 @@ def _fell(case, found, accent):
 def _drawn(one):
     """A native word with the steps of the card for its pitch, as a learner copies them: those of its own accent and of a wrong one."""
     seed = zlib.crc32(one["path"].encode())
-    rng, count, morae = np.random.default_rng(seed), len(one["said"]), [mora for mora, _ in one["said"]]
+    rng, count = np.random.default_rng(seed), len(one["said"])
     real = {data.flat(accent, count) for accent in one["accents"]}
     if one["misfit"] > data.FITS or count < 2 or not np.isfinite(one["high"][:, 0]).mean() >= judge.READ:
         return []
 
     def said(accent):
-        places, heights = voice.tune(data.one_phrase(morae, accent))
+        places, heights = train.steps(count, accent, rng, LATE)
         wide, middle = rng.uniform(0.6, 1.5), one["track"].middle * 2 ** (rng.uniform(-5, 5) / 12)
         return alter.room(alter.alter(data.load(one["path"]), alter.edges(one["said"]), lambda place: np.interp(place, places, heights) * wide, middle), seed)
 
@@ -155,8 +156,7 @@ def score():
     found = train.recordings()
     words = [one for one in found["words"] if data.held_out(one["word"])]
     few = [words[at] for at in rng.permutation(len(words))]
-    nets = falls.load()
-    sure = [part[2] for part in train.phrases(words) if len(part[1]) == 1 and train.told(part, nets) > 0.8]
+    sure = [part[2] for part in train.agreed(train.phrases(words), 0.8) if len(part[1]) == 1]
     jobs = []
     for one in (part[2] for part in train.phrases(few)):
         ready = [donor for donor in sure if donor["who"] == one["who"] and len(donor["said"]) == len(one["said"])]

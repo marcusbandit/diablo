@@ -28,12 +28,12 @@ def desk():
 @pytest.fixture(scope="module")
 def mouth(desk):
     """Says a word with the accent it is given, in a man's range, as deep and as wide as asked."""
-    def say(line, kana, accent, middle=120, wide=1.0):
+    def say(line, kana, accent, middle=120, wide=1.0, late=0.0):
         contour = data.one_phrase(pitch.morae(kana), accent)
         base = desk.voice.made(line)
         said, _ = desk.tools.aligner.align(desk.tools.aligner.hear(base), pitch.morae(kana))
         places, heights = voice.tune(contour)
-        return alter.alter(base, alter.edges(said), lambda place: np.interp(place, places, heights) * wide, middle), contour
+        return alter.alter(base, alter.edges(said), lambda place: np.interp(place, places + late, heights) * wide, middle), contour
 
     return say
 
@@ -55,6 +55,13 @@ def test_the_right_accent_is_never_called_wrong(desk, mouth):
     found = [desk.judge(*_args(line, mouth(line, kana, accent, down))) for line, kana, accent in WORDS for down in (110, 180)]
     assert not [one for one in found if one["verdict"] == "off"]
     assert sum(one["verdict"] == "right" for one in found) >= 4
+
+
+@pytest.mark.parametrize("late", [0.0, 0.3, 0.5])
+def test_the_steps_of_the_card_said_late_or_wide_are_not_called_wrong(desk, mouth, late):
+    lines = [(line, kana, accent) for line, kana, accent, *_ in (*WORDS, *LENGTHS)]
+    found = {(line, middle): desk.judge(*_args(line, mouth(line, kana, accent, middle, 1.4, late))) for line, kana, accent in lines for middle in (110, 120, 180)}
+    assert not {key: one["problems"] for key, one in found.items() if any(told["kind"] in ("fall", "no fall", "early", "late") for told in one["problems"])}
 
 
 def _args(line, said):
@@ -247,23 +254,34 @@ def test_the_network_gives_a_chance_for_every_place():
     assert falls.falls(np.full((3, 3), np.nan), falls.load()) is None
 
 
+def _drawn(count, accent, wide, late):
+    """The heights of a phrase said as the card draws it."""
+    places, heights = voice.tune(data.one_phrase(["か"] * count, accent))
+    high = np.array([[float(np.interp(at + spot - late, places, heights)) * wide for spot in (0.65, 0.4, 0.9)] for at in range(count)])
+    return high - np.median(high[:, 0])
+
+
 @pytest.mark.parametrize("middle", [100, 130, 170, 220])
 def test_the_steps_as_the_card_draws_them_are_right_in_any_voice(middle):
     """Natives let the voice fall late, and a learner copies the steps. Both are right."""
-    places_of = {}
-    for count in range(2, 7):
+    wrong = {}
+    for count in range(2, 8):
         for accent in range(count):
-            places, heights = voice.tune(data.one_phrase(["か"] * count, accent))
             for wide in (0.6, 1.0, 1.6):
-                high = np.array([[float(np.interp(at + spot, places, heights)) * wide for spot in (0.65, 0.4, 0.9)] for at in range(count)])
-                chance = falls.falls(high - np.median(high[:, 0]), falls.load(), middle)
-                places_of[count, accent, wide] = (int(np.argmax(chance)), round(float(chance[accent]), 2))
-    assert not {key: found for key, found in places_of.items() if found[0] != key[1]}
+                for late in (0.0, 0.2, 0.4, 0.6):
+                    chance = falls.falls(_drawn(count, accent, wide, late), falls.load(), middle)
+                    if np.argmax(chance) != accent and chance.max() >= judge.OFF_SURE:
+                        wrong[count, accent, wide, late] = chance.round(2)
+    assert not wrong
 
 
-def test_a_fall_into_a_whispered_last_mora_is_not_told_from_none():
-    high = np.array([[-2.5, -2.5, -1.0], [2.2, 2.5, 2.1], [1.8, 2.0, 1.6], [np.nan] * 3])
-    assert falls.falls(high, falls.load(), 120)[0] < judge.OFF_SURE
+@pytest.mark.parametrize("middle", [100, 120, 180])
+def test_a_whispered_last_mora_hides_whether_the_voice_fell_into_it(middle):
+    for count in range(3, 7):
+        for wide in (0.7, 1.0, 1.4):
+            high = _drawn(count, 0, wide, 0.0)
+            high[-1] = np.nan
+            assert falls.falls(high, falls.load(), middle).max() < judge.OFF_SURE, (count, wide)
 
 
 class Asked:

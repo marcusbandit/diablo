@@ -26,7 +26,7 @@ HIDDEN = 28
 TOLD, VOICED = 0.1, 0.6
 ALTERED = 4400
 ENOUGH = 60
-DRAWN, WHISPERED = 3000, 0.35
+DRAWN, WHISPERED, LATE = 3000, 0.35, 0.6
 
 
 @dataclass
@@ -162,6 +162,13 @@ def told(one, nets):
     return float(sum(chance[accent] for accent in right))
 
 
+def agreed(examples, least):
+    """The phrases whose label a model that learned from the other half of these words finds likely enough."""
+    halves = [[one for one in examples if zlib.crc32(one[2]["word"].encode()) % 2 == half] for half in (0, 1)]
+    others = [fit(halves[1 - half], 1e-3, 350) for half in (0, 1)]
+    return [one for half in (0, 1) for one in halves[half] if told(one, others[half]) > least]
+
+
 def lengths(found):
     """How long a mora is with a beat and without, from lines that are said as they are written."""
     timed = defaultdict(list)
@@ -191,19 +198,26 @@ def recordings():
     return {"words": words, **{part: kept(part, lambda: _all(_sentence, data.sentences(part))) for part in ("train", "dev", "test")}}
 
 
+def steps(count, accent, rng, late=LATE):
+    """(places, heights) of the steps on the card, as steep and as late as a learner may say them."""
+    places, heights = voice.tune(data.one_phrase(["か"] * count, accent))
+    return places + np.tile([rng.uniform(-0.25, 0.1), rng.uniform(-0.15, 0.15)], count) + rng.uniform(-0.1, late), heights
+
+
 def drawn(many, seed=3):
-    """Phrases said just as the card draws them: (heights, the accent, the voice). The steps are wide or narrow, a little
-    early or late, the voice sinks more or less along the way, and a mora may be whispered: without its pitch a fall there cannot be told."""
+    """Phrases said as the card draws them: (heights, the accent, the voice). The steps are wide or narrow, steep or
+    gentle, on time or up to LATE morae late, the voice sinks more or less along the way, and a mora may be whispered:
+    without its pitch a fall there cannot be told."""
     rng, out = np.random.default_rng(seed), []
     for _ in range(many):
         count = int(rng.integers(2, 8))
         accent = int(rng.integers(0, count))
-        places, heights = voice.tune(data.one_phrase(["か"] * count, accent))
-        wide, late, sinks = rng.uniform(0.5, 1.7), rng.uniform(-0.1, 0.3), rng.uniform(-0.3, 0.25)
+        places, heights = steps(count, accent, rng)
+        wide, sinks = rng.uniform(0.5, 1.7), rng.uniform(-0.3, 0.25)
 
         def height(start, end):
             at = np.linspace(start, end, 9)
-            return float(np.median(np.interp(at - late, places, heights) * wide + sinks * at))
+            return float(np.median(np.interp(at, places, heights) * wide + sinks * at))
 
         vowels = [(at + onset, at + 1, (1 - onset) / 3) for at, onset in enumerate(rng.uniform(0.2, 0.45, count))]
         high = np.array([[height(start, end), height(start, start + third), height(end - third, end)] for start, end, third in vowels])
@@ -241,10 +255,7 @@ def write_lengths(learn):
 
 def main():
     learn = learnt_from()
-    native = phrases(learn["words"])
-    halves = [[one for one in native if zlib.crc32(one[2]["word"].encode()) % 2 == half] for half in (0, 1)]
-    others = [fit(halves[1 - half], 1e-3, 350) for half in (0, 1)]
-    native = [one for half in (0, 1) for one in halves[half] if told(one, others[half]) > TOLD]
+    native = agreed(phrases(learn["words"]), TOLD)
     first = fit(native, 6e-4, 350)
     native += phrases(kept("altered", lambda: altered(native, first)))
     second = fit(native, 2e-3, 400)
@@ -252,4 +263,4 @@ def main():
     nets = fit(native + said + drawn(DRAWN), 2e-4, 1200)
     falls.FILE.write_text(json.dumps({"nets": {name: {key: np.round(value, 4).tolist() for key, value in net.items()} for name, net in nets.items()}}, separators=(",", ":")) + "\n")
     write_lengths(learn)
-    print(f"learned from {len(native)} words and {len(said)} phrases of sentences")
+    print(f"learned from {len(native)} words and {len(said)} phrases of sentences and {DRAWN} drawn phrases")
