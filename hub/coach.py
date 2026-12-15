@@ -402,19 +402,6 @@ def session_type(held=None, recent=None, rng=None, now=None):
     return SPEAKING if rng.random() < odds else LEARNING
 
 
-def speakable_words(held=None, skip=()):
-    """Words he can speak from: yellow or green, with a practice line to ask from."""
-    held = held or cards()
-    solid = set(_solid(held)) - set(skip)
-    # Find words that have a practice line
-    found = []
-    for item in bank():
-        for word in item["words"]:
-            if word["word"] in solid and word["word"] not in [w["word"] for w in found]:
-                found.append(word)
-    return found
-
-
 def green_words(get=settings.get):
     """The only Japanese allowed outside practice, as {word, reading, meaning}: his green words, and the practice
     phrases made of nothing but green words and the particles between them."""
