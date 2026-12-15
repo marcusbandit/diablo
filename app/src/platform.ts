@@ -128,6 +128,12 @@ export const readAloud = {
   write: (on: boolean) => SecureStore.setItemAsync("read-aloud", on ? "1" : "0"),
 };
 
+/** How he takes part in Japanese practice from this phone: the Listening and Speaking toggles. */
+export const practiceIo = {
+  read: () => SecureStore.getItemAsync("practice-io"),
+  write: (value: string) => SecureStore.setItemAsync("practice-io", value),
+};
+
 /** Hands a text file to the share sheet: Markdown he can keep, send or save. */
 export async function shareText(name: string, text: string): Promise<void> {
   await Share.share({ message: text, title: name });

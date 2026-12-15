@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch
+from . import accent, agent, answers, answerwindow, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
 from . import cues
 from . import visuals
 from . import heard as heard_place
@@ -3009,6 +3009,32 @@ def furigana_readings(body: FuriganaIn, _: None = Depends(require_token)):
     if len(body.texts) > furigana.MAX_TEXTS:
         raise HTTPException(status_code=400, detail=f"at most {furigana.MAX_TEXTS} texts")
     return {"ok": furigana.available(), "ruby": [furigana.readings(text) for text in body.texts]}
+
+
+class JapaneseTextsIn(BaseModel):
+    texts: list[str] = []
+
+
+@app.post("/v1/japanese/words")
+def japanese_word_cuts(body: JapaneseTextsIn, _: None = Depends(require_token)):
+    """Each text cut into the words he can tap, with their places in UTF-16 code units."""
+    if len(body.texts) > furigana.MAX_TEXTS:
+        raise HTTPException(status_code=400, detail=f"at most {furigana.MAX_TEXTS} texts")
+    if not furigana.available():
+        return {"ok": False, "words": [[] for _ in body.texts]}
+    return {"ok": True, "words": [wordtap.words(text) for text in body.texts]}
+
+
+class JapaneseWordIn(BaseModel):
+    surface: str = ""
+    reading: str = ""
+    lemma: str = ""
+
+
+@app.post("/v1/japanese/word")
+def japanese_word_card(body: JapaneseWordIn, _: None = Depends(require_token)):
+    """The card of the word he tapped: its meaning when one is known and its pitch accent."""
+    return wordtap.card(body.surface, body.reading, body.lemma)
 
 
 @app.get("/v1/settings")

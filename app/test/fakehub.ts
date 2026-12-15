@@ -156,8 +156,31 @@ export class FakeCoach {
       else this.missed += 1;
       this.say("assistant", good ? `Just so. ${this.item.ask}` : `${was.line} means ${was.meaning}. ${this.item.ask}`);
     }
-    return { reply: "", coach: {} };
+    return { reply: this.lines[this.lines.length - 1]?.role === "assistant" ? this.lines[this.lines.length - 1].text : "", coach: {} };
   }
+}
+
+const PARTICLES = new Set(["は", "が", "を", "に", "で", "の", "も", "と", "か", "へ"]);
+const LOOKED: Record<string, { reading: string; meaning: string | null; pitch: unknown }> = {
+  天気: { reading: "てんき", meaning: "weather", pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }] },
+  買いました: { reading: "かいました", meaning: "bought", pitch: null },
+  本: { reading: "ほん", meaning: null, pitch: [{ moras: [["ほ", 1], ["ん", 0]], drop: false }] },
+};
+
+/** The words of a text as the hub cuts them, for the fake: the browser's own segmenter, particles apart. */
+export function fakeWords(text: string) {
+  const out: { at: number; end: number; surface: string; lemma: string; reading: string; kind: string }[] = [];
+  for (const part of new Intl.Segmenter("ja", { granularity: "word" }).segment(text)) {
+    if (!/[぀-ヿ㐀-鿿]/.test(part.segment)) continue;
+    const kind = !part.isWordLike ? "mark" : PARTICLES.has(part.segment) ? "particle" : "word";
+    out.push({ at: part.index, end: part.index + part.segment.length, surface: part.segment, lemma: part.segment, reading: LOOKED[part.segment]?.reading ?? "", kind });
+  }
+  return out;
+}
+
+export function fakeWord(surface: string, reading: string, lemma: string) {
+  const known = LOOKED[surface] ?? LOOKED[lemma];
+  return { surface, reading: known?.reading ?? reading, lemma, meaning: known?.meaning ?? null, pitch: known?.pitch ?? null };
 }
 
 export class FakeHub {
@@ -254,6 +277,11 @@ export class FakeHub {
   reads: Record<string, number> = {};
   readsMissing = false;
   coach = new FakeCoach();
+  wordsAsked: string[][] = [];
+  wordAsked: string[] = [];
+  sttHeard: { bytes: number; caller: string }[] = [];
+  sttSays = "weather";
+  spoken: string[] = [];
   readings: Record<string, string> = { 今日: "きょう", 天気: "てんき", 大丈夫: "だいじょうぶ", 行: "い", 食: "た", 疲: "つか", 様: "さま", 日本語: "にほんご", 勉強: "べんきょう", 先生: "せんせい", 明日: "あした", 雨: "あめ" };
   readerMissing = false;
   furiganaMissing = false;
@@ -681,6 +709,25 @@ export class FakeHub {
       this.furiganaAsked.push(texts);
       if (this.readerMissing) return this.json({ ok: false, ruby: texts.map(() => []) });
       return this.json({ ok: true, ruby: texts.map((t) => this.ruby(t)) });
+    }
+    if (path === "/v1/japanese/words" && req.method === "POST") {
+      const { texts } = (await req.json()) as { texts: string[] };
+      this.wordsAsked.push(texts);
+      return this.json({ ok: true, words: texts.map(fakeWords) });
+    }
+    if (path === "/v1/japanese/word" && req.method === "POST") {
+      const { surface, reading, lemma } = (await req.json()) as { surface: string; reading: string; lemma: string };
+      this.wordAsked.push(surface);
+      return this.json(fakeWord(surface, reading, lemma));
+    }
+    if (path === "/v1/stt" && req.method === "POST") {
+      this.sttHeard.push({ bytes: (await req.arrayBuffer()).byteLength, caller: req.headers.get("x-stt-for") ?? "" });
+      return this.json({ text: this.sttSays, language: "en", backend: "fake" });
+    }
+    if (path === "/v1/speech" && req.method === "POST") {
+      const { text } = (await req.json()) as { text: string };
+      this.spoken.push(text);
+      return new Response(new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } });
     }
     if (path === "/v1/coach") return this.json(this.coach.view());
     if (path === "/v1/coach/words") return this.json(this.coach.words());

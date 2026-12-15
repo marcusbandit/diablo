@@ -26,7 +26,7 @@ export type AloudPhase = "idle" | "waiting" | "speaking";
 type Native = {
   talkNow(): TalkNow;
   talkHear(): Promise<void>;
-  talkDictate?(): Promise<void>;
+  talkDictate?(patient?: boolean): Promise<void>;
   talkStopDictating?(): Promise<void>;
   talkFinish(): Promise<void>;
   talkStopSpeaking(): Promise<void>;
@@ -79,7 +79,7 @@ export const assist = {
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
     /** Dictation for a text field: one line heard, its words handed back, nothing sent to him. */
     canDictate: native?.talkDictate != null,
-    dictate: () => void native?.talkDictate?.().catch(() => undefined),
+    dictate: (patient = false) => void native?.talkDictate?.(patient).catch(() => undefined),
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
     dictated: (fn: (text: string, why: string | null) => void) => native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null)) ?? { remove() {} },
   },

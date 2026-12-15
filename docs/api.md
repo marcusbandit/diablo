@@ -499,6 +499,33 @@ along the text as they draw it: at each place, the next pair whose base starts t
 piece, and the walk carries across the spans of one message. The app, the phone app and the desktop
 presence draw them natively.
 
+## Japanese words
+
+`POST /v1/japanese/words {"texts": ["食べました。天気はいい", "Lights off"]}` cuts each text into the words
+Marcus can tap and answers `{"ok": true, "words": [[Word, ...], []]}`, one list per text in the order
+asked. A Word is `{"at", "end", "surface", "lemma", "reading", "kind"}`. `at` and `end` are places in
+UTF-16 code units, as a JavaScript string counts them, so `text.slice(at, end)` is `surface` even after
+an emoji. The words run left to right without overlap; spaces and stretches with no Japanese in them get
+no entry, so a text without Japanese gets `[]`. A verb or adjective comes with the endings that conjugate
+it (食べました, 食べて, 行きたくない, 高かった, 勉強しています are one word each), a noun with its suffix
+(田中さん, 田中さん達), digits with their counter (3人). `kind` is `word`, `particle` for は, を, に, の and the
+rest, which stand alone, or `mark` for punctuation, brackets and emoji, which clients do not make
+tappable. `lemma` is the dictionary form (食べる), `reading` is hiragana with the same overrides as
+furigana, and `""` for a mark. Same limits as furigana: at most 40 texts, each read up to 8000
+characters, 400 past that. hub/furigana.py cuts with Sudachi only, so this is cheap enough to ask for
+every text a screen shows; a hub without sudachipy answers `ok` false and empty lists.
+
+`POST /v1/japanese/word {"surface": "食べました", "reading": "たべました", "lemma": "食べる"}` answers the
+card of the word he tapped: `{"surface", "reading", "lemma", "meaning", "pitch"}`, each of the three
+asked parts cut to 40 characters and the reading in hiragana. `meaning` is looked up, never made: his
+own words first, then the words of the practice lines that ship with the hub, by `surface` and then by
+`lemma`, matched on the word as written; null when neither has it. `pitch` is the word's accent
+phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hub/pitch.py) for
+`surface` read as `reading`: kept from before, or worked out once in a short process of its own (a
+second or two the first time). Null when Open JTalk does not know the word, when that process fails,
+and on a standby when it was not kept, since the standby works nothing out. Neither endpoint writes
+anything or counts as a try at a word (hub/wordtap.py). A standby serving the phone answers both.
+
 ## Japanese practice
 
 The coach mode session (docs/voice.md). Nothing of it is in the messages.

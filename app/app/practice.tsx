@@ -2,16 +2,20 @@ import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, FlatList, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { useSyncExternalStore } from "react";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { doing, needsYou } from "../src/engine/derive";
 import { cause } from "../src/engine/hubload";
-import { openTalk } from "../src/layout";
+import { openTalk, useSplit } from "../src/layout";
+import { PRACTICE_SECTION } from "../src/pages";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
+import { effective, toSay } from "../src/practiceIO";
+import { ears } from "../src/practiceVoice";
 import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, type Standing, type Was, withLive, type Word, type Words } from "../src/practice";
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state, type } from "../src/tokens";
@@ -19,7 +23,11 @@ import { RubyText } from "../src/ui/Markdown";
 import type { Tone } from "../src/tone";
 import { PitchSteps } from "../src/ui/PitchSteps";
 import { ToneGraph } from "../src/ui/ToneGraph";
+import { useAnswerMic } from "../src/useAnswerMic";
 import { engine, useEngine } from "../src/useEngine";
+import { flipPracticeIo, usePracticeIo } from "../src/usePracticeIo";
+import { Composer } from "../src/ui/Composer";
+import { IoSwitches, MicButton, ModeSwitch } from "../src/ui/PracticeBar";
 
 const T = S.practice;
 const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
@@ -176,7 +184,13 @@ export default function PracticeRoom() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [room, setRoom] = useState(0);
+  const [ask, setAsk] = useState(false);
   const newest = useRef(0);
+  const split = useSplit();
+  const io = usePracticeIo();
+  const can = ears.can;
+  const heard = effective(io, can);
+  const coachSaying = useSyncExternalStore(ears.saying.subscribe, ears.saying.get, () => false);
 
   const load = useCallback(async () => {
     const at = ++newest.current;
@@ -195,7 +209,7 @@ export default function PracticeRoom() {
   }, []);
   useEffect(() => void load(), [load, s.practiceTick, s.link]);
 
-  const run = async (call: () => Promise<unknown>) => {
+  const run = async <T,>(call: () => Promise<T>) => {
     setBusy(true);
     const ok = await call();
     setBusy(false);
@@ -203,23 +217,41 @@ export default function PracticeRoom() {
     if (!ok) setFailed(true);
     return ok;
   };
-  const start = () => void run(() => engine.startPractice(who));
-  const stop = () => void run(() => engine.stopPractice());
+  const say = (reply: string, persona: string | null) => {
+    const words = toSay(io, can, reply);
+    if (words) ears.say(words, persona ?? who ?? null);
+  };
+  const start = () => void run(() => engine.startPractice(who).then((out) => (out ? (say(out.reply, out.persona), true) : false)));
+  const stop = () => {
+    ears.hush();
+    void run(() => engine.stopPractice());
+  };
   const answer = async (raw: string) => {
     const text = raw.trim();
     if (!text || busy) return;
     const took = await run(() => engine.answerPractice(text, open?.id ?? ""));
     if (!took) return setDraft((cur) => cur || text);
-    if (took === "chat") {
+    if (took.other) {
       void engine.send(text);
-      openTalk();
-    }
+      if (!split) openTalk();
+    } else say(took.reply, took.persona);
   };
+  const voice = useAnswerMic(heard.speaking, (text) => void answer(text));
   const submit = () => {
     const text = draft;
     setDraft("");
     void answer(text);
   };
+
+  const wasListening = useRef(heard.listening);
+  const question = useRef("");
+  useEffect(() => {
+    if (heard.listening === wasListening.current) return;
+    wasListening.current = heard.listening;
+    if (!heard.listening) return ears.hush();
+    const words = question.current;
+    if (words) ears.say(words, who ?? null);
+  }, [heard.listening, who]);
 
   useFocusEffect(
     useCallback(() => {
@@ -241,6 +273,7 @@ export default function PracticeRoom() {
 
   const on = p?.session ?? null;
   const open = on?.open ?? null;
+  question.current = on?.asking ? (open?.question ?? "") : "";
   const asked = on?.tone && !on.tone.result ? on.tone : null;
   const size = open ? bigSize(open.big) : 0;
   const said = on ? exchanges(withLive(on.lines, s.practiceLive)) : [];
@@ -260,9 +293,10 @@ export default function PracticeRoom() {
         onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         backLabel={S.back}
       />
+      <IoSwitches io={io} can={can} flip={flipPracticeIo} />
       <FlatList
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6) + (open ? 0 : inset) }}
+        contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6) }}
         keyboardShouldPersistTaps="handled"
         data={shown ? shown.by[colour] : []}
         keyExtractor={(w, i) => `${i} ${w.word}`}
@@ -354,30 +388,46 @@ export default function PracticeRoom() {
         }
         ListEmptyComponent={shown ? <Text style={{ paddingTop: space(3), color: color.sub, fontFamily: font.regular, ...type.body }}>{T.none[colour]}</Text> : undefined}
       />
-      {open ? (
-        <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
-            <Button label={T.hint} onPress={() => void answer(HINT)} disabled={busy} />
-            <Button label={T.unknown} onPress={() => void answer(UNKNOWN)} disabled={busy} />
+      <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, bar]}>
+        {open ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(2) }}>
+            {!ask ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+                <Button label={T.hint} onPress={() => void answer(HINT)} disabled={busy} />
+                <Button label={T.unknown} onPress={() => void answer(UNKNOWN)} disabled={busy} />
+              </View>
+            ) : (
+              <View />
+            )}
+            <ModeSwitch ask={ask} onChange={setAsk} />
           </View>
-          <View style={{ flexDirection: "row", gap: space(2) }}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={submit}
-              submitBehavior="submit"
-              returnKeyType="send"
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder={T.placeholder}
-              placeholderTextColor={color.dim}
-              accessibilityLabel={T.placeholder}
-              style={{ flex: 1, minWidth: 0, backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
-            />
-            <Button label={T.send} strong onPress={submit} disabled={!draft.trim() || busy} />
+        ) : null}
+        {open && !ask ? (
+          <View style={{ gap: space(2) }}>
+            {heard.speaking ? <MicButton mic={voice.mic} said={voice.said} onPress={voice.press} onCancel={voice.cancel} coachSaying={coachSaying} /> : null}
+            {!voice.open ? (
+              <View style={{ flexDirection: "row", gap: space(2) }}>
+                <TextInput
+                  value={draft}
+                  onChangeText={setDraft}
+                  onSubmitEditing={submit}
+                  submitBehavior="submit"
+                  returnKeyType="send"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={T.placeholder}
+                  placeholderTextColor={color.dim}
+                  accessibilityLabel={T.placeholder}
+                  style={{ flex: 1, minWidth: 0, backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
+                />
+                <Button label={T.send} strong onPress={submit} disabled={!draft.trim() || busy} />
+              </View>
+            ) : null}
           </View>
-        </Animated.View>
-      ) : null}
+        ) : (
+          <Composer section={PRACTICE_SECTION} placeholder={T.io.askPlaceholder} onSent={() => (split ? undefined : openTalk())} />
+        )}
+      </Animated.View>
     </Animated.View>
   );
 }

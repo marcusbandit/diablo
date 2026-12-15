@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+
+import { hearing, MIC_OFF, mic as step, type Mic } from "./practiceIO";
+import { ears, type Listen } from "./practiceVoice";
+
+/** Waits until the coach has stopped talking, so the microphone never hears it. */
+function quiet(): Promise<void> {
+  if (!ears.saying.get()) return Promise.resolve();
+  return new Promise((done) => {
+    let off: () => void = () => undefined;
+    const end = () => {
+      off();
+      clearTimeout(late);
+      done();
+    };
+    const late = setTimeout(end, 1500);
+    off = ears.saying.subscribe(() => {
+      if (!ears.saying.get()) end();
+    });
+  });
+}
+
+export type Said = "unheard" | "failed" | null;
+
+/**
+ * His voice as an answer: a tap opens the microphone, it stays open through his pauses, a second tap sends
+ * what he said. The coach is hushed first. onText gets the words once they are written down.
+ */
+export function useAnswerMic(speaking: boolean, onText: (text: string) => void) {
+  const [now, send] = useReducer(step, speaking ? ({ phase: "ready" } as Mic) : MIC_OFF);
+  const [said, setSaid] = useState<Said>(null);
+  const live = useRef<Listen | null>(null);
+  const text = useRef(onText);
+  text.current = onText;
+  const saying = useSyncExternalStore(ears.saying.subscribe, ears.saying.get, () => false);
+
+  useEffect(() => {
+    send({ kind: "speaking", on: speaking });
+    if (!speaking) {
+      live.current?.stop();
+      live.current = null;
+    }
+  }, [speaking]);
+
+  useEffect(
+    () => () => {
+      live.current?.stop();
+      live.current = null;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(() => setSaid(null), 4000);
+    return () => clearTimeout(timer);
+  }, [said]);
+
+  const start = useCallback(async () => {
+    setSaid(null);
+    send({ kind: "tap" });
+    const answer = await ears.allowed();
+    send({ kind: "permission", answer });
+    if (answer !== "yes") return;
+    await quiet();
+    ears.hush();
+    live.current = ears.hear({
+      heard: (phase, heard) => send({ kind: "heard", phase, text: heard }),
+      done: (words, why) => {
+        live.current = null;
+        send({ kind: "finished" });
+        if (words) text.current(words);
+        else setSaid(why ? "failed" : "unheard");
+      },
+    });
+  }, []);
+
+  const press = useCallback(() => {
+    if (now.phase === "listening") {
+      send({ kind: "tap" });
+      live.current?.finish();
+    } else if (now.phase === "ready" || now.phase === "refused") {
+      if (saying) ears.hush();
+      void start();
+    }
+  }, [now.phase, saying, start]);
+
+  const cancel = useCallback(() => {
+    live.current?.stop();
+    live.current = null;
+    send({ kind: "stop" });
+  }, []);
+
+  return { mic: now, press, cancel, said, open: hearing(now) };
+}

@@ -38,6 +38,8 @@ WRITABLE = {
     ("POST", "/v1/feeling"),
     ("POST", "/v1/resolve"),
     ("POST", "/v1/phone/report"),
+    ("POST", "/v1/japanese/words"),
+    ("POST", "/v1/japanese/word"),
 }
 ALWAYS_OPEN = {"/v1/standby/status"}
 
