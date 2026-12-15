@@ -50,6 +50,7 @@ not at least 90% sure. Besides that:
 - A length or a stress that is suspect without being sure is not told, but then the line is not called right either.
 - A recording cut so close to the voice that its noise cannot be told needs as much certainty as a whole sentence.
 - A noun that falls after its last mora and goes on with の: most lose the fall there, 男の, and some keep it.
+- A mora is called held too long only beside two others. One that was clipped makes the next one look long.
 - An ん at the very end of a line is never called short: where it dies away cannot be heard sharply enough.
 - A line of several phrases needs more certainty, and neither stress nor a drawn out mora is told in one, since in a sentence anyone
   stresses and draws out what they mean.
@@ -66,33 +67,45 @@ The sentences are from FLEURS (CC BY 4.0), where the accent is a dictionary's gu
 
 | The recording | n | Called right | Called wrong | Says nothing | Found |
 |---|---|---|---|---|---|
-| A native, the low voice | 95 | 58.9% | 2.1% | 38.9% | |
-| A native, the high voice | 305 | 54.8% | 2.0% | 43.3% | |
-| **Another accent, and right** | 400 | 60.0% | **0.2%** | 39.8% | |
-| The same, noise 20 dB under the voice | 376 | 55.6% | 2.1% | 42.3% | |
-| 10 dB | 376 | 52.9% | 2.4% | 44.7% | |
-| 5 dB | 376 | 30.6% | 1.6% | 67.8% | |
-| As loud as the voice | 376 | 8.8% | 1.1% | 90.2% | |
+| A native, the low voice | 95 | 60.0% | 2.1% | 37.9% | |
+| A native, the high voice | 305 | 55.1% | 2.0% | 43.0% | |
+| A native, in a quiet room | 376 | 60.9% | 2.7% | 36.4% | |
+| With a second and a half of it on each side | 376 | 61.7% | 2.9% | 35.4% | |
+| In a louder room, 17 dB under the voice | 376 | 48.1% | 2.9% | 48.9% | |
+| Another accent, and right | 400 | 60.5% | 0.2% | 39.2% | |
+| **The same, in a quiet room** | 400 | 64.2% | **0.8%** | 35.0% | |
+| A native, noise 20 dB under the voice | 376 | 55.3% | 2.4% | 42.3% | |
+| 10 dB | 376 | 53.5% | 2.1% | 44.4% | |
+| 5 dB | 376 | 31.9% | 1.6% | 66.5% | |
+| As loud as the voice | 376 | 9.0% | 1.1% | 89.9% | |
 | Only noise, or silence | 752 | 0% | 0% | 100% | |
-| Cut off halfway | 376 | 0.3% | 0% | 99.7% | |
-| Another word | 400 | 0% | 0% | 100% | |
-| **The voice falls in the wrong place** | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
-| A long vowel, っ or ん cut short | 177 | 40.7% | 20.3% | 39.0% | 15.8% |
-| A plain mora held | 273 | 19.8% | 12.5% | 67.8% | 9.2% |
-| A mora stressed | 273 | 24.5% | 7.7% | 67.8% | 5.1% |
+| Cut off halfway | 376 | 0% | 0% | 100% | |
+| Another word | 400 | 0.5% | 0.8% | 98.8% | |
+| Another word, in a quiet room | 400 | 0.5% | 1.2% | 98.2% | |
+| The voice falls in the wrong place | 198 | 1.5% | 41.9% | 56.6% | 41.9%, on the right mora in 98.8% of them |
+| **The same, in a quiet room** | 198 | 1.5% | 52.5% | 46.0% | **52.5%**, on the right mora in 97.1% |
+| A long vowel, っ or ん cut short, in a quiet room | 177 | 40.1% | 16.9% | 42.9% | 14.7% |
+| A plain mora held, in a quiet room | 273 | 23.8% | 22.0% | 54.2% | 13.6% |
+| A mora stressed, in a quiet room | 273 | 27.5% | 17.9% | 54.6% | 11.4% |
 | A whole sentence by a native | 109 | 0% | 4.6% | 95.4% | |
 
-So a word whose pitch is wrong is told as wrong four times out of ten, then nearly always with the right mora, and passes as right once or twice in a hundred.
-A wrong length or stress is mostly missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
-Many of these recordings are cut so close to the voice that the stricter rule holds for them. Where there is a moment of room
-around the voice, as in his own clips, more is told: before that rule stood for them, 55.6% of the misplaced falls and 0.5% false ones.
+The rows in a quiet room are the ones that look like his clips: a third of a second of room before and after the voice, 30 dB under
+it. The others are cut close to the voice, where the stricter rule holds. So a word whose pitch is wrong is told as wrong about
+half the time, then nearly always with the right mora, and passes as right once or twice in a hundred. A wrong length or stress is mostly
+missed: the cuts and the stress run from barely heard to plain, and only the plain ones are told.
+
+Two things about the room. What is before and after the voice (`judge.spoken()`) is faded to nothing first, since hiss ahead of a word was
+taken for the opening of its first vowel, which then seemed held for three beats. And how badly the sound fits the line is
+measured over the voice alone: over the whole clip, silence thinned it out, and with a second and a half of it nearly any word
+passed for any other.
 
 A recording by a native that is called wrong is mostly one where the dictionary and the speaker differ: 後ろ is listed flat and
-the narrator's voice plainly falls after ろ. The row where the accent is known for certain, "another accent, and right", is
-the fair one.
+the narrator's voice plainly falls after ろ. The rows where the accent is known for certain, "another accent, and right", are
+the fair ones.
 
 `tests/test_accent.py` holds the promises: the right accent is never called wrong, a wrong one is named with its mora, and
-noise, silence and other words get no verdict.
+noise, silence and a word that is plainly another get no verdict. In the table two or three other words in a hundred still get one, so the hub only
+sends a clip whose words it heard as the line.
 
 None of these are his voice, his microphone or his room. What it does with a learner's voice is only known once he practises.
 

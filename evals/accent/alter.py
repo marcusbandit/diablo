@@ -4,7 +4,9 @@ import numpy as np
 
 from accent.alter import RATE, alter, edges
 
-__all__ = ["alter", "contour", "edges", "noisy"]
+ROOM_S, ROOM_DB = 0.35, 30
+
+__all__ = ["alter", "contour", "edges", "noisy", "room"]
 
 
 def contour(said, track):
@@ -23,3 +25,11 @@ def noisy(audio, above, rng):
 
     noise = lfilter([1.0], [1.0, -0.9], rng.normal(size=len(audio)))
     return (audio + noise * np.sqrt(np.mean(audio ** 2) / np.mean(noise ** 2) / 10 ** (above / 10))).astype(np.float32)
+
+
+def room(audio, seed, seconds=ROOM_S, under=ROOM_DB):
+    """audio as a microphone brings it: a quiet room before and after the voice, that many dB under it."""
+    rng, still = np.random.default_rng(seed), np.zeros(int(seconds * RATE), np.float32)
+    hiss = np.sqrt(np.mean(audio ** 2)) / 10 ** (under / 20)
+    out = np.concatenate([still, audio, still])
+    return (out + rng.normal(0, hiss, len(out))).astype(np.float32)

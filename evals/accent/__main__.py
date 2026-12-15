@@ -13,6 +13,8 @@ from . import alter, data, train
 MOST = 400
 NOISES = (20, 10, 5, 0)
 ASKED = {"fall moved": ("no fall", "fall", "early", "late"), "beat cut": ("short",), "mora held": ("long", "stress"), "stressed": ("stress", "long")}
+IN_ROOM = ", in a quiet room"
+ROOMS = {IN_ROOM: (), ", with more of it": (1.5,), ", in a louder one": (alter.ROOM_S, 17)}
 
 
 def _tools():
@@ -28,21 +30,30 @@ def _result(case, found, asked=None):
     """What came of one recording. asked is (kind, phrase, mora) of the mistake that was put in."""
     kinds = [(one["kind"], one["phrase"], one["mora"]) for one in found["problems"]]
     if asked:
-        mine = [one for one in kinds if one[0] in ASKED[case]]
+        meant = ASKED[case.removesuffix(IN_ROOM)]
+        mine = [one for one in kinds if one[0] in meant]
         return {"case": case, "verdict": found["verdict"], "caught": bool(mine), "placed": any(one[1:] == asked for one in mine),
-                "other": sorted({one[0] for one in kinds if one[0] not in ASKED[case]})}
+                "other": sorted({one[0] for one in kinds if one[0] not in meant})}
     return {"case": case, "verdict": found["verdict"], "why": found["why"], "kinds": sorted({one[0] for one in kinds})}
+
+
+def _both(case, audio, contour, right, asked, seed):
+    """A mistake as the file has it, and again in a quiet room."""
+    return [_result(case + within, _judged(sound, contour, right), asked) for within, sound in (("", audio), (IN_ROOM, alter.room(audio, seed)))]
 
 
 def _word(one):
     """Every test made from one native word that training never saw."""
-    rng = np.random.default_rng(zlib.crc32(one["path"].encode()))
+    seed = zlib.crc32(one["path"].encode())
+    rng = np.random.default_rng(seed)
     audio, contour, said = data.load(one["path"]), one["contour"], one["said"]
     morae, right, out = [mora for mora, _ in said], one["accents"], []
     count, at, middle = len(morae), alter.edges(said), one["track"].middle
     out.append(_result(f"native, {one['who']} voice", _judged(audio, contour, right)))
     if one["misfit"] > data.FITS:
         return out
+    for within, room in ROOMS.items():
+        out.append(_result("native" + within, _judged(alter.room(audio, seed, *room), contour, right)))
     for above in NOISES:
         out.append(_result(f"noise {above} dB", _judged(alter.noisy(audio, above, rng), contour, right)))
     level = np.sqrt(np.mean(audio ** 2))
@@ -60,17 +71,17 @@ def _word(one):
         spot, stretch = int(rng.choice(cut)), np.ones(count)
         stretch[spot] = 0.12
         stretch[spot - 1] = 0.9
-        out.append(_result("beat cut", _judged(alter.alter(audio, at, tune, middle, stretch=stretch), contour, right), (0, spot)))
+        out += _both("beat cut", alter.alter(audio, at, tune, middle, stretch=stretch), contour, right, (0, spot), seed)
     plain = [spot for spot in range(count - 1) if not holding[spot] and not holding[spot + 1] and said[spot][1][-1][0] in sounds.VOWELS]
     if plain:
         spot, stretch = int(rng.choice(plain)), np.ones(count)
         stretch[spot] = rng.uniform(2.2, 2.8)
-        out.append(_result("mora held", _judged(alter.alter(audio, at, tune, middle, stretch=stretch), contour, right), (0, spot)))
+        out += _both("mora held", alter.alter(audio, at, tune, middle, stretch=stretch), contour, right, (0, spot), seed)
         stretch[spot], gain = rng.uniform(1.7, 2.1), np.zeros(count)
         gain[spot] = rng.uniform(7, 10)
         up = rng.uniform(2, 4)
         louder = alter.alter(audio, at, lambda place: tune(place) + up * np.exp(-((place - spot - 0.5) / 0.6) ** 2), middle, stretch=stretch, gain=gain)
-        out.append(_result("stressed", _judged(louder, contour, right), (0, spot)))
+        out += _both("stressed", louder, contour, right, (0, spot), seed)
     return out
 
 
@@ -85,11 +96,14 @@ def _moved(one):
     tune, depth = alter.contour(donor["said"], donor["track"]), rng.uniform(0.55, 1.15)
     audio = alter.alter(data.load(job["path"]), alter.edges(job["said"]), lambda place: tune(place) * depth, job["track"].middle)
     morae = [mora for mora, _ in job["said"]]
-    out = [_result("another accent, and right", _judged(audio, data.one_phrase(morae, accent), [accent]))]
-    if accent not in real and data.flat(accent, count) not in real:
-        found = _judged(audio, job["contour"], job["accents"])
+    out = []
+    for within, sound in (("", audio), (IN_ROOM, alter.room(audio, seed))):
+        out.append(_result("another accent, and right" + within, _judged(sound, data.one_phrase(morae, accent), [accent])))
+        if accent in real or data.flat(accent, count) in real:
+            continue
+        found = _judged(sound, job["contour"], job["accents"])
         said = found["phrases"][0]["said"] if found["phrases"] else None
-        out.append({"case": "fall moved", "verdict": found["verdict"], "caught": any(p["kind"] in ASKED["fall moved"] for p in found["problems"]),
+        out.append({"case": "fall moved" + within, "verdict": found["verdict"], "caught": any(p["kind"] in ASKED["fall moved"] for p in found["problems"]),
                     "placed": said == data.flat(accent, count), "other": sorted({p["kind"] for p in found["problems"] if p["kind"] not in ASKED["fall moved"]})})
     return out
 
@@ -97,7 +111,9 @@ def _moved(one):
 def _other(pair):
     """A native word held against the line of another one."""
     one, other = pair
-    return [_result("another word", _judged(data.load(one["path"]), other["contour"], other["accents"]))]
+    audio, seed = data.load(one["path"]), zlib.crc32(one["path"].encode())
+    sounds_as = {"": audio, **{within: alter.room(audio, seed, *room) for within, room in ROOMS.items()}}
+    return [_result("another word" + within, _judged(sound, other["contour"], other["accents"])) for within, sound in sounds_as.items()]
 
 
 def _sentence(one):
@@ -129,11 +145,11 @@ def score():
 
 
 def report(rows):
-    print(f"{'':28}{'n':>5}{'right':>8}{'wrong':>8}{'silent':>8}")
+    print(f"{'':44}{'n':>5}{'right':>8}{'wrong':>8}{'silent':>8}")
     for case in dict.fromkeys(row["case"] for row in rows):
         mine = [row for row in rows if row["case"] == case]
         share = Counter(row["verdict"] for row in mine)
-        line = f"{case:28}{len(mine):5}{share['right'] / len(mine):8.1%}{share['off'] / len(mine):8.1%}{share['none'] / len(mine):8.1%}"
+        line = f"{case:44}{len(mine):5}{share['right'] / len(mine):8.1%}{share['off'] / len(mine):8.1%}{share['none'] / len(mine):8.1%}"
         if "caught" in mine[0]:
             caught = [row for row in mine if row["caught"]]
             line += f"   caught {len(caught) / len(mine):.1%}, in the right place {sum(row['placed'] for row in caught) / max(1, len(caught)):.1%}"

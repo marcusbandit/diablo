@@ -25,13 +25,14 @@ RIGHT, OFF, NONE = "right", "off", "none"
 SHORT_S, LONG_S = 0.2, 15.0
 QUIET_DB, NOISE_DB = -50.0, 12.0
 AGREE = 0.75
-MISFIT = 0.6
+MISFIT = 1.0
 READ = 0.6
 SURE, OFF_SURE, OFF_MOST = 0.8, 0.9, 0.02
 SURE_LINE, OFF_SURE_LINE, OFF_MOST_LINE = 0.9, 0.98, 0.005
 LONG_PHRASE = 7
 SHORT_SURE, SHORT_SURE_LINE, LONG_SURE = 0.97, 0.998, 0.997
 LENGTH_DOUBT = 0.8
+FRAME, LOUDEST, ABOVE_ROOM, UNDER_VOICE, MARGIN_S = 160, 15, 6.0, (45.0, 12.0), 0.05
 STRESS, STRESS_DOUBT, STRESS_RISE = (9.0, 1.5), (4.0, 1.35), 1.0
 USUAL_DB = {"a": 1.6, "e": 0.8, "o": 0.6, "i": -2.2, "u": -2.4, "N": -2.0}
 
@@ -116,6 +117,27 @@ def _stressed(said, track, high, timed):
     return at if over[0] else None, over[1]
 
 
+def spoken(audio):
+    """(start, end) of the voice in samples, by how far it stands above the room. The room before a word is otherwise taken for the
+    opening of its first vowel, which then seems held for three beats."""
+    frames = audio[: len(audio) // FRAME * FRAME].reshape(-1, FRAME)
+    loud = 20 * np.log10(np.sqrt(np.mean(np.square(frames), axis=1)) + 1e-6)
+    voice, room = np.sort(loud)[-LOUDEST], np.percentile(loud, 10)
+    over = loud >= min(max(room + ABOVE_ROOM, voice - UNDER_VOICE[0]), voice - UNDER_VOICE[1])
+    held = np.flatnonzero(over[:-2] & over[1:-1] & over[2:])
+    if not len(held):
+        return 0, len(audio)
+    margin = int(MARGIN_S * 16000)
+    return max(0, int(held[0]) * FRAME - margin), min(len(audio), (int(held[-1]) + 3) * FRAME + margin)
+
+
+def hushed(audio, start, end):
+    """audio with the room before start and after end faded to nothing."""
+    fade = int(MARGIN_S * 16000) // 2
+    sides = [float(not start), 1.0, 1.0, float(end == len(audio))]
+    return audio * np.interp(np.arange(len(audio)), [start - 1, start + fade, end - fade, end], sides).astype(np.float32)
+
+
 def _noise(track, said):
     """How far the voice stands above what is around it, in dB, or None for a recording cut so close that nothing is."""
     start, end = said[0][1][0][1], said[-1][1][-1][2]
@@ -145,14 +167,15 @@ def judge(audio, contour, tools, accepted=None, strict=False):
         return _none("quiet")
     morae = [mora for phrase in contour for mora, _ in phrase["moras"]]
     try:
-        heard = tools.aligner.hear(audio)
+        start, end = spoken(audio)
+        heard = tools.aligner.hear(hushed(audio, start, end))
         said, score = tools.aligner.align(heard, morae)
     except sounds.Unknown:
         return _none("sounds")
     if said is None:
         return _none("short")
     _, best = tools.aligner.free(heard)
-    misfit = round(best - score, 3)
+    misfit = round((best - score) * len(heard[1]) * FRAME / (end - start), 3)
     if misfit > MISFIT:
         return _none("words", misfit=misfit)
     track = tools.tracker.track(audio)
@@ -221,7 +244,8 @@ def _doubtful(part):
 
 
 def _lengths(timed, contour, strict):
-    """The beats that were not held, and the plain morae that were. Where an ん at the very end dies away is not heard
+    """The beats that were not held, and the plain morae that were, beside two others at least: one that was clipped makes the next
+    look long. Where an ん at the very end dies away is not heard
     sharply enough to call it short, and in a whole sentence speakers draw out a mora as they please."""
     found = []
     for part in timed:
@@ -229,7 +253,7 @@ def _lengths(timed, contour, strict):
             continue
         if part["beat"] and 1 - part["sure"] >= (SHORT_SURE_LINE if strict else SHORT_SURE):
             kind, sure = "short", 1 - part["sure"]
-        elif not part["beat"] and not strict and not part["last"] and part["sure"] >= LONG_SURE:
+        elif not part["beat"] and not strict and not part["last"] and not part["alone"] and part["sure"] >= LONG_SURE:
             kind, sure = "long", part["sure"]
         else:
             continue
