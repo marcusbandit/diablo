@@ -119,11 +119,28 @@ class TestReport(Case):
         day, week = self.claude()["limits"]
         self.assertEqual((day["used"], day["overuse"], week["used"]), (100, 0.4, 19.3))
 
-    def test_an_event_of_a_running_turn_replaces_the_whole_percent(self):
-        claudeusage.keep({"seven_day": {"utilization": 10, "utilization_precise": 9.4,
-                                        "resets_at": "2026-12-18T04:00:00+00:00"}})
-        brains.record_limits({"rateLimitType": "seven_day", "utilization": 0.2, "resetsAt": WEEK_ENDS, "status": "allowed"})
-        self.assertEqual(self.claude()["limits"][0]["overuse"], 0.4)
+    def after_event(self, share, resets=WEEK_ENDS, **report):
+        window = {"utilization": share, "resetsAt": resets, "status": "allowed"}
+        found = []
+        for info in ({"rateLimitType": "seven_day", **window}, {"unifiedWindows": {"seven_day": window}}):
+            claudeusage.keep({"seven_day": {"utilization": 20, "utilization_precise": 19.2,
+                                            "resets_at": "2026-12-18T04:00:00.3+00:00", **report}})
+            brains.record_limits(info)
+            found.append(json.loads(settings.get("limits.claude"))["windows"]["seven_day"].get("percent"))
+        self.assertEqual(found[0], found[1])
+        return found[0]
+
+    def test_the_whole_percent_outlives_an_event_that_rounds_down(self):
+        for share in (0.19, 0.2, 0.192):
+            self.assertEqual(self.after_event(share), 20)
+            self.assertEqual(self.claude()["limits"][0]["overuse"], 0.4)
+        self.assertEqual(self.after_event(0.28, utilization=29), 29)
+
+    def test_an_event_that_knows_better_replaces_the_whole_percent(self):
+        self.assertIsNone(self.after_event(0.22))
+        self.assertEqual(self.claude()["limits"][0]["overuse"], 0.54)
+        self.assertIsNone(self.after_event(0.03))
+        self.assertIsNone(self.after_event(0.19, resets=WEEK_ENDS + 7 * 86400))
 
     def test_no_daily_row_without_a_weekly_reading_or_its_reset(self):
         for windows in ({}, {"five_hour": {"utilization": 0.5, "resetsAt": FIRST_DAY + 3600}},

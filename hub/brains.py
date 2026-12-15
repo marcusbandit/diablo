@@ -1004,14 +1004,13 @@ def record_limits(info):
         windows = dict(stored.get("windows") or {})
         for name, window in (info.get("unifiedWindows") or {}).items():
             if isinstance(window, dict):
-                windows[name] = window
+                windows[name] = claudeusage.with_percent(window, windows.get(name))
         named = info.get("rateLimitType")
         if named and named not in (info.get("unifiedWindows") or {}):
-            merged = dict(windows.get(named) or {})
+            before = windows.get(named) or {}
+            merged = {key: value for key, value in before.items() if key != "percent"}
             merged.update({key: info[key] for key in ("status", "resetsAt", "utilization") if info.get(key) is not None})
-            if info.get("utilization") is not None:
-                merged.pop("percent", None)
-            windows[named] = merged
+            windows[named] = claudeusage.with_percent(merged, before)
         try:
             settings.set_setting("limits.claude", json.dumps({**stored, "windows": windows, "at": time.time()}))
         except Exception:

@@ -86,6 +86,19 @@ def window_of(raw):
     return found
 
 
+def with_percent(window, before):
+    """A window from a turn's event with the whole percent of the last read kept on it. An event rounds its
+    share down where the report rounds up, so the percent stands while both are of one period and at most
+    that rounding apart; past that the event knows better."""
+    percent = (before or {}).get("percent")
+    share, resets = window.get("utilization"), window.get("resetsAt")
+    if percent is None or share is None or not resets or resets != before.get("resetsAt"):
+        return window
+    if not 0 <= round(float(percent) - float(share) * 100, 1) <= 1:
+        return window
+    return {**window, "percent": percent}
+
+
 def windows_of(limits):
     """{name: window} for every plan window the answer carries a figure for."""
     out = {}
