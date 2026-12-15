@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { BackHandler, Platform, Pressable, ScrollView, View } from "react-native";
+import { BackHandler, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { Easing, FadeOut, Keyframe, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -61,25 +61,27 @@ export function MenuLayer({ dock, side, column, children }: { dock: { keyboard: 
 function Layer({ slot, dock, side, column }: { slot: Slot; dock: { keyboard: Keyboard; pad: number }; side: number; column?: number }) {
   const shown = useSyncExternalStore(slot.subscribe, slot.get, slot.get);
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const { keyboard, pad } = dock;
   const inset = insets.bottom;
   const pill = shown?.pill ?? 0;
-  const place = useAnimatedStyle(() => ({ paddingBottom: menuBottom({ height: keyboard.height.value, progress: keyboard.progress.value }, inset, pad, pill) }), [inset, pad, pill]);
+  const place = useAnimatedStyle(() => ({ paddingBottom: menuBottom({ height: keyboard.height.value, progress: keyboard.progress.value }, inset, pad, pill) }));
   const open = !!shown;
   useEffect(() => {
     if (!open) return;
     const close = () => slot.get()?.onClose();
     if (Platform.OS === "web") {
       const key = (e: KeyboardEvent) => e.key === "Escape" && close();
-      window.addEventListener("keydown", key);
-      return () => window.removeEventListener("keydown", key);
+      document.addEventListener("keydown", key);
+      return () => document.removeEventListener("keydown", key);
     }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => (close(), true));
     return () => sub.remove();
   }, [open, slot]);
+  // The backdrop reaches past the page's left edge, so a tap in the pane beside it closes the menu too.
   return (
     <View pointerEvents="box-none" style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
-      {shown ? <Pressable onPress={shown.onClose} accessibilityRole="button" accessibilityLabel={S.menu.close} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} /> : null}
+      {shown ? <Pressable onPress={shown.onClose} accessibilityRole="button" accessibilityLabel={S.menu.close} style={{ position: "absolute", left: -window.width, top: 0, right: 0, bottom: 0 }} /> : null}
       <Animated.View pointerEvents="box-none" style={[{ flex: 1, justifyContent: "flex-end", width: "100%", maxWidth: column, alignSelf: "center", paddingHorizontal: side, paddingTop: insets.top + space(2) }, place]}>
         {shown ? (
           <Animated.View
