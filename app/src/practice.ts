@@ -10,7 +10,8 @@ export type Phrase = { moras: [string, 0 | 1][]; drop: boolean };
 /** How well he has a word. word is the one it is about when the line holds more; pitch is null without a sure accent. */
 export type Standing = { colour: Colour | null; word: string; pitch: Phrase[] | null };
 /** big is what stands large: the Japanese line, or the English when he is to say it in Japanese. */
-export type Open = { id: string; ask: Ask; big: string; small: string } & Standing;
+/** question is what the coach says to ask it, for reading it aloud. */
+export type Open = { id: string; ask: Ask; big: string; small: string; question: string } & Standing;
 /** The line he answered last, in the colour his answer gave its word. */
 export type Was = { line: string; meaning: string; right: boolean } & Standing;
 export type Session = { id: number; asking: boolean; right: number; missed: number; open: Open | null; was: Was | null; tone: Tone | null; lines: Said[] };
@@ -26,7 +27,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 const pairs = (v: unknown): Pair[] | null =>
   Array.isArray(v) ? v.filter((p): p is Pair => Array.isArray(p) && !!str(p[0]) && !!str(p[1])).map((p): Pair => [p[0], p[1]]) : null;
 
-function pitch(v: unknown): Phrase[] | null {
+export function readPitch(v: unknown): Phrase[] | null {
   if (!Array.isArray(v) || !v.length) return null;
   const phrases = v.map(obj).map((p) => ({
     moras: (Array.isArray(p?.moras) ? p.moras : []).filter((m) => Array.isArray(m) && !!str(m[0])).map((m): [string, 0 | 1] => [m[0], m[1] === 1 ? 1 : 0]),
@@ -40,7 +41,7 @@ const points = (v: unknown): Point[][] =>
 
 function tone(v: unknown): Tone | null {
   const x = obj(v);
-  const steps = pitch(x?.phrases);
+  const steps = readPitch(x?.phrases);
   if (!x || !steps) return null;
   const raw = x.phrases as Raw[];
   const phrases = steps.map((one, i): TonePhrase => ({
@@ -53,7 +54,7 @@ function tone(v: unknown): Tone | null {
   return { line: str(x.line), meaning: str(x.meaning), colour: COLOURS.find((c) => c === x.colour) ?? null, kind: str(x.kind), result: str(x.result), model: str(x.model), phrases, before };
 }
 
-const standing = (x: Raw): Standing => ({ colour: COLOURS.find((c) => c === x.colour) ?? null, word: str(x.word), pitch: pitch(x.pitch) });
+const standing = (x: Raw): Standing => ({ colour: COLOURS.find((c) => c === x.colour) ?? null, word: str(x.word), pitch: readPitch(x.pitch) });
 
 function was(v: unknown): Was | null {
   const x = obj(v);
@@ -68,7 +69,7 @@ function open(v: unknown): Open | null {
   const meaning = str(x.meaning);
   const big = ask === "say" ? meaning : line;
   if (!big) return null;
-  return { id: str(x.id), ask, big, small: ask === "repeat" ? meaning : "", ...standing(x), ...(ask === "say" ? { word: "", pitch: null } : {}) };
+  return { id: str(x.id), ask, big, small: ask === "repeat" ? meaning : "", question: str(x.question), ...standing(x), ...(ask === "say" ? { word: "", pitch: null } : {}) };
 }
 
 function lines(v: unknown): Said[] {

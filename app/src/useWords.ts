@@ -1,0 +1,87 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+
+import { type Cut, Cuts, type Detail, hasJapanese, Popup, readDetail } from "./lookup";
+import { engine } from "./useEngine";
+
+export const cuts = new Cuts((texts) => engine.japaneseWords(texts));
+export const popup = new Popup();
+
+const SETTLE_MS = 300;
+const version = () => cuts.version;
+
+/** The words of several texts, as the hub cut them, each null until they are known or when there is no Japanese in it. */
+const none = () => () => undefined;
+const zero = () => 0;
+
+export function useCutsOf(texts: string[]): (Cut[] | null)[] {
+  const japanese = texts.some((t) => t && hasJapanese(t));
+  const seen = useSyncExternalStore(japanese ? cuts.subscribe : none, japanese ? version : zero, japanese ? version : zero);
+  const key = texts.join("\u0000");
+  useEffect(() => {
+    const wanted = texts.filter((t) => t && hasJapanese(t) && !cuts.get(t));
+    if (!wanted.length) return;
+    const wait = setTimeout(() => wanted.forEach((t) => cuts.want(t)), SETTLE_MS);
+    return () => clearTimeout(wait);
+  }, [key]);
+  return useMemo(
+    () => texts.map((t) => (t && hasJapanese(t) ? (cuts.get(t) ?? null) : null)).map((c) => (c?.length ? c : null)),
+    [key, seen],
+  );
+}
+
+export function useCuts(text: string): Cut[] | null {
+  const list = useMemo(() => [text], [text]);
+  return useCutsOf(list)[0];
+}
+
+export const useOpened = () => useSyncExternalStore(popup.subscribe, popup.get, popup.get);
+
+export type Looked = { status: "loading" | "ready" | "failed"; detail: Detail };
+
+const known = new Map<string, Detail>();
+const asking = new Map<string, Promise<Detail | null>>();
+const MAX_DETAILS = 200;
+
+const keyOf = (c: Cut) => `${c.surface}\u0000${c.reading}\u0000${c.lemma}`;
+
+function lookUp(cut: Cut): Promise<Detail | null> {
+  const key = keyOf(cut);
+  const have = known.get(key);
+  if (have) return Promise.resolve(have);
+  const going = asking.get(key);
+  if (going) return going;
+  const call = engine
+    .japaneseWord(cut.surface, cut.reading, cut.lemma)
+    .then((raw) => {
+      if (!raw) return null;
+      const detail = readDetail(raw, cut);
+      known.set(key, detail);
+      for (const old of known.keys()) {
+        if (known.size <= MAX_DETAILS) break;
+        known.delete(old);
+      }
+      return detail;
+    })
+    .finally(() => asking.delete(key));
+  asking.set(key, call);
+  return call;
+}
+
+/** What the hub knows of a word: loading, then its reading, pitch and meaning. A word the hub cannot be asked about still has what the text gave it. */
+export function useDetail(cut: Cut): Looked {
+  const bare: Detail = { surface: cut.surface, reading: cut.reading, lemma: cut.lemma, meaning: null, pitch: null };
+  const [got, setGot] = useState<Looked>(() => {
+    const have = known.get(keyOf(cut));
+    return have ? { status: "ready", detail: have } : { status: "loading", detail: bare };
+  });
+  useEffect(() => {
+    let live = true;
+    void lookUp(cut)
+      .then((d) => live && setGot(d ? { status: "ready", detail: d } : { status: "failed", detail: bare }))
+      .catch(() => live && setGot({ status: "failed", detail: bare }));
+    return () => {
+      live = false;
+    };
+  }, [cut.surface, cut.reading, cut.lemma]);
+  return got;
+}

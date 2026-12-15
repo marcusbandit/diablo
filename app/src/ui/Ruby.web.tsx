@@ -1,8 +1,8 @@
-import type { TextStyle } from "react-native";
+import type { GestureResponderEvent, TextStyle } from "react-native";
 
 import { rubySize } from "./rubySize";
 
-export function Ruby({ base, ruby, style }: { base: string; ruby: string; style: TextStyle }) {
+export function Ruby({ base, ruby, style }: { base: string; ruby: string; style: TextStyle; onPress?: (e: GestureResponderEvent) => void }) {
   const small = rubySize(style.fontSize ?? 16);
   return (
     <ruby>

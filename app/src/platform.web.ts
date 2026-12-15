@@ -130,6 +130,12 @@ export const agentPick = {
   write: async (who: Persona | null) => (who ? window.localStorage.setItem("diablo-agent-pick", who) : window.localStorage.removeItem("diablo-agent-pick")),
 };
 
+/** How he takes part in Japanese practice from this browser: the Listening and Speaking toggles. */
+export const practiceIo = {
+  read: async () => window.localStorage.getItem("diablo-practice-io"),
+  write: async (value: string) => window.localStorage.setItem("diablo-practice-io", value),
+};
+
 /** The browser shares the file where it can, and otherwise saves it. */
 export async function shareText(name: string, text: string): Promise<void> {
   const file = new File([text], name, { type: "text/markdown" });

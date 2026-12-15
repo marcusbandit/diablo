@@ -87,7 +87,7 @@ class DiabloAssistModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     // The composer's mic: one line heard, its words back to the field, nothing sent.
-    AsyncFunction("talkDictate") { Talk.dictate(context) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("talkDictate") { patient: Boolean? -> Talk.dictate(context, patient == true) }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("talkStopDictating") { Talk.stopDictating() }.runOnQueue(Queues.MAIN)
 

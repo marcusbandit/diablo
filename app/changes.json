@@ -1,8 +1,15 @@
 {
-  "0.67.0": [
+  "0.68.0": [
     "Pick Diablo or Milim from the dot beside the mic",
     "The plus menu now opens right above the message box",
     "The plus and mic icons no longer have circles"
+  ],
+  "0.67.0": [
+    "Listening and Speaking switches at the top of practice",
+    "Answer out loud with the microphone and take your time",
+    "Tap any Japanese word to see how it sounds",
+    "Reveal its meaning only when you want it",
+    "One answer field, also when the phone is unfolded"
   ],
   "0.66.0": [
     "Japanese practice now listens to how you say the words",

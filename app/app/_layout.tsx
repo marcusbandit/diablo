@@ -13,11 +13,13 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { MAIN } from "../src/engine/engine";
 import { syncMeals } from "../src/healthSync";
 import { SplitContext, WIDE } from "../src/layout";
+import { ownsField, PRACTICE_SECTION } from "../src/pages";
 import { S } from "../src/strings";
 import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
 import { useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
+import { WordPopupHost } from "../src/ui/Words";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
 
@@ -30,7 +32,7 @@ const ROOMS: Record<string, { section: string; name: string }> = {
   "/taste": { section: "taste", name: S.rooms.taste },
   "/meals": { section: "meals", name: S.rooms.meals },
   "/calendar": { section: "calendar", name: S.rooms.calendar },
-  "/practice": { section: "home", name: S.rooms.practice },
+  "/practice": { section: PRACTICE_SECTION, name: S.rooms.practice },
   "/reminders": { section: "home", name: S.rooms.reminders },
   "/usage": { section: "home", name: S.rooms.usage },
   "/camera": { section: "home", name: S.rooms.camera },
@@ -69,11 +71,13 @@ function Shell() {
           <Animated.View entering={FadeIn.duration(motion.glide)} style={{ flex: 1, minWidth: 0, backgroundColor: color.bg }}>
             <TalkPane
               band={path !== "/" && path !== "/talk"}
+              composer={!ownsField(path)}
               section={room?.section ?? MAIN}
               placeholder={room ? S.talkAbout(room.name) : undefined}
             />
           </Animated.View>
         ) : null}
+        <WordPopupHost />
       </View>
     </SplitContext.Provider>
   );
