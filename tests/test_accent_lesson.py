@@ -171,6 +171,20 @@ class Between(Lesson):
         self.assertEqual([row["text"] for row in db.coach_lines(practice._open()[0], 9) if row["role"] == "assistant"][-1], out["reply"])
 
 
+    def test_the_meaning_beside_a_line_is_that_of_the_whole_line(self):
+        item = {"kind": answers.SAY, "line": "明日は雨です", "reading": "あしたはあめです", "meaning": "it will rain tomorrow", "target": "雨",
+                "words": [{"word": "雨", "reading": "あめ", "meaning": "rain"}]}
+        self.assertEqual(practice._job(1, item, ["明日は雨です"], answers.RIGHT)["meaning"], "it will rain tomorrow")
+        self.assertEqual(practice._job(1, item, ["雨でした"], answers.RIGHT)["meaning"], "")
+
+    def test_every_clip_that_is_kept_is_told_to_the_screens(self):
+        self.asked()
+        with mock.patch.object(practice.events, "publish") as sent:
+            self.hears(found())
+            self.hears({"verdict": "none", "why": "noise", "phrases": [], "problems": []})
+        self.assertEqual([call.args[0]["kind"] for call in sent.call_args_list], [practice.KIND])
+
+
 class Pace(Lesson):
     def test_one_unsure_mistake_is_kept_but_not_spoken_of_until_it_comes_again(self):
         self.asked()

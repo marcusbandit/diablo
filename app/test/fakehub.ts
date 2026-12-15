@@ -56,6 +56,11 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
 /** An accent phrase from kana with their heights, such as "い0 ぬ1". */
 const phrase = (steps: string, drop = false) => ({ moras: steps.split(" ").map((s) => [s.slice(0, -1), Number(s.slice(-1))]), drop });
 
+/** How he said a line as hub/accent_lesson.py draws it, from a made voice: a fall too many, and the next try. */
+const FELL = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}];
+const FLAT = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}];
+const WHOLE = [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}];
+
 /** Japanese practice with a handful of fixed questions, judged by a plain match. */
 export class FakeCoach {
   on = false;
@@ -72,12 +77,19 @@ export class FakeCoach {
     { kind: "mean", line: "犬", reading: "いぬ", meaning: "dog", ask: "A new one. Do you know what 犬 means in English?", accept: ["dog"], colour: "new", after: "red", word: "犬", pitch: [phrase("い0 ぬ1", true)] },
     { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A red one. Say 駅はどこですか.", accept: ["駅はどこですか"], colour: "red", after: "red", word: "駅", pitch: null },
     { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"], colour: "", after: "", word: "", pitch: null },
+    { kind: "repeat", line: "友達", reading: "ともだち", meaning: "friend", ask: "Your voice fell after も, but ともだち stays up to the end. Keep the last three kana on one level. Here it is once. 友達。 Now you.", accept: ["友達"], colour: "green", after: "green", word: "友達", pitch: [phrase("と0 も1 だ1 ち1")],
+      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "fall", result: "", model: "m1", phrases: FELL, before: null } },
+    { kind: "mean", line: "本", reading: "ほん", meaning: "book", ask: "ともだち stays up now. A green one. 本. What is it?", accept: ["book"], colour: "green", after: "green", word: "本", pitch: [phrase("ほ1 ん0")],
+      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "", result: "better", model: "", phrases: FLAT, before: FELL } },
+    { kind: "repeat", line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", ask: "Your voice stayed low in あした. Let it rise on し. Now you.", accept: ["京都は明日雨が降ります"], colour: "yellow", after: "yellow", word: "", pitch: null,
+      tone: { line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", colour: "yellow", kind: "early", result: "", model: "", phrases: WHOLE, before: null } },
   ];
 
   words() {
     const word = (line: string, reading: string, meaning: string, days: number, ruby: [string, string][] = []) => ({ word: line, reading, ruby, meaning, days });
     return {
       green_days: 3,
+      said: { 友達: { right: 1, off: 2, last: "off", problem: "fall", at: 30, streak: 2 }, 先生: { right: 0, off: 1, last: "off", problem: "early", at: 20, streak: 1 }, 天気: { right: 3, off: 1, last: "right", problem: "late", at: 40, streak: 3 } },
       words: {
         green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3, [["水", "みず"]]), word("もちろん", "もちろん", "of course", 3)],
         yellow: [word("天気", "てんき", "weather", 2, [["天気", "てんき"]]),
@@ -116,7 +128,7 @@ export class FakeCoach {
   view() {
     const it = this.item;
     const hidden = it.kind === "say";
-    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch };
+    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch, tone: ("tone" in it && it.tone) || null };
     return this.on
       ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, was: this.was, lines: this.lines } }
       : { on: false, last: this.last, session: null };

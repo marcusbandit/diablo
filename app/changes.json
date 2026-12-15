@@ -1,4 +1,10 @@
 {
+  "0.66.0": [
+    "Japanese practice now listens to how you say the words",
+    "See your voice drawn over how the word should sound",
+    "Hear one thing to fix, then try it again",
+    "Words you said wrong come back to be said again"
+  ],
   "0.65.0": [
     "Slightly longer replies are now read to the end"
   ],

@@ -1622,3 +1622,102 @@ h3 {
     padding: 0 3px;
   }
 }
+
+.said-grid {
+  grid-template-columns: minmax(180px, 280px) minmax(0, 1fr);
+}
+
+.said-list {
+  display: grid;
+  align-content: start;
+  scroll-margin-top: 16px;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tone {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.tone svg {
+  flex: none;
+  overflow: visible;
+}
+
+.tone polyline {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.tone-target {
+  stroke: var(--listening);
+  stroke-width: 4;
+}
+
+.tone-his {
+  stroke: var(--nod-ink);
+  stroke-width: 3;
+}
+
+.tone-dot {
+  fill: var(--nod-ink);
+}
+
+.tone-off {
+  fill: var(--nod-fail-soft);
+}
+
+.tone-kana {
+  fill: var(--nod-ink);
+  font-weight: 500;
+  text-anchor: middle;
+}
+
+.tone-held {
+  fill: var(--nod-dim);
+}
+
+.tone-kana.off,
+.tone-held.off {
+  fill: var(--nod-fail);
+}
+
+.tone-bad {
+  color: var(--nod-fail);
+}
+
+.tone-good {
+  color: var(--nod-good);
+}
+
+.tone-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--nod-muted);
+  font-size: 12px;
+}
+
+.tone-key span::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+  background: var(--nod-ink);
+}
+
+.tone-key .target::before {
+  background: var(--listening);
+}
+
+@media (max-width: 820px) {
+  .said-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

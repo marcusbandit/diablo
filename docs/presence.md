@@ -535,6 +535,10 @@ the line he answered last: his words, right or not, the line with reading and me
 word it was for, and the small words in it he is still learning. Nothing above the rule tells the answer. The card goes when
 practice ends or pauses.
 
+When he is asked to say a line again, presence/ToneGraph.qml takes the place of the staircase: his voice over the steps, kana by
+kana, the ones that went wrong marked, and a bar under each for how long he held it when that was what was off. What came of the
+second try stands under the rule, over the first one in grey. docs/pronunciation.md, The drawing.
+
 Outside practice his words have a card of their own beside the orb. It stays for as long as his turn runs and the reply
 to it is up, and 8 s more, also when nothing came of them.
 

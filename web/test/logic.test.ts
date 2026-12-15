@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, Pending, TaskAsk } from "@diablo/hub";
+import type { Message, Pending, TaskAsk, TonePhrase } from "@diablo/hub";
 import tokens from "../../design/tokens.json";
 import { barLayout } from "../src/blocks/bars";
 import { diffLines, sandboxDoc } from "../src/blocks/pure";
@@ -9,6 +9,7 @@ import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
+import { beats, fit, howSaid, inOrder, runs, steps } from "../src/lib/tone";
 import { applyTurnEvent, turnWords } from "../src/views/turns";
 
 const msg = (id: number, meta: Message["meta"] = null, text = `m${id}`): Message => ({ id, role: "assistant", text, ts: id, meta });
@@ -34,6 +35,7 @@ describe("routes", () => {
       { view: "approvals" },
       { view: "tasks" },
       { view: "memory" },
+      { view: "japanese" },
       { view: "usage" },
       { view: "devices" },
       { view: "character" },
@@ -234,5 +236,33 @@ describe("words he is still saying", () => {
   test("a cancelled line goes, and another section's never shows", () => {
     expect(hearWords(hearWords([], event({}), "diablo", 0), event({ state: "gone" }), "diablo", 1)).toEqual([]);
     expect(hearWords([], event({ section: "practice" }), "diablo", 0)).toEqual([]);
+  });
+});
+
+describe("how his Japanese sounds", () => {
+  const one = (last: string, at: number, problem = "") => ({ right: 1, off: 1, last, problem, at, streak: 1 });
+  test("the words that are wrong come first, the newest first", () => {
+    const rows = inOrder({ 水: one("right", 50), 犬: one("off", 10, "early"), 先生: one("off", 20, "late") });
+    expect(rows.map((row) => row.word)).toEqual(["先生", "犬", "水"]);
+    expect(rows.map(howSaid)).toEqual(["Fell too late", "Fell too soon", "Right"]);
+  });
+  test("a mora without voice breaks his line, a fall behind the last mora is drawn", () => {
+    expect(runs([[[0.5, 0]], [], [[0.5, 1]]])).toEqual([[[0.5, 0]], [[2.5, 1]]]);
+    expect(steps({ moras: [["い", 0], ["ぬ", 1]], drop: true }).at(-1)).toEqual([2.5, 0]);
+  });
+  test("a whole sentence goes on rows before its morae get narrow, and no kana is wider than its mora", () => {
+    const phrase = (kana: string[]) => ({ moras: kana.map((one): [string, number] => [one, 1]), drop: false });
+    const short = fit([phrase(["い", "ぬ"])], 300, 18);
+    expect(short).toEqual({ each: 64, kana: 20 });
+    const whole = fit([phrase(["あ", "し", "た", "は"]), phrase(["きょ", "う", "と", "に"]), phrase(["い", "き", "ま", "す", "か"])], 300, 18);
+    expect(whole).toEqual({ each: 34, kana: 16 });
+    const long = fit([phrase(Array(15).fill("か"))], 300, 18);
+    expect(long.each * 15).toBeLessThan(300);
+    expect(long.kana).toBeLessThan(long.each);
+  });
+  test("bars only where a length was off", () => {
+    const phrase = { moras: [], drop: false, his: [], held: [0.1, 0.05, 0.1], off: [1] } as TonePhrase;
+    expect(beats({ kind: "late" }, phrase)).toEqual([]);
+    expect(beats({ kind: "short" }, phrase)[1]).toBeCloseTo(1 / 3);
   });
 });

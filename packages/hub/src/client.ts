@@ -14,6 +14,8 @@ import type {
   PairStatus,
   Paired,
   Pending,
+  SaidHistory,
+  SaidStanding,
   Section,
   Task,
   UploadedFile,
@@ -197,6 +199,17 @@ export class Hub {
 
   async addFact(text: string, tags: string[] = []): Promise<{ id: number }> {
     return this.request("POST", "/v1/facts", { text, tags });
+  }
+
+  /** How he says each word of Japanese he has practised. */
+  async said(): Promise<Record<string, SaidStanding>> {
+    const out = await this.request<{ said?: Record<string, SaidStanding> }>("GET", "/v1/coach/words");
+    return out.said ?? {};
+  }
+
+  /** Every time he said a word, newest last, with the drawing of each. */
+  async saidHistory(word: string): Promise<SaidHistory> {
+    return this.request("GET", `/v1/coach/said?word=${encodeURIComponent(word)}`);
   }
 
   async usage(since?: number): Promise<UsageReport> {

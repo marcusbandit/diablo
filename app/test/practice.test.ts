@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { bigSize, exchanges, firstColour, readPractice, readWords, withLive } from "../src/practice";
 import { segments } from "../src/furigana";
+import { beats, fit, runs, steps } from "../src/tone";
 import { FakeCoach } from "./fakehub";
 
 describe("reading the session", () => {
@@ -26,7 +27,7 @@ describe("reading the session", () => {
     coach.take("stop", "");
     expect(readPractice(coach.view())).toEqual({ on: false, session: null, last: { right: 0, missed: 1 } });
     expect(readPractice(null)).toBeNull();
-    expect(readPractice({ on: true, session: { id: 2, status: "paused", item: { kind: "else" }, lines: "bad" } })?.session).toEqual({ id: 2, asking: false, right: 0, missed: 0, open: null, was: null, lines: [] });
+    expect(readPractice({ on: true, session: { id: 2, status: "paused", item: { kind: "else" }, lines: "bad" } })?.session).toEqual({ id: 2, asking: false, right: 0, missed: 0, open: null, was: null, tone: null, lines: [] });
   });
 
   test("a line to say in Japanese never carries its word or its pitch while it is open, and has the pitch after", () => {
@@ -97,4 +98,59 @@ test("a word is drawn with nothing over its kana", () => {
   expect(drawn("お疲れ様")).toEqual([{ text: "お" }, { base: "疲", ruby: "つか" }, { text: "れ" }, { base: "様", ruby: "さま" }]);
   expect(drawn("天気")).toEqual([{ base: "天気", ruby: "てんき" }]);
   expect(drawn("ありがとう")).toEqual([{ text: "ありがとう" }]);
+});
+
+describe("how he said a line", () => {
+  const at = (index: number) => {
+    const coach = new FakeCoach();
+    coach.take("start", "");
+    coach.at = index;
+    return readPractice(coach.view())?.session;
+  };
+
+  test("a line to say again comes with his voice over its steps and the morae that went wrong", () => {
+    const tone = at(6)?.tone;
+    expect([tone?.kind, tone?.result, tone?.phrases[0].off]).toEqual(["fall", "", [2, 3]]);
+    expect(tone?.phrases[0].his).toHaveLength(4);
+    expect(tone?.before).toEqual([]);
+  });
+
+  test("a second try has the first one behind it", () => {
+    const tone = at(7)?.tone;
+    expect([tone?.result, tone?.before[0].length, tone?.phrases[0].off]).toEqual(["better", 4, []]);
+  });
+
+  test("a hub without it, or with a broken one, draws nothing", () => {
+    expect(at(0)?.tone).toBeNull();
+    const item = { id: "a", kind: "mean", line: "犬", tone: { phrases: [{ moras: [["い", 0], ["ぬ", 1]], his: [null, [[0.5, "x"], [0.5, 1]]], off: [1, 9, "a"] }] } };
+    const tone = readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.tone;
+    expect(tone?.phrases[0]).toEqual({ moras: [["い", 0], ["ぬ", 1]], drop: false, his: [[], [[0.5, 1]]], held: [0, 0], off: [1] });
+  });
+
+  test("a mora without voice breaks the line, and the step down behind a word is drawn", () => {
+    expect(runs([[[0.5, 0]], [], [[0.2, 1], [0.8, 1]]])).toEqual([[[0.5, 0]], [[2.2, 1], [2.8, 1]]]);
+    expect(steps({ moras: [["い", 0], ["ぬ", 1]], drop: true })).toEqual([[0, 0], [1, 0], [1, 1], [2, 1], [2, 0], [2.5, 0]]);
+  });
+
+  test("a whole sentence goes on rows before its morae get narrow, and no kana is wider than its mora", () => {
+    const phrase = (kana: string[]) => ({ moras: kana.map((one): [string, 0 | 1] => [one, 1]), drop: false });
+    const short = fit([phrase(["い", "ぬ"])], 300, 18);
+    expect(short).toEqual({ each: 64, kana: 20 });
+    const whole = fit([phrase(["あ", "し", "た", "は"]), phrase(["きょ", "う", "と", "に"]), phrase(["い", "き", "ま", "す", "か"])], 300, 18);
+    expect(whole).toEqual({ each: 34, kana: 16 });
+    const long = fit([phrase(Array(15).fill("か"))], 300, 18);
+    expect(long.each * 15).toBeLessThan(300);
+    expect(long.kana).toBeLessThan(long.each);
+  });
+
+  test("how long each was held shows only when the length was off", () => {
+    const phrase = { moras: [["ひ", 0], ["こ", 1], ["う", 0]] as [string, 0 | 1][], drop: false, his: [], held: [0.1, 0.1, 0.03], off: [2] };
+    expect(beats("fall", phrase)).toEqual([]);
+    expect(beats("short", phrase).map((share) => Math.round(share * 100))).toEqual([67, 67, 20]);
+  });
+
+  test("the words he last said wrong are listed, the newest first", () => {
+    expect(readWords(new FakeCoach().words())?.off).toEqual([{ word: "友達", kind: "fall" }, { word: "先生", kind: "early" }]);
+    expect(readWords({ words: {} })?.off).toEqual([]);
+  });
 });

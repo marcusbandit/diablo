@@ -267,7 +267,7 @@ def show_practice(item, was=None, persona=None):
                              "ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
                              "colour": item.get("colour", ""), "word": "" if say else item.get("word", ""),
                              "pitch": None if say else item.get("pitch"), "right": item.get("right", 0), "missed": item.get("missed", 0),
-                             "last": item.get("last"), "was": was or ((old or {}).get("practice") or {}).get("was")}}
+                             "last": item.get("last"), "tone": item.get("tone"), "was": was or ((old or {}).get("practice") or {}).get("was")}}
         _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 

@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
 from hub import brains, db, devices, duereminders, events, mcp_server, onscreen, proactive, questions, server, settings, standby
@@ -551,6 +552,9 @@ class ServerCase(Base):
             config.start()
             self.addCleanup(config.stop)
         self.client = TestClient(server.app)
+        portal = start_blocking_portal()
+        self.client.portal = portal.__enter__()
+        self.addCleanup(portal.__exit__, None, None, None)
         self.sends = []
 
         async def phone_send(spec, wait=0, checked=False):
@@ -563,8 +567,14 @@ class ServerCase(Base):
 
     def notify(self, client=CLIENT):
         with mock.patch.object(server, "publish"):
-            return self.client.post("/v1/notify", headers=HEADERS,
-                                    json={"text": SAID, "kind": "reminder", "client_id": client}).json()
+            found = self.client.post("/v1/notify", headers=HEADERS,
+                                     json={"text": SAID, "kind": "reminder", "client_id": client}).json()
+            self.client.portal.call(self.pushed)
+        return found
+
+    async def pushed(self):
+        """The phone ping goes out beside the answer, so a slow box may still be at it."""
+        await asyncio.gather(*(task for task in server._pushes if task.get_loop() is asyncio.get_running_loop()))
 
     def lines(self):
         return [(m["role"], m["text"]) for m in db.messages_since(0)]
