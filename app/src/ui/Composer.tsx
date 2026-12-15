@@ -278,9 +278,9 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const shoot = async () => {
     setMenu(null);
     if (drafts.get(section).tiles.length >= PER_MESSAGE) return setSaid(S.attach.tooMany);
-    await drafts.picking(section);
+    await drafts.shooting(section);
     const out = await takePhoto();
-    void drafts.picking(null);
+    void drafts.shooting(null);
     if (out === "refused") setSaid(S.attach.cameraRefused);
     else if (out === "failed") setSaid(S.attach.cameraFailed);
     else if (out) drafts.attach(section, [out]);
@@ -289,9 +289,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
   const pick = async (from: "photos" | "files") => {
     setMenu(null);
     const room = Math.max(1, PER_MESSAGE - drafts.get(section).tiles.length);
-    await drafts.picking(section);
     const picked = await (from === "photos" ? pickPhotos(room) : pickFiles()).catch(() => []);
-    void drafts.picking(null);
     if (picked.length) drafts.attach(section, picked);
   };
 

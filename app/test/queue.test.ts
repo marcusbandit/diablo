@@ -477,13 +477,14 @@ describe("a draft on the phone", () => {
     d.write(MAIN, "half a thou");
     d.attach(MAIN, [picked("boat.png")]);
     await until(() => sendable(d.get(MAIN)));
-    await d.picking(MAIN);
+    await d.shooting(MAIN);
     await until(() => (p.disk as ReturnType<typeof memoryDisk>).data.get("drafts")?.includes("boat.png") ?? false);
     const again = drafts(e, p);
     expect(await again.load()).toHaveLength(1);
     expect(again.get(MAIN).text).toBe("half a thou");
     expect(again.get(MAIN).tiles[0]).toMatchObject({ name: "boat.png", state: "ready" });
-    expect(await again.pickedFor()).toBe(MAIN);
+    expect((await again.shotFor())?.section).toBe(MAIN);
+    expect(await d.shotFor()).toBeNull();
     again.take(MAIN);
     await Bun.sleep(5);
     const last = drafts(e, p);

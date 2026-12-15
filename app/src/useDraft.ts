@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { type Draft, Drafts } from "./drafts";
-import { pickedWhileAway } from "./pick";
+import { takenWhileAway } from "./pick";
 import { draftsDisk } from "./platform";
 import { engine } from "./useEngine";
 
@@ -18,11 +18,11 @@ engine.onForget = () => drafts.clear();
 /** Brings back his unsent messages, and the picture he took while Android had closed the app. Once, at the root. */
 export async function loadDrafts(): Promise<void> {
   const named = await drafts.load();
-  const section = await drafts.pickedFor();
-  const picked = await pickedWhileAway();
-  if (section != null) {
-    if (picked.length) drafts.attach(section, picked);
-    await drafts.picking(null);
+  const shot = await drafts.shotFor();
+  if (shot) {
+    const photo = takenWhileAway(shot.since);
+    if (photo) drafts.attach(shot.section, [photo]);
+    await drafts.shooting(null);
   }
   await engine.sweep(named);
 }

@@ -28,7 +28,7 @@ export type Keeping = {
 };
 
 const KEY = "drafts";
-const PICKING = "drafts:picking";
+const SHOOTING = "drafts:shooting";
 const SAVE_MS = 400;
 
 type Written = Record<string, { text: string; reply: ReplyLink | null; tiles: { name: string; type: string; size: number; picture: boolean; local: string; kept: Attached | null }[] }>;
@@ -54,6 +54,7 @@ export class Drafts {
   private listeners = new Set<() => void>();
   private next = 1;
   private loaded = false;
+  private shot = false;
   private going = 0;
   private line: (() => Promise<void>)[] = [];
 
@@ -91,14 +92,18 @@ export class Drafts {
     }
   }
 
-  /** Remembers which conversation he is picking something for, since Android may close the app behind the camera. */
-  async picking(section: string | null): Promise<void> {
+  /** Remembers which conversation the camera is open for and since when, as Android may close the app behind it. */
+  async shooting(section: string | null): Promise<void> {
     const disk = this.own?.disk;
-    if (disk) await (section == null ? disk.remove(PICKING) : disk.write(PICKING, section)).catch(() => undefined);
+    this.shot = true;
+    if (disk) await (section == null ? disk.remove(SHOOTING) : disk.write(SHOOTING, `${Date.now()} ${section}`)).catch(() => undefined);
   }
 
-  pickedFor(): Promise<string | null> {
-    return this.own?.disk?.read(PICKING).catch(() => null) ?? Promise.resolve(null);
+  /** The conversation the camera was open for when the app was closed. Null when this run of the app opened it, which hears by itself. */
+  async shotFor(): Promise<{ section: string; since: number } | null> {
+    const held = this.shot ? null : await this.own?.disk?.read(SHOOTING).catch(() => null);
+    const [, since, section] = held?.match(/^(\d+) (.+)$/) ?? [];
+    return section ? { section, since: Number(since) } : null;
   }
 
   clear() {
