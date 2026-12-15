@@ -866,6 +866,15 @@ class CallTest(HoldCase):
         self.hold.release(gap=0)
         self.assertEqual(self.desk.vol(7), 50000)
 
+    def test_joining_under_a_hold_counts_with_the_duck_switched_off(self):
+        self.duck.configure({"on": False})
+        self.desk.add(7, "vesktop", 50000)
+        self.hold.acquire()
+        self.assertEqual(self.desk.vol(7), 10000)
+        self.call(7)
+        self.talk()
+        self.assertEqual(self.desk.vol(7), 50000)
+
     def test_discord_goes_down_again_once_the_call_is_over(self):
         self.desk.add(7, "vesktop", 50000)
         self.call(7)

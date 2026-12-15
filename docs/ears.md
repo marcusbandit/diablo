@@ -92,8 +92,8 @@ the score of every 80 ms lands in logcat under DiabloWake.
    the end more than 30 s before the next reply began opens nothing; the 30 s count from his
    last word, so a long read-out keeps its question. `quiet tell` lines never open it.
    `ears.follow_s` is only the switch now: 0 turns both off. On a Discord call, the mic does not
-   reopen when he is already talking as the reply ends: that is to the people on the call. The name
-   still works, and so does an answer he starts after the reply.
+   reopen when he is already talking as the reply ends: that is to the people on the call, and
+   the name is how he answers then. When he is quiet as the reply ends, the mic reopens as always.
 
 ### His words while he says them
 
@@ -707,7 +707,7 @@ neither is an app his gvoice rules mark "nothing".
 
 Discord in a call is left alone too, by the duck and by the holds: no dim, no mute, no pause, while
 he talks to Diablo and while a reply plays. A Discord client that holds a microphone is in a call.
-Joining one mid-conversation brings Discord back up at the next look, and without a call it goes
+Joining one mid-conversation brings a turned down Discord back up at the next look, and without a call it goes
 down like any other app.
 
 - It never writes the volume pactl and the mixer show. WirePlumber saves that one per app and

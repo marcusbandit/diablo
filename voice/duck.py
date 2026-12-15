@@ -497,11 +497,23 @@ class Ducker:
             self.spared = set()
             self.resumed = set()
             self.cfg = settings(self.config_file)
+        if wanted:
+            self._free_call()
         if wanted and self.cfg["on"] and not self.suspended:
             self._sweep()
         elif not wanted and not self.held and (self.checked_at is None or self.clock() - self.checked_at >= (2.0 if self.legacy else CHECK_S)):
             self.checked_at = self.clock()
             self.check()
+
+    def _free_call(self):
+        """A hold's dim of Discord goes when he joins a call, whatever the duck's own settings."""
+        foreign = self.foreign() or set()
+        if not foreign:
+            return
+        for stream in self.backend.streams() or []:
+            if stream.get("call") and stream["index"] in foreign and any(
+                    v - s > SLACK for s, v in zip(stream.get("soft") or [], stream["volume"])):
+                self.backend.set_soft(stream["index"], stream["volume"])
 
     def _sweep(self):
         streams = self.backend.streams()
@@ -530,9 +542,6 @@ class Ducker:
             # So the duck says its level again on every look.
             self.backend.set_soft(index, entry["to"])
         foreign = self.foreign() or set()
-        for index in calls & foreign:
-            if any(v - s > SLACK for s, v in zip(live[index].get("soft") or [], live[index]["volume"])):
-                self.backend.set_soft(index, live[index]["volume"])
         moves = []
         for stream in streams:
             index, volume = stream["index"], stream["volume"]
@@ -549,8 +558,8 @@ class Ducker:
             log.info("turned down %s", ", ".join(self.held[i]["name"] or str(i) for i, _, _ in moves))
 
     def _takes(self, stream):
-        """A stream the duck turns down: not his, not a call he is in, not one he moved, not one his gvoice rules keep
-        playing, not one spared because its player was just resumed."""
+        """A stream the duck turns down: not his, not a call he is in, not one he moved, not one his
+        gvoice rules keep playing, not one spared because its player was just resumed."""
         if own(stream) or stream.get("call") or stream["index"] in self.his or not stream["volume"]:
             return False
         exempt = [m for m in self.exempt() or [] if m]
