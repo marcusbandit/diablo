@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/roll.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const roll = new Function(`${source}; return { merge, roundStart, keeps, faded, closing, stack, corners, indent, sentAway };`)();
+const roll = new Function(`${source}; return { merge, markOf, age, LINGER_MS, roundStart, keeps, faded, closing, stack, corners, indent, sentAway };`)();
 
 const words = (id, at) => ({ id, at, kind: "words" });
 const reply = (id, at, more = {}) => ({ id, at, kind: "reply", persona: "diablo", ...more });
@@ -165,4 +165,77 @@ test("sent away, that one's replies leave the conversation and the old words wit
     assert.equal(roll.sentAway({ ...words("w", 40), to: "milim" }, away, false), true);
     assert.equal(roll.sentAway({ ...words("w", 40), to: "diablo" }, away, false), false, "said to the other one");
     assert.equal(roll.sentAway({ ...words("w", 40), to: "milim" }, away, true), false);
+});
+
+const live = card => ({ id: card.id, at: card.at, card, live: true });
+const past = card => ({ id: card.id, at: card.at, card, live: false });
+const linger = [3000, 2000, 1000];
+
+function run(entries, ms, held) {
+    let got = roll.age({}, entries, 500, held, linger);
+    for (let t = 500; t <= ms; t += 500)
+        got = roll.age(got.ages, entries, 500, held, linger);
+    return got;
+}
+
+test("older bubbles run out on their own, the oldest first, and the newest never does", () => {
+    const entries = [past(reply("a", 1)), past(reply("b", 2)), past(reply("c", 3)), past(reply("d", 4))];
+    assert.deepEqual(run(entries, 500).spent, []);
+    assert.deepEqual(run(entries, 1000).spent, ["a"]);
+    assert.deepEqual(run(entries, 2000).spent, ["a", "b"]);
+    assert.deepEqual(run(entries, 60000).spent, ["a", "b", "c"]);
+});
+
+test("the real timings leave an older line 20 to 40 seconds, longest just above the newest", () => {
+    assert.ok(roll.LINGER_MS.every(ms => ms >= 20000 && ms <= 40000));
+    assert.deepEqual([...roll.LINGER_MS].sort((a, b) => b - a), roll.LINGER_MS);
+});
+
+test("what waits on him stays as long as it is pending", () => {
+    const waiting = [
+        live({ id: "call", at: 1, kind: "call" }),
+        live({ id: "remind", at: 2, kind: "reminder" }),
+        live({ id: "coach", at: 3, kind: "practice" }),
+        live(reply("ask", 4, { question: "q1", choices: ["Yes", "No"] })),
+        live(reply("run", 5, { code: [{ text: "ls", run: true }] })),
+        live(reply("typing", 6, { growing: true })),
+        live(reply("saying", 7, { spoken: "speaking" })),
+        live(reply("busy", 8)),
+    ];
+    const entries = [...waiting, live(reply("new", 9))];
+    assert.deepEqual(run(entries, 60000, card => card.id === "busy").spent, []);
+});
+
+test("in coach mode the old replies leave while the practice card stays", () => {
+    const entries = [past(words("w", 1)), live({ id: "coach", at: 2, kind: "practice" }), past(reply("r1", 3)), past(reply("r2", 4))];
+    assert.deepEqual(run(entries, 60000).spent, ["w", "r1", "r2"]);
+});
+
+test("what he said stays while the reply to it is still coming", () => {
+    const entries = [past(reply("old", 1)), live(words("w", 2)), live(reply("r", 3, { spoken: "speaking" }))];
+    assert.deepEqual(run(entries, 60000).spent, ["old"]);
+});
+
+test("what he said stays while he is still being thought about", () => {
+    const entries = [past(words("w", 1)), live(reply("ack", 2))];
+    assert.deepEqual(run(entries, 60000).spent, ["w"]);
+    let got = roll.age({}, entries, 500, null, linger, true);
+    got = roll.age(got.ages, entries, 60000, null, linger, true);
+    assert.deepEqual(got.spent, []);
+});
+
+test("a bubble that changes starts its wait again, one that only went into history does not", () => {
+    const first = [live(reply("a", 1, { growing: false })), live(reply("b", 2))];
+    let got = run(first, 1500);
+    got = roll.age(got.ages, [past(reply("a", 1, { growing: false })), first[1]], 500, null, linger);
+    assert.equal(got.ages.a.t, 2000);
+    got = roll.age(got.ages, [live(reply("a", 1, { big: "more" })), first[1]], 500, null, linger);
+    assert.equal(got.ages.a.t, 0);
+});
+
+test("a bubble that faded away stays away until it says something new", () => {
+    const card = reply("a", 1);
+    const gone = { a: roll.markOf(card) };
+    assert.deepEqual(ids(roll.merge([], [card, reply("b", 2)], null, gone)), ["b"]);
+    assert.deepEqual(ids(roll.merge([], [reply("a", 1, { big: "more" }), reply("b", 2)], null, gone)), ["a", "b"]);
 });

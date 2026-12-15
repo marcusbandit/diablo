@@ -95,7 +95,7 @@ Window {
     }
 
     // Output as CommandRun.qml keeps it, part way through or ended as the scene says.
-    readonly property var sampleRuns: ({ unopened: {}, runs: win.s.run ? { "a/0": { phase: win.s.run, rows: sampleRows, why: 0 } } : {} })
+    readonly property var sampleRuns: ({ unopened: {}, holds: id => id === "a" && win.s.run === "running", runs: win.s.run ? { "a/0": { phase: win.s.run, rows: sampleRows, why: 0 } } : {} })
     Component.onCompleted: {
         for (let i = 1; i <= 24; i++)
             sampleRows.append({ html: i % 5 === 0 ? `<span style="color:#d6bb70">warning</span>: skipping <span style="color:#77bdee;font-weight:600">picture-${i}.png</span>, already there`
