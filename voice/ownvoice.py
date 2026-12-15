@@ -324,7 +324,7 @@ class Voice:
             return self._lean(score >= self.minimum - MARGIN, score >= self.minimum - MARGIN - DOUBT)
         # Both have to say someone else: a window that is half him scores low against his
         # windows but stays high against talk.npy.
-        near = float(self.mine @ emb) / (np.linalg.norm(self.mine) + 1e-9)
+        near = float(self.mine @ emb) / (float(np.linalg.norm(self.mine)) + 1e-9)
         self.low = round(near, 2) if self.low is None else min(self.low, round(near, 2))
         bar = min(self.minimum + TALK_OVER, SURE) - slack
         return self._lean(near >= TURN_MIN - sound or score >= bar, near >= TURN_DOUBT - sound)
