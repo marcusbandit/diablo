@@ -600,6 +600,12 @@ def put_off(cfg, minutes=0):
     return not ASKED[0] and allowed_from(cfg, back) > back
 
 
+def later():
+    """Put the card away until the quiet hours end, for the daemon to book."""
+    WAITS_FOR_OPENING[0] = True
+    return LATER
+
+
 did = catalog.did
 
 
@@ -1009,6 +1015,7 @@ def overlay(args, env=None, stop=None):
 
 ASKED = [False]
 LATER = json.dumps({"result": "later"})
+WAITS_FOR_OPENING = [False]
 SNOOZED_NEXT = "Back in {m} min: {name}"
 
 
@@ -1030,7 +1037,7 @@ def rest_through_snoozes(seconds, rest_args, env, stop, cfg=None):
     while minutes := snooze_of(text):
         print(f"pushup: rest snoozed for {minutes} min", flush=True)
         if cfg and put_off(cfg, minutes):
-            return LATER
+            return later()
         text = overlay(["--rest-for", str(minutes * 60), *rest_args], env, stop=stop)
     return text
 
@@ -1041,8 +1048,8 @@ RESTART_GRACE = 30  # systemd takes ten seconds to bring a crashed daemon back
 def step_aside(answer, env, stop, cfg, exercise, paused, waits):
     """He asked for a moment to pause the game himself, or to play a match out. The game gets the screen
     back at once, a corner countdown runs, and the same card returns. Nothing is logged: the set is
-    still owed. Returns the arguments that put the card back as he left it, None when the lock ended it, LATER when the
-    quiet hours began meanwhile."""
+    still owed. Returns the arguments that put the card back as he left it, None when the lock ended it, LATER when he
+    snoozed it into the quiet hours."""
     way = "match" if answer.get("way") == "match" else "pause"
     waits[way] += 1
     wake_game(paused)
@@ -1061,8 +1068,8 @@ def step_aside(answer, env, stop, cfg, exercise, paused, waits):
             if stop and stop():
                 return None
         seconds = snooze_of(said) * 60  # snoozed by voice: that many minutes instead
-        if not parse_answer(said).get("early") and put_off(cfg, seconds / 60):
-            return LATER
+        if seconds and put_off(cfg, seconds / 60):
+            return later()
     back = []
     if isinstance(answer.get("at"), int):
         back += ["--swap", str(answer["at"])]
@@ -1116,7 +1123,7 @@ def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
         print(f"pushup: {exercise} snoozed for {minutes} min", flush=True)
         while minutes:
             if put_off(cfg, minutes):
-                return LATER
+                return later()
             bubble = overlay(["--rest-for", str(minutes * 60), "--snoozed", "--next", SNOOZED_NEXT.format(m=minutes, name=name),
                               "--about", exercise, "--spice", cfg["spice"], "--arm-delay", "0.5"], env, stop=stop)
             minutes = snooze_of(bubble)
@@ -1125,7 +1132,7 @@ def through_snoozes(args, env, stop, cfg, exercise, paused, waits=None):
         if parse_answer(bubble).get("result") != "rested":
             return json.dumps({"result": "pass", "exercise": exercise})
         if not parse_answer(bubble).get("early") and put_off(cfg):
-            return LATER
+            return later()
         paused.extend(pause_all(cfg, env))
         play_sound(cfg)
 
@@ -2252,7 +2259,7 @@ def due_after_start(cfg, entries, now):
     """When the first card after a start comes: where it was already due, else the usual gap after the
     last card, and soon after he sits down when that has passed. A restart never makes the gap longer."""
     held, last = read_float(NEXT_DUE), last_card(entries, now)
-    if held > now and held <= max(last, now) + longest_gap(cfg):
+    if held > now and (held <= max(last, now) + longest_gap(cfg) or held == opening(cfg, now)):
         return held
     if last < held <= now:
         return now + settle(cfg)
@@ -2322,14 +2329,17 @@ def cmd_daemon(_):
         last_tick = now
         if inbox_moved():
             refresh_overview()
-        cfg = load_config()  # `pushup challenge` changes it while this runs
+        before, cfg = cfg, load_config()  # `pushup challenge` changes it while this runs
         set_day_end(cfg)
         written = read_float(NEXT_DUE)
         if written and abs(written - due) > 1:
             due = written  # moved from outside, by `pushup challenge start`
         if pacing(cfg) != paced:
             paced = pacing(cfg)
-            due = book(max(now + 60, last_card(read_log(), now) + next_interval(cfg, session=ran)))
+            if due == opening(before, now) and allowed_from(before, now) == now:
+                due = book(min(due, opening(cfg, now)))
+            else:
+                due = book(max(now + 60, last_card(read_log(), now) + next_interval(cfg, session=ran)))
             print(f"pushup: the spacing changed, next set at {fmt_clock(due)}", flush=True)
         if allowed_from(cfg, max(due, now)) > max(due, now):
             due = book(max(due, now))
@@ -2390,7 +2400,7 @@ def cmd_daemon(_):
             continue
         if rest:
             print(f"pushup: rest day after {rest}, a stretch instead", flush=True)
-        SESSION_RAN[0], ASKED[0] = False, forced
+        SESSION_RAN[0], ASKED[0], WAITS_FOR_OPENING[0] = False, forced, False
         result = remind(cfg, rest=rest)
         last_tick = time.time()
         quiet_at = 0.0
@@ -2400,7 +2410,7 @@ def cmd_daemon(_):
             print("pushup: locked with the card up, closed it", flush=True)
             continue
         ran = SESSION_RAN[0]
-        due = book(opening(cfg, last_tick) if result == "put off" else last_tick + next_interval(cfg, session=ran, rest=bool(rest)))
+        due = book(opening(cfg, last_tick) if WAITS_FOR_OPENING[0] else last_tick + next_interval(cfg, session=ran, rest=bool(rest)))
         print(f"pushup: {result}, next set at {fmt_clock(due)}", flush=True)
 
 

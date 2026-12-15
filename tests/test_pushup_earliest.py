@@ -195,12 +195,40 @@ class TestSnoozes(EarliestCase):
         self.assertLess(shown[0], 3)
         self.assertGreaterEqual(shown[1], 12)
 
-    def test_a_match_that_runs_past_the_days_end_puts_the_card_off(self):
+    def test_a_card_sent_aside_for_a_game_comes_back_unless_he_snoozes_it(self):
         desk = self.desk(2.95)
         m = desk.m
+
+        def aside():
+            return m.step_aside({"way": "match"}, None, None, m.load_config(), "squats", [], {"pause": 0, "match": 0})
+
         with mock.patch.object(m, "wake_game", lambda *_: None):
-            back = m.step_aside({"way": "match"}, None, None, m.load_config(), "squats", [], {"pause": 0, "match": 0})
-        self.assertEqual(back, m.LATER)
+            self.assertEqual(aside(), [])
+            m.overlay = lambda *_a, **_k: json.dumps({"result": "snooze", "minutes": 30})
+            self.assertEqual(aside(), m.LATER)
+
+    def test_a_restart_or_a_new_spacing_in_the_night_keeps_it_put_off(self):
+        desk = self.desk(2.1)
+        self.had(desk, 120)
+        desk.m.write_text(desk.m.NEXT_DUE, str(at(0, 12)))
+        shown = self.clock(desk, 10.5, [(5, lambda: desk.m.save_config({**desk.m.load_config(), "session_every_max": 50}))])
+        self.opens_once(shown)
+
+    def test_a_rest_snoozed_into_them_brings_no_card_that_night(self):
+        desk = self.desk(1.1, sets=3, stretching=False)
+        desk.m.write_text(desk.m.NEXT_DUE, str(desk.now + MINUTE))
+        self.had(desk, 30)
+        overlay = desk.m.overlay
+
+        def snoozed(args, env=None, stop=None):
+            if "--rest-for" in args and len(desk.cards) == 1:
+                return json.dumps({"result": "snooze", "minutes": 120})
+            return overlay(args, env, stop)
+
+        desk.m.overlay = snoozed
+        shown = self.clock(desk, 11.2, real=True)
+        self.assertLess(shown[0], 2)
+        self.assertGreaterEqual(shown[1], 12)
 
     def test_what_he_hears_names_the_time_it_comes_back(self):
         self.assertEqual(cardwords.spoken({"said": "snoozed", "m": 30, "back_at": "12:00"}), "Snoozed. Back at 12:00.")
@@ -228,6 +256,8 @@ class TestByVoice(ModuleCase):
             slots = workout.plan_slots(now, 3)
             self.assertEqual(len({slot["at"][:10] for slot in slots}), 3)
             self.assertTrue(all(slot["at"][11:] >= earliest for slot in slots), slots)
+            times = [dt.datetime.fromisoformat(slot["at"]) for slot in slots]
+            self.assertTrue(all(b - a >= dt.timedelta(hours=1) for a, b in zip(times, times[1:])), slots)
 
     def test_the_pace_counts_from_the_earliest_time(self):
         day = dt.datetime(2026, 3, 2)

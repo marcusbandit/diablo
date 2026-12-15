@@ -860,11 +860,12 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     span = (end.hour * 60 + end.minute) - (begin.hour * 60 + begin.minute)
     if span < 60:
         begin, span = dt.time(10), 600
+    count = per_day
     earliest = dt.time.fromisoformat(clock_text((overview() or {}).get("earliest")) or "00:00")
     if earliest > begin:
         first = earliest.hour * 60 + earliest.minute
         span = min(max(60, begin.hour * 60 + begin.minute + span - first), max(0, 1425 - first))
-        begin = earliest
+        begin, count = earliest, max(1, min(per_day, span // 60))
     week = (overview() or {}).get("plan", {}).get("week")
     week = week if isinstance(week, dict) else {}
     have = recent(lines, tail, limit=20)
@@ -881,8 +882,8 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
         timed_moves = set((planned or {}).get("timed") or [])
         if not planned and WEEKDAYS[day.weekday()] == rest:
             continue
-        for index in range(per_day):
-            minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / per_day / 15) * 15
+        for index in range(count):
+            minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / count / 15) * 15
             at = dt.datetime.combine(day, dt.time(minute // 60 % 24, minute % 60))
             if at < now_dt + dt.timedelta(minutes=30):
                 continue

@@ -97,7 +97,8 @@ overlay layer, so it lands on top of fullscreen video and games.
   A restart keeps the time the next card was due, and a new spacing in the config moves it at once.
 - No card comes up by itself from `day_ends` (03:00) until `earliest` (12:00). One due in between, overdue after a
   start or an unlock, or snoozed into those hours comes once at 12:00, and a session under way ends when its rest is
-  snoozed into them. A session still running at 03:00 is finished. A card you ask for (`pushup now`, the launcher, a set
+  snoozed into them. A session still running at 03:00 is finished,
+  and a card sent aside for a game comes back. A card you ask for (`pushup now`, the launcher, a set
   said to Diablo) opens at any hour, and so does its snooze. `pushup earliest 10:00` moves it; a time no later than
   `day_ends` leaves no quiet hours.
 - The card leads with the move's name and one line on how to do it. The coach's line sits small
