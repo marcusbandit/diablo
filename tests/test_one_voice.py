@@ -383,6 +383,15 @@ class TestSlots(unittest.TestCase):
         self.assertFalse(started.wait(0.1))
         self.assertTrue(started.wait(2))
 
+    def test_nothing_made_ahead_starts_beside_a_spoken_line_tried_again(self):
+        spoken = slots.Turn()
+        self.places.rest(spoken, 0)
+        self.assertTrue(self.hold("spoken", spoken).wait(2))
+        started = self.hold("ahead", slots.Turn(ahead=True))
+        self.assertFalse(started.wait(0.1))
+        self.free.set()
+        self.assertTrue(started.wait(2))
+
 
 class TestBank(unittest.TestCase):
     def test_the_bank_of_acknowledgements_is_made_behind_spoken_lines(self):

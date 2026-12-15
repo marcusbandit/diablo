@@ -2,7 +2,9 @@
 
 Fish Audio counts requests in flight per account and answers 429 past its limit (hub/fishaudio.py).
 Every line this process has spoken takes a place here first. A line made ahead of time waits while a spoken
-one does, and never takes the last `spare` places, so a line asked for now starts now.
+one does, and never takes the last `spare` places, so a line asked for now starts now. Once a spoken line has
+been refused, nothing made ahead starts until it is said, so its next try never races one for the place another
+box left free.
 """
 
 import contextlib
@@ -15,11 +17,13 @@ class Dropped(Exception):
 
 
 class Turn:
-    """One line's claim on a place. ahead marks one made before anybody asked to hear it."""
+    """One line's claim on a place. ahead marks one made before anybody asked to hear it, pressed one that
+    was refused and is being tried again."""
 
     def __init__(self, ahead=False):
         self.ahead = ahead
         self.dropped = False
+        self.pressed = False
 
 
 class Slots:
@@ -37,6 +41,7 @@ class Slots:
         if not turn.ahead:
             return True
         return (all(each.ahead for each in (*self._queue, *self._resting))
+                and not any(each.pressed and not each.ahead for each in self._running)
                 and sum(each.ahead for each in self._running) < self.size - self.spare)
 
     @contextlib.contextmanager
@@ -63,9 +68,10 @@ class Slots:
 
     def rest(self, turn, seconds):
         """Waits before the turn's next try, its place given up meanwhile. No line made ahead starts
-        while a spoken one rests."""
+        while a spoken one rests, nor while it tries again."""
         until = self._clock() + seconds
         with self._changed:
+            turn.pressed = True
             self._resting.append(turn)
             try:
                 while not turn.dropped and (left := until - self._clock()) > 0:
