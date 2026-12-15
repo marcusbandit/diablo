@@ -157,6 +157,7 @@ class LiveWords:
         if coach or japanese:
             self.asks["said"] = str(said or "")
         self.shows = shows
+        self.caught = None
         self._connect, self._send = connect, send or hubclient.live_words
         self._blocks = queue.Queue(QUEUED)
         self._lead, self._lead_n = [], 0
@@ -166,7 +167,10 @@ class LiveWords:
 
     def feed(self, block, speech=True, spoke=True):
         """A block of the turn, from the mic loop. Nothing is written down before there is speech in it,
-        and nothing is sent before `spoke`, when record() itself takes it for talk."""
+        and nothing is sent before `spoke`, when record() itself takes it for talk. caught, a caught.Line, keeps
+        every block whatever becomes of the words."""
+        if self.caught is not None:
+            self.caught.feed(block, spoke)
         if self._over or self._behind:
             return
         if spoke and not self._spoke:
@@ -196,7 +200,10 @@ class LiveWords:
     def drop(self, text="", noise=False):
         """The turn came to nothing. What he said is kept by the hub, as text when there is a full transcription of it,
         and only noise goes away. Nothing happens once the words are handed over."""
-        if self._end() and self._sent:
+        ours = self._end()
+        if ours and self.caught is not None:
+            self.caught.done()
+        if ours and self._sent:
             threading.Thread(target=self._leave, args=(str(text or "").strip() or self._text, noise), name="livewords-drop", daemon=True).start()
 
     def _end(self):
@@ -255,6 +262,8 @@ class LiveWords:
                     with self._new:
                         self._text = text if reading.get("revise") else grown(self._text, text)
                         self._new.notify_all()
+                    if self.caught is not None:
+                        self.caught.words(self._text)
         except (OSError, ValueError, AttributeError):
             pass
 

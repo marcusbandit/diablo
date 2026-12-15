@@ -605,7 +605,7 @@ def early_sure(found):
 
 def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_speech_s=NO_SPEECH_S, tl=None,
            early=None, interrupt=None, interrupt_quiet_s=INTERRUPT_QUIET_S, judge=None, ends=None,
-           early_talk_s=None, noise=stt.is_noise, live=None):
+           early_talk_s=None, noise=stt.is_noise, live=None, line=None):
     """Audio from `after` (a monotonic time) until he has finished.
 
     A quiet of ears.silence_s ends the turn when the words so far read as finished, and
@@ -624,7 +624,8 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
     other people's talk is cut from the audio the probe and the caller get.
     ends(quiet, text), when given, decides the end in place of endturn.decide, early_talk_s is how much
     talk early still reads, and noise(text) names words early never gets.
-    live, a livewords.LiveWords, is handed every block as well, for the words on the screens.
+    live, a livewords.LiveWords, is handed every block as well, for the words on the screens, and keeps the line
+    through a crash; line, a caught.Line, does only that, for a recording with no live words.
     """
     policy = endturn.Policy.from_cfg(cfg)
     early_talk_s = EARLY_TALK_S if early_talk_s is None else early_talk_s
@@ -636,6 +637,8 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
         pending = pieces[0].copy()
         if live is not None:
             live.feed(pieces[0], speech=False, spoke=False)
+        if line is not None:
+            line.feed(pieces[0], spoke=False)
     spoke, quiet_s, heard_s, began = False, 0.0, 0.0, time.monotonic()
     # The cap on a turn counts from his first word: in speech control the ears may wait long
     # before he talks, and a cap from the start cut "Create a thread in T3 Code that makes it
@@ -710,9 +713,13 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
                     spoke = True
             else:
                 quiet_s += step
-        if live is not None:
-            live.feed(block if mine or not talk else np.zeros_like(block), speech=mine,
-                      spoke=spoke and (judge is None or judge.his_seconds() >= 0.2))
+        if live is not None or line is not None:
+            his_block = block if mine or not talk else np.zeros_like(block)
+            his_talk = spoke and (judge is None or judge.his_seconds() >= 0.2)
+            if live is not None:
+                live.feed(his_block, speech=mine, spoke=his_talk)
+            if line is not None:
+                line.feed(his_block, spoke=his_talk)
         quiet, talk_s = quiet_s, heard_s
         if judge is not None:
             if judge.version != seen:
@@ -865,6 +872,9 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     if recent:
         # What he just had Diablo do by voice: "down to 40" after three quieters is the volume.
         context = list(context or []) + ["Just done by voice, oldest first: " + "; ".join(recent)]
+    cut = take_cut()
+    if cut:
+        context = list(context or []) + [cut]
     if context:
         body["context"] = list(context)
     if shot and surroundings.points_at_screen(text):
@@ -883,6 +893,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         timeout=httpx.Timeout(600, read=TURN_READ_S),
     ) as response:
         response.raise_for_status()
+        caught.handled(body["client_id"])
         if "ndjson" not in response.headers.get("content-type", ""):
             response.read()
             found = response.json()
@@ -2311,12 +2322,15 @@ def own_voice(cfg, tap=None, slack=0.0):
     return ownvoice.for_turn(cfg, slack=slack, sound=lambda since, until: sound_slack(tap, since=since, until=until))
 
 
-def live_words(cfg, tl, **more):
+def live_words(cfg, tl, slack=0.0, **more):
     """His words on the screens while he says them (voice/livewords.py), kept on the turn's Timeline so
     they end with it: answer_words hands them to the chat request, and after anything else the hub keeps them unless they
     were noise or somebody else's."""
     coached = more.get("section") == "practice" or coach.coaching(cfg.get)
-    tl.live = livewords.LiveWords(cfg, persona=tl.info.get("persona") or ADDRESSED["persona"], coach=coached, **more)
+    persona = tl.info.get("persona") or ADDRESSED["persona"]
+    tl.live = livewords.LiveWords(cfg, persona=persona, coach=coached, **more)
+    tl.live.caught = caught.Line(tl.live.id, kind=str(tl.info.get("kind") or "wake"), persona=persona,
+                                 section=more.get("section") or "diablo", slack=slack)
     return tl.live
 
 
@@ -2714,7 +2728,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
                        early=lambda words: None if answer_to is not None and not opens_request(words) else
                        early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop),
-                       judge=own_voice(cfg, tap, slack), live=live_words(cfg, tl),
+                       judge=own_voice(cfg, tap, slack), live=live_words(cfg, tl, slack=slack),
                        **({"no_speech_s": window} if window else {}))
         audio, spoke = heard
     if not spoke:
