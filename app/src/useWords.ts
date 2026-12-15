@@ -10,8 +10,12 @@ const SETTLE_MS = 300;
 const version = () => cuts.version;
 
 /** The words of several texts, as the hub cut them, each null until they are known or when there is no Japanese in it. */
+const none = () => () => undefined;
+const zero = () => 0;
+
 export function useCutsOf(texts: string[]): (Cut[] | null)[] {
-  useSyncExternalStore(cuts.subscribe, version, version);
+  const japanese = texts.some((t) => t && hasJapanese(t));
+  const seen = useSyncExternalStore(japanese ? cuts.subscribe : none, japanese ? version : zero, japanese ? version : zero);
   const key = texts.join("\u0000");
   useEffect(() => {
     const wanted = texts.filter((t) => t && hasJapanese(t) && !cuts.get(t));
@@ -19,7 +23,10 @@ export function useCutsOf(texts: string[]): (Cut[] | null)[] {
     const wait = setTimeout(() => wanted.forEach((t) => cuts.want(t)), SETTLE_MS);
     return () => clearTimeout(wait);
   }, [key]);
-  return texts.map((t) => (t && hasJapanese(t) ? (cuts.get(t) ?? null) : null)).map((c) => (c?.length ? c : null));
+  return useMemo(
+    () => texts.map((t) => (t && hasJapanese(t) ? (cuts.get(t) ?? null) : null)).map((c) => (c?.length ? c : null)),
+    [key, seen],
+  );
 }
 
 export function useCuts(text: string): Cut[] | null {

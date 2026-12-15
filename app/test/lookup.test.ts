@@ -92,7 +92,7 @@ describe("where the popup goes", () => {
     expect(place({ x: 200, y: 700 }, popup, screen).top).toBe(486);
     const tall = place({ x: 200, y: 150 }, { w: 300, h: 290 }, { w: 400, h: 300 });
     expect(tall.top).toBeGreaterThanOrEqual(12);
-    expect(tall.top + 290).toBeLessThanOrEqual(300 - 0 + 290);
+    expect(tall.top).toBe(12);
   });
 
   test("at a narrow and a wide screen it is always inside", () => {
@@ -121,6 +121,15 @@ describe("asking the hub for words", () => {
     expect(all.get("天気はいい")?.map((c) => c.surface)).toEqual(["天気", "は", "いい"]);
     expect(all.get("hello")).toEqual([]);
     expect(all.version).toBe(1);
+  });
+
+  test("a text the hub left out of its answer is not kept as having no words", async () => {
+    const short = new Cuts(async (texts) => texts.slice(0, 1).map((t) => fakeWords(t)), 0, { now: () => 0, later });
+    short.want("天気");
+    short.want("本");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(short.get("天気")?.length).toBeGreaterThan(0);
+    expect(short.get("本")).toBeUndefined();
   });
 
   test("a hub that cannot cut words is not asked again for a while, and an error is tried later", async () => {

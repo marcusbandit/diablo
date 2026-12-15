@@ -176,11 +176,17 @@ export class Cuts {
           back(NO_READER_MS);
           continue;
         }
+        const missing: string[] = [];
         batch.forEach((t, i) => {
-          this.keep(t, readCuts(found[i], t));
           this.asking.delete(t);
+          if (found[i] === undefined) return void missing.push(t);
+          this.keep(t, readCuts(found[i], t));
+          changed = true;
         });
-        changed = true;
+        if (missing.length) {
+          for (const t of missing) this.queued.add(t);
+          this.quietUntil = this.clock.now() + RETRY_MS;
+        }
       } catch {
         back(RETRY_MS);
       }

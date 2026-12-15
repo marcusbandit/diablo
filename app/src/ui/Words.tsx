@@ -95,9 +95,9 @@ function Card({ cut }: { cut: Cut }) {
 export function WordPopupHost() {
   const opened = useOpened();
   const screen = useWindowDimensions();
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [measured, setSize] = useState<{ n: number; w: number; h: number } | null>(null);
   const n = opened?.n ?? 0;
-  useEffect(() => setSize(null), [n]);
+  const size = measured?.n === n ? measured : null;
   useEffect(() => {
     if (!opened) return;
     if (Platform.OS === "web") {
@@ -116,7 +116,7 @@ export function WordPopupHost() {
       <Pressable onPress={() => popup.close()} accessibilityRole="button" accessibilityLabel={T.wordClose} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />
       <View
         key={n}
-        onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+        onLayout={(e) => setSize({ n, w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         style={{
           position: "absolute",
           left: at.left,

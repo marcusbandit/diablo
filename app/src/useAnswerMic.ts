@@ -30,6 +30,7 @@ export function useAnswerMic(speaking: boolean, onText: (text: string) => void) 
   const [now, send] = useReducer(step, speaking ? ({ phase: "ready" } as Mic) : MIC_OFF);
   const [said, setSaid] = useState<Said>(null);
   const live = useRef<Listen | null>(null);
+  const wanted = useRef(0);
   const text = useRef(onText);
   text.current = onText;
   const saying = useSyncExternalStore(ears.saying.subscribe, ears.saying.get, () => false);
@@ -37,6 +38,7 @@ export function useAnswerMic(speaking: boolean, onText: (text: string) => void) 
   useEffect(() => {
     send({ kind: "speaking", on: speaking });
     if (!speaking) {
+      wanted.current++;
       live.current?.stop();
       live.current = null;
     }
@@ -44,6 +46,7 @@ export function useAnswerMic(speaking: boolean, onText: (text: string) => void) 
 
   useEffect(
     () => () => {
+      wanted.current++;
       live.current?.stop();
       live.current = null;
     },
@@ -59,10 +62,13 @@ export function useAnswerMic(speaking: boolean, onText: (text: string) => void) 
   const start = useCallback(async () => {
     setSaid(null);
     send({ kind: "tap" });
+    const mine = ++wanted.current;
     const answer = await ears.allowed();
+    if (mine !== wanted.current) return;
     send({ kind: "permission", answer });
     if (answer !== "yes") return;
     await quiet();
+    if (mine !== wanted.current) return;
     ears.hush();
     live.current = ears.hear({
       heard: (phase, heard) => send({ kind: "heard", phase, text: heard }),
@@ -86,6 +92,7 @@ export function useAnswerMic(speaking: boolean, onText: (text: string) => void) 
   }, [now.phase, saying, start]);
 
   const cancel = useCallback(() => {
+    wanted.current++;
     live.current?.stop();
     live.current = null;
     send({ kind: "stop" });

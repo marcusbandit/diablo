@@ -8,7 +8,7 @@ POST /v1/japanese/word for the one word he taps (docs/api.md, "Japanese words").
 A meaning is only ever looked up, never made: his own words first, then the words of the practice lines that ship
 with the hub, by the word as written and then by its dictionary form. A pitch accent comes from hub/pitch.py, kept
 from before or worked out once in a short process of its own, and a word Open JTalk does not know has none. Nothing
-here writes to the database or counts as a try at a word.
+here writes to the database or counts as a try at a word. The pitch cache is the one thing a lookup may keep.
 """
 
 import logging

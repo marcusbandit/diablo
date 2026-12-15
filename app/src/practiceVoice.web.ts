@@ -46,7 +46,7 @@ function hear(on: Hear): Listen {
       void context.close();
       if (!live) return;
       if (cancelled) return void on.done("", null);
-      if (unheard || !end.spoke) return void on.done("", "I did not hear anything.");
+      if (unheard || !end.spoke) return void on.done("", null);
       on.heard("thinking", "");
       const text = await engine.transcribe(encodeWav(pieces));
       if (live) on.done(text ?? "", text == null ? "I could not make that out." : null);
@@ -69,13 +69,14 @@ function hear(on: Hear): Listen {
     finish: () => sendNow(),
     stop: () => {
       if (!live) return;
-      cancelNow();
       live = false;
+      cancelNow();
     },
   };
 }
 
 let audio: HTMLAudioElement | null = null;
+let url: string | null = null;
 const listeners = new Set<() => void>();
 let playing = false;
 const set = (on: boolean) => {
@@ -92,6 +93,8 @@ const hush = () => {
     audio.src = "";
     audio = null;
   }
+  if (url) URL.revokeObjectURL(url);
+  url = null;
   set(false);
 };
 
@@ -102,7 +105,8 @@ async function say(text: string, persona: string | null) {
   const wav = await engine.speech(text, persona);
   if (mine !== turn) return;
   if (!wav) return set(false);
-  const next = new Audio(URL.createObjectURL(new Blob([wav], { type: "audio/wav" })));
+  url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+  const next = new Audio(url);
   audio = next;
   next.onended = () => mine === turn && hush();
   next.onerror = () => mine === turn && hush();

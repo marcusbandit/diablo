@@ -273,6 +273,11 @@ export default function PracticeRoom() {
 
   const on = p?.session ?? null;
   const open = on?.open ?? null;
+  const micCancel = voice.cancel;
+  const micShown = open != null && !ask;
+  useEffect(() => {
+    if (!micShown) micCancel();
+  }, [micShown, micCancel]);
   question.current = on?.asking ? (open?.question ?? "") : "";
   const asked = on?.tone && !on.tone.result ? on.tone : null;
   const size = open ? bigSize(open.big) : 0;

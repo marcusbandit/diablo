@@ -523,8 +523,8 @@ own words first, then the words of the practice lines that ship with the hub, by
 phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hub/pitch.py) for
 `surface` read as `reading`: kept from before, or worked out once in a short process of its own (a
 second or two the first time). Null when Open JTalk does not know the word, when that process fails,
-and on a standby when it was not kept, since the standby works nothing out. Neither endpoint writes
-anything or counts as a try at a word (hub/wordtap.py). A standby serving the phone answers both.
+and on a standby when it was not kept, since the standby works nothing out. Neither endpoint touches the
+database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/wordtap.py). A standby serving the phone answers both.
 
 ## Japanese practice
 
