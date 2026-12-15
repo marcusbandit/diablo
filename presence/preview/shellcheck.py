@@ -111,7 +111,7 @@ QUICKSHELL = {
     function waitForJob() {}
 }""",
     },
-    "Quickshell.Wayland": {"IdleInhibitor": "QtObject { property var window: null; property bool enabled: false }"},
+    "Quickshell.Wayland": {"WaylandStub": "QtObject {}"},
     "Quickshell.Hyprland": {
         "Hyprland": """QtObject {
     property var toplevels: ({ values: [] })
