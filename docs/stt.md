@@ -227,13 +227,15 @@ long list: `hub/hearing.example.txt` shows the form, `DIABLO_HEARING` names anot
 is read again on every use. The standby hub needs its own copy. A line may also be a name alone,
 which replaces nothing.
 
-The hub tells diablo-stt and Groq the file's names in the Whisper prompt, up to 600 characters. It
-never tells them the setting's, whose phrases Whisper could write over a noise. A reading that
-comes back as the prompt read out is taken again without it. Coach mode gets no such prompt, so
-Japanese keeps its own script. ElevenLabs gets the names of both as keyterms.
+The hub tells diablo-stt and Groq the file's names that open with a capital, in the Whisper prompt,
+up to 400 characters, and logs how many did not fit. The setting's names and lower case phrases
+such as `call Alex` stay out, since Whisper could write them over a noise. A reading with nothing in
+it but the prompt's words is taken again without it. Coach mode gets no such prompt, so Japanese
+keeps its own script. ElevenLabs gets the names of both as keyterms. The phone's own recognizer is
+biased only by rules with a wrong form, so a name alone does nothing there.
 
 The desk ears hear through gvoice, which has its own vocabulary in the dictation project
-(`~/Projects/voice`), in the same line form. A Danish place name it gets wrong goes there and in
+(`~/Projects/voice`), in the same line form. A place name it gets wrong goes there and in
 `hearing.txt`.
 
 A new tier, such as a smaller model on nemurenai, is settings only: add its name to

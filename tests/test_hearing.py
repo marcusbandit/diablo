@@ -65,14 +65,14 @@ class TestPlaceNames(unittest.TestCase):
     table = hearing.parse((Path(__file__).resolve().parent.parent / "hub" / "hearing.example.txt").read_text())
 
     def test_a_split_name_before_its_second_word(self):
-        self.assertEqual(hearing.fix("drive to tender centrum", self.table), "drive to T\u00f8nder Centrum")
+        self.assertEqual(hearing.fix("drive to coral centrum", self.table), "drive to Quorle Centrum")
 
     def test_the_same_words_elsewhere_stay(self):
-        for said in ("cook it until tender", "the tender offer is in the data center", "is the meat tender or not"):
+        for said in ("the coral is bleaching", "the data center by the coral reef", "is it coral or in the center"):
             self.assertEqual(hearing.fix(said, self.table), said)
 
     def test_a_word_alone_on_the_list_of_mishearings(self):
-        self.assertEqual(hearing.fix("the ferry from Aerosko bing", self.table), "the ferry from \u00c6r\u00f8sk\u00f8bing")
+        self.assertEqual(hearing.fix("the ferry from Sorvane", self.table), "the ferry from Z\u00f8rvane")
 
     def test_japanese_stays_as_it_was(self):
         for said in ("What does \u306f\u306a mean?", "\u99c5\u306f\u3069\u3053\u3067\u3059\u304b", "I said tenki, is that weather?"):
@@ -104,14 +104,22 @@ class TestListedFile(unittest.TestCase):
 
     def test_the_prompt_stays_short_and_holds_no_address(self):
         self.path.write_text("sam@example.com\n" + "\n".join(f"Placename{n:03d}" for n in range(200)), encoding="utf-8")
-        self.assertLessEqual(len(hearing.prompt()), hearing.PROMPT_CHARS)
-        self.assertNotIn("@", hearing.prompt())
+        with self.assertLogs("diablo.hearing", "WARNING"):
+            told = hearing.prompt()
+        self.assertLessEqual(len(told), hearing.PROMPT_CHARS)
+        self.assertNotIn("@", told)
+
+    def test_a_phrase_in_the_file_is_fixed_but_never_told(self):
+        self.path.write_text("call Zorvane = call Sorvane\nQuorle\n", encoding="utf-8")
+        self.assertEqual(hearing.fix("call Sorvane"), "call Zorvane")
+        self.assertEqual(hearing.prompt(), "Names that may come up: Quorle.")
 
     def test_the_prompt_read_back_is_known(self):
         told = "Names that may come up: Zorvane, Plimbeck, Quorle."
-        self.assertTrue(hearing.echoes("Names that may come up.", told))
-        self.assertFalse(hearing.echoes("Zorvane Plimbeck", told))
-        self.assertFalse(hearing.echoes("take me to Zorvane and Quorle", told))
+        for said in ("Names that may come up.", "Zorvane, Plimbeck.", "Quorle, Quorle, Quorle, Quorle"):
+            self.assertTrue(hearing.echoes(said, told), said)
+        self.assertFalse(hearing.echoes("take me to Zorvane", told))
+        self.assertFalse(hearing.echoes("", told))
 
 
 if __name__ == "__main__":

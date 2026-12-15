@@ -1,8 +1,9 @@
 # Copy to ~/.config/diablo/hearing.txt on the hub's box and list your own places and names.
 # `Right = wrong, other wrong` replaces each wrong form, whole words in any case. A wrong form
 # that is an ordinary word needs the words around it, so only the name is touched.
-# A name alone is only told to Whisper, so it expects to hear it. Read again on every use.
-Tønder Centrum = tender center, tender centrum
-Ærøskøbing = Aerosko bing, Arrowskobing
-Hjørring = Hyorring
-Aabenraa
+# A name alone replaces nothing: Whisper is only told to expect it. Whisper is told the names
+# that open with a capital. Read again on every use.
+Quorle Centrum = coral center, coral centrum
+Zørvane = Sore Vane, Sorvane
+Plimbeck = plim back
+Vimmerby Plads

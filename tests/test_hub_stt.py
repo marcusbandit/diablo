@@ -388,7 +388,9 @@ class TestNamePrompt(SttCase):
 
     def test_whisper_is_told_the_listed_names(self):
         self.listed("Zorvane = Sore Vane\nQuorle")
+        self.local.text = "a note about supper"
         stt.transcribe(b"ogg", "voice.ogg")
+        self.assertEqual(len(self.local.posts), 1)
         self.assertIn('name="prompt"\r\n\r\nNames that may come up: Zorvane, Quorle.', self.sent()[0])
 
     def test_a_phrase_in_the_setting_is_never_told(self):

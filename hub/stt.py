@@ -9,7 +9,7 @@ that fails a request is marked down for the same few seconds and the next one in
 takes the request.
 
 A backend's .kind says how it is asked: openai (the default, POST /audio/transcriptions) or
-elevenlabs (POST /speech-to-text with the right forms in hearing.words as keyterms). A caller
+elevenlabs (POST /speech-to-text with the listed names of hub/hearing.py as keyterms). A caller
 such as the phone can have its own order in transcription.<caller>.backends.
 """
 
@@ -237,8 +237,8 @@ def _post(b, data, filename, language="", words=(), prompt=""):
 
 def _biased(b, data, filename):
     """One plain reading, with Whisper told the listed names. Not in coach mode, where a prompt in
-    Latin letters would pull his Japanese away from its own script. A reading that is only the
-    prompt read back is taken again without it."""
+    Latin letters would pull his Japanese away from its own script. A reading with nothing in it
+    but the prompt's words is taken again without it, and that one stands."""
     told = "" if b.get("kind") == "elevenlabs" or coach.coaching() else hearing.prompt()
     if not told:
         return _post(b, data, filename)

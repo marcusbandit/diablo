@@ -10,8 +10,9 @@ towards the right forms and fixes what it heard the same way.
 
 The same lines can stand in ~/.config/diablo/hearing.txt on the hub's box
 (hub/hearing.example.txt), for the places and names of the people who live there, which never go
-in the repo. It is read again each time. A line there or in the setting may also be a name alone:
-nothing is replaced, and Whisper is still told it may hear it.
+in the repo. It is read again each time. A line there or in the setting may also be a name alone,
+which replaces nothing. Whisper is told the file's names that open with a capital, and ElevenLabs
+gets the names of both.
 """
 
 import logging
@@ -26,8 +27,7 @@ log = logging.getLogger("diablo.hearing")
 PATH = Path(os.environ.get("DIABLO_HEARING")
             or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "diablo" / "hearing.txt")
 PROMPT_LEAD = "Names that may come up:"
-PROMPT_CHARS = 600
-ECHO_WORDS = 4
+PROMPT_CHARS = 400
 
 
 def _lines(raw):
@@ -76,24 +76,25 @@ def terms():
 
 
 def prompt():
-    """What Whisper is told it may hear, or "": the names in the file alone. The setting holds phrases
-    such as `merge it`, which Whisper could write over a noise as if he had said them. Kept short,
-    since a backend refuses or cuts a long one, and without addresses, which Whisper copies into a
-    quiet stretch."""
+    """What Whisper is told it may hear, or "": the file's names that open with a capital. A phrase
+    such as `merge it`, in the file or the setting, could be written over a noise as if he had said
+    it, and an address is copied into a quiet stretch, so neither goes. Kept short: Whisper drops
+    the start of a long prompt, and names with letters outside English take more of it."""
+    names = [term for term in _names([_listed()]) if term[0].isupper() and "@" not in term]
     chosen = []
-    for term in _names([_listed()]):
-        if "@" in term:
-            continue
+    for term in names:
         if len(f"{PROMPT_LEAD} {', '.join([*chosen, term])}.") > PROMPT_CHARS:
+            log.warning("the Whisper prompt is full, %d names left out of it", len(names) - len(chosen))
             break
         chosen.append(term)
     return f"{PROMPT_LEAD} {', '.join(chosen)}." if chosen else ""
 
 
 def echoes(text, told):
-    """Whether a reading is only the prompt read back."""
-    said, held = (re.findall(r"\w+", one.lower()) for one in (text, told))
-    return len(said) >= ECHO_WORDS and any(held[at:at + len(said)] == said for at in range(len(held) - len(said) + 1))
+    """Whether a reading holds nothing the prompt does not, so it may be the prompt read back over
+    a noise."""
+    said, held = (set(re.findall(r"\w+", one.lower())) for one in (text, told))
+    return bool(said) and said <= held
 
 
 def _cased(found, right):
