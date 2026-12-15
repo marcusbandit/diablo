@@ -46,6 +46,12 @@ test("code and a diff show their head, the whole goes to the central card", () =
     assert.equal(code.code.split("\n").length, 12);
     assert.equal(code.more, true);
     assert.equal(shown.compact({ kind: "diff", diff: "+a\n-b\n" }).language, "diff");
+    const long = shown.compact({ kind: "code", code: "a\n" + "x".repeat(20000) + "\nb" });
+    assert.ok(long.code.length < 12 * 60 && long.more, "one endless line never fills the screen");
+    const exact = shown.compact({ kind: "code", code: "a\nb" });
+    assert.deepEqual([exact.code, exact.more], ["a\nb", false]);
+    assert.equal(shown.full({ kind: "code", code: "a", cut: true }, "c").code[0].code, "a\n…", "what was cut says so");
+    assert.deepEqual(shown.full({ kind: "list", items: [{ title: "a" }], cut: true }, "c").lines, ["a", "…"]);
     assert.deepEqual(shown.full({ kind: "diff", title: "Fix", diff: "+a" }, "c-v1"),
         { id: "c-v1", kind: "visual", title: "Fix", big: "", lines: [], code: [{ language: "diff", code: "+a" }] });
 });

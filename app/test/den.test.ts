@@ -264,6 +264,15 @@ describe("markdown", () => {
 });
 
 describe("markdown edges", () => {
+  test("a picture is its caption, a link only when the phone can open it", () => {
+    const [p] = parse("Here: ![Plan](/srv/plan (1).png) and ![Map](https://example.com/m.png) and ![](/srv/a.png)");
+    expect((p as { spans: { text: string; link?: string }[] }).spans).toEqual([
+      { text: "Here: Plan and " },
+      { text: "Map", link: "https://example.com/m.png" },
+      { text: " and a.png" },
+    ]);
+  });
+
   test("a fence inside a quote closes, and its lines lose the quote marker", () => {
     const md = parse("> ```\n> code\n> ```\n\nMore text");
     expect(md).toEqual([

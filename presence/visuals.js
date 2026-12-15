@@ -4,6 +4,7 @@ const ROWS = 5;
 const COLUMNS = 4;
 const CELLS = 6;
 const CODE_LINES = 12;
+const CODE_COLUMNS = 44;
 const CELL_CHARS = 40;
 const KINDS = {
     places: "Places", git: "Commits", artifact: "Build", converter: "Converter", flight: "Flight",
@@ -22,7 +23,15 @@ function label(visual) {
 
 function head(code, most) {
     const lines = String(code ?? "").replace(/\n+$/, "").split("\n");
-    return { code: lines.slice(0, most).join("\n"), cut: lines.length > most };
+    const out = [];
+    let room = most;
+    for (const line of lines) {
+        if (room <= 0)
+            break;
+        out.push(line.slice(0, room * CODE_COLUMNS));
+        room -= Math.max(1, Math.ceil(line.length / CODE_COLUMNS));
+    }
+    return { code: out.join("\n"), cut: out.length < lines.length || room < 0 };
 }
 
 function summary(visual) {
@@ -98,6 +107,17 @@ function laid(visuals) {
 }
 
 function full(visual, id) {
+    const card = whole(visual, id);
+    if (card && visual?.cut === true && !card.page) {
+        if (card.code)
+            card.code = card.code.map(block => Object.assign({}, block, { code: block.code + "\n…" }));
+        else
+            card.lines = card.lines.concat(["…"]);
+    }
+    return card;
+}
+
+function whole(visual, id) {
     const v = visual || {};
     const card = { id: String(id), kind: "visual", title: text(v.title, 60) || label(v), big: "", lines: [] };
     switch (v.kind) {

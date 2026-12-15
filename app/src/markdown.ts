@@ -115,6 +115,7 @@ export function parse(source: string): Md[] {
 type Style = Omit<Span, "text">;
 
 const LINK = /^\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/;
+const IMAGE = /^!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|((?:[^()\n]|\([^()\n]*\))*?))(?:\s+"[^"\n]*")?\s*\)/;
 const AUTO = /^https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/;
 const WORD = /[A-Za-z0-9À-￿]/;
 
@@ -183,6 +184,16 @@ function walk(text: string, style: Style, out: Span[]) {
         emit({ text: "" });
         walk(text.slice(i + 1, end), { ...style, italic: true }, out);
         i = end + 1;
+        continue;
+      }
+    }
+    if (c === "!" && text[i + 1] === "[") {
+      const m = IMAGE.exec(rest);
+      if (m) {
+        const src = m[2] ?? m[3];
+        const shown = m[1].trim() || src.split(/[?#]/)[0].split("/").pop() || src;
+        emit(/^https?:/i.test(src) ? { ...style, text: shown, link: src } : { ...style, text: shown });
+        i += m[0].length;
         continue;
       }
     }

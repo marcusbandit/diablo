@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -56,6 +57,18 @@ class TestImagesInText(unittest.TestCase):
     def test_a_path_with_spaces_counts_in_markdown(self):
         found = hubvisuals.images_in('![a](/srv/my shots/one 1.png) ![b](</srv/two 2.png> "title")')
         self.assertEqual([v["path"] for v in found], ["/srv/my shots/one 1.png", "/srv/two 2.png"])
+
+    def test_a_name_with_brackets_stays_whole(self):
+        text = "Here ![Chart](/srv/chart (1).png) and ![Map](https://example.com/Foo_(bar).jpg) done."
+        self.assertEqual([v.get("path") or v.get("url") for v in hubvisuals.images_in(text)],
+                         ["/srv/chart (1).png", "https://example.com/Foo_(bar).jpg"])
+        self.assertEqual(ears.spoken(text, None), "Here and done.")
+        splitter = sentences.Splitter()
+        streamed = [line for letter in text for line in splitter.feed(letter)] + splitter.flush()
+        self.assertEqual(streamed, [text])
+        began = time.monotonic()
+        hubvisuals.unspoken("![a](" + "(" * 300 + "x" * 300)
+        self.assertLess(time.monotonic() - began, 1)
 
     def test_at_most_six(self):
         text = " ".join(f"/tmp/{n}.png" for n in range(9))
@@ -251,7 +264,10 @@ class TestReady(Disk):
                                   {"kind": "table", "title": "T", "head": ["a", "b"], "rows": [[str(n), "<x>"] for n in range(80)]},
                                   {"kind": "code", "code": "x" * 30000}])
         self.assertEqual(out[0]["kind"], "html")
-        self.assertEqual(Path(out[0]["page"]).read_text(), "<p>hi</p>")
+        board = Path(out[0]["page"]).read_text()
+        self.assertIn("<body><p>hi</p></body>", board)
+        self.assertIn("default-src 'none'", board)
+        self.assertIn("--ink:", board)
         self.assertNotIn("html", out[0])
         page = Path(out[1]["page"]).read_text()
         self.assertIn("<th>a</th>", page)
@@ -259,6 +275,19 @@ class TestReady(Disk):
         self.assertIn("<td>79</td>", page, "the page holds every row")
         self.assertEqual(len(out[1]["rows"]), visuals.ROWS_MOST)
         self.assertEqual(len(out[2]["code"]), visuals.CODE_CHARS)
+        self.assertTrue(out[2]["cut"])
+
+    def test_a_whole_page_keeps_its_own_head_after_the_policy(self):
+        page = visuals.sealed("<!doctype html><html lang='en'><head><title>T</title></head><body>x</body></html>")
+        self.assertLess(page.index("Content-Security-Policy"), page.index("<title>"))
+        self.assertEqual(page.count("<head>"), 1)
+        self.assertIn("<head><meta", visuals.sealed("<html><body><header>x</header></body></html>"))
+
+    def test_an_address_at_home_is_never_called(self):
+        for url in ("http://localhost/a.png", "http://127.0.0.1/a.png", "http://192.0.2.1/a.png", "http://[::1]/a.png",
+                    "http://printer/a.png", "http://nas.local/a.png", "http://2130706433/a.png", "https://"):
+            self.assertIsNone(visuals.image(CFG, {"kind": "image", "url": url}), url)
+        self.assertIsNotNone(visuals.image(CFG, {"kind": "image", "url": "http://example.com/a.png"}))
 
 
 class TestOnTheCard(Disk):

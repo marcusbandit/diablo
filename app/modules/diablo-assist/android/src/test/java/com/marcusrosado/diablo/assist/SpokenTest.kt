@@ -12,6 +12,11 @@ class SpokenTest {
   }
 
   @Test
+  fun picturesAreNotRead() {
+    assertEquals("Here it is. The last is best.", Spoken.words("Here it is. ![Sales by quarter](/tmp/chart (1).png) The last is best."))
+  }
+
+  @Test
   fun codeAndTableLinesAreNotRead() {
     val said = Spoken.words("Run this:\n```sh\nls -la\n```\n\n| Part | Price |\n|---|---|\n| Board | 310 |")
     assertTrue(said, "ls" !in said && "|" !in said && "---" !in said)

@@ -8,8 +8,9 @@ object Spoken {
 
   fun readWhole(words: String) = words.length <= LONG + MARGIN
 
-  /** Markdown and links read badly aloud. */
+  /** Markdown, pictures and links read badly aloud. */
   fun plain(text: String) = text
+    .replace(Regex("[ \\t]*!\\[[^\\]\\n]*]\\((?:[^()\\n]|\\([^()\\n]*\\))*\\)"), "")
     .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
     .replace(Regex("https?://\\S+"), "the link")
     .replace(Regex("[*_`#>]+"), "")

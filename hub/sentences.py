@@ -24,8 +24,8 @@ HEADING_START = re.compile(r"#{1,6}")
 BREAKS = (", ", "; ", ": ")
 STOPS = ".!?…:;,"
 CLOSERS = "\"')]”’"
-PICTURE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
-PICTURE_OPEN = re.compile(r"!\[[^\]\n]{0,300}(?:\](?:\([^)\n]{0,1000})?)?")
+PICTURE = re.compile(r"!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
+PICTURE_OPEN = re.compile(r"!\[[^\]\n]{0,300}(?:\](?:\([^\n]{0,1000})?)?")
 LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)", re.I)
 
 

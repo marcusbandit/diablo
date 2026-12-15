@@ -87,11 +87,14 @@ that turn, whether it is up yet or not). They fetch a picture from the hub's fil
 table under `pages/`. Pictures he sends with his own line come with the hub's `final` live_words
 event, and `busy.py` fetches them the same way before his bubble shows them.
 
-An answer that is only a picture, with nothing to say, gets a card for it alone.
+An answer that is only a picture, with nothing to say, gets a card for it alone. A picture's address is loaded as
+the bubble comes up, from the open web only, never from this machine or the home network. A page opened from a bubble
+has the cards' colours as the theme's variables and loads nothing from the network, and only his click opens a link.
+"Enlarge this" shows the reply in the central card with its pictures and objects (`Panel.qml`).
 
 A picture fills the bubble's width at its own proportions, at most 260 px tall, and a click opens it
 full size in the image viewer. A readout shows its first six cells, a table its first five rows and
-four columns, a list its first five rows and code or a diff its first twelve lines, the code in
+four columns, a list its first five rows and code or a diff its first twelve rows, the code in
 `CodeBlock.qml`. Places, commits, builds, flights, html pages and the rest are a row with their kind
 and title. Of more than two in one turn only the first is drawn and the rest are such rows, so a
 bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the

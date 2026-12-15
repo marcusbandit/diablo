@@ -12,6 +12,7 @@ class TestWebcard(unittest.TestCase):
         self.assertIn("set_allow_file_access_from_file_urls(False)", source)
         self.assertIn("set_allow_universal_access_from_file_urls(False)", source)
         self.assertIn("load_html(read_page(page), None)", source)
+        self.assertIn("if sealed(self.page) and not action.is_user_gesture()", source)
 
     def test_shell_hands_it_the_spot_and_the_page(self):
         shell = (ROOT / "presence" / "shell.qml").read_text()

@@ -13,7 +13,7 @@ import re
 IMAGE_TYPES = ("png", "jpg", "jpeg", "gif", "webp", "svg", "bmp")
 _EXT = "|".join(IMAGE_TYPES)
 _FENCED = re.compile(r"```.*?```", re.S)
-_MARKDOWN = re.compile(r"!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\n]*?))(?:\s+\"[^\"\n]*\")?\s*\)")
+_MARKDOWN = re.compile(r"!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|((?:[^()\n]|\([^()\n]*\)|\()*?))(?:\s+\"[^\"\n]*\")?\s*\)")
 _LINK = re.compile(r"(?<!!)\[([^\]\n]+)\]\([^)\n]*\)")
 _URL = re.compile(rf"(?<![\w/])(https?://[^\s()<>\"'`]+?\.(?:{_EXT})(?:\?[^\s()<>\"'`]*[^\s()<>\"'`.,;:!?])?)(?=$|[\s)\]>\"'`.,;:!?])", re.I)
 _PATH = re.compile(rf"(?<![\w/:.~-])((?:~|/)[^\s()<>\"'`]*?[^\s()<>\"'`/]\.(?:{_EXT}))(?=$|[\s)\]>\"'`.,;:!?])", re.I)

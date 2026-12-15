@@ -9,12 +9,14 @@ is cut to what the bubble shows, so presence.json stays small.
 
 import hashlib
 import html
+import ipaddress
 import json
 import logging
 import mimetypes
 import os
+import re
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -33,6 +35,14 @@ ROWS_MOST = 50
 ITEMS_MOST = 50
 CODE_CHARS = 20000
 VISUAL_BYTES = 64 * 1024
+POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
+          "font-src data:; form-action 'none'")
+THEME = {"bg": "#0f1114", "raised": "#181b1f", "sunken": "#08090b", "ink": "#f1ebe4", "muted": "#a3abb5", "faint": "#6b7480",
+         "line": "#262b31", "accent": "#a98fe0", "ok": "#63c7a4", "warn": "#e9b44c", "fail": "#f4708f",
+         "font-sans": "system-ui, sans-serif", "font-mono": "ui-monospace, monospace"}
+HEAD = (f'<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{POLICY}">'
+        + "<style>:root{" + "".join(f"--{name}:{value};" for name, value in THEME.items()) + "color-scheme:dark}"
+        + "html,body{background:var(--bg);color:var(--ink);font-family:var(--font-sans)}</style>")
 SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
             "image/svg+xml": ".svg", "image/bmp": ".bmp"}
 
@@ -83,18 +93,45 @@ def _local(path):
     return target
 
 
+def _outside(url):
+    """Whether an address is on the open web: a reply never makes this machine call itself or a box at home."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host and not host.replace(".", "").isdigit() and not host.endswith((".local", ".localhost", ".lan", ".internal", ".home.arpa", ".ts.net"))
+
+
 def image(cfg, visual, client=None):
     """{"kind": "image", "src", "caption"} for one picture, or None when it can not be shown here."""
     caption = str(visual.get("caption") or "")
     if visual.get("url"):
         url = str(visual["url"])
-        return {"kind": "image", "src": url, "caption": caption} if url.lower().startswith(("https://", "http://")) else None
+        return {"kind": "image", "src": url, "caption": caption} if _outside(url) else None
     target = _fetched(cfg, visual, client) if visual.get("file") else _local(visual.get("path"))
     return {"kind": "image", "src": target.as_uri(), "caption": caption} if target is not None else None
 
 
-def page(text, title=""):
+def sealed(text):
+    """The page with the cards' colours as the theme's variables, and a policy that loads nothing from the network:
+    the same promise emit_object makes for the app (web/src/blocks/pure.ts sandboxDoc)."""
+    for tag in (r"<head(?:\s[^>]*)?>", r"<html(?:\s[^>]*)?>"):
+        found = re.search(tag, text, re.I)
+        if found:
+            head = HEAD if "head" in tag else f"<head>{HEAD}</head>"
+            return text[:found.end()] + head + text[found.end():]
+    return f"<!doctype html><html><head>{HEAD}</head><body>{text}</body></html>"
+
+
+def page(text):
     """A page under pages/ named by what is in it, for the central card's web view. Its path."""
+    text = sealed(text)
     folder = presence.STATE_DIR / "pages"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"visual{hashlib.sha256(text.encode()).hexdigest()[:20]}.html"
@@ -120,15 +157,11 @@ def table_page(visual):
 
 def _small(visual):
     out = dict(visual)
-    if isinstance(out.get("rows"), list):
-        out["rows"] = out["rows"][:ROWS_MOST]
-    if isinstance(out.get("items"), list):
-        out["items"] = out["items"][:ITEMS_MOST]
-    for key in ("code", "diff"):
-        if isinstance(out.get(key), str):
-            out[key] = out[key][:CODE_CHARS]
+    for key, kind, most in (("rows", list, ROWS_MOST), ("items", list, ITEMS_MOST), ("code", str, CODE_CHARS), ("diff", str, CODE_CHARS)):
+        if isinstance(out.get(key), kind) and len(out[key]) > most:
+            out[key], out["cut"] = out[key][:most], True
     if len(json.dumps(out)) > VISUAL_BYTES:
-        out = {key: out[key] for key in ("kind", "title", "page") if key in out}
+        out = {**{key: out[key] for key in ("kind", "title", "page") if key in out}, "cut": True}
     return out
 
 
