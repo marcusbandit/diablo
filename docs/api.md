@@ -954,8 +954,7 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 `GET /v1/modules` lists the modules, their brain tools and whether they take actions.
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
-repeats, next_local, next_due_utc, home_only}], "now"}`. `home_only` is true for one that comes only when he is
-home; a single one that waits for that stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
+repeats, next_local, next_due_utc}], "now"}`. A single one held until he is home stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
 `task`; it is null on a row with no next time. `now` is the hub's clock in Unix seconds. A 503 means the
 reminder service did not answer, and that answer is kept for 10 s.
 
