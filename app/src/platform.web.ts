@@ -3,11 +3,12 @@
 // another one for development.
 import type { Disk, Secrets } from "./engine/disk";
 import type { EngineOptions } from "./engine/engine";
+import type { Shelf, Vault } from "./engine/vault";
 import { known, type Persona } from "./persona";
 
 const TOKEN = "diablo-token";
 
-function indexedDisk(name: string): Disk {
+function indexed(name: string) {
   let opened: Promise<IDBDatabase> | null = null;
   const db = () =>
     (opened ??= new Promise((resolve, reject) => {
@@ -16,7 +17,7 @@ function indexedDisk(name: string): Disk {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     }));
-  const run = <T,>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>) =>
+  return <T,>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>) =>
     db().then(
       (d) =>
         new Promise<T>((resolve, reject) => {
@@ -25,12 +26,43 @@ function indexedDisk(name: string): Disk {
           req.onerror = () => reject(req.error);
         }),
     );
+}
+
+function indexedDisk(name: string): Disk {
+  const run = indexed(name);
   return {
     read: async (key) => (await run<unknown>("readonly", (s) => s.get(key))) as string | null ?? null,
     write: async (key, value) => void (await run("readwrite", (s) => s.put(value, key))),
     remove: async (key) => void (await run("readwrite", (s) => s.delete(key))),
   };
 }
+
+type Kept = { blob: Blob; at: number };
+
+function indexedShelf(name: string): Shelf {
+  const run = indexed(name);
+  const get = (key: string) => run<Kept | undefined>("readonly", (s) => s.get(key));
+  return {
+    put: async (key, from) => {
+      const bytes = "bytes" in from ? await from.bytes() : await (await fetch("uri" in from ? from.uri : from.url, "url" in from ? { headers: from.headers } : undefined)).blob();
+      const blob = await new Response(bytes).blob();
+      await run("readwrite", (s) => s.put({ blob, at: Date.now() / 1000 }, key));
+    },
+    read: async (key) => (await get(key))?.blob ?? null,
+    uri: () => null,
+    remove: async (key) => void (await run("readwrite", (s) => s.delete(key))),
+    list: async () => {
+      const names = (await run("readonly", (s) => s.getAllKeys())).map(String);
+      const held = await Promise.all(names.map(get));
+      return names.flatMap((n, i) => (held[i] ? [{ name: n, size: held[i].blob.size, at: held[i].at }] : []));
+    },
+  };
+}
+
+/** The browser keeps the pictures it has seen itself. */
+export const vault: Vault = { out: indexedShelf("diablo-outbox"), seen: null };
+/** Two tabs would write over each other's drafts. */
+export const draftsDisk: Disk | null = null;
 
 const storage: Secrets = {
   get: async () => {
@@ -59,6 +91,7 @@ function hubs(): string[] {
 export function platform(): EngineOptions {
   return {
     disk: indexedDisk("diablo-next"),
+    vault,
     secrets: storage,
     fetch: (input, init) => fetch(input, init),
     hubs: hubs(),

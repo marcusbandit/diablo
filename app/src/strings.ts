@@ -27,7 +27,6 @@ export const S = {
   backToDen: "Back to the den",
   back: "Back",
   older: "Earlier",
-  retry: "Not sent. Tap to send again.",
 
   /** The badge on his line and the sheet behind it: what sent it, and what came with it. */
   origin: {
@@ -36,6 +35,14 @@ export const S = {
   },
 
   /** Attaching photos and files to a message. */
+  outbox: {
+    waiting: "Waiting for connection",
+    queued: "Queued",
+    remove: "Remove",
+    notSent: "Not sent",
+    tryAgain: "Try again",
+    fileGone: "File no longer on phone",
+  },
   attach: {
     attach: "Attach",
     camera: "Camera",

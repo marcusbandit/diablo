@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.marcusrosado.diablo.outbox'
+version = '0.1.0'
+
+android {
+  namespace "com.marcusrosado.diablo.outbox"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    consumerProguardFiles "proguard-rules.pro"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // Runs the app's own sending once there is a connection, while the app is closed.
+  implementation 'androidx.work:work-runtime-ktx:2.10.0'
+}

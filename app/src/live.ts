@@ -122,14 +122,15 @@ export function liveLine(busy: BusyTurn[], turns: Record<string, LiveTurn>, now:
 export type ReceiptLine = { key: string; role: string; state: string; ts: number };
 
 /**
- * The line that gets "Got it, after this step.": the newest of his own lines still waiting while
- * a turn that started before it runs. A line that started its own turn gets none.
+ * The line that gets "Got it, after this step.": his newest line, once the hub has it and
+ * while a turn that started before it still runs. A line that started its own turn gets none.
  */
 export function receiptFor(lines: ReceiptLine[], since: number | null): string | null {
   if (since == null) return null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
-    if (l.role === "user" && (l.state === "queued" || l.state === "sending") && l.ts > since + 0.5) return l.key;
+    if (l.role === "assistant") return null;
+    if (l.role === "user" && l.state === "sent") return l.ts > since + 0.5 ? l.key : null;
   }
   return null;
 }

@@ -1,7 +1,7 @@
 import type { Persona } from "../persona";
 import type { Disk } from "./disk";
 import type { Mark } from "./unread";
-import type { Attached, Block, Message, Need, Question, ReplyLink, Section, Task } from "./wire";
+import type { Block, Leaving, Message, Need, Question, ReplyLink, Section, Task } from "./wire";
 
 /** The device this app is paired as, and the hub that paired it. */
 export type Device = { id: number; name: string; hub: string };
@@ -11,7 +11,7 @@ export type Device = { id: number; name: string; hub: string };
  * `where` is the page and what was open on it when he wrote the line, so he is answered there.
  * `reply` is the line it replies to, `agent` the one he picked to answer it.
  */
-export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Attached[]; where?: string[]; reply?: ReplyLink; agent?: Persona };
+export type Outgoing = { clientId: string; section: string; text: string; created: number; state: "queued" | "failed"; error: string | null; files?: Leaving[]; where?: string[]; reply?: ReplyLink; agent?: Persona };
 
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
@@ -250,15 +250,29 @@ export class Store {
     return this.lines;
   }
 
-  async enqueue(section: string, text: string, clientId: string, files: Attached[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<Outgoing> {
+  async enqueue(section: string, text: string, clientId: string, files: Leaving[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<Outgoing> {
     const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}), ...(reply ? { reply } : {}), ...(agent ? { agent } : {}) };
     this.lines = [...this.lines, line];
     await this.writeOutbox();
     return line;
   }
 
-  async markFailed(clientId: string, error: string): Promise<void> {
-    this.lines = this.lines.map((l) => (l.clientId === clientId ? { ...l, state: "failed", error } : l));
+  /** The line comes back if the hub had taken it: one whose turn failed there is kept nowhere but here. */
+  async markFailed(line: Outgoing, error: string): Promise<void> {
+    const failed: Outgoing = { ...line, state: "failed", error };
+    const held = this.lines.some((l) => l.clientId === line.clientId);
+    this.lines = held ? this.lines.map((l) => (l.clientId === line.clientId ? failed : l)) : [...this.lines, failed];
+    const said = this.bySection.get(line.section);
+    for (const m of said?.values() ?? []) {
+      if (m.role !== "user" || String(m.meta?.client_id) !== line.clientId) continue;
+      said!.delete(m.id);
+      this.dirty.add(`messages:${line.section}`);
+    }
+    await this.writeOutbox();
+  }
+
+  async setFiles(clientId: string, files: Leaving[]): Promise<void> {
+    this.lines = this.lines.map((l) => (l.clientId === clientId ? { ...l, files } : l));
     await this.writeOutbox();
   }
 
@@ -323,6 +337,16 @@ export class Store {
     this.den = { questions: [], tasks: [], needs: null };
     this.sectionList = [];
     for (const key of ["meta", "den", "sections"]) this.dirty.add(key);
+  }
+
+  /** Forgets everything, his unsent lines too, for a device that is no longer paired. */
+  async forgetAll(): Promise<void> {
+    this.forgetHub();
+    this.meta.answered = [];
+    this.meta.device = null;
+    this.lines = [];
+    await this.writeOutbox();
+    await this.save();
   }
 
   /** Writes every change since the last save. */

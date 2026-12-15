@@ -1,4 +1,10 @@
 {
+  "0.71.0": [
+    "Send messages and photos without a connection",
+    "They wait faded and send in order, even with the app closed",
+    "You can remove a waiting message",
+    "Recent chat and its pictures open without a connection"
+  ],
   "0.70.0": [
     "Open the camera from the plus menu to attach a photo",
     "Long messages now use the full width above the buttons",
