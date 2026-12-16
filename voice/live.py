@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hands, handwatch, liveback, livelog, reading, reflex, rolling
+from . import hands, handwatch, liveback, livelog, liveplan, reading, reflex, rolling
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 STATE = "live.json"
@@ -62,8 +62,15 @@ REBORN_S = 5.0
 MODEL = "claude-opus-5-5"
 ESCAPES_S = 1.0
 LATE_S = 1.6
+# The same while Opus is still at it.
+PLANNED_S = 4.5
 STILL_S = 6.0
 UNSURE_S = 1.0
+# A pause this long is when the steps ahead are asked for (the live words themselves come 0.4 s apart), and how long one of them may take to show.
+PLAN_S = 0.55
+SHOWS_S = 1.5
+READ_S = 1.0
+MISSES = 3
 UNDO_S = 120.0
 MOVED_S = 0.2
 TIED = 4
@@ -346,6 +353,9 @@ class Line:
     scrolled_to: int = -1
     # A name to scroll to is still coming, and is no order to press it.
     waits: bool = False
+    # The last press was for something he did not call by its name, so there may be more to it.
+    loose: bool = False
+    asks: str = ""
 
     def fresh(self):
         return joined(self.tokens[self.handled:])
@@ -381,6 +391,9 @@ class Pending:
     # The action this press takes back.
     undoes: object = None
     view: object = None
+    # What is typed into it, and what it holds before that. None is a press.
+    text: str | None = None
+    holds: str = ""
 
 
 @dataclass
@@ -391,6 +404,7 @@ class Seek:
     words: tuple
     way: str | None
     upto: int
+    plan: object = None
 
 
 @dataclass
@@ -408,7 +422,7 @@ class Session:
     """The rules, with nothing in here that touches the desktop or the network: eye, jev, mind and ring do, and
     answer through post(). Everything runs on one thread, so no answer ever lands in the middle of a decision."""
 
-    def __init__(self, eye, jev, mind, ring, tell=lambda row: None, log=None, clock=time.monotonic, intro=None):
+    def __init__(self, eye, jev, mind, ring, tell=lambda row: None, log=None, clock=time.monotonic, intro=None, planner=None):
         self.eye, self.jev, self.mind, self.ring, self.tell = eye, jev, mind, ring, tell
         self.log, self.clock, self.intro = log or livelog.Log(None), clock, intro
         self.events = queue.Queue()
@@ -431,6 +445,9 @@ class Session:
         # and that the next look takes such a press back.
         self.dropped, self.regret, self.takes_back = 0.0, None, False
         self.rolling = None
+        self.planner, self.plan, self.planned, self.left, self.left_at = planner, None, None, [], 0.0
+        # Opus still owes an answer about the newest words; the window was not looked at since the last thing was done.
+        self.owed, self.stale = None, False
 
     def post(self, what, *said):
         self.events.put((what, said))
@@ -475,6 +492,7 @@ class Session:
                 self.answer(old)
                 return
             was = self.line
+            self.unplan()
             self.finish(was)
             self.line = Line(line, corrects=was.corrects and not was.fresh() and now - self.word_at < STILL_S)
             self.lines = {**dict(list(self.lines.items())[-RECENT:]), line: self.line}
@@ -486,6 +504,11 @@ class Session:
         ln.handled, ln.done_to = carried(ln.tokens, ln.handled, tokens), carried(ln.tokens, ln.done_to, tokens)
         ln.passed = carried(ln.tokens, ln.passed, tokens)
         same = [t[0] for t in tokens] == [t[0] for t in ln.tokens]
+        if [key_of(t) for t in tokens] != [key_of(t) for t in ln.tokens]:
+            # The first step took the whole line for done, so it is said here that there is more to it.
+            ln.loose = ln.loose or bool(self.plan and self.plan.busy())
+            ln.asks = ""
+            self.unplan()
         ln.tokens, ln.over = tokens, bool(over)
         if over:
             ln.over_at = now
@@ -533,7 +556,7 @@ class Session:
             ln.corrects = ln.corrects or running or bool(ln.acted) or any(key in VERBS for key in before)
             ln.stopped = ln.stopped or running
             # Everything up to the "no" is taken back with it, or the same order would be found again.
-            ln.handled = at
+            ln.handled, ln.loose, ln.asks = at, False, ""
             if self.pending or self.acting:
                 self.dropped = now
             rolling = self.rolling
@@ -698,6 +721,7 @@ class Session:
             said = f'did not get to "{seek.asked.words[:60]}" by scrolling'
             if mine and out.get("why") not in ("halted", "mouse", "locked"):
                 self.ring.lost()
+        self.stale = True
         turns = out.get("turns") or 0
         if turns or out.get("asked"):
             # What was in view all along moved nothing, so there is nothing to take back. What the app did by itself has no known way back.
@@ -708,6 +732,12 @@ class Session:
         self.step("scroll")
         if mine:
             self.asked_for = None
+            if seek.plan is not None and seek.plan is self.plan:
+                if out.get("ok"):
+                    self.ran(seek.plan, now)
+                else:
+                    # Once the window was looked at again: the list may stand somewhere else now.
+                    seek.plan.lost = True
             self.look()
             self.think()
 
@@ -777,6 +807,8 @@ class Session:
         asked = Asked(self.count, ln.id, ln.handled, "", self.view, self.word_at, ln.over)
         self.ring.guess(target)
         self.pending = Pending(target, asked, "back", now, now, ln.handled, undoes=act, view=self.view)
+        if act is not None and act.kind == "type":
+            self.pending.text, self.pending.holds = act.text, act.holds
         self.check(target)
         self.press()
 
@@ -791,6 +823,7 @@ class Session:
         """Drops whatever is on its way. The answers that come back for it are too old to count."""
         self.ties = []
         self.count += 1
+        self.unplan()
         self.pending = self.rolling = None
         self.asked_for = None
         self.eye.halt()
@@ -808,7 +841,7 @@ class Session:
 
     def ask(self):
         ln = self.line
-        if self.view is None or self.acting or ln.closed:
+        if self.view is None or self.acting or ln.closed or self.plan and self.plan.steps:
             return
         upto = ln.limit or len(ln.tokens)
         words = joined(ln.tokens[ln.handled:upto])
@@ -856,6 +889,7 @@ class Session:
             self.jev.pick(asked, near, self.told(), lambda got: self.post("jev", asked, near, got))
         under = self.view.at(self.view.pointer)
         asked.under = self.view.rows.index(under) + 1 if under is not None else 0
+        self.owed = asked
         self.mind.ask(asked, ln.done(), list(ln.acted), self.told(), lambda got: self.post("mind", asked, got))
 
     def near(self, asked):
@@ -893,6 +927,11 @@ class Session:
             self.check(target)
 
     def on_mind(self, asked, got):
+        if self.owed is asked:
+            self.owed = None
+        if self.plan and self.plan.steps:
+            # The steps that are written go further than one press.
+            return
         if self.late(asked) or asked.upto < self.mind_upto:
             return
         self.mind_upto = asked.upto
@@ -986,7 +1025,7 @@ class Session:
         except reflex.HandBack:
             self.refuse(todo)
             return
-        if target.kind != "window":
+        if target.kind != "window" and target.text.strip():
             safe = self.safe.get(self.key(target))
             if safe is None:
                 self.check(target)
@@ -996,7 +1035,11 @@ class Session:
                 return
         todo.sent = True
         self.acting = todo
-        self.eye.press(target, todo.asked.view, self.may(), lambda out: self.post("pressed", todo, out))
+        back = lambda out: self.post("pressed", todo, out)
+        if todo.text is None:
+            self.eye.press(target, todo.asked.view, self.may(), back)
+        else:
+            self.eye.write(target, todo.asked.view, todo.text, todo.holds, todo.undoes is not None, self.may(), back)
 
     def refuse(self, todo):
         """It may send, delete, buy or close: the ring waits on it and he presses it himself."""
@@ -1005,6 +1048,7 @@ class Session:
         ln.corrects = False
         ln.acted.append(f'left "{todo.target.text[:60]}" for him to press')
         self.count += 1
+        self.unplan()
         self.pending = None
         self.asked_for = None
         self.ring.hold(todo.target)
@@ -1025,6 +1069,15 @@ class Session:
                 return
             self.ring.clear()
             self.asked_for = None
+            if self.plan and todo.by == "plan":
+                self.plan.missed += 1
+                if todo.text is not None and out.get("why") not in ("mouse", "halted", "locked", "gone", "it keeps moving"):
+                    # The field holds something already, or will not take the keyboard. Trying again changes neither.
+                    self.unplan()
+                    self.ring.shut()
+                    self.line.acted.append("could not type there")
+            if todo.undoes is not None and todo.text is not None and out.get("why") not in ("mouse", "halted", "locked"):
+                self.ring.stuck()
             if out.get("why") == "mouse":
                 self.hand(now)
             elif out.get("why") == "halted":
@@ -1039,17 +1092,24 @@ class Session:
         if todo.undoes is not None:
             todo.undoes.undone = True
             name, made = f"took back: {todo.undoes.said}", None
+        elif todo.text is not None:
+            where = f'"{todo.target.text[:60]}"' if todo.target.text else "the field"
+            name = f'typed "{todo.text[:60]}" into {where}'
+            made = self.acts.add(liveback.Act("type", name, now, todo.target, todo.view, holds=todo.holds, text=todo.text))
         else:
             made = self.acts.add(liveback.Act("window" if todo.target.kind == "window" else "press", name, now, todo.target, todo.view or todo.asked.view))
-        self.last_act = now
-        row = self.log.row("act", by=todo.by, kind=todo.target.kind, ms=round((out["at"] - todo.asked.at) * 1000),
-                           ring_ms=round((todo.ring_at - todo.asked.at) * 1000), press_ms=out.get("ms"), more=False)
+        further = todo.by == "plan" and self.plan is not None and self.plan.ran > 0
+        since = {"step_ms": round((out["at"] - self.last_act) * 1000)} if further else {
+            "ms": round((out["at"] - todo.asked.at) * 1000), "ring_ms": round((todo.ring_at - todo.asked.at) * 1000)}
+        self.last_act, self.stale = now, True
+        row = self.log.row("act", by=todo.by, kind=todo.target.kind, **since, press_ms=out.get("ms"), more=False)
         ln = self.lines.get(todo.asked.line)
         if ln is not None:
             ln.handled = ln.done_to = max(ln.handled, min(todo.upto, len(ln.tokens)))
             ln.corrects = todo.undoes is not None
             ln.acted.append(name)
             ln.presses.append(row)
+            ln.loose = todo.by == "opus" and not spoken(todo.target.text, joined(ln.tokens)) or todo.target.kind in liveplan.KINDS and todo.text is None
             if len(ln.tokens) > todo.upto:
                 row["more"] = True
         if mine:
@@ -1057,7 +1117,12 @@ class Session:
             self.asked_for = None
             self.ring.pressed(todo.target)
         self.watching = (self.view.sign() if self.view else None, now, row, made)
-        self.step("press")
+        self.step("press" if todo.text is None else "type")
+        if self.plan is not None and todo.undoes is None:
+            if todo.by == "plan":
+                self.ran(self.plan, now)
+            else:
+                self.plan.pressed(todo.target)
         self.look()
         self.takes_back = regret
         if self.line.over and not self.line.fresh():
@@ -1078,9 +1143,9 @@ class Session:
             self.view = None
             return
         changed = self.view is None or view.sign() != self.view.sign()
-        self.view = view
+        self.view, self.stale = view, False
         if self.pending and not self.pending.sent:
-            now_at = view.same(self.pending.target)
+            now_at = view.same(self.pending.target) if self.pending.text is None else liveback.field_again(self.pending.target, view)
             if now_at is None:
                 self.pending = None
                 self.asked_for = None
@@ -1101,6 +1166,153 @@ class Session:
             if changed:
                 self.asked_for = None
             self.think()
+        self.advance()
+
+    # ---------------------------------------------------------------- the steps ahead
+
+    def plans(self, now):
+        """At a pause: what his words ask for beyond the next press."""
+        ln = self.line
+        if self.planner is None or ln.closed or ln.waits or not (ln.over or now - self.word_at > PLAN_S) or not (ln.fresh() or ln.loose):
+            return
+        if self.pending or self.acting or self.ties or self.rolling or self.stale or self.view is None or self.plan:
+            return
+        words = joined(ln.tokens)
+        if self.key_for(ln) == self.planned:
+            return
+        self.planned = self.key_for(ln)
+        self.write(liveplan.Plan(ln.id, words, len(ln.tokens), now))
+
+    @staticmethod
+    def key_for(ln):
+        return ln.id, " ".join(key_of(t) for t in ln.tokens)
+
+    def write(self, plan, miss=None):
+        ln = self.line
+        self.plan = plan
+        left = self.left if self.clock() - self.left_at < STILL_S else ()
+        text = liveplan.question(self.view, self.told(), ln.acted, plan.words, ln.over, left, miss)
+        self.left = []
+        self.planner.ask(text, lambda line: self.post("step", plan, line), lambda ok: self.post("planned", plan))
+
+    def unplan(self):
+        """Steps that were not done yet are dropped. What he says next decides whether they come back."""
+        plan, self.plan = self.plan, None
+        if plan is None:
+            return
+        self.left, self.left_at = [step.said() for step in plan.steps], self.clock()
+        if not plan.written:
+            self.planner.drop()
+        if self.pending and self.pending.by == "plan" and not self.pending.sent:
+            self.pending = None
+            self.ring.clear()
+
+    def on_step(self, plan, line):
+        step = liveplan.read(line)
+        if plan is not self.plan or step is None or step.do == "none":
+            return
+        if step.do == "ask":
+            ln = self.line
+            self.line.asks = joined(ln.tokens[ends([key_of(t) for t in ln.tokens], ln.handled):]) or plan.words
+            return
+        if step.do == "type" and not liveplan.heard(step.text, plan.words):
+            self.log.row("not his words")
+            self.ring.shut()
+            return
+        if len(plan.steps) + plan.ran < liveplan.MOST:
+            if not plan.steps:
+                plan.since = self.clock()
+            plan.add(step)
+            self.advance()
+
+    def on_planned(self, plan):
+        plan.written = True
+        if plan is self.plan:
+            self.advance()
+
+    def advance(self):
+        """The next step, once the window has shown what came of the last one."""
+        plan, now, ln = self.plan, self.clock(), self.line
+        if plan is None or self.pending or self.acting or self.ties or self.rolling or self.stale or self.view is None or self.ended:
+            return
+        if not plan.steps:
+            if plan.written:
+                self.plan = None
+                if self.owed is None or plan.ran or ln.asks:
+                    self.answer(ln)
+            return
+        if plan.lost:
+            self.replan(now)
+            return
+        step = plan.steps[0]
+        if step.do == "scroll":
+            asked = Asked(self.count, ln.id, plan.upto, " or ".join(step.words) or step.way, self.view, now, ln.over)
+            self.acting = seek = Seek(asked, step.words, step.way, plan.upto, plan)
+            self.ring.seeking(step.words[0] if step.words else step.way)
+            ln.handled = max(ln.handled, min(plan.upto, len(ln.tokens)))
+            self.eye.seek(step.words, step.way, self.may(), lambda out: self.post("sought", seek, out))
+            # It may take longer than the ears wait for a word about this line.
+            self.answer(ln, closed=False)
+            return
+        if step.do == "type":
+            if not ln.over:
+                # Only a finished line is read in full, and half a sentence is not typed.
+                return
+            one = liveplan.field_for(step, self.view)
+            found = [one] if one is not None else []
+        else:
+            found = liveplan.pick(step, self.view.rows)
+        if len(found) > 1 and all(row.box for row in found):
+            ln.handled = max(ln.handled, min(plan.upto, len(ln.tokens)))
+            self.halt()
+            self.tie(ln, found, now)
+            return
+        if len(found) != 1 or plan.missed >= MISSES:
+            if plan.missed >= MISSES or now - plan.since > SHOWS_S:
+                self.replan(now)
+            return
+        target = found[0]
+        asked = Asked(self.count, ln.id, plan.upto, plan.words, self.view, self.word_at, ln.over)
+        ready = self.word_at + PAUSE_S if target.kind in SWITCHES else now
+        if longer(target, self.view.rows) and hands.norm(joined(ln.tokens)).endswith(hands.norm(target.text)):
+            ready = self.word_at + LONGER_S
+        self.pending = Pending(target, asked, "plan", ready, now, plan.upto, view=self.view)
+        if step.do == "type":
+            self.pending.holds = self.holds(target)
+            self.pending.text = liveplan.joining(self.pending.holds, step.text)
+        self.ring.guess(target)
+        if target.text.strip():
+            self.check(target)
+        self.press()
+
+    def holds(self, target):
+        """What this session typed into that field and has not taken back. An app may have emptied it since, as a chat does."""
+        if not target.value:
+            return ""
+        for act in reversed(self.acts.all):
+            if act.kind == "type" and not act.undone and (act.target.kind, act.target.text) == (target.kind, target.text):
+                return act.holds + act.text
+        return ""
+
+    def ran(self, plan, now):
+        if plan.steps:
+            plan.steps.pop(0)
+        plan.ran, plan.since, plan.missed = plan.ran + 1, now, 0
+
+    def replan(self, now):
+        """What was to come next is not there. Opus gets one new look at the window, and then it is said."""
+        plan = self.plan
+        if plan.again or not plan.steps:
+            self.unplan()
+            self.ring.lost()
+            self.log.row("no such step")
+            self.answer(self.line)
+            return
+        again = liveplan.Plan(plan.line, plan.words, plan.upto, now, again=True, ran=plan.ran)
+        miss, self.left = plan.steps[0].said(), []
+        if not plan.written:
+            self.planner.drop()
+        self.write(again, miss)
 
     # ---------------------------------------------------------------- his hand, the lock, the clock
 
@@ -1125,9 +1337,10 @@ class Session:
 
     def hand(self, now):
         """His own hand: everything on its way is dropped, and it goes on at his next words, not when the hand is still."""
-        if self.pending or self.acting or self.asked_for or self.ties or self.rolling:
+        if self.pending or self.acting or self.asked_for or self.ties or self.rolling or self.plan:
             self.log.row("hand")
             ln = self.line
+            ln.loose, ln.asks = False, ""
             ln.handled = ln.done_to = len(ln.tokens)
             ln.corrects = False
             self.halt()
@@ -1141,6 +1354,8 @@ class Session:
     def tick(self):
         now = self.clock()
         self.press()
+        self.plans(now)
+        self.advance()
         if self.rolling:
             self.rolls(now)
         if self.moved and now - self.moved > MOVED_S:
@@ -1159,14 +1374,14 @@ class Session:
             self.lock_at = now
             self.eye.lock(lambda: self.post("locked"))
         busy = now - self.word_at < TALKING_S or self.pending or self.watching
-        if now - self.look_at > (0.15 if self.watching else LOOK_S if busy else LOOK_S * 4):
+        if now - self.look_at > (0.15 if self.watching or self.plan and self.plan.steps else LOOK_S if busy else LOOK_S * 4):
             self.look()
         if self.watching and now - self.watching[1] > RESULT_S:
             self.watching[2]["shown_ms"] = None
             self.watching, self.takes_back = None, False
         ln = self.line
-        if ln.over and not ln.answered and now - ln.over_at > LATE_S and not self.acting:
-            if ln.acted:
+        if ln.over and not ln.answered and now - ln.over_at > (PLANNED_S if self.owed or self.plan and not self.plan.written else LATE_S) and not self.acting:
+            if ln.acted or self.plan and self.plan.steps:
                 # Done in part; what is left of it still runs.
                 self.answer(ln, closed=False)
             else:
@@ -1178,9 +1393,10 @@ class Session:
     def since(self, now):
         return round((now - self.word_at) * 1000)
 
-    def answer(self, ln, closed=True):
-        """Tells the ears what became of a line that is over: whether anything in it was done here."""
-        if not ln.over:
+    def answer(self, ln, closed=True, last=False):
+        """Tells the ears what became of a line that is over: whether anything in it was done here. last is for one that
+        the next has taken the place of: nothing more comes of it."""
+        if not ln.over or closed and not last and ln is self.line and (self.plan or self.planner and ln.loose and self.key_for(ln) != self.planned):
             return
         ln.closed = ln.closed or closed
         if ln.answered:
@@ -1188,11 +1404,12 @@ class Session:
         ln.answered = True
         if not ln.acted and self.pending and self.pending.asked.line == ln.id:
             self.halt()
-        self.tell({"line": ln.id, "acted": bool(ln.acted), "said": ln.said})
+        doing = bool(self.plan and self.plan.line == ln.id and self.plan.steps)
+        self.tell({"line": ln.id, "acted": bool(ln.acted) or doing, "said": ln.said, **({"asks": ln.asks} if ln.asks else {})})
 
     def finish(self, ln):
         if ln.id:
-            self.answer(ln)
+            self.answer(ln, last=True)
             self.log.row("line", words=len(ln.tokens), acts=len(ln.acted), said="talk" if ln.said == "talk" else "")
 
     def step(self, what):
@@ -1274,11 +1491,40 @@ class Eye:
         return out[:12]
 
     def press(self, target, view, may, back):
+        self._do(lambda: self._press(target, view, may), back)
+
+    def write(self, target, view, text, holds, erase, may, back):
+        """Types text behind what the field holds, or takes it away again. Never a key but its letters."""
+        self._do(lambda: self._write(target, view, text, holds, erase, may), back)
+
+    def _write(self, target, view, text, holds, erase, may):
+        if hands.locked() is not False:
+            return {"ok": False, "why": "locked"}
+        aimed = self._aim(target, view, lambda fresh: liveback.field_again(target, fresh))
+        if isinstance(aimed, str):
+            return {"ok": False, "why": aimed}
+        hand, screen, target = aimed
+        before, acc = hands.cursor(), target.node.acc
+        if not may():
+            return {"ok": False, "why": "halted"}
+        step = {"do": "type", "text": text, "holds": holds + text, "erase": len(text)} if erase else {"do": "type", "text": text, "holds": holds}
+        want = hands.clean(holds if erase else holds + text)
+        hand.act(screen, step, target)
+        # A field may put more behind it, as an address bar does. Taking it back needs the very words.
+        stands = (lambda: screen.tree._text(acc) == want) if erase else (lambda: screen.tree._text(acc).startswith(want))
+        until = time.monotonic() + READ_S
+        while not stands() and time.monotonic() < until:
+            time.sleep(0.03)
+        if before and hands.cursor() != before:
+            hands.move(*before)
+        return {"ok": True} if stands() else {"ok": False, "why": "it does not read back"}
+
+    def _do(self, work, back):
         def job():
             at = time.monotonic()
             out = {"ok": False, "why": "failed"}
             try:
-                out = self._press(target, view, may)
+                out = work()
             except reflex.HandBack as why:
                 out = {"ok": False, "why": "mouse" if "mouse" in str(why) else "locked" if "locked" in str(why) else str(why)[:80]}
             except Exception as error:
@@ -1288,6 +1534,23 @@ class Eye:
                 back({**out, "at": now, "ms": round((now - at) * 1000)})
         self.jobs.put(job)
 
+    def _aim(self, target, view, same):
+        """(hand, screen, target) once nothing moves any more, or why not. same finds the target again in a newer view."""
+        hand, screen = reflex.Reflex("front", live=True), view.screen
+        hand.address, hand.pointer = screen.client.get("address"), view.pointer
+        if (hands.hypr("activewindow") or {}).get("address") != hand.address:
+            return "another window"
+        for _ in range(reflex.TRIES):
+            if not hand.guard(screen, target):
+                return hand, screen, target
+            fresh = self._look()
+            found = same(fresh) if fresh.screen.client.get("address") == hand.address else None
+            if found is None:
+                return "gone"
+            target, screen = found, fresh.screen
+            reflex.harmless(target, screen)
+        return "it keeps moving"
+
     def _press(self, target, view, may):
         if hands.locked() is not False:
             return {"ok": False, "why": "locked"}
@@ -1296,21 +1559,10 @@ class Eye:
                 return {"ok": False, "why": "halted"}
             hands.Hands(target.id).run({"do": "focus"})
             return {"ok": True}
-        hand, screen = reflex.Reflex("front", live=True), view.screen
-        hand.address, hand.pointer = screen.client.get("address"), view.pointer
-        if (hands.hypr("activewindow") or {}).get("address") != hand.address:
-            return {"ok": False, "why": "another window"}
-        for _ in range(reflex.TRIES):
-            if not hand.guard(screen, target):
-                break
-            fresh = self._look()
-            found = fresh.same(target) if fresh.screen.client.get("address") == hand.address else None
-            if found is None:
-                return {"ok": False, "why": "gone"}
-            target, screen = found, fresh.screen
-            reflex.harmless(target, screen)
-        else:
-            return {"ok": False, "why": "it keeps moving"}
+        aimed = self._aim(target, view, lambda fresh: fresh.same(target))
+        if isinstance(aimed, str):
+            return {"ok": False, "why": aimed}
+        hand, screen, target = aimed
         before = hands.cursor()
         if not may():
             return {"ok": False, "why": "halted"}
@@ -1439,6 +1691,7 @@ Answer with one word and nothing else:
   count. "The other one", "the one above", "the second tab", "this one" mean what they would to somebody looking at the same window.
 - two or three numbers with a space between, only when he has said which and they fit equally well
 - back, when he wants the last thing taken back, or when what he wants instead is not in this window but was in the one before it
+- wait, when he wants something typed, written or searched for: somebody else does that, the field included
 - wait, when what he wants has not come yet, when nothing in the list does it, or when the words since add nothing to the part already acted on
 - talk, when he is not telling the computer to do anything
 
@@ -1580,13 +1833,14 @@ class Mind:
 class Warm:
     """One `claude -p` that stays open between questions. It has no tools, no settings and keeps no session."""
 
-    def __init__(self, command=None):
+    def __init__(self, command=None, prompt=MIND):
         self.busy, self.asks, self.known, self.cost = False, 0, None, 0.0
+        self.writing, self.cutting = threading.Lock(), False
         self.lines, self.born = queue.Queue(), time.monotonic()
         self.command = command or [
             "claude", "-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages", "--verbose", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-            "--system-prompt", MIND]
+            "--system-prompt", prompt]
         env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
         quiet = STATE_DIR / "quick"
         try:
@@ -1611,17 +1865,32 @@ class Warm:
         self.lines.put(None)
 
     def _send(self, body):
-        self.proc.stdin.write(json.dumps(body) + "\n")
-        self.proc.stdin.flush()
+        with self.writing:
+            self.proc.stdin.write(json.dumps(body) + "\n")
+            self.proc.stdin.flush()
 
-    def ask(self, text):
-        """(answer, usage), or (None, None) when it failed or took too long; then it is closed and never asked again."""
+    def cut(self):
+        """Ends the answer that is being written. The session stays, and the next question is as fast as ever."""
+        if self.cutting:
+            return
+        self.cutting = True
+        try:
+            self._send({"type": "control_request", "request_id": "cut", "request": {"subtype": "interrupt"}})
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def uncut(self):
+        self.cutting = False
+
+    def ask(self, text, each=None, seconds=MIND_S):
+        """(answer, usage), or (None, None) when it failed or took too long; then it is closed and never asked again.
+        each gets every line of the answer as soon as it is written."""
         self.asks += 1
         try:
             if not self.alive():
                 raise OSError("it is gone")
             self._send({"type": "user", "message": {"role": "user", "content": text}})
-            until, said = time.monotonic() + MIND_S, ""
+            until, said, told = time.monotonic() + seconds, "", 0
             while True:
                 event = self.lines.get(timeout=max(0.01, until - time.monotonic()))
                 if event is None:
@@ -1629,11 +1898,19 @@ class Warm:
                 inner = event.get("event") or {}
                 if inner.get("type") == "content_block_delta" and (inner.get("delta") or {}).get("type") == "text_delta":
                     said += inner["delta"]["text"]
+                    while each and "\n" in said[told:]:
+                        end = said.index("\n", told)
+                        each(said[told:end])
+                        told = end + 1
                 if event.get("type") == "result":
                     total = float(event.get("total_cost_usd") or 0)
                     used, self.cost = {**(event.get("usage") or {}), "cost": max(0.0, total - self.cost)}, total
+                    if self.cutting:
+                        return "", used
                     if event.get("is_error"):
                         raise OSError(str(event.get("result"))[:120])
+                    if each and said[told:].strip():
+                        each(said[told:])
                     return said.strip(), used
         except (OSError, ValueError, queue.Empty) as error:
             log_error(f"opus: {type(error).__name__} {str(error)[:120]}")
@@ -1727,6 +2004,12 @@ class Ring:
         self.body["ring"] = {"box": None, "name": "", "state": "lost"}
         self._write()
 
+    def shut(self):
+        """The field is not one it may type into."""
+        self.until = self.clock() + RESULT_S * 2
+        self.body["ring"] = {"box": None, "name": "", "state": "shut"}
+        self._write()
+
     def clear(self):
         self.until, self.body["ring"] = None, None
         self._write()
@@ -1749,7 +2032,7 @@ class Intro:
     doing anything else, and once he did one of the things it does not come back by itself. What a later version can
     do besides is shown the same way, by itself."""
 
-    STEPS = ("press", "scroll", "back", "stop")
+    STEPS = ("press", "scroll", "type", "back", "stop")
     FIRST = ("press", "scroll", "stop")
 
     def __init__(self, ring, path=None):
@@ -1770,7 +2053,7 @@ class Intro:
         self.ring.intro(self.left[0] if self.left else None)
 
     def did(self, what):
-        if what in self.left[:2]:
+        if what in self.left[:3]:
             self.left, self.did_any = self.left[self.left.index(what) + 1:], True
             self.ring.intro(self.left[0] if self.left else None)
 
@@ -1868,7 +2151,8 @@ def serve(lines=None):
     except reflex.HandBack as why:
         log_error(f"jev: {why}")
     intro = Intro(ring)
-    session = Session(Eye(), Guess(jev, log), mind, ring, tell, log, intro=intro)
+    planner = liveplan.Planner(log, lambda: Warm(prompt=liveplan.PROMPT))
+    session = Session(Eye(), Guess(jev, log), mind, ring, tell, log, intro=intro, planner=planner)
     ring.clear()
     if intro.due():
         intro.begin()
@@ -1888,6 +2172,7 @@ def serve(lines=None):
         ring.off()
         listing.off()
         tell({"ended": why})
+        planner.close()
         after = mind.plan()
         mind.close()
         log.end(why, plan.get("before"), after)

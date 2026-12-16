@@ -57,7 +57,7 @@ def main():
         shell.js(f"Qt.createQmlObject({json.dumps(APP % json.dumps(ROWS))}, root).z = -1")
         shell.ears("listening")
         desk(shell, held=True)
-        for step in ("press", "scroll", "back", "stop"):
+        for step in ("press", "scroll", "type", "back", "stop"):
             live(shell, intro=step)
             shell.wait(700)
             got = json.loads(shell.js("JSON.stringify({ hint: field.hint, box: field.box })"))
@@ -98,7 +98,7 @@ def main():
         shell.wait(350)
         check("undo" in shell.js("field.target.name"), "what cannot be taken back is said in the field")
         shell.shot("ring-5-stuck")
-        for state, name in (("seek", "Norwegian"), ("lost", "")):
+        for state, name in (("seek", "Norwegian"), ("lost", ""), ("shut", "")):
             desk(shell, "Scroll down to Norwegian", held=True)
             shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": name, "state": state}, "intro": None}))
             shell.wait(350)

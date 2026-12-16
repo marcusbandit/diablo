@@ -237,7 +237,8 @@ How early it may act depends on what the step does:
 | Kind of step | When |
 |---|---|
 | open a page, a tab or a menu, select, scroll, change window | at once, mid-sentence |
-| flip a switch, type text | at the next short pause or the next command |
+| flip a switch | at the next short pause or the next command |
+| type text | when the line is over |
 | send, delete, buy, publish, install, sign in or out, close, any password field | never. The ring waits on it and he presses it himself |
 | anything, on a locked screen | never |
 
@@ -281,10 +282,29 @@ ten actions, the control under the pointer, and where the ring was last. Opus ge
 
 ### Thinking ahead
 
-A second small Opus session gets the same words at each pause and writes steps, one line at a time. The
-reflex starts on the first line while the rest are being written. New words replace the steps
-that have not run. Questions, and work that needs his calendar, mail or the web, still go to Diablo in
-the normal way and come back as a card.
+A second small Opus session (`voice/liveplan.py`) gets the whole sentence at each pause of 0.55 s and writes steps, one line
+at a time: press, scroll to, type. The first is done while the rest are being written. "I want to write in Norwegian" is then Keyboard, Add
+layout, Norwegian, without him naming any of them.
+
+- It is asked only when something in his words has not come to anything yet, or when the last press was for something he did not name.
+- New words replace the steps that have not run, and it is told which those were. "No", "stop" and his own hand drop them.
+- A step is a name, not a place. It is looked up in the window as it is when its turn comes, and waited for for 1.5 s. When it is
+  not there the planner gets one new look at the window. After that the field says "Can't find that".
+- Each step goes through the same checks as a control he named. One that may send, delete or buy is the last: the ring waits on it.
+- While it has steps to do, the Opus session that picks single controls is not listened to.
+- A question, or work that needs his calendar, mail or the web, goes to Diablo in the normal way and comes back as a
+  card, without him saying a name. "Open the account page. What's the weather?" does both. No picture of the screen goes with it.
+
+### Typing
+
+- "Type", "write", "search for" and the like. Only once the line is over (1 s of quiet), since only then is it read in full.
+- Only words he said. Opus may set capitals and signs ("at example dot com"), but text with a word he did not say is thrown away, so
+  nothing that stands on the screen can end up in a field.
+- Into the field he names, else the one with the keyboard, else the only one. It must be empty, or hold just what the session typed
+  there; then the new words go behind it. Otherwise the field says "Can't type there".
+- Never a password field, never Enter or Tab, at most 300 letters.
+- "Undo that" takes the letters away again, one by one, if the field still holds what was typed.
+- A GTK 4 app does not hand over the keyboard, so there it only types into the field he is already in.
 
 **The faster path this needs** is the reflex called directly on the box with one step, not a whole
 plan through a tool call. The reflex also has to accept a target that has already been chosen, since
@@ -398,6 +418,18 @@ use will say more; `diablo-live report` has those numbers.
 | Opus, one question | 0.44 s, $0.006 |
 | the whole replay, 4 minutes | $0.43 at list price; the weekly plan's percentage did not move |
 
+**Measured with step 4**, the same day and the same way, with the sentences of steps 2 and 3, goals, questions and typing added: 62 spoken sentences in two voices. It ran before the fixes from the code review.
+
+| Number | Measured |
+|---|---|
+| presses and typing that landed | 68 of 70. Both misses are "Power" again |
+| wrong presses | 1: "Sound", when "effects" came more than 0.8 s later. It went on to "Sound effects" by itself. Nothing was sent or deleted |
+| the settling word, to the press | 0.65 s, 1.8 at p90 |
+| one planned step to the next | 0.15 to 0.42 s, from only three of them |
+| the end of "type ..." to the words standing in the field | 1.2 to 1.5 s, and 1.9 to 2.4 with another command in the same sentence |
+| the planner, one question | 0.27 s, 0.65 at p90, $0.005. It adds about half to what the rest costs |
+| the whole replay, 9.6 minutes | $1.65 at list price, $0.17 a minute. The weekly plan went from 84.1 to 84.3%, his other work included |
+
 ## Building it, in small steps
 
 Each step ends with something to try, and stays off by default until he says otherwise.
@@ -410,7 +442,7 @@ Each step ends with something to try, and stays off by default until he says oth
    *Go on if the settling word to the press is under 1.3 s for real speech.*
 2. **"No, the other one."** Built. The last ten actions, undo, the control under the pointer, the keyboard as a stop, and numbers on targets that tie.
 3. **Real apps and scrolling.** Built. What the reflex lacked, below. Every later step rests on it.
-4. **Thinking ahead.** The planner, steps that run while the rest is written, typing.
+4. **Thinking ahead.** Built. The planner, steps that run while the rest is written, typing, and questions without a name.
 5. **Windows without a list.** The pixel reader kept warm in a small service that lets go of the GPU
    after a few idle minutes and while a game runs. Then names for icons, where Dexter-1 gets its trial.
 6. **Tuning.** Faster words, busy rooms, long windows, talking over a reply (#521), until the table

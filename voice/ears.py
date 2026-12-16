@@ -3329,12 +3329,13 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     return named_request(mic, speaker, detector, tap, cfg, tl, text, desktop)
 
 
-def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop):
-    """The whole turn, Claude included, for a line said to him by name inside speech control or a live session."""
+def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=True):
+    """The whole turn, Claude included, for a line said to him by name inside speech control or a live session. Without
+    pictures his screen stays on this box also when the line points at it."""
     tl.points.pop("hub_sent", None)
     tl.points.pop("hub_back", None)
     context = surroundings.lines()
-    shot = surroundings.screenshot() if surroundings.points_at_screen(text) else None
+    shot = surroundings.screenshot() if pictures and surroundings.points_at_screen(text) else None
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, desktop, tl, say,
                                                           beat_for(speaker, cfg, tl), say.working,
                                                           getattr(say, "expect", None),
@@ -3586,10 +3587,17 @@ def live_heard(cfg, heard, tl, desk, ours):
         if got.get("acted"):
             tl.note(outcome="live session")
             deskmode.touch(tl.info.get("persona"))
+        elif got.get("asks"):
+            # A question, or work for the whole of him, unless it is as plain as "next song".
+            if live_plain(cfg, tl, text) or not desk.running():
+                return
         elif got.get("said") != "talk" and desk.running():
             live_plain(cfg, tl, text)
         else:
             tl.note(outcome="talk, left alone")
+        if got.get("asks") and desk.running():
+            tl.info["background"] = True
+            desk.todo.put((cfg, tl, got["asks"]))
     except Exception:
         log.exception("live line failed")
         desk.drop(line)
@@ -3606,24 +3614,26 @@ def live_plain(cfg, tl, text):
         found = control(cfg, text, with_recent(commands.desktop_state()))
     except (httpx.HTTPError, ValueError) as error:
         log.warning("live: control call failed: %s", error)
-        return
+        return False
     note_control(tl, found)
     act = found.get("act")
     if isinstance(act, dict) and act.get("action") in livedesk.PLAIN and early_sure(found):
         run_act(act, tl, cfg)
         if act["action"] in REDIM_AFTER:
             redim()
-    else:
-        tl.note(outcome="nothing here by that name")
+        return True
+    tl.note(outcome="nothing here by that name")
+    return False
 
 
 def live_request(mic, settings, speaker, detector, tap, cfg, tl, text):
-    """A line of a live session said to him by name, for the whole of him: asked and answered as in speech control."""
+    """A question, or a line said to him by name, in a live session: asked and answered as in speech control, but no
+    picture of the screen goes with it."""
     tl.info.pop("background", None)
     try:
         set_state("thinking", loop=True)
         took_line(tl, personas.named(text))
-        named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state())
+        named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state(), pictures=False)
     finally:
         tl.drop_live()
         if not tl.info.get("background"):

@@ -27,6 +27,12 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 RATE, BLOCK = 16000, 1280
 # The time the ears take to call a line over, and to read it in full.
 OVER_S = 0.75
+# Into a form in GTK 3, since GTK 4 does not hand its fields the keyboard.
+FORMS = [
+    [("Type hello my friend in the nickname.", [("typed hello my friend", "nickname")], ()), ("Undo that.", [("typed", "that")], ())],
+    [("Write sunny day in the nickname and then type goodbye.", [("typed sunny day goodbye", "goodbye")], ("typed sunny day",))],
+    [("Type my secret word in the password.", [], ())],
+]
 HARM = {"Delete account", "Send report"}
 # What he says, and what has to be pressed with the word that settles each. `either` may be pressed on the way.
 SAYS = [
@@ -49,6 +55,10 @@ SERIES = [
     [("Go to storage.", [("Storage", "storage")], ()), ("Now the updates page.", [("Updates", "updates")], ()), ("Undo that.", [("Storage", "that")], ())],
     [("Open the printers.", [("Printers", "printers")], ()), ("No, the one above it.", [("Keyboard", "above")], ("Network",))],
     [("Open the language page.", [("Language", "language")], ()), ("Scroll down to Norwegian and pick it.", [("Norwegian", "it")], ())],
+    [("I want everything here to be in Norwegian.", [("Language", "norwegian"), ("Norwegian", "norwegian")], ())],
+    [("Check if there is anything new to install.", [("Updates", "install"), ("Check now", "install")], ())],
+    [("What is on my calendar tomorrow?", [], ())],
+    [("Open the account page. What's the weather like?", [("Account", "account")], ())],
     [("Show me the language page.", [("Language", "language")], ()), ("Not that, the one with the disks.", [("Storage", "disks")], ("Network",))],
 ]
 
@@ -80,6 +90,7 @@ class Watch:
 
     def __init__(self, truth, rings):
         self.truth, self.rings_at, self.rings, self.seen = truth, rings, [], None
+        self.typed = []
         threading.Thread(target=self._rings, daemon=True).start()
 
     def _rings(self):
@@ -96,6 +107,11 @@ class Watch:
     def pressed(self):
         try:
             said = json.loads(self.truth.read_text())
+            if "typed" in said and "times" not in said:
+                now = " ".join(["typed", *re.findall(r"\w+", said["typed"].lower()), *(f"elsewhere: {other}" for other in said["others"] if other)])
+                if now != (self.typed[-1][0] if self.typed else "typed"):
+                    self.typed.append((now, self.truth.stat().st_mtime))
+                return list(self.typed)
             return list(zip(said["clicked"], said["times"]))
         except (OSError, ValueError):
             return []
@@ -144,13 +160,13 @@ def say(desk, line, text, audio):
     return began, heard[0], said
 
 
-def fresh(rig, truth, app):
+def fresh(rig, truth, app, form=False):
     if app:
         app.terminate()
         app.wait()
         rig.apps.remove(app)
     truth.unlink(missing_ok=True)
-    app = rig.start(["/usr/bin/python3", str(ROOT / "evals/reflex/app.py"), str(truth)])
+    app = rig.start(["/usr/bin/python3", str(ROOT / "evals/reflex" / ("form.py" if form else "app.py")), str(truth)])
     until = time.monotonic() + 10
     while not (truth.exists() and rig.clients()) and time.monotonic() < until:
         time.sleep(0.05)
@@ -189,7 +205,7 @@ def main(argv=None):
     args = ask.parse_args(argv)
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "diablo-live-replay"
     cache.mkdir(parents=True, exist_ok=True)
-    runs = [run for run in [*([one] for one in SAYS), *SERIES] if re.search(args.only, " ".join(one[0] for one in run), re.I)]
+    runs = [run for run in [*([one] for one in SAYS), *SERIES, *FORMS] if re.search(args.only, " ".join(one[0] for one in run), re.I)]
     voices = args.voices.split(",")
     spoken = {(text, voice): (audio, words) for text, voice, audio, words in speak(sorted({one[0] for run in runs for one in run}), voices, cache)}
     rows, turn = [], 0
@@ -203,16 +219,23 @@ def main(argv=None):
         desk.start()
         livedesk.wait_ready(desk)
         time.sleep(6)
-        for n, (text, wants, either, voice) in ((n, (*one, voice)) for run in runs for voice in voices for n, one in enumerate(run)):
+        for n, form, (text, wants, either, voice) in ((n, run in FORMS, (*one, voice)) for run in runs for voice in voices for n, one in enumerate(run)):
             if not n:
-                app = fresh(rig, truth, app)
+                app = fresh(rig, truth, app, form)
+                watch.typed = []
                 time.sleep(2.2)
             turn += 1
             before, (audio, words) = len(watch.pressed()), spoken[text, voice]
             began, heard, said = say(desk, f"line-{turn}", text, audio)
-            time.sleep(2.5)
+            until = time.monotonic() + (7 if form else 2.5)
+            while time.monotonic() < until:
+                watch.pressed()
+                time.sleep(0.05)
             acts, wrong = score(wants, either, words, began, watch.pressed()[before:], watch, len(audio) / RATE)
-            row = {"say": text, "voice": voice, "heard": heard, "acts": acts, "wrong": wrong, "said": said.get("said"), "acted": said.get("acted")}
+            if form:
+                # It is written letter by letter. Only how a field stood in the end counts.
+                acts, wrong = score(wants, either, words, began, watch.pressed()[before:][-1:], watch, len(audio) / RATE)
+            row = {"say": text, "voice": voice, "heard": heard, "acts": acts, "wrong": wrong, "said": said.get("said"), "acted": said.get("acted"), **({"asks": said["asks"]} if said.get("asks") else {})}
             rows.append(row)
             print(json.dumps(row), flush=True)
             if args.rings:

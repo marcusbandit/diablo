@@ -37,6 +37,7 @@ function words(desk, nowMs, thinking) {
 var HINTS = {
     press: 'Say "open" and a button, like "open Sound"',
     scroll: 'Say "scroll down"',
+    type: 'Say "type" and the words you want written',
     back: 'Say "not that" to undo the last press',
     stop: 'Say "stop" to halt now, "I\'m done" to end it',
 };
@@ -46,7 +47,7 @@ function hint(step) {
 }
 
 // What the live session has to say for itself. Everything else in the field is his own words or a name on screen.
-var SAYS = { stuck: "Can't undo that", lost: "Can't find that" };
+var SAYS = { stuck: "Can't undo that", lost: "Can't find that", shut: "Can't type there" };
 
 // What stands in the field in place of a ring: the name of a control whose app does not say where it is, what it is
 // scrolling to, or that something did not work.

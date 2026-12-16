@@ -281,6 +281,7 @@ def test_a_new_step_is_introduced_to_him_who_has_seen_the_others(tmp_path):
     intro = live.Intro(Shows(), tmp_path / "intro.json")
     assert intro.due()
     intro.begin()
+    intro.did("type")
     intro.did("back")
     intro.done()
-    assert shown == ["back", None] and not intro.due()
+    assert shown == ["type", "back", None] and not intro.due()

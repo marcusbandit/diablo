@@ -1026,6 +1026,35 @@ def type_text(text):
     return "pasted, wtype failed"
 
 
+def to_end(acc):
+    """The caret behind the last letter of a field, and nothing selected: through the app, else with the End key."""
+    try:
+        end = acc.get_character_count()
+        if acc.set_caret_offset(end) and acc.get_caret_offset() == end and not acc.get_n_selections():
+            return
+    except Exception:
+        pass
+    press("End")
+
+
+def erase(acc, count):
+    """Takes the last letters of a field away: through the app, else one by one with the key. No shortcut that an app may
+    take for something else."""
+    from . import desktop
+
+    try:
+        end = acc.get_character_count()
+        if acc.get_editable_text_iface() is not None and acc.delete_text(end - count, end):
+            # It took the job. An app that only counts again later must not get it twice; whoever asked reads the field after it.
+            return
+    except Exception:
+        pass
+    to_end(acc)
+    key = desktop.KEYCODES["backspace"]
+    if desktop._run(["key", "-d", "4", *[f"{key}:{down}" for _ in range(count) for down in (1, 0)]]) != "ok":
+        raise HandsError("could not take the letters back")
+
+
 WTYPE_MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "super": "logo", "win": "logo",
               "logo": "logo", "meta": "logo", "altgr": "altgr"}
 WTYPE_KEYS = {"enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab", "space": "space",
