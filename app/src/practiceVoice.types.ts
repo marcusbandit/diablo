@@ -22,5 +22,6 @@ export type Ears = {
   hush: () => void;
   saying: { subscribe: (fn: () => void) => () => void; get: () => boolean };
   allowed: () => Promise<Allowed>;
-  hear: (on: Hear, asked?: Asked | null) => Listen;
+  may: () => boolean | null;
+  hear: (on: Hear, asked?: Asked | null, waitMs?: number) => Listen;
 };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
+import { AUTO_WAIT_MS } from "./autoMic";
 import { hearing, MIC_OFF, mic as step, type Mic } from "./practiceIO";
 import { ears, type Listen } from "./practiceVoice";
 import type { Asked, Spoken } from "./practiceVoice.types";
@@ -20,6 +21,8 @@ function quiet(): Promise<void> {
     });
   });
 }
+
+let prompted = false;
 
 export type Said = "unheard" | "failed" | null;
 
@@ -63,7 +66,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     return () => clearTimeout(timer);
   }, [said]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (waitMs?: number) => {
     setSaid(null);
     send({ kind: "tap" });
     const mine = ++wanted.current;
@@ -82,7 +85,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
         if (words) text.current(words, spoken ?? null);
         else setSaid(why ? "failed" : "unheard");
       },
-    }, question.current);
+    }, question.current, waitMs);
   }, []);
 
   const press = useCallback(() => {
@@ -95,6 +98,12 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     }
   }, [now.phase, saying, start]);
 
+  const auto = useCallback(() => {
+    if (prompted && ears.may() === false) return;
+    prompted = true;
+    void start(AUTO_WAIT_MS);
+  }, [start]);
+
   const cancel = useCallback(() => {
     wanted.current++;
     live.current?.stop();
@@ -102,5 +111,5 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     send({ kind: "stop" });
   }, []);
 
-  return { mic: now, press, cancel, said, open: hearing(now) };
+  return { mic: now, press, auto, cancel, said, open: hearing(now) };
 }

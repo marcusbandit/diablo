@@ -495,6 +495,7 @@ export const S = {
       on: "On",
       off: "Off",
       micStart: "Speak",
+      micRecording: "Recording",
       micDone: "Send now",
       micHearing: "Transcribing",
       micCancel: "Cancel",

@@ -31,7 +31,7 @@ type SpokenBy = { by: string; ended: number; wordsMs: number };
 type Native = {
   talkNow(): TalkNow;
   talkHear(): Promise<void>;
-  talkDictate?(patient?: boolean, item?: string | null, hear?: string | null): Promise<void>;
+  talkDictate?(patient: boolean, item: string | null, hear: string | null, waitMs: number | null): Promise<void>;
   talkStopDictating?(): Promise<void>;
   talkFinish(): Promise<void>;
   talkStopSpeaking(): Promise<void>;
@@ -84,7 +84,7 @@ export const assist = {
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
     /** Dictation for a text field: one line heard, its words handed back, nothing sent to him. */
     canDictate: native?.talkDictate != null,
-    dictate: (patient = false, answers?: Asked) => void native?.talkDictate?.(patient, answers?.id ?? null, answers?.hear ?? null).catch(() => undefined),
+    dictate: (patient = false, answers?: Asked, waitMs?: number) => void native?.talkDictate?.(patient, answers?.id ?? null, answers?.hear ?? null, waitMs ?? null).catch(() => undefined),
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
     dictated: (fn: (text: string, why: string | null, spoken: SpokenBy | null) => void) =>
       native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null, out.by && out.ended != null ? { by: out.by, ended: out.ended, wordsMs: out.wordsMs ?? 0 } : null)) ?? { remove() {} },
