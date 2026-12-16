@@ -1786,7 +1786,8 @@ def view():
         "right": state["right"], "missed": state["missed"], "item": shown, "was": state.get("was"), "last": state.get("last"),
         "session_type": state.get("session_type", coach.LEARNING),
         "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text,
-                   "verdict": (row["meta"] or {}).get("verdict", ""), "understood": _last(row["text"], (row["meta"] or {}).get("heard", ""), "")["understood"], "client_id": row["client_id"]} for row, text in _told(db.coach_lines(session, 60), item)],
+                   "verdict": (row["meta"] or {}).get("verdict", ""), "understood": _last(row["text"], (row["meta"] or {}).get("heard", ""), "")["understood"], "client_id": row["client_id"],
+                   "persona": "" if row["role"] == "user" else (row["meta"] or {}).get("persona", "")} for row, text in _told(db.coach_lines(session, 60), item)],
     }}
 
 
