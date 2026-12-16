@@ -285,8 +285,7 @@ def grab(region):
     """The pixels of a region of the screen, held in memory only."""
     import numpy as np
 
-    x, y, w, h = region
-    done = hands._run(["grim", "-g", f"{x},{y} {w}x{h}", "-t", "ppm", "-"], timeout=10, text=False)
+    done = hands.capture(region)
     if done.returncode != 0 or not done.stdout:
         raise HandBack("the screen could not be captured")
     wide, high = hands.ppm_size(done.stdout)

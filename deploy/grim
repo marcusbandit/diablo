@@ -1,0 +1,6 @@
+#!/bin/sh
+# grim, for agents: a capture without Diablo's own cards in it (voice/clean.py). Anyone else gets grim itself.
+# deploy/ears-install.sh links it into ~/.local/bin, ahead of /usr/bin.
+[ -n "$CLAUDECODE$AI_AGENT$DIABLO_AGENT" ] || exec /usr/bin/grim "$@"
+repo="$(dirname "$(readlink -f "$0")")/.."
+DIABLO_GRIM=/usr/bin/grim PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -P -m voice.clean "$@"

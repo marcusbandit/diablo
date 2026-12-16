@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import window
+from . import deskmode, window
 
 MAX_STEPS = 30
 MAX_WAIT_S = 5.0
@@ -719,10 +719,17 @@ def ocr_region(client, monitors):
     return logical(focused)
 
 
+def capture(region):
+    """A region of the screen as grim's ppm, without anything Diablo draws himself (voice/clean.py)."""
+    from . import clean
+
+    x, y, w, h = region
+    return clean.grim(["-g", f"{x},{y} {w}x{h}", "-t", "ppm", "-"], run=lambda cmd: _run(cmd, timeout=10, text=False))
+
+
 def ocr(region):
     """Every word on screen in region, boxes in image pixels, plus the image size."""
-    x, y, w, h = region
-    grab = _run(["grim", "-g", f"{x},{y} {w}x{h}", "-t", "ppm", "-"], timeout=10, text=False)
+    grab = capture(region)
     if grab.returncode != 0 or not grab.stdout:
         raise HandsError(f"grim failed: {(grab.stderr or b'').decode(errors='replace').strip()[:160]}")
     size = ppm_size(grab.stdout)
@@ -983,6 +990,9 @@ def cursor():
 
 
 def move(x, y):
+    from . import clean
+
+    clean.let_through()
     if not _dispatch(f"hl.dsp.cursor.move({{ x = {int(x)}, y = {int(y)} }})", ["movecursor", str(int(x)), str(int(y))]):
         raise HandsError("the pointer would not move")
 
@@ -1318,6 +1328,7 @@ def act(target, steps):
         raise HandsError("could not read whether the screen is locked, so nothing is clicked or typed; try again in a moment")
     if state:
         raise HandsError("the screen is locked; nothing on it can be clicked or typed into until Marcus unlocks it")
+    deskmode.touch_by_hand()
     hands = Hands(target)
     plan, note = rewrite(plan, hands.client)
     result = {"ok": False, "steps": []}

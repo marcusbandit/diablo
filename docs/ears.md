@@ -117,6 +117,10 @@ so far to the hub (`POST /v1/ears/words`, docs/api.md).
 - In speech control only a line said to him by name shows, the same test that decides what reaches Claude.
   Dictation and "animate me" show nothing.
 
+While he works the computer by voice the same words go straight into the input field on his desk,
+without the trip to the hub (`voice/deskmode.py`, docs/presence.md). In speech control the field shows
+every line, also the ones no other screen gets. A line that did something is kept in History.
+
 ### A line outlives a crash
 
 A crash in the middle of a long line used to take every word of it (#740). Now `voice/caught.py` writes each line, as he says

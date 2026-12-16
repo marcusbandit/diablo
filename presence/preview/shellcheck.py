@@ -75,6 +75,7 @@ QUICKSHELL = {
     function write(s) {}
     function signal(n) {}
 }""",
+        "SocketServer": 'QtObject { property bool active: false; property string path: ""; property Component handler: null }',
         "SplitParser": 'QtObject { property string splitMarker: "\\n"; signal read(string data) }',
         "Socket": """QtObject {
     property string path: ""
@@ -134,7 +135,7 @@ def build(rig):
     shutil.copytree(ROOT / "assets/faces", rig / "tree/assets/faces")
     for path in (rig / "tree/presence").glob("*.qml"):
         text = re.sub(r"\n[ \t]*WlrLayershell\.[^\n]*", "", path.read_text())
-        path.write_text(re.sub(r"\n[ \t]*anchors \{\n\s*top: true\n\s*bottom: true\n\s*left: true\n\s*right: true\n\s*\}", "", text))
+        path.write_text(re.sub(r"\n[ \t]*anchors \{(?:\n\s*(?:top|bottom|left|right): true)+\n\s*\}", "", text))
     for module, types in QUICKSHELL.items():
         folder = rig / "stubs" / module.replace(".", "/")
         folder.mkdir(parents=True, exist_ok=True)

@@ -292,6 +292,21 @@ HUB_NEEDS = [None]
 NEEDS_EVENTS = [0]
 
 
+APPROVAL_CHARS = 900
+
+
+def picks(question):
+    """What a card for a question shows: {"choices": its options, "lines": what an approval is for}. One that takes
+    several picks, or an approval too long to read there in full, has no choices: that is answered in the app."""
+    choices = [str(o.get("label") if isinstance(o, dict) else o)[:60] for o in question.get("options") or []]
+    approval = question.get("approval") if isinstance(question.get("approval"), dict) else {}
+    body = " ".join(str(approval.get("body") or "").split())
+    lines = [f"{field.get('label')}: {field.get('value')}" for field in approval.get("fields") or [] if isinstance(field, dict)]
+    lines += [body[:APPROVAL_CHARS]] if body else []
+    whole = not approval.get("cut") and len(body) <= APPROVAL_CHARS
+    return {"choices": choices if whole and not question.get("multi") else [], "lines": lines}
+
+
 def question_entry(question):
     if not isinstance(question, dict) or not question.get("id") or question.get("state", "pending") != "pending":
         return None
@@ -300,6 +315,7 @@ def question_entry(question):
             "title": " ".join(str(question.get("header") or "").split())[:40],
             "text": " ".join(str(question.get("question") or "").split())[:NEED_CHARS],
             "since": number(question.get("created"), 0.0) + SKEW[0],
+            **picks(question),
             "expires": expires + SKEW[0] if expires else None}
 
 
@@ -354,12 +370,18 @@ def ask_needs(base, headers):
         keep_needs(None, before)
 
 
+def choices_of(need):
+    """What the card of a pending question shows beside its text (picks()), without the empty ones."""
+    found = QUESTIONS.get(need) or {}
+    return {key: found[key] for key in ("choices", "lines") if found.get(key)}
+
+
 def needs_line(now=None):
     now = time.time() if now is None else now
     with TASKS_LOCK:
         if HUB_NEEDS[0] is not None:
-            return {"needs": [{**need, "since": need["since"] + SKEW[0]} for need in HUB_NEEDS[0]]}
-        asks = [{key: q[key] for key in ("id", "kind", "title", "text", "since")}
+            return {"needs": [{**need, "since": need["since"] + SKEW[0], **choices_of(need["id"])} for need in HUB_NEEDS[0]]}
+        asks = [{**{key: q[key] for key in ("id", "kind", "title", "text", "since")}, **choices_of(q["id"])}
                 for q in QUESTIONS.values() if not q["expires"] or q["expires"] > now]
         asks += [{"id": t["id"], "kind": "task", "title": t["title"], "text": t.get("ask") or t["step"], "since": t["started_at"]}
                  for t in TASKS.values() if t["state"] == "waiting"]

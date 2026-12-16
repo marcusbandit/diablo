@@ -99,6 +99,8 @@ the lock screen), when the lock state cannot be read, and when the window is not
 workspace. AT-SPI matches still come back in all three cases. A window takes about 0.6 s
 to read, a whole monitor about 1 s.
 
+The capture has none of Diablo's own cards, field or marks in it (`voice/clean.py`, docs/presence.md).
+
 ### act [--window W] --steps JSON
 
 Runs a whole plan, stops at the first failing step, and reports:

@@ -35,6 +35,7 @@ import "faceuse.js" as FaceUse
 import "captions.js" as Cap
 import "roll.js" as Rolling
 import "prefs.js" as Prefs
+import "desk.js" as Desk
 
 ShellRoot {
     id: root
@@ -223,6 +224,132 @@ ShellRoot {
         onLoaded: root.ctrlHeld = ctrlFile.text().trim() === "1"
     }
 
+    // He works the computer by voice (voice/deskmode.py): the orb, his words, the replies beside it and the working
+    // line are all gone, and Field.qml stands in for them. What he has to read still comes as a card, at the
+    // cursor's place right then, and stays there.
+    property var desk: ({})
+    property bool controlling: false
+    readonly property bool faceless: root.controlling && !root.floating
+    property var planted: null
+    property var plantedIds: []
+    property real deskNow: Date.now()
+    onDeskChanged: root.judgeDesk()
+    onAwakeChanged: root.judgeDesk()
+
+    function judgeDesk() {
+        root.deskNow = Date.now();
+        root.controlling = Desk.controlling(root.desk, root.deskNow / 1000, root.controlling, root.awake || cards.up);
+    }
+
+    onControllingChanged: {
+        root.planted = null;
+        root.plantedIds = [];
+        cards.refresh();
+        if (!root.controlling) {
+            lingerClock.stop();
+            // What he said in the field is in History; it does not come up beside the orb afterwards.
+            if (root.hubWords?.state === "final")
+                root.wordsDone = true;
+        }
+    }
+
+    onFacelessChanged: {
+        if (!root.faceless) {
+            follow.anchor = root.cursor;
+            follow.pin();
+        }
+    }
+
+    Timer {
+        interval: 200
+        repeat: true
+        running: root.controlling
+        onTriggered: root.judgeDesk()
+    }
+
+    FileView {
+        id: deskFile
+
+        property bool seen: false
+
+        path: root.stateDir + "/control.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: deskFile.reload()
+        onLoaded: {
+            deskFile.seen = true;
+            root.desk = root.parse(deskFile.text(), root.desk);
+        }
+    }
+
+    Field {
+        id: field
+
+        style: theme
+        shown: root.faceless
+        screen: root.screenNamed(Hyprland.focusedMonitor?.name ?? "") ?? root.cursorScreen
+        words: Desk.words(root.desk, root.deskNow, root.ears.state === "thinking")
+        persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
+        hearing: root.ears.state === "listening"
+        working: root.ears.state === "thinking" || root.busy
+        taken: Desk.islandTakes(island.showing)
+        still: root.still
+    }
+
+    // Whether banditshell's island shows something where the field goes; without banditshell nothing is there.
+    Process {
+        id: island
+
+        property string showing: "hidden"
+
+        command: ["qs", "ipc", "-p", `${Quickshell.env("HOME")}/Projects/banditshell`, "call", "island", "status", field.screen?.name ?? ""]
+        stdout: SplitParser {
+            onRead: line => {
+                const got = /showing=(\w+)/.exec(line);
+                if (got)
+                    island.showing = got[1];
+            }
+        }
+    }
+
+    Timer {
+        interval: 700
+        repeat: true
+        triggeredOnStart: true
+        running: root.faceless && !root.testRun
+        onTriggered: island.running = true
+    }
+
+    Boxes {
+        id: boxes
+
+        where: root.drawn
+        active: !root.testRun
+    }
+
+    // Everything drawn here right now, in Hyprland's global coordinates, for screenshots without it. The central card
+    // is a page he opened to look at, so it stays in them.
+    function drawn(): var {
+        const out = [];
+        const put = (screen, x, y, w, h) => out.push([Math.round((screen?.x ?? 0) + x), Math.round((screen?.y ?? 0) + y), Math.round(w), Math.round(h)]);
+        if (field.box)
+            put(field.screen, field.box.x, field.box.y, field.box.w, field.box.h);
+        if (follow.visible) {
+            if (group.opacity > 0.01 && !root.floating) {
+                put(follow.screen, group.x, group.y, group.width, group.height);
+                put(follow.screen, status.x, status.y, status.width, status.height);
+                put(follow.screen, needsHit.x, needsHit.y, needsHit.width, needsHit.height);
+            }
+            for (const card of cards.drawn())
+                put(follow.screen, cards.x, card.y, cards.width, card.h);
+        }
+        return out.concat(pointing.areas());
+    }
+
+    function screenNamed(name: string): var {
+        return Quickshell.screens.find(s => s.name === name) ?? null;
+    }
+
     // Awake is only what Marcus started by talking to him: a turn he is listening to, thinking
     // on or answering, a voice loop, dictation. It picks the big orb and the words beside it;
     // everything else is the small grey one, while he is up at all: "waking" comes
@@ -305,7 +432,7 @@ ShellRoot {
     // Up only while he has a reason: talked to, working, a moment, lingering after those (with
     // following on; the corner goes at once), or showing a card.
     readonly property bool up: root.active || root.moment !== "" || (root.followCursor && lingerClock.running)
-        || root.cardsUp || root.floating
+        || root.cardsUp || root.floating || root.controlling
     // The pointer has not moved for restMs: a media player hides it after about this long.
     readonly property int restMs: 2500
     property bool resting: false
@@ -329,7 +456,7 @@ ShellRoot {
     // Faded out over a fullscreen window until the pointer moves; his layer is unmapped meanwhile.
     readonly property bool tucked: root.up && root.rest === "away"
     // Where the orb is placed: the corner of the monitor, or beside the cursor.
-    readonly property bool cornered: !root.followCursor || root.rest === "corner"
+    readonly property bool cornered: !root.faceless && (!root.followCursor || root.rest === "corner")
 
     function hubLine(line: string) {
         const got = root.parse(line, null);
@@ -556,6 +683,8 @@ ShellRoot {
     readonly property string shownBig: Prefs.shownBig(root.panelMode, root.panelState.view ?? "settings", root.panelState.card)
     readonly property var answers: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
     readonly property var wordsCard: {
+        if (root.faceless)
+            return null;
         const card = root.wordsDone ? null : Cap.mine(root.hubWords, root.wordsAt);
         if (root.hubWords?.section === "practice" && root.answers.some(c => c.kind === "practice"))
             return null;
@@ -566,7 +695,19 @@ ShellRoot {
     property string wordsShown: ""
     onWordsCardChanged: if (root.wordsCard)
         Qt.callLater(() => root.wordsShown = root.hubWords?.id ?? "")
-    readonly property var shown: Cap.among(root.answers, root.wordsCard)
+    readonly property var shown: root.faceless ? Desk.cards(root.answers, root.hubNeeds.filter(n => `${n.id}` !== pointing.question && !root.wasPutAway({ id: `need-${n.id}`, at: n.since })), root.desk?.since ?? 0, root.now)
+        : Cap.among(root.answers, root.wordsCard)
+    // A card up in the field's mode waits for his pick: only then does it take the pointer.
+    readonly property bool asked: root.faceless && root.shown.some(c => Desk.waits(c))
+    onShownChanged: {
+        if (root.faceless) {
+            if (Desk.moves(root.plantedIds, root.shown)) {
+                root.planted = root.cursor;
+                follow.snap();
+            }
+            root.plantedIds = root.shown.map(c => c.id);
+        }
+    }
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
     // Cards the hub took down, {id: when} from presence.json: gone whatever their command does.
@@ -583,7 +724,7 @@ ShellRoot {
     // A card put away by a click or its close button, kept by when it was shown: the same id
     // shown again later comes up as usual.
     function putAway(id: string) {
-        const c = root.wordsCard?.id === id ? root.wordsCard : root.allCards.find(k => k?.id === id);
+        const c = root.wordsCard?.id === id ? root.wordsCard : root.allCards.concat(root.shown).find(k => k?.id === id);
         const next = Object.assign({}, root.dismissed);
         next[id] = c?.at ?? root.now;
         root.dismissed = next;
@@ -596,7 +737,7 @@ ShellRoot {
     // An answer on a card that carries a question (a due reminder): the card goes at once, and comes
     // back when the hub did not take the answer, unless the question is settled already.
     function answerCard(id: string, index: int) {
-        const c = root.allCards.find(k => k?.id === id);
+        const c = root.allCards.concat(root.shown).find(k => k?.id === id);
         if (!c?.question || root.hubUrl === "" || root.wasPutAway(c))
             return;
         root.putAway(id);
@@ -693,7 +834,7 @@ ShellRoot {
     onInHistoryChanged: cards.refresh()
 
     function gone(c: var): bool {
-        return root.wasPutAway(c) || root.takenDown(c) || c.id === root.shownBig || Rolling.sentAway(c, root.away, root.shown.some(k => k.id === c.id))
+        return root.faceless || root.wasPutAway(c) || root.takenDown(c) || c.id === root.shownBig || Rolling.sentAway(c, root.away, root.shown.some(k => k.id === c.id))
             || (c.kind === "words" && (root.retracted[c.id] === true || (c.section === "practice" && root.practising)));
     }
 
@@ -1014,7 +1155,7 @@ ShellRoot {
 
     // A state file that is not there when the shell starts gets no watch, so on a fresh box the
     // ears' first state, a card or the central card would never be read. Ask again until each loads.
-    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile]
+    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile, deskFile]
 
     Timer {
         interval: 2000
@@ -1101,7 +1242,7 @@ ShellRoot {
     // the pointer; held still with Control, 30 times a second. The corner only needs the monitor
     // and asks twice a second. Stepped aside, ten times a second notices the pointer moving again.
     Timer {
-        interval: !root.up || root.tucked ? 100 : !root.followCursor ? (pointing.wantsCursor ? 100 : 500) : root.rest !== "follow" ? 100 : root.frozen ? 33 : 8
+        interval: root.faceless ? 33 : !root.up || root.tucked ? 100 : !root.followCursor ? (pointing.wantsCursor ? 100 : 500) : root.rest !== "follow" ? 100 : root.frozen ? 33 : 8
         repeat: true
         triggeredOnStart: true
         running: root.up || pointing.wantsCursor
@@ -1133,6 +1274,7 @@ ShellRoot {
         style: theme
         labelled: root.labelled
         cursor: root.cursor
+        passing: boxes.passing
         hubUrl: root.hubUrl
         hubToken: root.hubToken
         locateOrb: function () {
@@ -1154,7 +1296,7 @@ ShellRoot {
         // Where he left the central card while it floats, else the monitor the cursor is on.
         readonly property var kept: root.floating && root.panelPlace ? (Quickshell.screens.find(s => s.name === root.panelPlace.screen) ?? null) : null
         screen: follow.kept ?? root.screenAt(follow.anchor)
-        visible: group.shown || group.opacity > 0.01
+        visible: group.shown || group.opacity > 0.01 || (root.faceless && root.cardsUp)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -1165,10 +1307,10 @@ ShellRoot {
         // clicked. With the central card
         // open the whole screen takes it, so a click outside closes it.
         mask: Region {
-            item: root.floating ? outside : root.reachable ? cardsHit : null
+            item: boxes.passing ? null : root.floating ? outside : root.reachable || root.asked ? cardsHit : null
 
             Region {
-                item: root.reachable ? needsHit : null
+                item: root.reachable && !boxes.passing ? needsHit : null
             }
         }
 
@@ -1198,6 +1340,7 @@ ShellRoot {
         readonly property real reachH: group.height + (cards.up ? Math.max(0, cards.newestHeight - group.height / 2) : 0)
         readonly property var spot: Place.orbSpot({ x: follow.localX, y: follow.localY }, { w: group.width, h: group.height },
             orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
+        readonly property var answer: Place.answerSpot({ x: follow.localX, y: follow.localY }, cards.width, follow.size, follow.edge)
         readonly property bool flipX: root.followCursor && follow.localX + follow.reachW > follow.width - follow.edge
         readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
         readonly property var size: ({ w: follow.width, h: follow.height })
@@ -1231,7 +1374,7 @@ ShellRoot {
         function snap() {
             if (!follow.ready)
                 return;
-            follow.anchor = root.cursor;
+            follow.anchor = root.faceless && root.planted ? root.planted : root.cursor;
             group.x = follow.targetX;
             group.y = follow.targetY;
             follow.docked = root.floating;
@@ -1271,7 +1414,7 @@ ShellRoot {
         // anchor moves with it and he and his cards are put there in the same tick, not a frame
         // later.
         function chase() {
-            if (root.floating || root.frozen)
+            if (root.floating || root.frozen || root.faceless)
                 return;
             follow.anchor = root.cursor;
             follow.pin();
@@ -1349,7 +1492,7 @@ ShellRoot {
 
             width: orbBox.width
             height: orbBox.height
-            readonly property bool shown: root.up && !root.tucked
+            readonly property bool shown: root.up && !root.tucked && !root.faceless
 
             opacity: 0
             scale: root.up ? 1 : 0.6
@@ -1450,7 +1593,7 @@ ShellRoot {
             heard: root.hubHeard
             moment: root.moment
             step: root.ears.step ?? ""
-            hidden: root.floating
+            hidden: root.floating || root.faceless
             most: Place.statusWidth(follow.disc, root.cardGap)
         }
 
@@ -1631,16 +1774,18 @@ ShellRoot {
 
             // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
             readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth + theme.cardStagger)
-            readonly property real spotY: root.floating ? panel.y + follow.panelTop + orbBox.height / 2 : group.y + orbBox.height / 2
+            readonly property real spotY: root.floating ? panel.y + follow.panelTop + orbBox.height / 2 : root.faceless ? follow.answer.y : group.y + orbBox.height / 2
             readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, root.cardGap)
-                : Place.cardRect({ cx: group.x + orbBox.width / 2, r: follow.disc / 2 }, { w: cards.width }, follow.size,
+                : root.faceless ? follow.answer : Place.cardRect({ cx: group.x + orbBox.width / 2, r: follow.disc / 2 }, { w: cards.width }, follow.size,
                 follow.edge, root.cardGap, { x: follow.flipX })
             rightSide: cards.spot.right
-            over: !root.floating && follow.flipY
+            over: !root.floating && (root.faceless ? follow.answer.over : follow.flipY)
             onRightSideChanged: if (root.floating) cards.pop()
 
-            width: root.floating ? cards.side.w : theme.cardWidth + theme.cardStagger
-            stagger: theme.cardStagger
+            width: root.floating ? cards.side.w : root.faceless ? theme.answerWidth : theme.cardWidth + theme.cardStagger
+            stagger: root.faceless ? 0 : theme.cardStagger
+            size: root.faceless ? theme.read : theme.body
+            closable: !root.faceless || root.asked || root.reachable
             screenHeight: follow.height
             edge: follow.edge
             // A stack that appears starts on its spot and grows out of him from there.

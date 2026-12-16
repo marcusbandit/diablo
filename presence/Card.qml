@@ -25,6 +25,9 @@ Rectangle {
     property var commands: null            // Commands.qml, for the code blocks he can run
     property var readings: null            // Furigana.qml, the readings over any kanji
     property bool labelled: false
+    property int size: card.style.body
+    // A card the pointer passes through has no way to be closed, and goes by itself.
+    property bool closable: true
     // Replies with the expression cues their voice was sent, the same choice as in History.
     property bool expressive: false
     signal expressiveToggled(bool on)
@@ -90,7 +93,7 @@ Rectangle {
         id: closer
 
         z: 3
-        visible: !card.isCall
+        visible: !card.isCall && card.closable
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 12
@@ -315,7 +318,7 @@ Rectangle {
                 readings: card.readings
                 color: card.style.text
                 family: card.style.family
-                size: card.style.body
+                size: card.size
             }
         }
 

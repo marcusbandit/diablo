@@ -43,6 +43,21 @@ Scope {
     // come up once more, on top of it, where a question's cards can be read and clicked.
     property bool lowered: false
 
+    property bool passing: false
+
+    // Where its marks are drawn, in Hyprland's global coordinates.
+    function areas(): var {
+        const out = [];
+        for (let i = 0; i < beatModel.count && !pointing.lowered; i++) {
+            for (const mark of JSON.parse(beatModel.get(i).json)) {
+                const box = Mk.bounds([mark], 60);
+                if (box)
+                    out.push([box.x, box.y, box.w, box.h]);
+            }
+        }
+        return out;
+    }
+
     function raise() {
         if (pointing.drawing)
             raiseSoon.restart();
@@ -306,16 +321,16 @@ Scope {
             // Only the option cards on this monitor take the pointer; everywhere else it passes through.
             mask: Region {
                 Region {
-                    item: hits.model && hits.count > 0 ? hits.itemAt(0) : null
+                    item: !pointing.passing && hits.model && hits.count > 0 ? hits.itemAt(0) : null
                 }
                 Region {
-                    item: hits.model && hits.count > 1 ? hits.itemAt(1) : null
+                    item: !pointing.passing && hits.model && hits.count > 1 ? hits.itemAt(1) : null
                 }
                 Region {
-                    item: hits.model && hits.count > 2 ? hits.itemAt(2) : null
+                    item: !pointing.passing && hits.model && hits.count > 2 ? hits.itemAt(2) : null
                 }
                 Region {
-                    item: hits.model && hits.count > 3 ? hits.itemAt(3) : null
+                    item: !pointing.passing && hits.model && hits.count > 3 ? hits.itemAt(3) : null
                 }
             }
 

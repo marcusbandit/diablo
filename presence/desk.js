@@ -1,0 +1,80 @@
+.pragma library
+// Working the computer by voice (voice/deskmode.py, control.json): when the input field stands in for the orb, what
+// it says, and which cards still come up. Pure, so tests/presence/desk.test.mjs runs the same code in node.
+
+var SAID_MS = 6000;
+var DONE_MS = 1400;
+var READ_S = 4;
+
+function on(desk, nowS) {
+    return !!desk && (!!desk.held || nowS < (desk.until || 0));
+}
+
+// The field stays past the end of the mode while he is being answered or a card is up, so the orb never jumps in
+// halfway through. An end written down, as when speech control goes off, counts at once.
+function controlling(desk, nowS, was, busy) {
+    if (on(desk, nowS))
+        return true;
+    return !!was && !!busy && !ended(desk);
+}
+
+function ended(desk) {
+    return !!desk && desk.held === false && !desk.line && (desk.until || 0) <= (desk.at || 0);
+}
+
+// The words in the field: what he is saying, then his line while it is worked on, then nothing.
+function words(desk, nowMs, thinking) {
+    const line = desk && desk.line;
+    if (!line || !line.text)
+        return "";
+    const age = nowMs - (line.at || 0) * 1000;
+    if (line.state === "done")
+        return age < DONE_MS ? line.text : "";
+    return thinking || age < SAID_MS ? line.text : "";
+}
+
+// How far down the field goes for what banditshell's island shows there: a pill is one row, a notification or an
+// opened island is a card.
+function islandTakes(showing) {
+    return !showing || showing === "hidden" ? 0 : showing === "compact" ? 50 : 212;
+}
+
+// A card that is up until he answers it: a question or approval, a call, a due reminder.
+function waits(card) {
+    return !!card.question || card.kind === "call" || card.kind === "reminder";
+}
+
+// The cards that come up at the cursor: what waits on him, and the newest of what he was answered since the mode
+// began, gone READ_S after its last word was heard.
+function cards(all, needs, since, nowS) {
+    const out = [];
+    let newest = null;
+    for (const card of all || []) {
+        if (!card || card.kind === "words")
+            continue;
+        if (waits(card)) {
+            out.push(card);
+            continue;
+        }
+        if ((card.at || 0) < (since || 0) - 1)
+            continue;
+        if (card.kind === "reply" && card.spoken === "done" && card.until && nowS > card.until + READ_S && !(card.visuals || []).length)
+            continue;
+        if (!newest || (card.at || 0) >= (newest.at || 0))
+            newest = card;
+    }
+    const asked = out.map(card => card.question).filter(id => id);
+    for (const need of needs || []) {
+        if (need && need.kind === "question" && (need.since || 0) >= (since || 0) - 1 && !asked.includes(need.id))
+            out.push({ id: `need-${need.id}`, kind: "ask", title: need.title || "", lines: (need.text ? [need.text] : []).concat(need.lines || []),
+                question: need.id, choices: need.choices || [], at: need.since || 0, ttl: 86400 });
+    }
+    return newest ? out.concat([newest]) : out;
+}
+
+// Whether the cards move to where the cursor is now: something new came up, and nothing he is still to answer stands
+// where he was shown it.
+function moves(before, next) {
+    const fresh = next.some(card => !before.includes(card.id));
+    return fresh && !next.some(card => waits(card) && before.includes(card.id));
+}

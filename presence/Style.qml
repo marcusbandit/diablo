@@ -88,5 +88,7 @@ QtObject {
     readonly property int display: 40
     readonly property int cardWidth: 400
     readonly property int cardStagger: 48
+    // An answer at the cursor while he works by voice: read from further off than a card beside the orb.
+    readonly property int answerWidth: 500
     readonly property int radius: 14
 }

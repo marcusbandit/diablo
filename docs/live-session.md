@@ -1,6 +1,6 @@
 # Live session: working the desktop by talking
 
-Research and a design (#795). Nothing here is built. Written 2026-12-16, two days after OpenAI
+Research and a design (#795). Steps 1 to 4 are being built (#798); the new look is in (#797). Written 2026-12-16, two days after OpenAI
 launched Skydive, so what is known about it will change.
 
 ## The short answer
@@ -184,7 +184,7 @@ One new program on the desktop box, beside the ears. The Pi, the chat brain and 
 path of a click.
 
 ```
- mic ─ voice check ─ streaming words ─┬─ shown beside the cursor
+ mic ─ voice check ─ streaming words ─┬─ shown in the input field
                                       ├─ code: stop, no, undo, scroll, "second tab"
                                       ├─ Jev: is this one of the names on screen?
                                       └─ Opus, small and warm: which one, wait, or just talk
@@ -198,10 +198,10 @@ path of a click.
 
 ### Starting and stopping
 
-- "Diablo, live", or a key. One rising sound, and the ring round the orb that speech control already
-  has, in a colour of its own. While the ring is on, the microphone is open and no name is needed.
+- "Diablo, live", or a key. One rising sound, and the input field comes up at the top of the screen in
+  place of the orb (docs/presence.md). While the field is there, the microphone is open and no name is needed.
 - "Stop" first halts whatever is running or queued. Said when nothing is, it ends the session.
-- It also ends on "I'm done", Escape twice, the lock, or five minutes with nothing said. The ring goes out
+- It also ends on "I'm done", Escape twice, the lock, or five minutes with nothing said. The field goes away
   with a falling sound. Silence costs nothing, since no model is asked.
 - Only his voice counts. The live words already check who speaks before they send anything on.
 
@@ -271,7 +271,7 @@ Opus or Jev has then picked it.
 
 | When | What |
 |---|---|
-| 0.4 s after a word | the word, beside the cursor |
+| 0.4 s after a word | the word, in the input field, with a dot in Diablo's or Milim's colour |
 | 0.6 s | a thin ring on the likely target. It slides when the guess changes |
 | 0.6 to 1.1 s | the ring fills and the control is pressed |
 | the result shows | the ring fades. The next target already has its thin ring |
@@ -280,8 +280,11 @@ Opus or Jev has then picked it.
   read as pixels need the real pointer.
 - Diablo does not speak during a session, unless he is asked something or is stuck. He stops the moment
   he is talked over.
+- Nothing follows the cursor, and the orb, the cards and the working line are gone. An answer he asked for
+  opens as a card where the cursor is, stays there, and goes by itself. One that waits for his pick stays.
 - The overlay that draws rings on the real screen exists, and its rings let the pointer through
-  (`presence/Pointing.qml`). Option cards on the same overlay do take clicks, so none open during a session.
+  (`presence/Pointing.qml`). Cards with something to pick let it through while a click of the session is on its way.
+- The field, the cards and the ring are in no capture the session reads (`voice/clean.py`).
 
 ### His hand wins
 
@@ -361,7 +364,7 @@ a "no".
 
 Each step ends with something to try, and stays off by default until he says otherwise.
 
-1. **Feel it.** "Diablo, live" opens a session on the front window. Words beside the cursor, a ring that
+1. **Feel it.** "Diablo, live" opens a session on the front window. Words in the input field, a ring that
    follows them, and a press the moment it is settled. Named controls, tabs and "scroll down". Code, Jev
    and Opus as above. "Stop", "no" and Escape twice, with the counter that drops late clicks. Mouse and lock stop it. Only apps that list their
    controls, and only easy steps. A short introduction shows what to say and how to stop. The replay test
@@ -405,15 +408,15 @@ stays under 0.7 s. Pop-up menus need their own work, since they are often a sepa
 - Tests: a list of 500 rows, a list that loads more at the end, a list inside a page that scrolls too,
   and a label that is not there.
 
-## Decisions for Marcus
+## What Marcus decided
 
-1. **Build step 1?** Nothing starts before a yes.
-2. **May his words and the names on screen go out all through a session?** To two companies: Anthropic for
-   Opus, and OpenRouter for Jev. Today Opus gets a window's text only when it asks for it, and the reflex
-   sends Jev at most 8 names a step. A session would send half sentences as they are spoken, with the names of
-   the front window's controls to Opus and up to 12 of them to Jev. Field contents and
-   passwords stay out. B does not work without this.
-3. **May it act before the sentence ends?** Only on steps that are easy to take back. It is most of the
-   feeling, and it means a wrong page now and then. I recommend yes.
-4. **May voice or screen pictures ever go to a cloud model?** C, D and E need it. B does not, and the
-   recommendation assumes no.
+On 2026-12-16 he read this and said yes.
+
+1. **Build steps 1 to 4**, after the new look (#797). Steps 5 and 6 are not ordered.
+2. **His words and the names on screen may go out all through a session**, to Anthropic for Opus and OpenRouter
+   for Jev. Field contents and passwords stay out.
+3. **It may act before the sentence ends**, on steps that are easy to take back and no others.
+4. **No cloud model hears his voice or sees his screen.** The design assumes none. If a step turns out to need one,
+   he is asked first.
+
+The look changed with it: an input field in place of the orb and of words beside the cursor (docs/presence.md).

@@ -7,7 +7,8 @@ never waited for, and any failure just means no live words.
 
 A LiveWords ends in one of two ways. hand_over() gives its id to the chat request, whose full
 transcription then takes the words' place on every screen. drop() says no request came of it: the words stay
-where they are and the hub keeps them, since he did say them, unless it was noise."""
+where they are and the hub keeps them, since he did say them, unless it was noise. A line that did something on the
+desktop (keep) is kept as well when no screen showed it, as in speech control, so History holds all of them."""
 
 import difflib
 import json
@@ -24,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from hub import personas
-from voice import hubclient
+from voice import deskmode, hubclient
 
 log = logging.getLogger("ears")
 
@@ -164,6 +165,7 @@ class LiveWords:
         self._new = threading.Condition()
         self._text, self._spoke, self._over, self._sent = "", False, False, False
         self._started, self._link, self._behind, self._handed = False, None, False, False
+        self.keep = False
 
     def feed(self, block, speech=True, spoke=True):
         """A block of the turn, from the mic loop. Nothing is written down before there is speech in it,
@@ -205,7 +207,9 @@ class LiveWords:
         if not self._handed and self.caught is not None:
             # Also when the words themselves ended early, with the service away.
             self.caught.done()
-        if ours and self._sent:
+        if noise:
+            deskmode.unsay(self.id)
+        if ours and (self._sent or self.keep and not noise and (str(text or "").strip() or self._text)):
             threading.Thread(target=self._leave, args=(str(text or "").strip() or self._text, noise), name="livewords-drop", daemon=True).start()
 
     def _end(self):
@@ -236,6 +240,8 @@ class LiveWords:
             return
         threading.Thread(target=self._read, args=(link,), name="livewords-read", daemon=True).start()
         threading.Thread(target=self._tell, name="livewords-tell", daemon=True).start()
+        if self.section != "practice":
+            threading.Thread(target=self._field, name="livewords-field", daemon=True).start()
         try:
             link.sendall(json.dumps(self.asks).encode() + b"\n")
             while not self._over:
@@ -268,6 +274,21 @@ class LiveWords:
                         self.caught.words(self._text)
         except (OSError, ValueError, AttributeError):
             pass
+
+    def _field(self):
+        """Writes the newest words into the input field on his own desk (voice/deskmode.py), which takes them while
+        he works the computer by voice. They go there from here, not by way of the hub, so they are there at once."""
+        told, began = "", time.monotonic()
+        while time.monotonic() - began <= MAX_S:
+            with self._new:
+                self._new.wait_for(lambda: self._over or self._spoke and self._text and self._text != told, timeout=BEAT_S)
+                if self._over:
+                    break
+                text = self._text
+            if text and text != told and self._spoke:
+                deskmode.words(self.id, text, self._said_to(text))
+                told = text
+                time.sleep(LEAST_S / 2)
 
     def _tell(self):
         """Sends the newest words, one request at a time, and says they still stand while he pauses."""
