@@ -13,8 +13,6 @@
 // --heard "words" is what the fake speech to text hears in every clip; speech is a short hum, or one of
 // --hum <seconds>. POST /fake/mute {"on": true} makes every voice fail. POST /fake/reply {"text": "..."}
 // is what the next reply says, and what the app tells of a reply it read aloud is printed.
-// POST /fake/practice {"at": 6} opens that question of the fake practice (6 a line said wrong, 7 its second try,
-// 8 a whole sentence), -1 ends it, and "paused" pauses it.
 // The hook audit's upload is taken and dropped. Hook names are invented, or with --haiku made by the
 // real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s

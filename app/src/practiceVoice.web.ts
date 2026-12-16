@@ -36,6 +36,7 @@ function hear(on: Hear, _asked?: Asked | null, waitMs = WAIT_MS): Listen {
     }
     if (!live) return stream.getTracks().forEach((t) => t.stop());
     const context = new AudioContext();
+    void context.resume();
     const source = context.createMediaStreamSource(stream);
     const tap = context.createScriptProcessor(4096, 1, 1);
     const pieces: Float32Array[] = [];
@@ -130,5 +131,6 @@ export const ears: Ears = {
   },
   allowed,
   may: () => granted,
+  woken: () => navigator.userActivation?.hasBeenActive !== false,
   hear,
 };

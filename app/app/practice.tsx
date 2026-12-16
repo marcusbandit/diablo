@@ -194,6 +194,7 @@ export default function PracticeRoom() {
   const [ask, setAsk] = useState(false);
   const [talk, setTalk] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [inField, setInField] = useState(false);
   const active = useAppActive();
   const typing = useKeyboardState((k) => k.isVisible);
   const newest = useRef(0);
@@ -208,8 +209,8 @@ export default function PracticeRoom() {
   const read = useCallback(async (at: number): Promise<void> => {
     const now = readPractice(await engine.practice());
     if (at !== newest.current) return loading.current;
+    asking.current = now?.session?.asking ? (now.session.open?.id ?? null) : null;
     if (now) {
-      asking.current = now.session?.asking ? (now.session.open?.id ?? null) : null;
       setP(now);
       engine.heardLive(now.session?.lines.map((l) => l.clientId ?? null) ?? null);
     }
@@ -270,7 +271,7 @@ export default function PracticeRoom() {
   };
   const voice = useAnswerMic(can.hear, p?.session?.open ?? null, (text, spoken) => void answer(text, spoken));
   const auto = useAutoMic(
-    { speaking: heard.speaking, asking: p?.session?.asking === true && p.session.open != null, ask, here: focused && active, coach: coachSaying, busy, replaying: false, writing: !!draft.trim(), phase: voice.mic.phase },
+    { speaking: heard.speaking, asking: p?.session?.asking === true && p.session.open != null, ask, here: focused && active, coach: coachSaying, busy, replaying: false, writing: !!draft.trim() || typing || (Platform.OS === "web" && inField), phase: voice.mic.phase },
     p?.session?.open?.id ?? null,
     { open: voice.auto, cancel: voice.cancel },
   );
@@ -294,7 +295,7 @@ export default function PracticeRoom() {
   }, [heard.listening, who]);
   const wasSpeaking = useRef(heard.speaking);
   useEffect(() => {
-    if (wasSpeaking.current && !heard.speaking) voice.cancel();
+    if (wasSpeaking.current && !heard.speaking) voice.reset();
     wasSpeaking.current = heard.speaking;
   }, [heard.speaking]);
 
@@ -478,6 +479,7 @@ export default function PracticeRoom() {
             mic={voice.mic}
             said={voice.said}
             lead={heard.speaking}
+            onFocused={setInField}
             onMic={() => {
               auto.used();
               voice.press();

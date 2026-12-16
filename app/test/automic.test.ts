@@ -199,6 +199,23 @@ describe("the microphone opening by itself", () => {
     expect(desk.log).toEqual(["open", "cancel"]);
   });
 
+  test("Speaking turned on while he records by hand does not open a second one after it", () => {
+    const r = room({ speaking: false, phase: "listening" });
+    r.show({ speaking: true });
+    r.show({ phase: "ready" });
+    r.pass(60_000);
+    expect(r.log).toEqual([]);
+  });
+
+  test("an answer that comes back after he left the page opens nothing", () => {
+    const r = room();
+    r.mic.drop();
+    r.mic.begin(false, "q1");
+    r.mic.begin(true, "q1");
+    r.pass(60_000);
+    expect(r.log).toEqual([]);
+  });
+
   test("the permission prompt covering the app does not close it", () => {
     const r = room();
     r.mic.begin(false, "q1");

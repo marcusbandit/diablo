@@ -36,6 +36,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   const [said, setSaid] = useState<Said>(null);
   const live = useRef<Listen | null>(null);
   const wanted = useRef(0);
+  const gone = useRef(false);
   const text = useRef(onText);
   text.current = onText;
   const question = useRef(asked);
@@ -52,10 +53,14 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   }, [speaking]);
 
   useEffect(
-    () => () => {
-      wanted.current++;
-      live.current?.stop();
-      live.current = null;
+    () => {
+      gone.current = false;
+      return () => {
+        gone.current = true;
+        wanted.current++;
+        live.current?.stop();
+        live.current = null;
+      };
     },
     [],
   );
@@ -99,7 +104,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   }, [now.phase, saying, start]);
 
   const auto = useCallback(() => {
-    if (prompted && ears.may() === false) return;
+    if (gone.current || !ears.woken() || (prompted && ears.may() === false)) return;
     prompted = true;
     void start(AUTO_WAIT_MS);
   }, [start]);
@@ -111,5 +116,11 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     send({ kind: "stop" });
   }, []);
 
-  return { mic: now, press, auto, cancel, said, open: hearing(now) };
+  const reset = useCallback(() => {
+    cancel();
+    send({ kind: "speaking", on: false });
+    send({ kind: "speaking", on: speaking });
+  }, [cancel, speaking]);
+
+  return { mic: now, press, auto, cancel, reset, said, open: hearing(now) };
 }

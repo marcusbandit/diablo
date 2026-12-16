@@ -59,5 +59,6 @@ export const ears: Ears = {
   saying: { subscribe: watchSaying, get: () => assist.aloud.now() !== "idle" },
   allowed,
   may: () => assist.status().mic,
+  woken: () => true,
   hear,
 };

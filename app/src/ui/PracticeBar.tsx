@@ -102,10 +102,13 @@ export type AnswerBarProps = {
   onMic: () => void;
   onCancel: () => void;
   lead: boolean;
+  onFocused?: (on: boolean) => void;
 };
 
-export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCancel, lead }: AnswerBarProps) {
+export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCancel, lead, onFocused }: AnswerBarProps) {
   const [focused, setFocused] = useState(false);
+  useEffect(() => onFocused?.(focused), [focused, onFocused]);
+  useEffect(() => () => onFocused?.(false), [onFocused]);
   const recording = mic.phase === "listening";
   const working = mic.phase === "asking" || mic.phase === "thinking";
   const note = refusal(mic) ?? (said === "unheard" ? T.micUnheard : said === "failed" ? T.micFailed : null);

@@ -83,7 +83,7 @@ export function turns(deps: TurnDeps) {
       seen = id;
       if (next.asking && id === target) shown = true;
       else if (shown) owed = false;
-      if (next.asking && was && ((next.speaking && !was.speaking) || (!next.ask && was.ask))) {
+      if (next.asking && next.phase === "ready" && was && ((next.speaking && !was.speaking) || (!next.ask && was.ask))) {
         owed = shown = true;
         target = id;
       }
@@ -94,7 +94,8 @@ export function turns(deps: TurnDeps) {
       look();
     },
     drop() {
-      owed = false;
+      scene = null;
+      owed = shown = mine = false;
       expect(false);
       settle();
     },
