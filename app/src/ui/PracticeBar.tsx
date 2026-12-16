@@ -68,6 +68,30 @@ function Breath() {
 const refusal = (m: Mic): string | null =>
   m.phase === "refused" ? (m.always ? T.micBlockedForever : T.micBlocked) : m.phase === "unavailable" ? (m.why === "browser" ? T.micInsecure : T.micNone) : null;
 
+export function ReplayButton({ playing, failed, onPress }: { playing: boolean; failed: boolean; onPress: () => void }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+      {failed ? <Text accessibilityLiveRegion="polite" style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{S.practice.replayFailed}</Text> : null}
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={playing ? S.practice.replayStop : S.practice.replay}
+        hitSlop={space(1)}
+        style={({ pressed }) => ({
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: playing ? color.text : pressed ? color.hisLine : color.press,
+        })}
+      >
+        {playing ? <Stop ink={color.bg} /> : <Speaker ink={color.sub} />}
+      </Pressable>
+    </View>
+  );
+}
+
 /** The microphone button of an answer, and what it is doing, in words, while it listens. */
 export function MicButton({ mic, said, onPress, onCancel, coachSaying }: { mic: Mic; said: "unheard" | "failed" | null; onPress: () => void; onCancel: () => void; coachSaying: boolean }) {
   const open = mic.phase === "asking" || mic.phase === "listening" || mic.phase === "thinking";

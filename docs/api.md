@@ -552,7 +552,8 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   `understood` what it was taken for, empty when that is the same. `mark` is how it went: `right`, `corrected` (with help, so neither right nor missed),
   `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `word` `{word, reading, meaning}` of its word when the line holds
   more, and `small` the small words in it he is still learning, `[{word, does}]`. `session.last` is the last thing he said,
-  `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id}`.
+  `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id, persona}`,
+  `persona` being whose voice said an assistant line, empty for his own.
   The outer `last` is the score of the last session. `item.tone` is the drawing of how he said a word, or null: `{line, reading, meaning, colour, word, kind, result,
   model, phrases, before}`. `kind` is what was off (docs/pronunciation.md), empty when nothing was; `result` what came of his second try
   (`better`, `closer`, `same`, `right`), empty before it; `before` the phrases of the first try. A phrase is as in `pitch`, with `his` (for each kana up to three

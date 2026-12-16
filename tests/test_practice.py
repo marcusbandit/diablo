@@ -696,7 +696,9 @@ class ServerCase(Base):
         self.assertEqual(out["verdict"], "right")
         self.brain.assert_not_awaited()
         self.assertEqual(db.messages_since(0), [])
-        self.assertIn("weather", [line["text"] for line in self.client.get("/v1/coach", headers=HEADERS).json()["session"]["lines"]])
+        lines = self.client.get("/v1/coach", headers=HEADERS).json()["session"]["lines"]
+        self.assertIn("weather", [line["text"] for line in lines])
+        self.assertEqual({line["role"]: line["persona"] for line in lines}, {"user": "", "assistant": "diablo"})
 
     def test_an_order_gets_the_brain_and_then_the_question_again(self):
         item = self.now_open("天気")

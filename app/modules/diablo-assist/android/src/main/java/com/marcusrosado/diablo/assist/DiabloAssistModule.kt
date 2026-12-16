@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -67,6 +68,10 @@ class DiabloAssistModule : Module() {
 
     AsyncFunction("aloudSay") { id: Double, text: String, persona: String?, asked: Double ->
       Aloud.say(context, Aloud.Reply(id.toLong(), text, persona, (asked * 1000).toLong()))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudReplay") { text: String, persona: String?, promise: Promise ->
+      Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis()) { promise.resolve(it.name.lowercase()) })
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("aloudStop") { Aloud.stop(context) }.runOnQueue(Queues.MAIN)
