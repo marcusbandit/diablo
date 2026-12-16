@@ -1,6 +1,6 @@
 # Live session: working the desktop by talking
 
-Research and a design (#795). Steps 1 to 4 are being built (#798); the new look is in (#797). Written 2026-12-16, two days after OpenAI
+Research and a design (#795). The new look (#797) and step 1 are in; steps 2 to 4 are being built (#798). Written 2026-12-16, two days after OpenAI
 launched Skydive, so what is known about it will change.
 
 ## The short answer
@@ -198,7 +198,7 @@ path of a click.
 
 ### Starting and stopping
 
-- "Diablo, live", or a key. One rising sound, and the input field comes up at the top of the screen in
+- "Diablo, live". There is no key for it yet. One rising sound, and the input field comes up at the top of the screen in
   place of the orb (docs/presence.md). While the field is there, the microphone is open and no name is needed.
 - "Stop" first halts whatever is running or queued. Said when nothing is, it ends the session.
 - It also ends on "I'm done", Escape twice, the lock, or five minutes with nothing said. The field goes away
@@ -215,13 +215,17 @@ path of a click.
 
 ### Deciding on half a sentence
 
-Every new word goes to code, Jev and Opus at once.
+Every new word goes to code first, and what code cannot settle goes to Jev and Opus at once.
 
-- **Code** takes what needs no thought: stop, wait, no, undo, scroll, page down.
+- **Code** takes what needs no thought: stop, wait, no, undo, scroll, page down. It also takes an order with the exact
+  name of something on the list ("open the display page", "then to Bluetooth", "no, the account"), when only one thing
+  has that name. That came out of the first replay: Jev was seldom sure enough to press alone, and most orders are
+  said by name. No question goes out for those, so they are the fastest and cost nothing but the harmless check.
 - **Jev** moves the ring. It may also press by itself, but only at 0.9 sure, when the label's own words were
   spoken and the step is easy to take back.
+- A name that starts a longer one ("Sound" and "Sound effects") waits up to 0.8 s for the next word.
 - **Opus** answers with one of three things: a control, "wait", or "talk". It overrules Jev.
-- **Is it harmless?** The reflex's check stays, whoever picked. The moment the ring lands on a control, Jev is asked
+- **Is it harmless?** The reflex's check stays, whoever picked. The moment a name on the list was said, or the ring lands on a control, Jev is asked
   if pressing it is harmless, so the answer is there before the press. The word lists and the guard
   run as well. Anything but a clear yes means the ring waits and he presses it himself.
 
@@ -275,6 +279,7 @@ Opus or Jev has then picked it.
 | 0.6 s | a thin ring on the likely target. It slides when the guess changes |
 | 0.6 to 1.1 s | the ring fills and the control is pressed |
 | the result shows | the ring fades. The next target already has its thin ring |
+| an app that does not say where its controls are (GTK 4) | no ring; the name of the target stands in the field instead |
 
 - Presses use the app's own press action where there is one, so his pointer stays his. Only windows
   read as pixels need the real pointer.
@@ -359,6 +364,20 @@ Two ways to count them. A replay plays the same invented sentences at real speed
 the reflex's test rig, and runs before each merge. The live session logs times and counts only, never
 words or labels. A repeat is a command whose target comes again within ten seconds, or that follows
 a "no".
+
+**Measured with step 1**, 2026-12-16: 12 invented sentences in two computer voices, played at real speed through the real
+word server, Jev and Opus into an invented settings app (`python -m evals.live`). His own voice is slower to read, so the first evenings of real
+use will say more; `diablo-live report` has those numbers.
+
+| Number | Measured |
+|---|---|
+| the settling word, to what was understood showing | 0.23 s, 0.79 at p90 |
+| the settling word, to the press | 0.63 s, 1.27 at p90 |
+| begun before the sentence ended, when more followed | 91% |
+| presses that landed | 30 of 32. Both misses are "Power", which Jev called risky, so it was left for him to press |
+| wrong presses, and anything sent or deleted | 0 |
+| Opus, one question | 0.44 s, $0.006 |
+| the whole replay, 4 minutes | $0.43 at list price; the weekly plan's percentage did not move |
 
 ## Building it, in small steps
 

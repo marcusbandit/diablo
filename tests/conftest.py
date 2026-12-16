@@ -74,6 +74,17 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def live_session_out_of_reach(tmp_path, monkeypatch):
+    """No test writes the ring or the log of a real live session, or reads his mouse and keyboard."""
+    try:
+        from voice import handwatch, live
+    except ImportError:
+        return
+    monkeypatch.setattr(live, "STATE_DIR", tmp_path / "live")
+    monkeypatch.setattr(handwatch, "start", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def github_out_of_reach(monkeypatch):
     """No test asks GitHub about a pull request; tests about them patch pulls.fetch themselves."""
     import httpx

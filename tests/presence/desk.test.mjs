@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const load = (file, names) => new Function(readFileSync(new URL(`../../presence/${file}`, import.meta.url), "utf8").replace(/^\.pragma library$/m, "") + `\nreturn { ${names} };`)();
-const Desk = load("desk.js", "on, islandTakes, controlling, words, waits, cards, moves");
+const Desk = load("desk.js", "on, islandTakes, controlling, words, waits, cards, moves, hint");
 const Place = load("place.js", "answerSpot");
 
 test("the field is there while the mode is on, held or not yet run out", () => {
@@ -79,4 +79,14 @@ test("an answer opens beside the cursor, on the side and the height with room", 
     assert.equal(at(1000, 1400).over, true);
     assert.equal(at(0, 0).x, 20);
     assert.ok(Place.answerSpot({ x: 300, y: 10 }, 500, { w: 600, h: 400 }, 12).x >= 12);
+});
+
+test("the introduction has a short line for every step of it, and nothing for anything else", () => {
+    const live = readFileSync(new URL("../../voice/live.py", import.meta.url), "utf8");
+    const steps = [...live.match(/STEPS = \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map(found => found[1]);
+    assert.ok(steps.length >= 3);
+    for (const step of steps)
+        assert.ok(Desk.hint(step).length > 5 && Desk.hint(step).length <= 48, step);
+    assert.equal(Desk.hint(null), "");
+    assert.equal(Desk.hint("toString"), "");
 });

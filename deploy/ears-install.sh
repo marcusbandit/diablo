@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the ears on the desktop box: the wake word library into .venv-voice, the diablo-ears,
-# diablo-act, diablo-hands and diablo-reflex commands with their completions, and diablo-ears.service started
+# diablo-act, diablo-hands, diablo-reflex and diablo-live commands with their completions, and diablo-ears.service started
 # with the desktop session. Run it again after a pull. It also switches off the retired diablo-voice.service.
 set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,6 +42,9 @@ ln -sf "$repo/deploy/grim" "$HOME/.local/bin/grim"
 ln -sf "$repo/deploy/diablo-reflex" "$HOME/.local/bin/diablo-reflex"
 ln -sf "$repo/voice/completions/_diablo-reflex" "$HOME/.local/share/zsh/site-functions/_diablo-reflex"
 ln -sf "$repo/voice/completions/diablo-reflex.bash" "$HOME/.local/share/bash-completion/completions/diablo-reflex"
+ln -sf "$repo/deploy/diablo-live" "$HOME/.local/bin/diablo-live"
+ln -sf "$repo/voice/completions/_diablo-live" "$HOME/.local/share/zsh/site-functions/_diablo-live"
+ln -sf "$repo/voice/completions/diablo-live.bash" "$HOME/.local/share/bash-completion/completions/diablo-live"
 ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
 ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
 cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"

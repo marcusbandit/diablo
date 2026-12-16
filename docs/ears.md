@@ -121,6 +121,19 @@ While he works the computer by voice the same words go straight into the input f
 without the trip to the hub (`voice/deskmode.py`, docs/presence.md). In speech control the field shows
 every line, also the ones no other screen gets. A line that did something is kept in History.
 
+### A live session
+
+"Diablo, live" (also "Diablo, go live", "start a live session") opens a session in which the desktop does what he says while he
+says it (docs/live-session.md). The ears keep the mic and run `live_loop`; `voice/livedesk.py` starts `voice/live.py` as a program of
+its own and writes it every new word. It starts only on his own line and never by itself.
+
+- A line's words wait until the voice check passes what was heard of it, and are judged again with every word, so somebody else in the
+  room moves nothing.
+- A line is over after the usual silence and is transcribed on this box only: no cloud reads it when diablo-stt is away.
+- What the session did nothing with goes on as before: said to him by name it is an ordinary turn, whose answer comes as a card; a plain
+  command from a short list (workspaces, windows, tabs, volume, music) runs; anything else is left alone.
+- It ends with "I'm done", "stop live", a "stop" when nothing was moving, Escape twice, the screen lock, or five minutes without a word.
+
 ### A line outlives a crash
 
 A crash in the middle of a long line used to take every word of it (#740). Now `voice/caught.py` writes each line, as he says

@@ -59,6 +59,7 @@ jobs:
           PRESENCE_SOFTWARE=1 python3 presence/preview/render.py /tmp/presence
           PRESENCE_SOFTWARE=1 python3 presence/preview/shellcheck.py /tmp/presence
           PRESENCE_SOFTWARE=1 python3 presence/preview/fieldcheck.py /tmp/presence
+          PRESENCE_SOFTWARE=1 python3 presence/preview/ringcheck.py /tmp/presence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

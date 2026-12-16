@@ -1,6 +1,7 @@
 # The reflex: fast computer use
 
-A prototype (#786), off by default and connected to nothing: no MCP tool, no voice turn. A mind
+A prototype (#786), off by default: no MCP tool and no voice turn runs its plans. The live session
+(docs/live-session.md) uses its eyes, its guard and its press, one control at a time, with choices of its own. A mind
 and a reflex share the work. The mind is Claude, asked once for a short plan and any text to type.
 The reflex (`voice/reflex.py`, the `diablo-reflex` command) works the plan by itself, about half a
 second a click, and hands back with a reason the moment something is unsure.
