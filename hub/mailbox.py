@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -329,8 +330,9 @@ def reset_for_tests():
     parcels.reset_for_tests()
     mailnews.reset_for_tests()
     _held.clear()
-    global _last_unread_check
+    global _last_unread_check, _cut_off_at
     _last_unread_check = 0.0
+    _cut_off_at = None
 
 
 def query(sql, args=()):
@@ -384,6 +386,47 @@ def listing(*args, timeout=LIST_TIMEOUT, tries=LIST_TRIES):
                 raise
             log.warning("himalaya %s on %s hung for %ss, trying again (%s of %s)", " ".join(args[:2]), box, timeout,
                         attempt + 1, tries)
+
+
+MAIL_SERVER = ("imap.gmail.com", 993)
+CUT_OFF_ERROR_S = 6 * 3600
+_cut_off_at = None
+
+
+def reachable():
+    """Whether this box gets a connection to the mail server right now."""
+    try:
+        socket.create_connection(MAIL_SERVER, timeout=5).close()
+    except OSError:
+        return False
+    return True
+
+
+async def log_failure(message, *args):
+    """Logs failed mail work, called from its except block, and says whether the server was in reach. While the mail server cannot be reached the
+    box's connection is down and nothing here is broken, so an outage is one warning, not an error every poll that
+    the self-test takes for a fault in the code. One that lasts CUT_OFF_ERROR_S is an error after all, so mail that
+    stays away is never silent."""
+    global _cut_off_at
+    if await asyncio.to_thread(reachable):
+        answered()
+        log.exception(message, *args)
+        return True
+    now = time.monotonic()
+    if _cut_off_at is None:
+        _cut_off_at = now
+        log.warning("the mail server cannot be reached, trying again every poll: " + message, *args, exc_info=True)
+    elif now - _cut_off_at >= CUT_OFF_ERROR_S:
+        log.exception(message, *args)
+    return False
+
+
+def answered():
+    """The mail server can be reached, so an outage is over."""
+    global _cut_off_at
+    if _cut_off_at is not None:
+        log.info("the mail server can be reached again after %d min", (time.monotonic() - _cut_off_at) / 60)
+        _cut_off_at = None
 
 
 def where(folder):
@@ -1039,7 +1082,7 @@ async def check_limits():
                 await asyncio.to_thread(send_to_agent, address, "[Agent] Diablo is low on limits",
                                         warning_text(agent_name(address), window, info), False)
             except Exception:
-                log.exception("mail: could not warn %s about limits, trying again next poll", address)
+                await log_failure("mail: could not warn %s about limits, trying again next poll", address)
                 continue
             settings.set_setting(key, reset)
 
@@ -1102,7 +1145,7 @@ async def handle_account(account, account_email):
         try:
             count += await handle_box(account, account_email, SPAM)
         except Exception:
-            log.exception("mail %s: could not read spam", account)
+            await log_failure("mail %s: could not read spam", account)
     return count
 
 
@@ -1119,6 +1162,7 @@ async def handle_box(account, account_email, box):
         log.info("mail %s: starting after uid %s", key, top)
         return 0
     fresh = await asyncio.to_thread(fresh_envelopes, account, last, folder)
+    answered()
     retry = {}
     for row in query("SELECT * FROM mails WHERE account = ? AND error != '' AND attempts < ?", (account, MAX_ATTEMPTS)):
         if box_of(row["uid"]) == box and raw_uid(row["uid"]).isdigit():
@@ -1147,10 +1191,10 @@ async def handle_one(account, account_email, uid, envelope, box="inbox", folder=
     try:
         await handle_mail(account, account_email, uid, envelope, box, folder)
     except Exception as error:
-        log.exception("mail %s %s failed", account, stored)
+        online = await log_failure("mail %s %s failed", account, stored)
         sender = str((envelope.get("from") or {}).get("addr") or "")
         subject = str(envelope.get("subject") or "")
-        tried = attempts if isinstance(error, SignInNeeded) else attempts + 1
+        tried = attempts if isinstance(error, SignInNeeded) or not online else attempts + 1
         write("INSERT OR REPLACE INTO mails (account, uid, sender, subject, received, error, attempts)"
               " VALUES (?, ?, ?, ?, ?, ?, ?)",
               (account, stored, sender, subject, time.time(), str(error)[:300] or "failed", tried))
@@ -1385,7 +1429,7 @@ async def check_nudges(now=None, every=300):
         try:
             unread[(account, folder)] = await asyncio.to_thread(unread_ids, account, folder, since)
         except Exception:
-            log.exception("mail: could not read what is unread in %s %s", account, folder or "inbox")
+            await log_failure("mail: could not read what is unread in %s %s", account, folder or "inbox")
     for row in rows:
         ids = unread.get((row["account"], row["folder"]))
         if ids is None:
@@ -1827,7 +1871,7 @@ async def tick():
         try:
             await handle_account(account, email)
         except Exception:
-            log.exception("mail account %s failed", account)
+            await log_failure("mail account %s failed", account)
         await drain_decisions()
     try:
         await check_nudges()
