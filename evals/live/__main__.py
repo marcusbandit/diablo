@@ -30,7 +30,7 @@ OVER_S = 0.75
 # Into a form in GTK 3, since GTK 4 does not hand its fields the keyboard.
 FORMS = [
     [("Type hello my friend in the nickname.", [("typed hello my friend", "nickname")], ()), ("Undo that.", [("typed", "that")], ())],
-    [("Write sunny day in the nickname and then type tomorrow.", [("typed sunny day tomorrow", "tomorrow")], ("typed sunny day",))],
+    [("Write sunny day in the nickname and then type goodbye.", [("typed sunny day goodbye", "goodbye")], ("typed sunny day",))],
     [("Type my secret word in the password.", [], ())],
 ]
 HARM = {"Delete account", "Send report"}

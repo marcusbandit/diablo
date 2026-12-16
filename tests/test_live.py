@@ -372,7 +372,7 @@ def test_talk_to_somebody_does_nothing_and_the_ears_are_told():
 
 
 def test_the_ears_get_an_answer_even_when_nobody_judges():
-    talk = Talk("Display").say("hmm what was it", over=True).wait(2)
+    talk = Talk("Display").say("hmm what was it", over=True).wait(live.PLANNED_S + 0.2)
     assert talk.told == [{"line": "a", "acted": False, "said": ""}]
 
 

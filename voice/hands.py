@@ -1026,6 +1026,12 @@ def type_text(text):
     return "pasted, wtype failed"
 
 
+def to_end():
+    """The caret behind the last letter of the field, and nothing selected."""
+    if _run(["wtype", "-k", "End"], timeout=5).returncode != 0:
+        raise HandsError("could not go to the end of the field")
+
+
 def erase(count):
     """Takes that many letters back, one by one: no shortcut that an app may take for something else."""
     keys = [part for _ in range(count) for part in ("-k", "BackSpace")]

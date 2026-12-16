@@ -62,12 +62,12 @@ REBORN_S = 5.0
 MODEL = "claude-opus-5-5"
 ESCAPES_S = 1.0
 LATE_S = 1.6
-# The same while the steps are still being written: typing begins only once a line is over.
+# The same while Opus is still at it.
 PLANNED_S = 4.5
 STILL_S = 6.0
 UNSURE_S = 1.0
-# A pause this long is when the steps ahead are asked for, and how long one of them may take to show.
-PLAN_S = 0.4
+# A pause this long is when the steps ahead are asked for (the live words themselves come 0.4 s apart), and how long one of them may take to show.
+PLAN_S = 0.55
 SHOWS_S = 1.5
 READ_S = 1.0
 MISSES = 3
@@ -1205,7 +1205,8 @@ class Session:
         if plan is not self.plan or step is None or step.do == "none":
             return
         if step.do == "ask":
-            self.line.asks = self.line.fresh() or plan.words
+            ln = self.line
+            self.line.asks = joined(ln.tokens[ends([key_of(t) for t in ln.tokens], ln.handled):]) or plan.words
             return
         if step.do == "type" and not liveplan.heard(step.text, plan.words):
             self.log.row("not his words")
@@ -1362,7 +1363,7 @@ class Session:
             self.watching[2]["shown_ms"] = None
             self.watching, self.takes_back = None, False
         ln = self.line
-        if ln.over and not ln.answered and now - ln.over_at > (PLANNED_S if self.plan and not self.plan.written else LATE_S) and not self.acting:
+        if ln.over and not ln.answered and now - ln.over_at > (PLANNED_S if self.owed or self.plan and not self.plan.written else LATE_S) and not self.acting:
             if ln.acted or self.plan and self.plan.steps:
                 # Done in part; what is left of it still runs.
                 self.answer(ln, closed=False)

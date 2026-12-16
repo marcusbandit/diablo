@@ -508,7 +508,7 @@ class Reflex:
         self.typed = element.node
         if holds:
             # Taking the keyboard may have selected it all.
-            hands.press("End")
+            hands.to_end()
         if step.get("erase"):
             hands.erase(step["erase"])
         else:

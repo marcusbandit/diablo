@@ -71,10 +71,9 @@ class Plan:
     missed: int = 0
 
     def add(self, step):
-        while self.made:
-            if step.do == "click" and rolling.named(self.made.pop(0).text, step.words) >= rolling.FINDS:
-                return
-        self.steps.append(step)
+        made, self.made = self.made, []
+        if not (step.do == "click" and any(rolling.named(target.text, step.words) >= rolling.FINDS for target in made)):
+            self.steps.append(step)
 
     def pressed(self, target):
         """Somebody else's press: it may be the step that is up, or one that is still being written."""

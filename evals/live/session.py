@@ -4,7 +4,7 @@ the rig's. With "judges" it also writes what Jev and Opus were asked and said to
 import sys
 import time
 
-from voice import handwatch, live
+from voice import handwatch, live, liveplan
 
 
 def told(cls, name, show):
@@ -21,10 +21,22 @@ def told(cls, name, show):
     setattr(cls, name, heard)
 
 
+def written(planner):
+    real = planner.ask
+
+    def ask(self, text, each, done):
+        at = time.monotonic()
+        said = lambda what: print(f"  {time.monotonic():.2f} steps {time.monotonic() - at:.2f}s {what}", file=sys.stderr, flush=True)
+        said(text.splitlines()[-1])
+        real(self, text, lambda line: (said(line), each(line)), lambda ok: (said("written" if ok else "failed"), done(ok)))
+    planner.ask = ask
+
+
 if __name__ == "__main__":
     handwatch.start = lambda *a, **k: None
     if "judges" in sys.argv:
         told(live.Guess, "pick", lambda asked, near, recent: (asked.words, [e.text for e in near]))
         told(live.Guess, "safe", lambda target, app: target.text)
         told(live.Mind, "ask", lambda asked, done, acted, recent: (done, asked.words, acted, [e.text for e in asked.view.rows][:6]))
+        written(liveplan.Planner)
     sys.exit(live.main(["run"]))

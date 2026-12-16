@@ -53,7 +53,7 @@ def field(text, value="", **more):
 def test_it_goes_on_through_steps_he_did_not_name():
     made = Talks("Keyboard", "Sound")
     made.eye.then = {"Keyboard": window("Layouts", "Shortcuts"), "Layouts": window("Norwegian", "Danish")}
-    made.say("i want to write in norwegian").wait(0.5).write(click("Keyboard"), click("Layouts", "Layout"), click("Norwegian"))
+    made.say("i want to write in norwegian").wait(0.7).write(click("Keyboard"), click("Layouts", "Layout"), click("Norwegian"))
     assert made.wait(0.5).pressed == ["Keyboard", "Layouts", "Norwegian"]
     rows = [r for r in made.log.rows if r["what"] == "act"]
     assert [("ms" in r, "step_ms" in r) for r in rows] == [(True, False), (False, True), (False, True)]
@@ -64,7 +64,7 @@ def test_it_goes_on_through_steps_he_did_not_name():
 def test_the_first_step_is_done_while_the_rest_is_written():
     made = Talks("Keyboard")
     made.eye.then = {"Keyboard": window("Layouts")}
-    made.say("change how i write").wait(0.5).write(click("Keyboard"), done=False)
+    made.say("change how i write").wait(0.7).write(click("Keyboard"), done=False)
     assert made.pressed == ["Keyboard"] and made.s.plan is not None
     assert made.write(click("Layouts")).wait(0.2).pressed == ["Keyboard", "Layouts"] and made.s.plan is None
 
@@ -82,11 +82,11 @@ def test_it_is_only_asked_at_a_pause_once_and_not_when_all_is_done():
 
 def test_new_words_replace_the_steps_that_were_not_done():
     made = Talks("Keyboard", "Sound")
-    made.say("change how i write").wait(0.5).write(click("Layouts"), click("Norwegian"), done=False)
+    made.say("change how i write").wait(0.7).write(click("Layouts"), click("Norwegian"), done=False)
     made.say("change how i write the numbers").wait(0.1)
     assert made.planner.dropped == 1 and made.s.plan is None
     made.eye.view = window("Layouts")
-    made.wait(0.6)
+    made.wait(0.8)
     assert made.pressed == [] and 'click "Layouts"; click "Norwegian"' in made.planner.asked[-1][0]
     assert made.write(click("Layouts")).wait(0.2).pressed == ["Layouts"]
 
@@ -95,7 +95,7 @@ def test_new_words_replace_the_steps_that_were_not_done():
 def test_stop_his_hand_and_the_lock_end_the_steps(stop):
     made = Talks("Keyboard")
     made.eye.then = {"Keyboard": window("Nothing")}
-    made.say("change how i write").wait(0.5).write(click("Keyboard"), click("Layouts"), done=False)
+    made.say("change how i write").wait(0.7).write(click("Keyboard"), click("Layouts"), done=False)
     stop(made)
     made.s.drain()
     made.eye.view = window("Layouts")
@@ -104,11 +104,11 @@ def test_stop_his_hand_and_the_lock_end_the_steps(stop):
 
 
 def test_what_is_risky_is_pointed_at_and_ends_the_steps():
-    made = Talks("Delete account", "Sound").say("get rid of me").wait(0.5).write(click("Delete account"), click("Sound")).wait(1)
+    made = Talks("Delete account", "Sound").say("get rid of me").wait(0.7).write(click("Delete account"), click("Sound")).wait(1)
     assert made.pressed == [] and made.ring.now == ("hold", "Delete account")
     made = Talks("Wipe", "Sound")
     made.jev.risky = {"Wipe"}
-    made.say("start all over").wait(0.5).write(click("Wipe"), click("Sound")).wait(1)
+    made.say("start all over").wait(0.7).write(click("Wipe"), click("Sound")).wait(1)
     assert made.pressed == [] and made.ring.now == ("hold", "Wipe")
 
 
@@ -126,7 +126,7 @@ def test_a_step_that_is_not_there_is_written_again_once_and_then_said():
 def test_a_press_by_another_judge_is_not_done_twice():
     made = Talks("Keyboard", "Sound")
     made.eye.then = {"Keyboard": window("Layouts", "Keyboard")}
-    made.say("i want the thing i write with").wait(0.5).answer("Keyboard")
+    made.say("i want the thing i write with").wait(0.7).answer("Keyboard")
     assert made.pressed == ["Keyboard"]
     made.write(click("Keyboard"), click("Layouts")).wait(0.3)
     assert made.pressed == ["Keyboard", "Layouts"]
@@ -135,7 +135,7 @@ def test_a_press_by_another_judge_is_not_done_twice():
 def test_the_steps_that_are_written_go_before_a_late_pick():
     made = Talks("Keyboard", "Sound")
     made.eye.hold = True
-    made.say("change how i write").wait(0.5).write(click("Keyboard"), click("Layouts")).answer("Sound")
+    made.say("change how i write").wait(0.7).write(click("Keyboard"), click("Layouts")).answer("Sound")
     for go in made.eye.held:
         go()
     made.s.drain()
@@ -150,7 +150,7 @@ def test_it_scrolls_to_a_step_that_is_further_down():
 
 
 def test_two_by_that_name_get_numbers():
-    made = Talks(thing("Edit", box=(10, 10, 50, 20)), thing("Edit", box=(10, 90, 50, 20))).say("change the thing").wait(0.5).write(click("Edit")).wait(0.2)
+    made = Talks(thing("Edit", box=(10, 10, 50, 20)), thing("Edit", box=(10, 90, 50, 20))).say("change the thing").wait(0.7).write(click("Edit")).wait(0.2)
     assert made.pressed == [] and made.ring.now[0] == "ties"
 
 
@@ -170,7 +170,7 @@ def test_a_question_goes_to_diablo_and_nothing_is_pressed():
 
 
 def test_only_the_rest_of_a_line_is_the_question():
-    made = Talks("Display").say("open the display and what is on tomorrow", over=True).wait(0.1).write({"do": "ask"}).answer("talk")
+    made = Talks("Display").say("open the display page and what is on tomorrow", over=True).wait(0.1).write({"do": "ask"}).answer("talk")
     assert made.pressed == ["Display"] and made.told[-1] == {"line": "a", "acted": True, "said": "", "asks": "and what is on tomorrow"}
 
 
@@ -187,11 +187,18 @@ def test_a_line_waits_for_its_steps_but_not_for_ever():
 
 def test_it_types_what_he_said_once_the_line_is_over():
     box = field("Search")
-    made = Talks(box, "Display").say("type red shoes in the search").wait(0.5).write(typed("Red shoes", "Search")).wait(0.5)
+    made = Talks(box, "Display").say("type red shoes in the search").wait(0.7).write(typed("Red shoes", "Search")).wait(0.5)
     assert box.value == ""
     made.say("type red shoes in the search", over=True).wait(0.1)
     assert box.value == "Red shoes" and made.told[-1]["acted"] is True
     assert made.s.acts.last().said == 'typed "Red shoes" into "Search"'
+
+
+def test_it_types_also_when_the_field_was_pressed_before_the_step_came():
+    box = field("Note")
+    made = Talks(box).say("type hello", over=True).wait(0.1).answer("Note")
+    made.write(typed("Hello", "Note")).wait(0.2)
+    assert made.pressed == ["Note"] and box.value == "Hello"
 
 
 def test_more_goes_behind_it_and_it_is_taken_back_word_by_word():
@@ -264,7 +271,7 @@ def test_the_hands_write_only_into_a_field_that_holds_what_they_wrote(monkeypatc
     monkeypatch.setattr(hands, "cursor", lambda: (5, 5))
     monkeypatch.setattr(hands, "hypr", lambda what: client)
     monkeypatch.setattr(hands, "Hands", lambda address: type("Front", (), {})())
-    monkeypatch.setattr(hands, "press", lambda key: sent.append(key))
+    monkeypatch.setattr(hands, "to_end", lambda: sent.append("End"))
     monkeypatch.setattr(hands, "type_text", lambda text: setattr(acc, "text", acc.text + text))
     monkeypatch.setattr(hands, "erase", lambda n: setattr(acc, "text", acc.text[:-n]))
     monkeypatch.setattr(reflex.Reflex, "focused", staticmethod(lambda screen, acc: True))

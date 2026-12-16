@@ -130,7 +130,9 @@ its own and writes it every new word. It starts only on his own line and never b
 - A line's words wait until the voice check passes what was heard of it, and are judged again with every word, so somebody else in the
   room moves nothing.
 - A line is over after the usual silence and is transcribed on this box only: no cloud reads it when diablo-stt is away.
-- What the session did nothing with goes on as before: said to him by name it is an ordinary turn, whose answer comes as a card; a plain
+- A question, or work for the whole of him, is an ordinary turn whose answer comes as a card, with his name or without. No picture of the
+  screen goes with it, also when it points at the screen.
+- What else the session did nothing with goes on as before: a plain
   command from a short list (workspaces, windows, tabs, volume, music) runs; anything else is left alone.
 - It ends with "I'm done", "stop live", a "stop" when nothing was moving, Escape twice, the screen lock, or five minutes without a word.
 
