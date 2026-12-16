@@ -43,6 +43,13 @@ SAYS = [
     ("Can you show me where I change the keyboard layout?", [("Keyboard", "keyboard")], ()),
     ("Open the printers, actually, go to network instead.", [("Network", "network")], ("Printers",)),
 ]
+# Sentences that follow each other in the same window: what comes after leans on what was done before.
+SERIES = [
+    [("Open the display page.", [("Display", "display")], ()), ("No, not that.", [("Network", "that")], ())],
+    [("Go to storage.", [("Storage", "storage")], ()), ("Now the updates page.", [("Updates", "updates")], ()), ("Undo that.", [("Storage", "that")], ())],
+    [("Open the printers.", [("Printers", "printers")], ()), ("No, the one above it.", [("Keyboard", "above")], ("Network",))],
+    [("Show me the language page.", [("Language", "language")], ()), ("Not that, the one with the disks.", [("Storage", "disks")], ("Network",))],
+]
 
 
 def speak(lines, voices, cache):
@@ -181,9 +188,10 @@ def main(argv=None):
     args = ask.parse_args(argv)
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "diablo-live-replay"
     cache.mkdir(parents=True, exist_ok=True)
-    says = [one for one in SAYS if args.only.lower() in one[0].lower()]
-    spoken = speak([one[0] for one in says], args.voices.split(","), cache)
-    by, rows = {one[0]: one for one in says}, []
+    runs = [run for run in [*([one] for one in SAYS), *SERIES] if re.search(args.only, " ".join(one[0] for one in run), re.I)]
+    voices = args.voices.split(",")
+    spoken = {(text, voice): (audio, words) for text, voice, audio, words in speak(sorted({one[0] for run in runs for one in run}), voices, cache)}
+    rows, turn = [], 0
     with Rig() as rig:
         state, truth, app = rig.dir / "state", rig.dir / "truth.json", None
         (state / "diablo").mkdir(parents=True)
@@ -194,13 +202,15 @@ def main(argv=None):
         desk.start()
         livedesk.wait_ready(desk)
         time.sleep(6)
-        for n, (text, voice, audio, words) in enumerate(spoken):
-            app = fresh(rig, truth, app)
-            time.sleep(2.2)
-            _, wants, either = by[text]
-            began, heard, said = say(desk, f"line-{n}", text, audio)
+        for n, (text, wants, either, voice) in ((n, (*one, voice)) for run in runs for voice in voices for n, one in enumerate(run)):
+            if not n:
+                app = fresh(rig, truth, app)
+                time.sleep(2.2)
+            turn += 1
+            before, (audio, words) = len(watch.pressed()), spoken[text, voice]
+            began, heard, said = say(desk, f"line-{turn}", text, audio)
             time.sleep(2.5)
-            acts, wrong = score(wants, either, words, began, watch.pressed(), watch, len(audio) / RATE)
+            acts, wrong = score(wants, either, words, began, watch.pressed()[before:], watch, len(audio) / RATE)
             row = {"say": text, "voice": voice, "heard": heard, "acts": acts, "wrong": wrong, "said": said.get("said"), "acted": said.get("acted")}
             rows.append(row)
             print(json.dumps(row), flush=True)

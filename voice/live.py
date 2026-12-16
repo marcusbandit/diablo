@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hands, handwatch, livelog, reflex
+from . import hands, handwatch, liveback, livelog, reflex
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 STATE = "live.json"
@@ -60,6 +60,9 @@ ESCAPES_S = 1.0
 LATE_S = 1.6
 STILL_S = 6.0
 UNSURE_S = 1.0
+UNDO_S = 120.0
+MOVED_S = 0.2
+TIED = 4
 SWITCHES = ("checkbox", "switch", "toggle")
 NEVER_KINDS = ("password", "terminal")
 WAYS = {"down": "down", "up": "up", "ned": "down", "op": "up", "下": "down", "上": "up"}
@@ -77,12 +80,30 @@ MORE = re.compile(r"^\W*(?:and\W+)?(?:(?:a (?:bit|little) )?(?:more|further)|aga
 
 # What an order with a name in it looks like: "open the display page", "then to bluetooth", "no, the account".
 VERBS = frozenset("open click press select show switch go hit tap choose pick view see åbn gå tryk klik vælg vis skift".split())
-BETWEEN = frozenset("the to a an my me on up into over that this us out til på den det de mig ind".split())
+BETWEEN = frozenset("back the to a an my me on up into over that this us out til på den det de mig ind".split())
 CORRECTS = frozenset("no wait sorry actually rather mean meant nej undskyld mener".split())
 NEXT = frozenset("then derefter".split())
 UNLESS = frozenset("don't dont not never if when i we they before after without ikke aldrig hvis når jeg vi".split())
 NOUNS = frozenset("page tab button section settings menu window panel screen view app please now instead siden fanen knappen menuen vinduet tak".split())
 JA_ORDER = re.compile(r"^(?:の?(?:ページ|タブ|ボタン|画面|メニュー|設定))?(?:を|に|へ)(?:開|行|移|押|ク|選|見|切|変|タ)")
+
+# Taking the last thing back. "Go back" may go on ("go back to the sound page"), so it waits for the next word.
+UNDO = re.compile(
+    r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej)\W+)*(?:(?:not that(?: one)?|undo(?: (?:that|it))?|(?:take|put) (?:that|it) back|ikke den(?: der)?|"
+    r"fortryd(?: det)?)\b|それじゃない|そっちじゃない|元に戻して)", re.I)
+GO_BACK = re.compile(r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej|now)\W+)*(?:(?:go back|gå tilbage)\b(?!\W+(?:to|til)\b)|戻って)", re.I)
+THIS = re.compile(
+    r"^\W*(?:(?:no|and|then|now|ok|okay|please)\W+)*(?:click|press|open|select|tap|choose|hit|tryk|klik|åbn|vælg)(?:\s+(?:on|på))?\s+"
+    r"(?:this|that|it|here|there|den|denne|det|her|der)(?:\s+(?:one|here|there|her|der))?\W*$|^\W*(?:これ|それ|ここ|そこ)(?:を|に)?(?:開|押|ク|選)", re.I)
+NUMBERS = {word: n for n, words in enumerate((
+    "one 1 first en et første 一 いち", "two 2 second to anden 二 に", "three 3 third tre tredje 三 さん", "four 4 fourth fire fjerde 四 よん"), 1) for word in words.split()}
+NUMBER = re.compile(r"^\W*(?:(?:number|the|nummer|den|take|press|click|open)\W+)*(" + "|".join(sorted(map(re.escape, NUMBERS), key=len, reverse=True))
+                    + r")(?:番)?(?:\W+(?:one|please))*(?:(?P<more>\W+(?:and|then|og|så)\b)|\W*(?:(?:番)?(?:を|で|に)?(?:押|選|開|お願い).*)?$)", re.I)
+# "Click this one", from its first word on: while he says it the pointer is on its way there.
+POINTING = re.compile(
+    r"^\W*(?:(?:no|and|then|now|ok|okay|please)\W+)*(?:click|press|open|select|tap|choose|hit|tryk|klik|åbn|vælg)?(?:\s*(?:on|på))?"
+    r"(?:\s*(?:this|that|it|here|there|den|denne|det|her|der)(?:\s+(?:one|here|there|her|der))?)?\W*$|^\W*(?:これ|それ|ここ|そこ)", re.I)
+UNDONE = re.compile(r"^\W*(?:that|it|det|den)\b(?:\W+one\b)?", re.I)
 
 
 def log_error(*said):
@@ -153,6 +174,19 @@ def ordered(keys, at, end, start, going, corrects=False):
     return going and (keys[before] in CORRECTS or keys[before] in NEXT)
 
 
+def tied(tokens, start, rows, going=False, corrects=False):
+    """The things an order fits equally well because they have the same name, with where the order ends, or None."""
+    keys = [key_of(t) for t in tokens]
+    names = {}
+    for row in rows:
+        names.setdefault((row.kind, row.text), []).append(row)
+    for (_, text), same in names.items():
+        at = at_label(keys, start, text) if 1 < len(same) <= TIED else -1
+        if at >= 0 and all(row.box for row in same) and ordered(keys, at, at + len(pieces(text)), start, going, corrects):
+            return sorted(same, key=lambda row: (row.box[1], row.box[0])), ends(keys, at + len(pieces(text)))
+    return None
+
+
 def named(tokens, start, rows, going=False, corrects=False):
     """The control an order calls by its exact name, as (row, where the order ends, whether the name is surely over), or None.
     Two with that name, or any doubt, is left to Opus. After a "no" only what follows counts."""
@@ -210,6 +244,11 @@ class View:
     def get(self, number):
         return self.rows[number - 1] if 0 < number <= len(self.rows) else None
 
+    def at(self, point):
+        """The smallest thing under a point of the screen, or None."""
+        hit = [e for e in self.rows if e.box and e.kind != "window" and hands.inside(*point, e.box)] if point else []
+        return min(hit, key=lambda e: e.box[2] * e.box[3]) if hit else None
+
     def lines(self):
         return [f'{n} {e.kind} "{e.text[:60]}"' + (f", {e.place}" if e.place else "") + (f", {' '.join(e.states)}" if e.states else "")
                 for n, e in enumerate(self.rows, 1)]
@@ -260,6 +299,9 @@ class Line:
     acted: list = field(default_factory=list)
     said: str = ""
     presses: list = field(default_factory=list)
+    # Something was taken back in this line. Opus may then not ask for it once more.
+    backed: bool = False
+    undone_to: int = -1
 
     def fresh(self):
         return joined(self.tokens[self.handled:])
@@ -280,6 +322,7 @@ class Asked:
     at: float
     over: bool = False
     part: bool = False
+    under: int = 0
 
 
 @dataclass
@@ -291,6 +334,9 @@ class Pending:
     ring_at: float
     upto: int = 0
     sent: bool = False
+    # The action this press takes back.
+    undoes: object = None
+    view: object = None
 
 
 class Session:
@@ -306,7 +352,7 @@ class Session:
         self.line = Line()
         self.word_at = self.began = clock()
         self.pending, self.acting = None, None
-        self.safe, self.recent = {}, []
+        self.safe, self.acts = {}, liveback.Acts()
         self.last_act, self.last_key, self.last_scroll = 0.0, None, None
         self.jev_upto, self.mind_upto = 0, 0
         self.asked_for = None
@@ -314,6 +360,11 @@ class Session:
         self.looking = False
         self.watching = None
         self.lines, self.again = {}, {}
+        self.ties, self.ties_at = [], 0.0
+        self.moved = None
+        # When his "no" last dropped something that was still on its way; the press "not that" came too late to hold back;
+        # and that the next look takes such a press back.
+        self.dropped, self.regret, self.takes_back = 0.0, None, False
 
     def post(self, what, *said):
         self.events.put((what, said))
@@ -397,7 +448,7 @@ class Session:
             return
         if ln.fresh():
             self.ask()
-        else:
+        elif not self.pending and not self.acting:
             self.answer(ln)
 
     def by_code(self, ln, now):
@@ -415,6 +466,8 @@ class Session:
             ln.stopped = ln.stopped or running
             # Everything up to the "no" is taken back with it, or the same order would be found again.
             ln.handled = at
+            if self.pending or self.acting:
+                self.dropped = now
             self.halt()
             self.log.row("halt", ms=self.since(now), running=running)
             self.step("stop")
@@ -425,6 +478,40 @@ class Session:
                 self.end("he said stop")
             return False
         fresh = ln.fresh()
+        if self.ties and self.view:
+            said = NUMBER.match(fresh)
+            if said and not said["more"] and not ln.over and now - self.word_at < LONGER_S / 2:
+                # "To" may be the Danish two or the start of "to the sound page".
+                return False
+            number = NUMBERS[said[1].lower()] if said else 0
+            if 0 < number <= len(self.ties):
+                asked = Asked(self.count, ln.id, len(ln.tokens), fresh, self.view, self.word_at, ln.over)
+                target, self.ties = self.ties[number - 1], []
+                upto = said.start("more") if said["more"] else said.end()
+                self.settle(target, asked, "number", token_at(ln.tokens, ln.handled, upto), True)
+                return False
+        if ln.undone_to == ln.handled and fresh:
+            # "Undo" was enough to act on, and the "that" after it is a part of it.
+            rest = UNDONE.match(fresh)
+            ln.undone_to = -1
+            if rest:
+                ln.handled = max(ln.handled, token_at(ln.tokens, ln.handled, rest.end()))
+                return True
+        back = UNDO.match(fresh)
+        if back and (self.pending or self.acting or self.dropped > now - STILL_S and self.dropped >= self.last_act):
+            # What he does not want never got as far as being pressed. Dropping it was all there was to take back.
+            ln.handled = ln.undone_to = max(ln.handled, token_at(ln.tokens, ln.handled, back.end()))
+            ln.corrects, self.dropped, self.regret = True, 0.0, self.acting
+            if self.pending or self.acting:
+                self.halt()
+            return True
+        if back is None:
+            back = GO_BACK.match(fresh)
+            if back and not ln.over and back.end() >= len(fresh.rstrip()) and now - self.word_at < LONGER_S / 2:
+                return False
+        if back and self.acts.last() and now - self.acts.last().at < UNDO_S:
+            self.undo(ln, token_at(ln.tokens, ln.handled, back.end()))
+            return True
         found = SCROLL.search(fresh)
         if found:
             start = token_at(ln.tokens, ln.handled, len(fresh[:found.start()].rstrip()))
@@ -461,14 +548,57 @@ class Session:
         ln.acted.append(f"scrolled {way}")
         self.halt()
         self.last_scroll, self.last_act = way, now
-        self.remember(f"scrolled {way}", now)
+        self.acts.add(liveback.Act("scroll", f"scrolled {way}", now, way=way, notches=NOTCHES))
         self.eye.scroll(way, NOTCHES, self.may())
         self.log.row("act", by="code", kind="scroll", ms=self.since(now))
         self.step("scroll")
         self.look()
 
+    def undo(self, ln, upto):
+        """Takes the newest action back, if there is a sure way. What he wants instead may follow."""
+        now, words = self.clock(), ln.fresh()
+        ln.handled, ln.corrects, ln.backed = max(ln.handled, upto), True, True
+        ln.undone_to = ln.handled
+        self.halt()
+        act = self.acts.last()
+        if act and now - act.at > UNDO_S:
+            act = None
+        way = self.acts.back(self.view) if act else None
+        if act is None and not UNDO.match(words):
+            # Nothing was done here, so "take me back" means the page he opened himself: the window's own button knows.
+            button = liveback.button(self.view)
+            way = liveback.Way(None, target=button) if button is not None else None
+        if way is None:
+            ln.acted.append(f"there was no way back from: {act.said}" if act else "there was nothing to take back")
+            self.ring.stuck()
+            self.log.row("no way back", kind=act.kind if act else "")
+            return
+        self.step("back")
+        if way.scroll:
+            act.undone = True
+            ln.acted.append(f"took back: {act.said}")
+            self.last_act = now
+            self.eye.scroll(way.scroll, way.notches, self.may())
+            self.log.row("act", by="back", kind="scroll", ms=self.since(now))
+            self.look()
+            return
+        target = way.target or reflex.Element(way.window, "window", "the window before", None, "hypr")
+        asked = Asked(self.count, ln.id, ln.handled, "", self.view, self.word_at, ln.over)
+        self.ring.guess(target)
+        self.pending = Pending(target, asked, "back", now, now, ln.handled, undoes=act, view=self.view)
+        self.check(target)
+        self.press()
+
+    def tie(self, ln, rows, now):
+        """They fit equally well: each gets a number, and he says which."""
+        self.ties, self.ties_at = list(rows)[:TIED], now
+        ln.acted.append(f"gave {len(self.ties)} things that fit a number, for him to choose")
+        self.ring.ties(self.ties)
+        self.log.row("tie", of=len(self.ties))
+
     def halt(self):
         """Drops whatever is on its way. The answers that come back for it are too old to count."""
+        self.ties = []
         self.count += 1
         self.pending = None
         self.asked_for = None
@@ -499,11 +629,32 @@ class Session:
             self.answer(ln)
             return
         asked = Asked(self.count, ln.id, upto, words, self.view, self.word_at, ln.over and not ln.limit, bool(ln.limit))
+        if THIS.match(words):
+            if self.moved:
+                # The pointer is still on its way there. The look once it lies still asks again.
+                self.asked_for = None
+                return
+            here = self.view.at(self.eye.cursor())
+            if here is not None:
+                self.jev_upto = self.mind_upto = len(ln.tokens) + 1
+                # "That" may go on: "open that sound page".
+                self.settle(here, asked, "pointer", upto, False)
+                return
+        elif self.pending and self.pending.by == "pointer" and not self.pending.sent:
+            self.pending = None
+            self.ring.clear()
         found = named(ln.tokens[:upto], ln.handled, self.view.rows, bool(ln.acted or self.pending), ln.corrects)
         if found:
             target, end, sure = found
             self.jev_upto = self.mind_upto = len(ln.tokens) + 1
             self.settle(target, asked, "name", end, sure or bool(ln.limit))
+            return
+        same = tied(ln.tokens[:upto], ln.handled, self.view.rows, bool(ln.acted or self.pending), ln.corrects)
+        if same:
+            self.jev_upto = self.mind_upto = len(ln.tokens) + 1
+            ln.handled = same[1]
+            self.halt()
+            self.tie(ln, same[0], self.clock())
             return
         near = self.near(asked)
         for target in near:
@@ -512,6 +663,8 @@ class Session:
                 self.check(target)
         if near:
             self.jev.pick(asked, near, self.told(), lambda got: self.post("jev", asked, near, got))
+        under = self.view.at(self.view.pointer)
+        asked.under = self.view.rows.index(under) + 1 if under is not None else 0
         self.mind.ask(asked, ln.done(), list(ln.acted), self.told(), lambda got: self.post("mind", asked, got))
 
     def near(self, asked):
@@ -528,11 +681,7 @@ class Session:
         return [e for _, e in scored[:JEV_LISTED]]
 
     def told(self):
-        now = self.clock()
-        return [f"{what}, {max(0, round(now - at))} s ago" for what, at in self.recent]
-
-    def remember(self, what, now):
-        self.recent = [*self.recent, (what, now)][-RECENT:]
+        return self.acts.told(self.clock())
 
     def late(self, asked):
         return asked.count != self.count or asked.line != self.line.id
@@ -557,7 +706,17 @@ class Session:
             return
         self.mind_upto = asked.upto
         self.line.said = got or ""
-        target = asked.view.get(int(got)) if str(got or "").isdigit() else None
+        rows = [asked.view.get(int(n)) for n in str(got or "").split() if n.isdigit()]
+        target = rows[0] if len(rows) == 1 else None
+        if len(rows) > 1 and all(row and row.box for row in rows) and not self.pending and not self.acting:
+            self.line.handled = settled_at(self.line.tokens, self.line.handled, asked.upto, rows[0].text)
+            self.halt()
+            self.tie(self.line, rows, self.clock())
+            return
+        if got == "back" and not self.line.backed and not self.acting:
+            self.undo(self.line, self.line.handled)
+            self.think()
+            return
         if target is not None:
             self.settle(target, asked, "opus")
         elif got in ("talk", "wait") and self.pending is not None and self.pending.by == "jev" and not self.pending.sent:
@@ -613,8 +772,9 @@ class Session:
         if upto is None:
             upto = settled_at(self.line.tokens, self.line.handled, asked.upto, target.text)
         was = self.pending
+        self.ties = []
         self.ring.guess(target)
-        self.pending = Pending(target, asked, by, ready, now, upto)
+        self.pending = Pending(target, asked, by, ready, now, upto, view=self.view)
         if was and self.key(was.target) == self.key(target):
             self.pending.ring_at, self.pending.asked.at = was.ring_at, was.asked.at
         self.check(target)
@@ -630,7 +790,8 @@ class Session:
             return
         target = todo.target
         try:
-            reflex.harmless(target, todo.asked.view.screen or reflex.Screen({}, [], todo.asked.view.rows, "atspi"))
+            view = todo.asked.view or View()
+            reflex.harmless(target, view.screen or reflex.Screen({}, [], view.rows, "atspi"))
         except reflex.HandBack:
             self.refuse(todo)
             return
@@ -662,6 +823,7 @@ class Session:
     def on_pressed(self, todo, out):
         now = self.clock()
         self.acting = None
+        regret, self.regret = self.regret is todo, None
         if self.pending is todo:
             self.pending = None
         if not out.get("ok"):
@@ -679,14 +841,18 @@ class Session:
             return
         name = f'{"went to" if todo.target.kind == "window" else "pressed"} "{todo.target.text[:60]}"'
         self.last_key = (self.key(todo.target), todo.asked.line)
-        self.remember(name, now)
+        if todo.undoes is not None:
+            todo.undoes.undone = True
+            name, made = f"took back: {todo.undoes.said}", None
+        else:
+            made = self.acts.add(liveback.Act("window" if todo.target.kind == "window" else "press", name, now, todo.target, todo.view or todo.asked.view))
         self.last_act = now
         row = self.log.row("act", by=todo.by, kind=todo.target.kind, ms=round((out["at"] - todo.asked.at) * 1000),
                            ring_ms=round((todo.ring_at - todo.asked.at) * 1000), press_ms=out.get("ms"), more=False)
         ln = self.lines.get(todo.asked.line)
         if ln is not None:
             ln.handled = ln.done_to = max(ln.handled, min(todo.upto, len(ln.tokens)))
-            ln.corrects = False
+            ln.corrects = todo.undoes is not None
             ln.acted.append(name)
             ln.presses.append(row)
             if len(ln.tokens) > todo.upto:
@@ -694,9 +860,10 @@ class Session:
         self.count += 1
         self.asked_for = None
         self.ring.pressed(todo.target)
-        self.watching = (self.view.sign() if self.view else None, now, row)
+        self.watching = (self.view.sign() if self.view else None, now, row, made)
         self.step("press")
         self.look()
+        self.takes_back = regret
         if self.line.over and not self.line.fresh():
             self.answer(self.line)
 
@@ -727,7 +894,12 @@ class Session:
                 self.ring.guess(now_at)
         if self.watching and self.watching[0] != view.sign():
             self.watching[2]["shown_ms"] = round((self.clock() - self.watching[1]) * 1000)
+            if self.watching[3] is not None:
+                self.watching[3].after = view
             self.watching = None
+            if self.takes_back:
+                self.takes_back = False
+                self.undo(self.line, self.line.handled)
         if self.clock() - self.word_at < TALKING_S * 2 or self.line.over and not self.line.closed:
             # Words that came before the first look, or that mean something else on the new page.
             if changed:
@@ -745,11 +917,19 @@ class Session:
                 self.end("escape")
             return
         if what == "mouse":
-            self.hand(now)
+            self.moved = now
+            if not self.ties and not self.acting and (self.pending is None or self.pending.by == "pointer" and not self.pending.sent) and (
+                    POINTING.match(self.line.fresh()) and self.line.fresh()):
+                # He is on his way to what "this one" is going to mean.
+                self.count += 1
+                self.pending = self.asked_for = None
+                self.ring.clear()
+                return
+        self.hand(now)
 
     def hand(self, now):
         """His own hand: everything on its way is dropped, and it goes on at his next words, not when the hand is still."""
-        if self.pending or self.acting or self.asked_for:
+        if self.pending or self.acting or self.asked_for or self.ties:
             self.log.row("hand")
             ln = self.line
             ln.handled = ln.done_to = len(ln.tokens)
@@ -765,6 +945,15 @@ class Session:
     def tick(self):
         now = self.clock()
         self.press()
+        if self.moved and now - self.moved > MOVED_S:
+            # The pointer lies still again: where it is now is what "this one" means.
+            self.moved = None
+            self.look()
+        if self.ties and now - self.ties_at > HOLD_S:
+            self.halt()
+        if now - self.word_at < LONGER_S and not self.line.closed and (
+                GO_BACK.match(self.line.fresh()) or self.ties and NUMBER.match(self.line.fresh())):
+            self.think()
         if now - self.word_at > IDLE_S:
             self.end("nothing said")
         if now - self.lock_at > LOCK_S:
@@ -775,7 +964,7 @@ class Session:
             self.look()
         if self.watching and now - self.watching[1] > RESULT_S:
             self.watching[2]["shown_ms"] = None
-            self.watching = None
+            self.watching, self.takes_back = None, False
         ln = self.line
         if ln.over and not ln.answered and now - ln.over_at > LATE_S and not self.acting:
             if ln.acted:
@@ -832,6 +1021,10 @@ class Eye:
                 job()
             except Exception as error:
                 log_error(f"eye: {type(error).__name__}: {str(error)[:200]}")
+
+    @staticmethod
+    def cursor():
+        return hands.cursor()
 
     def halt(self):
         """A press in the queue asks may() itself, so there is nothing to take out of it."""
@@ -999,7 +1192,9 @@ sentence that was already acted on, and the words that came since. Quoted names 
 
 Answer with one word and nothing else:
 - the number of the thing to press, when the words already settle it. Do not wait for the sentence to end. When he corrects himself his latest words
-  count. "The other one", "the one above", "the second tab", "go back" mean what they would to somebody looking at the same window.
+  count. "The other one", "the one above", "the second tab", "this one" mean what they would to somebody looking at the same window.
+- two or three numbers with a space between, only when he has said which and they fit equally well
+- back, when he wants the last thing taken back, or when what he wants instead is not in this window but was in the one before it
 - wait, when what he wants has not come yet, when nothing in the list does it, or when the words since add nothing to the part already acted on
 - talk, when he is not telling the computer to do anything
 
@@ -1020,6 +1215,8 @@ def question(asked, done, acted, recent, known):
         said.append(f'Already acted on in this sentence: "{done}" ({"; ".join(acted)})')
     elif done:
         said.append(f'Said before in this sentence and taken back, nothing was done: "{done}"')
+    if asked.under:
+        said.append(f"His pointer is on: {asked.under}")
     said.append(f'Words since: "{asked.words}"' + (" He has stopped talking." if asked.over else ""))
     return "\n".join(said)
 
@@ -1119,7 +1316,7 @@ class Mind:
         if sign is not None and got is not None:
             mind.known = sign
         self.log.judge(name, time.monotonic() - at, got is not None, usage)
-        return re.sub(r"[^\w]", "", got).lower() if got is not None else None
+        return " ".join(re.findall(r"\w+", got.lower())[:TIED]) if got is not None else None
 
     def plan(self):
         """How much of the Claude plan is used, {window: percent}, as the CLI itself reports it. No turn is spent."""
@@ -1261,6 +1458,17 @@ class Ring:
     def hold(self, target):
         self._show(target, "hold", HOLD_S)
 
+    def ties(self, targets):
+        self.until = self.clock() + HOLD_S
+        self.body["ring"] = {"box": None, "name": "", "state": "tie", "ties": [list(t.box) for t in targets]}
+        self._write()
+
+    def stuck(self):
+        """There is no way back: said in the field, in presence's own words."""
+        self.until = self.clock() + RESULT_S * 2
+        self.body["ring"] = {"box": None, "name": "", "state": "stuck"}
+        self._write()
+
     def clear(self):
         self.until, self.body["ring"] = None, None
         self._write()
@@ -1280,34 +1488,39 @@ class Ring:
 
 class Intro:
     """The first session shows what to say, one thing at a time, and goes on when he has done it. He can skip it by
-    doing anything else, and once he did one of the things it does not come back by itself."""
+    doing anything else, and once he did one of the things it does not come back by itself. What a later version can
+    do besides is shown the same way, by itself."""
 
-    STEPS = ("press", "scroll", "stop")
+    STEPS = ("press", "scroll", "back", "stop")
+    FIRST = ("press", "scroll", "stop")
 
     def __init__(self, ring, path=None):
-        self.ring, self.path, self.at = ring, Path(path) if path else STATE_DIR / "live-intro.json", None
+        self.ring, self.path, self.left, self.did_any = ring, Path(path) if path else STATE_DIR / "live-intro.json", [], False
+
+    def seen(self):
+        try:
+            return tuple(json.loads(self.path.read_text()).get("seen") or self.FIRST)
+        except (OSError, ValueError, AttributeError):
+            return ()
 
     def due(self):
-        return not self.path.exists()
+        return any(step not in self.seen() for step in self.STEPS)
 
     def begin(self):
-        self.at = 0
-        self.ring.intro(self.STEPS[0])
+        seen, self.did_any = self.seen(), False
+        self.left = [step for step in self.STEPS if step not in seen]
+        self.ring.intro(self.left[0] if self.left else None)
 
     def did(self, what):
-        if self.at is None:
-            return
-        left = self.STEPS[self.at:]
-        if what in left[:2]:
-            self.at += left.index(what) + 1
-        self.ring.intro(self.STEPS[self.at] if self.at < len(self.STEPS) else None)
+        if what in self.left[:2]:
+            self.left, self.did_any = self.left[self.left.index(what) + 1:], True
+            self.ring.intro(self.left[0] if self.left else None)
 
     def done(self):
-        did, self.at = self.at, None
-        if not did:
+        if not self.did_any:
             return
         try:
-            self.path.write_text(json.dumps({"at": time.time()}))
+            self.path.write_text(json.dumps({"at": time.time(), "seen": list(self.STEPS)}))
         except OSError:
             pass
 

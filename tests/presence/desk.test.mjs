@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const load = (file, names) => new Function(readFileSync(new URL(`../../presence/${file}`, import.meta.url), "utf8").replace(/^\.pragma library$/m, "") + `\nreturn { ${names} };`)();
-const Desk = load("desk.js", "on, islandTakes, controlling, words, waits, cards, moves, hint");
+const Desk = load("desk.js", "on, islandTakes, controlling, words, waits, cards, moves, hint, target");
 const Place = load("place.js", "answerSpot");
 
 test("the field is there while the mode is on, held or not yet run out", () => {
@@ -89,4 +89,12 @@ test("the introduction has a short line for every step of it, and nothing for an
         assert.ok(Desk.hint(step).length > 5 && Desk.hint(step).length <= 48, step);
     assert.equal(Desk.hint(null), "");
     assert.equal(Desk.hint("toString"), "");
+});
+
+test("the field names a target only when there is no place for a ring", () => {
+    assert.equal(Desk.target(null), null);
+    assert.equal(Desk.target({ box: [1, 2, 3, 4], name: "Sound", state: "guess" }), null);
+    assert.equal(Desk.target({ box: null, name: "", state: "tie", ties: [[1, 2, 3, 4]] }), null);
+    assert.equal(Desk.target({ box: null, name: "Sound", state: "pressed" }).name, "Sound");
+    assert.equal(Desk.target({ box: null, name: "", state: "stuck" }).state, "hold");
 });

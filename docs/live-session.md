@@ -251,6 +251,23 @@ How early it may act depends on what the step does:
   to reach the new target, it goes straight there.
 - What cannot be taken back is said so on screen. It never pretends.
 
+The way back is looked for on the screen as it is now, in this order, and the first one that is there is used:
+
+| What was done | The way back |
+|---|---|
+| changed window | the window before |
+| scrolled | as many notches the other way |
+| a tab, a radio button, a switch or a check box | the one that was on before, or the same switch again |
+| picked something from a list | what was selected before |
+| opened a page | the control named like the page he was on, then the press that had led there, then the window's own Back |
+| anything else | none: "Can't undo that" in the field |
+
+The press back goes through the same checks as any other. It never sends a key such as Ctrl+Z, since an app may take that for
+something else.
+
+When two or three controls fit equally well, each gets a ring with a number, and he says the number. Nothing is pressed
+until he has chosen.
+
 ### Knowing what "there" means
 
 A small picture in memory, in text: the controls in the front window with their kind and place, the last
@@ -389,7 +406,7 @@ Each step ends with something to try, and stays off by default until he says oth
    controls, and only easy steps. A short introduction shows what to say and how to stop. The replay test
    and the timing log come with it, so the first evening of use gives real numbers.
    *Go on if the settling word to the press is under 1.3 s for real speech.*
-2. **"No, the other one."** The last ten actions, undo, the control under the pointer, the keyboard as a stop, and numbers on targets that tie.
+2. **"No, the other one."** Built. The last ten actions, undo, the control under the pointer, the keyboard as a stop, and numbers on targets that tie.
 3. **Real apps and scrolling.** What the reflex lacks, below. Every later step rests on it.
 4. **Thinking ahead.** The planner, steps that run while the rest is written, typing.
 5. **Windows without a list.** The pixel reader kept warm in a small service that lets go of the GPU

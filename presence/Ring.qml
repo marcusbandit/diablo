@@ -4,13 +4,15 @@ import Quickshell.Wayland
 
 // The ring of a live session (voice/live.py, live.json): on the control his words are taken to mean, over every app and
 // under the pointer's reach. It slides while the guess changes, fills when the control is pressed, and turns yellow on
-// one that he has to press himself.
+// one that he has to press himself. Several that fit equally well get a ring and a number each.
 PanelWindow {
     id: overlay
 
     required property var style
     // {box: [x, y, w, h] in Hyprland's global coordinates, state: "guess" | "pressed" | "hold"}, or null.
     property var ring: null
+    // The boxes of several that fit equally well, in the order of their numbers.
+    property var ties: []
     property string persona: "diablo"
     property bool still: false
     // Up all through a session, so the first ring does not wait for a window.
@@ -23,7 +25,15 @@ PanelWindow {
     // Where it is drawn, for Boxes.qml, or null while nothing is. The pulse grows it a little.
     readonly property var area: mark.opacity > 0.01 && overlay.visible ? { x: mark.x - 6, y: mark.y - 6, w: mark.width + 12, h: mark.height + 12 } : null
 
-    visible: overlay.on || overlay.here || mark.opacity > 0.01
+    function areas(): var {
+        const tied = overlay.ties.map(box => ({ x: box[0] - overlay.originX - 18, y: box[1] - overlay.originY - 18, w: box[2] + 28, h: box[3] + 28 }));
+        return overlay.area ? [overlay.area, ...tied] : tied;
+    }
+
+    readonly property real originX: overlay.screen?.x ?? 0
+    readonly property real originY: overlay.screen?.y ?? 0
+
+    visible: overlay.on || overlay.ties.length > 0 || overlay.here || mark.opacity > 0.01
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
@@ -46,8 +56,8 @@ PanelWindow {
             return;
         // It slides from one control to the next, and comes up where it belongs when there was none.
         mark.sliding = mark.opacity > 0.01 && !overlay.still;
-        mark.x = overlay.box[0] - (overlay.screen?.x ?? 0) - overlay.gap;
-        mark.y = overlay.box[1] - (overlay.screen?.y ?? 0) - overlay.gap;
+        mark.x = overlay.box[0] - overlay.originX - overlay.gap;
+        mark.y = overlay.box[1] - overlay.originY - overlay.gap;
         mark.width = overlay.box[2] + 2 * overlay.gap;
         mark.height = overlay.box[3] + 2 * overlay.gap;
     }
@@ -62,6 +72,46 @@ PanelWindow {
         running: overlay.here && overlay.step === "guess"
         onRunningChanged: unsure.passed = false
         onTriggered: unsure.passed = true
+    }
+
+    Repeater {
+        model: overlay.ties
+
+        Rectangle {
+            id: one
+
+            required property var modelData
+            required property int index
+
+            x: one.modelData[0] - overlay.originX - overlay.gap
+            y: one.modelData[1] - overlay.originY - overlay.gap
+            width: one.modelData[2] + 2 * overlay.gap
+            height: one.modelData[3] + 2 * overlay.gap
+            radius: Math.min(10, height / 2)
+            color: "transparent"
+            border.width: 2
+            border.color: overlay.style.speakerColor(overlay.persona)
+
+            Rectangle {
+                x: -13
+                y: -13
+                width: 26
+                height: 26
+                radius: 13
+                color: overlay.style.speakerColor(overlay.persona)
+                border.width: 1
+                border.color: Qt.rgba(0, 0, 0, 0.45)
+
+                Text {
+                    anchors.centerIn: parent
+                    text: one.index + 1
+                    color: overlay.style.emberText
+                    font.family: overlay.style.family
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
     }
 
     Rectangle {
