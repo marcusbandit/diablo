@@ -54,6 +54,19 @@ class Eye:
         else:
             go()
 
+    def write(self, target, view, text, holds, erase, may, back):
+        def go():
+            if not may():
+                back({"ok": False, "why": "halted", "at": self.clock()})
+                return
+            now = next(e for e in self.view.rows if (e.kind, e.text) == (target.kind, target.text))
+            if now.value != (holds + text if erase else holds):
+                back({"ok": False, "why": "the field already holds text", "at": self.clock()})
+                return
+            now.value = holds if erase else holds + text
+            back({"ok": True, "at": self.clock(), "ms": 5})
+        self.held.append(go) if self.hold else go()
+
     def scroll(self, way, notches, may):
         if may():
             self.scrolled.append(way)
@@ -125,6 +138,9 @@ class Ring:
 
     def lost(self):
         self.now = ("lost", None)
+
+    def shut(self):
+        self.now = ("shut", None)
 
     def clear(self):
         self.now = None
@@ -489,6 +505,8 @@ def test_the_introduction_goes_on_as_he_does_things_and_comes_once(tmp_path):
     intro.did("press")
     assert ring.body["intro"] == "scroll"
     intro.did("scroll")
+    assert ring.body["intro"] == "type"
+    intro.did("type")
     assert ring.body["intro"] == "back"
     intro.did("stop")
     assert ring.body["intro"] is None
@@ -575,7 +593,7 @@ def test_the_introduction_ends_once_he_stopped_something(tmp_path):
     intro.begin()
     talk = Talk("Display", intro=intro).say("open the display").answer("Display")
     talk.say("scroll down", line="b").say("scroll down stop", line="b")
-    assert shown == ["press", "scroll", "back", None]
+    assert shown == ["press", "scroll", "type", None]
 
 
 def test_a_stop_after_an_earlier_no_in_the_line_halts_only():

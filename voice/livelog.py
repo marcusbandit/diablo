@@ -63,6 +63,7 @@ class Log:
             "mid_sentence": sum(bool(r.get("more")) for r in acts), "no_result": sum("shown_ms" in r and r["shown_ms"] is None for r in acts),
             "by": {by: sum(r.get("by") == by for r in acts) for by in sorted({r.get("by") for r in acts})},
             "press_ms": spread([r.get("ms") for r in acts if r.get("by") != "code"]), "code_ms": spread([r.get("ms") for r in acts if r.get("by") == "code"]),
+            "step_ms": spread([r.get("step_ms") for r in acts]),
             "halt_ms": spread([r.get("ms") for r in self.rows if r["what"] == "halt"]),
             "halts": sum(r["what"] == "halt" for r in self.rows), "held": sum(r["what"] == "held" for r in self.rows),
             "not_pressed": sum(r["what"] == "not pressed" for r in self.rows), "his_hand": sum(r["what"] == "hand" for r in self.rows),
@@ -104,7 +105,7 @@ def report(path, days=7, now=None):
             if k in (one.get("plan_before") or {}) and k in (one.get("plan_after") or {})]
     return {"sessions": len(found), "minutes": round(minutes, 1), "acts": len(acts),
             "mid_sentence": round(sum(bool(r.get("more")) for r in acts) / len(acts), 2) if acts else None,
-            "press_ms": spread([r.get("ms") for r in acts if r.get("by") != "code"]), "ring_ms": spread([r.get("ring_ms") for r in acts]),
+            "press_ms": spread([r.get("ms") for r in acts if r.get("by") != "code"]), "ring_ms": spread([r.get("ring_ms") for r in acts]), "step_ms": spread([r.get("step_ms") for r in acts]),
             "halt_ms": spread([r.get("ms") for r in rows if r["what"] == "halt"]),
             "held": sum(r["what"] == "held" for r in rows), "halts": sum(r["what"] == "halt" for r in rows),
             "cost": round(cost, 3), "cost_a_minute": round(cost / minutes, 3) if minutes else None,

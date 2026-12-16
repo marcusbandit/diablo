@@ -25,7 +25,7 @@ log = logging.getLogger("ears")
 
 REPO = Path(__file__).resolve().parent.parent
 READY_S = 12.0
-ANSWER_S = 2.4
+ANSWER_S = 5.2
 LAST_S = 8.0
 # The plain commands (voice/commands.py) a line may still run when nothing in the window was meant by it. Nothing in
 # here sends, closes or types.

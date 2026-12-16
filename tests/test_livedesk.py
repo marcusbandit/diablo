@@ -193,6 +193,33 @@ def test_a_line_said_to_him_by_name_goes_to_all_of_him(quiet, monkeypatch):
     tl.live.drop.assert_not_called()
 
 
+@pytest.mark.parametrize("acted", [True, False])
+def test_a_question_goes_to_all_of_him_without_a_name_and_only_the_question(quiet, monkeypatch, acted):
+    desk = Desk(acted=acted, said="", asks="what is on tomorrow")
+    tl, _ = heard("Open the display and what is on tomorrow?", desk, monkeypatch)
+    assert desk.todo.get_nowait()[2] == "what is on tomorrow"
+    tl.live.drop.assert_not_called()
+
+
+def test_a_question_that_is_a_plain_command_is_just_done(quiet, monkeypatch):
+    desk = Desk(acted=False, said="", asks="play the next song")
+    heard("Play the next song.", desk, monkeypatch, {"act": {"action": "next"}, "confidence": 0.99})
+    assert ears.run_act.called and desk.todo.empty()
+
+
+def test_no_picture_of_his_screen_goes_with_a_question(quiet, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ears.surroundings, "lines", lambda: [])
+    monkeypatch.setattr(ears.surroundings, "screenshot", mock.Mock(side_effect=AssertionError("a picture")))
+    monkeypatch.setattr(ears, "answer_or_background", lambda work, tl, text: work(mock.MagicMock()))
+    monkeypatch.setattr(ears, "answer_words", lambda cfg, text, context, shot, *a, **k: asked.append(shot))
+    monkeypatch.setattr(ears.commands, "desktop_state", lambda: {})
+    tl = timeline.Timeline("live")
+    monkeypatch.setattr(tl, "save", lambda: None)
+    ears.live_request(mock.Mock(), mock.Mock(), mock.Mock(), None, None, {}, tl, "Diablo, what is this on my screen?")
+    assert asked == [None]
+
+
 def test_the_loop_listens_on_from_where_the_last_line_ended(quiet, monkeypatch):
     made, afters = Desk(acted=True), []
     made.start, made.stop, made.hear, made.words = lambda: True, lambda why: None, mock.Mock(), mock.Mock()

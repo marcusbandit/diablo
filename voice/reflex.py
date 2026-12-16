@@ -481,11 +481,13 @@ class Reflex:
         self.pointer = hands.cursor()
 
     def enter(self, hand, screen, step, element):
-        """Types into one field: it must read as empty, and have the keyboard itself before a letter goes out."""
+        """Types into one field: it must read as empty, or as holding what the step says it wrote there before, and have
+        the keyboard itself before a letter goes out."""
         self.typed = None
         if element.value is None:
             raise HandBack("what the field holds cannot be read")
-        if element.value:
+        holds = hands.clean(step.get("holds") or "")
+        if (screen.tree._text(element.node.acc) if holds else element.value) != holds:
             raise HandBack("the field already holds text")
         if (hands.hypr("activewindow") or {}).get("address") != self.address:
             hand.run({"do": "focus"})
@@ -504,7 +506,13 @@ class Reflex:
         if (hands.hypr("activewindow") or {}).get("address") != self.address:
             raise HandBack("the window lost the keyboard before typing")
         self.typed = element.node
-        hands.type_text(step["text"])
+        if holds:
+            # Taking the keyboard may have selected it all.
+            hands.press("End")
+        if step.get("erase"):
+            hands.erase(step["erase"])
+        else:
+            hands.type_text(step["text"])
 
     @staticmethod
     def focused(screen, acc):

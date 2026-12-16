@@ -1026,6 +1026,13 @@ def type_text(text):
     return "pasted, wtype failed"
 
 
+def erase(count):
+    """Takes that many letters back, one by one: no shortcut that an app may take for something else."""
+    keys = [part for _ in range(count) for part in ("-k", "BackSpace")]
+    if _run(["wtype", *keys], timeout=30).returncode != 0:
+        raise HandsError("could not take the letters back")
+
+
 WTYPE_MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "super": "logo", "win": "logo",
               "logo": "logo", "meta": "logo", "altgr": "altgr"}
 WTYPE_KEYS = {"enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab", "space": "space",

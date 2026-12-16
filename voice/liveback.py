@@ -26,6 +26,9 @@ class Act:
     way: str = ""
     notches: int = 0
     undone: bool = False
+    # What a field held before this, and what was typed into it.
+    holds: str = ""
+    text: str = ""
 
 
 @dataclass
@@ -66,6 +69,9 @@ class Acts:
             return Way(act, window=address) if address else None
         if view is None:
             return None
+        if act.kind == "type":
+            target = field_again(act.target, view)
+            return Way(act, target=target) if target is not None else None
         target = self._press(act, view)
         return Way(act, target=target) if target is not None else None
 
@@ -94,6 +100,15 @@ class Acts:
             elif changed and here and not one.undone and one.kind == "press" and one.target.kind not in SWITCHES and one.after is not None and one.after.sign() == before.sign():
                 return view.same(one.target)
         return button(view)
+
+
+def field_again(target, view):
+    """That field as it is now. One without a name is the one that still has the keyboard."""
+    from voice import liveplan
+
+    same = [row for row in liveplan.fields(view) if (row.kind, row.text) == (target.kind, target.text)]
+    same = [row for row in same if "focused" in row.states] or same
+    return same[0] if len(same) == 1 else None
 
 
 def button(view):
