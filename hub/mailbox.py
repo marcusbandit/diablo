@@ -615,9 +615,8 @@ def sort_mail(sender, headers, body, level, in_spam=False):
     model, effort = setting(f"mail.model.{tier}"), setting(f"mail.effort.{tier}")
     verdict = think(system, prompt, SORT_SCHEMA, model, effort)
     used = f"{model}/{effort}"
-    second = setting("mail.model.priority"), setting("mail.effort.priority")
-    if tier == "default" and verdict.get("important") and second != (model, effort):
-        model, effort = second
+    if tier == "default" and verdict.get("important") and not models.same(model, setting("mail.model.priority")):
+        model, effort = setting("mail.model.priority"), setting("mail.effort.priority")
         verdict = think(system, prompt, SORT_SCHEMA, model, effort)
         used += f"+{model}/{effort}"
     verdict["category"] = verdict.get("category") if verdict.get("category") in CATEGORIES else "other"

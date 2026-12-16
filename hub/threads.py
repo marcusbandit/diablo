@@ -710,13 +710,14 @@ class Quick:
 quick_describe = Quick(DESCRIBE_SYSTEM)
 quick_migrate = Quick(MIGRATE_SYSTEM)
 
-_worker = {"task": None, "at": 0.0}
+_worker = {"task": None, "at": 0.0, "again": False}
 
 
 def touched(ids):
     """Threads moved on: their titles and descriptors are refreshed later, off the hot path."""
     if not [x for x in ids if x] or not enabled():
         return
+    _worker["again"] = True
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -732,17 +733,20 @@ def _tidy_at(began):
 
 
 async def _tidy_later():
-    """One pass when half an hour has gone by since the last, or a few minutes after a thread was made."""
-    began = time.time()
-    while (left := _tidy_at(began) - time.time()) > 0:
-        await asyncio.sleep(min(left, 60))
-    while busy():
-        await asyncio.sleep(3)
-    _worker["at"] = time.time()
-    try:
-        await tidy_up()
-    except Exception as error:
-        logger.warning("could not refresh the threads: %s", str(error)[:160])
+    """One pass when half an hour has gone by since the last, or a few minutes after a thread was made, and another
+    in its time when a thread moved on during it."""
+    _worker["again"] = True
+    while _worker["again"]:
+        began = time.time()
+        while (left := _tidy_at(began) - time.time()) > 0:
+            await asyncio.sleep(min(left, 60))
+        while busy():
+            await asyncio.sleep(3)
+        _worker.update(at=time.time(), again=False)
+        try:
+            await tidy_up()
+        except Exception as error:
+            logger.warning("could not refresh the threads: %s", str(error)[:160])
 
 
 def moved_on():
@@ -756,7 +760,7 @@ def moved_on():
 
 
 def tidy_prompt(found):
-    """(the prompt, {turn number: its message ids} for the turns nobody was sure of)."""
+    """(the prompt, {turn number: (its message ids, the ones nobody was sure of)})."""
     lines, unsure = ["Threads that moved on:"], {}
     number = 0
     for thread, turns, _ in found:
@@ -764,8 +768,9 @@ def tidy_prompt(found):
         for turn in reversed(turns):
             number += 1
             mark = ""
-            if _unsure.intersection(turn["ids"]):
-                unsure[str(number)] = [i for i in turn["ids"]]
+            marked = _unsure.intersection(turn["ids"])
+            if marked:
+                unsure[str(number)] = list(turn["ids"]), marked
                 mark = " (unsure)"
             lines.append(f"{number}.{mark} {turn_brief(turn)[2:]}")
     shown = {thread["id"] for thread, _, _ in found}
@@ -782,11 +787,12 @@ def _pair(value):
 
 
 def refile(number, where, unsure):
-    """Moves one turn nobody was sure of to the thread Opus names, or to a new one. A thread left empty is put away."""
-    ids = unsure.get(str(number))
+    """Moves one turn nobody was sure of to the thread Opus names, or to a new one, unless he filed it himself meanwhile. A
+    thread left empty is put away."""
+    ids, marked = unsure.get(str(number)) or ((), set())
     made = _pair(where)
     target = live(where) if isinstance(where, str) else None
-    if not ids or target is None and made is None:
+    if not ids or not marked <= _unsure or target is None and made is None:
         return False
     before = {x for i in ids for x in ((db.get_message(i) or {}).get("meta") or {}).get("threads") or []}
     to = target["id"] if target is not None else create(*made)
@@ -824,7 +830,7 @@ async def tidy_up():
             refile(number, where, unsure)
         except Exception:
             logger.exception("could not refile turn %s", number)
-    _unsure.difference_update(i for ids in unsure.values() for i in ids)
+    _unsure.difference_update(i for _, marked in unsure.values() for i in marked)
     publish()
     return len(found)
 

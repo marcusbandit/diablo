@@ -13,16 +13,24 @@ import re
 
 OPUS = "claude-opus-5-5"
 EFFORT = "medium"
+ROUTED = "anthropic/claude-opus-5.5"
 RETIRED = "haiku"
 ENV = {"ANTHROPIC_DEFAULT_HAIKU_MODEL": OPUS, "ANTHROPIC_SMALL_FAST_MODEL": OPUS}
 
-_KEY = re.compile(r"(?:^|[._])model(?:$|[._])|^route\.(?:tier\.|spoken)|^japanese\.tutor$")
+_KEY = re.compile(r"(?:^|[._])model(?:$|[._])|^route\.(?:tier\.|spoken)|^japanese\.tutor$|^rank\.")
+_ROUTED = re.compile(rf"~?anthropic/(?:claude-)?(?:[\d.]+-)*{RETIRED}[\w.:-]*", re.I)
 _NAME = re.compile(rf"(?:claude-)?(?:[\d.]+-)*{RETIRED}[\w.:-]*", re.I)
 
 
 def current(name):
-    """A model name as it is used: Opus for any Haiku, every other name as it is."""
-    return _NAME.sub(OPUS, str(name)) if RETIRED in str(name or "").lower() else name
+    """A model name as it is used: Opus for any Haiku, every other name as it is. OpenRouter spells its Opus another way."""
+    return _NAME.sub(OPUS, _ROUTED.sub(ROUTED, str(name))) if RETIRED in str(name or "").lower() else name
+
+
+def same(one, other):
+    """Whether two names mean the same Claude model, the short name of Opus included."""
+    full = [OPUS if name == "opus" else name for name in (current(one), current(other))]
+    return full[0] == full[1]
 
 
 def setting(key, value):

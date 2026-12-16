@@ -153,6 +153,21 @@ class TestMail(Hub):
         self.assertEqual(calls, [])
         self.assertEqual([argv[argv.index("--model") + 1] for argv in ran], [models.current("opus")])
 
+    def test_the_same_model_under_two_names_sorts_once(self):
+        asked = []
+
+        def think(system, prompt, schema, model, effort, timeout=180):
+            asked.append(model)
+            return {"category": "money", "important": True, "summary": "x"}
+
+        settings.set_setting("mail.model.default", "haiku")
+        with mock.patch.object(mailbox, "think", think):
+            mailbox.sort_mail("news@example.com", {"list-id": "x"}, "An invented bill.", "plain")
+            self.assertEqual(asked, [models.OPUS])
+            settings.set_setting("mail.model.default", "claude-sonnet-5-5")
+            mailbox.sort_mail("news@example.com", {"list-id": "x"}, "An invented bill.", "plain")
+        self.assertEqual(asked[1:], ["claude-sonnet-5-5", "opus"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
    and `due`, the moment he must act by. No tools, no MCP, no session kept, structured output. Who wrote it
    picks the setting. A person (no list or bulk headers, not a no reply address), a `priority` sender or an
    `agent` gets `mail.model.priority`; machine mail and Spam get `mail.model.default`. Both are Opus on medium. When
-   the two are set to different models, a mail the default one calls important is sorted again by the other, whose answer stands.
+   the two name different models, a mail the default one calls important is sorted again by the other, whose answer stands.
    No mail goes to Jev or any other service to be sorted (#790).
    No Sonnet and no low effort anywhere. No API key: it is the same subscription login as the brain.
 5. Important mail goes to the app (hub/deliver.py, a message in the main conversation that pings the

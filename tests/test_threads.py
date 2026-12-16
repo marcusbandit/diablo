@@ -389,6 +389,35 @@ class TestTidyUp(Case):
         self.tidy({"threads": {}, "moves": {"1": self.lights}})
         self.assertEqual(db.get_message(user)["meta"]["threads"], [self.shell])
 
+    def test_a_line_he_files_during_the_pass_stays_where_he_put_it(self):
+        user, _ = self.unsure()
+
+        def answer(prompt):
+            self.assertIn("1. (unsure)", prompt)
+            threads.retag([user], set_to=[self.shell])
+            return json.dumps({"threads": {}, "moves": {"1": self.lights}})
+
+        self.tidy(answer)
+        self.assertEqual(db.get_message(user)["meta"]["threads"], [self.shell])
+
+    def test_a_thread_that_moves_on_during_the_pass_gets_another(self):
+        passes = []
+
+        async def tidy_up():
+            passes.append(1)
+            if len(passes) == 1:
+                threads.touched([self.lights])
+
+        async def run():
+            threads.touched([self.ttml])
+            await asyncio.wait_for(threads._worker["task"], 5)
+
+        self.addCleanup(threads._worker.update, task=None, at=0.0, again=False)
+        with mock.patch.object(threads, "tidy_up", tidy_up), mock.patch.object(threads, "_tidy_at", return_value=0.0), \
+                mock.patch.object(threads, "busy", lambda: False):
+            asyncio.run(run())
+        self.assertEqual(len(passes), 2)
+
     def test_a_thread_left_empty_is_put_away(self):
         made = threads.create("Hallway one too")
         user, reply = self.turn("the hallway one too", "Done, sir.", made)

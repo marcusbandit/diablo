@@ -76,7 +76,8 @@ class TestStored(unittest.TestCase):
 
     def test_stored_haiku_is_moved_and_everything_else_stays(self):
         old = {"route.tier.fast": "claude-haiku-5-5|medium", "route.spoken": "claude-haiku-5-5|xhigh", "threads.model": "haiku",
-               "mail.model.default": "haiku", "japanese.tutor": "openrouter|anthropic/claude-haiku-5-5|none"}
+               "mail.model.default": "haiku", "japanese.tutor": "openrouter|anthropic/claude-haiku-4.5:batch|none",
+               "rank.duke": "openrouter|~anthropic/claude-haiku-latest"}
         kept = {"route.spoken_quick": "claude-opus-5-5|medium", "route.tier.deep": "claude-fable-5-2|high", "mail.model.priority": "sonnet",
                 "mail.hints": "a haiku a day is fine", "note.topic": "haiku", "mail.effort.default": "high"}
         for key, value in {**old, **kept}.items():
@@ -84,7 +85,8 @@ class TestStored(unittest.TestCase):
         self.assertEqual(sorted(settings.retire_models()), sorted(old))
         self.assertEqual({key: db.get_setting(key) for key in old}, {
             "route.tier.fast": "claude-opus-5-5|medium", "route.spoken": "claude-opus-5-5|xhigh", "threads.model": "claude-opus-5-5",
-            "mail.model.default": "claude-opus-5-5", "japanese.tutor": "openrouter|anthropic/claude-opus-5-5|none"})
+            "mail.model.default": "claude-opus-5-5", "japanese.tutor": "openrouter|anthropic/claude-opus-5.5|none",
+            "rank.duke": "openrouter|anthropic/claude-opus-5.5"})
         self.assertEqual({key: db.get_setting(key) for key in kept}, kept)
         self.assertEqual(settings.retire_models(), [], "a second start moves nothing")
 

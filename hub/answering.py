@@ -49,8 +49,8 @@ OWN, NO, SOME = "own", "no", "some"
 OWN_MEANS = "he really answers the question, but with something that is none of the options, or with a condition"
 NO_MEANS = "he does not answer it: he hesitates, asks for time, asks something back, only comments, or talks about something else"
 WEIGHTY_RE = re.compile(
-    r"\b(buy|order|pay|purchase|subscribe|book|merge|deploy|ship|release|publish|post|send|reply|delete|remove|erase|wipe|overwrite|cancel"
-    r"|install|uninstall|reboot|restart|shut ?down|root|sudo|approve|allow|live|køb|bestil|betal|slet|send)\w{0,3}\b", re.I)
+    r"\b(?:buy|order|pay|purchas|subscrib|book|merg|deploy|ship|releas|publish|post|send|repl[yi]|delet|remov|eras|wip(?:e|ing)|overwrit"
+    r"|cancel|install|uninstall|reboot|restart|shut(?:ting)? ?down|root|sudo|approv|allow|live\b|køb|bestil|betal|slet)", re.I)
 
 DEFER_RE = re.compile(
     r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)( more)?|(one|a|just a) (moment|minute|min|sec|second)"

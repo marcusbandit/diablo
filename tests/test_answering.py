@@ -130,6 +130,10 @@ class Judge(unittest.TestCase):
             self.assertTrue(answering.weighty(question), each)
             self.assertEqual(self.judge("Sounds good I suppose", "o1", sure=0.85, question=question)[0].kind, "unsure", each)
             self.assertEqual(self.judge("By all means, go right ahead", "o1", sure=0.95, question=question)[0].choices, [0], each)
+        for words in ("Shall I start deleting the old backups?", "Is merging it fine?", "Removing the folder, yes?", "Purchasing two, all right?",
+                      "Ready for deployment?", "Wiping the card now?", "Was it approved by you?", "Replies go out now?"):
+            self.assertTrue(answering.weighty({"question": words}), words)
+        self.assertFalse(answering.weighty({"question": "Which lives longer, the oak or the birch?"}))
         self.assertFalse(answering.weighty(self.question))
         self.assertTrue(answering.weighty(dict(self.question, approval={"kind": "x"})))
         self.assertTrue(answering.weighty(dict(self.question, action={"kind": "x"})))
