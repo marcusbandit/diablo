@@ -2,6 +2,7 @@
 which leaves only its pixels. What really happened goes to a file the reflex never reads."""
 
 import json
+import os
 import sys
 import time
 
@@ -17,6 +18,10 @@ PAGES = {
     "Language": "Region and formats", "Updates": "Version seven is running", "Account": "Profile picture",
 }
 TABS = {"Overview": "The short version", "Details": "Every number there is", "History": "Last cleaned in spring"}
+TONGUES = ("Albanian Arabic Basque Bengali Bosnian Breton Bulgarian Burmese Catalan Croatian Czech Danish Dutch English Estonian Faroese Finnish French "
+           "Galician Georgian German Greek Hebrew Hindi Hungarian Icelandic Irish Italian Japanese Kazakh Khmer Korean Lao Latvian Lithuanian Malay "
+           "Maltese Mongolian Nepali Norwegian Persian Polish Portuguese Romanian Russian Serbian Slovak Slovene Spanish Swahili Swedish Tamil Thai "
+           "Turkish Ukrainian Urdu Vietnamese Welsh Yoruba Zulu").split()
 truth = {"page": "Network", "tab": "Overview", "clicked": [], "times": [], "typed": ""}
 out = sys.argv[1]
 
@@ -57,6 +62,11 @@ def page(name):
             tabs.append(button(tab, lambda t=tab: (stack.set_visible_child_name(t), note(tab=t))))
         box.append(tabs)
         box.append(stack)
+    if name == "Language":
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for tongue in TONGUES:
+            rows.append(button(tongue))
+        box.append(Gtk.ScrolledWindow(child=rows, min_content_height=500))
     if name == "Updates":
         state = label("Not checked yet")
         box.append(button("Check now", lambda: state.set_label("Everything is up to date")))
@@ -80,6 +90,9 @@ def start(app):
     window = Gtk.ApplicationWindow(application=app, title="Demo settings", default_width=1200, default_height=800)
     side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=20, margin_start=14, margin_end=14)
     stack = Gtk.Stack(hexpand=True)
+    if os.environ.get("SLIDES"):
+        stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP_DOWN)
+        stack.set_transition_duration(300)
     for name in PAGES:
         stack.add_named(page(name), name)
         made = button(name, lambda n=name: (stack.set_visible_child_name(n), note(page=n)))

@@ -30,7 +30,7 @@ MAX_WAIT_S = 5.0
 WALK_NODES = 3000
 WALK_DEPTH = 60
 WALK_SECONDS = 2.5
-WALK_CHILDREN = 400
+WALK_CHILDREN = 1200
 TEXT_CHARS = 4000
 ACT_CONTROLS = 60
 ACT_TEXT_CHARS = 800
@@ -401,7 +401,7 @@ class Tree:
         self.text_roles = {r for n in TEXT_ROLES if (r := self._role(n)) is not None}
         self.document_roles = {r for n in DOCUMENT_ROLES if (r := self._role(n)) is not None}
         self.popup_roles = {r for n in POPUP_ROLES if (r := self._role(n)) is not None}
-        self.text_role = self._role("TEXT")
+        self.text_role, self.viewport_role = self._role("TEXT"), self._role("VIEWPORT")
         self.states = [(getattr(A.StateType, n), label) for n, label in STATE_NAMES]
         for child in children:
             if child is not None:
@@ -418,9 +418,13 @@ class Tree:
             if not states.contains(A.StateType.VISIBLE) or states.contains(A.StateType.DEFUNCT):
                 return
             showing = states.contains(A.StateType.SHOWING)
+            role = acc.get_role()
+            if role == self.viewport_role:
+                # GTK 3 calls this box hidden once what is in it was scrolled; what it holds still says so for itself.
+                self._children(acc, acc.get_child_count(), depth, inside)
+                return
             if self.showing_works and not showing:
                 return
-            role = acc.get_role()
             if top and role in self.popup_roles and not showing:
                 return
             if role in self.document_roles and not inside:
@@ -460,6 +464,9 @@ class Tree:
             count = acc.get_child_count()
         except Exception:
             return
+        self._children(acc, count, depth, inside)
+
+    def _children(self, acc, count, depth, inside):
         if count > WALK_CHILDREN:
             self.truncated = True
         for i in range(min(count, WALK_CHILDREN)):

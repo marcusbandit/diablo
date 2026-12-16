@@ -98,6 +98,12 @@ def main():
         shell.wait(350)
         check("undo" in shell.js("field.target.name"), "what cannot be taken back is said in the field")
         shell.shot("ring-5-stuck")
+        for state, name in (("seek", "Norwegian"), ("lost", "")):
+            desk(shell, "Scroll down to Norwegian", held=True)
+            shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": name, "state": state}, "intro": None}))
+            shell.wait(350)
+            check(shell.js("field.target.name"), f"the field says what it scrolls to, and when it is not there ({state})")
+            shell.shot(f"ring-5-{state}")
         desk(shell, "Open more", held=True)
         shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": "", "state": "tie", "ties": [SOUND, INPUT, DELETE]}, "intro": None}))
         shell.wait(300)

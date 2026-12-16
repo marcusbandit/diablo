@@ -12,6 +12,7 @@ they have a place and no name. Without the models tesseract reads the window, as
 
 import hashlib
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -174,7 +175,7 @@ class Reader:
     """The warm models and the last frame. unload() gives the memory back."""
 
     def __init__(self, folder=MODELS, gpu=True):
-        self.folder, self.gpu = Path(folder), gpu
+        self.folder, self.gpu, self.loading = Path(folder), gpu, threading.Lock()
         self.det = self.rec = None
         self.letters, self.known = [], {}
         self.forget()
@@ -183,8 +184,11 @@ class Reader:
         self.frame, self.lines = None, []
 
     def load(self):
-        if self.det is not None:
-            return self
+        # A live session loads it beforehand on another thread; a read that comes meanwhile waits for that.
+        with self.loading:
+            return self if self.det is not None else self._load()
+
+    def _load(self):
         import onnxruntime
 
         onnxruntime.set_default_logger_severity(3)

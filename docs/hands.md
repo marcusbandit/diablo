@@ -74,7 +74,8 @@ on it. Boxes are clipped to the window.
 A window with no tree gets `hint`, plus `a11y` with org.a11y.Status `IsEnabled` and
 `ScreenReaderEnabled`. Chromium and Electron apps (T3 Code, Discord, VS Code) expose their
 controls only when started with `--force-renderer-accessibility`, or when ScreenReaderEnabled is
-on as they start. diablo-hands does not switch either on; find-text and click_text read those
+on as they start. Firefox and Zen list theirs as soon as `IsEnabled` is on, which a live session sees to while it
+lasts (docs/live-session.md). diablo-hands does not switch either on; find-text and click_text read those
 windows by OCR.
 
 ### find-text TEXT [--window W] [--all]

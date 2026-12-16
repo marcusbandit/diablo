@@ -386,5 +386,50 @@ class Reading(unittest.TestCase):
         self.assertEqual(reading.decode(steps, ["", "a", "b", " "])[0][0], "aab")
 
 
+class NoPlace(Case):
+    """GTK 4: the row is listed, but takes no press and says nothing about where it is."""
+
+    def test_the_same_step_is_chosen_again_from_the_pixels(self):
+        class Listed(World):
+            def look(self, pixels=False):
+                screen = super().look()
+                screen.source = "pixels" if pixels or self.clicked else "atspi"
+                return screen
+
+            def act(self, screen, step, element):
+                if screen.source == "atspi":
+                    raise reflex.Placeless("no place")
+                super().act(screen, step, element)
+
+        world = Listed([[thing("Display", kind="list item")], [thing("Brightness")]], [sure()])
+        self.assertTrue(world.run({"steps": [click()]})["ok"])
+        self.assertEqual(world.clicked, ["Display"])
+
+
+class Scrolling(Case):
+    def test_a_scroll_comes_before_its_click_and_is_never_part_of_a_dry_run(self):
+        from voice import rolling
+
+        rolled = []
+
+        class Rolls:
+            def __init__(self, hand, may):
+                self.hand = hand
+
+            def to(self, words, way):
+                rolled.append((words, way))
+                return rolling.Rolled(ok=words != ["Moon"], why="not there", screen=self.hand.look(), turns=4)
+
+        with mock.patch.object(rolling, "Roll", Rolls):
+            steps = [{"do": "scroll", "words": ["Display"]}, click()]
+            world, out = self.run_world([[thing("Display")], [thing("Brightness")]], [sure()], steps)
+            self.assertTrue(out["ok"])
+            self.assertEqual((rolled, world.clicked), ([(["Display"], None)], ["Display"]))
+            _, out = self.run_world([[thing("Display")]], [sure()], steps, live=False)
+            self.assertEqual((out["status"], len(rolled)), ("dry run, nothing was clicked", 1))
+            _, out = self.run_world([[thing("Display")]], [sure()], [{"do": "scroll", "words": ["Moon"]}])
+            self.assertIn("did not come into view", out["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

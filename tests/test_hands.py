@@ -609,5 +609,27 @@ class Contract(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class ScrolledList(unittest.TestCase):
+    """GTK 3 says the viewport is hidden once its list was scrolled, though the rows in it show."""
+
+    def test_what_shows_in_a_scrolled_viewport_is_found(self):
+        from types import SimpleNamespace as N
+
+        kinds = N(VISIBLE="visible", SHOWING="showing", DEFUNCT="defunct", EDITABLE="editable", FOCUSABLE="focusable", ENABLED="enabled", SENSITIVE="sensitive")
+
+        def acc(role, name="", showing=True, children=()):
+            states = {"visible", "enabled"} | ({"showing"} if showing else set())
+            return N(get_state_set=lambda: N(contains=states.__contains__), get_role=lambda: role, get_name=lambda: name,
+                     get_child_count=lambda: len(children), get_child_at_index=lambda n: children[n])
+
+        tree = hands.Tree.__new__(hands.Tree)
+        vars(tree).update(Atspi=N(StateType=kinds), visited=0, max_nodes=99, deadline=float("inf"), truncated=False, showing_works=True, mode="window",
+                          popup_roles=set(), document_roles=set(), text_roles=set(), control_roles={"button": "button"}, text_role="text", viewport_role="viewport",
+                          coord=0, embeds=[], states=[], controls=[], texts=[], items=[], map=lambda box: list(box), _extents=lambda *a: (1, 1, 9, 9))
+        rows = [acc("button", "Row 1", showing=False), acc("button", "Row 60")]
+        tree._visit(acc("pane", children=[acc("viewport", showing=False, children=rows)]), 1)
+        self.assertEqual([node.name for node in tree.controls], ["Row 60"])
+
+
 if __name__ == "__main__":
     unittest.main()

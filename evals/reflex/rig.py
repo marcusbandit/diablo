@@ -79,6 +79,12 @@ class Pointer:
         self.send(self.id, 2, struct.pack("=III", self.now(), code, int(down)))
         self.send(self.id, 4)
 
+    def wheel(self, notches):
+        """Notches away from the hand are up. A notch is 15 to the compositor, as a real wheel's is."""
+        self.send(self.id, 5, struct.pack("=I", 0))
+        self.send(self.id, 7, struct.pack("=IIii", self.now(), 0, -15 * 256 * notches, -notches))
+        self.send(self.id, 4)
+
     @staticmethod
     def now():
         return int(time.monotonic() * 1000) & 0xffffffff
@@ -226,3 +232,5 @@ class Rig:
             _, _, kind, code, value = struct.unpack("=qqHHi", data[at:at + 24])
             if kind == 1 and code >= 0x110:
                 self.pointer.button(code, value)
+            elif kind == 2 and code == 8:
+                self.pointer.wheel(value)

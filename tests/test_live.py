@@ -28,7 +28,8 @@ def window(*things, app="settings"):
 class Eye:
     def __init__(self, view):
         self.view, self.pressed, self.scrolled, self.held, self.locked_now, self.hold = view, [], [], [], False, False
-        self.then, self.boxes = {}, []
+        self.then, self.boxes, self.sought = {}, [], []
+        self.finds = lambda words, way: {"ok": True, "element": thing(words[0]) if words else None, "turns": 6, "ms": 5}
 
     def look(self, back):
         back(self.view)
@@ -56,6 +57,11 @@ class Eye:
     def scroll(self, way, notches, may):
         if may():
             self.scrolled.append(way)
+
+    def seek(self, words, way, may, back):
+        self.sought.append((words, way))
+        go = lambda: back({"ok": False, "why": "halted"} if not may() else self.finds(words, way))
+        self.held.append(go) if self.hold else go()
 
     def lock(self, locked):
         if self.locked_now:
@@ -110,6 +116,15 @@ class Ring:
 
     def stuck(self):
         self.now = ("stuck", None)
+
+    def seeking(self, words):
+        self.now = ("seek", words)
+
+    def found(self, target):
+        self.now = ("found", target.text)
+
+    def lost(self):
+        self.now = ("lost", None)
 
     def clear(self):
         self.now = None
