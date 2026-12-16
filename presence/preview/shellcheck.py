@@ -190,6 +190,8 @@ class Shell:
     def words(self, text, wid, state="final", persona="diablo"):
         line = {"words": {"id": wid, "text": text, "persona": persona, "section": "diablo", "state": state, "since": time.time(), "ttl_s": 20}}
         self.js(f"root.hubLine({json.dumps(json.dumps(line))})")
+        # Qt rounds Date.now() to the nearest millisecond, so a card stamped here right after could come out older than the words.
+        self.wait(5)
 
     def cards(self, cards):
         self.desk = cards
@@ -457,7 +459,10 @@ def ageing(shell):
     shell.js("cards.veiled = c => false; cards.refresh()")
     shell.wait(100)
     check("words-E" in ids(), "a bubble veiled mid fade comes back", ids())
-    shell.wait(4000)
+    for _ in range(100):
+        if "words-E" not in ids():
+            break
+        shell.wait(100)
     check(ids() == ["Er"], "a bubble veiled mid fade still ages out", (ids(), faded()))
 
     box = json.loads(shell.js("JSON.stringify({ x: cards.x + cards.width / 2, y: (cards.upper + cards.lower) / 2 })"))
