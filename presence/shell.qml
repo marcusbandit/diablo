@@ -290,9 +290,48 @@ ShellRoot {
         screen: root.screenNamed(Hyprland.focusedMonitor?.name ?? "") ?? root.cursorScreen
         words: Desk.words(root.desk, root.deskNow, root.ears.state === "thinking")
         persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
+        // A control whose app does not say where it is gets no ring, so its name stands here.
+        target: root.living && root.live.ring && !root.live.ring.box ? root.live.ring : null
+        hint: root.living ? Desk.hint(root.live.intro) : ""
         hearing: root.ears.state === "listening"
         working: root.ears.state === "thinking" || root.busy
         taken: Desk.islandTakes(island.showing)
+        still: root.still
+    }
+
+    // A live session (voice/live.py): the ring on what his words are taken to mean, and the introduction's line.
+    property var live: ({})
+    readonly property bool living: root.live?.on === true && root.desk?.held === true
+
+    FileView {
+        id: liveFile
+
+        property bool seen: false
+
+        path: root.stateDir + "/live.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: liveFile.reload()
+        onLoaded: {
+            liveFile.seen = true;
+            root.live = root.parse(liveFile.text(), root.live);
+        }
+    }
+
+    Ring {
+        id: ring
+
+        readonly property var shown: root.living && root.live.ring?.box ? root.live.ring : null
+
+        onShownChanged: {
+            if (ring.shown?.box)
+                ring.screen = root.screenAt(Qt.point(ring.shown.box[0] + ring.shown.box[2] / 2, ring.shown.box[1] + ring.shown.box[3] / 2));
+            ring.ring = ring.shown;
+        }
+        screen: root.cursorScreen
+        style: theme
+        on: root.living
+        persona: root.desk?.persona ?? "diablo"
         still: root.still
     }
 
@@ -334,6 +373,8 @@ ShellRoot {
         const put = (screen, x, y, w, h) => out.push([Math.round((screen?.x ?? 0) + x), Math.round((screen?.y ?? 0) + y), Math.round(w), Math.round(h)]);
         if (field.box)
             put(field.screen, field.box.x, field.box.y, field.box.w, field.box.h);
+        if (ring.area)
+            put(ring.screen, ring.area.x, ring.area.y, ring.area.w, ring.area.h);
         if (follow.visible) {
             if (group.opacity > 0.01 && !root.floating) {
                 put(follow.screen, group.x, group.y, group.width, group.height);
@@ -1155,7 +1196,7 @@ ShellRoot {
 
     // A state file that is not there when the shell starts gets no watch, so on a fresh box the
     // ears' first state, a card or the central card would never be read. Ask again until each loads.
-    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile, deskFile]
+    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile, deskFile, liveFile]
 
     Timer {
         interval: 2000

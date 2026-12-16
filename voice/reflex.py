@@ -179,6 +179,16 @@ def placed(elements, win):
     return elements
 
 
+def harmless(element, screen):
+    """The code's own word on a press, whatever Jev or the mind said."""
+    if stops(element.text):
+        raise HandBack(f'"{element.text[:60]}" may send, delete, buy, publish, close or need a password')
+    if BARE.match(element.text.strip()) and any(stops(e.text) for e in screen.elements):
+        raise HandBack(f'"{element.text[:20]}" may agree to something risky that is on screen')
+    if element.kind == "password" or SECRET_LABEL.search(element.text):
+        raise HandBack("that is a password field")
+
+
 def private(element):
     return element.kind == "password" or bool(SECRET_SHAPE.search(element.text))
 
@@ -308,19 +318,9 @@ class Reflex:
             raise HandBack("the window is not on a workspace that shows")
         box = (win["x"], win["y"], win["w"], win["h"])
         if not (pixels or self.pixels):
-            tree = hands.Tree(client, monitors)
-            found = [Element(f"a{n}", node.kind, hands.clean(node.name or ""), node.box, "atspi", node.states,
-                             None if node.value is None else str(node.value), node)
-                     for n, node in enumerate(tree.items, 1)]
-            if self.piled(found):
-                for e in found:
-                    e.box = None
-            named = [e for e in found if e.kind != "text"]
-            found = named + [e for e in found if e.kind == "text" and not any(
-                e.text == o.text and (not e.box or not o.box or hands.inside(*hands.centre(e.box), o.box)) for o in named)]
-            if any(e.kind != "text" and e.text for e in found):
-                return Screen(client, monitors, placed(found, box), "atspi", tree=tree,
-                              ms={"capture": 0.0, "read": round((time.perf_counter() - started) * 1000, 1)})
+            screen = self.by_tree(client, monitors, box, started)
+            if any(e.kind != "text" and e.text for e in screen.elements):
+                return screen
             self.pixels = True
         if hands.locked() is not False:
             raise HandBack("the screen is locked, or its lock cannot be read")
@@ -331,6 +331,28 @@ class Reflex:
         found = self.read(frame, region)
         return Screen(client, monitors, placed(found, box), "pixels", frame=frame, region=region,
                       ms={"capture": round((captured - at) * 1000, 1), "read": round((time.perf_counter() - captured + at - started) * 1000, 1)})
+
+    def tree(self):
+        """The window as its app tells it to AT-SPI, and never its pixels: with nothing to tell the list is empty."""
+        started = time.perf_counter()
+        client, monitors = hands.resolve(self.address or self.target)
+        self.address = client["address"]
+        win = hands.short(client, monitors)
+        return self.by_tree(client, monitors, (win["x"], win["y"], win["w"], win["h"]), started)
+
+    def by_tree(self, client, monitors, box, started):
+        tree = hands.Tree(client, monitors)
+        found = [Element(f"a{n}", node.kind, hands.clean(node.name or ""), node.box, "atspi", node.states,
+                         None if node.value is None else str(node.value), node)
+                 for n, node in enumerate(tree.items, 1)]
+        if self.piled(found):
+            for e in found:
+                e.box = None
+        named = [e for e in found if e.kind != "text"]
+        found = named + [e for e in found if e.kind == "text" and not any(
+            e.text == o.text and (not e.box or not o.box or hands.inside(*hands.centre(e.box), o.box)) for o in named)]
+        return Screen(client, monitors, placed(found, box), "atspi", tree=tree,
+                      ms={"capture": 0.0, "read": round((time.perf_counter() - started) * 1000, 1)})
 
     @staticmethod
     def piled(elements):
@@ -402,14 +424,15 @@ class Reflex:
     @staticmethod
     def covered(x, y, monitors):
         """Whether a layer surface above the windows holds this point. One as large as its monitor is left
-        out: those are the see-through sheets a shell and Diablo's own marks draw on."""
+        out: those are the see-through sheets a shell and Diablo's own marks draw on. So is anything of Diablo's,
+        which lets the pointer through while we press (clean.let_through)."""
         for name, found in (hands.hypr("layers") or {}).items():
             monitor = next((m for m in monitors if m.get("name") == name), None)
             _, _, wide, high = hands.logical(monitor) if monitor else (0, 0, 0, 0)
             for level in ("2", "3"):
                 for one in (found.get("levels") or {}).get(level) or []:
                     sheet = monitor and one["w"] * one["h"] >= 0.9 * wide * high
-                    if not sheet and hands.inside(x, y, (one["x"], one["y"], one["w"], one["h"])):
+                    if not sheet and not str(one.get("namespace") or "").startswith("diablo-") and hands.inside(x, y, (one["x"], one["y"], one["w"], one["h"])):
                         return True
         return False
 
@@ -506,17 +529,8 @@ class Reflex:
             raise HandBack(f"Jev is only {sure:.2f} sure of the pick")
         if answer.get("safe") != "safe" or answer.get("safe_confidence", 0.0) < SAFE_SURE:
             raise HandBack("Jev is not sure the step is harmless")
-        self.harmless(picked, screen)
+        harmless(picked, screen)
         return picked, answer, screen
-
-    def harmless(self, element, screen):
-        """The code's own word on it, whatever Jev said."""
-        if stops(element.text):
-            raise HandBack(f'"{element.text[:60]}" may send, delete, buy, publish, close or need a password')
-        if BARE.match(element.text.strip()) and any(stops(e.text) for e in screen.elements):
-            raise HandBack(f'"{element.text[:20]}" may agree to something risky that is on screen')
-        if element.kind == "password" or SECRET_LABEL.search(element.text):
-            raise HandBack("that is a password field")
 
     def run(self, plan):
         """Works the plan. Never raises for a step that cannot be done: the result says why."""

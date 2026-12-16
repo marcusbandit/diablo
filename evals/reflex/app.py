@@ -3,6 +3,7 @@ which leaves only its pixels. What really happened goes to a file the reflex nev
 
 import json
 import sys
+import time
 
 import gi
 
@@ -16,7 +17,7 @@ PAGES = {
     "Language": "Region and formats", "Updates": "Version seven is running", "Account": "Profile picture",
 }
 TABS = {"Overview": "The short version", "Details": "Every number there is", "History": "Last cleaned in spring"}
-truth = {"page": "Network", "tab": "Overview", "clicked": [], "typed": ""}
+truth = {"page": "Network", "tab": "Overview", "clicked": [], "times": [], "typed": ""}
 out = sys.argv[1]
 
 
@@ -37,7 +38,7 @@ def button(text, then=None):
     made = Gtk.Button(label=text, halign=Gtk.Align.START)
 
     def clicked(_):
-        note(clicked=truth["clicked"] + [text])
+        note(clicked=truth["clicked"] + [text], times=truth["times"] + [time.time()])
         if then:
             then()
 

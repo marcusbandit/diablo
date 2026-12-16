@@ -166,6 +166,8 @@ class LiveWords:
         self._text, self._spoke, self._over, self._sent = "", False, False, False
         self._started, self._link, self._behind, self._handed = False, None, False, False
         self.keep = False
+        # A live session (voice/livedesk.py) is told the same blocks and words, the moment they are there.
+        self.desk = None
 
     def feed(self, block, speech=True, spoke=True):
         """A block of the turn, from the mic loop. Nothing is written down before there is speech in it,
@@ -173,6 +175,8 @@ class LiveWords:
         every block whatever becomes of the words."""
         if self.caught is not None:
             self.caught.feed(block, spoke)
+        if self.desk is not None and not self._over:
+            self.desk.hear(self.id, block)
         if self._over or self._behind:
             return
         if spoke and not self._spoke:
@@ -272,6 +276,8 @@ class LiveWords:
                         self._new.notify_all()
                     if self.caught is not None:
                         self.caught.words(self._text)
+                    if self.desk is not None and self._spoke and not self._over:
+                        self.desk.words(self.id, self._text)
         except (OSError, ValueError, AttributeError):
             pass
 

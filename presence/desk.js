@@ -33,6 +33,17 @@ function words(desk, nowMs, thinking) {
     return thinking || age < SAID_MS ? line.text : "";
 }
 
+// The live session's introduction (voice/live.py), one line at a time in the empty field.
+var HINTS = {
+    press: 'Say "open" and a button, like "open Sound"',
+    scroll: 'Say "scroll down"',
+    stop: 'Say "stop" to halt now, "I\'m done" to end it',
+};
+
+function hint(step) {
+    return Object.keys(HINTS).includes(step) ? HINTS[step] : "";
+}
+
 // How far down the field goes for what banditshell's island shows there: a pill is one row, a notification or an
 // opened island is a card.
 function islandTakes(showing) {

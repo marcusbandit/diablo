@@ -158,6 +158,15 @@ State is in `~/.local/state/diablo/control.json`: `{held, until, since, persona,
 The ears and `diablo-hands` write it, `desk.js` reads it. The words go there straight from the live transcription on
 this computer.
 
+### The ring of a live session
+
+While a live session is on (docs/live-session.md) a ring stands on the control his words are taken to mean
+(`Ring.qml`, from `~/.local/state/diablo/live.json`, written by `voice/live.py`). It is thin while it is a guess and slides
+to the next one, breathes after a second without an answer, fills when the control is pressed, and is yellow on a
+control he has to press himself. It is in the colour of who he talks to, lets every click through, and is in no capture. The first
+session shows three lines in the empty field, one at a time, with something to say. `diablo-live intro` brings them back.
+`presence/preview/ringcheck.py` runs it offscreen.
+
 ### Screenshots without him
 
 No screenshot an assistant takes shows anything drawn here: not the field, a card, the orb or a mark.
