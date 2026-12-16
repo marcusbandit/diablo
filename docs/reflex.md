@@ -96,7 +96,7 @@ Milliseconds, median and p90. Claude's time is in neither column.
 
 Today means the best of the two ways `act_on_desktop` offers that lands: a control's id from
 `read_window`, one step a call, or a plan of `click_text` where there are only pixels. With a tree,
-`click_text` landed 0 of 40 clicks in the GTK 4 app (#787). Today's route does not check whether a
+`click_text` landed in 0 of 40 such runs in the GTK 4 app (#787). Today's route does not check whether a
 click worked. By id it also needs a turn of Claude for each step, seconds each, which the table
 leaves out and which is the larger part of what the reflex saves: its plan is one call, about 2 s.
 
@@ -128,8 +128,9 @@ A click and its check, by stage. The pixel tasks add the first look at the windo
 
 They follow idle time. Over 857 of the hub's own calls from eight days the p90 was 607 ms when the
 last call was under a minute old, 802 ms up to two minutes, and 2022 ms after that. Request size
-changed little. From the desktop box, calls close together took 156 to 165 ms with a p90 near 200,
-and after a minute of nothing 333. The reflex opens two connections before its first question and
+changed little. From the desktop box the effect is smaller: calls close together took 156 to 165 ms with
+a p90 near 200, the first after a minute of nothing 333 (6 tries), the first after two minutes 176
+with one at 343 (5 tries). Why an idle path is slow is not proven, only that it is. The reflex opens two connections before its first question and
 sends a second copy of a request that takes over 350 ms. For the hub it is #788.
 
 ### What failed on the way
