@@ -25,6 +25,7 @@ LINGER_S = 25.0
 SPEAKING_S = 10.0
 PLAIN_CHARS = 90
 MAX_CHARS = 2000
+GONE = 8
 AWAKE = ("listening", "thinking", "speaking")
 
 _lock = threading.Lock()
@@ -43,6 +44,16 @@ _ORDER = re.compile(
     r"(?:refresh|reload)\b|zoom (?:in|out)\b|(?:new|next|previous) (?:tab|window|workspace|page)\b|"
     r"åbn\b|luk\b|klik\b|tryk\b|gå (?:til|tilbage|ned|op)\b|rul\b|skift (?:til|fane|vindue)\b|markér\b)", re.I)
 _ORDER_JA = re.compile("(?:開いて|開けて|閉じて|クリックして|押して|スクロールして|戻って|切り替えて|入力して)(?:ください|くれる|ね|よ)?[。！!？?\\s]*$")
+_ACK = re.compile(
+    r"^(?:(?:right|okay|ok|very well|certainly|of course|sure|yes|alright|as you wish|sir|there)[\s,.!]+)*"
+    r"(?:(?:it's |it is |that's |that is |all |now |i've |i have |is |already )*(?:done|open(?:ed)?|closed|clicked|pressed|scrolled|switched|typed|"
+    r"selected|highlighted|pasted|undone|redone|minimi[sz]ed|maximi[sz]ed|focused|moved|resized|refreshed|reloaded|zoomed|gone|back|up|"
+    r"on it|at once|right away|færdig|åbnet|lukket|klikket|skiftet|rullet|sådan)\b|"
+    r"(?:there (?:you go|you are|it is)|there|as you wish|certainly|very well|right away|at once|of course)[\s,.!]*(?:sir)?[\s.!]*$)", re.I)
+_ACK_JA = re.compile("(?:ました|完了です)(?:よ)?[。！!\\s]*$")
+_ASKS = re.compile(
+    r"\?|？|\b(?:tell me|read (?:me|it|out|that|this)|say (?:what|when|who|which|how)|what|when|who|which|why|how|where|whether|find out|"
+    r"check (?:if|for)|look up|any(?:thing)? new|hvad|hvornår|hvem|hvilke\w*|hvorfor|hvordan|hvor|fortæl|læs)\b|教えて|読んで|何|いつ|どこ", re.I)
 _TROUBLE = re.compile(
     r"\?|？|\b(?:can't|cannot|couldn't|could not|didn't|did not|won't|wasn't|isn't|not|no|nothing|unable|fail\w*|error|sorry|but|"
     r"which|locked|missing|kan ikke|kunne ikke|ikke)\b|ませんでした|できません", re.I)
@@ -57,9 +68,12 @@ def looks(text):
 
 
 def plain_done(text, reply):
-    """Whether a reply only says that what he ordered was done: nothing on it has to be read, so no card shows it."""
+    """Whether a reply only says that what he ordered was done: nothing on it has to be read, so no card shows it. An
+    order that also asks for something always gets its card."""
     reply = " ".join(str(reply or "").split())
-    return looks(text) and len(reply) <= PLAIN_CHARS and not _TROUBLE.search(reply)
+    if not looks(text) or _ASKS.search(str(text)) or len(reply) > PLAIN_CHARS or _TROUBLE.search(reply):
+        return False
+    return bool(not reply or _ACK.match(reply) or _ACK_JA.search(reply))
 
 
 def read():
@@ -105,17 +119,26 @@ def _keep(state, now, seconds):
     state["until"] = max(float(state.get("until") or 0), now + seconds)
 
 
+def _gone(state, line):
+    if line:
+        state["gone"] = [*(state.get("gone") or []), str(line)][-GONE:]
+
+
 def words(line, text, persona=None, now=None, state="live"):
-    """The words of a line he is saying, into the field. They start the mode when they give an order; any other
-    line shows only while the mode is on. Live words that come in after the full transcription are too late. True when
-    the field took them."""
+    """The words of a line he is saying, into the field. They start the mode, or make it last, when they give an order;
+    any other line shows only while the mode is on, and lets it run out. Live words that come in after the full
+    transcription, or after the line was taken away, are too late. True when the field took them."""
     text, at = str(text or "").strip()[-MAX_CHARS:], state
 
     def change(state, now):
-        shown = state.get("line") or {}
-        if not text or (not _on(state, now) and not looks(text)) or at == "live" and shown.get("id") == str(line) and shown.get("state") != "live":
+        shown, orders = state.get("line") or {}, looks(text)
+        ours = shown.get("id") == str(line)
+        if not text or not (_on(state, now) or orders or ours):
             return False
-        _keep(state, now, SPEAKING_S)
+        if at == "live" and (str(line) in (state.get("gone") or []) or ours and shown.get("state") != "live"):
+            return False
+        if orders:
+            _keep(state, now, SPEAKING_S)
         state["persona"] = personas.valid(persona) or state.get("persona") or personas.DIABLO
         state["line"] = {"id": str(line), "text": text, "state": at, "at": now}
     return _change(change, now)
@@ -127,11 +150,11 @@ def said(line, text, persona=None, now=None):
 
 
 def unsay(line, now=None):
-    """The line was noise, or nobody talking to us: its words leave the field."""
+    """The line was noise, or nobody talking to us: its words leave the field, and later ones of it stay out."""
     def change(state, now):
-        if (state.get("line") or {}).get("id") != str(line):
-            return False
-        state["line"] = None
+        _gone(state, line)
+        if (state.get("line") or {}).get("id") == str(line):
+            state["line"] = None
     return _change(change, now)
 
 
@@ -165,6 +188,7 @@ def hold(held, persona=None, now=None):
         if personas.valid(persona):
             state["persona"] = persona
         if not held:
+            _gone(state, (state.get("line") or {}).get("id"))
             state.update(until=now, line=None)
     return _change(change, now)
 
@@ -174,5 +198,6 @@ def end(now=None):
     def change(state, now):
         if not state:
             return False
+        _gone(state, (state.get("line") or {}).get("id"))
         state.update(held=False, until=now, line=None)
     return _change(change, now)

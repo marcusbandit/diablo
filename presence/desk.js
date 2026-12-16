@@ -44,7 +44,7 @@ function waits(card) {
     return !!card.question || card.kind === "call" || card.kind === "reminder";
 }
 
-// The cards that come up at the cursor: what waits on him, and the newest of what he was answered since the mode
+// The cards that come up at the cursor: what waits on him, held so nothing newer pushes it off (roll.js), and the newest of what he was answered since the mode
 // began, gone READ_S after its last word was heard.
 function cards(all, needs, since, nowS) {
     const out = [];
@@ -53,7 +53,7 @@ function cards(all, needs, since, nowS) {
         if (!card || card.kind === "words")
             continue;
         if (waits(card)) {
-            out.push(card);
+            out.push(Object.assign({}, card, { held: true }));
             continue;
         }
         if ((card.at || 0) < (since || 0) - 1)
@@ -67,7 +67,7 @@ function cards(all, needs, since, nowS) {
     for (const need of needs || []) {
         if (need && need.kind === "question" && (need.since || 0) >= (since || 0) - 1 && !asked.includes(need.id))
             out.push({ id: `need-${need.id}`, kind: "ask", title: need.title || "", lines: (need.text ? [need.text] : []).concat(need.lines || []),
-                question: need.id, choices: need.choices || [], at: need.since || 0, ttl: 86400 });
+                question: need.id, choices: need.choices || [], at: need.since || 0, ttl: 86400, held: true });
     }
     return newest ? out.concat([newest]) : out;
 }

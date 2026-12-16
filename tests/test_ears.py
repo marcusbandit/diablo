@@ -132,7 +132,7 @@ class TestRecord(unittest.TestCase):
 class KeptWords:
     """Stands in for voice.livewords.LiveWords: keeps what the turn gave it."""
 
-    id = "ears-live"
+    id, section = "ears-live", "diablo"
 
     def __init__(self):
         self.fed, self.ended = [], []

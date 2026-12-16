@@ -695,7 +695,7 @@ ShellRoot {
     property string wordsShown: ""
     onWordsCardChanged: if (root.wordsCard)
         Qt.callLater(() => root.wordsShown = root.hubWords?.id ?? "")
-    readonly property var shown: root.faceless ? Desk.cards(root.answers, root.hubNeeds.filter(n => `${n.id}` !== pointing.question && !root.wasPutAway({ id: `need-${n.id}`, at: n.since })), root.desk?.since ?? 0, root.now)
+    readonly property var shown: root.faceless ? Desk.cards(root.answers, root.hubNeeds.filter(n => `${n.id}` !== pointing.question && !(`need-${n.id}` in root.dismissed)), root.desk?.since ?? 0, root.now)
         : Cap.among(root.answers, root.wordsCard)
     // A card up in the field's mode waits for his pick: only then does it take the pointer.
     readonly property bool asked: root.faceless && root.shown.some(c => Desk.waits(c))

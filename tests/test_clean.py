@@ -25,8 +25,8 @@ class Screen:
     """A pretend screen: windows in plain colours, and a card of ours over them."""
 
     def __init__(self, monkeypatch, windows, card, colours):
-        self.windows, self.card, self.colours, self.calls = windows, card, colours, []
-        monkeypatch.setattr(clean, "_hypr", lambda what: [MONITOR] if what == "monitors" else self.windows)
+        self.windows, self.card, self.colours, self.calls, self.locked = windows, card, colours, [], False
+        monkeypatch.setattr(clean, "_hypr", lambda what: {"monitors": [MONITOR], "locked": {"locked": self.locked}}.get(what, self.windows))
 
     def grim(self, cmd):
         self.calls.append(cmd)
@@ -113,12 +113,42 @@ def test_it_writes_the_file_it_was_asked_for(monkeypatch, tmp_path):
     assert clean.grim([str(tmp_path / "no" / "a.png")], run=screen.grim, find=screen.find).returncode == 1
 
 
-@pytest.mark.parametrize("args", [["-T", "12", "a.png"], ["-g", "-", "a.png"], ["-h"], ["-c", "a.png"], ["-t", "webp", "a"]])
+@pytest.mark.parametrize("args", [["-T", "12", "a.png"], ["-g", "-", "a.png"], ["-h"], ["-t", "webp", "a"], ["-twebp", "a"], ["-z"], ["a", "b"]])
 def test_what_it_does_not_know_goes_to_grim_untouched(monkeypatch, args):
     screen = Screen(monkeypatch, [], (250, 90, 100, 80), {})
     calls = []
     clean.grim(args, run=lambda cmd: calls.append(cmd) or clean.Done(), find=screen.find)
     assert calls == [[clean.REAL, *args]]
+
+
+@pytest.mark.parametrize("args", [["-c", "-tppm", "-"], ["-", "-cg", "100,50 400x200", "-t", "ppm"]])
+def test_the_pointer_and_joined_options_are_mended_too(monkeypatch, args):
+    screen = Screen(monkeypatch, [window("t", (100, 50), (400, 200))], (250, 90, 100, 80), {"t": RED})
+    assert CARD not in {c for _, c in picture(clean.grim(args, run=screen.grim, find=screen.find)).getcolors()}
+    assert "-c" in screen.calls[0]
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_a_locked_screen_never_shows_the_windows_behind_the_lock(monkeypatch, when):
+    screen = Screen(monkeypatch, [window("t", (100, 50), (400, 200))], (250, 90, 100, 80), {"t": RED})
+    screen.locked = when == "before"
+
+    def run(cmd):
+        screen.locked = True
+        return screen.grim(cmd)
+    args = ["-t", "ppm", "-"]
+    done = clean.grim(args, run=run, find=screen.find)
+    assert screen.calls[-1] == [clean.REAL, *args] and done.stdout == screen.grim([clean.REAL, *args]).stdout
+
+
+def test_grim_is_found_past_our_own_wrapper(monkeypatch, tmp_path):
+    for name, start in (("ours", "#!/bin/sh\n"), ("theirs", "\x7fELF")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "grim").write_text(start)
+        (tmp_path / name / "grim").chmod(0o755)
+    monkeypatch.delenv("DIABLO_GRIM", raising=False)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'ours'}:{tmp_path / 'theirs'}")
+    assert clean.real() == str(tmp_path / "theirs" / "grim")
 
 
 def test_presence_is_asked_over_its_socket(tmp_path):

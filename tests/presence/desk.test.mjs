@@ -47,6 +47,7 @@ test("a question asked in the mode gets a card with its choices, once", () => {
     const [card] = Desk.cards([], [need], 100, 110);
     assert.equal(card.question, "q1");
     assert.deepEqual(card.choices, ["Yes", "No"]);
+    assert.equal(card.held, true);
     assert.deepEqual(card.lines, ["To Alex.", "Subject: Friday"]);
     assert.ok(Desk.waits(card));
     assert.equal(Desk.cards([{ id: "due", question: "q1", at: 104 }], [need], 100, 110).length, 1);

@@ -8,8 +8,10 @@ painted again from the windows beneath, which grim captures one by one without a
 screen itself never changes, so nothing flickers.
 
 grim() takes grim's own arguments. `python3 -m voice.clean` is the same on the command line, which deploy/grim
-runs for agents. Without presence, or with nothing of it on screen, the capture is grim's own."""
+runs for agents. Without presence, with nothing of it on screen, or with the screen locked, the capture is
+grim's own."""
 
+import getopt
 import io
 import json
 import os
@@ -19,11 +21,28 @@ import sys
 import time
 from pathlib import Path
 
-REAL = os.environ.get("DIABLO_GRIM") or "grim"
 PAD = 24
 ASK_S = 0.3
-VALUED = {"-g", "-o", "-s", "-t", "-q", "-l"}
+OPTIONS = "hs:g:t:q:l:o:cT:"
 JPEG_QUALITY = 80
+
+
+def real():
+    """grim itself, never deploy/grim, which would mend what is mended here."""
+    if os.environ.get("DIABLO_GRIM"):
+        return os.environ["DIABLO_GRIM"]
+    for folder in os.get_exec_path():
+        path = Path(folder) / "grim"
+        try:
+            with open(path, "rb") as file:
+                if os.access(path, os.X_OK) and file.read(2) != b"#!":
+                    return str(path)
+        except OSError:
+            continue
+    return "grim"
+
+
+REAL = real()
 
 
 class Done:
@@ -90,6 +109,12 @@ def _hypr(what):
         return None
 
 
+def unlocked():
+    """Only a plain no from the compositor counts: behind a lock the windows are nobody's to see."""
+    state = _hypr("locked")
+    return isinstance(state, dict) and state.get("locked") is False
+
+
 def monitor_box(monitor):
     scale = float(monitor.get("scale") or 1) or 1.0
     w, h = int(monitor.get("width") or 0), int(monitor.get("height") or 0)
@@ -113,17 +138,15 @@ class Asked:
     """grim's arguments, as far as a mended capture needs them."""
 
     def __init__(self, args):
-        self.args, self.values, self.out, self.plain = list(args), {}, None, False
-        rest = iter(self.args)
-        for arg in rest:
-            if arg in VALUED:
-                self.values[arg] = next(rest, "")
-            elif arg.startswith("-") and arg != "-" or self.out is not None:
-                self.plain = True
-            else:
-                self.out = arg
-        if self.values.get("-g") == "-" or self.kind not in ("png", "jpeg", "ppm"):
-            self.plain = True
+        self.args, self.values, self.out, self.plain = list(args), {}, None, True
+        try:
+            values, rest = getopt.gnu_getopt(self.args, OPTIONS)
+        except getopt.GetoptError:
+            return
+        self.values = dict(values)
+        if len(rest) > 1 or {"-h", "-T"} & set(self.values) or self.values.get("-g") == "-" or self.kind not in ("png", "jpeg", "ppm"):
+            return
+        self.out, self.plain = rest[0] if rest else None, False
 
     @property
     def kind(self):
@@ -142,7 +165,7 @@ class Asked:
         return x, y, max(b[0] + b[2] for b in shown) - x, max(b[1] + b[3] for b in shown) - y
 
     def geometry(self):
-        return [part for flag in ("-g", "-o", "-s") if self.values.get(flag) for part in (flag, self.values[flag])]
+        return (["-c"] if "-c" in self.values else []) + [part for flag in ("-g", "-o", "-s") if self.values.get(flag) for part in (flag, self.values[flag])]
 
 
 def mend(image, region, patches, windows, capture):
@@ -229,6 +252,8 @@ def grim(args, timeout=10, run=None, find=boxes):
         done = run(command)
         if not any(overlap(box, region) for box in find()):
             return done
+    if not unlocked():
+        return run(command)
     from PIL import Image
 
     def picture(*more):
@@ -240,6 +265,8 @@ def grim(args, timeout=10, run=None, find=boxes):
         return done
     patches = before + find()
     mend(image, region, patches, beneath(_hypr("clients") or [], monitors), lambda window: picture("-T", window["stableId"])[0])
+    if not unlocked():
+        return run(command)
     data = encode(image, asked.kind, asked.values.get("-q"))
     out = asked.out or default_out(asked.kind)
     if out == "-":

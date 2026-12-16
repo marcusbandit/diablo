@@ -82,10 +82,34 @@ def test_one_step_of_many_by_hand_leaves_his_words_up_and_a_second_act_does_not_
 
 def test_noise_leaves_the_field_but_only_its_own_line():
     deskmode.words("a", "open this", now=100)
-    assert not deskmode.unsay("b", now=100)
+    deskmode.unsay("b", now=100)
     assert deskmode.read()["line"]
     deskmode.unsay("a", now=100)
     assert deskmode.read()["line"] is None
+    assert not deskmode.words("a", "open this one", now=100.1)
+    assert not deskmode.words("b", "open", now=100.1)
+
+
+def test_a_line_cut_off_when_the_mode_ends_does_not_start_it_again():
+    deskmode.hold(True, now=100)
+    deskmode.words("a", "scroll", now=101)
+    deskmode.hold(False, now=102)
+    assert not deskmode.words("a", "scroll down", now=102.1)
+    deskmode.words("b", "open", now=103)
+    deskmode.end(now=104)
+    assert not deskmode.words("b", "open the", now=104.1)
+    assert not deskmode.on(now=104.1)
+
+
+def test_talk_lets_the_mode_run_out_and_an_order_makes_it_last():
+    deskmode.touch(now=100)
+    deskmode.words("a", "nice weather today", now=124)
+    assert not deskmode.on(now=126)
+    assert deskmode.words("a", "nice weather today is it not", now=126), "the line it began with still shows"
+    assert not deskmode.words("b", "I had soup", now=127)
+    deskmode.touch(now=200)
+    deskmode.words("c", "scroll down", now=224)
+    assert deskmode.on(now=230)
 
 
 @pytest.mark.parametrize("ears, counts", [
@@ -107,6 +131,16 @@ def test_a_broken_file_is_just_off():
 
 @pytest.mark.parametrize("said, reply, plain", [
     ("Open Firefox", "Done, sir. Firefox is open.", True),
+    ("Open Firefox", "Opened it, sir.", True),
+    ("Open Firefox", "Right away, sir.", True),
+    ("Open Firefox", "All done.", True),
+    ("Open the second one", "There you go.", True),
+    ("Firefoxを開いて", "開きました。", True),
+    ("Åbn Firefox", "Færdig, sir.", True),
+    ("Open the calendar and tell me when the dentist is", "Thursday at 14:30, sir.", False),
+    ("Open the calendar and tell me when the dentist is", "Opened. Thursday at 14:30, sir.", False),
+    ("Open the battery page", "Forty percent, sir.", False),
+    ("Open the battery page", "There are three of them, sir.", False),
     ("Open Firefox", "I couldn't find it.", False),
     ("Open the file", "Which one, sir?", False),
     ("What does this do?", "It is done.", False),

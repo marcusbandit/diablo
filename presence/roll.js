@@ -5,7 +5,7 @@ var FADE_MS = 1600;
 var TICK_MS = 500;
 
 function pinned(card) {
-    return card.kind === "call" || card.kind === "reminder";
+    return card.kind === "call" || card.kind === "reminder" || card.held === true;
 }
 
 function fleeting(card) {
