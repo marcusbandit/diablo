@@ -37,6 +37,8 @@ ln -sf "$repo/voice/completions/diablo-act.bash" "$HOME/.local/share/bash-comple
 ln -sf "$repo/deploy/diablo-hands" "$HOME/.local/bin/diablo-hands"
 ln -sf "$repo/voice/completions/_diablo-hands" "$HOME/.local/share/zsh/site-functions/_diablo-hands"
 ln -sf "$repo/voice/completions/diablo-hands.bash" "$HOME/.local/share/bash-completion/completions/diablo-hands"
+# Agents' own screenshots come without Diablo's cards in them (voice/clean.py); anyone else's grim is grim.
+ln -sf "$repo/deploy/grim" "$HOME/.local/bin/grim"
 ln -sf "$repo/deploy/diablo-reflex" "$HOME/.local/bin/diablo-reflex"
 ln -sf "$repo/voice/completions/_diablo-reflex" "$HOME/.local/share/zsh/site-functions/_diablo-reflex"
 ln -sf "$repo/voice/completions/diablo-reflex.bash" "$HOME/.local/share/bash-completion/completions/diablo-reflex"

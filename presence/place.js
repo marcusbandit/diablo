@@ -342,6 +342,18 @@ function sum(values, from, to) {
     return total;
 }
 
+// Where an answer card opens while he works by voice: beside the cursor, clear of it, on the side with room, and
+// above it low on the screen. p is the cursor on its own monitor; y is where the newest card starts, or ends when over.
+function answerSpot(p, w, screen, edge) {
+    const right = p.x + 20 + w <= screen.w - edge;
+    const over = p.y > screen.h * 0.62;
+    return {
+        x: clamp(right ? p.x + 20 : p.x - 20 - w, edge, screen.w - edge - w),
+        y: clamp(over ? p.y - 8 : p.y + 8, edge, screen.h - edge),
+        right: right, over: over,
+    };
+}
+
 // "x,y" as a point, or null for anything else.
 function parsePoint(text) {
     const parts = String(text).trim().split(",");

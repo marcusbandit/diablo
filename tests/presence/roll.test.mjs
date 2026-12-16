@@ -240,3 +240,11 @@ test("a bubble that faded away stays away until it says something new", () => {
     assert.deepEqual(ids(roll.merge([], [card, reply("b", 2)], null, gone)), ["b"]);
     assert.deepEqual(ids(roll.merge([], [reply("a", 1, { big: "more" }), reply("b", 2)], null, gone)), ["a", "b"]);
 });
+
+test("a question held for his pick is not pushed off by a longer answer", () => {
+    const entries = roll.merge([], [{ id: "q", kind: "ask", at: 1, held: true }, { id: "a", kind: "reply", at: 2 }], null, null);
+    assert.equal(roll.keeps(entries, 0), true);
+    const items = entries.map((e, i) => ({ h: 600, keep: roll.keeps(entries, i), pinned: e.card.held === true }));
+    const got = roll.stack(items, { faceY: 300, over: false, screenH: 1080, most: 702, count: 4, gap: 8, edge: 12 });
+    assert.ok(got.y.every(y => y !== null));
+});

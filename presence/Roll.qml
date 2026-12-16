@@ -21,6 +21,8 @@ Item {
     property bool labelled: false
     property bool expressive: false
     property real lipsyncDelay: 0
+    property int size: roll.style.body
+    property bool closable: true
     property var unsent: ({})
     property var spoken: null
     property var commands: null
@@ -203,6 +205,17 @@ Item {
             roll.take(roll.entries.filter(e => !out.includes(e.id)), "up");
         }
         roll.newestHeight = up[up.length - 1].height;
+    }
+
+    // Where its cards are drawn, also the ones on their way out: {y, h} each.
+    function drawn(): var {
+        const out = [];
+        for (let i = 0; i < bubbles.count; i++) {
+            const slot = bubbles.itemAt(i);
+            if (slot && slot.placed && slot.opacity > 0.01)
+                out.push({ y: slot.y, h: slot.height });
+        }
+        return out;
     }
 
     function pageCard(): var {
@@ -410,6 +423,8 @@ Item {
                 sharp: card.corner.sharp
                 round: card.corner.round
                 labelled: roll.labelled
+                size: roll.size
+                closable: roll.closable
                 expressive: roll.expressive
                 lipsyncDelay: roll.lipsyncDelay
                 unsent: roll.unsent[card.info.id] === true

@@ -164,6 +164,18 @@ def ears_state_off_the_live_orb(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def input_field_off_the_desk(tmp_path, monkeypatch):
+    """Words and acts in a test never put the input field up on this box's screen, nor reach the orb's program."""
+    from voice import clean, deskmode
+
+    monkeypatch.setattr(clean, "REAL", "grim")
+    monkeypatch.setattr(deskmode, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(deskmode, "FILE", tmp_path / "control.json")
+    monkeypatch.setattr(deskmode, "EARS", tmp_path / "ears.json")
+    monkeypatch.setenv("DIABLO_PRESENCE_SOCKET", str(tmp_path / "no-presence.sock"))
+
+
+@pytest.fixture(autouse=True)
 def workout_card_off_the_desk(tmp_path, monkeypatch):
     """A "stop" in a test never reaches the workout card up on this box: it once ended a real set,
     and the test failed on the card's answer."""

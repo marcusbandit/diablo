@@ -132,6 +132,51 @@ orb following it. The components stay free of Quickshell imports so the offscree
 preview can load them; what needs Quickshell lives in `shell.qml` or a file loaded on demand
 (`CardActions.qml`).
 
+## The field, while he works the computer by voice
+
+Told to do things on the computer, Diablo and Milim get out of the way. The orb, the words, the replies
+beside it and the working line are all gone, and one input field stands in for them (`Field.qml`): a
+pill at the top middle of the screen, where dictation's own comes, with a dot in purple for Diablo or
+pink for Milim and his words as he says them, the whole sentence corrected as it goes. It takes no
+clicks and no keys. When banditshell's island shows something in that place, the field goes below it.
+
+**It comes and goes by itself** (`voice/deskmode.py`). It starts with the first words of a line that
+gives the desktop an order ("open", "go to", "click", "scroll", a code rule), or when something was done on the
+desktop for him, and it ends 25 s after the last of those. Speech control holds it for as long as it is
+on. While he is being answered or a card is up it waits, so the orb never jumps in halfway through.
+Talking to them about anything else looks as it always did.
+
+**What he has to read comes to the cursor.** An answer opens as a card beside the cursor, where that is
+right then, and stays there while the cursor goes on (`Place.answerSpot`). It goes four seconds after
+the last word of it was heard, or when its time is up. Only the newest one shows, and a plain "done" gets no card at all. A
+question or an approval stays until he answers it, with its choices to click. An answer's card lets the pointer
+through; a question's takes it.
+
+Nothing hidden is lost: his lines and the answers are in History. A line the desktop did at once is kept there too.
+
+State is in `~/.local/state/diablo/control.json`: `{held, until, since, persona, line: {id, text, state}}`.
+The ears and `diablo-hands` write it, `desk.js` reads it. The words go there straight from the live transcription on
+this computer.
+
+### Screenshots without him
+
+No screenshot an assistant takes shows anything drawn here: not the field, a card, the orb or a mark.
+Hyprland's own rule for that (`no_screen_share`) paints a black box over the spot, so the window under
+the card would be lost. `voice/clean.py` mends the capture instead: it asks presence where it draws
+(`Boxes.qml`, `$XDG_RUNTIME_DIR/diablo-presence.sock`), lets grim take the picture, and paints those
+patches again from the windows beneath, which grim captures one by one. The screen never changes, so
+nothing flickers. Bare wallpaper under a card becomes a plain patch. A capture takes about 0.1 s more
+while something is drawn, and nothing more when nothing is.
+
+The turn's own screenshot, `take_screenshot`, `read_screen`, OCR and the reflex all go this way. Agents
+that run `grim` themselves get `deploy/grim` from `~/.local/bin`, which does the same; for anyone else it
+is grim, so his own screenshots are as they were. The central card stays in them: he opened it to look at.
+
+The same socket takes `{"pass": ms}`: before every move of the pointer, `diablo-hands` has the cards let
+it through, so a click of ours never lands on a card.
+
+`presence/preview/fieldcheck.py` runs all of it offscreen.
+
 ## The central card
 
 Asked to, he opens up: the orb glides to the middle of the monitor and a big card grows out of

@@ -38,7 +38,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, caught, chime, clips, commands, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
+from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
@@ -1582,6 +1582,14 @@ def locked():
         return False
 
 
+def worked(tl):
+    """Something was done on the desktop for a line: the desk shows the input field (voice/deskmode.py), and the
+    line is kept in History, since nothing else will say it."""
+    deskmode.touch(personas.named(tl.info.get("text")) or tl.info.get("persona") or ADDRESSED["persona"])
+    if tl.live is not None:
+        tl.live.keep = True
+
+
 def run_act(act, tl, cfg):
     """Runs a desktop act from the hub. The words to say: empty when it worked."""
     if locked():
@@ -1590,6 +1598,7 @@ def run_act(act, tl, cfg):
         return "The screen is locked, so I left it alone."
     started = time.monotonic()
     ok, why = commands.run(act)
+    worked(tl)
     tl.mark("act_done")
     tl.note(act=act.get("action"), act_ms=round((time.monotonic() - started) * 1000),
             outcome=f"did: {act.get('did', act.get('action'))}" if ok else f"act failed: {why}")
@@ -1685,6 +1694,7 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
     if typed is not None:
         started = time.monotonic()
         ok, why = commands.type_text(typed)
+        worked(tl)
         tl.mark("act_done")
         tl.note(act="type", act_ms=round((time.monotonic() - started) * 1000),
                 outcome=f"typed {len(typed)} characters" if ok else f"typing failed: {why}")
@@ -2434,6 +2444,18 @@ def live_words(cfg, tl, slack=0.0, **more):
     return tl.live
 
 
+def into_field(tl, text):
+    """The full transcription of a line, into the input field when it shows there."""
+    if tl.live is not None and tl.live.section != "practice":
+        deskmode.said(tl.live.id, text, personas.named(text) or tl.info.get("persona") or ADDRESSED["persona"])
+
+
+def on_card(tl, reply):
+    """Whether a reply is shown as a card: not while he works the computer by voice and it only says that what he
+    ordered was done."""
+    return not (deskmode.plain_done((tl.info if tl is not None else {}).get("text"), reply) and deskmode.on())
+
+
 def notify_untrained():
     """One quiet pointer per boot that he can learn the name, never a nag."""
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -2513,6 +2535,8 @@ def dismiss(cfg, speaker, tl):
             close(job["tl"])
     thinking_changed()
     tl.note(outcome="dismissed")
+    if not STICKY.get("loop"):
+        deskmode.end()
     log.info("dismissed %s", " and ".join(away))
     try:
         for who in away:
@@ -2894,6 +2918,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         return False
     log.info("heard: %s", text)
     heard_line(text)
+    into_field(tl, text)
     answering = interviewing(speaking_to(tl, text)[0])
     # A line in the window after a question is his answer to it: no card, goodbye, mode word or quick
     # path fires on it. Only a name that opens it makes it a request like any other.
@@ -3093,7 +3118,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         spoke(tl, words)
         if not first:
             tl.note(reply=words[:300])
-        if shows:
+        if shows and on_card(tl, words):
             about = {"message": tl.info["message"]} if tl.info.get("message") else {}
             presence.show_reply(words, voiced=True, persona=speaking_as(tl), turn=tl.info.get("client_id"), **about)
     else:
@@ -3170,7 +3195,7 @@ def told(lines, tl, first, shows, gen=None):
         shown.append(line)
         spoke(tl, line, gen)
         log.info("%s: %s", "first" if first else "reply", line[:200])
-        if shows:
+        if shows and (card is not None or on_card(tl, " ".join(shown))):
             card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who,
                                        turn=tl.info.get("client_id") if tl is not None else None, **about)
         if not first:
@@ -3253,6 +3278,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
         tl.drop_live(noise=True)
         return None
     log.info("loop heard: %s", text)
+    into_field(tl, text)
     if bare_name(text):
         return name_break(mic, settings, speaker, vad, detector, tap, heard, tl)
     if commands.loop_intent(text, active=True) == "stop":
@@ -3289,6 +3315,8 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
         # note, and "Diablo, ..." is the way to Claude.
         log.info("loop: not a command, left alone: %r", text[:80])
         tl.note(outcome="not a command")
+        if tl.live is not None:
+            deskmode.unsay(tl.live.id)
         chime.play("never")
         return None
     # Not a plain command, said to him by name: the whole turn, Claude included.
@@ -3390,6 +3418,7 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
         idle_s = LOOP_IDLE_S
     log.info("speech control on, ends after %.0f s of nothing", idle_s)
     set_state("listening", loop=True)
+    deskmode.hold(True, ADDRESSED["persona"])
     feedback.mode(True)
     LOOP_HOLD["hold"] = speakers.Hold(mode="dim", dim_to=loop_dim_to(cfg), gap=0)
     LOOP_HOLD["hold"].__enter__()
@@ -3428,6 +3457,7 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
     if hold is not None:
         hold.__exit__(None, None, None)
     set_state("asleep", loop=False)
+    deskmode.hold(False)
     feedback.mode(False)
     return False
 
@@ -3630,6 +3660,7 @@ def run():
                     " or ".join(missing))
     cfg = load_config()
     cut_off, was_listening = caught.left(), listened_lately()
+    deskmode.end()
     REPORT = HubReport(cfg)
     atexit.register(REPORT.stop)
     atexit.register(rested)
