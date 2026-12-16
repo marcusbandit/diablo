@@ -370,7 +370,7 @@ ends.
   used only when it can be asked (`tutor.opens`): one for a meaning holds the word, and one for the Japanese never holds
   the answer. Otherwise the scene made beforehand is asked.
 - When it does not answer in time (4.5 s for a short line), or there is no key, practice goes on by its own rules, described below, with
-  Haiku for what the matcher cannot settle.
+  Jev for what the matcher cannot settle and Opus where Jev is not sure or words are needed.
 
 **The model** is the setting `japanese.tutor`, `<provider>|<model>|<effort>` (providers `fireworks`, `openrouter`, `groq`,
 and `claude` for the CLI). It was picked on 2026-12-14 on the Pi, by 22 lines of practice with what should come of
@@ -448,7 +448,7 @@ come back, and what is recorded for them, is the same for both.
 **A likely mishearing is asked again.** English that has the sound of an accepted answer without being it, "ready"
 for "right" or "care well soon" for "get well soon", is neither right nor wrong (`answers.sounds_like()`): he is
 asked to say it again, with the verdict `unclear` and nothing marked. What another practice word means
-is a guess in earnest, so "water" for "weather" is wrong. When it comes out that way a second time, Haiku says
+is a guess in earnest, so "water" for "weather" is wrong. When it comes out that way a second time, the judge says
 whether it is right; if not, he gets the answer as a near miss, still with nothing marked.
 
 **A missed word is taught.** After "not quite, it actually means" he hears something to remember the word by and
@@ -456,7 +456,7 @@ a short sentence with it. Asked for a sentence, he always gets one: while the
 question is open it is the Japanese alone, or the English alone when the Japanese is asked for, so it never holds the
 answer, and after that both. A word he is asked to repeat always comes with its meaning. The aids are made
 ahead, so none of this waits for a model (hub/teaching.py): those of the everyday words are in
-hub/practice_aids.py, Haiku writes those of any other word he has met in the background and the hub keeps
+hub/practice_aids.py, Opus writes those of any other word he has met in the background and the hub keeps
 them in `coach_aids`, and until it has, a practice line with the word in it or a plain frame stands in.
 
 **A missed word comes back** after a minute and a half, and when he has it then, once more five minutes later
@@ -509,7 +509,7 @@ romaji or as whatever English it sounds like, with "shall I say it again" or not
 wanted. It is no wrong answer and marks nothing. Said together with a meaning, only the meaning is judged.
 Where he is asked to speak Japanese, his Japanese is the answer. A question he puts after an answer ("犬. Is
 that the kanji for it?") leaves the answer an answer and gets a short reply before the next question. Hints are
-made here, not by Haiku, and point at what is asked for: the first letter of the English, or the first sound
+made here, not by a model, and point at what is asked for: the first letter of the English, or the first sound
 of the Japanese. None is offered up front, only when he asks or after a first miss on a green word, which has a
 second try.
 

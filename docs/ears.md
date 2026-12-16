@@ -223,9 +223,9 @@ it, or he goes quiet.
 
 Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
 speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
-settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before. With the tutor (2026-12-14) the
+settled here, 3.3 to 4.0 s for one a small model judged. It was about 7.9 s for every answer before. With the tutor (2026-12-14) the
 hub's part, on the Pi with lines of a real session, is 0.05 to 0.15 s for a plain right answer, as before, and 1.0 to 1.9 s for
-any other line, where Haiku took 0.7 to 5.9 s.
+any other line, where that model took 0.7 to 5.9 s. Without the tutor Jev judges it now, and Opus when he is not sure.
 
 ## Plain commands, no model
 
@@ -435,7 +435,7 @@ another is said once. The name of the one speaking drops the ones behind it. Whi
 whole, and one reply may run to `spoken.READ_CHARS` instead of being summed up, and only then comes the next
 question.
 
-Until 2026-12-12 Haiku folded a burst into one short reply. It retold the answers instead of saying them: asked
+Until 2026-12-12 a model folded a burst into one short reply. It retold the answers instead of saying them: asked
 to introduce herself in Japanese behind another request, Milim said that she had done so, and the chat
 held neither what was heard nor a sign that the answer was not (#609).
 
@@ -504,9 +504,9 @@ part of the reply and does not count towards the 1700. List items are said one b
 ## The intro line, and the beat when it is late
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
-first thing he hears is the intro line: one short sentence a fast model (Haiku, effort medium, no
-tools) writes from his words the moment they reach the hub, such as "Of course, adding that to the
-settings page now." (hub/intro.py). It is written beside everything else the turn does, the main brain
+first thing he hears is the intro line: one short prepared sentence for the kind of line it is and what it
+is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json). Jev says both in
+the call he already gets for the line, so it costs no call of its own; only a line that answers a question asked aloud is asked about alone. It is chosen beside everything else the turn does, the main brain
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
 alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
@@ -515,23 +515,20 @@ and between tool calls are never said, so the next thing he hears is the outcome
 what went wrong. The main brain gets the intro's exact words in its bracket, goes on from them, never
 acknowledges again, and puts it right in a few words when the line misread him.
 
-The fast model reads his words as the next line of the conversation (`intro.conversation`): the last
-eight lines of both personas within half an hour, cut short, with the newest line and the persona's own
-last line nearly whole, and each earlier quick line counted as said. It may also choose to say nothing.
-It speaks for orders, questions that take looking something up, plain general knowledge and his pick
-between things offered; when he answers or guesses at a question, chats, says how he feels or thinks
-aloud, it stays silent, no beat plays in its place, and the main brain's reply is the first thing he
-hears (`intro_state` `silent`). It never says whether he was right, which only the main brain can judge.
-A plain request in his words ("please ...", "can you ...", `intro.ASKS`) and a yes to something offered
-(`answerwindow.OFFER`) are pointed out to it, so an order inside a longer line still gets its word.
-It is told to answer without thinking first: at effort medium a thought took one to two seconds and was
-what made most lines miss the budget (#553).
+A line names the subject and never the details, so it cannot promise something he did not ask for. Jev reads
+his words and the last thing the assistant said, when that held a question. Orders, questions that take looking
+something up and his pick between things offered get a line; when he answers or guesses at a question, chats, says how he feels, thinks
+aloud or asks plain general knowledge, nothing is said, no beat plays in its place, and the main brain's reply is the first thing he
+hears (`intro_state` `silent`). When Jev is not sure of the subject the line names none; when he is not sure of the kind, slow or
+off, there is no line and the beat plays. Lines rotate, so the same one does not come twice in a row, and now and then
+the opening word is a Japanese one he has learned (hub/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
+middle, and a quarter came too late (#790). `python -m evals.intro` on the Pi scores the choice on invented lines.
 
 No intro is written for a line said while another answer is on its way: the ears would not say it in a
 burst, and the main brain would be told he heard it. Once the main brain's message goes out without one, an intro
 that comes later is never said.
 
-An intro not written within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
+An intro not there within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
 the hub asks for the beat instead: a short line from the phrase bank, "Very well.", "At once.", "Allow
 me.", "Certainly." or "But of course." (`voice/phrases.py` `BEAT`), only for an order. `voice.intro`
 off skips the intro and asks for the beat at once. The clips are cached per voice id under

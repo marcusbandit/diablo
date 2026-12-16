@@ -1,4 +1,8 @@
-from . import db, fishaudio, localenv
+import logging
+
+from . import db, fishaudio, localenv, models
+
+logger = logging.getLogger(__name__)
 
 DEFAULTS = {
     "llm_base_url": "https://api.fireworks.ai/inference/v1",
@@ -196,15 +200,24 @@ def get(key):
     value = db.get_setting(key)
     if value is None or value == "":
         return DEFAULTS.get(key, "")
-    return value
+    return models.setting(key, value)
 
 
 def get_all():
     merged = dict(DEFAULTS)
     for row in db.get_all_settings():
-        merged[row["key"]] = row["value"]
+        merged[row["key"]] = models.setting(row["key"], row["value"])
     return merged
 
 
 def set_setting(key, value):
-    db.set_setting(key, value)
+    db.set_setting(key, models.setting(key, value))
+
+
+def retire_models():
+    """Moves the stored model settings that name Haiku to Opus, at start. Answers the keys it moved."""
+    moved = models.moved(db.get_all_settings())
+    for key, value in moved:
+        db.set_setting(key, value)
+        logger.info("the setting %s named a retired model, it is %s now", key, value)
+    return [key for key, _ in moved]

@@ -96,7 +96,7 @@ class SentenceCase(Case):
             self.assertNotRegex(out["reply"].lower(), "can't|get well|take care")
         self.assertEqual(self.tries("おだいじに"), [("heard", False)])
 
-    def test_haiku_may_hear_the_request_too(self):
+    def test_the_judge_may_hear_the_request_too(self):
         self.red()
         self.ask("右")
         out = self.take("how would somebody say that in real life then", said("sentence"))
@@ -407,7 +407,7 @@ class UnclearCase(Case):
         self.assertEqual((self.tries("右"), self.state["missed"], self.state["right"]), (before, 0, 0))
         self.assertTrue(self.back("右"))
 
-    def test_haiku_calls_it_unclear_too(self):
+    def test_the_judge_calls_it_unclear_too(self):
         self.red()
         self.ask("おだいじに")
         out = self.take("get well some time now", said("unclear"))
@@ -460,7 +460,7 @@ class AidsCase(Case):
                 self.assertNotRegex(" ".join(aid.values()), "[!()\"" + DASHES + "]")
                 self.assertNotRegex(aid["meaning"], "[.?]$")
 
-    def test_haiku_writes_the_missing_ones_and_bad_ones_are_dropped(self):
+    def test_opus_writes_the_missing_ones_and_bad_ones_are_dropped(self):
         rows = [{"word": "傘立て", "sentence": "傘立てはどこですか。", "translation": "Where is the umbrella stand.", "tip": "傘立て joins umbrella and stand!"},
                 {"word": "入口", "sentence": "ここです", "translation": "it is here", "tip": "入口 joins enter and mouth."},
                 {"word": "出口", "sentence": "出口はどこですか", "translation": "where is the exit", "tip": "出口 has the kanji for mouth."},

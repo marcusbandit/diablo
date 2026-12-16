@@ -6,8 +6,8 @@ chat. A session asks one question at a time. A plain right answer is known befor
 (hub/practice_words.py) and needs no model (hub/answers.py): the words for it and the next question are ready with the
 question itself ("ahead"), so the ears can have the audio made while he thinks. Everything else he says, a sentence, a
 question, a joke, a complaint, a wrong answer or one that was heard badly, gets a turn of the tutor (hub/tutor.py),
-which reads the talk so far and replies to it. Without a tutor the rules here settle it, with Haiku for what the matcher
-cannot. A line that is not practice at all, an order or another question, gives None and goes
+which reads the talk so far and replies to it. Without a tutor the rules here settle it, with Jev for what the matcher
+cannot (_at_once()) and Opus where Jev is not sure or words are needed. A line that is not practice at all, an order or another question, gives None and goes
 to the main brain as ever; the practice question is asked again after the reply. While a question is
 open a line is his answer unless it plainly is not: one of a word or two is a guess whatever the
 model says of it, so it never reaches a command or the chat.
@@ -69,14 +69,17 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, jev, models, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
 
 logger = logging.getLogger("diablo.hub.practice")
 
 KIND = "coach"
-MODEL = "claude-haiku-5-5"
-EFFORT = "medium"
+MODEL = models.OPUS
+EFFORT = models.EFFORT
 JUDGE_S = 7.0
+JEV_S = 1.5
+KIND_SURE = 0.7
+RIGHT_SURE = 0.75
 RETRY_S = 4.0
 KINDS = ("answer", "unclear", "sentence", "explain", "lost", "tell", "repeat", "hint", "thinking", "other")
 FAILS = 2
@@ -154,6 +157,27 @@ JUDGE = (
     "the question again after it, so do not. Always speak English; a Japanese word in it is written in kana or kanji, never romaji. "
     "No exclamation marks, no dashes, no quotes, no markdown, no question at the end."
 )
+KINDS_MEAN = {
+    "answer": "he tries to answer, a vague guess or a description included",
+    "lost": "he says that he does not know",
+    "unclear": "his words as written are no right answer but, said aloud, sound much like one, so the tool may have misheard him",
+    "sentence": "he asks for an example or to hear it in a sentence",
+    "tell": "he asks to be told the answer or does not want to guess",
+    "repeat": "he only says the Japanese of the question back, also when the tool wrote it as English words that sound like it",
+    "hint": "he asks for help",
+    "explain": ("he asks something about this word, the line, Japanese or what he is to do, alone or along with his answer, or complains that "
+                "practice does not answer him or is stuck"),
+    "thinking": "he is only thinking aloud or talking to himself",
+    "other": "it is not practice: an order, small talk, or a real question about his day or the world",
+}
+JUDGED = {
+    "kind": {"type": "choice", "criteria": KINDS_MEAN, "instructions": (
+        "What his line is. While the question is open it is his answer unless it plainly is not: a single word or a short phrase is always a "
+        "guess, so answer or unclear")},
+    "right": {"type": "choice", "criteria": {
+        "yes": "a fair teacher would accept it, a synonym or a looser wording with the same meaning included",
+        "no": "it means something else, or it is no answer"}, "instructions": "Whether what he said is a right answer, judged by the words as written"},
+}
 WRITER = (
     "You write practice lines for a beginner in Japanese who trains his ear: single everyday words and very short polite sentences. "
     "Reply with a JSON list and nothing else. Each entry: {\"line\": Japanese in kana and common kanji, \"reading\": the whole line "
@@ -1004,7 +1028,7 @@ def _hint(item, state, rng):
 
 
 def judge_prompt(item, text, tries, settled=False):
-    """What Haiku gets. settled says his answer was right already, and text is only what he asks besides."""
+    """What the judge gets. settled says his answer was right already, and text is only what he asks besides."""
     if settled:
         return (f"The word on his screen is 「{item['line']}」 ({item['reading']}), which means \"{item['meaning']}\". He has just answered "
                 f"rightly, and that is done. Now he asks this about the word on his screen, so kind is explain, or other when it is "
@@ -1038,9 +1062,13 @@ def _bare(say):
 
 
 async def decide(item, text, tries, ask=None, settled=False):
-    """Haiku's reading of his line as {kind, right, say}, or None when it did not come. A call that fails
-    at once is made once more, inside the same JUDGE_S."""
+    """The reading of his line as {kind, right, say}, or None when it did not come: Jev's when he is sure of it
+    (_at_once()), else Opus's. A call that fails at once is made once more, inside the same JUDGE_S."""
     prompt, until = judge_prompt(item, text, tries, settled), time.monotonic() + JUDGE_S
+    if ask is None and not settled and "?" not in text:
+        found = await asyncio.to_thread(_at_once, prompt)
+        if found:
+            return found
     for _ in range(2):
         try:
             raw = await asyncio.wait_for((ask or _model("judge", JUDGE).ask)(prompt), max(0.1, until - time.monotonic()))
@@ -1053,6 +1081,16 @@ async def decide(item, text, tries, ask=None, settled=False):
         if until - time.monotonic() < RETRY_S:
             return None
     return None
+
+
+def _at_once(prompt):
+    """Jev's reading of his line, or None when he is not sure or when it needs words, which only Opus writes."""
+    found = jev.choose(prompt, JUDGED, JEV_S, origin="jev practice")
+    kind = jev.sure(found, "kind", KIND_SURE)
+    right = jev.sure(found, "right", RIGHT_SURE)
+    if kind not in KINDS or kind == "explain" or kind == "answer" and not right:
+        return None
+    return {"kind": kind, "right": kind == "answer" and right == "yes", "say": ""}
 
 
 def _reading(item, text):
@@ -1349,7 +1387,7 @@ def _got_it(state, now, used=False, marked=True):
 
 
 def settle(state, verdict, now, rng, aside="", used=False):
-    """What to say for a verdict reached here or by Haiku; moves the session along. aside is the answer
+    """What to say for a verdict reached here or by the judge; moves the session along. aside is the answer
     to a question he put himself, and used says he put the word in a line of his own. There is always something to say."""
     item = state["item"]
     state.update(status=ASKING, silences=0, asked_at=now)
@@ -1636,7 +1674,7 @@ async def _tutored_take(found, session, item, text, source, client_id, readings,
 
 
 async def _by_rule(session, item, state, verdict, bare, left, source, client_id, stamp, rng, ask, readings, judge=True):
-    """His line settled without the tutor: by the matcher, and by Haiku where that cannot tell, unless judge is False: then a
+    """His line settled without the tutor: by the matcher, and by decide() where that cannot tell, unless judge is False: then a
     long line that holds the answer in so many words is one."""
     if not judge and verdict in (answers.UNSURE, answers.CLOSE) and (
             _has_it(item, readings) if item["kind"] in (answers.SAY, answers.SAY_AFTER) else item["kind"] == answers.MEAN and answers.mentions(bare, item["accept"])):
@@ -1939,7 +1977,7 @@ async def run():
 
 
 def written(raw, have):
-    """The usable practice lines in what Haiku wrote: Japanese script, a kana reading, an English meaning."""
+    """The usable practice lines in what Opus wrote: Japanese script, a kana reading, an English meaning."""
     try:
         rows = json.loads(raw[raw.index("["):raw.rindex("]") + 1])
     except (ValueError, TypeError):
@@ -1961,14 +1999,14 @@ def written(raw, have):
 
 
 async def fill_aids(ask=None, now=None):
-    """Has Haiku write the sentences and memory aids that are missing, the words he is working on first."""
+    """Has Opus write the sentences and memory aids that are missing, the words he is working on first."""
     held = await asyncio.to_thread(coach.cards)
     _, state = await asyncio.to_thread(_open)
     return await teaching.fill(ask or _model("teacher", teaching.WRITER).ask, held, (state or {}).get("pool", []), _now(now))
 
 
 async def fill(ask=None, now=None):
-    """Has Haiku write more lines when few new ones are left within his reach."""
+    """Has Opus write more lines when few new ones are left within his reach."""
     held = await asyncio.to_thread(coach.cards)
     if len(coach.new_items(held, limit=BANK_LOW)) >= BANK_LOW:
         return 0

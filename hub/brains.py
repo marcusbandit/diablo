@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
+from . import agent, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, t3link, threads, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
@@ -511,7 +511,7 @@ class ClaudeSession:
             "--verbose",
             "--include-partial-messages",
             "--replay-user-messages",
-            "--model", model,
+            "--model", models.current(model),
             "--effort", effort_level,
             "--permission-mode", "bypassPermissions",
             "--allow-dangerously-skip-permissions",
@@ -612,6 +612,7 @@ class ClaudeSession:
 
     async def switch(self, model, effort_level):
         """Move the live process to another model or effort without a respawn."""
+        model = models.current(model)
         if model != self.model:
             await self.control({"subtype": "set_model", "model": model})
             self.model = model
@@ -1432,10 +1433,6 @@ async def keep_warm():
         return
     await asyncio.to_thread(t3link.mcp_servers)
     background(asyncio.to_thread(t3link.refresh_tools))
-    if threads.enabled():
-        threads.quick_pick.prepare()
-    if intro.enabled():
-        intro.prepare()
     if laned(MAIN):
         lanes = lanes_for(MAIN)
         async with lock(MAIN):
@@ -2222,15 +2219,12 @@ def lamps_line(lamps):
     return context.room_line(lamps) if lamps else ""
 
 
-async def file_when_picked(picking, message_id):
-    """For a turn that did not wait on the pick, like a direct light change: file it once the pick is in."""
+async def file_soon(picked, message_id):
+    """For a turn the brain never ran, like a direct light change: file it once its reply is stored too."""
     try:
-        result = await picking
-        if result.attach and message_id is not None:
+        if picked.attach and message_id is not None:
             await asyncio.sleep(2)
-            threads.retag([message_id], add=result.attach, reason="filed")
-            threads.touched(result.attach)
-        await threads.settle_late(result, message_id)
+            threads.attach_message(message_id, picked, pair=True)
     except Exception:
         logger.exception("could not file a direct turn under its thread")
 
@@ -2287,7 +2281,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     asked = None
     tour = None
     threaded = conv == MAIN and threads.enabled() and not machine and message_id is not None
-    picking = asyncio.create_task(threads.pick(text, spoken=spoken(origin), skip=said, hint=thread_hint)) if threaded else None
+    opened = threads.open_pick(text, skip=said, hint=thread_hint) if threaded else None
+    answer = None
+    reads_intro = intro_gate is not None and not quiet and not machine
+    if intro_gate is not None and not (reads_intro and chosen == "claude"):
+        intro_gate.ask()
     if chosen == "claude":
         events = context.recent(conv)
         lit = any(e.get("device") and e["age"] <= context.related_s() for e in events)
@@ -2303,8 +2301,14 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             and parallel_ok() and not quiet else None
         if queue_check:
             asked = {**(asked or {}), **queue_check}
-        wanted = {**(asked or {}), **(packs.questions() if packs.enabled() else {})}
+        wanted = {**(asked or {}), **(packs.questions() if packs.enabled() else {}), **threads.questions(opened)}
+        if reads_intro:
+            wanted.update(intro.questions())
+            told = await asyncio.to_thread(intro.told_before, persona, intro_gate.asked, message_id)
+            card = "\n\n".join(each for each in (card, told) if each)
         answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, wanted or None)
+        if reads_intro:
+            intro_gate.heard(answer)
         event, needs_context = pick_event(conv, text, events, labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
                              recent_light=bool(event and event.get("device")), needs_context=needs_context,
@@ -2320,10 +2324,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         if quiet and decision is not None and decision.direct:
             logger.info("%s: %r answers a question, no %s", conv, text[:80], decision.direct.get("kind"))
             decision.direct = None
+    picked = threads.close_pick(opened, answer) if opened is not None else None
     if decision is not None and decision.direct and decision.direct.get("kind") == "boot" and not tour:
         turn = await run_boot(conv, text, origin)
-        if picking is not None:
-            background(file_when_picked(picking, message_id))
+        if picked is not None:
+            background(file_soon(picked, message_id))
         usage_log(turn, conv, origin, started, decision, arrived=arrived)
         return turn
     act = route.desktop_action(answer, text, desktop) if asked else None
@@ -2335,8 +2340,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         act = None
     if act is not None:
         turn = run_desktop(conv, text, act)
-        if picking is not None:
-            background(file_when_picked(picking, message_id))
+        if picked is not None:
+            background(file_soon(picked, message_id))
         usage_log(turn, conv, origin, started, decision, arrived=arrived)
         return turn
     if decision is not None and decision.direct and decision.direct.get("kind") == "hue" and not tour:
@@ -2344,8 +2349,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         if turn is not None:
             if decision.direct.get("kind") == "hue":
                 turn.modules.append("lights")
-            if picking is not None:
-                background(file_when_picked(picking, message_id))
+            if picked is not None:
+                background(file_soon(picked, message_id))
             refresh_panels(turn)
             usage_log(turn, conv, origin, started, decision, arrived=arrived)
             return turn
@@ -2355,7 +2360,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         intro_gate.cancel()
         intro_gate = None
     if intro_gate is not None and chosen == "claude":
-        # The full brain has the turn: the intro line goes out the moment it is written, and the
+        # The full brain has the turn: the intro line goes out the moment Jev has read his, and the
         # cached beat plays only when it is not in time.
         intro_gate.beat = wants_beat(text) and not quiet
         try:
@@ -2412,11 +2417,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         notes = list(notes or []) + [waiting_mail]
     if guard.restricted and chosen == "opencode":
         chosen = "api"
-    picked = await picking if picking is not None else None
     if picked is not None:
         pre["picked"] = started + picked.ms / 1000 if picked.ms else time.time()
     if picked is not None and picked.attach:
-        threads.attach_message(message_id, picked.attach)
+        threads.attach_message(message_id, picked)
     handover = take_handover(conv)
     filed = picked is not None and picked.source not in ("off", "error")
     extra = {"pick": picked.row()} if picked is not None else {}
@@ -2446,8 +2450,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             mail_heard(mail_ids, joined is True)
             if handover and joined is not True:
                 give_back_handover(conv, handover)
-            if picked is not None and picked.late is not None:
-                background(threads.settle_late(picked, message_id))
             turn = Turn(backend="claude", model=decision.model if decision is not None else "",
                         error="" if joined is True else "stopped", folded=line.into)
             usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)
@@ -2604,8 +2606,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if filed:
         turn.threads = list(picked.attach)
         threads.touched(picked.attach)
-        if picked.late is not None:
-            background(threads.settle_late(picked, message_id))
         for each in turn.covered:
             turn.threads += [thread for thread in each.threads if thread not in turn.threads]
     if turn.error != "stopped":

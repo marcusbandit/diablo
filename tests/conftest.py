@@ -86,7 +86,15 @@ def github_out_of_reach(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_haiku_in_tests(monkeypatch):
+def jev_out_of_reach(monkeypatch):
+    """No test asks Jev over the network by accident: choose() has no answer. Tests about it patch it or jev.ask."""
+    from hub import jev
+
+    monkeypatch.setattr(jev, "choose", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def no_claude_in_tests(monkeypatch):
     monkeypatch.setenv("DIABLO_AUTOSHIP", "0")
     monkeypatch.setenv("DIABLO_SELFTEST", "0")
     monkeypatch.setenv("DIABLO_SPENDWATCH", "0")

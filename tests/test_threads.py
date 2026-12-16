@@ -17,6 +17,15 @@ TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 
 
+def jev_pick(thread_id, extra, sure=0.95, alone="no", facts="no"):
+    """Jev's answer to the questions of a turn that files its line under one thread, by the thread's title."""
+    strands = ((extra or {}).get(threads.STRAND) or {}).get("criteria") or {}
+    title = (db.get_thread(thread_id) or {}).get("title") if thread_id != threads.NEW_STRAND else None
+    choice = thread_id if title is None else next((key for key, said in strands.items() if said.startswith(title)), "")
+    return {threads.STRAND: choice, f"{threads.STRAND}_confidence": sure, threads.ALONE: alone, f"{threads.ALONE}_confidence": sure,
+            threads.FACTS: facts, f"{threads.FACTS}_confidence": sure, "ms": 200}
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -47,13 +56,10 @@ class Case(unittest.TestCase):
             threads.mark_active([thread], ts)
         return user, answer
 
-    def pick(self, text, answer=None, **kwargs):
-        if answer is not None:
-            async def fake(self_, prompt):
-                return answer if isinstance(answer, str) else json.dumps(answer)
-            with mock.patch.object(threads.Quick, "ask", fake):
-                return asyncio.run(threads.pick(text, **kwargs))
-        return asyncio.run(threads.pick(text, **kwargs))
+    def pick(self, text, thread_id=None, **says):
+        opened = threads.open_pick(text)
+        answer = jev_pick(thread_id, threads.questions(opened), **says) if thread_id else None
+        return threads.close_pick(opened, answer)
 
 
 class TestPick(Case):
@@ -69,29 +75,37 @@ class TestPick(Case):
         result = self.pick("yes do it")
         self.assertNotEqual(result.source, "follow")
 
-    def test_a_new_subject_a_minute_later_goes_to_haiku(self):
+    def test_a_new_subject_a_minute_later_goes_to_jev(self):
         self.turn("make the TTML tool read the track id", "Done.", self.ttml)
-        result = self.pick("quickly turn on my lights", {"r": [self.lights], "a": [self.lights], "n": None, "m": True, "f": False})
-        self.assertEqual(result.source, "haiku")
+        result = self.pick("quickly turn on my lights", self.lights, alone="yes")
+        self.assertEqual(result.source, "jev")
         self.assertEqual(result.attach, [self.lights])
         self.assertTrue(result.minimal)
+        self.assertFalse(result.memory)
 
     def test_then_the_lights_is_not_a_bare_follow_up(self):
         self.turn("make the TTML tool read the track id", "Done.", self.ttml)
-        result = self.pick("then the lights", {"r": [self.lights], "a": [self.lights], "n": None, "m": True, "f": False})
-        self.assertEqual(result.attach, [self.lights])
+        self.assertEqual(self.pick("then the lights", self.lights).attach, [self.lights])
 
-    def test_haiku_can_start_a_thread(self):
-        result = self.pick("what is the weather in Copenhagen", {"r": [], "a": [], "n": ["Weather", "Asked about the weather"], "m": True, "f": False})
-        self.assertEqual(len(result.attach), 1)
-        made = db.get_thread(result.attach[0])
-        self.assertEqual(made["title"], "Weather")
+    def test_jev_can_start_a_thread(self):
+        result = self.pick("what is the weather in Copenhagen", threads.NEW_STRAND)
+        self.assertEqual((len(result.attach), result.source), (1, "jev"))
+        self.assertNotIn(result.attach[0], (self.ttml, self.lights, self.shell))
+        self.assertIn("weather", db.get_thread(result.attach[0])["title"].lower())
         self.assertEqual(result.relevant, [])
 
-    def test_a_message_can_carry_several_threads(self):
-        result = self.pick("dim the lights while the TTML export runs",
-                           {"r": [self.lights, self.ttml], "a": [self.lights, self.ttml], "n": None, "m": False, "f": False})
-        self.assertEqual(result.attach, [self.lights, self.ttml])
+    def test_jev_gets_the_titles_and_nothing_else_of_a_thread(self):
+        self.turn("make the TTML tool read the track id", "Done.", self.ttml)
+        asked = json.dumps(threads.questions(threads.open_pick("what about the lamps in the hall")))
+        self.assertIn("Room lights", asked)
+        self.assertIn("TTML lyrics tool, the one he was just in", asked)
+        for private in ("dimming them", "track id", self.lights):
+            self.assertNotIn(private, asked)
+
+    def test_a_line_code_places_is_not_asked_about(self):
+        self.turn("make the TTML tool read the track id", "Done.", self.ttml)
+        self.assertEqual(threads.questions(threads.open_pick("yes do it")), {})
+        self.assertEqual(threads.questions(None), {})
 
     def test_explicit_new_thread_wins(self):
         result = self.pick("new chat about the bus app")
@@ -111,16 +125,17 @@ class TestPick(Case):
         self.assertEqual(threads.command("Diablo, new chat about the bus app")[0], "new")
         self.assertEqual(threads.command("let's start a new conversation")[0], "new")
 
-    def test_unknown_ids_from_haiku_are_dropped(self):
-        result = self.pick("something", {"r": ["tnope"], "a": ["tnope", self.shell], "n": None, "m": False, "f": False})
-        self.assertEqual(result.attach, [self.shell])
+    def test_an_unsure_jev_falls_back_to_keywords(self):
+        for picked in (self.lights, threads.NEW_STRAND):
+            result = self.pick("restart banditshell please", picked, sure=0.5)
+            self.assertEqual((result.source, result.attach), ("fallback", [self.shell]))
 
-    def test_garbage_from_haiku_falls_back(self):
-        result = self.pick("restart banditshell please", "I think it is about banditshell")
-        self.assertEqual(result.source, "fallback")
-        self.assertEqual(result.attach, [self.shell])
+    def test_an_answer_that_names_no_thread_falls_back(self):
+        opened = threads.open_pick("restart banditshell please")
+        result = threads.close_pick(opened, {threads.STRAND: "s99", f"{threads.STRAND}_confidence": 0.99})
+        self.assertEqual((result.source, result.attach), ("fallback", [self.shell]))
 
-    def test_a_failing_haiku_falls_back_to_keywords(self):
+    def test_no_answer_falls_back_to_keywords(self):
         result = self.pick("export the TTML lyrics for this track")
         self.assertEqual(result.source, "fallback")
         self.assertEqual(result.attach, [self.ttml])
@@ -129,51 +144,6 @@ class TestPick(Case):
         result = self.pick("book a table for friday at the ramen place")
         self.assertEqual(result.source, "fallback")
         self.assertNotIn(result.attach[0], (self.ttml, self.lights, self.shell))
-
-    def test_a_slow_haiku_never_blocks_the_turn(self):
-        async def slow(self_, prompt):
-            await asyncio.sleep(5)
-            return "{}"
-        with mock.patch.object(threads.Quick, "ask", slow):
-            db.set_setting("threads.pick_timeout", "0.2")
-            started = time.monotonic()
-            result = asyncio.run(threads.pick("export the TTML lyrics"))
-        self.assertLess(time.monotonic() - started, 1.5)
-        self.assertEqual(result.source, "fallback")
-
-    def test_spoken_turns_get_the_shorter_timeout(self):
-        seen = {}
-
-        async def slow(self_, prompt):
-            seen["prompt"] = prompt
-            await asyncio.sleep(5)
-        db.set_setting("threads.pick_timeout", "4")
-        db.set_setting("threads.pick_timeout_voice", "0.2")
-        with mock.patch.object(threads.Quick, "ask", slow):
-            started = time.monotonic()
-            asyncio.run(threads.pick("export the TTML lyrics", spoken=True))
-        self.assertLess(time.monotonic() - started, 1.5)
-        self.assertIn("spoken", seen["prompt"])
-
-    def test_a_spoken_line_never_waits_on_haiku(self):
-        async def slow(self_, prompt):
-            await asyncio.sleep(5)
-            return "{}"
-
-        async def run():
-            started = time.monotonic()
-            result = await threads.pick("export the TTML lyrics", spoken=True)
-            waited = time.monotonic() - started
-            late = result.late
-            late.cancel()
-            return result, waited, late
-
-        with mock.patch.object(threads.Quick, "ask", slow):
-            result, waited, late = asyncio.run(run())
-        self.assertLess(waited, 0.5)
-        self.assertEqual(result.source, "fallback")
-        self.assertEqual(result.attach, [self.ttml])
-        self.assertIsNotNone(late)
 
     def test_off_and_standby_pick_nothing(self):
         db.set_setting("threads.enabled", "off")
@@ -217,7 +187,7 @@ class TestAssemble(Case):
         with db._lock:
             db._conn.execute("UPDATE messages SET meta = json_set(meta, '$.backend', 'claude') WHERE role = 'assistant' AND text = 'Off.'")
             db._conn.commit()
-        text = threads.assemble(threads.Pick(relevant=[self.lights], attach=[self.lights], source="haiku"), said="why so blue", held=self.lights)
+        text = threads.assemble(threads.Pick(relevant=[self.lights], attach=[self.lights], source="jev"), said="why so blue", held=self.lights)
         self.assertIn("Made all lights blue", text)
         self.assertNotIn("Off.", text)
 
@@ -225,7 +195,7 @@ class TestAssemble(Case):
         for n in range(5):
             self.turn(f"TTML detail number {n} " + "x" * 300, "Noted " + "y" * 200, self.ttml, ago=600 - n)
         self.turn("lights off", "Off, sir.", self.lights, ago=300)
-        result = threads.Pick(relevant=[self.lights], attach=[self.lights], source="haiku")
+        result = threads.Pick(relevant=[self.lights], attach=[self.lights], source="jev")
         text = threads.assemble(result, said="lights on")
         self.assertIn("Room lights", text)
         self.assertNotIn("TTML detail", text)
@@ -234,7 +204,7 @@ class TestAssemble(Case):
 
     def test_minimal_turns_get_only_the_state(self):
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
-        result = threads.Pick(relevant=[self.lights], attach=[self.lights], minimal=True, source="haiku")
+        result = threads.Pick(relevant=[self.lights], attach=[self.lights], minimal=True, source="jev")
         text = threads.assemble(result, said="lights on", lamps_line="Room now: corner lamp off.")
         self.assertIn("Room now", text)
         self.assertNotIn("Off, sir", text)
@@ -243,7 +213,7 @@ class TestAssemble(Case):
         for n in range(12):
             self.turn("TTML " + "a" * 400, "b" * 400, self.ttml, ago=900 - n)
             self.turn("shell " + "c" * 400, "d" * 400, self.shell, ago=800 - n)
-        result = threads.Pick(relevant=[self.ttml, self.shell, self.lights], attach=[self.ttml], source="haiku")
+        result = threads.Pick(relevant=[self.ttml, self.shell, self.lights], attach=[self.ttml], source="jev")
         text = threads.assemble(result, said="go on", max_chars=1500)
         self.assertLessEqual(len(text), 1500)
         self.assertIn("TTML lyrics tool", text)
@@ -251,7 +221,7 @@ class TestAssemble(Case):
 
     def test_held_thread_is_not_repeated(self):
         self.turn("TTML step one", "Done step one.", self.ttml, ago=60, backend="claude")
-        result = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        result = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="jev")
         self.assertIn("Done step one", threads.assemble(result, said="next"))
         held = threads.assemble(result, said="next", held=self.ttml)
         self.assertNotIn("Done step one", held)
@@ -259,14 +229,14 @@ class TestAssemble(Case):
 
     def test_facts_only_when_asked(self):
         db.add_fact("His sister lives on Nørrebrogade 12", ["family"])
-        plain = threads.assemble(threads.Pick(relevant=[], attach=[self.shell], source="haiku"), said="where does my sister live")
+        plain = threads.assemble(threads.Pick(relevant=[], attach=[self.shell], source="jev"), said="where does my sister live")
         self.assertNotIn("Nørrebrogade", plain or "")
-        wanted = threads.assemble(threads.Pick(relevant=[], attach=[self.shell], memory=True, source="haiku"), said="where does my sister live")
+        wanted = threads.assemble(threads.Pick(relevant=[], attach=[self.shell], memory=True, source="jev"), said="where does my sister live")
         self.assertIn("Nørrebrogade", wanted)
 
     def test_last_turn_on_another_thread_rides_along(self):
         self.turn("dim the screen", "Dimmed the screen.", self.shell, ago=20)
-        text = threads.assemble(threads.Pick(relevant=[self.lights], attach=[self.lights], source="haiku"), said="then the lights")
+        text = threads.assemble(threads.Pick(relevant=[self.lights], attach=[self.lights], source="jev"), said="then the lights")
         self.assertIn("Just before:", text)
         self.assertIn("Dimmed the screen", text)
 
@@ -362,6 +332,86 @@ class FakeSession:
     async def prime(self, model):
         self.primed = model
         return True
+
+
+class TestTidyUp(Case):
+    """The one pass behind the conversation: titles, descriptors, and lines nobody was sure of."""
+
+    def setUp(self):
+        super().setUp()
+        threads._unsure.clear()
+        self.addCleanup(threads._unsure.clear)
+
+    def tidy(self, answer):
+        seen = []
+
+        async def ask(prompt):
+            seen.append(prompt)
+            return answer(prompt) if callable(answer) else json.dumps(answer)
+
+        with mock.patch.object(threads.quick_describe, "ask", ask):
+            return asyncio.run(threads.tidy_up()), seen
+
+    def test_every_thread_that_moved_on_is_described_in_one_call(self):
+        self.turn("lights off", "Off, sir.", self.lights)
+        self.turn("export the lyrics", "Exported.", self.ttml)
+        done, seen = self.tidy({"threads": {self.lights: ["Room lamps", "The lamps are off"], self.ttml: ["", "The export is done"]}, "moves": {}})
+        self.assertEqual((done, len(seen)), (2, 1))
+        self.assertEqual((db.get_thread(self.lights)["title"], db.get_thread(self.lights)["descriptor"]), ("Room lamps", "The lamps are off"))
+        self.assertEqual(self.tidy({})[1], [], "nothing moved on since")
+
+    def test_a_title_he_gave_stays(self):
+        db.update_thread(self.lights, title="My lamps", named=1)
+        self.turn("lights off", "Off, sir.", self.lights)
+        self.tidy({"threads": {self.lights: ["Other", "The lamps are off"]}})
+        self.assertEqual(db.get_thread(self.lights)["title"], "My lamps")
+
+    def unsure(self, said="the hallway one too"):
+        user, reply = self.turn(said, "Done, sir.", self.ttml)
+        threads.attach_message(user, threads.Pick(attach=[self.ttml], source="fallback"))
+        return user, reply
+
+    def test_a_line_nobody_was_sure_of_can_move(self):
+        user, reply = self.unsure()
+        _, seen = self.tidy({"threads": {}, "moves": {"1": self.lights}})
+        self.assertIn("1. (unsure)", seen[0])
+        self.assertEqual([db.get_message(i)["meta"]["threads"] for i in (user, reply)], [[self.lights], [self.lights]])
+        self.assertFalse(threads._unsure)
+
+    def test_a_line_that_was_sure_never_moves(self):
+        user, _ = self.turn("lights off", "Off, sir.", self.lights)
+        self.tidy({"threads": {}, "moves": {"1": self.ttml}})
+        self.assertEqual(db.get_message(user)["meta"]["threads"], [self.lights])
+
+    def test_a_line_he_moved_himself_never_moves_again(self):
+        user, _ = self.unsure()
+        threads.retag([user], set_to=[self.shell])
+        self.tidy({"threads": {}, "moves": {"1": self.lights}})
+        self.assertEqual(db.get_message(user)["meta"]["threads"], [self.shell])
+
+    def test_a_thread_left_empty_is_put_away(self):
+        made = threads.create("Hallway one too")
+        user, reply = self.turn("the hallway one too", "Done, sir.", made)
+        threads.attach_message(user, threads.Pick(attach=[made], source="fallback"))
+        self.tidy({"threads": {}, "moves": {"1": self.lights}})
+        self.assertEqual(db.get_thread(made)["state"], "archived")
+
+    def test_a_failed_pass_tries_again_later(self):
+        self.turn("lights off", "Off, sir.", self.lights)
+        with self.assertRaises(ValueError):
+            self.tidy(lambda prompt: "sorry")
+        self.assertEqual(self.tidy({"threads": {}})[0], 1)
+
+    def test_it_waits_half_an_hour_and_less_after_a_new_thread(self):
+        threads._worker["at"] = 0.0
+        began = time.time()
+        for thread in (self.ttml, self.lights, self.shell):
+            db.update_thread(thread, descriptor="known")
+        threads._worker["at"] = began - 60
+        self.addCleanup(threads._worker.update, at=0.0)
+        self.assertAlmostEqual(threads._tidy_at(began), began - 60 + threads.DESCRIBE_EVERY_S, delta=2)
+        threads.create("Brand new")
+        self.assertLess(threads._tidy_at(began), began + threads.DESCRIBE_NEW_S + 2)
 
 
 class TestLanes(unittest.TestCase):
@@ -473,7 +523,7 @@ class TestApi(Case):
 
     def test_chat_files_the_turn_and_returns_the_threads(self):
         async def fake_ask(conv, text, **kwargs):
-            threads.attach_message(kwargs.get("message_id"), [self.ttml])
+            threads.attach_message(kwargs.get("message_id"), threads.Pick(attach=[self.ttml], source="jev"))
             return brains.Turn(text="sure", backend="claude", threads=[self.ttml])
         with mock.patch.object(brains, "ask", fake_ask):
             data = self.client.post("/v1/chat", headers=HEADERS, json={"text": "more TTML", "client_id": "c1"}).json()
@@ -489,35 +539,33 @@ class TestAskUsesThreads(Case):
         super().setUp()
         db.set_setting("memory.rolling", "off")
 
-    def run_ask(self, text, message_id=None, machine=False, haiku=None):
+    def run_ask(self, text, message_id=None, machine=False, picked=None):
         db.set_setting("brain.backend", "claude")
-        db.set_setting("jev.enabled", "off")
         sent = {}
 
         async def fake_claude(conv, message, images, on_step, decision=None, session=None):
             sent["text"], sent["session"] = message, session
             return brains.Turn(text="Done.", backend="claude")
 
-        async def ask_haiku(self_, prompt):
-            if haiku is None:
-                raise RuntimeError("off")
-            return json.dumps(haiku)
+        def jev_says(said, origin, card="", labels=(), machine=False, extra=None):
+            sent["asked"] = extra
+            return jev_pick(picked, extra) if picked and not machine else None
 
         with mock.patch.object(brains, "run_claude", fake_claude), \
-             mock.patch.object(threads.Quick, "ask", ask_haiku), \
+             mock.patch.object(brains, "jev_answer", jev_says), \
              mock.patch.object(brains, "STATE", self.folder), \
              mock.patch.object(route, "LOG", self.folder / "route.jsonl"), \
              mock.patch.object(brains, "ClaudeSession", FakeSession), \
-             mock.patch.object(brains.lockguard, "for_turn", return_value=brains.lockguard.Guard() if hasattr(brains.lockguard, "Guard") else mock.Mock(line="", restricted=False)):
+             mock.patch.object(brains.lockguard, "for_turn", return_value=brains.lockguard.Guard()):
             turn = asyncio.run(brains.ask("main", text, origin="t3 watcher" if machine else "telegram", message_id=message_id, machine=machine))
         return turn, sent
 
     def test_machine_turns_make_no_threads_and_keep_the_lane(self):
         before = len(db.list_threads())
-        turn, sent = self.run_ask("[t3 event] The thread Login fix finished", machine=True,
-                                  haiku={"r": [], "a": [], "n": ["Login fix", "x"], "m": False, "f": False})
+        turn, sent = self.run_ask("[t3 event] The thread Login fix finished", machine=True)
         self.assertEqual(len(db.list_threads()), before)
         self.assertEqual(turn.threads, [])
+        self.assertNotIn(threads.STRAND, sent["asked"] or {})
         self.assertIsNotNone(sent["session"])
 
     def test_a_failed_pick_gets_the_old_recap(self):
@@ -529,36 +577,18 @@ class TestAskUsesThreads(Case):
         self.assertEqual(turn.threads, [])
 
     def test_a_turn_carries_only_its_thread_and_files_the_message(self):
-        db.set_setting("brain.backend", "claude")
-        db.set_setting("jev.enabled", "off")
         for n in range(6):
             self.turn(f"TTML detail {n}", f"ttml reply {n}", self.ttml, ago=900 - n)
         self.turn("lights off", "Off, sir.", self.lights, ago=400)
         said = db.add_message("telegram", "user", "turn on my lights and make them warm", None)
-        sent = {}
-
-        async def fake_claude(conv, text, images, on_step, decision=None, session=None):
-            sent["text"] = text
-            sent["session"] = session
-            return brains.Turn(text="Done.", backend="claude")
-
-        async def haiku(self_, prompt):
-            return json.dumps({"r": [self.lights], "a": [self.lights], "n": None, "m": False, "f": False})
-
-        with mock.patch.object(brains, "run_claude", fake_claude), \
-             mock.patch.object(threads.Quick, "ask", haiku), \
-             mock.patch.object(brains, "STATE", self.folder), \
-             mock.patch.object(route, "LOG", self.folder / "route.jsonl"), \
-             mock.patch.object(brains, "ClaudeSession", FakeSession), \
-             mock.patch.object(brains.lockguard, "for_turn", return_value=brains.lockguard.Guard() if hasattr(brains.lockguard, "Guard") else mock.Mock(line="", restricted=False)):
-            turn = asyncio.run(brains.ask("main", "turn on my lights and make them warm", origin="telegram", message_id=said))
+        turn, sent = self.run_ask("turn on my lights and make them warm", message_id=said, picked=self.lights)
         self.assertEqual(turn.threads, [self.lights])
         self.assertIn("Room lights", sent["text"])
         self.assertNotIn("TTML detail", sent["text"])
         self.assertEqual(db.get_message(said)["meta"]["threads"], [self.lights])
         self.assertIsNotNone(sent["session"])
         usage = [json.loads(line) for line in (self.folder / "usage.jsonl").read_text().splitlines()]
-        self.assertEqual(usage[-1]["pick"]["source"], "haiku")
+        self.assertEqual(usage[-1]["pick"]["source"], "jev")
 
 
 if __name__ == "__main__":

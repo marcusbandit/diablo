@@ -2492,7 +2492,7 @@ def coach_last_line():
 
 
 def coach_bank():
-    """The practice lines Haiku wrote, oldest first."""
+    """The practice lines Opus wrote, oldest first."""
     with _lock:
         return [json.loads(row["item"]) for row in _conn.execute("SELECT item FROM coach_bank ORDER BY added, line")]
 
@@ -2505,7 +2505,7 @@ def coach_bank_add(items, now):
 
 
 def coach_aids():
-    """The example sentences and memory aids Haiku wrote, {word: aid}."""
+    """The example sentences and memory aids Opus wrote, {word: aid}."""
     with _lock:
         return {row["word"]: json.loads(row["aid"]) for row in _conn.execute("SELECT word, aid FROM coach_aids")}
 

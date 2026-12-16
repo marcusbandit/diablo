@@ -739,10 +739,10 @@ tall as the longest description needs. They linger 120 s after the last beat, an
 once when the question is settled in any way: an option picked in any app, an answer in his own
 words, cancel_question, a newer ask_user, or expiry. A line from him that does not answer the
 question leaves them up: hub/answering.py judges every line he says or types while a question is
-open (rules for a number, a label, "give me a moment" or "what does option two mean?", then a
-quick Haiku call within `questions.judge_timeout`, 2.5 s, for the rest). A pick or a real answer
+open (rules for a number, a label, "give me a moment" or "what does option two mean?", then
+Jev within `questions.judge_timeout`, 2.5 s, for the rest; a pick he is not sure of is never taken, and one that approves, buys, merges or sends needs him surer still). A pick or a real answer
 in his own words is recorded on the question; a defer, a question about the options, another
-subject, or a judge that timed out keeps the question open, and the brain's turn says so. Every beat carries the question and its conversation in its screen item's
+subject, or a line he was not sure of keeps the question open, and the brain's turn says so. Every beat carries the question and its conversation in its screen item's
 `source`, so the hub finds the cards by question in the screen store, even after a restart or
 after on_screen drew them again; the brain never has to hide them by hand.
 

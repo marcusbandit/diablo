@@ -28,10 +28,10 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
    the recipient, on mail from GitHub that passed DMARC: his CI runs, his own comments), and machine mail in Spam.
 4. Everything else gets one call to the logged-in `claude` CLI: a category, `important`, a one line summary
    and `due`, the moment he must act by. No tools, no MCP, no session kept, structured output. Who wrote it
-   picks the model. A person (no list or bulk headers, not a no reply address), a `priority` sender or an
-   `agent` gets Opus on medium (`mail.model.priority`). Machine mail gets Haiku on high
-   (`mail.model.default`), and when Haiku calls it important, Opus sorts it again and its answer stands.
-   Spam goes to Haiku first whoever wrote it, since junk there looks personal.
+   picks the setting. A person (no list or bulk headers, not a no reply address), a `priority` sender or an
+   `agent` gets `mail.model.priority`; machine mail and Spam get `mail.model.default`. Both are Opus on medium. When
+   the two are set to different models, a mail the default one calls important is sorted again by the other, whose answer stands.
+   No mail goes to Jev or any other service to be sorted (#790).
    No Sonnet and no low effort anywhere. No API key: it is the same subscription login as the brain.
 5. Important mail goes to the app (hub/deliver.py, a message in the main conversation that pings the
    phone; Telegram too only with `delivery.telegram` set to `all`) with the deadline on top when it has one, then one line and a link that

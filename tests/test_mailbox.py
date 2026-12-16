@@ -159,12 +159,12 @@ class TestSorting(MailCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(mailbox.query("SELECT * FROM mails"), [])
 
-    def test_machine_mail_is_sorted_by_haiku_on_high_without_a_ping(self):
+    def test_machine_mail_is_sorted_by_opus_without_a_ping(self):
         self.baseline()
         self.inbox.add("rosado", 2, "shop@shop.example", "Sale", extra=BULK)
         self.verdicts["Sale"] = {"category": "promotions"}
         self.poll()
-        self.assertEqual(self.calls, [("sort", "haiku", "high")])
+        self.assertEqual(self.calls, [("sort", "opus", "medium")])
         row = mailbox.recent()[0]
         self.assertEqual((row["category"], row["important"], row["account"]), ("promotions", 0, "rosado"))
         self.assertEqual(self.pings, [])
@@ -223,16 +223,25 @@ class TestTelling(MailCase):
         super().setUp()
         settings.set_setting("mail.quiet_hours", "0-0")
 
-    def test_a_person_gets_opus_and_machine_mail_haiku_calls_important_gets_a_second_opinion(self):
+    def test_important_machine_mail_is_read_once_when_both_models_are_the_same(self):
+        self.baseline()
+        self.inbox.add("gmail", 2, "bank@bank.example", "Card blocked", extra=BULK)
+        self.verdicts["Card blocked"] = {"category": "money", "important": True, "summary": "Your card is blocked"}
+        self.poll()
+        self.assertEqual(self.calls, [("sort", "opus", "medium")])
+        self.assertEqual(len(self.pings), 1)
+
+    def test_machine_mail_another_model_calls_important_gets_a_second_opinion(self):
+        settings.set_setting("mail.model.default", "sonnet")
         self.baseline()
         self.inbox.add("gmail", 2, "anna@example.com", "Lunch?")
         self.inbox.add("gmail", 3, "news@shop.example", "Last chance", extra=BULK)
         self.verdicts["Last chance"] = {"category": "promotions", "important": True}
         self.second["Last chance"] = {"important": False}
         self.poll()
-        self.assertEqual(self.calls, [("sort", "opus", "medium"), ("sort", "haiku", "high"), ("sort", "opus", "medium")])
+        self.assertEqual(self.calls, [("sort", "opus", "medium"), ("sort", "sonnet", "medium"), ("sort", "opus", "medium")])
         self.assertEqual(self.pings, [])
-        self.assertEqual(mailbox.recent()[0]["model"], "haiku/high+opus/medium")
+        self.assertEqual(mailbox.recent()[0]["model"], "sonnet/medium+opus/medium")
 
     def test_his_own_github_activity_is_filed_without_a_model(self):
         self.baseline()
@@ -248,7 +257,7 @@ class TestTelling(MailCase):
         self.important(2, "Talk intro", folder=SPAM)
         self.inbox.add("gmail", 3, "deals@junk.example", "You won", folder=SPAM, extra=BULK)
         self.poll()
-        self.assertEqual(self.calls, [("sort", "haiku", "high"), ("sort", "opus", "medium")])
+        self.assertEqual(self.calls, [("sort", "opus", "medium")])
         self.assertIn("Gmail put this in Spam", self.pings[0][0])
         self.assertEqual(self.cards[0]["note"], "Gmail put this in Spam")
         self.assertEqual(len(self.pings), 1)

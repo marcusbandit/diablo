@@ -1,6 +1,6 @@
 """Replay real turns through the thread context offline and count tokens before and after.
 
-    python deploy/thread-replay.py migrate COPY.db          file a copy of the hub database into threads (Haiku, once)
+    python deploy/thread-replay.py migrate COPY.db          file a copy of the hub database into threads (Opus, once)
     python deploy/thread-replay.py count COPY.db TURNS.json  tokens per turn, measured before and assembled after
 
 COPY.db is a copy of diablo.db (VACUUM INTO), never the live one. TURNS.json comes from the

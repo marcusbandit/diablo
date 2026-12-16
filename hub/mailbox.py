@@ -3,8 +3,8 @@
 Runs inside the hub on diablo-pi, never on the standby. Mail comes in over IMAP through himalaya, read
 with --preview so nothing is marked read. Every model call is the logged-in claude CLI (the same
 subscription login the hub brain uses), one shot, no tools, structured output. Mail from a person,
-a priority address or an agent gets Opus; automated mail gets Haiku, and Opus looks again at anything
-Haiku calls important. Spam is read too, so a real person Gmail misfiled is not lost.
+a priority address or an agent gets mail.model.priority, automated mail mail.model.default; both are Opus
+at medium effort unless he sets another. Mail is never sent to Jev or any other service to be sorted. Spam is read too, so a real person Gmail misfiled is not lost.
 
 An important mail pings once, and once more when it is still unread hours later or close to its
 deadline. The brain hears about unread important mail in its next turn, so Diablo says it out loud.
@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from . import claudeauth, events, localenv, mailack, mailnews, parcels, settings, standing
+from . import claudeauth, events, localenv, mailack, mailnews, models, parcels, settings, standing
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +54,8 @@ DEFAULTS = {
     "mail.priority": localenv.get("DIABLO_MAIL_AGENT"),
     "mail.autoreply": localenv.get("DIABLO_MAIL_AGENT"),
     "mail.names": f"{localenv.get('DIABLO_MAIL_AGENT')}=Jorbis" if localenv.get("DIABLO_MAIL_AGENT") else "",
-    "mail.model.default": "haiku",
-    "mail.effort.default": "high",
+    "mail.model.default": "opus",
+    "mail.effort.default": "medium",
     "mail.model.priority": "opus",
     "mail.effort.priority": "medium",
     "mail.model.reply": "opus",
@@ -544,7 +544,7 @@ def think(system, prompt, schema, model, effort, timeout=180):
     """One structured answer from the logged-in claude CLI. No tools, no MCP, no session kept."""
     argv = [
         claude_bin(), "-p",
-        "--model", model,
+        "--model", models.current(model),
         "--effort", effort,
         "--tools", "",
         "--strict-mcp-config",
@@ -588,7 +588,7 @@ def rule_verdict(category, summary):
 
 
 def tier_of(level, machine, in_spam=False):
-    """Spam is mostly junk from addresses that look personal, so there only Haiku's important gets Opus."""
+    """Spam is mostly junk from addresses that look personal, so it goes to the default model like a machine's mail."""
     if level in ("agent", "priority"):
         return "priority"
     return "default" if machine or in_spam else "priority"
@@ -596,7 +596,7 @@ def tier_of(level, machine, in_spam=False):
 
 def sort_mail(sender, headers, body, level, in_spam=False):
     """Who wrote it decides the model: a person, a priority address or an agent gets the priority model, a
-    machine the default one. When the default model calls a mail important, the priority model decides."""
+    machine the default one. When the default model calls a mail important and the priority one is another, that one decides."""
     machine = automated(headers, sender)
     tier = tier_of(level, machine, in_spam)
     system = SORT_SYSTEM
@@ -615,8 +615,9 @@ def sort_mail(sender, headers, body, level, in_spam=False):
     model, effort = setting(f"mail.model.{tier}"), setting(f"mail.effort.{tier}")
     verdict = think(system, prompt, SORT_SCHEMA, model, effort)
     used = f"{model}/{effort}"
-    if tier == "default" and verdict.get("important"):
-        model, effort = setting("mail.model.priority"), setting("mail.effort.priority")
+    second = setting("mail.model.priority"), setting("mail.effort.priority")
+    if tier == "default" and verdict.get("important") and second != (model, effort):
+        model, effort = second
         verdict = think(system, prompt, SORT_SCHEMA, model, effort)
         used += f"+{model}/{effort}"
     verdict["category"] = verdict.get("category") if verdict.get("category") in CATEGORIES else "other"

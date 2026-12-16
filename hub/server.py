@@ -3841,6 +3841,7 @@ def split_personas():
 async def on_startup():
     db.init(DB_PATH)
     if not standby.is_standby():
+        await asyncio.to_thread(app_settings.retire_models)
         await asyncio.to_thread(split_personas)
         await asyncio.to_thread(brains.light_sessions)
     await asyncio.to_thread(brains.ensure_skills)
@@ -3874,7 +3875,6 @@ async def on_startup():
         questions.listeners.append(choices.on_question)
     if duereminders.on_question not in questions.listeners:
         questions.listeners.append(duereminders.on_question)
-    answering_mod.watch(asyncio.get_running_loop())
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
     asyncio.create_task(watch.keep_links())

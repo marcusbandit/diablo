@@ -1,6 +1,5 @@
 """Expression cues (hub/cues.py): read once out of a reply, kept beside it, sent to Fish alone."""
 
-import asyncio
 import json
 import sqlite3
 import sys
@@ -13,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, cues, db, devices, fishaudio, intro, personas, pronunciation, sentences, server
+from hub import brains, charter, cues, db, devices, fishaudio, personas, pronunciation, sentences, server
 from hub import settings, standby, tts, usage, voiced
 from tests.test_fish_tts import FakeClient, FakeStream, fish_events, pcm
 from tests.test_speech_stream import read_events
@@ -105,7 +104,7 @@ class TestCatalogue(unittest.TestCase):
         import re
 
         for persona in (personas.DIABLO, personas.MILIM):
-            for name in re.findall(r"\[([^\]]+)\]", cues.section(persona) + intro.CUES[persona]):
+            for name in re.findall(r"\[([^\]]+)\]", cues.section(persona)):
                 self.assertTrue(cues.read(f"[{name}] x") == "x", name)
                 self.assertTrue(all(cues.allowed(cues.BY_ID[i], persona) for i in cues.used(cues.read(f"[{name}] x"))), name)
 
@@ -207,17 +206,6 @@ class TestTurn(unittest.TestCase):
             self.assertEqual([h[0] for h in heard], ["The lights are off.", "Good night, sir."])
             self.assertEqual([h[0].expressive for h in heard], ["[satisfied] The lights are off.", "[break] Good night, sir."])
             self.assertEqual((result.text, result.text.expressive), ("The lights are off. Good night, sir.", text))
-
-    def test_a_pair_in_the_quick_line_goes_whole(self):
-        line = intro.tidy("<whisper>On it</whisper>, sir.")
-        self.assertEqual((str(line), line.expressive), ("On it, sir.", "On it, sir."))
-
-    def test_the_quick_line_keeps_the_cue_it_opens_with(self):
-        line = intro.tidy('"[curious] Looking into it."')
-        self.assertEqual((line, line.expressive), ("Looking into it.", "[curious] Looking into it."))
-        self.assertEqual(intro.tidy("[curious]"), "")
-        for persona in (personas.DIABLO, personas.MILIM):
-            self.assertNotIn("{cues}", intro.system(persona))
 
 
 class HubCase(unittest.TestCase):

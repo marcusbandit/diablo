@@ -4,22 +4,21 @@ Every message in the main conversation carries the ids of the threads it belongs
 meta.threads, one or more. A thread has a short title and a one line descriptor of what
 has happened in it. The chat stays one long stream; the ids say which strands it holds.
 
-Per turn, on the hot path, pick() decides which threads the new line touches:
+Per turn, on the hot path, open_pick() and close_pick() decide which threads the new line touches:
 
     an explicit command      "new thread about X", "back to the X thing": read here, instantly
     a short follow-up        "yes do it", "100", "make it bigger" right after a turn: that turn's thread
-    otherwise                one Haiku call through a pre-spawned claude process: the line, an
-                             index of the open threads and the last three turns in, strict JSON out
-    timeout or failure       keyword overlap with the descriptors, else the last turn's thread
-    a spoken line            never waits on Haiku: the line above it at once, Haiku's answer refiles it late
+    otherwise                Jev, in the call he already gets for the line (hub/jev.py decide): which of the open
+                             threads, by title alone, or a new one. Only a sure answer counts
+    unsure, slow or off      keyword overlap with the descriptors, else the last turn's thread, else a new one
 
 assemble() then builds the only history the brain gets for the turn: the picked threads'
 descriptors and last turns, a few always-true lines (lamps, running T3 threads) and stored
 facts only when the line needs them, marked as retrieved data.
 
-Off the hot path: descriptors and titles are refreshed by a background Haiku pass after a
-turn (touched), and the old history is filed once in batches (migrate). Corrections come
-from Marcus through the API (tag, merge, split, rename, archive) and are stored as they are;
+Off the hot path: one Opus pass for every thread that moved on (tidy_up), at most every half hour and a few minutes
+after a new thread, refreshes titles and descriptors and refiles the lines nobody was sure of. The old history is
+filed once in batches (migrate). Corrections come from Marcus through the API (tag, merge, split, rename, archive) and are stored as they are;
 nothing is learned from them beyond the assignment itself.
 """
 
@@ -34,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, personas, settings, standby
+from . import brain, claudeauth, context, db, events, models, personas, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -70,24 +69,20 @@ NEW_RE = re.compile(r"^\W*(?:(?:hey|ok|okay)\s+)?(?:diablo\W+)?(?:let'?s\s+|plea
 BACK_RE = re.compile(r"\b(?:back to|return to|go back to|switch back to|continue with) (?:the |our |my |that )?(?P<what>[^.?!,\n]+?)\s+(?:thing|chat|topic|stuff|conversation)\b", re.I)
 WORD_RE = re.compile(r"[a-z0-9æøå][a-z0-9æøå'+-]*")
 
-PICK_SYSTEM = """You file each new line Marcus says to his assistant Diablo under conversation threads, and pick which threads' history Diablo needs to answer it. Reply at once with one line of JSON and nothing else:
-{"r":[ids whose history is needed],"a":[ids to file the line under],"n":null or ["short title","one line saying what the new thread is about"],"m":true or false,"f":true or false}
-r: the threads the line talks about or continues, at most three, usually one.
-a: the threads the line belongs to, usually the same as r. Leave it empty when only the new thread fits; the new thread is added for you.
-n: only when nothing in the index covers the line. Titles are two to five plain words.
-m: true when the line needs no earlier context at all, like a light switch, the time, a status check, restarting an app, a greeting.
-f: true when the answer needs his stored facts or notes, like a preference, an address or something he asked Diablo to remember.
-A short follow-up like "yes", "do it", "100" or "make it bigger" belongs to the thread of the turn it follows. A line that names a different thing starts or joins that thing's thread, even a minute later. An explicit "new thread" or "back to X" from him wins.
-Examples, with t1 a TTML lyrics tool thread and t2 the room lights thread:
-quickly turn on my lights -> {"r":["t2"],"a":["t2"],"n":null,"m":true,"f":false}
-and make the export use the album art too -> {"r":["t1"],"a":["t1"],"n":null,"m":false,"f":false}
-open up banditshell and restart it -> {"r":[],"a":[],"n":["Banditshell","Restarting and tending the banditshell desktop shell"],"m":true,"f":false}
-what is my sister's address again -> {"r":[],"a":[],"n":["Family addresses","Looking up addresses of his family"],"m":false,"f":true}"""
+STRAND, ALONE, FACTS = "strand", "strand_alone", "strand_facts"
+NEW_STRAND = "new"
+STRAND_SURE = 0.6
+NEW_SURE = 0.7
+ASIDE_SURE = 0.7
+DESCRIBE_EVERY_S = 1800
+DESCRIBE_NEW_S = 300
+DESCRIBE_THREADS = 12
+DESCRIBE_TURNS = 4
 
-DESCRIBE_SYSTEM = """You keep the index of a conversation thread between Marcus and his assistant Diablo. Given the thread's current title and descriptor and its latest turns, reply at once with one line of JSON and nothing else:
-{"t":"title","d":"descriptor"}
-t: two to five plain words naming the thread's subject. Keep the current title unless it is wrong or empty.
-d: one line, at most 25 words, saying what has happened in the thread so far and where it stands now. Plain words, no dashes, no quotes from him."""
+DESCRIBE_SYSTEM = """You keep the index of the threads in the conversation between Marcus and his assistants Diablo and Milim. A thread is one strand of subject. You get the threads that moved on, each with its title, its descriptor and its latest turns, then the titles of the other threads. Reply at once with one JSON object and nothing else:
+{"threads":{"<thread id>":["title","descriptor"],...},"moves":{"<turn number>":"<thread id>" or ["title","descriptor"],...}}
+threads: every thread you were given. title: two to five plain words naming the thread's subject; keep the current one unless it is wrong or only repeats his words. descriptor: one line, at most 25 words, saying what has happened in the thread so far and where it stands now. Plain words, no dashes, no quotes from him.
+moves: only turns marked (unsure), and only those that plainly belong in another thread: its id, or a title and a descriptor when none fits. Leave a turn out when it is fine where it is. Usually moves is empty."""
 
 MIGRATE_SYSTEM = """You file old turns of the conversation between Marcus and his assistant Diablo into threads, one strand of subject each. Reply at once with one line of JSON and nothing else:
 {"turns":[[ids for turn 1],[ids for turn 2],...],"new":{"n1":["title","one line saying what happened in it"],...}}
@@ -113,7 +108,7 @@ def enabled():
 
 
 def model():
-    return str(settings.get("threads.model") or "claude-haiku-5-5")
+    return models.current(str(settings.get("threads.model") or models.OPUS))
 
 
 def new_id():
@@ -185,7 +180,7 @@ def best_match(text, threads, minimum=2):
 
 
 def index(text, now=None):
-    """The open threads Haiku sees: the most recent INDEX_MAX, plus older ones the line names."""
+    """The open threads a line is filed among: the most recent INDEX_MAX, plus older ones the line names."""
     open_threads = db.list_threads(("open",))
     shown = open_threads[:int(_num("threads.index_max", INDEX_MAX))]
     older = open_threads[len(shown):]
@@ -241,7 +236,6 @@ class Pick:
     memory: bool = False
     source: str = "off"
     ms: int = 0
-    late: object = None
 
     @property
     def lane(self):
@@ -265,35 +259,8 @@ def command(text):
     return None
 
 
-def parse_answer(raw, known):
-    """Haiku's JSON as (relevant, attach, new, minimal, memory); raises ValueError when it is not usable."""
-    text = str(raw or "")
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        raise ValueError("no json")
-    data = json.loads(text[start:end + 1])
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    pick = lambda key: [str(x) for x in (data.get(key) or []) if str(x) in known][:RELEVANT_MAX]
-    relevant, attach = pick("r"), pick("a")
-    new = data.get("n")
-    if new is not None:
-        if not isinstance(new, (list, tuple)) or not new or not str(new[0]).strip():
-            new = None
-        else:
-            new = {"title": clip(str(new[0]), TITLE_CHARS), "descriptor": clip(str(new[1]) if len(new) > 1 else "", DESCRIPTOR_CHARS)}
-    if not attach and not new:
-        attach = list(relevant)
-    if not attach and not new:
-        raise ValueError("files the line nowhere")
-    return relevant, attach, new, bool(data.get("m")), bool(data.get("f"))
-
-
-VOICE_PICK_WAIT_S = 0.0
-
-
 def fallback(text, shown, last):
-    """The pick when Haiku is off, slow or wrong: keyword overlap, else the last turn's thread, else a new one."""
+    """The pick when Jev is off, slow or unsure: keyword overlap, else the last turn's thread, else a new one."""
     match = best_match(text, shown)
     if match is not None:
         return Pick(relevant=[match["id"]], attach=[match["id"]], source="fallback")
@@ -301,13 +268,6 @@ def fallback(text, shown, last):
         thread = last["threads"][0]
         return Pick(relevant=[thread], attach=[thread], source="fallback")
     return Pick(new={"title": title_from(text), "descriptor": ""}, source="fallback")
-
-
-def pick_prompt(text, shown, recent, spoken):
-    lines = ["Threads, most recent first:", index_text(shown), "", "Last turns, newest last:"]
-    lines += [turn_brief(t) for t in reversed(recent)] or ["none"]
-    lines += ["", f"New line{' (spoken, a speech transcript)' if spoken else ''}: {clip(text, 600)}"]
-    return "\n".join(lines)
 
 
 def settle(pick):
@@ -326,84 +286,121 @@ def settle(pick):
     return pick
 
 
-async def pick(text, spoken=False, skip=None, now=None, wait=True, hint=None):
-    """Which threads this line touches. Never raises and never waits past the timeout.
+@dataclass
+class Opened:
+    """A line on its way to its threads: done when code alone knew them, else what Jev is asked about."""
+    text: str
+    done: Pick = None
+    shown: list = field(default_factory=list)
+    last: dict = None
+    started: float = 0.0
+
+
+def open_pick(text, skip=None, now=None, hint=None):
+    """What code alone can tell about which threads this line touches. Never raises.
 
     hint names the threads the line belongs to when the hub already knows, like an answer to a
     question, which goes where the question was asked."""
-    started = time.monotonic()
+    opened = Opened(text, started=time.monotonic())
     if not enabled():
-        return Pick(source="off")
+        opened.done = Pick(source="off")
+        return opened
     try:
         hinted = [t["id"] for t in (live(x) for x in hint or []) if t is not None]
+        found = None if hinted else command(text)
         if hinted:
-            return settle(Pick(relevant=hinted, attach=hinted, source="answer", ms=_ms(started)))
-        found = command(text)
-        if found and found[0] == "new":
-            return settle(Pick(new={"title": found[1], "descriptor": ""}, source="command", ms=_ms(started)))
-        if found and found[0] == "back":
+            opened.done = settle(Pick(relevant=hinted, attach=hinted, source="answer"))
+        elif found and found[0] == "new":
+            opened.done = settle(Pick(new={"title": found[1], "descriptor": ""}, source="command"))
+        elif found:
             thread = found[1]
             if thread["state"] != "open":
                 db.update_thread(thread["id"], state="open")
-            return settle(Pick(relevant=[thread["id"]], attach=[thread["id"]], source="command", ms=_ms(started)))
-        recent = last_turns(3, skip=skip, now=now)
-        follow = follow_up(text, recent[0] if recent else None, now)
-        if follow and live(follow) is not None:
-            return settle(Pick(relevant=[follow], attach=[follow], source="follow", ms=_ms(started)))
-        shown = index(text, now)
-        known = {t["id"] for t in shown}
-        call = asyncio.create_task(quick_pick.ask(pick_prompt(text, shown, recent, spoken)))
-        limit = _num("threads.pick_timeout_voice", VOICE_PICK_WAIT_S) if spoken else _num("threads.pick_timeout", 2.6)
-        done, _ = await asyncio.wait({call}, timeout=limit if wait else 0)
-        if call in done:
-            try:
-                relevant, attach, new, minimal, memory = parse_answer(call.result(), known)
-                return settle(Pick(relevant=relevant, attach=attach, new=new, minimal=minimal, memory=memory,
-                                   source="haiku", ms=_ms(started)))
-            except Exception as error:
-                logger.warning("thread pick fell back: %s", error)
-                call = None
-        result = settle(fallback(text, shown, recent[0] if recent else None))
-        result.ms = _ms(started)
-        result.late = call
-        result.known = known
-        return result
+            opened.done = settle(Pick(relevant=[thread["id"]], attach=[thread["id"]], source="command"))
+        else:
+            recent = last_turns(3, skip=skip, now=now)
+            opened.last = recent[0] if recent else None
+            follow = follow_up(text, opened.last, now)
+            if follow and live(follow) is not None:
+                opened.done = settle(Pick(relevant=[follow], attach=[follow], source="follow"))
+            else:
+                opened.shown = index(text, now)
+        if opened.done is not None:
+            opened.done.ms = _ms(opened.started)
     except Exception:
         logger.exception("thread pick failed")
-        return Pick(source="error", ms=_ms(started))
+        opened.done = Pick(source="error", ms=_ms(opened.started))
+    return opened
+
+
+def questions(opened):
+    """What Jev is asked beside the rest of the line, {} when there is nothing left to ask. He gets the titles of
+    the threads and nothing else of them."""
+    if opened is None or opened.done is not None or not opened.shown:
+        return {}
+    fresh = bool(opened.last) and opened.last["age"] <= context.related_s()
+    now_in = (opened.last.get("threads") or [None])[0] if fresh else None
+    strands = {f"s{n}": clip(t["title"], TITLE_CHARS) + (", the one he was just in" if t["id"] == now_in else "")
+               for n, t in enumerate(opened.shown, 1)}
+    return {
+        STRAND: {"type": "choice", "criteria": {**strands, NEW_STRAND: "none of these: a subject of its own"}, "instructions": (
+            "Which subject of the conversation the new line belongs to, by its title. A short follow-up belongs to the one he was just in")},
+        ALONE: {"type": "choice", "instructions": "Can the new line be answered without anything said earlier", "criteria": {
+            "yes": "it stands alone: a light switch, the time, a status check, restarting an app, a greeting",
+            "no": "what was said before could matter"}},
+        FACTS: {"type": "choice", "instructions": "Does the answer need something he once told the assistant to remember", "criteria": {
+            "yes": "it needs a stored fact or note about him: a preference, an address, a person, a habit",
+            "no": "it does not"}},
+    }
+
+
+def _says(answer, name, choice, sure):
+    return bool(answer) and answer.get(name) == choice and float(answer.get(f"{name}_confidence") or 0) >= sure
+
+
+def close_pick(opened, answer=None):
+    """The threads of the line, from what code knew or a sure answer of Jev, else the fallback. Never raises."""
+    if opened.done is not None:
+        return opened.done
+    try:
+        found = None
+        choice = str((answer or {}).get(STRAND) or "")
+        if _says(answer, STRAND, NEW_STRAND, NEW_SURE):
+            found = Pick(new={"title": title_from(opened.text), "descriptor": ""}, source="jev")
+        else:
+            for n, thread in enumerate(opened.shown, 1):
+                if choice == f"s{n}" and _says(answer, STRAND, choice, STRAND_SURE):
+                    found = Pick(relevant=[thread["id"]], attach=[thread["id"]], source="jev")
+        result = settle(found or fallback(opened.text, opened.shown, opened.last))
+        result.minimal = _says(answer, ALONE, "yes", ASIDE_SURE)
+        result.memory = _says(answer, FACTS, "yes", ASIDE_SURE)
+    except Exception:
+        logger.exception("thread pick failed")
+        result = Pick(source="error")
+    result.ms = _ms(opened.started)
+    opened.done = result
+    return result
+
+
+def pick(text, answer=None, skip=None, now=None, hint=None):
+    """Which threads this line touches, with Jev's answer to questions() when there is one."""
+    return close_pick(open_pick(text, skip, now, hint), answer)
 
 
 def _ms(started):
     return round((time.monotonic() - started) * 1000)
 
 
-async def settle_late(result, message_id):
-    """When Haiku answered after the fallback was used, file the message where Haiku put it."""
-    call = result.late
-    if call is None or message_id is None:
-        return
-    try:
-        raw = await asyncio.wait_for(call, timeout=30)
-        relevant, attach, new, minimal, memory = parse_answer(raw, getattr(result, "known", set()))
-    except Exception:
-        return
-    late = settle(Pick(relevant=relevant, attach=attach, new=new))
-    if set(late.attach) == set(result.attach) or not late.attach:
-        if new and late.new and late.new.get("id") not in late.attach:
-            db.update_thread(late.new["id"], state="archived")
-        return
-    await asyncio.sleep(3)
-    retag([message_id], add=late.attach, remove=result.attach, reason="late")
-    for thread_id in result.attach:
-        if thread_id not in late.attach and (db.thread_counts().get(thread_id) or {}).get("count", 0) == 0:
-            db.update_thread(thread_id, state="archived")
-    publish()
+_unsure = set()
 
 
-def attach_message(message_id, ids, now=None):
-    if message_id is None or not ids:
+def attach_message(message_id, picked, pair=False):
+    """Files his line under the threads picked for it. One nobody was sure of is looked at again by tidy_up."""
+    if message_id is None or not picked.attach:
         return
-    retag([message_id], add=ids, pair=False, reason="filed")
+    retag([message_id], add=picked.attach, pair=pair, reason="filed")
+    if picked.source == "fallback":
+        _unsure.add(int(message_id))
 
 
 def mark_active(ids, ts=None):
@@ -453,6 +450,8 @@ def retag(message_ids, add=(), remove=(), set_to=None, pair=True, reason="moved"
             if wanted != current:
                 changes[item["id"]] = wanted
                 mark_active(wanted, item["ts"])
+    if reason == "moved":
+        _unsure.difference_update(changes)
     if changes:
         db.set_message_threads(changes)
         logger.info("threads %s: %s", reason, changes)
@@ -470,6 +469,7 @@ def merge(source, target):
     for message in db.thread_messages(source, limit=100000):
         current = list((message["meta"] or {}).get("threads") or [])
         moved[message["id"]] = list(dict.fromkeys([target if x == source else x for x in current]))
+    _unsure.difference_update(moved)
     if moved:
         db.set_message_threads(moved)
     src = db.get_thread(source)
@@ -492,6 +492,7 @@ def split(thread_id, from_message, title):
     for message in run:
         current = list((message["meta"] or {}).get("threads") or [])
         changes[message["id"]] = list(dict.fromkeys([new if x == thread_id else x for x in current]))
+    _unsure.difference_update(changes)
     db.set_message_threads(changes)
     mark_active([new], run[-1]["ts"])
     touched({thread_id, new})
@@ -628,7 +629,8 @@ def executable():
 
 
 class Quick:
-    """One-shot Haiku calls through the claude CLI on the subscription.
+    """One-shot Opus calls through the claude CLI on the subscription, for what has to read or write text. A choice
+    between known things is Jev's (hub/jev.py).
 
     Each call gets a fresh process, so nothing carries over between calls and no
     transcript grows. With spare set, the next process is spawned as soon as the
@@ -641,11 +643,11 @@ class Quick:
         self.keep_spare = spare
         self.spare = None
         self.model = model
-        self.effort = effort
+        self.effort = effort or models.EFFORT
 
     def argv(self, binary):
         return [binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--model", self.model or model(), *(["--effort", self.effort] if self.effort else []),
+                "--model", models.current(self.model or model()), "--effort", self.effort,
                 "--system-prompt", self.system, "--tools", "", "--strict-mcp-config",
                 "--no-session-persistence", "--exclude-dynamic-system-prompt-sections", "--setting-sources", ""]
 
@@ -705,65 +707,126 @@ class Quick:
                     pass
 
 
-quick_pick = Quick(PICK_SYSTEM, spare=True)
 quick_describe = Quick(DESCRIBE_SYSTEM)
 quick_migrate = Quick(MIGRATE_SYSTEM)
 
-_dirty = set()
-_worker = {"task": None}
+_worker = {"task": None, "at": 0.0}
 
 
 def touched(ids):
-    """Threads whose descriptor should be refreshed soon, off the hot path."""
-    ids = {x for x in ids if x}
-    if not ids or not enabled():
+    """Threads moved on: their titles and descriptors are refreshed later, off the hot path."""
+    if not [x for x in ids if x] or not enabled():
         return
-    _dirty.update(ids)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
     if _worker["task"] is None or _worker["task"].done():
-        _worker["task"] = loop.create_task(_describe_loop())
+        _worker["task"] = loop.create_task(_tidy_later())
 
 
-async def _describe_loop():
-    await asyncio.sleep(_num("threads.describe_delay_s", 8))
-    while _dirty:
-        while busy():
-            await asyncio.sleep(3)
-        thread_id = _dirty.pop()
-        try:
-            await describe(thread_id)
-        except Exception as error:
-            logger.warning("could not describe thread %s: %s", thread_id, str(error)[:160])
+def _tidy_at(began):
+    soon, every = _num("threads.describe_new_s", DESCRIBE_NEW_S), _num("threads.describe_every_s", DESCRIBE_EVERY_S)
+    made = [t["created"] or 0 for t in db.list_threads(("open",), limit=DESCRIBE_THREADS) if not t["descriptor"]]
+    return max([_worker["at"], *made]) + soon if made else max(began + soon, _worker["at"] + every)
 
 
-def describe_prompt(thread, found):
-    lines = [f"Current title: {thread['title'] or 'none'}", f"Current descriptor: {thread['descriptor'] or 'none'}", "Latest turns, oldest first:"]
-    lines += [turn_brief(t) for t in reversed(found)]
-    return "\n".join(lines)
+async def _tidy_later():
+    """One pass when half an hour has gone by since the last, or a few minutes after a thread was made."""
+    began = time.time()
+    while (left := _tidy_at(began) - time.time()) > 0:
+        await asyncio.sleep(min(left, 60))
+    while busy():
+        await asyncio.sleep(3)
+    _worker["at"] = time.time()
+    try:
+        await tidy_up()
+    except Exception as error:
+        logger.warning("could not refresh the threads: %s", str(error)[:160])
 
 
-async def describe(thread_id):
-    thread = db.get_thread(thread_id)
-    if thread is None or thread["state"] != "open":
+def moved_on():
+    """[(thread, its latest turns, its newest message id)] for the open threads with turns their descriptor does not know."""
+    found = []
+    for thread in db.list_threads(("open",), limit=DESCRIBE_THREADS):
+        rows = db.thread_messages(thread["id"], limit=12)
+        if rows and rows[-1]["id"] > (thread["described_upto"] or 0):
+            found.append((thread, context.turns(limit=DESCRIBE_TURNS, rows=rows, horizon=float("inf")), rows[-1]["id"]))
+    return found
+
+
+def tidy_prompt(found):
+    """(the prompt, {turn number: its message ids} for the turns nobody was sure of)."""
+    lines, unsure = ["Threads that moved on:"], {}
+    number = 0
+    for thread, turns, _ in found:
+        lines += ["", f"{thread['id']} | {thread['title'] or 'none'} | {thread['descriptor'] or 'no descriptor yet'}"]
+        for turn in reversed(turns):
+            number += 1
+            mark = ""
+            if _unsure.intersection(turn["ids"]):
+                unsure[str(number)] = [i for i in turn["ids"]]
+                mark = " (unsure)"
+            lines.append(f"{number}.{mark} {turn_brief(turn)[2:]}")
+    shown = {thread["id"] for thread, _, _ in found}
+    others = [t for t in db.list_threads(("open",), limit=DESCRIBE_THREADS * 2) if t["id"] not in shown]
+    lines += ["", "Other threads:"] + ([f"{t['id']} | {t['title']}" for t in others] or ["none"])
+    return "\n".join(lines), unsure
+
+
+def _pair(value):
+    """(title, descriptor) from a pair in the answer, or None."""
+    if not isinstance(value, (list, tuple)) or not value or not str(value[0]).strip():
+        return None
+    return clip(str(value[0]), TITLE_CHARS), clip(str(value[1]) if len(value) > 1 else "", DESCRIPTOR_CHARS)
+
+
+def refile(number, where, unsure):
+    """Moves one turn nobody was sure of to the thread Opus names, or to a new one. A thread left empty is put away."""
+    ids = unsure.get(str(number))
+    made = _pair(where)
+    target = live(where) if isinstance(where, str) else None
+    if not ids or target is None and made is None:
         return False
-    rows = db.thread_messages(thread_id, limit=12)
-    if not rows or rows[-1]["id"] <= (thread["described_upto"] or 0):
+    before = {x for i in ids for x in ((db.get_message(i) or {}).get("meta") or {}).get("threads") or []}
+    to = target["id"] if target is not None else create(*made)
+    if to in before:
         return False
-    found = context.turns(limit=4, rows=rows, horizon=float("inf"))
-    raw = await asyncio.wait_for(quick_describe.ask(describe_prompt(thread, found)), timeout=60)
-    start, end = raw.find("{"), raw.rfind("}")
-    data = json.loads(raw[start:end + 1])
-    fields = {"described_upto": rows[-1]["id"]}
-    if str(data.get("d") or "").strip():
-        fields["descriptor"] = clip(data["d"], DESCRIPTOR_CHARS)
-    if not thread["named"] and str(data.get("t") or "").strip():
-        fields["title"] = clip(data["t"], TITLE_CHARS)
-    db.update_thread(thread_id, **fields)
-    publish()
+    retag(ids, set_to=[to], pair=False, reason="refiled")
+    left = db.thread_counts()
+    for thread_id in before:
+        if not (left.get(thread_id) or {}).get("count"):
+            db.update_thread(thread_id, state="archived")
     return True
+
+
+async def tidy_up():
+    """Titles and descriptors for every thread that moved on, and a second look at the lines nobody was sure of, in one
+    call. Returns how many threads it refreshed."""
+    found = moved_on()
+    if not found:
+        return 0
+    text, unsure = tidy_prompt(found)
+    raw = await asyncio.wait_for(quick_describe.ask(text), timeout=120)
+    data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    told = data.get("threads") if isinstance(data.get("threads"), dict) else {}
+    for thread, _, newest in found:
+        fields = {"described_upto": newest}
+        title, descriptor = _pair(told.get(thread["id"])) or ("", "")
+        if descriptor:
+            fields["descriptor"] = descriptor
+        now = db.get_thread(thread["id"])
+        if title and now is not None and not now["named"]:
+            fields["title"] = title
+        db.update_thread(thread["id"], **fields)
+    for number, where in (data["moves"].items() if isinstance(data.get("moves"), dict) else ()):
+        try:
+            refile(number, where, unsure)
+        except Exception:
+            logger.exception("could not refile turn %s", number)
+    _unsure.difference_update(i for ids in unsure.values() for i in ids)
+    publish()
+    return len(found)
 
 
 def migration():
@@ -826,8 +889,6 @@ def file_batch(batch, raw, shown):
             changes[message_id] = chosen
         mark_active(chosen, turn["ts"])
     db.set_message_threads(changes)
-    for thread_id in created.values():
-        _dirty.discard(thread_id)
     return max(changes) if changes else 0
 
 

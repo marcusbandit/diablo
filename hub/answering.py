@@ -8,9 +8,14 @@ desk, until he really answers it. Each line he says or types while one is open i
   is an answer in his own words. A short line that only asks for time
   ("give me a moment", "let me think", "hold on") and a question about the options ("what does
   option two mean?") are no answer, also at once.
-- model: anything else goes to a one-shot Haiku call that says pick (and which option), own (a
-  real answer in his own words) or no (he defers, asks about the options, or talks about
-  something else). It waits at most questions.judge_timeout seconds.
+- jev: anything else goes to Jev (hub/jev.py), who says which option he chooses, own (a real
+  answer in his own words) or no (he defers, asks about the options, or talks about something
+  else), and how sure he is. He gets the question, its options and the line, nothing else. It
+  waits at most questions.judge_timeout seconds.
+
+A choice counts only when Jev is sure of it (PICK_SURE, OWN_SURE), and surer still when a wrong yes could
+cost him: an approval, a purchase, a merge, a message (weighty). Anything below that is unsure, and
+unsure is never an answer.
 
 A pick or an answer in his own words is recorded on the question, which closes it and takes the
 cards down. Everything else, a timeout or a failed call included, leaves the question open and the
@@ -28,7 +33,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import answerwindow, personas, questions, settings, threads, waiting
+from . import answerwindow, jev, personas, questions, settings, waiting
 
 logger = logging.getLogger(__name__)
 
@@ -36,12 +41,16 @@ TIMEOUT_S = 2.5
 DEFER_WORDS = 14
 LINE_CHARS = 600
 
-SYSTEM = """You decide whether Marcus's newest line answers an open question that his assistant asked him with numbered options. Reply with one JSON object and nothing else:
-{"verdict": "pick", "options": [N]} when he chooses an option, by its number, its label, or a paraphrase of it (N counts from 1);
-{"verdict": "own"} when he gives a real answer to the question in his own words that is none of the options;
-{"verdict": "no"} when the line does not answer the question: he asks for time or says he is still thinking, he asks about the options or the question, or he talks about something else.
-His line is a speech to text transcript that often mishears names: a word that sounds like an option's label ("auto" for Ado) names that option.
-When you are unsure, say no."""
+PICK_SURE = 0.65
+OWN_SURE = 0.6
+NO_SURE = 0.7
+WEIGHTY_SURE = 0.9
+OWN, NO, SOME = "own", "no", "some"
+OWN_MEANS = "he really answers the question, but with something that is none of the options, or with a condition"
+NO_MEANS = "he does not answer it: he hesitates, asks for time, asks something back, only comments, or talks about something else"
+WEIGHTY_RE = re.compile(
+    r"\b(buy|order|pay|purchase|subscribe|book|merge|deploy|ship|release|publish|post|send|reply|delete|remove|erase|wipe|overwrite|cancel"
+    r"|install|uninstall|reboot|restart|shut ?down|root|sudo|approve|allow|live|køb|bestil|betal|slet|send)\w{0,3}\b", re.I)
 
 DEFER_RE = re.compile(
     r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)( more)?|(one|a|just a) (moment|minute|min|sec|second)"
@@ -111,7 +120,7 @@ NOT_RE = re.compile(r"\b(not|no|never|don'?t|dont|neither|nor|but|except|instead
 
 
 def by_rule(question, text, spoken=False):
-    """The verdict the rules alone can give, or None when the line needs the model. spoken: the line
+    """The verdict the rules alone can give, or None when the line needs Jev. spoken: the line
     came through speech to text, so an option named by sound counts (by_sound)."""
     choices, always = questions.parse_answer(question, text)
     if choices is not None:
@@ -136,74 +145,80 @@ def by_rule(question, text, spoken=False):
     return None
 
 
-def prompt(question, text):
-    lines = [f"Question: {questions._flat(question.get('question'), 400)}", "Options:"]
-    for index, option in enumerate(question.get("options") or []):
-        detail = questions._flat(option.get("description"), 160)
-        lines.append(f"{index + 1}. {questions._flat(option.get('label'), 80)}" + (f": {detail}" if detail else ""))
-    if question.get("multi"):
-        lines.append("He may pick more than one.")
-    lines.append(f"His line: {json.dumps(questions._flat(text, LINE_CHARS), ensure_ascii=False)}")
-    return "\n".join(lines)
+def weighty(question):
+    """Whether a wrong yes to this question could cost him: it approves or sets off something, or its words say so."""
+    said = [question.get("question")] + [option.get("label") for option in question.get("options") or []]
+    return bool(question.get("approval") or question.get("action") or WEIGHTY_RE.search(" ".join(str(each or "") for each in said)))
 
 
-def parse(raw, question):
-    """The model's verdict, or one of kind no when it said something else."""
-    found = re.search(r"\{.*\}", str(raw or ""), re.S)
-    if not found:
-        return Verdict("other", by="model")
-    try:
-        data = json.loads(found.group(0))
-    except ValueError:
-        return Verdict("other", by="model")
-    kind = str(data.get("verdict") or "").strip().lower()
-    if kind == "own":
-        return Verdict("own", by="model")
-    if kind != "pick":
-        return Verdict("other", by="model")
-    picked = data.get("options")
-    if picked is None and data.get("option") is not None:
-        picked = [data.get("option")]
+def _option(option):
+    detail = questions._flat(option.get("description"), 160)
+    return questions._flat(option.get("label"), 80) + (f" ({detail})" if detail else "")
+
+
+def state(question, text):
+    """What Jev reads: the question, its options and his line."""
+    named = "; ".join(f"{index + 1}. {_option(option)}" for index, option in enumerate(question.get("options") or []))
+    return (f"The assistant asked Marcus this question: {json.dumps(questions._flat(question.get('question'), 400), ensure_ascii=False)}\n"
+            f"Options: {named}\nHis next line, from speech to text that mishears names: "
+            f"{json.dumps(questions._flat(text, LINE_CHARS), ensure_ascii=False)}")
+
+
+def criteria(question):
+    """The questions for Jev. When he may pick several, each option is asked about on its own."""
+    options = question.get("options") or []
+    if not question.get("multi"):
+        picks = {f"o{index + 1}": f"he chooses this one, by its name or in other words: {_option(option)}" for index, option in enumerate(options)}
+        return {"answer": {"type": "choice", "criteria": {**picks, OWN: OWN_MEANS, NO: NO_MEANS},
+                           "instructions": "Does his line answer the question, and with which option. Unsure is no"}}
+    asked = {"answer": {"type": "choice", "criteria": {SOME: "he chooses one or more of the options", OWN: OWN_MEANS, NO: NO_MEANS},
+                        "instructions": "Does his line answer the question. Unsure is no"}}
+    for index, option in enumerate(options):
+        asked[f"o{index + 1}"] = {"type": "choice", "criteria": {"yes": "he chooses this option", NO: "he does not choose it, or leaves it out"},
+                                  "instructions": f"Whether his line chooses option {index + 1}: {_option(option)}"}
+    return asked
+
+
+def read(answer, question):
+    """The verdict in Jev's answer. Not sure enough is unsure, never a pick."""
+    if not answer:
+        return Verdict("unsure", by="timeout")
+    least = WEIGHTY_SURE if weighty(question) else PICK_SURE
+    got = answer.get("answer")
+    if got in (NO, OWN):
+        kind, least = ("own", OWN_SURE) if got == OWN else ("other", NO_SURE)
+        return Verdict(kind if jev.sure(answer, "answer", least) else "unsure", by="jev")
+    if not jev.sure(answer, "answer", least):
+        return Verdict("unsure", by="jev")
     count = len(question.get("options") or [])
-    choices = []
-    for value in picked if isinstance(picked, list) else []:
-        try:
-            index = int(value) - 1
-        except (TypeError, ValueError):
-            return Verdict("other", by="model")
-        if not 0 <= index < count:
-            return Verdict("other", by="model")
-        if index not in choices:
-            choices.append(index)
-    if not choices or (len(choices) > 1 and not question.get("multi")):
-        return Verdict("other", by="model")
-    return Verdict("pick", choices, by="model")
+    if question.get("multi"):
+        each = [jev.sure(answer, f"o{index + 1}", least) for index in range(count)]
+        choices = [index for index, said in enumerate(each) if said == "yes"]
+        return Verdict("pick", choices, by="jev") if got == SOME and choices and all(each) else Verdict("unsure", by="jev")
+    choices = [index for index in range(count) if got == f"o{index + 1}"]
+    return Verdict("pick", choices, by="jev") if choices else Verdict("unsure", by="jev")
 
 
-quick = threads.Quick(SYSTEM, spare=False)
-_loop = {"loop": None}
+def ask(question, text):
+    return jev.choose(state(question, text), criteria(question), timeout(), origin="jev answer")
 
 
 async def judge(question, text, spoken=False):
-    """Whether this line answers the question. Never raises; a slow or failed model call is no answer."""
+    """Whether this line answers the question. Never raises; a slow or failed call is no answer."""
     found = by_rule(question, text, spoken)
     if found is not None:
         return found
     if not _on():
         return Verdict("unsure", by="off")
-    call = asyncio.create_task(quick.ask(prompt(question, text)))
+    call = asyncio.get_running_loop().run_in_executor(None, ask, question, text)
     try:
-        raw = await asyncio.wait_for(asyncio.shield(call), timeout())
+        verdict = read(await asyncio.wait_for(call, timeout() + 0.2), question)
     except asyncio.TimeoutError:
-        call.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
         logger.info("answer judge timed out for %s", question.get("id"))
         return Verdict("unsure", by="timeout")
     except Exception as error:
         logger.info("answer judge failed for %s: %s", question.get("id"), error)
         return Verdict("unsure", by="error")
-    finally:
-        _prepare()
-    verdict = parse(raw, question)
     logger.info("answer judge for %s: %s %s", question.get("id"), verdict.kind, verdict.choices)
     return verdict
 
@@ -265,11 +280,11 @@ def open_in(conv):
 
 def record(question, verdict, text, source):
     """Records a verdict that answers on its question; the answered question, or None when it cannot count.
-    A pick the model read from a longer line keeps his words beside it when the question takes words."""
+    A pick Jev read from a longer line keeps his words beside it when the question takes words."""
     if verdict.kind == "plain":
         return questions.heard(question, text, source)
     words = ""
-    if verdict.kind == "own" or (verdict.by == "model" and question.get("allow_text")):
+    if verdict.kind == "own" or (verdict.by == "jev" and question.get("allow_text")):
         words = text
     if verdict.kind == "own" and not question.get("allow_text"):
         return None
@@ -291,53 +306,3 @@ def still_open_note(question, verdict):
                 "answers it, carry on from his answer and cancel_question it; otherwise leave it open.]")
     return (f"[question {question['id']} is still open with its options on his screen: this line does not answer it. "
             "Leave the question and its cards up, do not cancel_question it or hide them.]")
-
-
-def watch(loop):
-    """Keeps a Haiku process ready while a question is open, so judging his next line pays only the
-    model time, and lets it go once nothing is open."""
-    _loop["loop"] = loop
-    if on_question not in questions.listeners:
-        questions.listeners.append(on_question)
-    if questions.live():
-        loop.call_soon(_prepare)
-
-
-def on_question(question):
-    loop = _loop["loop"]
-    if loop is None or loop.is_closed():
-        return
-    if question.get("state") == "pending":
-        loop.call_soon_threadsafe(_prepare)
-    else:
-        loop.call_soon_threadsafe(_drop)
-
-
-def _prepare():
-    if not _on() or quick.spare is not None or not threads.executable() or not questions.live():
-        return
-    try:
-        quick.spare = asyncio.get_running_loop().create_task(quick._spawn())
-    except RuntimeError:
-        pass
-
-
-def _drop():
-    if questions.live():
-        return
-    task, quick.spare = quick.spare, None
-    if task is None:
-        return
-
-    def kill(done):
-        try:
-            proc = done.result()
-        except BaseException:
-            return
-        if proc.returncode is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-
-    task.add_done_callback(kill)

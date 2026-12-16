@@ -294,7 +294,7 @@ def fits(item, held, most):
 
 
 def bank():
-    """The practice lines: those that ship with the hub, and Haiku's, whose words are spelled as the hub keeps them."""
+    """The practice lines: those that ship with the hub, and those Opus wrote, whose words are spelled as the hub keeps them."""
     at = db.japanese_mark()
     with _lock:
         if _lines["at"] != at:

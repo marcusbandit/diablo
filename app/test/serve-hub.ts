@@ -13,8 +13,8 @@
 // --heard "words" is what the fake speech to text hears in every clip; speech is a short hum, or one of
 // --hum <seconds>. POST /fake/mute {"on": true} makes every voice fail. POST /fake/reply {"text": "..."}
 // is what the next reply says, and what the app tells of a reply it read aloud is printed.
-// The hook audit's upload is taken and dropped. Hook names are invented, or with --haiku made by the
-// real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
+// The hook audit's upload is taken and dropped. Hook names are invented, or with --real-names made by the
+// real hub/hooknames.py through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
 import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedWork } from "./fakehub";
@@ -74,9 +74,9 @@ const arg = (flag: string) => {
   return at < 0 ? null : (process.argv[at + 1] ?? null);
 };
 const wakeDir = arg("--wake");
-const haiku = process.argv.includes("--haiku");
+const realNames = process.argv.includes("--real-names");
 const repo = new URL("../..", import.meta.url).pathname;
-const namesDir = haiku ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
+const namesDir = realNames ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
 const python = process.env.DIABLO_PYTHON ?? `${repo}.venv-voice/bin/python`;
 const NAME_PY = [
   "import asyncio, json, sys",
@@ -90,7 +90,7 @@ const invented: Record<string, Record<string, string>> = {};
 const recipes: { name: string; app: string; hook: string; description: string }[] = [];
 
 async function hookNames(body: { package?: string; hooks?: { id: string; name: string }[] } | null): Promise<unknown> {
-  if (haiku) {
+  if (realNames) {
     const run = Bun.spawn([python, "-c", NAME_PY], { cwd: repo, env: { ...process.env, DIABLO_HUB_PHONE: namesDir }, stdin: new Blob([JSON.stringify(body ?? {})]), stdout: "pipe", stderr: "inherit" });
     return JSON.parse(await new Response(run.stdout).text());
   }
