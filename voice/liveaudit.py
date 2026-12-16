@@ -161,6 +161,10 @@ def read_end_state(run=None):
                     })
     except Exception:
         pass
+    if not state["url"] and state["players"]:
+        playing_url = next((p["url"] for p in state["players"] if p.get("status", "").lower() == "playing" and p.get("url")), "")
+        any_url = next((p["url"] for p in state["players"] if p.get("url")), "")
+        state["url"] = playing_url or any_url
     return state
 
 

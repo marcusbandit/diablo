@@ -253,28 +253,28 @@ def _closed_info(address):
 
 
 def reopen(last=None):
-    """(ok, words): starts an app closed by voice again (the newest one when last is None),
-    by its desktop entry if it has one, else by the command line it ran with."""
+    """(ok, words): starts an app closed by voice again using real user launcher input."""
+    from . import hands
+
     if last is None:
         entry = next((e for e in reversed(HISTORY) if e.get("closed") and not e.get("undone")), None)
         if entry is None:
             return False, "I have not closed anything yet"
         entry["undone"] = True
         last = entry["closed"]
-    for name in (last["initial"], last["class"]):
-        entry = apps.find_app(name.split(".")[-1]) if name else None
-        if entry is not None:
-            ok, why = apps._launch(["gtk-launch", entry["id"]])
-            if ok:
-                return True, f"reopened {entry['name']}"
-    if last["cmd"]:
+    for name in (last.get("initial"), last.get("class")):
+        if not name:
+            continue
+        short = str(name).split(".")[-1]
+        entry = apps.find_app(short)
+        launch_name = entry["name"] if entry is not None else short
         try:
-            subprocess.Popen(last["cmd"], start_new_session=True, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, cwd=os.path.expanduser("~"), env=playback.launch_env())
-            return True, f"reopened {last['class'] or 'it'}"
-        except OSError as error:
-            return False, f"could not start {last['class']}: {error}"
-    return False, f"I don't know how to start {last['class'] or 'that'} again"
+            ok, why = hands.open_app_via_launcher(launch_name)
+        except hands.HandsError as error:
+            ok, why = False, str(error)
+        if ok:
+            return True, f"reopened {launch_name}"
+    return False, f"I don't know how to start {last.get('class') or 'that'} again"
 
 
 SPOKEN_KEYS = {
@@ -809,26 +809,50 @@ def _run_act(act):
         from . import hands
 
         target = str(act.get("target") or "auto")
-        return hands.fullscreen_target(target=target)
+        try:
+            return hands.fullscreen_target(target=target)
+        except hands.HandsError as error:
+            return False, str(error)
     if action in ("seek_back", "seek_forward", "seek_back_10", "seek_forward_10", "frame_back", "frame_forward"):
         from . import hands
 
-        res = hands.media_action(action)
+        try:
+            res = hands.media_action(action)
+        except hands.HandsError as error:
+            return False, str(error)
         return res if res is not None else (False, f"no video shortcut for {action}")
     if action in ("play", "pause", "next", "previous"):
+        player = str(act.get("player") or "").strip()
         if action in ("play", "pause"):
             from . import hands, speakers
 
             if action == "pause":
-                speakers.drop_pause()
-            res = hands.media_action("resume" if action == "play" else "pause")
-            if res is not None:
-                return res
+                speakers.drop_pause(player or None)
+            use_focused = not player
+            if player:
+                active_cls = str((_active() or {}).get("class") or "").lower()
+                if not active_cls:
+                    active_win, _ = window.find("it")
+                    active_cls = str((active_win or {}).get("class") or "").lower()
+                p_low = player.split(".")[0].lower()
+                use_focused = p_low in active_cls or (p_low in ("firefox", "chromium", "chrome") and hands.is_browser({"class": active_cls}))
+            if use_focused:
+                try:
+                    res = hands.media_action("resume" if action == "play" else "pause")
+                except hands.HandsError as error:
+                    return False, str(error)
+                if res is not None:
+                    return res
+            elif player:
+                target_win, _ = window.find(player.split(".")[0])
+                if target_win is not None:
+                    window.bring(target_win["address"])
         rows = _statuses()
         if not rows:
             return False, "nothing is playing anywhere"
         if action in ("play", "pause"):
-            playing = any(v == "playing" for v in rows.values())
+            chosen = {k: v for k, v in rows.items() if not player or k == player or k.split(".")[0].lower() == player.split(".")[0].lower()} or rows
+            playing = any(v == "playing" for v in chosen.values())
             if (action == "play" and playing) or (action == "pause" and not playing):
                 return True, ""
             out = desktop.press_key("playpause")

@@ -503,7 +503,7 @@ def test_open_mic_respects_existing_guards(monkeypatch, guard_name, patch_target
     monkeypatch.setattr(ears, "duck", mock.Mock(DUCK=mock.Mock(calls=lambda: False)))
     monkeypatch.setattr(ears, "REPORT", mock.Mock(guests=False))
     monkeypatch.setattr(ears, patch_target, patch_val)
-    assert ears.open_mic_guarded() == guard_name
+    assert ears.open_mic_guarded(fresh=True) == guard_name
     monkeypatch.setattr(livedesk, "Desk", mock.Mock(side_effect=AssertionError("must not start while guarded")))
     assert ears.live_loop(mock.Mock(), mock.Mock(get=lambda: {}), None, None, open_mic=True) == "guarded"
 
@@ -862,10 +862,12 @@ def test_search_in_browser_dismisses_open_address_bar_before_searching():
 # --- Speakers SoundHold reliable resume & explicit pause protection ---
 
 
-def test_speakers_hold_retries_resume_when_zen_stays_paused_and_respects_drop_pause():
+def test_speakers_hold_retries_resume_when_zen_stays_paused_and_respects_drop_pause(tmp_path, monkeypatch):
+    monkeypatch.setattr(speakers, "PAUSE_DROP_FILE", tmp_path / "pause-dropped.json")
     fake_media = mock.Mock()
     hold = speakers.SoundHold(media=fake_media, gap=0)
     hold.taken = True
+    hold.taken_at = time.time()
     hold.ops = [{"op": "pause", "player": "firefox.instance_1", "name": "Zen", "id": "firefox.instance_1"}]
     hold.resumes = (["Zen"], [])
 
@@ -888,6 +890,64 @@ def test_speakers_hold_retries_resume_when_zen_stays_paused_and_respects_drop_pa
 
     hold2 = speakers.SoundHold(media=fake_media, gap=0)
     hold2.taken = True
+    hold2.taken_at = time.time()
     hold2.ops = [{"op": "pause", "player": "firefox.instance_1", "name": "Zen", "id": "firefox.instance_1"}]
-    hold2.drop_pause()
-    assert hold2.ops == [], "explicit user pause must prevent SoundHold release from resuming"
+    hold2.resumes = (["Zen"], [])
+    speakers._write_pause_drop("firefox")
+    with mock.patch.object(speakers, "_playerctl", side_effect=AssertionError("must not resume after cross-process drop_pause")), \
+            mock.patch.object(speakers.duck.DUCK, "before_resume"), \
+            mock.patch.object(speakers.duck.DUCK, "lift"):
+        hold2._give_back()
+    assert hold2.ops == []
+
+
+def test_fullscreen_in_non_browser_uses_window_key_even_when_youtube_tab_exists():
+    term = {"address": "0x2", "class": "foot", "title": "zsh", "at": [0, 0], "size": [1200, 800], "fullscreen": 0, "fullscreenClient": 0}
+    term_fs = {**term, "fullscreen": 2}
+    wins = iter([term, term_fs])
+    pressed = []
+    with mock.patch.object(hands, "hypr", side_effect=lambda *a: next(wins) if a == ("activewindow",) else []), \
+            mock.patch.object(hands, "Tree", return_value=mock.Mock(controls=[])), \
+            mock.patch.object(hands, "press", side_effect=lambda k: pressed.append(k) or k), \
+            mock.patch.object(liveaudit, "read_end_state", return_value={
+                "url": "https://www.youtube.com/watch?v=123",
+                "players": [{"player": "firefox", "status": "Paused", "url": "https://www.youtube.com/watch?v=123"}],
+            }), \
+            mock.patch("time.sleep"):
+        ok, why = hands.fullscreen_target(target="auto")
+    assert ok is True and "window" in why
+    assert pressed == ["super+a"], "must toggle Hyprland window fullscreen in non-browser apps, never type 'f'"
+
+
+def test_direct_questions_not_silenced_and_chained_pause_not_halted(tmp_path):
+    for q in (
+        "Could you tell me what's playing on Spotify?",
+        "Can you search my emails for the flight?",
+        "Should I visit Japan in autumn?",
+        "Can we resume Japanese practice?",
+    ):
+        assert deskmode.is_action_order(q) is False, q
+        assert deskmode.is_direct_question(q) is True, q
+    for cmd in ("stage Discord", "center T3 Code", "louder", "quieter", "next track"):
+        assert deskmode.is_action_order(cmd) is True, cmd
+        assert deskmode.is_direct_question(cmd) is False, cmd
+
+    assert liveclauses.extract("navigate to YouTube")["do"] == "open_url"
+    assert liveclauses.extract("visit Reddit")["do"] == "open_url"
+    assert liveclauses.already_acted(("fullscreen", "video"), [("fullscreen", "auto")]) is True
+    assert liveclauses.already_acted(("play_video", "captainsparklez"), [("play_video", "captain sparkles")]) is True
+
+    clock = FakeClock(7000.0)
+    eye = FakeYoutubeEye(clock)
+    session = live.Session(eye, mock.Mock(), mock.Mock(), QuietRing(), clock=clock, idle_s=None)
+    session.on_looked(eye.view)
+    session.on_words("p1", "Go to YouTube", over=False)
+    session.drain()
+    clock.step(0.3)
+    session.on_words("p1", "Go to YouTube and pause", over=False)
+    session.drain()
+    clock.step(0.3)
+    session.on_words("p1", "Go to YouTube and pause that video", over=False)
+    session.drain()
+    assert [a["do"] for a in eye.actions] == ["open_url", "key_cmd"]
+    assert eye.actions[1]["clause"]["cmd"] == "pause"

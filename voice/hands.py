@@ -1130,8 +1130,8 @@ def ensure_page_focus(client=None, monitors=None, tree=None):
     if still is not None and client.get("at") and client.get("size"):
         x, y = client["at"]
         w, h = client["size"]
-        safe_x = int(x + w * 0.5)
-        safe_y = int(y + min(max(180, h * 0.35), h - 40))
+        safe_x = int(x + min(16, max(4, w * 0.01)))
+        safe_y = int(y + min(max(130, h * 0.14), h - 40))
         click_point(safe_x, safe_y)
         time.sleep(0.06)
     return True
@@ -1351,10 +1351,13 @@ def _is_video_context(client, state, tree=None):
 
     cls = str((client or {}).get("class") or "")
     title = str((client or {}).get("title") or "")
-    url = str((state or {}).get("url") or "")
+    browser = is_browser(client or {})
+    url = str((state or {}).get("url") or "") if browser else ""
     info = shortcuts.for_context(cls, title, url)
     if info["is_video"]:
         return True, info
+    if not browser:
+        return False, info
     if tree is not None and _find_button(tree, ("full screen", "fullscreen", "exit full screen", "exit fullscreen")) is not None:
         return True, info
     for p in (state or {}).get("players") or ():
@@ -1462,6 +1465,10 @@ def media_action(action, chooser=None):
     order, _ = shortcuts.choose_order(action, cls, title, url, mouse_target=btn, chooser=chooser)
     if not order:
         return None
+    if action == "pause":
+        from . import speakers
+
+        speakers.drop_pause()
     before_playing = any(str(p.get("status") or "").lower() == "playing" for p in state.get("players") or ())
     if action == "pause" and not before_playing and state.get("players"):
         return True, "already paused"

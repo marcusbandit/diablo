@@ -514,9 +514,9 @@ class TestFeedbackAndReopen(unittest.TestCase):
                 "class": "com.marcusrosado.AniBeam", "initial": "com.marcusrosado.AniBeam", "title": "Home",
                 "cmd": ["/usr/bin/anibeam"]})
             with mock.patch.object(commands.apps, "find_app", return_value={"id": "anibeam.desktop", "name": "AniBeam"}), \
-                    mock.patch.object(commands.apps, "_launch", return_value=(True, "")) as launch:
+                    mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch:
                 self.assertEqual(commands.reopen(), (True, "reopened AniBeam"))
-            launch.assert_called_once_with(["gtk-launch", "anibeam.desktop"])
+            launch.assert_called_once_with("AniBeam")
             self.assertFalse(commands.reopen()[0])
 
     def test_reopen_is_a_jev_choice_and_an_act(self):

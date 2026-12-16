@@ -216,9 +216,9 @@ def compose(text, persona, answer, asked=None, rng=random):
     if answering and kind == LOOKUP or kind not in (ORDER, LOOKUP, PICK):
         return SILENT
     raw_text = " ".join(str(text or "").split())
-    if kind == ORDER:
+    if kind in (ORDER, LOOKUP):
         topic_guess = answer.get(TOPIC)
-        if topic_guess in ("screen", "sound") and _sure(answer, TOPIC) >= TOPIC_SURE:
+        if kind == ORDER and topic_guess in ("screen", "sound") and _sure(answer, TOPIC) >= TOPIC_SURE:
             return SILENT
         if COMPUTER_ORDER.search(raw_text) and not QUESTION_START.match(raw_text) and "?" not in raw_text:
             return SILENT

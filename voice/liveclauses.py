@@ -10,7 +10,7 @@ _SITE_NAMES = "|".join(sorted((re.escape(k) for k in KNOWN_SITES), key=len, reve
 _DOMAIN = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.(?:com|org|net|io|tv|dev|app|dk|co|uk|gg|me|ai|edu|gov))(?:/[^\s,;.!?]*)?"
 
 _SITE_HOME = re.compile(
-    rf"\b(?:go(?:\s+back)?\s+to|open(?: up)?|head(?:\s+back)?\s+to)\s+(?:the\s+)?(?:home(?:\s+(?:screen|page))?\s+(?:of|on)\s+)?(?P<site>{_SITE_NAMES})(?:\s+home(?:\s+(?:screen|page))?)?\b",
+    rf"\b(?:go(?:\s+back)?\s+to|open(?: up)?|navigate to|visit|head(?:\s+back)?\s+to|pull up|load)\s+(?:the\s+)?(?:home(?:\s+(?:screen|page))?\s+(?:of|on)\s+)?(?P<site>{_SITE_NAMES})(?:\s+home(?:\s+(?:screen|page))?)?\b",
     re.I,
 )
 _OPEN_URL = re.compile(
@@ -92,7 +92,9 @@ def already_acted(key, acted_keys):
             continue
         if old_val == val:
             return True
-        if kind == "search" and old_val and val:
+        if kind == "fullscreen":
+            return True
+        if kind in ("search", "play_video") and old_val and val:
             a, b = old_val.replace(" ", ""), val.replace(" ", "")
             if a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.85:
                 return True

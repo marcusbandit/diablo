@@ -47,6 +47,10 @@ def media_control(args, ctx):
         return False, "nothing is playing anywhere"
     statuses = [line.strip().lower() for line in done.stdout.splitlines() if line.strip()]
     playing = any(s == "playing" for s in statuses)
+    if action == "pause":
+        from . import speakers
+
+        speakers.drop_pause(player or None)
     if action == "play" and playing:
         return True, f"{action} sent to {player or 'the player'}"
     if action == "pause" and not playing:

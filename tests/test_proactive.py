@@ -403,15 +403,21 @@ class QuietProbeCase(unittest.TestCase):
                 return None
             return "ok\n"
 
-        # Never a real launch: a second Spotify raises the running one over his work (2026-12-09).
         with mock.patch.object(quiet, "run", side_effect=run) as ran, \
+                mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch, \
+                mock.patch("voice.window.find", return_value=(None, "")), \
+                mock.patch("voice.desktop.press_key", return_value="ok") as press, \
                 mock.patch.object(quiet.subprocess, "Popen") as popen:
             out = quiet.play(sleep=lambda s: None, clock=lambda: next(clock))
         self.assertEqual(out, {"ok": False, "why": "Spotify has nothing to play"})
-        self.assertIn(["hyprctl", "-i", "0", "dispatch", "exec", "spotify"], [c.args[0] for c in ran.call_args_list])
+        launch.assert_called_once_with("Spotify")
+        press.assert_called_with("playpause")
+        self.assertFalse(any("dispatch" in c.args[0] for c in ran.call_args_list))
         popen.assert_not_called()
         answers.update(players=[{"spotify": "Paused"}], status="Playing")
-        with mock.patch.object(quiet, "run", side_effect=run):
+        with mock.patch.object(quiet, "run", side_effect=run), \
+                mock.patch("voice.window.find", return_value=(None, "")), \
+                mock.patch("voice.desktop.press_key", return_value="ok"):
             self.assertEqual(quiet.play(sleep=lambda s: None, clock=lambda: next(clock)), {"ok": True, "how": "resumed"})
 
     def test_a_running_spotify_is_waited_for_and_never_launched_again(self):
@@ -437,9 +443,13 @@ class QuietProbeCase(unittest.TestCase):
                 return "ok\n"
 
             with self.subTest(name), mock.patch.object(quiet, "run", side_effect=run) as ran, \
+                    mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch, \
+                    mock.patch("voice.window.find", return_value=(None, "")), \
+                    mock.patch("voice.desktop.press_key", return_value="ok"), \
                     mock.patch.object(quiet.subprocess, "Popen") as popen:
                 self.assertEqual(quiet.play(sleep=lambda s: None, clock=iter(range(100)).__next__),
                                  {"ok": True, "how": "resumed"})
+            launch.assert_not_called()
             self.assertFalse(any("exec" in c.args[0] for c in ran.call_args_list))
             popen.assert_not_called()
 

@@ -68,16 +68,24 @@ def looks(text):
 
 
 _ACTION_EXTRA = re.compile(
-    r"(?:\b(?:youtube|you tube|twitch|netflix|spotify|browser|tab|window|workspace|volume|mute|unmute|"
-    r"pause(?:\s+(?:that|this|the|it)\s*\w*)?|resume|full ?screen|seek|rewind|fast forward|skip (?:ahead|back|forward)|"
-    r"(?:start )?play(?:ing)? (?:it|a video|the video|something|one|music|another)|"
-    r"watch (?:something|a video|it|another)|see something from|find something (?:from|else)|"
-    r"see what \S+.{0,30}(?:making|posting|uploading|doing)|search (?:for )?|navigate to|visit)\b)",
+    r"(?:\b(?:(?:go to|open(?: up)?|navigate to|visit|head to|pull up)\s+(?:the\s+)?(?:youtube|you tube|twitch|netflix|spotify|google|github|reddit|browser)|"
+    r"(?:volume|turn (?:the )?(?:sound|volume))\s+(?:up|down|to\s+\d+)|louder|quieter|mute|unmute|"
+    r"(?:next|previous)\s+(?:track|song|video|tab|window)|"
+    r"(?:stage|center|focus|close)\s+(?:the\s+|this\s+|that\s+|my\s+)?\w+|"
+    r"full ?screen|seek (?:back|forward)|rewind|fast forward|skip (?:ahead|back|forward)|(?:next|previous) frame|"
+    r"pause(?:\s+(?:the|that|this)\s+(?:video|music|song|track|player|youtube|spotify)|\s+(?:it|that|this)|[.!]?$)|"
+    r"resume(?:\s+(?:the|that|this)\s+(?:video|music|song|track|player|youtube|spotify)|\s+(?:it|that|this)|[.!]?$)|"
+    r"(?:start )?play(?:ing)?\s+(?:it|a video|the video|something|one|music|another)|"
+    r"watch\s+(?:something|a video|it|another)|see something from|find something (?:from|else)|"
+    r"see what \S+.{0,30}(?:making|posting|uploading|doing)|workspace\s+\d+)\b)",
     re.I,
 )
 _PURE_QUESTION = re.compile(
     r"^\W*(?:(?:hey|hi|ok|okay)\W+)?(?:(?:diablo|milim)\W+)?"
-    r"(?:what(?:'s|s)?|when(?:'s|s)?|who(?:'s|s)?|which|why|how|where(?:'s|s)?|is|are|was|were|do|does|did|can you tell me|tell me|check if|how much|how many|hvad|hvornår|hvem|hvorfor|hvordan|hvor)\b",
+    r"(?:what(?:'s|s)?|when(?:'s|s)?|who(?:'s|s)?|which|why|how|where(?:'s|s)?|"
+    r"is|are|was|were|do|does|did|have|has|should|would|could|will|"
+    r"can (?:you|we|i) (?:tell|check|explain|help|remind|search my|look up|resume (?:japanese|practice))|"
+    r"tell me|check if|how much|how many|hvad|hvornår|hvem|hvorfor|hvordan|hvor)\b",
     re.I,
 )
 

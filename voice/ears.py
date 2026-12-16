@@ -1726,8 +1726,8 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
             feedback.done(f"Typed: {typed[:60]}")
             return ""
         keep_unpasted(settings.get(), typed, "Typed")
-        feedback.failed(why)
-        return f"That didn't work: {why}. The words are in the chat."
+        quiet_error(why)
+        return ""
     if duck.wants_sound_up(text):
         duck.DUCK.suspend(True)
         if duck.only_sound_up(text):
@@ -1763,8 +1763,8 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         if ok:
             feedback.done()
             return ""
-        feedback.failed()
-        return f"That didn't work: {why}."
+        quiet_error(why)
+        return ""
     combo = commands.pressed_combo(text)
     if combo is not None:
         out = commands.desktop.press_key(combo)
@@ -1774,8 +1774,8 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
             commands.remember("press", f"pressed {combo}")
             feedback.done(f"Pressed {combo}")
             return ""
-        feedback.failed(out)
-        return f"That didn't work: {out}."
+        quiet_error(out)
+        return ""
     tab = commands.tab_name(text)
     if tab is not None:
         ok, why = commands.browser_tab(tab)
@@ -1784,8 +1784,8 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         if ok:
             feedback.done(why)
             return ""
-        feedback.failed(why)
-        return f"That didn't work: {why}."
+        quiet_error(why)
+        return ""
     return None
 
 
@@ -3391,7 +3391,8 @@ def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=
                                                           None if silent else getattr(say, "expect", None),
                                                           on_cover=getattr(say, "cover", None),
                                                           on_fold=getattr(say, "fold", None),
-                                                          silent=silent), tl, text)
+                                                          silent=silent), tl, text,
+                                 **({"silent": True} if silent else {}))
     if silent or not words:
         return True
     if words is not None and say_answer(mic, speaker, words, cfg, detector, tap, tl):
@@ -3528,7 +3529,10 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
 
 
 LIVE_QUIET_S = 1.0
-OPEN_MIC = {"paused": False}
+OPEN_MIC = {"paused": False, "retry_at": 0.0}
+OPEN_MIC_BACKOFF_S = 10.0
+_GUARD_CACHE = {"at": 0.0, "locked": False, "call": False}
+GUARD_TTL_S = 1.0
 USER_ENDED = ("he said so", "he said stop", "escape")
 
 
@@ -3540,15 +3544,20 @@ def guests_over():
     return bool(REPORT is not None and getattr(REPORT, "guests", None))
 
 
-def open_mic_guarded(dictation=None):
-    if locked():
-        return "locked"
-    if duck.DUCK.calls():
-        return "call"
+def open_mic_guarded(dictation=None, fresh=False):
     if guests_over():
         return "guests"
     if dictation is not None and dictation.busy():
         return "dictation"
+    now = time.monotonic()
+    if fresh or now - _GUARD_CACHE["at"] >= GUARD_TTL_S:
+        _GUARD_CACHE["locked"] = bool(locked())
+        _GUARD_CACHE["call"] = bool(duck.DUCK.calls())
+        _GUARD_CACHE["at"] = now
+    if _GUARD_CACHE["locked"]:
+        return "locked"
+    if _GUARD_CACHE["call"]:
+        return "call"
     return ""
 
 
@@ -3556,7 +3565,7 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
     """Live session: the desktop does what he says while he says it (voice/live.py), staying open until he ends it
     or a guard (screen lock, call, guests) pauses it."""
     cfg = settings.get()
-    guard = open_mic_guarded(dictation) if open_mic else ("locked" if locked() else "")
+    guard = open_mic_guarded(dictation, fresh=True) if open_mic else ("locked" if locked() else "")
     if guard:
         if not open_mic:
             feedback.failed()
@@ -3564,7 +3573,8 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
     check = lambda audio: talk_ok(audio, settings.get(), sound_slack(tap))
     desk = livedesk.Desk(check, open_mic=True) if open_mic else livedesk.Desk(check)
     if not desk.start():
-        feedback.failed()
+        if not open_mic:
+            feedback.failed()
         return False
     log.info("live session on%s", " (open mic)" if open_mic else "")
     after = time.monotonic()
@@ -3578,6 +3588,9 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
             LOOP_HOLD["hold"].__enter__()
         while listening() and desk.running() and not SETUP_ASKED.is_set():
             if open_mic:
+                if not open_mic_on(settings.get()):
+                    log.info("open mic switched off in settings")
+                    break
                 guarded_why = open_mic_guarded(dictation)
                 if guarded_why:
                     log.info("open mic paused by guard: %s", guarded_why)
@@ -3585,8 +3598,12 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
             try:
                 if PENDING.has_speech():
                     say_ready(mic, speaker, settings.get(), detector, tap)
+                elif open_mic and READING["job"] is not None:
+                    say_read(mic, speaker, settings.get(), detector, tap)
+                elif open_mic and practice.waiting(busy=bool(PENDING.size())):
+                    practice.run(PracticeDesk(mic, settings, speaker, vad, detector, tap))
                 elif not desk.todo.empty():
-                    live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait())
+                    live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait(), **({"open_mic": True} if open_mic else {}))
                 else:
                     after = live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=open_mic) or after
                     continue
@@ -3609,7 +3626,8 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
             feedback.mode(False)
     desk.settle()
     while not desk.todo.empty():
-        live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait())
+        live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait(), **({"open_mic": True} if open_mic else {}))
+    set_state("asleep", loop=False)
     if open_mic:
         if desk.ended in USER_ENDED:
             return "user_stopped"
@@ -3630,7 +3648,11 @@ def live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=False):
     try:
         heard = record(mic, cfg, after, vad, no_speech_s=LOOP_LISTEN_S, tl=tl, judge=own_voice(cfg, tap), live=live,
                        ends=lambda quiet, _: quiet >= LIVE_QUIET_S, quiet_from=LIVE_QUIET_S,
-                       interrupt=lambda: PENDING.has_speech() or not desk.todo.empty() or not desk.running() or (open_mic and bool(open_mic_guarded(dictation))),
+                       interrupt=lambda: PENDING.has_speech() or not desk.todo.empty() or not desk.running() or (
+                           open_mic and (
+                               READING["job"] is not None or not open_mic_on(settings.get()) or bool(open_mic_guarded(dictation))
+                           )
+                       ),
                        interrupt_quiet_s=0.3)
     except BaseException:
         tl.drop_live()
@@ -3712,12 +3734,12 @@ def live_plain(cfg, tl, text):
     return False
 
 
-def live_request(mic, settings, speaker, detector, tap, cfg, tl, text):
+def live_request(mic, settings, speaker, detector, tap, cfg, tl, text, open_mic=False):
     """A question, or a line said to him by name, in a live session: asked and answered as in speech control, but no
     picture of the screen goes with it, and computer action orders stay silent."""
     tl.info.pop("background", None)
     try:
-        set_state("thinking", loop=True)
+        set_state("thinking", loop=not open_mic)
         took_line(tl, personas.named(text))
         named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state(), pictures=False,
                       silent=deskmode.is_action_order(text))
@@ -4640,16 +4662,21 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if detector.stale():
             reload()
             continue
-        if open_mic_on(settings.get()) and not OPEN_MIC["paused"] and not open_mic_guarded(dictation):
+        if (vad is not None and not GOING.active and open_mic_on(settings.get())
+                and not OPEN_MIC["paused"] and time.monotonic() >= OPEN_MIC["retry_at"]
+                and not open_mic_guarded(dictation)):
             outcome = live_loop(mic, settings, speaker, vad, detector, ears["tap"], dictation, open_mic=True)
             if outcome == "user_stopped":
                 OPEN_MIC["paused"] = True
+            elif outcome != "guarded":
+                OPEN_MIC["retry_at"] = time.monotonic() + OPEN_MIC_BACKOFF_S
             mic.drain()
             detector.reset()
             history.clear()
             highs.clear()
-            set_state("asleep")
-            continue
+            set_state("asleep", loop=False)
+            if outcome in ("user_stopped", "guarded"):
+                continue
         set_state("asleep")
         if time.monotonic() >= autolearn_at:
             autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S

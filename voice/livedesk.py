@@ -173,12 +173,12 @@ class Desk:
     def words(self, line, text):
         self.voice(line).words(text)
 
-    def over(self, line, text):
+    def over(self, line, text, timeout=ANSWER_S):
         """The line is over and was his: text is its full transcription. What became of it, {} when nothing was said in time."""
         self.voices.pop(line, None)
         self._send({"line": line, "text": text, "over": True})
         with self.lock:
-            self.lock.wait_for(lambda: line in self.answers or self.ended, timeout=ANSWER_S)
+            self.lock.wait_for(lambda: line in self.answers or self.ended, timeout=timeout)
             return self.answers.pop(line, {})
 
     def drop(self, line):
@@ -274,7 +274,10 @@ class LazyDesk:
         if desk is None:
             return {}
         try:
-            return desk.over(line, text)
+            try:
+                return desk.over(line, text, timeout=max(ANSWER_S, 15.0))
+            except TypeError:
+                return desk.over(line, text)
         finally:
             desk.stop("turn finished")
 

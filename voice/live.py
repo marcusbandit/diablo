@@ -137,11 +137,14 @@ POINTING = re.compile(
 UNDONE = re.compile(r"^\W*(?:that|it|det|den)\b(?:\W+one\b)?", re.I)
 
 
-_MEDIA_AFTER_PAUSE = frozenset("that this the video music song track player youtube playback it".split())
+_MEDIA_AFTER_PAUSE = frozenset("that this the video music song track player youtube spotify netflix twitch playback it".split())
+_MEDIA_BEFORE_PAUSE = frozenset("and then can please to".split())
 
 
-def _is_media_pause(keys, start, at, running):
+def _is_media_pause(keys, start, at, running, over=False):
     if at < len(keys) and keys[at] in _MEDIA_AFTER_PAUSE:
+        return True
+    if at == len(keys) and not over and at >= 2 and keys[at - 2] in _MEDIA_BEFORE_PAUSE:
         return True
     if not running and not any(k in VERBS for k in keys[start:max(start, at - 1)]):
         return True
@@ -750,7 +753,7 @@ class Session:
             if any(a <= found.start() < b for a, b in later):
                 continue
             at = token_at(ln.tokens, ln.handled, found.end())
-            if found[0].lower() == "pause" and _is_media_pause(keys, ln.handled, at, running):
+            if found[0].lower() == "pause" and _is_media_pause(keys, ln.handled, at, running, ln.over):
                 continue
             size = len(pieces(found[0]))
             name = any(hands.norm(row.text) == hands.norm(found[0]) for row in (self.view.rows if self.view else ()))
@@ -1233,7 +1236,7 @@ class Session:
                 self.ran(self.plan, now)
             else:
                 self.plan.pressed(todo.target)
-        if ln.id in self.audits:
+        if ln is not None and ln.id in self.audits:
             self.audits[ln.id].add_action(todo.asked.words, f"{todo.by}:{todo.target.kind}", True, out.get("input_events") or (), detail=name)
         self.look()
         self.takes_back = regret

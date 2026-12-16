@@ -121,7 +121,10 @@ def open_app(args, ctx):
         names = {e["name"].lower(): e["name"] for e in apps_index()}
         close = [names[k] for k in difflib.get_close_matches(query.lower(), list(names), n=3, cutoff=0.3)]
         return False, f"no app called {query}" + ("; closest: " + ", ".join(close) if close else "")
-    ok, why = hands.open_app_via_launcher(app["name"])
+    try:
+        ok, why = hands.open_app_via_launcher(app["name"])
+    except hands.HandsError as error:
+        return False, str(error)
     return ok, f"opened {app['name']}" if ok else why
 
 
@@ -135,7 +138,10 @@ def open_url(args, ctx):
     scheme = urllib.parse.urlsplit(url).scheme.lower()
     if scheme not in ("http", "https"):
         return False, f"I only open http and https links, not {scheme}"
-    ok, why = hands.open_url_in_browser(url, new_tab=True)
+    try:
+        ok, why = hands.open_url_in_browser(url, new_tab=True)
+    except hands.HandsError as error:
+        return False, str(error)
     return ok, f"opened {url}" if ok else why
 
 
@@ -146,7 +152,10 @@ def web_search(args, ctx):
     if not query:
         return False, "search for what?"
     template = (ctx.get("cfg") or {}).get("search_url") or "https://duckduckgo.com/?q={q}"
-    ok, why = hands.open_url_in_browser(template.replace("{q}", urllib.parse.quote_plus(query)), new_tab=True)
+    try:
+        ok, why = hands.open_url_in_browser(template.replace("{q}", urllib.parse.quote_plus(query)), new_tab=True)
+    except hands.HandsError as error:
+        return False, str(error)
     return ok, f"searching for {query}" if ok else why
 
 
