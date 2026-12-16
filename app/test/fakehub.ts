@@ -64,6 +64,7 @@ const WHOLE = [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "d
 /** Japanese practice with a handful of fixed questions, judged by a plain match. */
 export class FakeCoach {
   on = false;
+  paused = false;
   at = 0;
   right = 0;
   missed = 0;
@@ -130,13 +131,14 @@ export class FakeCoach {
     const hidden = it.kind === "say";
     const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch, tone: ("tone" in it && it.tone) || null };
     return this.on
-      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: "asking", right: this.right, missed: this.missed, item, was: this.was, lines: this.lines } }
+      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: this.paused ? "paused" : "asking", right: this.right, missed: this.missed, item, was: this.was, lines: this.lines } }
       : { on: false, last: this.last, session: null };
   }
 
   take(what: string, text: string) {
     if (what === "start") {
-      Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [] });
+      if (this.paused) this.paused = false;
+      else Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [] });
       this.say("assistant", `With pleasure. ${this.item.ask}`);
     } else if (what === "stop") {
       if (this.on) this.last = { right: this.right, missed: this.missed };
@@ -191,7 +193,7 @@ export class FakeHub {
   /** The next chat calls answer with these statuses, one each, instead of running. */
   chatFails: number[] = [];
   tokens = new Set<string>(["tok-known"]);
-  sections: Section[] = [section("diablo", "Diablo", 0), section("workout", "Workout", 1)];
+  sections: Section[] = [section("diablo", "Diablo", 0), section("workout", "Workout", 1), section("japanese", "Japanese", 2)];
   messages: (Message & { section: string })[] = [];
   questions: Question[] = [];
   /** Standing approvals, newest first, revoked ones too. */

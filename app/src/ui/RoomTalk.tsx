@@ -41,7 +41,7 @@ const plain = (text: string | undefined) => (text ?? "").replace(/[*_`#>]/g, "")
  * lines, or what he is doing while he works; opened, the room's last lines to read back. It is
  * there only once the room has been talked in.
  */
-export function RoomTalk({ section, open, seeing, onOpen, onClose }: { section: string; open: boolean; seeing: boolean; onOpen: () => void; onClose: () => void }) {
+export function RoomTalk({ section, open, seeing, share = 0.45, onOpen, onClose }: { section: string; open: boolean; seeing: boolean; share?: number; onOpen: () => void; onClose: () => void }) {
   const reduce = useReducedMotion();
   const lines = useEngine((s) => s.conversations[section] ?? EMPTY);
   const turn = useEngine((s) => s.turns[section] ?? null);
@@ -92,7 +92,7 @@ export function RoomTalk({ section, open, seeing, onOpen, onClose }: { section: 
             <Chevron ink={color.dim} />
           </View>
         </Pressable>
-        <ScrollView ref={list} onScroll={onScroll} scrollEventThrottle={32} style={{ maxHeight: height * 0.45 }} contentContainerStyle={{ paddingHorizontal: space(4), paddingBottom: space(4), gap: space(3) }}>
+        <ScrollView ref={list} onScroll={onScroll} scrollEventThrottle={32} style={{ maxHeight: height * share }} contentContainerStyle={{ paddingHorizontal: space(4), paddingBottom: space(4), gap: space(3) }}>
           {shown.map((l) =>
             l.role === "user" ? (
               <View key={l.key} style={{ alignSelf: "flex-end", maxWidth: "86%", backgroundColor: color.mine, borderRadius: radius.bubble, paddingHorizontal: space(3.5), paddingVertical: space(2) }}>

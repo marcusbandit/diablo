@@ -252,6 +252,13 @@ Bun.serve({
       hub.restart((seconds ?? 20) * 1000);
       return Response.json({ ok: true });
     }
+    if (url.pathname === "/fake/practice") {
+      const { at, paused } = (await req.json().catch(() => ({}))) as { at?: number; paused?: boolean };
+      if (typeof at === "number") Object.assign(hub.coach, { on: at >= 0, at: Math.max(0, at) });
+      if (typeof paused === "boolean") hub.coach.paused = paused;
+      hub.push({ kind: "coach", at: Date.now() / 1000 });
+      return Response.json({ at: hub.coach.at });
+    }
     if (url.pathname === "/fake/usage") {
       const { mode } = (await req.json().catch(() => ({}))) as { mode?: UsageMode };
       if (mode && USAGE_MODES.includes(mode)) hub.usage = mode;

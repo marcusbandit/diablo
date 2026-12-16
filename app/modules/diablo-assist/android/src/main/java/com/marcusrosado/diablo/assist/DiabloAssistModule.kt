@@ -95,8 +95,8 @@ class DiabloAssistModule : Module() {
 
     // The composer's mic: one line heard, its words back to the field, nothing sent. On the practice page the
     // question it answers goes along, and the language the hub expects.
-    AsyncFunction("talkDictate") { patient: Boolean?, item: String?, hear: String? ->
-      Talk.dictate(context, patient == true, Question.of(item, hear))
+    AsyncFunction("talkDictate") { patient: Boolean?, item: String?, hear: String?, waitMs: Int? ->
+      Talk.dictate(context, patient == true, Question.of(item, hear), waitMs ?: Talk.PATIENT_WAIT_MS)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("talkStopDictating") { Talk.stopDictating() }.runOnQueue(Queues.MAIN)

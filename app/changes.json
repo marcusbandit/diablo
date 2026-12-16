@@ -1,4 +1,10 @@
 {
+  "0.75.0": [
+    "Japanese questions are answered on the practice page",
+    "With Speaking on, the mic opens by itself on your turn",
+    "It waits while you think, and silence never counts",
+    "New practice layout, with answering and asking at the bottom"
+  ],
   "0.74.0": [
     "Hear coach phrases again in Japanese practice"
   ],

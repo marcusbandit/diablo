@@ -90,6 +90,15 @@ SEEDS = [
         ),
         "position": 10, "panels": ["calendar"],
     },
+    {
+        "id": "japanese", "name": "Japanese questions", "icon": "japanese", "accent": "#d8737f",
+        "brief": (
+            "His questions about Japanese, asked on the practice page: what a word or a sentence means, grammar, kanji,"
+            " how to say something. Answer in English with the Japanese written out. A lamp or a song inside such a question"
+            " is a word he asks about. A plain order, like turn off the lights, is still an order here: carry it out."
+        ),
+        "position": 11, "panels": [],
+    },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_PANELS = 8

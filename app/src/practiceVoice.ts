@@ -12,7 +12,7 @@ async function allowed(): Promise<Allowed> {
   return answer === "granted" ? "yes" : answer === "never_ask_again" ? "never" : "no";
 }
 
-function hear(on: Hear, asked?: Asked | null): Listen {
+function hear(on: Hear, asked?: Asked | null, waitMs?: number): Listen {
   let live = true;
   let begun = false;
   const stop = () => {
@@ -36,7 +36,7 @@ function hear(on: Hear, asked?: Asked | null): Listen {
     stop();
     on.done(text, why, spoken);
   });
-  assist.talk.dictate(true, asked ?? undefined);
+  assist.talk.dictate(true, asked ?? undefined, waitMs);
   return {
     finish: () => assist.talk.finish(),
     stop: () => {
@@ -59,5 +59,7 @@ export const ears: Ears = {
   hush: () => assist.aloud.stop(),
   saying: { subscribe: watchSaying, get: () => assist.aloud.now() !== "idle" },
   allowed,
+  may: () => assist.status().mic,
+  woken: () => true,
   hear,
 };

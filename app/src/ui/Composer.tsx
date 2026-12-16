@@ -120,7 +120,7 @@ function Tiles({ section, tiles }: { section: string; tiles: Tile[] }) {
  * the word the keyboard is still composing. What he has not sent yet belongs to the
  * conversation, not to this field.
  */
-export function Composer({ section = MAIN, placeholder, onSent }: { section?: string; placeholder: string; onSent?: () => void }) {
+export function Composer({ section = MAIN, placeholder, place, onSent }: { section?: string; placeholder: string; place?: string[]; onSent?: () => void }) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const draft = useDraft(section);
   const [focused, setFocused] = useState(false);
@@ -263,7 +263,7 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     if (!out) return;
     setMenu(null);
     reveal(agent);
-    void engine.send(out.text, section, undefined, out.files, where.get(section), out.reply ?? undefined, agent);
+    void engine.send(out.text, section, undefined, out.files, place ?? where.get(section), out.reply ?? undefined, agent);
     onSent?.();
     if (ENTER_SENDS) input.current?.focus();
   };

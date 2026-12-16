@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
+import { AUTO_WAIT_MS } from "./autoMic";
 import { hearing, MIC_OFF, mic as step, type Mic } from "./practiceIO";
 import { ears, type Listen } from "./practiceVoice";
 import type { Asked, Spoken } from "./practiceVoice.types";
@@ -21,6 +22,8 @@ function quiet(): Promise<void> {
   });
 }
 
+let prompted = false;
+
 export type Said = "unheard" | "failed" | null;
 
 /**
@@ -33,6 +36,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   const [said, setSaid] = useState<Said>(null);
   const live = useRef<Listen | null>(null);
   const wanted = useRef(0);
+  const gone = useRef(false);
   const text = useRef(onText);
   text.current = onText;
   const question = useRef(asked);
@@ -51,10 +55,14 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   }, [speaking]);
 
   useEffect(
-    () => () => {
-      wanted.current++;
-      live.current?.stop();
-      live.current = null;
+    () => {
+      gone.current = false;
+      return () => {
+        gone.current = true;
+        wanted.current++;
+        live.current?.stop();
+        live.current = null;
+      };
     },
     [],
   );
@@ -65,7 +73,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     return () => clearTimeout(timer);
   }, [said]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (waitMs?: number) => {
     setSaid(null);
     send({ kind: "tap" });
     const mine = ++wanted.current;
@@ -84,7 +92,7 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
         if (words) text.current(words, spoken ?? null);
         else setSaid(why ? "failed" : "unheard");
       },
-    }, question.current);
+    }, question.current, waitMs);
   }, []);
 
   const press = useCallback(() => {
@@ -97,12 +105,24 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     }
   }, [now.phase, saying, start]);
 
+  const auto = useCallback(() => {
+    if (gone.current || !ears.woken() || (prompted && ears.may() === false)) return;
+    prompted = true;
+    void start(AUTO_WAIT_MS);
+  }, [start]);
+
   const cancel = useCallback(() => {
     wanted.current++;
     live.current?.stop();
     live.current = null;
     send({ kind: "stop" });
   }, []);
+
+  const reset = useCallback(() => {
+    cancel();
+    send({ kind: "speaking", on: false });
+    send({ kind: "speaking", on: speaking });
+  }, [cancel, speaking]);
 
   const pause = useCallback(() => {
     if (phase.current !== "listening" && phase.current !== "asking") return false;
@@ -115,5 +135,5 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     if (phase.current === "ready") void start();
   }, [start]);
 
-  return { mic: now, press, cancel, pause, reopen, said, open: hearing(now) };
+  return { mic: now, press, auto, cancel, reset, pause, reopen, said, open: hearing(now) };
 }

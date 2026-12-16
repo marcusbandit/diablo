@@ -94,6 +94,7 @@ object Talk {
     private set
   /** Whether the line being heard may have long pauses in it: an answer in practice, which he thinks through aloud. */
   @Volatile private var patience = false
+  @Volatile private var patientWait = PATIENT_WAIT_MS
 
   /** The practice question the line being heard answers, or null outside practice. */
   @Volatile private var question: Question? = null
@@ -210,7 +211,7 @@ object Talk {
    * them. Never over a line he is still thinking about or saying. answers is the practice question
    * the line answers, if it does.
    */
-  fun dictate(context: Context, patient: Boolean = false, answers: Question? = null) {
+  fun dictate(context: Context, patient: Boolean = false, answers: Question? = null, waitMs: Int = PATIENT_WAIT_MS) {
     if (busy || !micAllowed(context)) {
       main.post { dictated?.invoke("", null, null) }
       return
@@ -220,6 +221,7 @@ object Talk {
     dictation++
     dictating = true
     patience = patient
+    patientWait = waitMs
     question = answers
     micLevel = 0f
     freshWords(context.applicationContext)
@@ -562,7 +564,7 @@ object Talk {
   private const val RATE = 16000
   private const val PATIENT_QUIET_MS = 3_500
   private const val PATIENT_HOLD_MS = 5_000
-  private const val PATIENT_WAIT_MS = 12_000
+  internal const val PATIENT_WAIT_MS = 12_000
   private const val ANDROID = "android"
   /** How long a practice question stays open for a line he says without naming it, as on the hub (practice.OPEN_S). */
   private const val OPEN_MS = 180_000L
@@ -599,7 +601,7 @@ object Talk {
     val pcm = synchronized(feeding) { taken }
     val frame = ShortArray(RATE / 50) // 20 ms
     val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-    val end = if (patience) Endpoint(quietMs = PATIENT_QUIET_MS, holdMs = PATIENT_HOLD_MS, waitMs = PATIENT_WAIT_MS, chimeMs = Chime.LISTEN_MS.toInt())
+    val end = if (patience) Endpoint(quietMs = PATIENT_QUIET_MS, holdMs = PATIENT_HOLD_MS, waitMs = patientWait, chimeMs = Chime.LISTEN_MS.toInt())
     else Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
     var wordsBefore = 0
     var why = "stopped"

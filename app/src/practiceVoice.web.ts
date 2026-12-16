@@ -1,6 +1,6 @@
-import { Endpoint } from "./endpoint";
+import { Endpoint, QUIET_MS, WAIT_MS } from "./endpoint";
 import { rms, resample, encodeWav, RATE } from "./wav";
-import type { Allowed, Ears, Hear, Listen } from "./practiceVoice.types";
+import type { Allowed, Asked, Ears, Hear, Listen } from "./practiceVoice.types";
 import { engine } from "./useEngine";
 import { clipCache } from "./clips";
 import type { Played } from "./replay";
@@ -9,18 +9,22 @@ export type { Allowed, Ears, Hear, Listen } from "./practiceVoice.types";
 
 const media = () => (typeof navigator === "undefined" ? undefined : navigator.mediaDevices);
 
+let granted: boolean | null = null;
+
 async function allowed(): Promise<Allowed> {
   if (typeof window === "undefined" || typeof AudioContext === "undefined") return "none";
   if (!media()?.getUserMedia) return window.isSecureContext ? "none" : "insecure";
   try {
     (await media()!.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop());
+    granted = true;
     return "yes";
   } catch (error) {
+    granted = false;
     return (error as { name?: string })?.name === "NotFoundError" ? "none" : "no";
   }
 }
 
-function hear(on: Hear): Listen {
+function hear(on: Hear, _asked?: Asked | null, waitMs = WAIT_MS): Listen {
   let live = true;
   let sendNow = () => undefined;
   let cancelNow = () => undefined;
@@ -34,10 +38,11 @@ function hear(on: Hear): Listen {
     }
     if (!live) return stream.getTracks().forEach((t) => t.stop());
     const context = new AudioContext();
+    void context.resume();
     const source = context.createMediaStreamSource(stream);
     const tap = context.createScriptProcessor(4096, 1, 1);
     const pieces: Float32Array[] = [];
-    const end = new Endpoint();
+    const end = new Endpoint(QUIET_MS, waitMs);
     let sent = false;
     const send = async (cancelled: boolean, unheard: boolean) => {
       if (sent) return;
@@ -157,5 +162,7 @@ export const ears: Ears = {
     get: () => playing,
   },
   allowed,
+  may: () => granted,
+  woken: () => navigator.userActivation?.hasBeenActive !== false,
   hear,
 };
