@@ -1026,16 +1026,31 @@ def type_text(text):
     return "pasted, wtype failed"
 
 
-def to_end():
-    """The caret behind the last letter of the field, and nothing selected."""
-    if _run(["wtype", "-k", "End"], timeout=5).returncode != 0:
-        raise HandsError("could not go to the end of the field")
+def to_end(acc):
+    """The caret behind the last letter of a field, and nothing selected: through the app, else with the End key."""
+    try:
+        end = acc.get_character_count()
+        if acc.set_caret_offset(end) and acc.get_caret_offset() == end and not acc.get_n_selections():
+            return
+    except Exception:
+        pass
+    press("End")
 
 
-def erase(count):
-    """Takes that many letters back, one by one: no shortcut that an app may take for something else."""
-    keys = [part for _ in range(count) for part in ("-k", "BackSpace")]
-    if _run(["wtype", *keys], timeout=30).returncode != 0:
+def erase(acc, count):
+    """Takes the last letters of a field away: through the app, else one by one with the key. No shortcut that an app may
+    take for something else."""
+    from . import desktop
+
+    try:
+        end = acc.get_character_count()
+        if acc.get_editable_text_iface() is not None and acc.delete_text(end - count, end) and acc.get_character_count() == end - count:
+            return
+    except Exception:
+        pass
+    to_end(acc)
+    key = desktop.KEYCODES["backspace"]
+    if desktop._run(["key", "-d", "4", *[f"{key}:{down}" for _ in range(count) for down in (1, 0)]]) != "ok":
         raise HandsError("could not take the letters back")
 
 

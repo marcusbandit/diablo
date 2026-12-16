@@ -506,12 +506,12 @@ class Reflex:
         if (hands.hypr("activewindow") or {}).get("address") != self.address:
             raise HandBack("the window lost the keyboard before typing")
         self.typed = element.node
-        if holds:
-            # Taking the keyboard may have selected it all.
-            hands.to_end()
         if step.get("erase"):
-            hands.erase(step["erase"])
+            hands.erase(acc, step["erase"])
         else:
+            if holds:
+                # Taking the keyboard may have selected it all.
+                hands.to_end(acc)
             hands.type_text(step["text"])
 
     @staticmethod

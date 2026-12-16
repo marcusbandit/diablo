@@ -201,6 +201,51 @@ def test_it_types_also_when_the_field_was_pressed_before_the_step_came():
     assert made.pressed == ["Note"] and box.value == "Hello"
 
 
+def test_a_field_that_was_pressed_still_gets_its_words():
+    box = field("Note")
+    made = Talks(box).say("type hello in the note").answer("Note").wait(0.8)
+    assert made.pressed == ["Note"] and len(made.planner.asked) == 1
+    made.write(typed("Hello", "Note")).say("type hello in the note", over=True).wait(0.2)
+    assert box.value == "Hello"
+
+
+def test_a_field_the_app_emptied_is_empty():
+    box = field("Message")
+    made = Talks(box).say("type hello", over=True).wait(0.1).write(typed("Hello", "Message")).wait(0.1)
+    box.value = ""
+    made.say("type bye", line="b", over=True).wait(0.1).write(typed("Bye", "Message")).wait(0.1)
+    assert box.value == "Bye"
+
+
+def test_letters_are_taken_back_through_the_app_else_with_the_key(monkeypatch):
+    class Acc:
+        def __init__(self, able):
+            self.able, self.text = able, "Hello you"
+
+        def get_character_count(self):
+            return len(self.text)
+
+        def set_caret_offset(self, at):
+            return False
+
+        def get_editable_text_iface(self):
+            return self if self.able else None
+
+        def delete_text(self, a, b):
+            self.text = self.text[:a] + self.text[b:]
+            return True
+    from voice import desktop
+
+    sent = []
+    monkeypatch.setattr(hands, "press", lambda key: sent.append(key))
+    monkeypatch.setattr(desktop, "_run", lambda cmd: sent.append(cmd) or "ok")
+    able, other = Acc(True), Acc(False)
+    hands.erase(able, 4)
+    assert able.text == "Hello" and sent == []
+    hands.erase(other, 2)
+    assert sent == ["End", ["key", "-d", "4", "14:1", "14:0", "14:1", "14:0"]]
+
+
 def test_more_goes_behind_it_and_it_is_taken_back_word_by_word():
     box = field("Note")
     made = Talks(box).say("type hello", over=True).wait(0.1).write(typed("Hello", "Note")).wait(0.1)
@@ -271,9 +316,9 @@ def test_the_hands_write_only_into_a_field_that_holds_what_they_wrote(monkeypatc
     monkeypatch.setattr(hands, "cursor", lambda: (5, 5))
     monkeypatch.setattr(hands, "hypr", lambda what: client)
     monkeypatch.setattr(hands, "Hands", lambda address: type("Front", (), {})())
-    monkeypatch.setattr(hands, "to_end", lambda: sent.append("End"))
+    monkeypatch.setattr(hands, "to_end", lambda acc: sent.append("End"))
     monkeypatch.setattr(hands, "type_text", lambda text: setattr(acc, "text", acc.text + text))
-    monkeypatch.setattr(hands, "erase", lambda n: setattr(acc, "text", acc.text[:-n]))
+    monkeypatch.setattr(hands, "erase", lambda acc, n: setattr(acc, "text", acc.text[:-n]))
     monkeypatch.setattr(reflex.Reflex, "focused", staticmethod(lambda screen, acc: True))
     monkeypatch.setattr(reflex.Reflex, "guard", lambda *a: None)
     tree = type("Tree", (), {"_text": staticmethod(lambda acc: hands.clean(acc.text))})()

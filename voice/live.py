@@ -1102,7 +1102,7 @@ class Session:
             ln.corrects = todo.undoes is not None
             ln.acted.append(name)
             ln.presses.append(row)
-            ln.loose = todo.by == "opus" and not spoken(todo.target.text, joined(ln.tokens))
+            ln.loose = todo.by == "opus" and not spoken(todo.target.text, joined(ln.tokens)) or todo.target.kind in liveplan.KINDS and todo.text is None
             if len(ln.tokens) > todo.upto:
                 row["more"] = True
         if mine:
@@ -1271,7 +1271,9 @@ class Session:
         self.press()
 
     def holds(self, target):
-        """What this session typed into that field and has not taken back."""
+        """What this session typed into that field and has not taken back. An app may have emptied it since, as a chat does."""
+        if not target.value:
+            return ""
         for act in reversed(self.acts.all):
             if act.kind == "type" and not act.undone and (act.target.kind, act.target.text) == (target.kind, target.text):
                 return act.holds + act.text
@@ -1671,6 +1673,7 @@ Answer with one word and nothing else:
   count. "The other one", "the one above", "the second tab", "this one" mean what they would to somebody looking at the same window.
 - two or three numbers with a space between, only when he has said which and they fit equally well
 - back, when he wants the last thing taken back, or when what he wants instead is not in this window but was in the one before it
+- wait, when he wants something typed, written or searched for: somebody else does that, the field included
 - wait, when what he wants has not come yet, when nothing in the list does it, or when the words since add nothing to the part already acted on
 - talk, when he is not telling the computer to do anything
 
