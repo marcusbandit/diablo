@@ -37,11 +37,20 @@ function words(desk, nowMs, thinking) {
 var HINTS = {
     press: 'Say "open" and a button, like "open Sound"',
     scroll: 'Say "scroll down"',
+    back: 'Say "not that" to undo the last press',
     stop: 'Say "stop" to halt now, "I\'m done" to end it',
 };
 
 function hint(step) {
     return Object.keys(HINTS).includes(step) ? HINTS[step] : "";
+}
+
+// What stands in the field in place of a ring: the name of a control whose app does not say where it is, or that the
+// last thing cannot be taken back.
+function target(ring) {
+    if (!ring || ring.box || (ring.ties || []).length)
+        return null;
+    return ring.state === "stuck" ? { name: "Can't undo that", state: "hold" } : ring;
 }
 
 // How far down the field goes for what banditshell's island shows there: a pill is one row, a notification or an

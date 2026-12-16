@@ -28,7 +28,7 @@ def window(*things, app="settings"):
 class Eye:
     def __init__(self, view):
         self.view, self.pressed, self.scrolled, self.held, self.locked_now, self.hold = view, [], [], [], False, False
-        self.then = {}
+        self.then, self.boxes = {}, []
 
     def look(self, back):
         back(self.view)
@@ -36,12 +36,16 @@ class Eye:
     def halt(self):
         pass
 
+    def cursor(self):
+        return None
+
     def press(self, target, view, may, back):
         def go():
             if not may():
                 back({"ok": False, "why": "halted", "at": self.clock()})
                 return
             self.pressed.append(target.text)
+            self.boxes.append(target.box)
             self.view = self.then.get(target.text, self.view)
             back({"ok": True, "at": self.clock(), "ms": 5})
         if self.hold:
@@ -100,6 +104,12 @@ class Ring:
 
     def hold(self, target):
         self.now = ("hold", target.text)
+
+    def ties(self, targets):
+        self.now = ("ties", [tuple(t.box[:2]) for t in targets])
+
+    def stuck(self):
+        self.now = ("stuck", None)
 
     def clear(self):
         self.now = None
@@ -464,7 +474,9 @@ def test_the_introduction_goes_on_as_he_does_things_and_comes_once(tmp_path):
     intro.did("press")
     assert ring.body["intro"] == "scroll"
     intro.did("scroll")
-    assert ring.body["intro"] == "stop"
+    assert ring.body["intro"] == "back"
+    intro.did("stop")
+    assert ring.body["intro"] is None
     intro.done()
     assert not intro.due()
     intro.forget()
@@ -548,7 +560,7 @@ def test_the_introduction_ends_once_he_stopped_something(tmp_path):
     intro.begin()
     talk = Talk("Display", intro=intro).say("open the display").answer("Display")
     talk.say("scroll down", line="b").say("scroll down stop", line="b")
-    assert shown == ["press", "scroll", "stop", None]
+    assert shown == ["press", "scroll", "back", None]
 
 
 def test_a_stop_after_an_earlier_no_in_the_line_halts_only():

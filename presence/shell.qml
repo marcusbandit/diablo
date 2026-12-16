@@ -291,7 +291,7 @@ ShellRoot {
         words: Desk.words(root.desk, root.deskNow, root.ears.state === "thinking")
         persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
         // A control whose app does not say where it is gets no ring, so its name stands here.
-        target: root.living && root.live.ring && !root.live.ring.box ? root.live.ring : null
+        target: root.living ? Desk.target(root.live.ring) : null
         hint: root.living ? Desk.hint(root.live.intro) : ""
         hearing: root.ears.state === "listening"
         working: root.ears.state === "thinking" || root.busy
@@ -322,11 +322,17 @@ ShellRoot {
         id: ring
 
         readonly property var shown: root.living && root.live.ring?.box ? root.live.ring : null
+        readonly property var several: root.living ? root.live.ring?.ties ?? [] : []
 
         onShownChanged: {
             if (ring.shown?.box)
                 ring.screen = root.screenAt(Qt.point(ring.shown.box[0] + ring.shown.box[2] / 2, ring.shown.box[1] + ring.shown.box[3] / 2));
             ring.ring = ring.shown;
+        }
+        onSeveralChanged: {
+            if (ring.several.length)
+                ring.screen = root.screenAt(Qt.point(ring.several[0][0], ring.several[0][1]));
+            ring.ties = ring.several;
         }
         screen: root.cursorScreen
         style: theme
@@ -373,8 +379,8 @@ ShellRoot {
         const put = (screen, x, y, w, h) => out.push([Math.round((screen?.x ?? 0) + x), Math.round((screen?.y ?? 0) + y), Math.round(w), Math.round(h)]);
         if (field.box)
             put(field.screen, field.box.x, field.box.y, field.box.w, field.box.h);
-        if (ring.area)
-            put(ring.screen, ring.area.x, ring.area.y, ring.area.w, ring.area.h);
+        for (const area of ring.areas())
+            put(ring.screen, area.x, area.y, area.w, area.h);
         if (follow.visible) {
             if (group.opacity > 0.01 && !root.floating) {
                 put(follow.screen, group.x, group.y, group.width, group.height);
