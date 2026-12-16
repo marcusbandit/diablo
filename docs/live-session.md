@@ -418,6 +418,18 @@ use will say more; `diablo-live report` has those numbers.
 | Opus, one question | 0.44 s, $0.006 |
 | the whole replay, 4 minutes | $0.43 at list price; the weekly plan's percentage did not move |
 
+**Measured with step 4**, the same day and the same way, with the sentences of steps 2 and 3, goals, questions and typing added: 62 spoken sentences in two voices. It ran before the fixes from the code review.
+
+| Number | Measured |
+|---|---|
+| presses and typing that landed | 68 of 70. Both misses are "Power" again |
+| wrong presses | 1: "Sound", when "effects" came more than 0.8 s later. It went on to "Sound effects" by itself. Nothing was sent or deleted |
+| the settling word, to the press | 0.65 s, 1.8 at p90 |
+| one planned step to the next | 0.15 to 0.42 s, from only three of them |
+| the end of "type ..." to the words standing in the field | 1.2 to 1.5 s, and 1.9 to 2.4 with another command in the same sentence |
+| the planner, one question | 0.27 s, 0.65 at p90, $0.005. It adds about half to what the rest costs |
+| the whole replay, 9.6 minutes | $1.65 at list price, $0.17 a minute. The weekly plan went from 84.1 to 84.3%, his other work included |
+
 ## Building it, in small steps
 
 Each step ends with something to try, and stays off by default until he says otherwise.

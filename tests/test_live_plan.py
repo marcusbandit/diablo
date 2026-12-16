@@ -69,6 +69,14 @@ def test_the_first_step_is_done_while_the_rest_is_written():
     assert made.write(click("Layouts")).wait(0.2).pressed == ["Keyboard", "Layouts"] and made.s.plan is None
 
 
+def test_a_step_waits_too_when_the_name_may_still_grow():
+    made = Talks("Keyboard")
+    made.eye.then = {"Keyboard": window("Sound", "Sound effects")}
+    made.say("i would like to see sound").wait(0.6).write(click("Keyboard"), click("Sound"))
+    assert made.wait(0.1).pressed == ["Keyboard"]
+    assert made.wait(0.3).pressed == ["Keyboard", "Sound"]
+
+
 def test_it_is_only_asked_at_a_pause_once_and_not_when_all_is_done():
     made = Talks("Display").say("make it so that").say("make it so that the screen", after=0.2)
     assert made.planner.asked == []

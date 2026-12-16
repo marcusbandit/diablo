@@ -1274,6 +1274,8 @@ class Session:
         target = found[0]
         asked = Asked(self.count, ln.id, plan.upto, plan.words, self.view, self.word_at, ln.over)
         ready = self.word_at + PAUSE_S if target.kind in SWITCHES else now
+        if longer(target, self.view.rows) and hands.norm(joined(ln.tokens)).endswith(hands.norm(target.text)):
+            ready = self.word_at + LONGER_S
         self.pending = Pending(target, asked, "plan", ready, now, plan.upto, view=self.view)
         if step.do == "type":
             self.pending.holds = self.holds(target)
