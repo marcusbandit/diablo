@@ -8,6 +8,11 @@ from test_live_words_ears import Hub, LiveCase
 from voice import commands, deskmode, ears, livewords, presence, timeline
 
 
+@pytest.fixture(autouse=True)
+def no_sound(monkeypatch):
+    monkeypatch.setattr(ears, "feedback", mock.Mock())
+
+
 class TestField(LiveCase):
     def heard(self, live, test):
         for _ in range(200):
