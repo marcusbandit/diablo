@@ -19,6 +19,7 @@ GOOGLE = ("mx.google.com;\n       dkim=pass header.i=@{d};\n       spf=pass smtp
           "       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from={d}")
 
 
+REACHABLE = mailbox.reachable
 SPAM = "[Gmail]/Spam"
 BULK = "List-Unsubscribe: <https://example.com/unsubscribe>\n"
 
@@ -110,6 +111,9 @@ class MailCase(unittest.TestCase):
             patch = mock.patch.object(mailbox, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
+        server = mock.patch.object(mailbox, "reachable", return_value=True)
+        self.server = server.start()
+        self.addCleanup(server.stop)
         self.loop = asyncio.new_event_loop()
         self.addCleanup(self.loop.close)
 
@@ -501,6 +505,57 @@ class TestTelling(MailCase):
         with self.assertRaises(mailbox.subprocess.TimeoutExpired):
             self.go(mailbox.handle_account("gmail", "me@example.com"))
         self.assertEqual(len(calls), mailbox.LIST_TRIES)
+
+    def ticks(self, count=1):
+        with mock.patch.object(mailbox.parcels, "tick", mock.AsyncMock()), \
+                mock.patch.object(mailbox, "check_limits", mock.AsyncMock()), \
+                self.assertLogs("hub.mailbox", "INFO") as logged:
+            mailbox.log.info("ticking")
+            for _ in range(count):
+                mailbox._last_unread_check = 0.0
+                self.go(mailbox.tick())
+        return [record for record in logged.records if record.getMessage() != "ticking"]
+
+    def test_an_outage_is_one_warning_and_one_line_when_it_ends(self):
+        self.baseline()
+        self.important(2, "Contract to sign")
+        self.poll()
+        self.assertEqual(len(mailbox.open_nudges()), 1)
+        self.server.return_value = False
+        mailbox.himalaya.side_effect = RuntimeError("cannot connect to TCP stream")
+        logged = self.ticks(5)
+        self.assertEqual([record.levelname for record in logged], ["WARNING"])
+        self.assertIn("cannot be reached", logged[0].getMessage())
+        self.assertIn("cannot connect to TCP stream", str(logged[0].exc_info[1]))
+        self.server.return_value = True
+        mailbox.himalaya.side_effect = self.inbox
+        self.important(3, "Sent during the outage")
+        logged = self.ticks(2)
+        self.assertEqual([record.getMessage() for record in logged], ["the mail server can be reached again after 0 min"])
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE uid = '3' AND error = ''")), 1)
+
+    def test_a_failure_with_the_server_in_reach_is_an_error_every_poll(self):
+        self.baseline()
+        mailbox.himalaya.side_effect = RuntimeError("authentication failed")
+        logged = self.ticks(2)
+        self.assertEqual([(record.levelname, record.getMessage()) for record in logged],
+                         [("ERROR", f"mail account {account} failed") for account in mailbox.accounts()] * 2)
+
+    def test_an_outage_that_lasts_for_hours_is_an_error(self):
+        self.baseline()
+        self.server.return_value = False
+        mailbox.himalaya.side_effect = RuntimeError("cannot connect to TCP stream")
+        self.ticks()
+        mailbox._cut_off_at -= mailbox.CUT_OFF_ERROR_S
+        self.assertEqual({record.levelname for record in self.ticks()}, {"ERROR"})
+
+    def test_the_server_is_out_of_reach_when_its_name_or_connection_fails(self):
+        for error in (mailbox.socket.gaierror(-3, "Try again"), TimeoutError(), OSError(101, "Network is unreachable")):
+            with mock.patch.object(mailbox.socket, "create_connection", side_effect=error):
+                self.assertFalse(REACHABLE())
+        with mock.patch.object(mailbox.socket, "create_connection") as connect:
+            self.assertTrue(REACHABLE())
+        connect.return_value.close.assert_called_once_with()
 
     def test_a_send_that_times_out_is_never_sent_twice(self):
         calls = []

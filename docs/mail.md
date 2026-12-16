@@ -98,6 +98,11 @@ naming it. The envelope list is sorted by date, not uid, so a poll pages on unti
 new, which also covers a long downtime. Himalaya fails on a page past the end, so after a full last page that
 error counts as the end of the list.
 
+When reading the mail fails, the hub checks whether it can connect to the mail server at all. While it cannot,
+the box is offline: one warning when the outage starts and one line when the server answers again, since an
+error every poll made the self-test start a fix thread for an internet outage (#813). With the server in reach,
+or after six hours without it, every failure is an error.
+
 ## Approvals
 
 A request pings Marcus with Approve and Deny buttons, shows in the Mail panel with the same two taps,
