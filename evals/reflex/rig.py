@@ -3,6 +3,8 @@
 A headless sway runs in a container that holds no graphics device, so it cannot blink his screen.
 In front of it this answers Hyprland's request socket and ydotoold's input socket, translated to
 sway, so the real hyprctl, grim, ydotool and diablo-hands run here as they do on the desktop.
+A sleeping wtype stands in for the keyboard every desk has: without one an app misses the first
+letter typed into it.
 """
 
 import json
@@ -107,6 +109,7 @@ class Rig:
         self.pointer.move(*self.at)
         self.serve(self.dir / "hypr/rig/.socket.sock", socket.SOCK_STREAM, self.hyprland)
         self.serve(self.dir / ".ydotool_socket", socket.SOCK_DGRAM, self.input)
+        self.start(["wtype", "-s", "7200000", "-k", "Shift_L"])
         return self
 
     def __exit__(self, *_):
@@ -130,7 +133,8 @@ class Rig:
 
     def start(self, command, **env):
         software = {"GSK_RENDERER": "cairo", "GDK_BACKEND": "wayland", "GDK_DISABLE": "gl,vulkan,dmabuf", "LIBGL_ALWAYS_SOFTWARE": "1"}
-        app = subprocess.Popen(command, env={**os.environ, **self.env, **software, **env})
+        session = {k: v for k, v in os.environ.items() if k != "NO_AT_BRIDGE"}
+        app = subprocess.Popen(command, env={**session, **self.env, **software, **env})
         self.apps.append(app)
         return app
 

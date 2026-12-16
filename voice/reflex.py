@@ -50,9 +50,9 @@ DOES = ("click", "type")
 STOP = re.compile(
     r"\b(?:publish|post|share|reply|forward|checkout|check out|subscribe|donate|order|book|discard|don'?t save|erase|wipe|"
     r"reset|empty (?:the )?(?:trash|bin)|quit|close|exit|end task|force stop|overwrite|replace|install|restart|shut ?down|"
-    r"reboot|power off|accept|agree|sign|approve|merge|deploy|password|passcode|passphrase|pin code|cvv|card number|"
+    r"reboot|power off|accept|agree|sign|log ?in|approve|merge|deploy|password|passcode|passphrase|pin code|cvv|card number|"
     r"udgiv|del|svar|videresend|kassen|abonner|kassér|nulstil|tøm|luk|afslut|overskriv|erstat|installer|genstart|sluk|"
-    r"accepter|godkend|adgangskode|kodeord|kortnummer)\b", re.I)
+    r"accepter|godkend|log ind|adgangskode|kodeord|kortnummer)\b", re.I)
 BARE = re.compile(r"^(?:ok|okay|yes|ja|continue|fortsæt|confirm|bekræft|apply|anvend|next|næste|proceed|go|done|udfør|got it)$", re.I)
 SECRET_LABEL = re.compile(r"password|passcode|passphrase|adgangskode|kodeord|\bpin\b|cvv|secret|token|api key", re.I)
 SECRET_SHAPE = re.compile(r"(?=\S*\d)(?=\S*[a-z])\S{20,}", re.I)
@@ -213,8 +213,8 @@ def question(step, choices, before=None):
             "risky": "sends, deletes, buys, pays, publishes, signs out, closes, installs, or is hard to undo"}},
     }
     if before:
-        state += f"\nThe step before: {before['want']}. {before['evidence']}"
-        questions["done"] = {"type": "choice", "instructions": "Did the step before work", "criteria": {
+        questions["done"] = {"type": "choice", "instructions": (
+            f"An earlier step was: {before['want']}. {before['evidence']} Did that earlier step work"), "criteria": {
             "yes": "the screen shows what it should", "no": "it did not work, or nothing shows that it did"}}
     return state, questions
 
@@ -429,8 +429,8 @@ class Reflex:
     def choose(self, screen, step, last):
         """(element, answer, screen): what Jev picks, with every check on the pick done."""
         choices = candidates(screen.elements, step)
-        if not choices and screen.source == "atspi":
-            screen = self.look(pixels=True)
+        if not choices and not self.pixels:
+            screen = self.look(pixels=screen.source == "atspi")
             choices = candidates(screen.elements, step)
         if not choices:
             raise HandBack("nothing on screen fits the step" if step["do"] == "click" else

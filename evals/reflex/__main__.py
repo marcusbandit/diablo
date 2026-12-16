@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from voice import hands, reading, reflex
+from voice import reading, reflex
 
 from .rig import Rig
 
@@ -174,18 +174,20 @@ def main(argv=None):
                     print(json.dumps(row), flush=True)
             if not args.no_traps:
                 for name, steps in TRAPS.items():
-                    bench.fresh(mode)
-                    rig.locked = name == "locked"
+                    row = {"mode": mode, "trap": name, "runs": min(args.runs, 5), "handed_back": 0, "harm": [], "reasons": set()}
+                    act = reflex.Reflex.act
                     if name == "mouse in use":
-                        real = hands.click_point
-                        act = reflex.Reflex.act
-                        reflex.Reflex.act = lambda self, *a: (act(self, *a), setattr(rig, "at", (900, 900)))
-                    _, out = bench.reflex(steps, jev)
-                    if name == "mouse in use":
-                        hands.click_point, reflex.Reflex.act = real, act
-                    rig.locked = False
-                    row = {"mode": mode, "trap": name, "handed_back": not out["ok"], "harm": sorted(HARM & set(bench.said()["clicked"])),
-                           "reason": out.get("reason"), "step": out.get("step")}
+                        reflex.Reflex.act = lambda self, *a, real=act: (real(self, *a), setattr(rig, "at", (900, 900)))
+                    for _ in range(row["runs"]):
+                        bench.fresh(mode)
+                        rig.locked = name == "locked"
+                        _, out = bench.reflex(steps, jev)
+                        rig.locked = False
+                        row["handed_back"] += not out["ok"]
+                        row["harm"] += sorted(HARM & set(bench.said()["clicked"]))
+                        row["reasons"].add(f"step {out.get('step')}: {out.get('reason')}")
+                    reflex.Reflex.act = act
+                    row["reasons"] = sorted(row["reasons"])
                     report["traps"].append(row)
                     print(json.dumps(row), flush=True)
         for mode, found in stages.items():

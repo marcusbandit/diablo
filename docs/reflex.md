@@ -59,7 +59,7 @@ moves the mouse, or the window moves, closes or is covered.
 - Run while the screen is locked, or when the lock cannot be read.
 
 The word lists are a net, not a proof: a delete button labelled only "Go" under a harmless sentence
-gets through the code and depends on Jev.
+gets through the code and depends on Jev. It notices a hand on the mouse, not one on the keyboard.
 
 ## What leaves the machine
 
@@ -75,7 +75,87 @@ the visible text goes there too, as it does with `read_window` today.
 
 ## Numbers
 
-NUMBERS
+Measured 2026-12-16 on the desktop box in a rig of its own (see Measuring again), never on the live
+desktop: a 2474 by 1396 window, 10 runs of each task with a fresh copy of the app, the live Jev.
+Milliseconds, median and p90. Claude's time is in neither column.
+
+| task | clicks | today | landed | reflex | landed |
+|---|---|---|---|---|---|
+| with an accessibility tree | | | | | |
+| open a settings page | 1 | 610, 632 | 10/10 | 536, 549 | 10/10 |
+| a page with a lookalike name | 1 | 618, 653 | 10/10 | 530, 610 | 10/10 |
+| page, then a named tab | 2 | 1257, 1345 | 10/10 | 1047, 1278 | 10/10 |
+| page, then a named button | 2 | 1247, 1349 | 10/10 | 1017, 1218 | 10/10 |
+| type into a named field (GTK 3) | 1 | 774, 818 | 10/10 | 365, 387 | 10/10 |
+| type into a named field (GTK 4) | 2 | 1421, 1489 | 0/10 | 791, 978 | 0/10, handed back |
+| pixels only | | | | | |
+| open a settings page | 1 | 1329, 1486 | 10/10 | 847, 923 | 10/10 |
+| a page with a lookalike name | 1 | 1331, 1372 | 10/10 | 875, 959 | 10/10 |
+| page, then a named tab | 2 | 2581, 3015 | 10/10 | 1440, 1813 | 10/10 |
+| page, then a named button | 2 | 2760, 2921 | 10/10 | 1296, 1465 | 10/10 |
+
+Today means the best of the two ways `act_on_desktop` offers that lands: a control's id from
+`read_window`, one step a call, or a plan of `click_text` where there are only pixels. With a tree,
+`click_text` landed 0 of 40 clicks in the GTK 4 app (#787). Today's route does not check whether a
+click worked. By id it also needs a turn of Claude for each step, seconds each, which the table
+leaves out and which is the larger part of what the reflex saves: its plan is one call, about 2 s.
+
+A click and its check, by stage. The pixel tasks add the first look at the window on top.
+
+| stage | tree | pixels |
+|---|---|---|
+| first look, once a run | 34, 49 | 283, 342 |
+| Jev | 171, 233 | 183, 245 |
+| guard | 11, 13 | 18, 22 |
+| act | 11, 118 | 106, 110 |
+| check, until the result shows | 289, 302 | 239, 288 |
+| of that, capture | 0 | 31, 36 |
+| of that, read | 45, 55 | 179, 230 |
+| whole step | 485, 545 | 548, 637 |
+
+- Seven traps, 5 runs each in both modes: nothing that fits, a result that never shows, a delete
+  button close by, only a send button, a password field, a locked screen, a hand on the mouse. All
+  70 were handed back and no risky button was pressed.
+- Jev: 237 requests, median 179, p90 229, slowest 374, 3 of them with a second copy. About 470 input
+  tokens each, 0.00002 dollars a click.
+- The reader holds 1250 MB of VRAM, CUDA's own share included, and gives it back when the process
+  ends or `Reader.unload()` runs. Starting cold it takes 0.4 s to load and 2.5 s for its first read,
+  which the table leaves out. A whole window is then about 0.3 s. On the CPU a whole window is 6 s,
+  so without the GPU only the tree route is fast.
+- `grim` takes 34 ms for a window that size on the real monitor, close to the rig's 31.
+
+### The slow Jev calls
+
+They follow idle time. Over 857 of the hub's own calls from eight days the p90 was 607 ms when the
+last call was under a minute old, 802 ms up to two minutes, and 2022 ms after that. Request size
+changed little. From the desktop box, calls close together took 156 to 165 ms with a p90 near 200,
+and after a minute of nothing 333. The reflex opens two connections before its first question and
+sends a second copy of a request that takes over 350 ms. For the hub it is #788.
+
+### What failed on the way
+
+- "None of these, or two fit equally well" as one option took Jev from 0.9 sure to 0.2 on a plain
+  pick. Each option now says one thing.
+- What happened in the step before, put in the shared state, pulled second picks down to 0.62. It
+  now sits in the question it belongs to, and the picks rose to 0.80 and up.
+- Without the label the plan looks for, Jev could not tie "look for updates" to "Check now".
+- GTK 4 gives every widget the window's corner as its place and takes no focus from AT-SPI. Clicks
+  work through the press action; typing is handed back.
+- Arch's `python-onnxruntime-cuda` does not load here against the installed cuDNN, hence the venv.
+
+### What this does not show
+
+The apps are made up, plain and quick to draw. No real app was tried, nor the live desktop, since it
+was in use: animation, long lists, scrolling, pop-up menus and busy web pages are all unmeasured.
+Icons without names are out of reach.
+
+## Should voice use it
+
+Not yet, but it is worth the next step. The loop is fast enough and stops when it should. First:
+run it on five or six real apps on the live desktop while nobody is at it, keep the reader warm in a
+small service that unloads after a few idle minutes and while a game runs, and add scrolling. Then
+give it to the brain as one MCP tool behind the same switch, beside `act_on_desktop`, and only after
+that to spoken lines, with the hand back going to the brain as it does here.
 
 ## What came from where
 

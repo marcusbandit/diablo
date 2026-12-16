@@ -80,7 +80,7 @@ class Plans(unittest.TestCase):
         self.assertEqual(steps[0]["words"], ["Display"])
 
     def test_what_the_reflex_never_does_is_refused_before_anything_is_looked_at(self):
-        for word in ("Send", "Delete", "Buy now", "Publish", "Close", "Sign in password", "Slet", "Udgiv", "Discard", "Install"):
+        for word in ("Send", "Delete", "Buy now", "Publish", "Close", "Sign in password", "Slet", "Udgiv", "Discard", "Install", "Log in"):
             self.assertIn("never does that", self.refused(click(words=word)), word)
 
     def test_typing_enter_is_refused(self):
@@ -210,6 +210,14 @@ class Running(Case):
     def test_a_window_over_the_target_stops_it(self):
         self.clients = [CLIENT, {**CLIENT, "address": "0xb", "floating": True}]
         self.handed_back("another window", [self.before], [sure()])
+
+    def test_a_step_that_fits_nothing_in_one_source_is_tried_in_the_other(self):
+        world = World([self.before], [sure()])
+        looks = []
+        world.look = lambda pixels=False: looks.append(pixels) or Screen(CLIENT, MONITORS, self.before, "atspi")
+        for source, other in (("atspi", True), ("pixels", False)):
+            picked, _, _ = world.choose(Screen(CLIENT, MONITORS, [thing("Sound")], source), click(), None)
+            self.assertEqual((picked.text, looks.pop()), ("Display", other))
 
     def test_a_target_that_changed_is_looked_at_again_then_given_up(self):
         with mock.patch.object(reflex, "grab", lambda region: np.full((region[3], region[2], 3), 9, np.uint8)):
