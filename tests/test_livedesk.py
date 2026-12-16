@@ -14,7 +14,7 @@ from voice import ears, livedesk, livewords, timeline
 BLOCK = np.full(1280, 0.5, dtype=np.float32)
 
 
-@pytest.mark.parametrize("line", ["Diablo, live.", "Milim, go live", "live session", "Diablo, start a live session please.", "Hey Diablo, live mode.",
+@pytest.mark.parametrize("line", ["Diablo, live.", "Diablo, live please.", "Milim, go live", "live session", "Diablo, start a live session please.", "Hey Diablo, live mode.",
                                   "Go live.", "start live mode", "Diablo, life."])
 def test_asking_for_it(line):
     assert livedesk.wanted(line)
@@ -24,6 +24,44 @@ def test_asking_for_it(line):
                                   "Diablo, turn on the light", "Diablo, play some live music", "life", ""])
 def test_everything_else_that_has_the_word_in_it(line):
     assert not livedesk.wanted(line)
+
+
+@pytest.mark.parametrize("line", ["Live.", "live", "Go live.", "Life.", "Alive.", "Live please.", "Live mode."])
+def test_the_name_that_woke_the_ears_is_not_in_the_line(line):
+    assert livedesk.wanted(line, named=True) and ears.early_local(line) == {"local": "live"}
+
+
+@pytest.mark.parametrize("line", ["Play.", "Where does he live?", "live music please", "Life is good.", "Open the live stream.", ""])
+def test_nothing_longer_counts_after_the_name_either(line):
+    assert not livedesk.wanted(line, named=True)
+
+
+@pytest.mark.parametrize("line", ["Live.", "Go live.", "Diablo, live."])
+def test_a_woken_turn_that_heard_only_live_opens_the_session(line):
+    heard = ears.Heard(np.full(1600, 0.5, dtype=np.float32), True, line)
+    tl = timeline.Timeline("wake")
+    tl.mark("fired")
+    asked = mock.Mock(side_effect=AssertionError("it went on as a request"))
+    with mock.patch.multiple(ears, record=mock.Mock(return_value=heard), talk_ok=mock.Mock(return_value=(True, 1.0)), sound_slack=mock.Mock(return_value=0.0),
+                             set_state=mock.DEFAULT, chime=mock.DEFAULT, recordings=mock.DEFAULT, surroundings=mock.DEFAULT,
+                             tour_line=mock.Mock(return_value=None), local_line=asked, answer_or_background=asked), \
+            mock.patch.object(ears.speakers, "Hold"):
+        got = ears.turn(None, mock.Mock(get=lambda: {}), None, None, woke_at=10.0, tl=tl)
+    assert got == ears.LIVE_SESSION and ears.again(got, {})[0]
+
+
+def test_bare_live_in_a_followup_window_does_not_open_a_session():
+    assert ears.early_local("Live.", named=False) is None
+    assert not livedesk.wanted("Live.", named=False)
+    heard = ears.Heard(np.full(1600, 0.5, dtype=np.float32), True, "Live.")
+    tl = timeline.Timeline("follow-up")
+    asked = mock.Mock(return_value="handled")
+    with mock.patch.multiple(ears, record=mock.Mock(return_value=heard), talk_ok=mock.Mock(return_value=(True, 1.0)), sound_slack=mock.Mock(return_value=0.0),
+                             set_state=mock.DEFAULT, chime=mock.DEFAULT, recordings=mock.DEFAULT, surroundings=mock.DEFAULT,
+                             tour_line=mock.Mock(return_value=None), local_line=asked, say_answer=mock.Mock(return_value=False)), \
+            mock.patch.object(ears.speakers, "Hold"):
+        got = ears.turn(None, mock.Mock(get=lambda: {}), None, None, window=8.0, tl=tl)
+    assert got is False and asked.called
 
 
 ECHO = r"""
