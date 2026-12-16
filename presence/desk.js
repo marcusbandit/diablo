@@ -6,6 +6,22 @@ var SAID_MS = 6000;
 var DONE_MS = 1400;
 var READ_S = 4;
 
+function isLiveMode(desk) {
+    return !!(desk && desk.live_mode);
+}
+
+function liveLabel(desk, live, nowMs) {
+    if (desk && desk.muted)
+        return "Muted";
+    const msg = desk && desk.message;
+    if (msg && msg.text && nowMs - (msg.at || 0) * 1000 < 12000)
+        return msg.text;
+    const queued = live && live.queued ? Number(live.queued) : 0;
+    if (queued > 0)
+        return `Listening · ${queued} queued`;
+    return "Listening";
+}
+
 function on(desk, nowS) {
     return !!desk && (!!desk.held || nowS < (desk.until || 0));
 }
@@ -54,7 +70,7 @@ var SAYS = { stuck: "Can't undo that", lost: "Can't find that", shut: "Can't typ
 function target(ring) {
     if (!ring || ring.box || (ring.ties || []).length)
         return null;
-    if (ring.state === "seek")
+    if (ring.state === "seek" || ring.state === "notice")
         return { name: ring.name, state: "guess" };
     if (ring.state === "failed")
         return { name: ring.name || SAYS.failed, state: "hold" };
@@ -74,7 +90,9 @@ function waits(card) {
 
 // The cards that come up at the cursor: what waits on him, held so nothing newer pushes it off (roll.js), and the newest of what he was answered since the mode
 // began, gone READ_S after its last word was heard.
-function cards(all, needs, since, nowS) {
+function cards(all, needs, since, nowS, liveMode) {
+    if (liveMode)
+        return [];
     const out = [];
     let newest = null;
     for (const card of all || []) {

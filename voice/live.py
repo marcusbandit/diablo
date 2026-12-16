@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, reading, reflex, rolling
+from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, livequeue, liverules, reading, reflex, rolling
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 STATE = "live.json"
@@ -82,7 +82,8 @@ HALT = re.compile(r"\b(?:stop|wait|hold on|hold it|pause|no|nope|nej|vent|stands
 ONLY_HALT = re.compile(r"^\W*(?:(?:diablo|milim|no|please|ok|okay)\W+)*(?:stop|that's enough|stands|ストップ|止まって)(?:\W+(?:it|now|please|stop))*\W*$", re.I)
 LEAVE = re.compile(
     r"^\W*(?:(?:diablo|milim|ok|okay|and|now)\W+)*(?:i'?m done|i am done|we'?re done|that'?s all|that is all|that'?s it|"
-    r"(?:stop|end|exit|leave|close|quit|turn off) (?:the )?live(?: (?:session|mode))?|live off|jeg er færdig|det var det|おわり|終わり)\W*$", re.I)
+    r"(?:stop|end|exit|leave|close|quit|turn off) (?:the )?live(?: (?:session|mode))?|live off|"
+    r"(?:switch|go|back) to normal(?: mode)?|normal mode|jeg er færdig|det var det|おわり|終わり)\W*$", re.I)
 SCROLL = re.compile(
     r"\b(?:scroll|page|rul)\s+(?:(?:a (?:bit|little)|a lot|further|more|lidt)\s+)?(down|up|ned|op)\b(?:\W+(?:a (?:bit|little)|lidt)\b)?|"
     r"(下|上)(?:に|へ)?(?:もっと)?スクロール(?:して)?", re.I)
@@ -441,6 +442,7 @@ class ClauseRun:
     upto: int
     started_at: float
     plan: object = None
+    group: object = None
 
 
 class Session:
@@ -473,6 +475,10 @@ class Session:
         self.rolling = None
         self.planner, self.plan, self.planned, self.left, self.left_at = planner, None, None, [], 0.0
         self.owed, self.stale = None, False
+        self.queue = livequeue.TaskQueue(clock)
+        self.rules = liverules.RuleBook(clock)
+        self.last_creator = ""
+        self._cancel_done = set()
 
     def post(self, what, *said):
         self.events.put((what, said))
@@ -518,9 +524,12 @@ class Session:
                 self.answer(old)
                 return
             was = self.line
-            self.unplan()
-            self.finish(was)
-            self.line = Line(line, corrects=was.corrects and not was.fresh() and now - self.word_at < STILL_S)
+            if not isinstance(self.acting, ClauseRun) and not self.queue.has_work():
+                self.unplan()
+                self.finish(was)
+            elif was.id:
+                self.finish(was)
+            self.line = Line(line, corrects=was.corrects and not was.fresh() and now - self.word_at < STILL_S, last_creator=self.last_creator)
             self.lines = {**dict(list(self.lines.items())[-RECENT:]), line: self.line}
             self.audits[line] = liveaudit.OrderAudit(line, source="live", log=self.audit_log, clock=self.clock)
             self.jev_upto = self.mind_upto = 0
@@ -538,10 +547,10 @@ class Session:
         ln.passed = carried(ln.tokens, ln.passed, tokens)
         same = [t[0] for t in tokens] == [t[0] for t in ln.tokens]
         if [key_of(t) for t in tokens] != [key_of(t) for t in ln.tokens]:
-            # The first step took the whole line for done, so it is said here that there is more to it.
             ln.loose = ln.loose or bool(self.plan and self.plan.busy())
             ln.asks = ""
-            self.unplan()
+            if not isinstance(self.acting, ClauseRun) and not self.queue.has_work():
+                self.unplan()
         ln.tokens, ln.over = tokens, bool(over)
         if over:
             ln.over_at = now
@@ -554,6 +563,43 @@ class Session:
         if now - self.look_at > LOOK_S:
             self.look()
         self.think()
+
+    def on_trigger(self, kind):
+        """Fires session rules bound to a live audio event such as a clap or snap."""
+        now = self.clock()
+        matched = self.rules.for_audio(kind)
+        if not matched:
+            return
+        for idx, rule in enumerate(matched):
+            gid = f"trigger-{kind}-{int(now * 1000)}-{idx}"
+            clauses = list(rule.clauses) if rule.clauses else liveclauses.extract_all(rule.action, over=True, last_creator=self.last_creator)
+            if clauses:
+                self.queue.enqueue(gid, rule.action, clauses)
+                self._sync_queue_status()
+                self._pump_queue(now)
+            else:
+                self.on_words(gid, rule.action, over=True)
+
+    def _sync_queue_status(self):
+        if hasattr(self.ring, "status"):
+            self.ring.status(queued=self.queue.pending_steps(), rules=len(self.rules.rules))
+
+    def _pump_queue(self, now):
+        if self.acting is not None or self.ended is not None:
+            return False
+        group, step = self.queue.next_step()
+        if group is None or step is None:
+            self._sync_queue_status()
+            return False
+        ln = self.lines.get(group.group_id) or self.line
+        upto = min(len(ln.tokens), max(ln.handled, int(step.get("upto") or ln.handled)))
+        ok = self.run_clause(ln, step, upto, now, group=group)
+        if not ok:
+            self.queue.complete_step(group, ok=False, detail="executor unavailable")
+            self._sync_queue_status()
+            return False
+        self._sync_queue_status()
+        return True
 
     def on_drop(self, line):
         """The line was not his: what it set off and has not run yet is forgotten."""
@@ -578,30 +624,82 @@ class Session:
     def by_code(self, ln, now):
         """What needs no thought. True when it took some of the words and there may be more."""
         ln.limit, ln.waits = 0, False
+        full_text = joined(ln.tokens)
         if ln.over and LEAVE.match(joined(ln.tokens[ln.done_to:])):
+            self.queue.cancel_all("ended")
             self.tell({"line": ln.id, "acted": True})
             self.end("he said so")
             return False
+        if ln.over and not ln.acted and not ln.handled:
+            rule_ok, summary = self.rules.parse_and_store(full_text)
+            if rule_ok:
+                ln.handled = ln.done_to = len(ln.tokens)
+                ln.acted.append(summary)
+                ln.answered = ln.closed = True
+                if hasattr(self.ring, "notice"):
+                    self.ring.notice(summary)
+                self._sync_queue_status()
+                self.tell({
+                    "line": ln.id,
+                    "acted": True,
+                    "rule": summary,
+                    "audio_triggers": sorted(self.rules.wants_audio_triggers()),
+                })
+                return False
+            phrase_rule = self.rules.match_phrase(full_text)
+            if phrase_rule is not None:
+                clauses = list(phrase_rule.clauses) if phrase_rule.clauses else liveclauses.extract_all(phrase_rule.action, over=True, last_creator=self.last_creator)
+                if clauses:
+                    ln.handled = len(ln.tokens)
+                    self.queue.enqueue(ln.id, phrase_rule.action, clauses)
+                    self._sync_queue_status()
+                    self._pump_queue(now)
+                    return False
+        if ln.id not in self._cancel_done:
+            cancelled, replacement = livequeue.parse_cancel_replace(ln.fresh())
+            if cancelled:
+                self._cancel_done.add(ln.id)
+                dropped_group, was_running = self.queue.cancel_newest("changed mind")
+                if was_running or (dropped_group is None and (self.acting or self.pending)):
+                    self.halt()
+                ln.stopped = True
+                ln.acted.append("cancelled newest task group")
+                if replacement:
+                    repl_clauses = liveclauses.extract_all(replacement, over=ln.over, acted_keys=ln.acted_keys, last_creator=ln.last_creator or self.last_creator)
+                    if repl_clauses:
+                        ln.handled = len(ln.tokens)
+                        self.queue.enqueue(ln.id, replacement, repl_clauses)
+                        self._sync_queue_status()
+                        self._pump_queue(now)
+                        return False
+                    ln.handled = max(ln.handled, len(ln.tokens) - len(pieces(replacement)))
+                    return True
+                ln.handled = len(ln.tokens)
+                self._sync_queue_status()
+                return False
         at = self.halted(ln)
         if at:
-            running = self.running(now)
+            running = self.running(now) or self.queue.has_work()
             before = [key_of(t) for t in ln.tokens[ln.handled:at]]
             ln.corrects = ln.corrects or running or bool(ln.acted) or any(key in VERBS for key in before)
             ln.stopped = ln.stopped or running
-            # Everything up to the "no" is taken back with it, or the same order would be found again.
             ln.handled, ln.loose, ln.asks = at, False, ""
-            if self.pending or self.acting:
+            if self.pending or self.acting or self.queue.has_work():
                 self.dropped = now
+            self.queue.cancel_all("halted")
             rolling = self.rolling
             self.halt()
             if rolling:
                 self.unroll(rolling, now)
             self.log.row("halt", ms=self.since(now), running=running)
             self.step("stop")
+            self._sync_queue_status()
         if ln.over and not ln.closed and ONLY_HALT.match(joined(ln.tokens)):
             ln.handled, ln.answered, ln.closed = len(ln.tokens), True, True
+            self.queue.cancel_all("stopped")
+            self._sync_queue_status()
             self.tell({"line": ln.id, "acted": True})
-            if not ln.stopped:
+            if not ln.stopped and self.idle_s is not None:
                 self.end("he said stop")
             return False
         fresh = ln.fresh()
@@ -665,18 +763,37 @@ class Session:
         if MORE.match(fresh) and self.last_scroll and now - self.last_act < 10:
             self.scroll(self.last_scroll, ln, now, len(ln.tokens))
             return True
-        if self.acting is None:
-            clause = liveclauses.extract(fresh, over=ln.over, acted_keys=ln.acted_keys, last_creator=ln.last_creator)
-            if clause is not None:
-                upto = token_at(ln.tokens, ln.handled, clause["end_char"])
-                if clause.get("skip"):
+        if getattr(self.eye, "clause", None) is not None:
+            clauses = liveclauses.extract_all(fresh, over=ln.over, acted_keys=ln.acted_keys, last_creator=ln.last_creator or self.last_creator)
+            if clauses:
+                max_end = max(int(c.get("end_char") or 0) for c in clauses)
+                upto = token_at(ln.tokens, ln.handled, max_end)
+                ln.handled = max(ln.handled, upto)
+                ln.corrects = False
+                for c in clauses:
+                    c["upto"] = token_at(ln.tokens, 0, len(joined(ln.tokens[:ln.handled])))
+                    if c.get("key") and c["key"] not in ln.acted_keys:
+                        ln.acted_keys.append(c["key"])
+                    if c.get("do") == "search" and c.get("query"):
+                        ln.last_creator = c.get("creator") or c["query"]
+                        self.last_creator = ln.last_creator
+                self.queue.enqueue(ln.id, joined(ln.tokens), clauses)
+                self._sync_queue_status()
+                if self.acting is None:
+                    self._pump_queue(now)
+                return False
+            else:
+                skipped = liveclauses.extract(fresh, over=ln.over, acted_keys=ln.acted_keys, last_creator=ln.last_creator or self.last_creator)
+                if skipped is not None and skipped.get("skip"):
+                    upto = token_at(ln.tokens, ln.handled, skipped["end_char"])
                     ln.handled = max(ln.handled, upto)
                     return True
-                if self.run_clause(ln, clause, upto, now):
-                    return False
+        if self.acting is None and self.queue.has_work():
+            self._pump_queue(now)
+            return False
         return False
 
-    def run_clause(self, ln, clause, upto, now, plan=None):
+    def run_clause(self, ln, clause, upto, now, plan=None, group=None):
         action = clause["do"]
         executor = getattr(self.eye, "clause", None)
         if executor is None:
@@ -686,14 +803,15 @@ class Session:
         if clause.get("key") and clause["key"] not in ln.acted_keys:
             ln.acted_keys.append(clause["key"])
         if action == "search" and clause.get("query"):
-            ln.last_creator = clause["query"]
-            if clause.get("watch"):
+            ln.last_creator = clause.get("creator") or clause["query"]
+            self.last_creator = ln.last_creator
+            if clause.get("watch") and group is None:
                 ln.watch_pending = clause["query"]
         if action == "play_video":
             ln.watch_pending = ""
         self.halt()
         asked = Asked(self.count, ln.id, upto, clause.get("clause") or action, self.view, self.word_at, ln.over)
-        run = ClauseRun(asked, clause, upto, now, plan=plan)
+        run = ClauseRun(asked, clause, upto, now, plan=plan, group=group)
         self.acting = run
         executor(clause, self.may(), lambda out: self.post("clause", run, out))
         return True
@@ -710,6 +828,9 @@ class Session:
         audit = self.audits.get(ln.id)
         if audit is not None:
             audit.add_action(run.clause.get("clause") or "", run.clause.get("do") or "", ok, out.get("input_events") or (), detail=detail)
+        if run.group is not None:
+            self.queue.complete_step(run.group, ok=ok, detail=detail)
+            self._sync_queue_status()
         if ok:
             ln.done_to = max(ln.done_to, min(run.upto, len(ln.tokens)))
             ln.acted.append(detail or step_desc)
@@ -727,6 +848,9 @@ class Session:
                     self.ran(run.plan, now)
                 else:
                     self.unplan()
+            if self.queue.has_work():
+                if self._pump_queue(now):
+                    return
             if ok and ln.watch_pending and not liveclauses.already_acted(("play_video", liveclauses.norm_key(ln.watch_pending) or "any"), ln.acted_keys):
                 creator = ln.watch_pending
                 ln.watch_pending = ""
@@ -740,7 +864,7 @@ class Session:
                     return
             self.look()
             self.think()
-            if ln.over and not ln.fresh() and not self.acting and not self.pending:
+            if ln.over and not ln.fresh() and not self.acting and not self.pending and not self.queue.has_work():
                 self.answer(ln)
 
     def halted(self, ln):
@@ -1308,7 +1432,7 @@ class Session:
         ln = self.line
         self.plan = plan
         left = self.left if self.clock() - self.left_at < STILL_S else ()
-        text = liveplan.question(self.view, self.told(), ln.acted, plan.words, ln.over, left, miss)
+        text = liveplan.question(self.view, self.told(), ln.acted, plan.words, ln.over, left, miss, rules=self.rules.prompt_lines())
         self.left = []
         self.planner.ask(text, lambda line: self.post("step", plan, line), lambda ok: self.post("planned", plan))
 
@@ -1547,7 +1671,7 @@ class Session:
             ln.audited = True
             state = reader() if callable(reader) else {}
             entry = self.audits[ln.id].finish(end_state=state, persist=self.audit_log is not None)
-            verdict = {"verdict": entry["verdict"], "reason": entry["reason"]}
+            verdict = {"verdict": entry["verdict"], "reason": entry["reason"], "did": "; ".join(ln.acted[-4:])}
             if entry["verdict"] == "failed" and hasattr(self.ring, "failed"):
                 self.ring.failed(entry["reason"])
         self.tell({
@@ -1673,7 +1797,7 @@ class Eye:
                 if clause.get("different"):
                     cur = liveaudit.read_end_state()
                     skip = next((p.get("title") or "" for p in cur.get("players") or () if p.get("title")), "") or cur.get("window_title") or ""
-                ok, why = hands.play_matching_video(clause.get("creator") or "", skip_title=skip)
+                ok, why = hands.play_matching_video(clause.get("creator") or "", skip_title=skip, title=clause.get("title") or "")
                 detail = why if ok else (why or "no video is playing")
             elif action == "fullscreen":
                 ok, why = hands.fullscreen_target(target=clause.get("target") or "auto")
@@ -2239,6 +2363,17 @@ class Ring:
         self.body["ring"] = {"box": None, "name": str(reason or "Couldn't finish that")[:60], "state": "failed"}
         self._write()
 
+    def notice(self, text=""):
+        """Shows a brief silent status note in the live pill."""
+        self.until = self.clock() + RESULT_S * 3
+        self.body["ring"] = {"box": None, "name": str(text or "")[:60], "state": "notice"}
+        self._write()
+
+    def status(self, queued=0, rules=0):
+        self.body["queued"] = int(queued)
+        self.body["rules"] = int(rules)
+        self._write()
+
     def clear(self):
         self.until, self.body["ring"] = None, None
         self._write()
@@ -2349,6 +2484,8 @@ def listen(session, lines):
             continue
         if said.get("stop"):
             session.post("stop", str(said["stop"]))
+        elif said.get("event") == "audio_trigger" and said.get("kind"):
+            session.post("trigger", str(said["kind"]))
         elif said.get("drop"):
             session.post("drop", said["drop"])
         elif said.get("line"):

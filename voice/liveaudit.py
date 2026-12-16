@@ -29,13 +29,20 @@ _WATCH_CREATOR = re.compile(
     r"([A-Za-z0-9][A-Za-z0-9 _.'-]{1,50})",
     re.I,
 )
+_PLAY_TITLE = re.compile(
+    r"\b(?:play|watch|open)\s+(?:his|her|their|the)\s+"
+    r"(?!first\b|latest\b|newest\b|video\b|browser\b|tab\b|window\b|page\b|home\b)"
+    r"([A-Za-z0-9][A-Za-z0-9 _.'-]{1,60}(?:,\s*(?:episode|ep\.?|part|season|chapter)\s*[a-z0-9]+)?)",
+    re.I,
+)
 _SEE_MAKING = re.compile(
     r"\b(?:see|check|watch)\s+what\s+([A-Za-z0-9][A-Za-z0-9 _.'-]{1,40}?)\s+(?:has been|have been|is|was|'s)\s+(?:making|posting|uploading|doing|putting out|working on)\b",
     re.I,
 )
 _WATCH_INTENT = re.compile(
-    r"\b(?:watch|(?:start\s+)?play(?:ing)?\s+(?:it|one|that|a video|the video|something|the first|the latest|the newest|another)|"
-    r"(?:want|wanna|like)\s+to\s+(?:see|watch)\s+(?:something|what\s+\S+)|put on\s+a\s+video|find\s+(?:something\s+(?:from|else)|another\s+video))\b",
+    r"\b(?:watch|(?:start\s+)?play(?:ing)?\s+(?:it|one|that|a video|the video|something|the first|the latest|the newest|another|his\b|her\b|their\b)|"
+    r"(?:want|wanna|like)\s+to\s+(?:see|watch)\s+(?:something|what\s+\S+|(?:his|her|their|a|the)\s+[^.?!]{0,40}video\b)|"
+    r"open\s+the\s+(?:first|latest|newest|top)\s+video|put on\s+a\s+video|find\s+(?:something\s+(?:from|else)|another\s+video))\b",
     re.I,
 )
 _FULLSCREEN_VIDEO = re.compile(r"\bfull\s?screen(?:[\s,]+(?:the|this|that))?(?:[\s,]+(?:video|player))?\b", re.I)
@@ -72,14 +79,18 @@ def infer_goal(text, partials=()):
         raw_site = site_match.group(1).lower().strip(".")
         site = raw_site.replace(" ", "")
         url = SITE_URLS.get(raw_site) or (raw_site if "://" in raw_site else f"https://{raw_site}")
+    title_match = _PLAY_TITLE.search(combined)
+    video_title = _CLEAN_TAIL.sub("", title_match.group(1).strip()).strip(" .?!;,") if title_match else ""
     creator_match = _SEE_MAKING.search(combined) or _WATCH_CREATOR.search(combined)
     creator = _clean_creator(creator_match.group(1)) if creator_match else ""
+    if video_title and creator and _norm(creator).startswith(("his ", "her ", "their ")):
+        creator = ""
     if not creator and site in ("youtube", "twitch"):
         from_match = re.search(r"\b(?:from|by)\s+([A-Za-z0-9][A-Za-z0-9 _.'-]{1,40})", combined, re.I)
         if from_match:
             creator = _clean_creator(from_match.group(1))
-    if _WATCH_INTENT.search(combined) or _SEE_MAKING.search(combined) or (site in ("youtube", "twitch") and creator):
-        summary = f"Play a video from {creator}" if creator else "Play a video"
+    if _WATCH_INTENT.search(combined) or _SEE_MAKING.search(combined) or video_title or (site in ("youtube", "twitch") and creator):
+        summary = f"Play {video_title}" if video_title else (f"Play a video from {creator}" if creator else "Play a video")
         if site:
             summary += f" on {site}"
         return {
@@ -87,6 +98,7 @@ def infer_goal(text, partials=()):
             "site": site or "youtube",
             "url": url or SITE_URLS.get(site or "youtube", ""),
             "creator": creator,
+            **({"title": video_title} if video_title else {}),
             "summary": summary,
         }
     if _FULLSCREEN_VIDEO.search(combined) and not _FULLSCREEN_WINDOW.search(combined):
@@ -194,6 +206,39 @@ def _creator_matches(creator, *fields):
     return False
 
 
+def _title_tokens(text):
+    raw = _norm(text)
+    raw = re.sub(r"\bepisodes?\b", "ep", raw)
+    raw = re.sub(r"\bpart\b", "pt", raw)
+    nums = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10"}
+    stop = {"the", "a", "an", "of", "in", "on", "to", "for", "and", "video", "his", "her", "their"}
+    return [nums.get(w, w) for w in raw.split() if w not in stop]
+
+
+def _title_matches(want_title, *fields):
+    want = _title_tokens(want_title)
+    if not want:
+        return True
+    have = set()
+    for field in fields:
+        have.update(_title_tokens(field))
+    if not have:
+        return False
+    hits = sum(1 for tok in want if tok in have)
+    return hits >= max(1, (len(want) + 1) // 2) and all(tok in have for tok in want if tok.isdigit())
+
+
+def _downgrade_on_failed_steps(verdict, reason, actions):
+    failed = [a for a in (actions or ()) if not a.get("ok")]
+    if verdict != "done" or not failed:
+        return verdict, reason
+    ok_count = sum(1 for a in actions if a.get("ok"))
+    last_fail = str(failed[-1].get("detail") or failed[-1].get("step") or "a step failed")
+    if ok_count > 0:
+        return "partly_done", f"step failed: {last_fail}"
+    return "failed", last_fail
+
+
 def evaluate(goal, end_state, actions=()):
     kind = (goal or {}).get("kind") or "desktop_action"
     state = end_state or {}
@@ -203,6 +248,7 @@ def evaluate(goal, end_state, actions=()):
 
     if kind == "watch_video":
         creator = str(goal.get("creator") or "")
+        want_title = str(goal.get("title") or "")
         playing = [p for p in players if str(p.get("status") or "").lower() == "playing"]
         video_playing = bool(state.get("video_playing")) or bool(playing)
         is_watch_url = "/watch" in url.lower() or any("/watch" in str(p.get("url") or "").lower() for p in playing)
@@ -211,6 +257,13 @@ def evaluate(goal, end_state, actions=()):
             if listing_only or (creator and _creator_matches(creator, title, url)):
                 return "failed", "opened channel or listing page only; no video is playing"
             return "failed", "no video is playing"
+        if want_title:
+            matched_title = any(
+                _title_matches(want_title, p.get("title"), p.get("url"), title, url)
+                for p in (playing or [{}])
+            )
+            if not matched_title:
+                return "failed", f"playing video does not match requested title: {want_title}"
         if creator:
             matched = any(
                 _creator_matches(creator, p.get("title"), p.get("artist"), p.get("url"), title, url)
@@ -221,11 +274,11 @@ def evaluate(goal, end_state, actions=()):
                     return "partly_done", f"a video is playing but does not clearly match {creator}"
                 return "failed", f"playing video does not match {creator}"
         playing_title = (playing[0].get("title") if playing else "") or title or "video"
-        return "done", f"video is playing: {playing_title[:80]}"
+        return _downgrade_on_failed_steps("done", f"video is playing: {playing_title[:80]}", actions)
 
     if kind == "fullscreen_video":
         if bool(state.get("video_fullscreen")) or int(state.get("fullscreen_client") or 0) >= 2:
-            return "done", "video is fullscreen"
+            return _downgrade_on_failed_steps("done", "video is fullscreen", actions)
         if state.get("fullscreen"):
             return "failed", "only the browser window toggled fullscreen, not the video player"
         return "failed", "video is not fullscreen"
@@ -233,7 +286,7 @@ def evaluate(goal, end_state, actions=()):
     if kind == "open_site":
         site = _norm(goal.get("site"))
         if site and (site in _norm(title) or site in _norm(url)):
-            return "done", f"site open: {title or url}"
+            return _downgrade_on_failed_steps("done", f"site open: {title or url}", actions)
         return "failed", f"expected {goal.get('site')} to be open, saw {title or 'nothing'}"
 
     if kind == "focus_window":
@@ -241,9 +294,9 @@ def evaluate(goal, end_state, actions=()):
         win_class = _norm(state.get("window_class"))
         win_title = _norm(title)
         if target in _BROWSER_WORDS and any(b in win_class for b in _BROWSER_WORDS):
-            return "done", f"focused {state.get('window_class')}"
+            return _downgrade_on_failed_steps("done", f"focused {state.get('window_class')}", actions)
         if target and (target in win_class or target in win_title):
-            return "done", f"focused {state.get('window_class') or title}"
+            return _downgrade_on_failed_steps("done", f"focused {state.get('window_class') or title}", actions)
         return "failed", f"expected {goal.get('target')} focused, saw {state.get('window_class') or 'none'}"
 
     if actions:

@@ -263,7 +263,7 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
         meta = message["meta"] or {}
         if message["role"] == "user":
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"),
-                    "said": message["text"], "reply": None, "did": "", "backend": "",
+                    "said": message["text"], "reply": None, "did": str(meta.get("did") or ""), "backend": "",
                     "threads": list(meta.get("threads") or []), "ids": [message["id"]],
                     "persona": personas.of(meta.get("persona"))}
             linked = meta.get("reply_to")
@@ -363,14 +363,15 @@ def _turn_line(turn, full, limits=None, me=None):
         parts.append(f"replying to {_quoted_by(linked, me)} \"{_clip(linked.get('excerpt') or '', REPLY_CLIP)}\"")
     if turn["said"] is not None:
         parts.append(f"he said \"{_clip(turn['said'], said_limit)}\"")
+    did = turn.get("did") or ""
     if turn["reply"] is None:
-        parts.append("no answer is recorded yet")
+        if not did:
+            parts.append("no answer is recorded yet")
     else:
         theirs = me is not None and turn.get("persona", personas.DIABLO) != personas.of(me)
         name = personas.name(turn.get("persona")) if theirs else "you"
         who = f"{name} said" if turn["said"] is not None else f"{name} told him"
         parts.append(f"{who} \"{_clip(turn['reply'], reply_limit)}\"")
-    did = turn.get("did") or ""
     if did and did.lower().rstrip(".") not in (turn["reply"] or "").lower():
         parts.append(f"done: {_clip(did, did_limit)}")
     if turn.get("cut") and turn["reply"] is not None:

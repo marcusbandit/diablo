@@ -271,16 +271,19 @@ def report_usage(cfg, service, model, unit, units, origin, ok=True, failure="", 
 _words = {"client": None}
 
 
-def live_words(cfg, client_id, text="", seq=0, persona="diablo", section="diablo", over=False, noise=False):
+def live_words(cfg, client_id, text="", seq=0, persona="diablo", section="diablo", over=False, noise=False, outcome=""):
     """Sends the words he has said so far, or with over says no request comes of them: the hub keeps them, or with
     noise takes them down (voice/livewords.py). False when
     the hub takes no more of them; raises when it could not be reached. The connection is kept, since
     these go out several times a second while he speaks."""
     if _words["client"] is None:
         _words["client"] = httpx.Client(timeout=3)
+    body = {"id": client_id, "text": text, "seq": seq, "persona": persona, "section": section, "over": over, "noise": noise}
+    if outcome:
+        body["outcome"] = str(outcome)[:400]
     response = _words["client"].post(
         f"{cfg['hub_url'].rstrip('/')}/v1/ears/words", headers=_headers(cfg),
-        json={"id": client_id, "text": text, "seq": seq, "persona": persona, "section": section, "over": over, "noise": noise})
+        json=body)
     if 400 <= response.status_code < 500:
         return False
     response.raise_for_status()

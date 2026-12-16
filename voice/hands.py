@@ -389,6 +389,7 @@ class Tree:
         w = self.win
         self.map, self.mode = frame_mapper(box, (w["x"], w["y"], w["w"], w["h"]), w["scale"])
         self.embeds = []
+        self._visited_embeds = set()
         try:
             for relation in frame.get_relation_set():
                 if relation.get_relation_type() == A.RelationType.EMBEDS:
@@ -406,8 +407,17 @@ class Tree:
         for child in children:
             if child is not None:
                 self._visit(child, 1, top=True)
+        for idx, embed in enumerate(self.embeds):
+            if embed is not None and idx not in self._visited_embeds:
+                self._visit(embed, 1, inside=True, ignore_showing=True)
+        if self.showing_works and len(self.controls) <= 2 and not self.texts:
+            self.controls, self.texts, self.items, self.visited, self.truncated = [], [], [], 0, False
+            self.deadline = time.monotonic() + WALK_SECONDS
+            for child in children:
+                if child is not None:
+                    self._visit(child, 1, top=True, ignore_showing=True)
 
-    def _visit(self, acc, depth, top=False, inside=False):
+    def _visit(self, acc, depth, top=False, inside=False, ignore_showing=False):
         A = self.Atspi
         if self.visited >= self.max_nodes or time.monotonic() > self.deadline or depth > WALK_DEPTH:
             self.truncated = True
@@ -420,16 +430,18 @@ class Tree:
             showing = states.contains(A.StateType.SHOWING)
             role = acc.get_role()
             if role == self.viewport_role:
-                # GTK 3 calls this box hidden once what is in it was scrolled; what it holds still says so for itself.
-                self._children(acc, acc.get_child_count(), depth, inside)
-                return
-            if self.showing_works and not showing:
+                self._children(acc, acc.get_child_count(), depth, inside, ignore_showing=ignore_showing)
                 return
             if top and role in self.popup_roles and not showing:
                 return
+            if self.showing_works and not showing and not ignore_showing:
+                return
             if role in self.document_roles and not inside:
-                if self.embeds and not any(acc == e for e in self.embeds):
+                matched_idx = next((i for i, e in enumerate(self.embeds) if acc == e), None)
+                if self.embeds and matched_idx is None:
                     return
+                if matched_idx is not None:
+                    self._visited_embeds.add(matched_idx)
                 inside = True
             raw = self._extents(acc, self.coord)
             if self.mode != "none" and (raw[2] <= 0 or raw[3] <= 0) and role in self.popup_roles:
@@ -464,9 +476,9 @@ class Tree:
             count = acc.get_child_count()
         except Exception:
             return
-        self._children(acc, count, depth, inside)
+        self._children(acc, count, depth, inside, ignore_showing=ignore_showing)
 
-    def _children(self, acc, count, depth, inside):
+    def _children(self, acc, count, depth, inside, ignore_showing=False):
         if count > WALK_CHILDREN:
             self.truncated = True
         for i in range(min(count, WALK_CHILDREN)):
@@ -475,7 +487,7 @@ class Tree:
             except Exception:
                 continue
             if child is not None:
-                self._visit(child, depth + 1, inside=inside)
+                self._visit(child, depth + 1, inside=inside, ignore_showing=ignore_showing)
 
     def _raw(self, acc):
         try:
@@ -966,7 +978,7 @@ def move(x, y):
     from . import clean, desktop
 
     clean.let_through()
-    said = desktop.mouse_move_smooth(int(x), int(y), start=cursor())
+    said = desktop.mouse_move_smooth(int(x), int(y))
     if said != "ok":
         raise HandsError(said)
 
@@ -1233,8 +1245,19 @@ def search_in_browser(query):
     return True, ""
 
 
-def _pick_video_candidate(controls, creator="", skip_title=""):
+def _video_tokens(text):
+    raw = norm(text)
+    raw = re.sub(r"\bepisodes?\b", "ep", raw)
+    raw = re.sub(r"\bpart\b", "pt", raw)
+    words = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10"}
+    stop = {"the", "a", "an", "of", "in", "on", "to", "for", "and", "video", "his", "her", "their", "most", "interesting", "first", "latest", "newest", "best"}
+    return [words.get(w, w) for w in raw.split() if w not in stop]
+
+
+def _pick_video_candidate(controls, creator="", skip_title="", title=""):
     want = norm(creator)
+    want_title = norm(title)
+    title_toks = _video_tokens(title)
     skip = norm(skip_title)
     best = None
     best_score = -1
@@ -1249,31 +1272,43 @@ def _pick_video_candidate(controls, creator="", skip_title=""):
             continue
         if risky(label):
             continue
+        if re.search(r"\bsubscribers?\b", low) or label.startswith("@"):
+            continue
         words = low.split()
-        if len(words) < 2 and not (want and want in low):
+        if len(words) < 2 and not (want and want in low) and not title_toks:
             continue
         score = 0
         if node.kind == "link":
             score += 3
         if want and (want in low or want.replace(" ", "") in low.replace(" ", "")):
-            score += 4
+            score += 3
+        label_toks = set(_video_tokens(label))
+        if title_toks:
+            hits = sum(1 for tok in title_toks if tok in label_toks)
+            if hits == 0:
+                continue
+            score += hits * 6
+            if hits == len(title_toks):
+                score += 6
         if len(words) >= 4:
             score += 3
         if re.search(r"\b(?:views?|ago|minutes?|hours?|seconds?|\d+:\d{2})\b", label, re.I):
             score += 4
-        if low == want or low == f"{want} youtube" or label.startswith("@"):
-            score -= 5
+        if low == want or low == f"{want} youtube" or low == f"{want} channel":
+            score -= 8
+        if want_title and want_title in low:
+            score += 5
         if score > best_score:
             best_score = score
             best = node
     return best if best_score >= 3 else None
 
 
-def play_matching_video(creator="", wait_s=2.0, skip_title=""):
+def play_matching_video(creator="", wait_s=2.5, skip_title="", title=""):
     """Clicks a fitting video in the active browser using real visible mouse movement and checks real playback."""
     from . import liveaudit
 
-    goal = {"kind": "watch_video", "creator": creator, "site": "youtube"}
+    goal = {"kind": "watch_video", "creator": creator, "title": title, "site": "youtube"}
     state = liveaudit.read_end_state()
     if not skip_title and liveaudit.evaluate(goal, state)[0] == "done":
         return True, "already playing"
@@ -1289,25 +1324,40 @@ def play_matching_video(creator="", wait_s=2.0, skip_title=""):
             try:
                 tree = Tree(client, monitors, seconds=1.5)
                 _dismiss_address_bar(client, monitors, tree=tree)
-                picked = _pick_video_candidate(tree.controls, creator=creator, skip_title=skip_title)
+                picked = _pick_video_candidate(tree.controls, creator=creator, skip_title=skip_title, title=title)
             except Exception:
                 picked = None
             if picked is not None or attempt >= 1:
                 break
             time.sleep(0.25)
+        click_xy = None
+        picked_name = ""
         if picked is not None and picked.box:
-            click_point(*centre(picked.box))
-            time.sleep(0.8)
+            click_xy = centre(picked.box)
+            picked_name = picked.name[:60]
+        elif title or creator:
+            phrase = title or creator
+            try:
+                ocr_hits = ocr_matches(phrase, client, monitors)
+                if ocr_hits:
+                    hit = ocr_hits[0]
+                    click_xy = (hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2)
+                    picked_name = hit["text"][:60]
+            except Exception:
+                click_xy = None
+        if click_xy is not None:
+            click_point(*click_xy)
+            time.sleep(0.9)
             state = liveaudit.read_end_state()
             if liveaudit.evaluate(goal, state)[0] == "done":
-                return True, f'playing "{picked.name[:60]}"'
+                return True, f'playing "{picked_name}"'
             if "/watch" in str(state.get("url") or "").lower():
                 ensure_page_focus(client, monitors)
                 press("k")
                 time.sleep(0.5)
                 state = liveaudit.read_end_state()
                 if liveaudit.evaluate(goal, state)[0] == "done":
-                    return True, f'playing "{picked.name[:60]}"'
+                    return True, f'playing "{picked_name}"'
         deadline = time.monotonic() + 1.0
     state = liveaudit.read_end_state()
     verdict, reason = liveaudit.evaluate(goal, state)
@@ -1511,6 +1561,7 @@ class Hands:
         self._tree = None
         self.pointer = None
         self.acted = False
+        self._last_click = None
 
     @property
     def address(self):
@@ -1617,6 +1668,7 @@ class Hands:
             self.check(hit["text"], step)
             self.remember_pointer()
             x, y = hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2
+            self._last_click = (x, y, _click_snapshot(self, x, y))
             click_point(x, y, step["button"], step["double"])
             return f'clicked "{hit["text"]}" at {x},{y} ({hit["source"]})'
         if kind == "click":
@@ -1673,18 +1725,29 @@ class Hands:
         tree = self.tree()
         node = None
         if step.get("field"):
-            fields = [n for n in tree.controls if n.kind in EDITABLE_ROLES]
             want = norm(step["field"])
-            node = next((n for n in fields if norm(n.name) == want), None) or \
-                next((n for n in fields if want and want in norm(n.name)), None)
+            for attempt in range(2):
+                fields = [n for n in tree.controls if n.kind in EDITABLE_ROLES]
+                node = next((n for n in fields if norm(n.name) == want), None) or \
+                    next((n for n in fields if want and want in norm(n.name)), None)
+                if node is not None and node.box:
+                    break
+                if attempt == 0:
+                    time.sleep(0.2)
+                    self.refresh()
+                    tree = self.tree()
             if node is None or not node.box:
                 hit = self.find(step["field"], retry=False)
-                if hit is None:
+                if hit is not None:
+                    self.remember_pointer()
+                    if hit.get("control_id"):
+                        node = tree.control(hit["control_id"])
+                    click_point(hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2)
+                elif is_browser(self.client or {}) and "search" in want:
+                    ensure_page_focus(self.client, self.monitors, tree=tree)
+                    press("slash")
+                else:
                     raise HandsError(f'no field "{step["field"]}"')
-                self.remember_pointer()
-                if hit.get("control_id"):
-                    node = tree.control(hit["control_id"])
-                click_point(hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2)
             else:
                 self.remember_pointer()
                 click_point(*centre(node.box))
@@ -1704,6 +1767,73 @@ class Hands:
         if norm(step["text"]) and norm(step["text"]) not in norm(got):
             raise HandsError(f'the field reads "{got[:80]}" after typing')
         return f'{how} into "{node.name[:60]}", read back'
+
+
+def _region_digest(x, y, monitors):
+    """Hash of a small screenshot patch around a clicked point, or None when capture is unavailable."""
+    import hashlib
+
+    from . import clean
+
+    if not monitors:
+        return None
+    mon = next((m for m in monitors if logical(m)[0] <= x < logical(m)[0] + logical(m)[2] and logical(m)[1] <= y < logical(m)[1] + logical(m)[3]), monitors[0])
+    mx, my, mw, mh = logical(mon)
+    left = max(mx, int(x) - 80)
+    top = max(my, int(y) - 45)
+    right = min(mx + mw, int(x) + 80)
+    bottom = min(my + mh, int(y) + 45)
+    if right - left < 8 or bottom - top < 8:
+        return None
+    try:
+        raw = clean.grab((left, top, right - left, bottom - top), fmt="ppm")
+    except Exception:
+        return None
+    return hashlib.sha256(raw).hexdigest() if raw else None
+
+
+def _click_snapshot(hands, x, y):
+    active = {}
+    try:
+        active = hypr("activewindow") or {}
+    except HandsError:
+        pass
+    controls_sig = None
+    if hands._tree is not None:
+        controls_sig = tuple((n.kind, n.name[:60], tuple(n.states)) for n in hands._tree.controls[:40])
+    return {
+        "address": active.get("address") or "",
+        "title": active.get("title") or "",
+        "fullscreen": bool(active.get("fullscreen")),
+        "controls": controls_sig,
+        "pixels": _region_digest(x, y, hands.monitors),
+    }
+
+
+def click_had_effect(before, after):
+    """True when a click changed window, title, fullscreen, controls, or pixels; None when unverifiable."""
+    if not before or not after:
+        return None
+    if before.get("address") != after.get("address") or before.get("title") != after.get("title"):
+        return True
+    if before.get("fullscreen") != after.get("fullscreen"):
+        return True
+    if before.get("controls") is not None and after.get("controls") is not None and before["controls"] != after["controls"]:
+        return True
+    if before.get("pixels") is not None and after.get("pixels") is not None:
+        return before["pixels"] != after["pixels"]
+    return None
+
+
+def _last_click_xy(step, events):
+    for ev in reversed(events or ()):
+        if ev.get("kind") == "mouse_move":
+            pt = ev.get("at_end") or ev.get("target")
+            if pt and len(pt) == 2:
+                return int(pt[0]), int(pt[1])
+    if step.get("do") == "click_at":
+        return int(step["x"]), int(step["y"])
+    return None
 
 
 def act(target, steps):
@@ -1739,6 +1869,15 @@ def act(target, steps):
                 entry = {"do": step["do"], "ok": False}
                 result["steps"].append(entry)
                 before_events = len(events)
+                click_before = None
+                if step["do"] in ("click", "click_text", "click_at"):
+                    hint_xy = (step["x"], step["y"]) if step["do"] == "click_at" else None
+                    if hint_xy is None and step["do"] == "click" and hands.client is not None:
+                        node = hands.tree().control(step["id"], step.get("name"))
+                        if node is not None and node.box:
+                            hint_xy = centre(node.box)
+                    if hint_xy is not None:
+                        click_before = _click_snapshot(hands, *hint_xy)
                 try:
                     entry["detail"] = hands.run(step)
                     entry["ok"] = True
@@ -1756,6 +1895,29 @@ def act(target, steps):
                     entry["input_events"] = events[before_events:]
                 if step["do"] not in ("wait",):
                     time.sleep(SETTLE.get(step["do"], 0.1))
+                    if step["do"] in ("click", "click_text", "click_at"):
+                        snap_before = click_before
+                        xy = _last_click_xy(step, entry["input_events"])
+                        if snap_before is None and hands._last_click is not None:
+                            cx, cy, snap_before = hands._last_click
+                            xy = xy or (cx, cy)
+                        hands._last_click = None
+                        if snap_before is not None and xy is not None:
+                            hands._tree = None
+                            if hands.client is not None:
+                                try:
+                                    hands._tree = Tree(hands.client, hands.monitors, seconds=0.8)
+                                except Exception:
+                                    hands._tree = None
+                            click_after = _click_snapshot(hands, *xy)
+                            if click_had_effect(snap_before, click_after) is False:
+                                entry["ok"] = False
+                                entry["effect"] = "none"
+                                entry["detail"] = f"click at {xy[0]},{xy[1]} had no visible effect"
+                                result["failed_step"] = n
+                                result["error"] = f"step {n} ({step['do']}): {entry['detail']}"
+                                code = 1
+                                break
                     hands._tree = None
                     hands.acted = True
             result["ok"] = code == 0

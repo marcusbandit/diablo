@@ -82,7 +82,7 @@ def drop(client_id):
             events.publish(_event(entry, GONE))
 
 
-def leave(client_id, text="", persona=None, section=CHAT, now=None):
+def leave(client_id, text="", persona=None, section=CHAT, now=None, outcome=""):
     """The utterance came to nothing, but he said it: the words stay. Gives what is to be kept of it, or None when
     there were none or they are kept already. text is the full transcription, when there is one by now."""
     now = time.time() if now is None else now
@@ -96,6 +96,8 @@ def leave(client_id, text="", persona=None, section=CHAT, now=None):
                 return None
             entry = {"id": client_id, "since": now, "text": "", "persona": persona or "diablo", "section": PRACTICE if section == PRACTICE else CHAT}
         entry.update(text=str(text).strip()[:MAX_CHARS] or entry["text"], state=FINAL, at=now)
+        if str(outcome or "").strip():
+            entry["outcome"] = str(outcome).strip()[:400]
         events.publish(_event(entry))
     return dict(entry)
 

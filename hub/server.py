@@ -402,6 +402,7 @@ class EarsWordsIn(BaseModel):
     section: str = livewords.CHAT
     over: bool = False
     noise: bool = False
+    outcome: str = ""
 
 
 class ProfileIn(BaseModel):
@@ -1105,7 +1106,13 @@ def keep_said(entry):
         return
     if entry["section"] == livewords.PRACTICE and practice.overheard(entry["text"], entry["id"]):
         return
-    db.add_message("voice", "user", entry["text"], {"section": sections.MAIN_ID, "persona": entry["persona"], "client_id": entry["id"], "unanswered": True})
+    meta = {"section": sections.MAIN_ID, "persona": entry["persona"], "client_id": entry["id"]}
+    outcome = str(entry.get("outcome") or "").strip()
+    if outcome:
+        meta["did"] = outcome[:400]
+    else:
+        meta["unanswered"] = True
+    db.add_message("voice", "user", entry["text"], meta)
 
 
 def folded_out(his, section, reply_id):
@@ -3724,7 +3731,7 @@ async def ears_words(body: EarsWordsIn, caller: dict = Depends(require_token)):
         if body.noise:
             livewords.drop(body.id)
         else:
-            await asyncio.to_thread(keep_said, livewords.leave(body.id, body.text, persona, body.section))
+            await asyncio.to_thread(keep_said, livewords.leave(body.id, body.text, persona, body.section, outcome=body.outcome))
         return {"ok": True, "taken": False}
     return {"ok": True, "taken": livewords.take(body.id, body.text, body.seq, persona, body.section)}
 

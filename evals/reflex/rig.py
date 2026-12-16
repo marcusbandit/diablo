@@ -234,3 +234,13 @@ class Rig:
                 self.pointer.button(code, value)
             elif kind == 2 and code == 8:
                 self.pointer.wheel(value)
+            elif kind == 2 and code in (0, 1) and value:
+                self.slide(code, value)
+
+    def slide(self, axis, value):
+        """A relative motion, sped up as the compositor does it for a mouse: far motions go twice as far as they say."""
+        moved = value * 2 if abs(value) > 12 else value
+        at = list(self.at)
+        at[axis] = min(self.size[axis] - 1, max(0, at[axis] + moved))
+        self.at = tuple(at)
+        self.pointer.move(*self.at)

@@ -11,27 +11,26 @@ PanelWindow {
 
     required property var style
     property bool shown: false
+    property bool liveMode: false
+    property bool muted: false
+    property string liveStatus: "Listening"
     property string words: ""
-    // What it says while there are no words: a line of the live session's introduction.
     property string hint: ""
     property string persona: "diablo"
-    // Being heard now, or worked on: the dot swells with the one and breathes with the other.
     property bool hearing: false
     property bool working: false
-    // How much of that place the island takes for something of its own: the field goes below it.
     property real taken: 0
     property bool still: false
+    signal toggleMute()
 
-    // {name, state} of what his words are taken to mean, when there is no place to put the ring.
     property var target: null
-    readonly property string said: field.words || field.hint
+    readonly property string said: field.liveMode ? field.liveStatus : (field.words || field.hint)
     readonly property real line: 24
     readonly property real tall: 40
-    readonly property real rest: 220
+    readonly property real rest: field.liveMode ? 176 : 220
     readonly property real wide: Math.min(720, field.width - 80)
     readonly property int most: 3
     readonly property real drop: 18 + field.taken
-    // Where the pill is drawn, for Boxes.qml, or null while nothing is.
     readonly property var box: pill.opacity > 0.01 && field.visible ? { x: pill.x, y: pill.y, w: pill.width, h: pill.height } : null
 
     visible: field.shown || pill.opacity > 0.01
@@ -41,7 +40,9 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "diablo-field"
-    mask: Region {}
+    mask: Region {
+        item: field.liveMode && field.shown ? micBtn : null
+    }
 
     anchors {
         top: true
@@ -56,14 +57,15 @@ PanelWindow {
 
         x: Math.round((field.width - width) / 2)
         y: field.shown ? field.drop : -height - 8
-        readonly property real beside: tag.shown ? tag.width + 12 : 0
+        readonly property real micSpace: field.liveMode ? 38 : 0
+        readonly property real beside: (tag.shown ? tag.width + 12 : 0) + pill.micSpace
 
         width: (field.said === "" ? field.rest : Math.max(field.rest, Math.min(field.wide, Math.ceil(measure.advanceWidth) + 64))) + pill.beside
         height: field.tall + (pill.lines - 1) * field.line
         radius: field.tall / 2
         color: Qt.rgba(field.style.base.r, field.style.base.g, field.style.base.b, 0.97)
         border.width: 1
-        border.color: field.style.line
+        border.color: field.liveMode && field.muted ? field.style.warn : field.style.line
         opacity: field.shown ? 1 : 0
 
         Behavior on y { enabled: !field.still; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
@@ -81,22 +83,21 @@ PanelWindow {
             width: 12
             height: 12
             radius: 6
-            color: field.style.speakerColor(field.persona)
-            scale: field.hearing ? 1.2 : 1
-            opacity: field.working ? dot.breath : 1
+            color: field.liveMode ? (field.muted ? field.style.faint : field.style.ok) : field.style.speakerColor(field.persona)
+            scale: field.hearing && !field.muted ? 1.2 : 1
+            opacity: (field.working || (field.liveMode && !field.muted)) ? dot.breath : 1
 
             Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 160 } }
 
             SequentialAnimation on breath {
-                running: field.working && field.shown && !field.still
+                running: (field.working || (field.liveMode && !field.muted)) && field.shown && !field.still
                 loops: Animation.Infinite
-                NumberAnimation { to: 0.35; duration: 620; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1; duration: 620; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 0.45; duration: 750; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 1; duration: 750; easing.type: Easing.InOutSine }
             }
         }
 
-        // The last lines of a long line stay in sight: its top goes out at the top of the pill.
         Item {
             x: 40
             y: (field.tall - field.line) / 2
@@ -114,7 +115,7 @@ PanelWindow {
                         text.lastWidth = line.implicitWidth;
                 }
                 width: field.wide - 60
-                x: field.words === "" ? 7 : 0
+                x: !field.liveMode && field.words === "" ? 7 : 0
                 y: parent.height - text.lineCount * field.line
                 text: field.said
                 textFormat: Text.PlainText
@@ -122,9 +123,9 @@ PanelWindow {
                 lineHeightMode: Text.FixedHeight
                 lineHeight: field.line
                 verticalAlignment: Text.AlignVCenter
-                color: field.working || field.words === "" ? field.style.quiet : field.style.strong
+                color: field.liveMode ? (field.muted ? field.style.quiet : field.style.strong) : (field.working || field.words === "" ? field.style.quiet : field.style.strong)
                 font.family: field.style.family
-                font.pixelSize: 18
+                font.pixelSize: field.liveMode ? 15 : 18
 
                 Behavior on color { ColorAnimation { duration: 160 } }
             }
@@ -132,7 +133,7 @@ PanelWindow {
             Rectangle {
                 id: caret
 
-                visible: !field.working
+                visible: !field.working && !field.liveMode
                 x: field.words === "" ? 0 : Math.min(parent.width - 2, text.lastWidth + 3)
                 y: parent.height - field.line + 3
                 width: 2
@@ -148,10 +149,9 @@ PanelWindow {
             readonly property string step: field.target?.state ?? ""
             readonly property color hue: tag.step === "hold" ? field.style.warn : field.style.speakerColor(field.persona)
 
-            // Its name stays while it fades.
             property string name: ""
 
-            x: pill.width - width - 8
+            x: pill.width - width - 8 - pill.micSpace
             y: pill.height - field.tall + (field.tall - height) / 2
             width: Math.min(260, Math.ceil(nameWidth.advanceWidth) + 24)
             height: 26
@@ -192,6 +192,84 @@ PanelWindow {
                 font.family: field.style.family
                 font.pixelSize: 14
                 text: tag.name
+            }
+        }
+
+        Rectangle {
+            id: micBtn
+
+            visible: field.liveMode
+            x: pill.width - width - 6
+            y: (field.tall - height) / 2
+            width: 30
+            height: 30
+            radius: 15
+            color: micArea.containsMouse
+                ? Qt.rgba(field.style.strong.r, field.style.strong.g, field.style.strong.b, 0.14)
+                : (field.muted ? Qt.rgba(field.style.warn.r, field.style.warn.g, field.style.warn.b, 0.22) : "transparent")
+            border.width: field.muted ? 1 : 0
+            border.color: field.style.warn
+
+            Item {
+                anchors.centerIn: parent
+                width: 16
+                height: 16
+
+                Rectangle {
+                    x: 5
+                    y: 1
+                    width: 6
+                    height: 9
+                    radius: 3
+                    color: field.muted ? field.style.warn : field.style.strong
+                }
+
+                Rectangle {
+                    x: 3
+                    y: 6
+                    width: 10
+                    height: 6
+                    radius: 5
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: field.muted ? field.style.warn : field.style.strong
+                }
+
+                Rectangle {
+                    x: 7.25
+                    y: 12
+                    width: 1.5
+                    height: 3
+                    color: field.muted ? field.style.warn : field.style.strong
+                }
+
+                Rectangle {
+                    x: 5
+                    y: 14.2
+                    width: 6
+                    height: 1.5
+                    radius: 0.75
+                    color: field.muted ? field.style.warn : field.style.strong
+                }
+
+                Rectangle {
+                    visible: field.muted
+                    anchors.centerIn: parent
+                    width: 18
+                    height: 2
+                    radius: 1
+                    rotation: -45
+                    color: field.style.warn
+                }
+            }
+
+            MouseArea {
+                id: micArea
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: field.toggleMute()
             }
         }
 
