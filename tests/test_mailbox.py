@@ -198,6 +198,20 @@ class TestSorting(MailCase):
         self.assertEqual(mailbox.last_seen("gmail", mailbox.SPAM), mailbox.PAGE_SIZE)
         self.assertEqual(len(mailbox.query("SELECT * FROM mails")), mailbox.PAGE_SIZE - 1)
 
+    def test_a_mail_deleted_between_two_pages_hides_no_other(self):
+        for uid in range(2, mailbox.PAGE_SIZE + 3):
+            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+        real = mailbox.envelopes
+
+        def listed(account, page, folder=""):
+            if page == 2:
+                self.inbox.mails[(account, folder)].pop(mailbox.PAGE_SIZE, None)
+            return real(account, page, folder)
+
+        with mock.patch.object(mailbox, "envelopes", side_effect=listed):
+            found = mailbox.fresh_envelopes("gmail", 1, SPAM)
+        self.assertIn(2, found)
+
     def test_only_a_page_past_the_first_may_end_the_list(self):
         def broken(page, error):
             def listed(account, at, folder=""):
