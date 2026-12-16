@@ -1070,10 +1070,16 @@ def last_seen(account, box="inbox"):
 
 def fresh_envelopes(account, last, folder=""):
     """Every envelope newer than last. The list is sorted by date, not uid, so keep paging until a whole page
-    holds nothing new."""
+    holds nothing new. A folder that ends on a full page has no next one, and himalaya 1.2 fails on a page past
+    the end instead of listing nothing, so there that error is the end of the list."""
     found = {}
     for page in range(1, MAX_PAGES + 1):
-        envs = envelopes(account, page, folder)
+        try:
+            envs = envelopes(account, page, folder)
+        except RuntimeError as error:
+            if page > 1 and f"page {page} out of bounds" in str(error):
+                break
+            raise
         new = {int(env["id"]): env for env in envs if str(env.get("id", "")).isdigit() and int(env["id"]) > last}
         found.update(new)
         if not new or len(envs) < PAGE_SIZE:

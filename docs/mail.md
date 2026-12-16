@@ -95,7 +95,8 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
 
 A mail that fails to sort is tried again on the next polls; after 3 failures Marcus gets one ping
 naming it. The envelope list is sorted by date, not uid, so a poll pages on until a page holds nothing
-new, which also covers a long downtime.
+new, which also covers a long downtime. Himalaya fails on a page past the end, so after a full last page that
+error counts as the end of the list.
 
 ## Approvals
 
