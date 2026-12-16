@@ -181,23 +181,21 @@ class Steps(unittest.TestCase):
                 hands.validate(steps)
             self.assertIn(said, str(caught.exception))
 
-    def test_typing_a_url_becomes_an_open(self):
+    def test_typing_a_url_stays_real_keyboard_input(self):
         firefox = {"address": "0xf", "class": "firefox", "title": "Mozilla Firefox"}
         for plan, client in (
             ([{"do": "focus"}, {"do": "key", "key": "ctrl+l"}, {"do": "type", "text": "example.com/docs"}, {"do": "key", "key": "Return"}], None),
             ([{"do": "key", "key": "Ctrl + L"}, {"do": "fill", "text": "https://example.com"}, {"do": "key", "key": "enter"}], None),
             ([{"do": "key", "key": "F6"}, {"do": "type", "text": "example.com\n"}], None),
             ([{"do": "click_text", "text": "Address bar"}, {"do": "type", "text": "example.org"}, {"do": "key", "key": "Return"}], None),
-            ([{"do": "fill", "field": "Search with Google or enter address", "text": "example.org"}, {"do": "key", "key": "Return"}], None),
-            ([{"do": "fill", "field": "Address and search bar", "text": "example.org"}, {"do": "key", "key": "Return"}], None),
             ([{"do": "type", "text": "www.example.com\n"}], firefox),
             ([{"do": "fill", "text": "example.com"}, {"do": "key", "key": "Return"}], {"class": "google-chrome"}),
         ):
             with self.subTest(plan=plan):
-                steps, note = hands.rewrite(hands.validate(plan), client)
-                self.assertEqual(steps[0]["do"], "open")
-                self.assertEqual(len(steps), 1)
-                self.assertIn("became an open", note)
+                validated = hands.validate(plan)
+                steps, note = hands.rewrite(validated, client)
+                self.assertEqual(steps, validated)
+                self.assertIsNone(note)
 
     def test_other_plans_stay(self):
         firefox = {"address": "0xf", "class": "firefox", "title": "Mozilla Firefox"}
@@ -372,7 +370,7 @@ class Acting(unittest.TestCase):
         pressed, typed = [], []
         with mock.patch.object(hands, "press", side_effect=lambda key: pressed.append(key) or key), \
                 mock.patch.object(hands, "type_text", side_effect=lambda text: typed.append(text) or "typed"), \
-                mock.patch.object(hands.Hands, "_activate", return_value="focused"), mock.patch.object(hands.time, "sleep"):
+                mock.patch.object(hands.time, "sleep"):
             result, code = hands.act("front", plan)
         return result, code, pressed, typed
 
@@ -455,21 +453,26 @@ class Acting(unittest.TestCase):
         bring.assert_called_once_with("0xb")
         self.assertEqual([s["do"] for s in result["steps"]], ["focus", "type"])
 
-    def test_the_url_plan_opens_instead(self):
-        with mock.patch.object(hands, "open_target", return_value=(True, "", "opened https://example.com")) as opened:
+    def test_the_url_plan_runs_real_keyboard_steps_instead_of_rewriting(self):
+        pressed, typed = [], []
+        with mock.patch.object(hands, "open_target") as opened, \
+                mock.patch.object(hands, "press", side_effect=lambda k: pressed.append(k) or k), \
+                mock.patch.object(hands, "type_text", side_effect=lambda t: typed.append(t) or "typed"), \
+                mock.patch.object(hands.time, "sleep"):
             result, code = hands.act("front", [{"do": "key", "key": "ctrl+l"}, {"do": "type", "text": "example.com"},
                                                {"do": "key", "key": "Return"}])
         self.assertEqual(code, 0)
-        opened.assert_called_once_with("example.com")
-        self.assertIn("rewritten", result)
+        opened.assert_not_called()
+        self.assertNotIn("rewritten", result)
+        self.assertEqual(pressed, ["ctrl+l", "Return"])
+        self.assertEqual(typed, ["example.com"])
 
     def test_a_link_filled_into_a_chat_field_is_sent_not_opened(self):
         message = node(3, "field", "Message", [1100, 200, 300, 30])
         self.tree = FakeTree([message], [message])
         self.tree.read_back = "example.com"
         with mock.patch.object(hands, "open_target") as opened, mock.patch.object(hands, "type_text", return_value="typed"), \
-                mock.patch.object(hands, "press", side_effect=lambda key: key), \
-                mock.patch.object(hands.Hands, "_activate", return_value="focused"), mock.patch.object(hands.time, "sleep"):
+                mock.patch.object(hands, "press", side_effect=lambda key: key), mock.patch.object(hands.time, "sleep"):
             result, code = hands.act("front", [{"do": "fill", "field": "Message", "text": "example.com"},
                                                {"do": "key", "key": "Return"}])
         opened.assert_not_called()

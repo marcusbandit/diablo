@@ -47,7 +47,7 @@ function hint(step) {
 }
 
 // What the live session has to say for itself. Everything else in the field is his own words or a name on screen.
-var SAYS = { stuck: "Can't undo that", lost: "Can't find that", shut: "Can't type there" };
+var SAYS = { stuck: "Can't undo that", lost: "Can't find that", shut: "Can't type there", failed: "Couldn't finish that" };
 
 // What stands in the field in place of a ring: the name of a control whose app does not say where it is, what it is
 // scrolling to, or that something did not work.
@@ -56,6 +56,8 @@ function target(ring) {
         return null;
     if (ring.state === "seek")
         return { name: ring.name, state: "guess" };
+    if (ring.state === "failed")
+        return { name: ring.name || SAYS.failed, state: "hold" };
     return SAYS[ring.state] ? { name: SAYS[ring.state], state: "hold" } : ring;
 }
 

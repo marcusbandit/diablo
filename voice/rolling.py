@@ -86,8 +86,6 @@ class Roll:
             beside, side = self.beside(hidden, screen)
             way = side or way
         elif hidden is not None:
-            if self.ask(hidden, words, out):
-                return
             way = self.side(hidden, screen) or way
         ways = [way or "down"]
         if words:
@@ -167,19 +165,7 @@ class Roll:
         return best[1]
 
     def ask(self, acc, words, out):
-        """The app's own way of bringing it into view."""
-        self.allowed()
-        try:
-            if not acc.scroll_to(self.hand_screen_scroll()):
-                return False
-        except Exception:
-            return False
-        out.asked = True
-        until = self.clock() + END_S
-        while self.clock() < until:
-            self.wait(STEP_S)
-            if self.found(words, self.hand.look(), out):
-                return self.still(words, out, False)
+        """AT-SPI scroll_to is disabled under real-user-input-only mode."""
         return False
 
     @staticmethod

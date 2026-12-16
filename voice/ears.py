@@ -1064,7 +1064,7 @@ def until_handled(work, line_id):
     return run
 
 
-def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fill_s=0.0, talking=lambda: False):
+def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fill_s=0.0, talking=lambda: False, silent=False):
     """Runs work(say) (the hub call and any act) and returns its words when it is quick and alone.
     Otherwise returns None and leaves it thinking: a lone turn says its first line as soon as it
     comes and its answer once it lands; a turn that starts while an earlier one is still thinking
@@ -1087,7 +1087,7 @@ def answer_or_background(work, tl, said, until=None, until_s=0.0, fill=None, fil
         return burst.answer_of(job)
     tl.note(background=True)
     tl.mark("backgrounded")
-    if not goes_on and not (alone and job["early"]):
+    if not silent and not goes_on and not (alone and job["early"]):
         # A first line about to be said tells him enough; the thinking chime would only cover it.
         feedback.thinking()
     thinking_changed()
@@ -1593,12 +1593,32 @@ def worked(tl):
         tl.live.keep = True
 
 
+def quiet_error(why):
+    """Shows a computer-control failure quietly on screen without speaking."""
+    feedback.failed(why)
+    path = deskmode.STATE_DIR / "live.json"
+    try:
+        cur = json.loads(path.read_text()) if path.exists() else {}
+    except (OSError, ValueError):
+        cur = {}
+    if not isinstance(cur, dict):
+        cur = {}
+    cur["ring"] = {"box": None, "name": str(why or "Couldn't finish that")[:60], "state": "failed"}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur))
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
 def run_act(act, tl, cfg):
-    """Runs a desktop act from the hub. The words to say: empty when it worked."""
+    """Runs a desktop act from the hub silently. Failures are shown quietly on screen, never spoken."""
     if locked():
         tl.note(outcome="refused, the screen is locked")
-        feedback.failed()
-        return "The screen is locked, so I left it alone."
+        quiet_error("Screen is locked")
+        return ""
     started = time.monotonic()
     ok, why = commands.run(act)
     worked(tl)
@@ -1613,8 +1633,8 @@ def run_act(act, tl, cfg):
         else:
             feedback.done()
         return ""
-    feedback.failed(why)
-    return f"That didn't work: {why}."
+    quiet_error(why)
+    return ""
 
 
 UNPASTED = vstate.STATE_DIR / "unpasted.jsonl"
@@ -2009,19 +2029,15 @@ def speaks_direct(cfg):
 
 
 def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None,
-                 answering=None, practised="", readings=(), on_cover=None, on_fold=None, continues=None):
-    """The words to say for one heard line, after running any desktop act. Empty: say nothing.
-
-    With on_say, each sentence he writes goes there as soon as the hub has it, and the words
-    returned are only the sentences no line carried, so nothing is said twice. on_brain() runs
-    once the hub says Claude has the turn and gives the text of the beat it started, or "";
-    a first line that only acknowledges is then not said again. on_work() runs each time a tool
-    starts, which ends the reply being spoken once its lines are said. on_expect(seconds) runs when
-    the hub says its intro line is on its way. answering is the question the line answers
-    (answer_window), sent along so the hub reads the line as that answer. on_cover(client_ids) holds the
-    answers this one takes the place of, and on_cover([]) gives them back when it failed. on_fold() runs
-    when the answer to the line before covers this one too, so nothing is said for it."""
+                 answering=None, practised="", readings=(), on_cover=None, on_fold=None, continues=None, silent=None):
+    """The words to say for one heard line, after running any desktop act. Empty: say nothing."""
     tl = tl or timeline.Timeline()
+    if silent is None:
+        silent = deskmode.is_action_order(text) and answering is None
+    if silent:
+        on_say = None
+        on_brain = None
+        on_expect = None
     named = personas.named(text)
     if named and (answering is None or opens_request(text)):
         # "Milim, ..." after a Diablo turn: her turn, so an answer spoken later is in her voice.
@@ -2105,6 +2121,9 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
             tl.note(unread=True)
         tl.mark("hub_back")
         tl.note(outcome="hub unreachable")
+        if silent:
+            quiet_error("Could not reach hub")
+            return ""
         return hubaway.line() if isinstance(error, httpx.TransportError) else "I can't reach my hub right now."
     tl.mark("hub_back")
     heard_persona(found.get("persona"))
@@ -2128,10 +2147,13 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         return ""
     act = found.get("act")
     if isinstance(act, dict):
-        failed = run_act(act, tl, cfg)
-        if failed:
-            return failed
-        return found.get("reply", "") if speaks_direct(cfg) else ""
+        run_act(act, tl, cfg)
+        return ""
+    if silent:
+        if found.get("failed"):
+            quiet_error(str(found.get("reply") or "Couldn't finish that"))
+        tl.note(outcome="computer order done silently")
+        return ""
     if found.get("backend") == "direct" and not speaks_direct(cfg):
         log.info("direct: %s", str(found.get("reply") or "")[:200])
         feedback.done(str(found.get("reply") or "Done").replace(", sir.", "").rstrip("."))
@@ -2864,14 +2886,21 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             # A follow-up turn: he waits for the chime here, so skip most of it.
             after = time.monotonic() + chime.seconds("listen") * 0.6
         own = own_voice(cfg, tap, slack, **({"mine": went["mine"]} if went is not None else {}))
+        live = live_words(cfg, tl, slack=slack)
+        bridge = None
+        if not window and went is None and not in_loop and not locked():
+            bridge = livedesk.LazyDesk(lambda: livedesk.Desk(lambda clip: talk_ok(clip, settings.get(), sound_slack(tap))))
+            live.desk = bridge
         heard = record(mic, cfg, after, vad, start_audio=lead,
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
                        early=lambda words: None if (answer_to is not None or went is not None) and not opens_request(words) or goes_on(words) else
                        early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop, named=not window and went is None),
-                       judge=own, live=live_words(cfg, tl, slack=slack),
+                       judge=own, live=live,
                        **({"no_speech_s": window} if window else {}))
         audio, spoke = heard
     if not spoke:
+        if bridge is not None and tl.live is not None:
+            bridge.drop(tl.live.id)
         if window:
             log.info("no follow-up")
             tl.note(outcome="no follow-up")
@@ -2887,6 +2916,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     tl.mark("voice_ok")
     tl.note(voice_check_ms=round((time.monotonic() - checked) * 1000))
     if not ok or went is not None and voice is None:
+        if bridge is not None and tl.live is not None:
+            bridge.drop(tl.live.id)
         # Seconds of talk is where his voice is clear: a video or someone else that got
         # past the wake check is caught here, before anything reaches the hub.
         log.info("request refused, voice %.3f against his talk", voice or 0.0)
@@ -2972,8 +3003,22 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         tl.drop_live(noise=True)
         return True
     if not quiet and not in_loop and livedesk.wanted(text, named=not window and went is None):
+        if bridge is not None and tl.live is not None:
+            bridge.drop(tl.live.id)
+        OPEN_MIC["paused"] = False
         tl.note(outcome="live session on")
         return LIVE_SESSION
+    if bridge is not None and bridge.active and tl.live is not None:
+        got = bridge.over(tl.live.id, text)
+        if got.get("acted"):
+            worked(tl)
+            tl.note(outcome="live computer order")
+            if got.get("asks") and not deskmode.is_action_order(got["asks"]):
+                text = got["asks"]
+            else:
+                return False
+    elif bridge is not None and tl.live is not None:
+        bridge.drop(tl.live.id)
     if not quiet and commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")
         return LOOP
@@ -2987,14 +3032,17 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     context, shot = seen.get()
     if not in_loop:
         listen_on(cfg, vad, heard, own, tl)
+    silent = deskmode.is_action_order(text) and answer_to is None
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, seen.desktop, tl, say,
-                                                          beat_for(speaker, cfg, tl), say.working,
-                                                          getattr(say, "expect", None), answering=answer_to,
+                                                          None if silent else beat_for(speaker, cfg, tl), say.working,
+                                                          None if silent else getattr(say, "expect", None), answering=answer_to,
                                                           **({"continues": continues} if continues and quiet else {}),
                                                           on_cover=getattr(say, "cover", None),
-                                                          on_fold=getattr(say, "fold", None)),
-                                 tl, text, **({"talking": lambda: talking_on(mic, cfg)} if GOING.active else {}))
-    if words is None:
+                                                          on_fold=getattr(say, "fold", None),
+                                                          silent=silent),
+                                 tl, text, **({"talking": lambda: talking_on(mic, cfg)} if GOING.active else {}),
+                                 **({"silent": True} if silent else {}))
+    if silent or words is None:
         return False
     if words or not talking_on(mic, cfg):
         GOING.close()
@@ -3329,18 +3377,23 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     return named_request(mic, speaker, detector, tap, cfg, tl, text, desktop)
 
 
-def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=True):
+def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=True, silent=None):
     """The whole turn, Claude included, for a line said to him by name inside speech control or a live session. Without
     pictures his screen stays on this box also when the line points at it."""
+    if silent is None:
+        silent = deskmode.is_action_order(text)
     tl.points.pop("hub_sent", None)
     tl.points.pop("hub_back", None)
     context = surroundings.lines()
     shot = surroundings.screenshot() if pictures and surroundings.points_at_screen(text) else None
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, desktop, tl, say,
-                                                          beat_for(speaker, cfg, tl), say.working,
-                                                          getattr(say, "expect", None),
+                                                          None if silent else beat_for(speaker, cfg, tl), say.working,
+                                                          None if silent else getattr(say, "expect", None),
                                                           on_cover=getattr(say, "cover", None),
-                                                          on_fold=getattr(say, "fold", None)), tl, text)
+                                                          on_fold=getattr(say, "fold", None),
+                                                          silent=silent), tl, text)
+    if silent or not words:
+        return True
     if words is not None and say_answer(mic, speaker, words, cfg, detector, tap, tl):
         keep_rest(tl, [words], said=text)
         return CUT
@@ -3474,64 +3527,98 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
     return False
 
 
-# The quiet that ends one line of a live session. Nothing waits for it, so it may fall inside a sentence: what he
-# said before the pause is in the session's memory, and it only says when the full transcription is made.
 LIVE_QUIET_S = 1.0
+OPEN_MIC = {"paused": False}
+USER_ENDED = ("he said so", "he said stop", "escape")
 
 
-def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=None):
-    """"Diablo, live": the desktop does what he says while he says it (voice/live.py), until he says stop, presses
-    Escape twice, locks the screen or says nothing for five minutes. The ears only listen on: each line is checked
-    and transcribed on a thread of its own, so no word is lost between two of them."""
-    cfg = settings.get()
+def open_mic_on(cfg):
+    return str((cfg or {}).get("ears.open_mic", "on")).strip().lower() not in ("0", "false", "off", "no")
+
+
+def guests_over():
+    return bool(REPORT is not None and getattr(REPORT, "guests", None))
+
+
+def open_mic_guarded(dictation=None):
     if locked():
-        feedback.failed()
-        return False
-    desk = livedesk.Desk(lambda audio: talk_ok(audio, settings.get(), sound_slack(tap)))
+        return "locked"
+    if duck.DUCK.calls():
+        return "call"
+    if guests_over():
+        return "guests"
+    if dictation is not None and dictation.busy():
+        return "dictation"
+    return ""
+
+
+def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=None, open_mic=False):
+    """Live session: the desktop does what he says while he says it (voice/live.py), staying open until he ends it
+    or a guard (screen lock, call, guests) pauses it."""
+    cfg = settings.get()
+    guard = open_mic_guarded(dictation) if open_mic else ("locked" if locked() else "")
+    if guard:
+        if not open_mic:
+            feedback.failed()
+        return "guarded" if open_mic else False
+    check = lambda audio: talk_ok(audio, settings.get(), sound_slack(tap))
+    desk = livedesk.Desk(check, open_mic=True) if open_mic else livedesk.Desk(check)
     if not desk.start():
         feedback.failed()
         return False
-    log.info("live session on")
+    log.info("live session on%s", " (open mic)" if open_mic else "")
     after = time.monotonic()
+    guarded_why = ""
     try:
-        set_state("listening", loop=True)
-        deskmode.hold(True, ADDRESSED["persona"])
-        feedback.mode(True)
-        LOOP_HOLD["hold"] = speakers.Hold(mode="dim", dim_to=loop_dim_to(cfg), gap=0)
-        LOOP_HOLD["hold"].__enter__()
+        set_state("asleep" if open_mic else "listening", loop=not open_mic)
+        if not open_mic:
+            deskmode.hold(True, ADDRESSED["persona"])
+            feedback.mode(True)
+            LOOP_HOLD["hold"] = speakers.Hold(mode="dim", dim_to=loop_dim_to(cfg), gap=0)
+            LOOP_HOLD["hold"].__enter__()
         while listening() and desk.running() and not SETUP_ASKED.is_set():
+            if open_mic:
+                guarded_why = open_mic_guarded(dictation)
+                if guarded_why:
+                    log.info("open mic paused by guard: %s", guarded_why)
+                    break
             try:
                 if PENDING.has_speech():
                     say_ready(mic, speaker, settings.get(), detector, tap)
                 elif not desk.todo.empty():
                     live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait())
                 else:
-                    after = live_line(mic, settings, vad, tap, dictation, desk, after) or after
+                    after = live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=open_mic) or after
                     continue
                 mic.drain()
                 after = time.monotonic()
-                set_state("listening", loop=True)
+                set_state("asleep" if open_mic else "listening", loop=not open_mic)
             except Exception:
                 log.exception("live line failed")
                 after = time.monotonic()
                 time.sleep(0.2)
     finally:
-        desk.stop("the ears ended it")
+        desk.stop(guarded_why or "the ears ended it")
         log.info("live session off: %s", desk.ended)
         hold, LOOP_HOLD["hold"] = LOOP_HOLD["hold"], None
         if hold is not None:
             hold.__exit__(None, None, None)
         set_state("asleep", loop=False)
         deskmode.hold(False)
-        feedback.mode(False)
-    # His last line may still be on its way to words.
+        if not open_mic:
+            feedback.mode(False)
     desk.settle()
     while not desk.todo.empty():
         live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait())
+    if open_mic:
+        if desk.ended in USER_ENDED:
+            return "user_stopped"
+        if guarded_why:
+            return "guarded"
     return False
 
 
-def live_line(mic, settings, vad, tap, dictation, desk, after):
+def live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=False):
     """Hears one line of a live session and returns when it ended; what it says is dealt with beside the next."""
     cfg = dict(settings.get())
     cfg["ears.turn_max_s"] = cfg.get("ears.loop_turn_max_s") or LOOP_TURN_MAX_S
@@ -3543,7 +3630,8 @@ def live_line(mic, settings, vad, tap, dictation, desk, after):
     try:
         heard = record(mic, cfg, after, vad, no_speech_s=LOOP_LISTEN_S, tl=tl, judge=own_voice(cfg, tap), live=live,
                        ends=lambda quiet, _: quiet >= LIVE_QUIET_S, quiet_from=LIVE_QUIET_S,
-                       interrupt=lambda: PENDING.has_speech() or not desk.todo.empty() or not desk.running(), interrupt_quiet_s=0.3)
+                       interrupt=lambda: PENDING.has_speech() or not desk.todo.empty() or not desk.running() or (open_mic and bool(open_mic_guarded(dictation))),
+                       interrupt_quiet_s=0.3)
     except BaseException:
         tl.drop_live()
         raise
@@ -3575,9 +3663,8 @@ def live_heard(cfg, heard, tl, desk, ours):
             desk.drop(line)
             return
         if loop_to_claude(cfg, text) and not livedesk.wanted(text):
-            # Said to him by name: a request, not a click, unless the window already did it.
             got = desk.over(line, text)
-            if not got.get("acted"):
+            if not got.get("acted") and not deskmode.is_action_order(text):
                 tl.info["background"] = True
                 desk.todo.put((cfg, tl, text))
                 return
@@ -3587,15 +3674,14 @@ def live_heard(cfg, heard, tl, desk, ours):
         if got.get("acted"):
             tl.note(outcome="live session")
             deskmode.touch(tl.info.get("persona"))
-        elif got.get("asks"):
-            # A question, or work for the whole of him, unless it is as plain as "next song".
+        elif got.get("asks") and deskmode.is_direct_question(got["asks"]):
             if live_plain(cfg, tl, text) or not desk.running():
                 return
         elif got.get("said") != "talk" and desk.running():
             live_plain(cfg, tl, text)
         else:
             tl.note(outcome="talk, left alone")
-        if got.get("asks") and desk.running():
+        if got.get("asks") and deskmode.is_direct_question(got["asks"]) and desk.running():
             tl.info["background"] = True
             desk.todo.put((cfg, tl, got["asks"]))
     except Exception:
@@ -3628,12 +3714,13 @@ def live_plain(cfg, tl, text):
 
 def live_request(mic, settings, speaker, detector, tap, cfg, tl, text):
     """A question, or a line said to him by name, in a live session: asked and answered as in speech control, but no
-    picture of the screen goes with it."""
+    picture of the screen goes with it, and computer action orders stay silent."""
     tl.info.pop("background", None)
     try:
         set_state("thinking", loop=True)
         took_line(tl, personas.named(text))
-        named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state(), pictures=False)
+        named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state(), pictures=False,
+                      silent=deskmode.is_action_order(text))
     finally:
         tl.drop_live()
         if not tl.info.get("background"):
@@ -4552,6 +4639,16 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             continue
         if detector.stale():
             reload()
+            continue
+        if open_mic_on(settings.get()) and not OPEN_MIC["paused"] and not open_mic_guarded(dictation):
+            outcome = live_loop(mic, settings, speaker, vad, detector, ears["tap"], dictation, open_mic=True)
+            if outcome == "user_stopped":
+                OPEN_MIC["paused"] = True
+            mic.drain()
+            detector.reset()
+            history.clear()
+            highs.clear()
+            set_state("asleep")
             continue
         set_state("asleep")
         if time.monotonic() >= autolearn_at:

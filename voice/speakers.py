@@ -391,11 +391,40 @@ class SoundHold:
         if self.ops:
             log.info("held %s", ", ".join(f"{op['op']} {op.get('name')}" for op in self.ops))
 
+    def drop_pause(self, player=None):
+        """Forgets held pause ops (e.g. when the user explicitly ordered pause mid-turn) so release will not unpause."""
+        with self._lock:
+            if self.ops:
+                self.ops = [
+                    op for op in self.ops
+                    if op.get("op") != "pause" or (player and player.lower() not in str(op.get("player") or "").lower())
+                ]
+            if self.hush is not None:
+                if player:
+                    self.hush.paused = [p for p in self.hush.paused if player.lower() not in p.lower()]
+                else:
+                    self.hush.paused = []
+
+    def _ensure_resumed(self, players):
+        """Verifies paused MPRIS players actually resumed, retrying briefly for browser tabs like Zen."""
+        for player in players:
+            if not player:
+                continue
+            for attempt in range(2):
+                status = _playerctl("-p", player, "status").strip()
+                if status != "Paused":
+                    break
+                time.sleep(0.12)
+                _playerctl("-p", player, "play")
+                log.info("retried resume on %s (%d)", player, attempt + 1)
+
     def _give_back(self):
         """The ops stay in self.ops until the dims are lifted, so for that whole time the duck
         reads them as the hold's (duck.DUCK.foreign): its sweep never takes a dimmed level for a
         stream's own, and its safety net never mistakes a live dim for one left behind."""
         hush, ops, (names, streams) = self.hush, self.ops, self.resumes
+        paused_players = list(hush.paused) if hush is not None else []
+        paused_players += [op.get("player") for op in ops if op.get("op") == "pause" and op.get("player")]
         self.hush, self.taken, self.resumes = None, False, ([], [])
         try:
             if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
@@ -418,6 +447,8 @@ class SoundHold:
             except Exception as error:
                 log.warning("gvoice release failed: %s", error)
             log.info("gave back %d", len(ops))
+        if paused_players:
+            self._ensure_resumed(paused_players)
         HELD_FILE.unlink(missing_ok=True)
 
 
@@ -472,6 +503,11 @@ _shared = SoundHold()
 duck.DUCK.foreign = lambda: {op.get("stream") for op in list(_shared.ops) if op.get("op") == "dim"}
 duck.DUCK.exempt = kept_playing
 duck.DUCK.on_release = _shared.flush
+
+
+def drop_pause(player=None):
+    """Clears held pause ops on the shared hold when the user explicitly ordered pause."""
+    _shared.drop_pause(player)
 
 
 def shutdown():

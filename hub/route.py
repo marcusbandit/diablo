@@ -794,6 +794,14 @@ def desktop_action(answer, text, desktop):
         act["did"] = MEDIA_SAID[action].format(player.split(".")[0] if act.get("player") else "the player")
         return act
     if action in KEY_SAID:
+        if action == "fullscreen":
+            low_text = str(text or "").lower()
+            if re.search(r"\b(?:window|browser|app|application)\b", low_text):
+                act["target"] = "window"
+            elif re.search(r"\b(?:video|player|stream|clip)\b", low_text):
+                act["target"] = "video"
+            else:
+                act["target"] = "auto"
         act["did"] = KEY_SAID[action]
         return act
     if action == "open_thread":

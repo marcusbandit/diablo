@@ -101,4 +101,6 @@ test("the field names a target only when there is no place for a ring", () => {
     assert.match(Desk.target({ box: null, name: "", state: "shut" }).name, /type/);
     assert.match(Desk.hint("type"), /type/);
     assert.deepEqual({ ...Desk.target({ box: null, name: "printers", state: "seek" }) }, { name: "printers", state: "guess" });
+    assert.deepEqual({ ...Desk.target({ box: null, name: "no video playing", state: "failed" }) }, { name: "no video playing", state: "hold" });
+    assert.match(Desk.target({ box: null, name: "", state: "failed" }).name, /finish/i);
 });

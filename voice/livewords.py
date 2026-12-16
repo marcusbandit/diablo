@@ -182,7 +182,10 @@ class LiveWords:
         if spoke and not self._spoke:
             with self._new:
                 self._spoke = True
+                ready_text = self._text
                 self._new.notify_all()
+            if ready_text and self.desk is not None and not self._over:
+                self.desk.words(self.id, ready_text)
         if not self._started:
             self._lead.append(block)
             self._lead_n += len(block)

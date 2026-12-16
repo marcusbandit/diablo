@@ -107,7 +107,7 @@ HOUSE = {
     "health": ("workout_*", "health_*"),
     "study": ("study_*", "calendar_*"),
     "screen": ("show_on_screen", "point_on_screen", "draw_diagram", "show_timeline", "on_screen", "open_settings",
-               "keep_sound_up", "desktop_front", "read_window", "find_on_screen", "act_on_desktop", "focus_window", "stage_window"),
+               "keep_sound_up", "desktop_front", "read_window", "find_on_screen", "act_on_desktop", "computer_audit", "focus_window", "stage_window"),
     "japanese": ("japanese_level",),
     "voice": ("catalogue_voice", "review_wake_clips", "play_at_desk"),
     "fleet": ("fleet_power", "restart_self", "wake_*", "focus_window", "stage_window"),

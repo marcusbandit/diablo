@@ -577,12 +577,20 @@ def volume_target(text):
 
 
 def set_volume(level):
-    """(ok, words): the default output to level percent, never above 100."""
+    """(ok, words): sets output level using real volume keys, never above 100."""
     level = max(0, min(100, int(level)))
     before = _active()
-    ok, out = _run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", f"{level}%"])
-    if not ok:
-        return False, f"the sound control failed: {out[:120]}"
+    current = _volume()
+    if current is None:
+        return False, "could not read the current volume"
+    cur_pct = round(current[0] * 100)
+    diff = level - cur_pct
+    steps = abs(diff) // 5
+    key = "volumeup" if diff > 0 else "volumedown"
+    for _ in range(steps):
+        said = desktop.press_key(key)
+        if said != "ok":
+            return False, f"the sound control failed: {said[:120]}"
     remember("volume_set", f"set the sound to {level} percent", before,
              act={"action": "volume_set", "level": level})
     return True, f"set the sound to {level} percent"
@@ -606,8 +614,10 @@ def undo_last():
             ok, why = window.focus(before["address"])
         return (True, "put the stage back") if ok else (False, f"could not put the stage back: {why}")
     if action == "move_to_workspace" and before.get("workspace") and ADDRESS.match(str(before.get("address") or "")):
-        ok, out = apps._dispatch(
-            f'hl.dsp.window.move({{ workspace = {int(before["workspace"])}, window = "address:{before["address"]}" }})')
+        ok, why = _focus(before["address"])
+        if not ok:
+            return False, why
+        ok, out = apps.move_to_workspace({"number": int(before["workspace"])}, None)
         return (True, f"put it back on workspace {before['workspace']}") if ok else (False, out)
     if action in MOVES and ADDRESS.match(str(before.get("address") or "")):
         ok, why = _focus(before["address"])
@@ -783,8 +793,8 @@ def _run_act(act):
         ok, why = _focus(address)
         if not ok:
             return False, f"I could not find {name}: {why}"
-        ok, out = apps._dispatch("hl.dsp.window.close()")
-        return (True, "") if ok else (False, f"closing {name} failed: {out}")
+        out = desktop.press_key("super+q")
+        return (True, "") if out == "ok" else (False, f"closing {name} failed: {out}")
     if action == "open_thread":
         link = str(act.get("link") or "")
         if not link.startswith("t3code://threads/"):
@@ -795,18 +805,36 @@ def _run_act(act):
         call = apps.switch_workspace if action == "workspace" else apps.move_to_workspace
         ok, out = call({"number": act.get("workspace")}, None)
         return (True, "") if ok else (False, out)
+    if action == "fullscreen":
+        from . import hands
+
+        target = str(act.get("target") or "auto")
+        return hands.fullscreen_target(target=target)
+    if action in ("seek_back", "seek_forward", "seek_back_10", "seek_forward_10", "frame_back", "frame_forward"):
+        from . import hands
+
+        res = hands.media_action(action)
+        return res if res is not None else (False, f"no video shortcut for {action}")
     if action in ("play", "pause", "next", "previous"):
-        player = str(act.get("player") or "")
-        if player and not PLAYER.match(player):
-            player = ""
-        if action == "pause" and not player:
-            cmd = ["playerctl", "-a", "pause"]
-        else:
-            cmd = ["playerctl"] + (["-p", player] if player else []) + [action]
-        ok, out = _run(cmd)
-        if "No players found" in out:
+        if action in ("play", "pause"):
+            from . import hands, speakers
+
+            if action == "pause":
+                speakers.drop_pause()
+            res = hands.media_action("resume" if action == "play" else "pause")
+            if res is not None:
+                return res
+        rows = _statuses()
+        if not rows:
             return False, "nothing is playing anywhere"
-        return (True, "") if ok else (False, f"the player said: {out[:120]}")
+        if action in ("play", "pause"):
+            playing = any(v == "playing" for v in rows.values())
+            if (action == "play" and playing) or (action == "pause" and not playing):
+                return True, ""
+            out = desktop.press_key("playpause")
+        else:
+            out = desktop.press_key("nextsong" if action == "next" else "previoussong")
+        return (True, "") if out == "ok" else (False, f"the media key failed: {out[:120]}")
     if action in KEYS:
         key = KEYS[action]
         if isinstance(key, tuple) and key[0] == "scroll":
@@ -816,14 +844,14 @@ def _run_act(act):
         else:
             out = desktop.press_key(key)
         return (True, "") if out == "ok" else (False, out)
-    sink = "@DEFAULT_AUDIO_SINK@"
-    sound = {
-        "volume_up": ["wpctl", "set-volume", "-l", "1.0", sink, VOLUME_STEP + "+"],
-        "volume_down": ["wpctl", "set-volume", sink, VOLUME_STEP + "-"],
-        "mute": ["wpctl", "set-mute", sink, "1"],
-        "unmute": ["wpctl", "set-mute", sink, "0"],
-    }
-    if action in sound:
-        ok, out = _run(sound[action])
-        return (True, "") if ok else (False, f"the sound control failed: {out[:120]}")
+    if action in ("volume_up", "volume_down", "mute", "unmute"):
+        if action in ("mute", "unmute"):
+            cur = _volume()
+            want_muted = action == "mute"
+            if cur is not None and cur[1] == want_muted:
+                return True, ""
+            out = desktop.press_key("mute")
+        else:
+            out = desktop.press_key("volumeup" if action == "volume_up" else "volumedown")
+        return (True, "") if out == "ok" else (False, f"the sound key failed: {out[:120]}")
     return False, f"I don't know how to {action or 'do that'} here"

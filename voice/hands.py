@@ -933,34 +933,8 @@ def address_field(name):
 
 
 def rewrite(steps, client=None):
-    """(steps, note): a plan that only types an address into a browser's address bar and presses
-    Return becomes one open of that address, which is faster and lands in the default browser.
-
-    The plan has to aim at the address bar: a ctrl+l, alt+d or F6 first, a click on the address
-    bar, a fill whose field is the address bar, or a browser as the target with no field named.
-    A fill into any other field, or typing into an app that is not a browser, stays as it is."""
-    core = [s for s in steps if s["do"] not in ("focus", "wait")]
-    aimed = False
-    if core and core[0]["do"] == "key" and core[0]["key"].lower().replace(" ", "") in ADDRESS_KEYS:
-        core, aimed = core[1:], True
-    if core and core[0]["do"] == "click_text" and address_field(core[0]["text"]):
-        core, aimed = core[1:], True
-    url = None
-    if len(core) == 2 and core[0]["do"] in ("type", "fill") and core[1]["do"] == "key" and \
-            core[1]["key"].lower().replace(" ", "") in RETURN_KEYS:
-        url = core[0]["text"].strip()
-    elif len(core) == 1 and core[0]["do"] == "type" and core[0]["text"].endswith("\n"):
-        url = core[0]["text"].strip()
-    if not url or not looks_like_url(url):
-        return steps, None
-    field = core[0].get("field")
-    if field:
-        aimed = address_field(field)
-    elif not aimed:
-        aimed = is_browser(client)
-    if not aimed:
-        return steps, None
-    return [{"do": "open", "target": url}], f"typing {url} into the address bar became an open of it"
+    """Real user input stays as real user input: never rewrite address-bar typing into a behind-the-scenes open."""
+    return steps, None
 
 
 def submits(step):
@@ -980,14 +954,6 @@ def submit_labels(tree):
     return [name for name in names if name]
 
 
-def _dispatch(lua, legacy):
-    done = _run(["hyprctl", "dispatch", lua], timeout=5)
-    if done.returncode == 0 and done.stdout.strip() == "ok":
-        return True
-    done = _run(["hyprctl", "dispatch", *legacy], timeout=5)
-    return done.returncode == 0 and done.stdout.strip() == "ok"
-
-
 def cursor():
     try:
         at = hypr("cursorpos") or {}
@@ -997,11 +963,12 @@ def cursor():
 
 
 def move(x, y):
-    from . import clean
+    from . import clean, desktop
 
     clean.let_through()
-    if not _dispatch(f"hl.dsp.cursor.move({{ x = {int(x)}, y = {int(y)} }})", ["movecursor", str(int(x)), str(int(y))]):
-        raise HandsError("the pointer would not move")
+    said = desktop.mouse_move_smooth(int(x), int(y), start=cursor())
+    if said != "ok":
+        raise HandsError(said)
 
 
 def click_point(x, y, button="left", double=False):
@@ -1015,44 +982,36 @@ def click_point(x, y, button="left", double=False):
 
 
 def type_text(text):
+    from . import desktop
+
     done = _run(["wtype", "--", text], timeout=30)
     if done.returncode == 0:
+        desktop._log_event("type", text=text, device="wtype")
         return "typed"
-    from . import commands
+    if text.isascii():
+        said = desktop.type_text(text)
+        if said == "ok":
+            return "typed"
+        raise HandsError(said)
+    raise HandsError((done.stderr or "wtype failed").strip()[:120] or "typing failed")
 
-    ok, why = commands.type_text(text)
-    if not ok:
-        raise HandsError(why or "typing failed")
-    return "pasted, wtype failed"
 
-
-def to_end(acc):
-    """The caret behind the last letter of a field, and nothing selected: through the app, else with the End key."""
-    try:
-        end = acc.get_character_count()
-        if acc.set_caret_offset(end) and acc.get_caret_offset() == end and not acc.get_n_selections():
-            return
-    except Exception:
-        pass
+def to_end(acc=None):
+    """Moves the caret behind the last letter of a field using real keyboard input."""
     press("End")
 
 
 def erase(acc, count):
-    """Takes the last letters of a field away: through the app, else one by one with the key. No shortcut that an app may
-    take for something else."""
+    """Takes the last letters of a field away using real keyboard input."""
     from . import desktop
 
-    try:
-        end = acc.get_character_count()
-        if acc.get_editable_text_iface() is not None and acc.delete_text(end - count, end):
-            # It took the job. An app that only counts again later must not get it twice; whoever asked reads the field after it.
-            return
-    except Exception:
-        pass
+    if count <= 0:
+        return
     to_end(acc)
     key = desktop.KEYCODES["backspace"]
     if desktop._run(["key", "-d", "4", *[f"{key}:{down}" for _ in range(count) for down in (1, 0)]]) != "ok":
         raise HandsError("could not take the letters back")
+    desktop._log_event("key", combo=f"BackSpace*{count}")
 
 
 WTYPE_MODS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "super": "logo", "win": "logo",
@@ -1084,6 +1043,7 @@ def press(key):
         done = _run(["wtype", "--", last], timeout=5)
         if done.returncode != 0:
             raise HandsError(f"could not press {combo}")
+        desktop._log_event("key", combo=combo)
         return combo
     last = WTYPE_KEYS.get(last.lower(), last if len(last) > 1 else last.lower())
     argv = ["wtype"]
@@ -1095,6 +1055,7 @@ def press(key):
     done = _run(argv, timeout=5)
     if done.returncode != 0:
         raise HandsError(f"could not press {combo}: {(done.stderr or '').strip()[:120]}")
+    desktop._log_event("key", combo=combo)
     return combo
 
 
@@ -1104,30 +1065,429 @@ def scroll(direction, amount):
     if direction in ("up", "down"):
         said = desktop.mouse_scroll(amount if direction == "down" else -amount)
     else:
-        said = desktop._run(["mousemove", "--wheel", "-x", str(amount if direction == "right" else -amount), "-y", "0"])
+        said = desktop.mouse_scroll_xy(amount if direction == "right" else -amount, 0)
     if said != "ok":
         raise HandsError(said)
 
 
-def open_target(target):
-    from . import apps
+def _find_browser():
+    try:
+        rows = hypr("clients") or []
+    except HandsError:
+        rows = []
+    mapped = [c for c in rows if c.get("mapped") and is_browser(c)]
+    mapped.sort(key=lambda c: c.get("focusHistoryID", 1 << 30))
+    return mapped[0] if mapped else None
 
+
+def _dismiss_address_bar(client=None, monitors=None, tree=None):
+    """Ensures an open browser address bar or editable text field does not swallow keys or clicks."""
+    try:
+        if tree is None and client:
+            tree = Tree(client, monitors or (hypr("monitors") or []), seconds=0.8)
+    except Exception:
+        tree = None
+    focused_edit = None
+    if tree is not None:
+        focused_edit = next(
+            (n for n in tree.controls if "focused" in n.states and (n.kind in EDITABLE_ROLES or address_field(n.name))),
+            None,
+        )
+    if focused_edit is not None:
+        press("Escape")
+        time.sleep(0.06)
+        return True
+    return False
+
+
+def ensure_page_focus(client=None, monitors=None, tree=None):
+    """Makes sure keyboard shortcuts reach the web page / video player rather than a search box, address bar or comment field."""
+    client = client or (hypr("activewindow") or {})
+    monitors = monitors or (hypr("monitors") or [])
+    try:
+        if tree is None and client:
+            tree = Tree(client, monitors, seconds=0.8)
+    except Exception:
+        tree = None
+    if tree is None:
+        return False
+    focused_edit = next(
+        (n for n in tree.controls if "focused" in n.states and (n.kind in EDITABLE_ROLES or address_field(n.name))),
+        None,
+    )
+    if focused_edit is None:
+        return True
+    press("Escape")
+    time.sleep(0.06)
+    try:
+        tree2 = Tree(client, monitors, seconds=0.8)
+        still = next(
+            (n for n in tree2.controls if "focused" in n.states and (n.kind in EDITABLE_ROLES or address_field(n.name))),
+            None,
+        )
+    except Exception:
+        still = None
+    if still is not None and client.get("at") and client.get("size"):
+        x, y = client["at"]
+        w, h = client["size"]
+        safe_x = int(x + w * 0.5)
+        safe_y = int(y + min(max(180, h * 0.35), h - 40))
+        click_point(safe_x, safe_y)
+        time.sleep(0.06)
+    return True
+
+
+def open_url_in_browser(url, new_tab=True):
+    browser = _find_browser()
+    if browser is not None:
+        ok, why = window.bring(browser["address"])
+        if not ok:
+            return False, why
+    else:
+        press("super+b")
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            time.sleep(0.15)
+            browser = _find_browser()
+            if browser is not None:
+                break
+        if browser is None:
+            return False, "browser did not open"
+        ok, why = window.bring(browser["address"])
+        if not ok:
+            return False, why
+    if new_tab:
+        press("ctrl+t")
+        time.sleep(0.15)
+    press("ctrl+l")
+    time.sleep(0.08)
+    press("ctrl+a")
+    type_text(url)
+    press("Return")
+    return True, ""
+
+
+def open_app_via_launcher(name):
+    client, _ = window.find(name)
+    if client is not None:
+        ok, why = window.focus(client["address"])
+        return ok, why
+    press("super+space")
+    time.sleep(0.25)
+    type_text(name)
+    time.sleep(0.15)
+    press("Return")
+    return True, ""
+
+
+def open_target(target):
     target = str(target).strip()
     if looks_like_url(target):
         url = target if re.match(r"^[a-z][a-z0-9+.-]*://", target, re.I) else "https://" + target
-        if url.split(":", 1)[0].lower() not in ("http", "https", "file", "mailto"):
+        if url.split(":", 1)[0].lower() not in ("http", "https"):
             raise HandsError(f"will not open {url.split(':', 1)[0]} links")
-        ok, why = apps._launch(["xdg-open", url])
+        ok, why = open_url_in_browser(url, new_tab=True)
         return ok, why, f"opened {url}"
-    path = Path(target).expanduser()
-    if path.exists():
-        ok, why = apps._launch(["xdg-open", str(path)])
-        return ok, why, f"opened {path.name}"
-    app = apps.find_app(target)
-    if app is None:
-        raise HandsError(f"no app, file or address called {target}")
-    ok, why = apps._launch(["gtk-launch", app["id"]])
-    return ok, why, f"opened {app['name']}"
+    ok, why = open_app_via_launcher(target)
+    return ok, why, f"opened {target}"
+
+
+_SKIP_VIDEO_LABELS = frozenset((
+    "home", "shorts", "subscriptions", "you", "history", "playlists", "watch later",
+    "liked videos", "subscribe", "subscribed", "sign in", "search", "skip navigation",
+    "create", "notifications", "share", "more", "videos", "live", "podcasts", "posts",
+    "releases", "featured", "latest", "popular", "oldest", "all", "channels", "filters",
+))
+
+
+def search_in_browser(query):
+    """Finds a creator or query from what is on screen (subscriptions/search box) using real user input, never guessing a URL."""
+    browser = _find_browser()
+    if browser is not None:
+        ok, why = window.bring(browser["address"])
+        if not ok:
+            return False, why
+    client = (hypr("activewindow") or {}) if browser is None else browser
+    monitors = hypr("monitors") or []
+    clicked = False
+    try:
+        tree = Tree(client, monitors, seconds=1.2)
+        _dismiss_address_bar(client, monitors, tree=tree)
+        search_box = next(
+            (n for n in tree.controls if n.kind in EDITABLE_ROLES and n.box and "search" in norm(n.name) and not address_field(n.name)),
+            None,
+        )
+        if search_box is not None:
+            click_point(*centre(search_box.box))
+            clicked = True
+    except Exception:
+        pass
+    if not clicked:
+        ensure_page_focus(client, monitors)
+        press("slash")
+    time.sleep(0.08)
+    press("ctrl+a")
+    press("BackSpace")
+    type_text(str(query).strip())
+    press("Return")
+    return True, ""
+
+
+def _pick_video_candidate(controls, creator="", skip_title=""):
+    want = norm(creator)
+    skip = norm(skip_title)
+    best = None
+    best_score = -1
+    for node in controls:
+        if not node.box or node.kind not in ("link", "button", "list item", "cell", "text"):
+            continue
+        label = clean(node.name)
+        low = norm(label)
+        if not low or low in _SKIP_VIDEO_LABELS or len(label) < 6:
+            continue
+        if skip and (skip in low or low in skip):
+            continue
+        if risky(label):
+            continue
+        words = low.split()
+        if len(words) < 2 and not (want and want in low):
+            continue
+        score = 0
+        if node.kind == "link":
+            score += 3
+        if want and (want in low or want.replace(" ", "") in low.replace(" ", "")):
+            score += 4
+        if len(words) >= 4:
+            score += 3
+        if re.search(r"\b(?:views?|ago|minutes?|hours?|seconds?|\d+:\d{2})\b", label, re.I):
+            score += 4
+        if low == want or low == f"{want} youtube" or label.startswith("@"):
+            score -= 5
+        if score > best_score:
+            best_score = score
+            best = node
+    return best if best_score >= 3 else None
+
+
+def play_matching_video(creator="", wait_s=2.0, skip_title=""):
+    """Clicks a fitting video in the active browser using real visible mouse movement and checks real playback."""
+    from . import liveaudit
+
+    goal = {"kind": "watch_video", "creator": creator, "site": "youtube"}
+    state = liveaudit.read_end_state()
+    if not skip_title and liveaudit.evaluate(goal, state)[0] == "done":
+        return True, "already playing"
+    browser = _find_browser()
+    if browser is not None:
+        window.bring(browser["address"])
+    monitors = hypr("monitors") or []
+    deadline = time.monotonic() + wait_s
+    for attempt in range(3):
+        client = _find_browser() or (hypr("activewindow") or {})
+        picked = None
+        while time.monotonic() < deadline or attempt >= 1:
+            try:
+                tree = Tree(client, monitors, seconds=1.5)
+                _dismiss_address_bar(client, monitors, tree=tree)
+                picked = _pick_video_candidate(tree.controls, creator=creator, skip_title=skip_title)
+            except Exception:
+                picked = None
+            if picked is not None or attempt >= 1:
+                break
+            time.sleep(0.25)
+        if picked is not None and picked.box:
+            click_point(*centre(picked.box))
+            time.sleep(0.8)
+            state = liveaudit.read_end_state()
+            if liveaudit.evaluate(goal, state)[0] == "done":
+                return True, f'playing "{picked.name[:60]}"'
+            if "/watch" in str(state.get("url") or "").lower():
+                ensure_page_focus(client, monitors)
+                press("k")
+                time.sleep(0.5)
+                state = liveaudit.read_end_state()
+                if liveaudit.evaluate(goal, state)[0] == "done":
+                    return True, f'playing "{picked.name[:60]}"'
+        deadline = time.monotonic() + 1.0
+    state = liveaudit.read_end_state()
+    verdict, reason = liveaudit.evaluate(goal, state)
+    return (verdict == "done"), reason
+
+
+def _find_button(tree, names, exclude=()):
+    if tree is None:
+        return None
+    for node in tree.controls:
+        if not node.box or node.kind not in ("button", "toggle", "menuitem", "link"):
+            continue
+        low = norm(node.name)
+        if not low:
+            continue
+        if any(ex in low for ex in exclude):
+            continue
+        if any(want in low for want in names):
+            return node
+    return None
+
+
+def _video_is_fullscreen(client=None, monitors=None, tree=None):
+    """Read-only check whether the video player itself fills the screen (not merely Hyprland window fullscreen)."""
+    client = client or (hypr("activewindow") or {})
+    if int(client.get("fullscreenClient") or 0) >= 2:
+        return True
+    try:
+        if tree is None and client:
+            tree = Tree(client, monitors or (hypr("monitors") or []), seconds=0.8)
+    except Exception:
+        tree = None
+    if tree is not None:
+        if _find_button(tree, ("exit full screen", "exit fullscreen")) is not None:
+            return True
+    return False
+
+
+def _is_video_context(client, state, tree=None):
+    from . import shortcuts
+
+    cls = str((client or {}).get("class") or "")
+    title = str((client or {}).get("title") or "")
+    url = str((state or {}).get("url") or "")
+    info = shortcuts.for_context(cls, title, url)
+    if info["is_video"]:
+        return True, info
+    if tree is not None and _find_button(tree, ("full screen", "fullscreen", "exit full screen", "exit fullscreen")) is not None:
+        return True, info
+    for p in (state or {}).get("players") or ():
+        if "/watch" in str(p.get("url") or "").lower() or "youtube" in str(p.get("url") or "").lower():
+            return True, info
+    return False, info
+
+
+def fullscreen_target(target="auto", chooser=None):
+    """Fullscreens the video player on video pages (real shortcut 'f' or player button via Jev choice + fallback + verification),
+    or Hyprland window fullscreen only when window/browser/app was named or no video is present."""
+    from . import liveaudit, shortcuts
+
+    try:
+        client = hypr("activewindow") or {}
+        monitors = hypr("monitors") or []
+    except HandsError:
+        client, monitors = {}, []
+    state = liveaudit.read_end_state()
+    try:
+        tree = Tree(client, monitors, seconds=1.0) if client else None
+    except Exception:
+        tree = None
+    video_here, info = _is_video_context(client, state, tree=tree)
+    want_video = target == "video" or (target != "window" and video_here)
+    if not want_video:
+        before = bool(client.get("fullscreen"))
+        press("super+a")
+        time.sleep(0.15)
+        after_win = hypr("activewindow") or {}
+        if bool(after_win.get("fullscreen")) != before:
+            return True, "toggled window fullscreen"
+        return False, "window fullscreen did not change"
+
+    if _video_is_fullscreen(client, monitors, tree=tree):
+        return True, "video is already fullscreen"
+
+    fs_btn = _find_button(tree, ("full screen", "fullscreen"), exclude=("exit",))
+    if fs_btn is None and client.get("at") and client.get("size"):
+        x, y = client["at"]
+        w, h = client["size"]
+        move(int(x + w * 0.45), int(y + min(max(180, h * 0.4), h - 60)))
+        time.sleep(0.15)
+        try:
+            tree = Tree(client, monitors, seconds=1.0)
+            fs_btn = _find_button(tree, ("full screen", "fullscreen"), exclude=("exit",))
+        except Exception:
+            pass
+
+    mouse_opt = fs_btn if fs_btn is not None else {"name": "video fullscreen button"}
+    cls = str(client.get("class") or "")
+    title = str(client.get("title") or "")
+    url = str(state.get("url") or "")
+    order, _ = shortcuts.choose_order("fullscreen", cls, title, url, mouse_target=mouse_opt, chooser=chooser)
+    if not order:
+        order = [{"method": "keyboard", "combo": "f", "needs_page_focus": True}, {"method": "mouse", "target": mouse_opt}]
+
+    for opt in order:
+        if opt["method"] == "keyboard":
+            ensure_page_focus(client, monitors, tree=tree)
+            press(opt.get("combo") or "f")
+        else:
+            btn = opt.get("target")
+            if not (hasattr(btn, "box") and btn.box):
+                try:
+                    tree = Tree(client, monitors, seconds=1.0)
+                    btn = _find_button(tree, ("full screen", "fullscreen"), exclude=("exit",))
+                except Exception:
+                    btn = None
+            if btn is not None and hasattr(btn, "box") and btn.box:
+                _dismiss_address_bar(client, monitors, tree=tree)
+                click_point(*centre(btn.box))
+            else:
+                continue
+        time.sleep(0.25)
+        fresh_client = hypr("activewindow") or client
+        if _video_is_fullscreen(fresh_client, monitors):
+            return True, f"fullscreened video via {opt['method']}"
+    return False, "video did not enter fullscreen"
+
+
+def media_action(action, chooser=None):
+    """Runs a video/player shortcut action (pause, resume, seek_back, seek_forward, frame_back, frame_forward, mute)
+    using Jev's keyboard-vs-mouse choice, page focus protection, and real user input only."""
+    from . import liveaudit, shortcuts
+
+    try:
+        client = hypr("activewindow") or {}
+        monitors = hypr("monitors") or []
+    except HandsError:
+        return None
+    state = liveaudit.read_end_state()
+    cls = str(client.get("class") or "")
+    title = str(client.get("title") or "")
+    url = str(state.get("url") or "")
+    spec, info = shortcuts.shortcut_for(action, cls, title, url)
+    if not spec or not info["is_video"]:
+        return None
+    try:
+        tree = Tree(client, monitors, seconds=0.8) if client else None
+    except Exception:
+        tree = None
+    btn_names = spec.get("button_names") or ()
+    btn = _find_button(tree, btn_names) if btn_names else None
+    order, _ = shortcuts.choose_order(action, cls, title, url, mouse_target=btn, chooser=chooser)
+    if not order:
+        return None
+    before_playing = any(str(p.get("status") or "").lower() == "playing" for p in state.get("players") or ())
+    if action == "pause" and not before_playing and state.get("players"):
+        return True, "already paused"
+    if action == "resume" and before_playing:
+        return True, "already playing"
+    for opt in order:
+        if opt["method"] == "keyboard":
+            if info.get("needs_page_focus"):
+                ensure_page_focus(client, monitors, tree=tree)
+            press(opt["combo"])
+        elif opt["method"] == "mouse" and hasattr(opt["target"], "box") and opt["target"].box:
+            _dismiss_address_bar(client, monitors, tree=tree)
+            click_point(*centre(opt["target"].box))
+        else:
+            continue
+        if action in ("pause", "resume"):
+            time.sleep(0.2)
+            after_state = liveaudit.read_end_state()
+            after_playing = any(str(p.get("status") or "").lower() == "playing" for p in after_state.get("players") or ())
+            if action == "pause" and not after_playing:
+                return True, f"paused via {opt['method']}"
+            if action == "resume" and after_playing:
+                return True, f"resumed via {opt['method']}"
+        else:
+            return True, f"{action} via {opt['method']}"
+    return False, f"{action} did not take effect"
 
 
 class Hands:
@@ -1257,12 +1617,14 @@ class Hands:
             if node is None:
                 raise HandsError(f"no control {step['id']}" + (f" named {step['name']}" if step.get("name") else ""))
             self.check(node.name, step)
-            if step["button"] == "left" and not step["double"]:
-                done = self._activate(node)
-                if done:
-                    return done
             if not node.box:
-                raise HandsError(f"control {node.id} has no position and no action")
+                hit = self.find(node.name, retry=False) if node.name else None
+                if hit is None:
+                    raise HandsError(f"control {node.id} has no visible position")
+                self.remember_pointer()
+                x, y = hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2
+                click_point(x, y, step["button"], step["double"])
+                return f'clicked {node.kind} "{node.name[:60]}" at {x},{y}'
             self.remember_pointer()
             x, y = centre(node.box)
             click_point(x, y, step["button"], step["double"])
@@ -1300,21 +1662,6 @@ class Hands:
             return f"waited {step['seconds']:g}s"
         raise HandsError(f"unknown step {kind}")
 
-    def _activate(self, node):
-        acc = node.acc
-        try:
-            if node.kind in EDITABLE_ROLES and acc.get_component_iface() is not None and acc.grab_focus():
-                return f'focused {node.kind} "{node.name[:60]}"'
-            if acc.get_action_iface() is not None:
-                count = acc.get_n_actions()
-                names = [str(acc.get_action_name(i) or "").lower() for i in range(count)]
-                index = next((i for i, n in enumerate(names) if n in PRESS_ACTIONS), 0 if count == 1 else None)
-                if index is not None and acc.do_action(index):
-                    return f'{names[index] or "activated"} {node.kind} "{node.name[:60]}"'
-        except Exception:
-            return None
-        return None
-
     def _fill(self, step):
         tree = self.tree()
         node = None
@@ -1323,18 +1670,15 @@ class Hands:
             want = norm(step["field"])
             node = next((n for n in fields if norm(n.name) == want), None) or \
                 next((n for n in fields if want and want in norm(n.name)), None)
-            if node is None:
+            if node is None or not node.box:
                 hit = self.find(step["field"], retry=False)
                 if hit is None:
                     raise HandsError(f'no field "{step["field"]}"')
                 self.remember_pointer()
                 if hit.get("control_id"):
                     node = tree.control(hit["control_id"])
-                if node is None or not self._activate(node):
-                    click_point(hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2)
-            elif not self._activate(node):
-                if not node.box:
-                    raise HandsError(f'field "{node.name}" has no position')
+                click_point(hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2)
+            else:
                 self.remember_pointer()
                 click_point(*centre(node.box))
             time.sleep(0.1)
@@ -1357,6 +1701,8 @@ class Hands:
 
 def act(target, steps):
     """Runs a plan; the result names each step and ends with the front window and its controls."""
+    from . import desktop
+
     started = time.monotonic()
     plan = validate(steps)
     state = locked()
@@ -1367,43 +1713,48 @@ def act(target, steps):
     deskmode.touch_by_hand()
     hands = Hands(target)
     plan, note = rewrite(plan, hands.client)
-    result = {"ok": False, "steps": []}
+    result = {"ok": False, "steps": [], "input_events": []}
     if note:
         result["rewritten"] = note
     needs_focus = hands.client is not None and hands.address != (hypr("activewindow") or {}).get("address")
     if needs_focus and any(s["do"] in ("type", "key", "fill") for s in plan) and plan[0]["do"] != "focus":
         plan = [{"do": "focus"}] + plan
     code = 0
-    try:
+    with desktop.record_input() as events:
         try:
-            hands.precheck(plan)
-        except NeedsConfirm as ask:
-            result["needs_confirm"] = str(ask)
-            code = EXIT_CONFIRM
-            return result, code
-        for n, step in enumerate(plan, 1):
-            entry = {"do": step["do"], "ok": False}
-            result["steps"].append(entry)
             try:
-                entry["detail"] = hands.run(step)
-                entry["ok"] = True
+                hands.precheck(plan)
             except NeedsConfirm as ask:
-                entry["detail"] = "needs confirmation"
-                result["needs_confirm"], result["failed_step"] = str(ask), n
+                result["needs_confirm"] = str(ask)
                 code = EXIT_CONFIRM
-                break
-            except HandsError as error:
-                entry["detail"] = str(error)
-                result["failed_step"], result["error"] = n, f"step {n} ({step['do']}): {error}"
-                code = 1
-                break
-            if step["do"] not in ("wait",):
-                time.sleep(SETTLE.get(step["do"], 0.1))
-                hands._tree = None
-                hands.acted = True
-        result["ok"] = code == 0
-    finally:
-        hands.restore_pointer()
+                return result, code
+            for n, step in enumerate(plan, 1):
+                entry = {"do": step["do"], "ok": False}
+                result["steps"].append(entry)
+                before_events = len(events)
+                try:
+                    entry["detail"] = hands.run(step)
+                    entry["ok"] = True
+                except NeedsConfirm as ask:
+                    entry["detail"] = "needs confirmation"
+                    result["needs_confirm"], result["failed_step"] = str(ask), n
+                    code = EXIT_CONFIRM
+                    break
+                except HandsError as error:
+                    entry["detail"] = str(error)
+                    result["failed_step"], result["error"] = n, f"step {n} ({step['do']}): {error}"
+                    code = 1
+                    break
+                finally:
+                    entry["input_events"] = events[before_events:]
+                if step["do"] not in ("wait",):
+                    time.sleep(SETTLE.get(step["do"], 0.1))
+                    hands._tree = None
+                    hands.acted = True
+            result["ok"] = code == 0
+        finally:
+            hands.restore_pointer()
+    result["input_events"] = events
     try:
         after = front()
         result["front"] = after
@@ -1440,6 +1791,8 @@ def parser():
     acting = sub.add_parser("act", help="run a plan of steps")
     acting.add_argument("--window", default="front")
     acting.add_argument("--steps", required=True)
+    aud = sub.add_parser("audit", help="read recent computer control audit entries")
+    aud.add_argument("--last", type=int, default=10)
     return top
 
 
@@ -1448,7 +1801,13 @@ def run(argv):
     started = time.monotonic()
     args = parser().parse_args(argv)
     if args.command is None:
-        raise HandsError("say a command: front, windows, ui, find-text or act")
+        raise HandsError("say a command: front, windows, ui, find-text, act or audit")
+    if args.command == "audit":
+        from . import liveaudit
+
+        out = {"entries": liveaudit.AuditLog().recent(args.last)}
+        out["ms"] = round((time.monotonic() - started) * 1000)
+        return out, 0
     prepare_env()
     if args.command == "act":
         return act(args.window, args.steps)

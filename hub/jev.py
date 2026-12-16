@@ -203,7 +203,7 @@ DESKTOP_CRITERIA = {
     "focus_right": "go right, the window to the right, next window",
     "focus_up": "go up, the window above",
     "focus_down": "go down, the window below",
-    "fullscreen": "fullscreen this window, or leave fullscreen",
+    "fullscreen": "fullscreen the video or window, or leave fullscreen",
     "new_window": "a new window of this app",
     "terminal": "open a terminal, new terminal",
     "enter": "press enter, send it, submit, confirm",

@@ -15,7 +15,7 @@ import urllib.parse
 from functools import partial
 from pathlib import Path
 
-from . import playback, window
+from . import desktop, playback, window
 
 APP_DIRS = [Path(p).expanduser() for p in ("/usr/share/applications", "~/.local/share/applications",
             "/var/lib/flatpak/exports/share/applications", "~/.local/share/flatpak/exports/share/applications")]
@@ -113,17 +113,21 @@ def find_app(query):
 
 
 def open_app(args, ctx):
+    from . import hands
+
     query = str(args.get("name") or "").strip()
     app = find_app(query)
     if app is None:
         names = {e["name"].lower(): e["name"] for e in apps_index()}
         close = [names[k] for k in difflib.get_close_matches(query.lower(), list(names), n=3, cutoff=0.3)]
         return False, f"no app called {query}" + ("; closest: " + ", ".join(close) if close else "")
-    ok, why = _launch(["gtk-launch", app["id"]])
+    ok, why = hands.open_app_via_launcher(app["name"])
     return ok, f"opened {app['name']}" if ok else why
 
 
 def open_url(args, ctx):
+    from . import hands
+
     url = str(args.get("url") or "").strip()
     if not url:
         return False, "open which address?"
@@ -131,25 +135,24 @@ def open_url(args, ctx):
     scheme = urllib.parse.urlsplit(url).scheme.lower()
     if scheme not in ("http", "https"):
         return False, f"I only open http and https links, not {scheme}"
-    ok, why = _launch(["xdg-open", url])
+    ok, why = hands.open_url_in_browser(url, new_tab=True)
     return ok, f"opened {url}" if ok else why
 
 
 def web_search(args, ctx):
+    from . import hands
+
     query = str(args.get("query") or "").strip()
     if not query:
         return False, "search for what?"
     template = (ctx.get("cfg") or {}).get("search_url") or "https://duckduckgo.com/?q={q}"
-    ok, why = _launch(["xdg-open", template.replace("{q}", urllib.parse.quote_plus(query))])
+    ok, why = hands.open_url_in_browser(template.replace("{q}", urllib.parse.quote_plus(query)), new_tab=True)
     return ok, f"searching for {query}" if ok else why
 
 
 def _dispatch(lua):
-    """Runs one Hyprland dispatcher. Anything but a bare ok is a failure, warnings included."""
-    ok, out = _query(["hyprctl", "dispatch", lua])
-    if ok and out.strip() != "ok":
-        return False, (out.strip().splitlines() or ["hyprctl said nothing"])[0][:120]
-    return ok, out
+    """Blocked under real-user-input-only mode."""
+    desktop.forbid_non_input("hyprctl dispatch", lua)
 
 
 def _clients():
@@ -188,7 +191,7 @@ stage_window = partial(_verb, verb="stage", did="staged")
 
 
 def close_window(args, ctx):
-    """Closes the active window, or focuses the target and closes it once it really is active."""
+    """Closes the active window, or focuses the target and presses Super+Q."""
     target = str(args.get("target") or "").strip()
     client, text = _focus(target) if target else ({}, "")
     if client is None:
@@ -197,20 +200,20 @@ def close_window(args, ctx):
         ok, active = _query(["hyprctl", "-j", "activewindow"], as_json=True)
         if not ok or (active or {}).get("address") != client["address"]:
             return False, f"could not bring {client.get('class')} forward, so I left it open"
-    ok, out = _dispatch("hl.dsp.window.close()")
-    return ok, f"closed {client.get('class') or 'the active window'}" if ok else out
+    out = desktop.press_key("super+q")
+    return (True, f"closed {client.get('class') or 'the active window'}") if out == "ok" else (False, out)
 
 
-def _workspace_call(args, ctx, lua, said):
+def _workspace_call(args, ctx, prefix, said):
     number = int(args.get("number")) if str(args.get("number")).strip().isdigit() else 0
     if not 1 <= number <= 10:
         return False, "workspaces run from 1 to 10"
-    ok, out = _dispatch(lua.format(number))
-    return ok, said.format(number) if ok else out
+    out = desktop.press_key(f"{prefix}+{number % 10}")
+    return (True, said.format(number)) if out == "ok" else (False, out)
 
 
-switch_workspace = partial(_workspace_call, lua="hl.dsp.focus({{ workspace = {} }})", said="workspace {}")
-move_to_workspace = partial(_workspace_call, lua="hl.dsp.window.move({{ workspace = {} }})", said="moved it to workspace {}")
+switch_workspace = partial(_workspace_call, prefix="super", said="workspace {}")
+move_to_workspace = partial(_workspace_call, prefix="super+shift", said="moved it to workspace {}")
 
 
 def notify(args, ctx):
