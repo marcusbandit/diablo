@@ -54,8 +54,9 @@ def mouse_click(button="left", times=1):
 
 
 def mouse_scroll(clicks):
+    """Positive is down. To the kernel, and so to ydotool, a wheel turned up is the positive one."""
     clicks = max(-15, min(15, int(clicks)))
-    return _run(["mousemove", "--wheel", "-x", "0", "-y", str(clicks)])
+    return _run(["mousemove", "--wheel", "-x", "0", "-y", str(-clicks)])
 
 
 def type_text(text):

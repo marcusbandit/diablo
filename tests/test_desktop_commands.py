@@ -227,6 +227,15 @@ class TestEarsAnswer(unittest.TestCase):
             self.assertEqual(ears.answer_words({}, "weather", [], None, None), "It will rain.")
 
 
+class Wheel(unittest.TestCase):
+    def test_down_is_down(self):
+        """A wheel's positive is up to the kernel (REL_WHEEL), and ydotool hands the number on as it is."""
+        with mock.patch.object(commands.desktop, "_run", return_value="ok") as run:
+            commands.desktop.mouse_scroll(5)
+            commands.desktop.mouse_scroll(-40)
+        self.assertEqual([call.args[0][-1] for call in run.call_args_list], ["-5", "15"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
