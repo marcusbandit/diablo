@@ -71,6 +71,8 @@ class Inbox:
                      "from": {"name": None, "addr": sender}, "subject": subject}
                     for uid, (sender, subject, _) in sorted(self.mails[(account, folder)].items(), reverse=True)
                     if not (unread_only and (account, folder, uid) in self.seen)]
+            if page > 1 and (page - 1) * size >= len(rows):
+                raise RuntimeError(f"cannot list imap envelopes: page {page} out of bounds")
             return json.dumps(rows[(page - 1) * size: page * size])
         if args[:2] == ("message", "read"):
             account = args[args.index("-a") + 1]
@@ -186,6 +188,41 @@ class TestSorting(MailCase):
         self.poll()
         self.poll()
         self.assertEqual(len(mailbox.recent()), 1)
+
+    def test_a_folder_that_ends_on_a_full_page_is_read_in_full(self):
+        self.baseline()
+        for uid in range(2, mailbox.PAGE_SIZE + 1):
+            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+        with self.assertNoLogs("hub.mailbox", "ERROR"):
+            self.poll()
+        self.assertEqual(mailbox.last_seen("gmail", mailbox.SPAM), mailbox.PAGE_SIZE)
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails")), mailbox.PAGE_SIZE - 1)
+
+    def test_a_mail_deleted_between_two_pages_hides_no_other(self):
+        for uid in range(2, mailbox.PAGE_SIZE + 3):
+            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+        real = mailbox.envelopes
+
+        def listed(account, page, folder=""):
+            if page == 2:
+                self.inbox.mails[(account, folder)].pop(mailbox.PAGE_SIZE, None)
+            return real(account, page, folder)
+
+        with mock.patch.object(mailbox, "envelopes", side_effect=listed):
+            found = mailbox.fresh_envelopes("gmail", 1, SPAM)
+        self.assertIn(2, found)
+
+    def test_only_a_page_past_the_first_may_end_the_list(self):
+        def broken(page, error):
+            def listed(account, at, folder=""):
+                if at == page:
+                    raise RuntimeError(error)
+                return [{"id": str(uid)} for uid in range(2, mailbox.PAGE_SIZE + 2)]
+            return mock.patch.object(mailbox, "envelopes", side_effect=listed)
+
+        for page, error in ((1, "cannot list imap envelopes: page 1 out of bounds"), (2, "cannot connect to imap")):
+            with self.subTest(page=page), broken(page, error), self.assertRaises(RuntimeError):
+                mailbox.fresh_envelopes("gmail", 1)
 
     def test_a_backlog_longer_than_one_page_is_read_in_full(self):
         self.baseline()
