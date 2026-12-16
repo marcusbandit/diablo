@@ -52,11 +52,12 @@ class World(reflex.Reflex):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.locked, self.cursor, self.clients = False, (5, 5), [CLIENT]
+        self.locked, self.cursor, self.clients, self.layers = False, (5, 5), [CLIENT], {}
         for patch in (
             mock.patch.object(hands, "locked", lambda: self.locked),
             mock.patch.object(hands, "cursor", lambda: self.cursor),
-            mock.patch.object(hands, "hypr", lambda *a: self.clients if a == ("clients",) else MONITORS if a == ("monitors",) else CLIENT),
+            mock.patch.object(hands, "hypr", lambda *a: self.clients if a == ("clients",) else MONITORS if a == ("monitors",) else
+                              self.layers if a == ("layers",) else CLIENT),
             mock.patch.object(hands, "move", mock.Mock()),
             mock.patch.object(reflex, "grab", lambda region: np.zeros((region[3], region[2], 3), np.uint8)),
             mock.patch.object(reflex, "SETTLE_S", 0.05),
@@ -80,7 +81,8 @@ class Plans(unittest.TestCase):
         self.assertEqual(steps[0]["words"], ["Display"])
 
     def test_what_the_reflex_never_does_is_refused_before_anything_is_looked_at(self):
-        for word in ("Send", "Delete", "Buy now", "Publish", "Close", "Sign in password", "Slet", "Udgiv", "Discard", "Install", "Log in"):
+        for word in ("Send", "Delete", "Buy now", "Publish", "Close", "Sign in password", "Slet", "Udgiv", "Discard", "Install", "Log in",
+                     "Submit", "Unsubscribe", "Cancel subscription", "Clear history", "Move to trash", "Don\u2019t save"):
             self.assertIn("never does that", self.refused(click(words=word)), word)
 
     def test_typing_enter_is_refused(self):
@@ -126,6 +128,10 @@ class Choosing(unittest.TestCase):
     def test_the_step_before_rides_in_the_same_request(self):
         _, questions = reflex.question(click(), [thing("Display")], {"want": "open it", "evidence": "It showed."})
         self.assertEqual(set(questions), {"pick", "safe", "done"})
+
+    def test_expected_words_are_whole_words(self):
+        seen = Screen(CLIENT, MONITORS, [thing("Start menu"), thing("Modern art")], "pixels")
+        self.assertEqual(seen.shows("art"), (1, 0))
 
     def test_places_in_one_corner_are_no_places(self):
         self.assertTrue(reflex.Reflex.piled([thing(str(n), box=(0, 0, 10 + n, 10)) for n in range(6)]))
@@ -211,6 +217,33 @@ class Running(Case):
         self.clients = [CLIENT, {**CLIENT, "address": "0xb", "floating": True}]
         self.handed_back("another window", [self.before], [sure()])
 
+    def test_a_notification_over_the_target_stops_it(self):
+        def at(x, y, w, h):
+            return {"DP-1": {"levels": {"0": [], "3": [{"x": x, "y": y, "w": w, "h": h}]}}}
+
+        self.layers = at(100, 60, 300, 80)
+        self.handed_back("a notification", [self.before], [sure()])
+        for elsewhere in (at(900, 60, 300, 80), at(0, 0, 2560, 1440)):
+            self.layers = elsewhere
+            self.assertTrue(self.run_world([self.before, self.after], [sure()], [click()])[1]["ok"])
+
+    def test_an_error_half_way_keeps_what_was_done(self):
+        world = World([self.before, self.after], [sure()])
+        real = world.choose
+        world.choose = lambda screen, step, last: real(screen, step, last) if not last else 1 / 0
+        out = world.run({"steps": [click(), click()]})
+        self.assertEqual((out["ok"], out["step"], world.clicked), (False, 2, ["Display"]))
+        self.assertIn("ZeroDivisionError", out["reason"])
+        self.assertEqual(out["steps"][0]["found"], "new")
+
+    def test_words_an_app_gives_only_as_text_are_not_a_moved_target(self):
+        node = mock.Mock(kind="text")
+        node.acc.get_name.return_value = ""
+        tree = mock.Mock(_text=lambda acc: "Display", map=lambda box: [120, 80, 60, 20])
+        world = World([self.before], [sure()])
+        world.pointer = (5, 5)
+        self.assertIsNone(world.guard(Screen(CLIENT, MONITORS, [], "atspi", tree=tree), thing("Display", source="atspi", node=node)))
+
     def test_a_step_that_fits_nothing_in_one_source_is_tried_in_the_other(self):
         world = World([self.before], [sure()])
         looks = []
@@ -224,6 +257,67 @@ class Running(Case):
             world, out = self.run_world([self.before], [sure()], [click()])
         self.assertIn("keeps moving", out["reason"])
         self.assertEqual((world.clicked, len(world.asked)), ([], reflex.TRIES))
+
+
+class Typing(Case):
+    """One field in a made-up tree, as enter() and evidence() see it."""
+
+    def setUp(self):
+        super().setUp()
+        self.typed, self.focus, self.clicks, self.reads = [], [False], [], ""
+        for patch in (mock.patch.object(hands, "type_text", self.typed.append), mock.patch.object(reflex, "FOCUS_S", 0.03),
+                      mock.patch.object(hands, "click_point", lambda *at: self.clicks.append(at))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.node = mock.Mock(kind="field")
+        self.node.acc.get_state_set.return_value.contains = lambda _: self.focus[0]
+        self.screen = Screen(CLIENT, MONITORS, [], "atspi", tree=mock.Mock(_text=lambda acc: self.reads))
+        self.world = reflex.Reflex(jev=reflex.Jev(ask=lambda *a, **k: None), live=True)
+        self.world.address = "0xa"
+        self.step = reflex.validate({"steps": [{"do": "type", "want": "x", "words": ["Nickname"], "text": "Example fox"}]})[0]
+
+    def enter(self, value="", box=(120, 80, 60, 20)):
+        self.world.act(self.screen, self.step, thing("Nickname", kind="field", source="atspi", box=box, value=value, node=self.node))
+
+    def test_a_field_with_the_keyboard_is_typed_into(self):
+        self.focus[0] = True
+        self.enter()
+        self.assertEqual((self.typed, self.clicks), (["Example fox"], []))
+
+    def test_nothing_is_typed_until_that_very_field_has_the_keyboard(self):
+        with self.assertRaisesRegex(HandBack, "did not take the keyboard"):
+            self.enter()
+        self.assertEqual((self.typed, len(self.clicks)), ([], 1))
+        with self.assertRaisesRegex(HandBack, "neither gives"):
+            self.enter(box=None)
+        self.assertEqual(self.typed, [])
+
+    def test_the_fields_own_action_is_never_pressed(self):
+        self.focus[0] = True
+        self.enter()
+        self.node.acc.do_action.assert_not_called()
+
+    def test_a_field_that_holds_something_or_cannot_be_read_is_left_alone(self):
+        self.focus[0] = True
+        for value, why in (("0", "already holds"), ("old", "already holds"), (None, "cannot be read")):
+            with self.assertRaisesRegex(HandBack, why):
+                self.enter(value=value)
+        self.assertEqual(self.typed, [])
+
+    def test_the_same_words_in_another_field_are_no_proof(self):
+        self.focus[0] = True
+        self.enter()
+        now = Screen(CLIENT, MONITORS, [thing("Search", kind="field", value="Example fox")], "atspi")
+        self.assertEqual(self.world.evidence(self.step, self.screen, now), "missing")
+        self.reads = "Example fox"
+        self.assertEqual(self.world.evidence(self.step, self.screen, now), "new")
+
+    def test_what_was_typed_never_goes_to_jev(self):
+        world = World([[thing("Nickname", kind="field", source="atspi")], [thing("Display")], [thing("Display"), thing("Brightness")]], [sure()])
+        world.evidence = lambda *_: "new"
+        world.run({"steps": [{"do": "type", "want": "fill it", "words": ["Nickname"], "text": "Example fox"}, click()]})
+        self.assertEqual(len(world.asked), 2)
+        self.assertNotIn("Example fox", json.dumps(world.asked))
 
 
 class Asking(unittest.TestCase):
@@ -273,6 +367,17 @@ class Reading(unittest.TestCase):
     def test_a_region_never_cuts_a_line_in_two(self):
         (box,) = reading.grown([(100, 100, 150, 130)], [{"box": (20, 105, 300, 125)}], (600, 400))
         self.assertTrue(box[0] <= 20 and box[2] >= 300)
+
+    def test_growing_reaches_a_line_passed_earlier(self):
+        lines = [{"box": (10, 100, 200, 118)}, {"box": (10, 122, 200, 140)}, {"box": (10, 144, 200, 162)}]
+        (box,) = reading.grown([(20, 124, 60, 138)], lines, (600, 400))
+        self.assertTrue(box[1] <= 100 and box[3] >= 162, box)
+
+    def test_a_broken_reader_falls_back_to_tesseract(self):
+        world = reflex.Reflex(reader=mock.Mock(read=mock.Mock(side_effect=RuntimeError("out of memory"))))
+        with mock.patch.object(reflex.Tesseract, "read", lambda self, image: ([{"text": "Display", "box": (0, 0, 10, 10)}], {})):
+            found = world.read(np.zeros((20, 20, 3), np.uint8), (0, 0, 20, 20))
+        self.assertEqual(found[0].text, "Display")
 
     def test_decoding_drops_repeats_and_blanks(self):
         steps = np.zeros((1, 6, 4), np.float32)

@@ -41,6 +41,7 @@ HEDGE_S = 0.35
 JEV_S = 2.5
 SETTLE_S = 1.5
 POLL_S = 0.03
+FOCUS_S = 0.2
 TRIES = 2
 MOVED = 3
 SEEN = 40
@@ -49,9 +50,9 @@ DOES = ("click", "type")
 
 STOP = re.compile(
     r"\b(?:publish|post|share|reply|forward|checkout|check out|subscribe|donate|order|book|discard|don'?t save|erase|wipe|"
-    r"reset|empty (?:the )?(?:trash|bin)|quit|close|exit|end task|force stop|overwrite|replace|install|restart|shut ?down|"
+    r"reset|trash|bin|clear|cancel|submit|unsubscribe|unpublish|revoke|withdraw|terminate|deactivate|move to|quit|close|exit|end task|force stop|overwrite|replace|install|restart|shut ?down|"
     r"reboot|power off|accept|agree|sign|log ?in|approve|merge|deploy|password|passcode|passphrase|pin code|cvv|card number|"
-    r"udgiv|del|svar|videresend|kassen|abonner|kassér|nulstil|tøm|luk|afslut|overskriv|erstat|installer|genstart|sluk|"
+    r"udgiv|del|svar|videresend|kassen|abonner|kassér|nulstil|tøm|ryd|papirkurv|annullér|annuller|afmeld|opsig|flyt til|luk|afslut|overskriv|erstat|installer|genstart|sluk|"
     r"accepter|godkend|log ind|adgangskode|kodeord|kortnummer)\b", re.I)
 BARE = re.compile(r"^(?:ok|okay|yes|ja|continue|fortsæt|confirm|bekræft|apply|anvend|next|næste|proceed|go|done|udfør|got it)$", re.I)
 SECRET_LABEL = re.compile(r"password|passcode|passphrase|adgangskode|kodeord|\bpin\b|cvv|secret|token|api key", re.I)
@@ -70,7 +71,7 @@ class Element:
     box: list
     source: str
     states: list = field(default_factory=list)
-    value: str = ""
+    value: str | None = ""
     node: object = None
     place: str = ""
 
@@ -92,13 +93,14 @@ class Screen:
 
     def shows(self, words):
         """How many things on screen hold these words, and how many of those are selected or checked."""
-        want = hands.norm(words)
-        hits = [e for e in self.elements if want and (want in hands.norm(e.text) or want in hands.norm(e.value))]
+        want = f" {hands.norm(words)} "
+        hits = [e for e in self.elements if want.strip() and any(want in f" {hands.norm(have)} " for have in (e.text, e.value))]
         return len(hits), sum(1 for e in hits if {"selected", "checked", "pressed", "expanded"} & set(e.states))
 
 
 def stops(text):
-    return hands.risky(text) or bool(STOP.search(str(text or "")))
+    text = str(text or "").replace("\u2019", "'")
+    return hands.risky(text) or bool(STOP.search(text))
 
 
 def validate(plan):
@@ -295,7 +297,7 @@ class Reflex:
     def __init__(self, window="front", jev=None, reader=None, live=False, pixels=False):
         self.target, self.live, self.pixels = window, live, pixels
         self.jev, self.reader = jev or Jev(), reader
-        self.address, self.pointer, self.start = None, None, None
+        self.address, self.pointer, self.start, self.typed = None, None, None, None
 
     def look(self, pixels=False):
         """The window now, as a list of elements: its accessibility tree, or its pixels when it has none."""
@@ -309,7 +311,7 @@ class Reflex:
         if not (pixels or self.pixels):
             tree = hands.Tree(client, monitors)
             found = [Element(f"a{n}", node.kind, hands.clean(node.name or ""), node.box, "atspi", node.states,
-                             "" if node.kind == "password" else str(node.value or ""), node)
+                             None if node.value is None else str(node.value), node)
                      for n, node in enumerate(tree.items, 1)]
             if self.piled(found):
                 for e in found:
@@ -340,7 +342,13 @@ class Reflex:
     def read(self, frame, region):
         if self.reader is None:
             self.reader = reading.Reader() if reading.ready() else Tesseract()
-        lines, _ = self.reader.read(frame)
+        try:
+            lines, _ = self.reader.read(frame)
+        except Exception:
+            if isinstance(self.reader, Tesseract):
+                raise
+            self.reader = Tesseract()
+            lines, _ = self.reader.read(frame)
         size = (frame.shape[1], frame.shape[0])
         out = []
         for n, line in enumerate(lines, 1):
@@ -349,9 +357,10 @@ class Reflex:
         return out
 
     def evidence(self, step, before, now):
-        """new, there or missing: whether what the step should show is on screen, and was not before."""
+        """new, there or missing: whether what the step should show is on screen, and was not before.
+        Typing counts only when the very field it was meant for reads it back."""
         if step["do"] == "type":
-            return "new" if now.shows(step["expect"])[0] > before.shows(step["expect"])[0] else "missing"
+            return "new" if self.typed is not None and before.tree._text(self.typed.acc) == hands.clean(step["text"]) else "missing"
         was, is_ = before.shows(step["expect"]), now.shows(step["expect"])
         if not is_[0]:
             return "missing"
@@ -373,7 +382,8 @@ class Reflex:
             return "stale"
         if element.node is not None:
             try:
-                same = hands.clean(element.node.acc.get_name()) == element.text
+                acc = element.node.acc
+                same = (hands.clean(acc.get_name()) or (screen.tree._text(acc) if element.kind == "text" else "")) == element.text
                 box = screen.tree.map(screen.tree._extents(element.node.acc, screen.tree.coord)) if element.box else None
             except Exception:
                 return "stale"
@@ -386,35 +396,82 @@ class Reflex:
             over = other.get("floating") or other.get("fullscreen") or str((other.get("workspace") or {}).get("name")).startswith("special")
             if other is not now and over and hands.short(other, screen.monitors).get("visible") and hands.inside(x, y, [*other["at"], *other["size"]]):
                 raise HandBack("another window lies over the target")
+        if self.covered(x, y, screen.monitors):
+            raise HandBack("a panel or a notification lies over the target")
         return None if element.node is not None or self.same_pixels(screen, element) else "stale"
+
+    @staticmethod
+    def covered(x, y, monitors):
+        """Whether a layer surface above the windows holds this point. One as large as its monitor is left
+        out: those are the see-through sheets a shell and Diablo's own marks draw on."""
+        for name, found in (hands.hypr("layers") or {}).items():
+            monitor = next((m for m in monitors if m.get("name") == name), None)
+            _, _, wide, high = hands.logical(monitor) if monitor else (0, 0, 0, 0)
+            for level in ("2", "3"):
+                for one in (found.get("levels") or {}).get(level) or []:
+                    sheet = monitor and one["w"] * one["h"] >= 0.9 * wide * high
+                    if not sheet and hands.inside(x, y, (one["x"], one["y"], one["w"], one["h"])):
+                        return True
+        return False
 
     def same_pixels(self, screen, element):
         x, y, w, h = element.box
         left, top, wide, high = screen.region
-        sx, sy = screen.frame.shape[1] / wide, screen.frame.shape[0] / high
-        old = screen.frame[round((y - top) * sy):round((y - top + h) * sy), round((x - left) * sx):round((x - left + w) * sx)]
-        new = grab((x, y, w, h))
-        return old.shape == new.shape and bool((old != new).any(axis=2).mean() < 0.02)
+        new = grab(screen.region)
+        if new.shape != screen.frame.shape:
+            return False
+        sx, sy = new.shape[1] / wide, new.shape[0] / high
+        spot = (slice(int((y - top) * sy), int((y - top + h) * sy) + 1), slice(int((x - left) * sx), int((x - left + w) * sx) + 1))
+        return bool((screen.frame[spot] != new[spot]).any(axis=2).mean() < 0.02)
 
     def act(self, screen, step, element):
         hand = hands.Hands(self.address)
         hand._tree = screen.tree
         if step["do"] == "type":
-            if element.value:
-                raise HandBack("the field already holds text")
-            if (hands.hypr("activewindow") or {}).get("address") != self.address:
-                hand.run({"do": "focus"})
-        node = element.node
-        if node is None or node.kind == "text" or not hand._activate(node):
+            self.enter(hand, screen, step, element)
+        elif element.node is None or element.node.kind == "text" or not hand._activate(element.node):
             if not element.box:
                 raise HandBack("the app neither takes a press on that nor says where it is")
             hands.click_point(*hands.centre(element.box))
         self.pointer = hands.cursor()
-        if step["do"] == "type":
-            time.sleep(0.05)
-            if (hands.hypr("activewindow") or {}).get("address") != self.address:
-                raise HandBack("the window lost the keyboard before typing")
-            hands.type_text(step["text"])
+
+    def enter(self, hand, screen, step, element):
+        """Types into one field: it must read as empty, and have the keyboard itself before a letter goes out."""
+        self.typed = None
+        if element.value is None:
+            raise HandBack("what the field holds cannot be read")
+        if element.value:
+            raise HandBack("the field already holds text")
+        if (hands.hypr("activewindow") or {}).get("address") != self.address:
+            hand.run({"do": "focus"})
+        acc = element.node.acc
+        try:
+            acc.grab_focus()
+        except Exception:
+            pass
+        if not self.focused(screen, acc):
+            if not element.box:
+                raise HandBack("the app neither gives that field the keyboard nor says where it is")
+            hands.click_point(*hands.centre(element.box))
+            self.pointer = hands.cursor()
+            if not self.focused(screen, acc):
+                raise HandBack("the field did not take the keyboard")
+        if (hands.hypr("activewindow") or {}).get("address") != self.address:
+            raise HandBack("the window lost the keyboard before typing")
+        self.typed = element.node
+        hands.type_text(step["text"])
+
+    @staticmethod
+    def focused(screen, acc):
+        until = time.perf_counter() + FOCUS_S
+        while time.perf_counter() < until:
+            try:
+                if acc.get_state_set().contains(screen.tree.Atspi.StateType.FOCUSED):
+                    return True
+            except Exception:
+                return False
+            time.sleep(0.01)
+        return False
 
     def settle(self, step, before):
         """Looks until the step's result shows, at most SETTLE_S. (screen, evidence)"""
@@ -505,9 +562,10 @@ class Reflex:
                               "verify": round((time.perf_counter() - acted) * 1000, 1), "step": round((time.perf_counter() - at) * 1000, 1)}
                 row["found"] = found
                 if found == "missing":
-                    raise HandBack(f'"{step["expect"][:60]}" did not show after the click')
+                    raise HandBack("the field does not read back what was typed" if step["do"] == "type" else
+                                   f'"{step["expect"][:60]}" did not show after the click')
                 count = screen.shows(step["expect"])[0]
-                last = {"want": step["want"], "found": found, "evidence": (
+                last = {"want": step["want"], "found": found, "evidence": "The text was typed and the field reads it back." if step["do"] == "type" else (
                     f'After it, "{step["expect"]}" ' + ("showed up on screen and was not there before." if found == "new" else
                     f"is on screen in {count} places, and was there before the click too."))}
             if last["found"] == "there":
@@ -517,8 +575,9 @@ class Reflex:
                 if answer.get("done") != "yes" or answer.get("done_confidence", 0.0) < DONE_SURE:
                     raise HandBack("the last step may not have worked")
             result.update(ok=True, status="done")
-        except (HandBack, hands.HandsError, hands.NeedsConfirm) as why:
-            result.update(reason=str(why), step=n)
+        except Exception as why:
+            known = isinstance(why, (HandBack, hands.HandsError, hands.NeedsConfirm))
+            result.update(reason=str(why) if known else f"{type(why).__name__}: {str(why)[:200]}", step=n)
             if screen is not None:
                 result["seen"] = [e.listed() for e in screen.elements if not private(e) and e.text][:SEEN]
         finally:

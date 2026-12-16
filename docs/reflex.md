@@ -36,7 +36,7 @@ A plan is 1 to 12 steps:
    by its kind, its words and where it sits ("left top, one of a column of 12").
 3. **Ask Jev**, one request: which one, is the step harmless, and did the step before work.
 4. **Guard.** The lock, the mouse still where it was left, the window in the same place, nothing lying
-   over the target, and the target itself unchanged (its name, or its pixels in a fresh capture).
+   over the target (a window, a panel, a notification), and the target itself unchanged (its name, or its pixels in a fresh capture).
 5. **Act** through `voice/hands.py`: the app's own press action when it has one, else the pointer.
 6. **Check.** Look again until `expect` shows, at most 1.5 s. That look is also the next step's first.
 
@@ -53,7 +53,8 @@ moves the mouse, or the window moves, closes or is covered.
 - Send, delete, buy, publish, share, install, sign in or out, close or quit: refused by word, in
   English and Danish, in the plan before anything is looked at and again on the button's own label.
   A bare OK, Yes or Continue is refused when such a word is anywhere else in the window.
-- Touch a password field, press Enter, or type into a field that already holds text.
+- Touch a password field, press Enter, or type into a field that already holds text or cannot be read.
+  Not a letter goes out until that very field has the keyboard, and only its own reading back counts.
 - Type into a field it only sees as pixels: a click on a label does not prove where the keys go.
 - Click an icon without a name. `look --icons` lists them, and the mind can decide.
 - Run while the screen is locked, or when the lock cannot be read.
@@ -148,7 +149,9 @@ sends a second copy of a request that takes over 350 ms. For the hub it is #788.
 
 The apps are made up, plain and quick to draw. No real app was tried, nor the live desktop, since it
 was in use: animation, long lists, scrolling, pop-up menus and busy web pages are all unmeasured.
-Icons without names are out of reach.
+Icons without names are out of reach. Hyprland does not say which part of a panel takes clicks, so a
+panel that is mostly see-through, like banditshell's island at the top middle, blocks everything under
+it, and a sheet as large as the monitor blocks nothing, so a notification drawn on one is not noticed.
 
 ## Should voice use it
 

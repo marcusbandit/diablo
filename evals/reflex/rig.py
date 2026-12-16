@@ -206,6 +206,8 @@ class Rig:
                                 "transform": 0, "focused": True, "activeWorkspace": {"id": 1, "name": "1"}, "specialWorkspace": {"id": 0, "name": ""}}])
         if said == "cursorpos":
             return json.dumps({"x": self.at[0], "y": self.at[1]})
+        if said == "layers":
+            return json.dumps({"HEADLESS-1": {"levels": {"0": [], "1": [], "2": [], "3": []}}})
         if said == "locked":
             return json.dumps({"locked": self.locked})
         move = re.search(r"cursor\.move\(\{ x = (-?\d+), y = (-?\d+)", said)

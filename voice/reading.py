@@ -98,19 +98,22 @@ def changed_regions(before, after):
 def grown(regions, lines, size, margin=8):
     """Regions widened so none cuts a line read before; overlapping ones become one."""
     w, h = size
-    out = []
-    for region in regions:
-        box = list(region)
-        for line in lines:
-            if overlaps(box, line["box"]):
+    boxes = [tuple(r) for r in regions]
+    while True:
+        out = []
+        for box in boxes:
+            for line in lines:
                 b = line["box"]
-                box = [min(box[0], b[0] - margin), min(box[1], b[1] - margin), max(box[2], b[2] + margin), max(box[3], b[3] + margin)]
-        box = [max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])]
-        for other in [o for o in out if overlaps(o, box)]:
-            out.remove(other)
-            box = [min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3])]
-        out.append(box)
-    return [tuple(b) for b in out]
+                if overlaps(box, b):
+                    box = (min(box[0], max(0, b[0] - margin)), min(box[1], max(0, b[1] - margin)),
+                           max(box[2], min(w, b[2] + margin)), max(box[3], min(h, b[3] + margin)))
+            for other in [o for o in out if overlaps(o, box)]:
+                out.remove(other)
+                box = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3]))
+            out.append(box)
+        if out == boxes:
+            return out
+        boxes = out
 
 
 def text_boxes(heat):
