@@ -159,7 +159,8 @@ Not yet, but it is worth the next step. The loop is fast enough and stops when i
 run it on five or six real apps on the live desktop while nobody is at it, keep the reader warm in a
 small service that unloads after a few idle minutes and while a game runs, and add scrolling. Then
 give it to the brain as one MCP tool behind the same switch, beside `act_on_desktop`, and only after
-that to spoken lines, with the hand back going to the brain as it does here.
+that to spoken lines, with the hand back going to the brain as it does here. How voice could drive it
+while he is still talking, with those tests and scrolling planned out, is docs/live-session.md.
 
 ## What came from where
 
