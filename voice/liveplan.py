@@ -69,6 +69,7 @@ class Plan:
     ran: int = 0
     since: float = 0.0
     missed: int = 0
+    lost: bool = False
 
     def add(self, step):
         made, self.made = self.made, []
@@ -105,13 +106,65 @@ def read(line):
     return step
 
 
+ONES = {word: n for n, words in enumerate((
+    "zero oh nul", "one first en et første", "two second to anden", "three third tre tredje", "four fourth fire fjerde", "five fifth fem femte",
+    "six sixth seks sjette", "seven seventh syv syvende", "eight eighth otte ottende", "nine ninth ni niende", "ten tenth ti tiende",
+    "eleven eleventh elleve", "twelve twelfth tolv", "thirteen thirteenth tretten", "fourteen fourteenth fjorten", "fifteen fifteenth femten",
+    "sixteen sixteenth seksten", "seventeen seventeenth sytten", "eighteen eighteenth atten", "nineteen nineteenth nitten")) for word in words.split()}
+TENS = {word: 10 * n for n, words in enumerate((
+    "twenty twentieth tyve tyvende", "thirty thirtieth tredive tredivte", "forty fortieth fyrre", "fifty halvtreds", "sixty tres", "seventy halvfjerds",
+    "eighty firs", "ninety halvfems"), 2) for word in words.split()}
+LARGE = {"hundred": 100, "hundrede": 100, "thousand": 1000, "tusind": 1000, "tusinde": 1000}
+RUN = 12
+
+
+def _worth(words):
+    """A run of number words as one number: "two hundred and five"."""
+    total = now = 0
+    for word in words:
+        if word in LARGE:
+            now = (now or 1) * LARGE[word]
+            if LARGE[word] == 1000:
+                total, now = total + now, 0
+        else:
+            now += ONES.get(word, TENS.get(word, 0))
+    return str(total + now)
+
+
+def numbers(said):
+    """The numbers his words make, in digits: "twenty three" is 23, "four eight two" is 482, "nineteen eighty four" is 1984."""
+    words, out = [], set()
+    for word in re.findall(r"[^\W\d_]+", said):
+        ones, _, tens = word.partition("og")
+        words += [tens, ones] if ones in ONES and tens in TENS else [word]
+    at = 0
+    while at < len(words):
+        run = []
+        while at < len(words) and (words[at] in ONES or words[at] in TENS or words[at] in LARGE or run and words[at] in ("and", "og")):
+            run.append(words[at])
+            at += 1
+        at += not run
+        for a in range(len(run)):
+            for b in range(a + 1, min(len(run), a + RUN) + 1):
+                some = [word for word in run[a:b] if word not in ("and", "og")]
+                parts = []
+                for word in some:
+                    if parts and parts[-1][-1] in TENS and 0 < ONES.get(word, 0) < 10:
+                        parts[-1].append(word)
+                    else:
+                        parts.append([word])
+                out |= {_worth(some), "".join(_worth(part) for part in parts)}
+    return out
+
+
 def heard(text, words):
     """Whether he said what is to be typed. Numbers may have been said as words; "at" and "dot" are signs by now."""
     said = words.lower()
     if re.sub(r"[\W_]+", "", text.lower()) in re.sub(r"[\W_]+", "", said):
         return True
     have = set(re.findall(r"[^\W_]+", said))
-    return all(word in have or word.isdigit() for word in re.findall(r"[^\W_]+", text.lower()))
+    made = have | numbers(said)
+    return all(word in made or re.sub(r"(?<=\d)(?:st|nd|rd|th)$", "", word) in made for word in re.findall(r"[^\W_]+", text.lower()))
 
 
 def pick(step, rows):

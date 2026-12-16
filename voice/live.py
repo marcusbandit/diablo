@@ -505,6 +505,9 @@ class Session:
         ln.passed = carried(ln.tokens, ln.passed, tokens)
         same = [t[0] for t in tokens] == [t[0] for t in ln.tokens]
         if [key_of(t) for t in tokens] != [key_of(t) for t in ln.tokens]:
+            # The first step took the whole line for done, so it is said here that there is more to it.
+            ln.loose = ln.loose or bool(self.plan and self.plan.busy())
+            ln.asks = ""
             self.unplan()
         ln.tokens, ln.over = tokens, bool(over)
         if over:
@@ -553,7 +556,7 @@ class Session:
             ln.corrects = ln.corrects or running or bool(ln.acted) or any(key in VERBS for key in before)
             ln.stopped = ln.stopped or running
             # Everything up to the "no" is taken back with it, or the same order would be found again.
-            ln.handled, ln.loose = at, False
+            ln.handled, ln.loose, ln.asks = at, False, ""
             if self.pending or self.acting:
                 self.dropped = now
             rolling = self.rolling
@@ -733,7 +736,8 @@ class Session:
                 if out.get("ok"):
                     self.ran(seek.plan, now)
                 else:
-                    self.replan(now)
+                    # Once the window was looked at again: the list may stand somewhere else now.
+                    seek.plan.lost = True
             self.look()
             self.think()
 
@@ -1071,6 +1075,9 @@ class Session:
                     # The field holds something already, or will not take the keyboard. Trying again changes neither.
                     self.unplan()
                     self.ring.shut()
+                    self.line.acted.append("could not type there")
+            if todo.undoes is not None and todo.text is not None and out.get("why") not in ("mouse", "halted", "locked"):
+                self.ring.stuck()
             if out.get("why") == "mouse":
                 self.hand(now)
             elif out.get("why") == "halted":
@@ -1210,6 +1217,7 @@ class Session:
             return
         if step.do == "type" and not liveplan.heard(step.text, plan.words):
             self.log.row("not his words")
+            self.ring.shut()
             return
         if len(plan.steps) + plan.ran < liveplan.MOST:
             if not plan.steps:
@@ -1233,6 +1241,9 @@ class Session:
                 if self.owed is None or plan.ran or ln.asks:
                     self.answer(ln)
             return
+        if plan.lost:
+            self.replan(now)
+            return
         step = plan.steps[0]
         if step.do == "scroll":
             asked = Asked(self.count, ln.id, plan.upto, " or ".join(step.words) or step.way, self.view, now, ln.over)
@@ -1240,6 +1251,8 @@ class Session:
             self.ring.seeking(step.words[0] if step.words else step.way)
             ln.handled = max(ln.handled, min(plan.upto, len(ln.tokens)))
             self.eye.seek(step.words, step.way, self.may(), lambda out: self.post("sought", seek, out))
+            # It may take longer than the ears wait for a word about this line.
+            self.answer(ln, closed=False)
             return
         if step.do == "type":
             if not ln.over:
@@ -1325,7 +1338,7 @@ class Session:
         if self.pending or self.acting or self.asked_for or self.ties or self.rolling or self.plan:
             self.log.row("hand")
             ln = self.line
-            ln.loose = False
+            ln.loose, ln.asks = False, ""
             ln.handled = ln.done_to = len(ln.tokens)
             ln.corrects = False
             self.halt()
@@ -1378,9 +1391,10 @@ class Session:
     def since(self, now):
         return round((now - self.word_at) * 1000)
 
-    def answer(self, ln, closed=True):
-        """Tells the ears what became of a line that is over: whether anything in it was done here."""
-        if not ln.over or closed and ln is self.line and (self.plan or self.planner and ln.loose and self.key_for(ln) != self.planned):
+    def answer(self, ln, closed=True, last=False):
+        """Tells the ears what became of a line that is over: whether anything in it was done here. last is for one that
+        the next has taken the place of: nothing more comes of it."""
+        if not ln.over or closed and not last and ln is self.line and (self.plan or self.planner and ln.loose and self.key_for(ln) != self.planned):
             return
         ln.closed = ln.closed or closed
         if ln.answered:
@@ -1393,7 +1407,7 @@ class Session:
 
     def finish(self, ln):
         if ln.id:
-            self.answer(ln)
+            self.answer(ln, last=True)
             self.log.row("line", words=len(ln.tokens), acts=len(ln.acted), said="talk" if ln.said == "talk" else "")
 
     def step(self, what):
@@ -1494,12 +1508,14 @@ class Eye:
         step = {"do": "type", "text": text, "holds": holds + text, "erase": len(text)} if erase else {"do": "type", "text": text, "holds": holds}
         want = hands.clean(holds if erase else holds + text)
         hand.act(screen, step, target)
+        # A field may put more behind it, as an address bar does. Taking it back needs the very words.
+        stands = (lambda: screen.tree._text(acc) == want) if erase else (lambda: screen.tree._text(acc).startswith(want))
         until = time.monotonic() + READ_S
-        while screen.tree._text(acc) != want and time.monotonic() < until:
+        while not stands() and time.monotonic() < until:
             time.sleep(0.03)
         if before and hands.cursor() != before:
             hands.move(*before)
-        return {"ok": True, "read": screen.tree._text(acc) == want}
+        return {"ok": True} if stands() else {"ok": False, "why": "it does not read back"}
 
     def _do(self, work, back):
         def job():

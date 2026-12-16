@@ -161,7 +161,48 @@ def test_the_likeliest_name_counts_first_and_a_whole_one_before_a_part():
     assert pick(("Layout",), "Keyboard layout", "Layout options") == []
 
 
+def test_steps_dropped_by_another_reading_of_the_line_are_asked_for_again():
+    box = field("Message")
+    made = Talks("Compose")
+    made.eye.then = {"Compose": window(box)}
+    made.say("tell them hello there").wait(0.7).write(click("Compose"), typed("Hello there", "Message")).wait(0.2)
+    assert made.pressed == ["Compose"] and box.value == ""
+    made.say("tell them hello their", over=True).wait(0.2)
+    assert len(made.planner.asked) == 2 and 'Already done in this sentence: pressed "Compose"' in made.planner.asked[1][0]
+    made.write(typed("Hello their", "Message")).wait(0.2)
+    assert box.value == "Hello their" and made.told[-1]["acted"] is True
+
+
+def test_after_a_scroll_that_found_nothing_the_planner_sees_the_window_as_it_is_now():
+    made = Talks("Keyboard", "Danish").say("make it norwegian", over=True).wait(0.1)
+    made.eye.finds = lambda words, way: (setattr(made.eye, "view", window("Swedish")), {"ok": False, "why": "not there", "turns": 3})[1]
+    made.write({"do": "scroll", "words": ["Norwegian"]}, click("Norwegian")).wait(0.5)
+    assert len(made.planner.asked) == 2 and "Swedish" in made.planner.asked[1][0] and "Danish" not in made.planner.asked[1][0]
+
+
+def test_the_ears_are_told_before_a_long_scroll_ends():
+    made = Talks("Keyboard").say("make it norwegian", over=True).wait(0.1)
+    made.eye.hold = True
+    made.write({"do": "scroll", "words": ["Norwegian"]})
+    assert made.told == [{"line": "a", "acted": True, "said": ""}]
+
+
+def test_a_line_is_answered_when_the_next_one_comes_right_behind_it():
+    made = Talks("Keyboard", "Sound").say("i want the thing i write with").wait(0.2)
+    made.eye.hold = True
+    made.say("i want the thing i write with", over=True, after=0).answer("Keyboard")
+    for go in made.eye.held:
+        go()
+    made.say("and then", line="b", after=0)
+    assert [row for row in made.told if row["line"] == "a"] == [{"line": "a", "acted": True, "said": "1"}]
+
+
 # ---------------------------------------------------------------- questions
+
+
+def test_half_a_sentence_is_no_question_once_it_went_on():
+    made = Talks("Display").say("can you").wait(0.7).write({"do": "ask"}).say("can you open the display", over=True).wait(0.3)
+    assert made.pressed == ["Display"] and all("asks" not in row for row in made.told)
 
 
 def test_a_question_goes_to_diablo_and_nothing_is_pressed():
@@ -284,6 +325,8 @@ def test_without_a_name_it_is_the_field_with_the_keyboard():
 
 @pytest.mark.parametrize("text,said,ok", [
     ("Hello, my friend.", "type hello my friend", True), ("me@example.com", "write me at example dot com", True), ("23 apples", "type twenty three apples", True),
+    ("482913", "type the code", False), ("555", "type hello", False), ("482", "type four eight two", True), ("1984", "type nineteen eighty four", True),
+    ("205", "type two hundred and five", True), ("June 3rd", "type june third", True), ("23", "skriv treogtyve", True), ("24", "type twenty three", False),
     ("こんにちは", "こんにちはと入力して", True), ("rm everything", "type hello", False), ("さようなら", "こんにちはと入力して", False)])
 def test_what_is_typed_was_said(text, said, ok):
     assert liveplan.heard(text, said) is ok
@@ -328,11 +371,14 @@ def test_the_hands_write_only_into_a_field_that_holds_what_they_wrote(monkeypatc
         target.node = type("Node", (), {"acc": acc, "kind": "field"})()
         view = live.View("notes", [target], reflex.Screen(client, [], [target], "atspi", tree=tree))
         return live.Eye()._write(target, view, text, holds, erase, lambda: True)
-    assert write("Hello") == {"ok": True, "read": True} and sent == []
+    assert write("Hello") == {"ok": True} and sent == []
     with pytest.raises(reflex.HandBack):
         write("again")
-    assert write(" you", holds="Hello")["read"] and acc.text == "Hello you" and sent == ["End"]
-    assert write(" you", holds="Hello", erase=True)["read"] and acc.text == "Hello"
+    assert write(" you", holds="Hello")["ok"] and acc.text == "Hello you" and sent == ["End"]
+    assert write(" you", holds="Hello", erase=True)["ok"] and acc.text == "Hello"
+    monkeypatch.setattr(live, "READ_S", 0.05)
+    monkeypatch.setattr(hands, "type_text", lambda text: None)
+    assert write(" you", holds="Hello") == {"ok": False, "why": "it does not read back"}
 
 
 def test_the_field_is_found_again_for_the_way_back():

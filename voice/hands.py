@@ -1044,7 +1044,8 @@ def erase(acc, count):
 
     try:
         end = acc.get_character_count()
-        if acc.get_editable_text_iface() is not None and acc.delete_text(end - count, end) and acc.get_character_count() == end - count:
+        if acc.get_editable_text_iface() is not None and acc.delete_text(end - count, end):
+            # It took the job. An app that only counts again later must not get it twice; whoever asked reads the field after it.
             return
     except Exception:
         pass
