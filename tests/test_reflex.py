@@ -406,6 +406,21 @@ class NoPlace(Case):
         self.assertEqual(world.clicked, ["Display"])
 
 
+    def test_one_the_pixels_do_not_show_either_is_handed_back(self):
+        class Unread(World):
+            def look(self, pixels=False):
+                screen = super().look()
+                if pixels:
+                    screen.source, screen.elements = "pixels", [thing("Something else")]
+                return screen
+
+            def act(self, screen, step, element):
+                raise reflex.Placeless("no place")
+
+        world = Unread([[thing("Display", kind="list item")]], [sure()] * 9)
+        self.assertEqual(world.run({"steps": [click()]})["reason"], "no place")
+
+
 class Scrolling(Case):
     def test_a_scroll_comes_before_its_click_and_is_never_part_of_a_dry_run(self):
         from voice import rolling

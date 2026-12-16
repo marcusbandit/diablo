@@ -595,7 +595,7 @@ class Reflex:
                         return result
                     screen = self.roll(step, row)
                     continue
-                tries = 0
+                tries, unplaced = 0, False
                 while True:
                     tries += 1
                     mark = time.perf_counter()
@@ -618,10 +618,11 @@ class Reflex:
                         self.act(screen, step, element)
                         break
                     except Placeless:
-                        if screen.source == "pixels" or step["do"] == "type":
+                        if unplaced or screen.source == "pixels" or step["do"] == "type":
                             raise
-                        # Nothing was pressed, so the same step is chosen again from what the window looks like.
-                        tries, screen = 0, self.look(pixels=True)
+                        # Nothing was pressed, so the same step is chosen again from what the window looks like, once:
+                        # words that cannot be read there bring the app's own list back, and it is no wiser.
+                        tries, unplaced, screen = 0, True, self.look(pixels=True)
                 acted = time.perf_counter()
                 row["ms"]["act"] = round((acted - mark) * 1000, 1)
                 before, (screen, found) = screen, self.settle(step, screen)

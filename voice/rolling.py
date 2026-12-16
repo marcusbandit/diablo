@@ -51,7 +51,7 @@ class Roll:
     def __init__(self, hand, may=lambda: True, limit=LIMIT_S, clock=time.perf_counter, wait=time.sleep):
         self.hand, self.may, self.limit, self.clock, self.wait = hand, may, limit, clock, wait
         self.spot = self.was = None
-        self.turns = 0
+        self.turns, self.far = 0, 0.0
 
     def to(self, words, way=None):
         """Until something called one of words is in view. With no words: as far as the list goes."""
@@ -79,6 +79,7 @@ class Roll:
             screen = self.hand.look(pixels=True)
         if self.found(words, screen, out):
             return
+        first = screen
         hidden = self.hidden(words, told)
         beside = None
         if hidden is not None and pixels:
@@ -102,9 +103,29 @@ class Roll:
         out.ok, out.screen = not words, screen
         if words:
             out.why = "not in view" if hidden is not None else "not there"
-            while self.turns:
-                # Not there, so the list is left as he had it.
-                self.notch(self.spot, "up" if self.turns > 0 else "down", min(MOST, abs(self.turns)))
+            self.back(first, pixels)
+
+    def back(self, first, pixels):
+        """It is not there, so the list is left as he had it. A turn that met the end of the list went less far than it
+        counts for, so what is in view has the last word."""
+        if not self.spot or not self.far:
+            return
+        while self.turns:
+            self.notch(self.spot, "up" if self.turns > 0 else "down", min(MOST, abs(self.turns)))
+        where = {}
+        for e in first.elements:
+            if e.box:
+                where.setdefault(e.text, []).append(e.box[1])
+        for _ in range(3):
+            self.wait(END_S)
+            off = sorted(e.box[1] - where[e.text][0] for e in self.hand.look(pixels=pixels).elements if e.box and len(where.get(e.text, ())) == 1)
+            # What does not scroll stays put and says nothing.
+            off = [by for by in off if abs(by) > MOVED]
+            turns = round(off[len(off) // 2] / self.far) if len(off) > 1 else 0
+            if not turns:
+                break
+            self.notch(self.spot, "down" if turns > 0 else "up", min(MOST, abs(turns)))
+        self.turns = 0
 
     # ------------------------------------------------------------ looking
 
@@ -314,23 +335,30 @@ class Roll:
                         return out.screen
                     new = self.moved(before, screen)
                     if not new:
+                        # Nothing moved, so nothing is to be turned back for it either.
+                        self.turns -= notches if way == "down" else -notches
                         break
                 moved = True
+                self.far = max(self.far, self.went(before, new) / notches)
                 if words and notches > 1:
                     notches = self.stride(before, new, notches)
             if moved:
                 places[:] = [place]
                 break
-            # Nothing moved there, so nothing is to be turned back for it either.
-            self.turns -= notches if way == "down" else -notches
         return screen
 
     @staticmethod
-    def stride(before, moved, notches):
-        """How many notches are two thirds of the list, from how far the last ones went: nothing is then skipped."""
+    def went(before, moved):
+        """How far the list went, in pixels, by what is in view both before and after."""
         was = {e.text: e.box for e in before.elements if e.box}
         went = sorted(d for e in moved if e.text in was and (d := abs(e.box[1] - was[e.text][1])))
+        return went[len(went) // 2] if went else 0
+
+    @classmethod
+    def stride(cls, before, moved, notches):
+        """How many notches are two thirds of the list, from how far the last ones went: nothing is then skipped."""
+        went = cls.went(before, moved)
         spots = [e.box[1] for e in moved]
         if not went:
             return max(1, notches // 2)
-        return max(1, min(MOST, int((max(spots) - min(spots)) * 0.66 * notches / went[len(went) // 2])))
+        return max(1, min(MOST, int((max(spots) - min(spots)) * 0.66 * notches / went)))
