@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hands, handwatch, liveback, livelog, liveplan, reading, reflex, rolling
+from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, reading, reflex, rolling
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 STATE = "live.json"
@@ -135,6 +135,20 @@ POINTING = re.compile(
     r"^\W*(?:(?:no|and|then|now|ok|okay|please)\W+)*(?:click|press|open|select|tap|choose|hit|tryk|klik|åbn|vælg)?(?:\s*(?:on|på))?"
     r"(?:\s*(?:this|that|it|here|there|den|denne|det|her|der)(?:\s+(?:one|here|there|her|der))?)?\W*$|^\W*(?:これ|それ|ここ|そこ)", re.I)
 UNDONE = re.compile(r"^\W*(?:that|it|det|den)\b(?:\W+one\b)?", re.I)
+
+
+_MEDIA_AFTER_PAUSE = frozenset("that this the video music song track player youtube spotify netflix twitch playback it".split())
+_MEDIA_BEFORE_PAUSE = frozenset("and then can please to".split())
+
+
+def _is_media_pause(keys, start, at, running, over=False):
+    if at < len(keys) and keys[at] in _MEDIA_AFTER_PAUSE:
+        return True
+    if at == len(keys) and not over and at >= 2 and keys[at - 2] in _MEDIA_BEFORE_PAUSE:
+        return True
+    if not running and not any(k in VERBS for k in keys[start:max(start, at - 1)]):
+        return True
+    return False
 
 
 def log_error(*said):
@@ -351,11 +365,13 @@ class Line:
     backed: bool = False
     undone_to: int = -1
     scrolled_to: int = -1
-    # A name to scroll to is still coming, and is no order to press it.
     waits: bool = False
-    # The last press was for something he did not call by its name, so there may be more to it.
     loose: bool = False
     asks: str = ""
+    acted_keys: list = field(default_factory=list)
+    last_creator: str = ""
+    watch_pending: str = ""
+    audited: bool = False
 
     def fresh(self):
         return joined(self.tokens[self.handled:])
@@ -418,13 +434,25 @@ class Rolling:
     spot: object = None
 
 
+@dataclass
+class ClauseRun:
+    asked: Asked
+    clause: dict
+    upto: int
+    started_at: float
+    plan: object = None
+
+
 class Session:
     """The rules, with nothing in here that touches the desktop or the network: eye, jev, mind and ring do, and
     answer through post(). Everything runs on one thread, so no answer ever lands in the middle of a decision."""
 
-    def __init__(self, eye, jev, mind, ring, tell=lambda row: None, log=None, clock=time.monotonic, intro=None, planner=None):
+    def __init__(self, eye, jev, mind, ring, tell=lambda row: None, log=None, clock=time.monotonic, intro=None, planner=None, idle_s=IDLE_S, audit_log=None):
         self.eye, self.jev, self.mind, self.ring, self.tell = eye, jev, mind, ring, tell
         self.log, self.clock, self.intro = log or livelog.Log(None), clock, intro
+        self.idle_s = idle_s
+        self.audit_log = audit_log
+        self.audits = {}
         self.events = queue.Queue()
         self.count = 0
         self.view = None
@@ -441,12 +469,9 @@ class Session:
         self.lines, self.again = {}, {}
         self.ties, self.ties_at = [], 0.0
         self.moved = None
-        # When his "no" last dropped something that was still on its way; the press "not that" came too late to hold back;
-        # and that the next look takes such a press back.
         self.dropped, self.regret, self.takes_back = 0.0, None, False
         self.rolling = None
         self.planner, self.plan, self.planned, self.left, self.left_at = planner, None, None, [], 0.0
-        # Opus still owes an answer about the newest words; the window was not looked at since the last thing was done.
         self.owed, self.stale = None, False
 
     def post(self, what, *said):
@@ -486,9 +511,10 @@ class Session:
         now, line = self.clock(), str(line)
         if line != self.line.id:
             if line in self.lines:
-                # The last line in full, while he is at the next one: it is only told what became of it.
                 old = self.lines[line]
                 old.over = old.over or bool(over)
+                if over and line in self.audits:
+                    self.audits[line].set_final(text)
                 self.answer(old)
                 return
             was = self.line
@@ -496,11 +522,18 @@ class Session:
             self.finish(was)
             self.line = Line(line, corrects=was.corrects and not was.fresh() and now - self.word_at < STILL_S)
             self.lines = {**dict(list(self.lines.items())[-RECENT:]), line: self.line}
+            self.audits[line] = liveaudit.OrderAudit(line, source="live", log=self.audit_log, clock=self.clock)
             self.jev_upto = self.mind_upto = 0
             self.asked_for = None
         ln, tokens = self.line, pieces(text)
         if ln.over:
             return
+        audit = self.audits.get(ln.id)
+        if audit is not None:
+            if over:
+                audit.set_final(text)
+            else:
+                audit.add_partial(text)
         ln.handled, ln.done_to = carried(ln.tokens, ln.handled, tokens), carried(ln.tokens, ln.done_to, tokens)
         ln.passed = carried(ln.tokens, ln.passed, tokens)
         same = [t[0] for t in tokens] == [t[0] for t in ln.tokens]
@@ -632,16 +665,96 @@ class Session:
         if MORE.match(fresh) and self.last_scroll and now - self.last_act < 10:
             self.scroll(self.last_scroll, ln, now, len(ln.tokens))
             return True
+        if self.acting is None:
+            clause = liveclauses.extract(fresh, over=ln.over, acted_keys=ln.acted_keys, last_creator=ln.last_creator)
+            if clause is not None:
+                upto = token_at(ln.tokens, ln.handled, clause["end_char"])
+                if clause.get("skip"):
+                    ln.handled = max(ln.handled, upto)
+                    return True
+                if self.run_clause(ln, clause, upto, now):
+                    return False
         return False
 
+    def run_clause(self, ln, clause, upto, now, plan=None):
+        action = clause["do"]
+        executor = getattr(self.eye, "clause", None)
+        if executor is None:
+            return False
+        ln.handled = max(ln.handled, upto)
+        ln.corrects = False
+        if clause.get("key") and clause["key"] not in ln.acted_keys:
+            ln.acted_keys.append(clause["key"])
+        if action == "search" and clause.get("query"):
+            ln.last_creator = clause["query"]
+            if clause.get("watch"):
+                ln.watch_pending = clause["query"]
+        if action == "play_video":
+            ln.watch_pending = ""
+        self.halt()
+        asked = Asked(self.count, ln.id, upto, clause.get("clause") or action, self.view, self.word_at, ln.over)
+        run = ClauseRun(asked, clause, upto, now, plan=plan)
+        self.acting = run
+        executor(clause, self.may(), lambda out: self.post("clause", run, out))
+        return True
+
+    def on_clause(self, run, out):
+        now = self.clock()
+        mine = self.acting is run
+        if mine:
+            self.acting = None
+        ln = self.lines.get(run.asked.line) or self.line
+        ok = bool(out.get("ok"))
+        step_desc = run.clause.get("clause") or run.clause.get("do")
+        detail = str(out.get("detail") or out.get("why") or "")
+        audit = self.audits.get(ln.id)
+        if audit is not None:
+            audit.add_action(run.clause.get("clause") or "", run.clause.get("do") or "", ok, out.get("input_events") or (), detail=detail)
+        if ok:
+            ln.done_to = max(ln.done_to, min(run.upto, len(ln.tokens)))
+            ln.acted.append(detail or step_desc)
+            self.last_act, self.stale = now, True
+            self.log.row("act", by="clause", kind=run.clause.get("do"), ms=round((now - run.started_at) * 1000), press_ms=out.get("ms"))
+        else:
+            ln.acted.append(f"failed {step_desc}: {detail}")
+            if mine and out.get("why") not in ("halted", "mouse", "locked") and hasattr(self.ring, "failed"):
+                self.ring.failed(detail or "Couldn't finish that")
+            self.log.row("not pressed", by="clause", why=detail[:40])
+        if mine:
+            self.asked_for = None
+            if run.plan is not None and run.plan is self.plan:
+                if ok:
+                    self.ran(run.plan, now)
+                else:
+                    self.unplan()
+            if ok and ln.watch_pending and not liveclauses.already_acted(("play_video", liveclauses.norm_key(ln.watch_pending) or "any"), ln.acted_keys):
+                creator = ln.watch_pending
+                ln.watch_pending = ""
+                follow = {
+                    "do": "play_video",
+                    "creator": creator,
+                    "clause": f"play {creator}",
+                    "key": ("play_video", liveclauses.norm_key(creator) or "any"),
+                }
+                if self.run_clause(ln, follow, ln.handled, now):
+                    return
+            self.look()
+            self.think()
+            if ln.over and not ln.fresh() and not self.acting and not self.pending:
+                self.answer(ln)
+
     def halted(self, ln):
-        """Where the last "no" or "stop" in the words ends, or 0. "Press pause" is an order when something has that name."""
+        """Where the last "no" or "stop" in the words ends, or 0. "Press pause" is an order when something has that name,
+        and "pause that video" or "pause" when nothing is running is a media command rather than a halt."""
         fresh, keys, end = ln.fresh(), [key_of(t) for t in ln.tokens], 0
+        running = self.running(self.clock())
         later = [said.span() for said in NO_HALT.finditer(fresh)]
         for found in HALT.finditer(fresh):
             if any(a <= found.start() < b for a, b in later):
                 continue
             at = token_at(ln.tokens, ln.handled, found.end())
+            if found[0].lower() == "pause" and _is_media_pause(keys, ln.handled, at, running, ln.over):
+                continue
             size = len(pieces(found[0]))
             name = any(hands.norm(row.text) == hands.norm(found[0]) for row in (self.view.rows if self.view else ()))
             if not (name and ordered(keys, at - size, at, ln.handled, False)):
@@ -1123,6 +1236,8 @@ class Session:
                 self.ran(self.plan, now)
             else:
                 self.plan.pressed(todo.target)
+        if ln is not None and ln.id in self.audits:
+            self.audits[ln.id].add_action(todo.asked.words, f"{todo.by}:{todo.target.kind}", True, out.get("input_events") or (), detail=name)
         self.look()
         self.takes_back = regret
         if self.line.over and not self.line.fresh():
@@ -1171,9 +1286,11 @@ class Session:
     # ---------------------------------------------------------------- the steps ahead
 
     def plans(self, now):
-        """At a pause: what his words ask for beyond the next press."""
+        """Plans ahead as soon as actionable words arrive, without waiting for silence."""
         ln = self.line
-        if self.planner is None or ln.closed or ln.waits or not (ln.over or now - self.word_at > PLAN_S) or not (ln.fresh() or ln.loose):
+        if self.planner is None or ln.closed or ln.waits or not (ln.fresh() or ln.loose):
+            return
+        if not ln.over and len(ln.tokens) - ln.handled < 3 and now - self.word_at <= PLAN_S:
             return
         if self.pending or self.acting or self.ties or self.rolling or self.stale or self.view is None or self.plan:
             return
@@ -1213,7 +1330,9 @@ class Session:
             return
         if step.do == "ask":
             ln = self.line
-            self.line.asks = joined(ln.tokens[ends([key_of(t) for t in ln.tokens], ln.handled):]) or plan.words
+            candidate = joined(ln.tokens[ends([key_of(t) for t in ln.tokens], ln.handled):]) or plan.words
+            if deskmode.is_direct_question(candidate):
+                self.line.asks = candidate
             return
         if step.do == "type" and not liveplan.heard(step.text, plan.words):
             self.log.row("not his words")
@@ -1254,10 +1373,26 @@ class Session:
             # It may take longer than the ears wait for a word about this line.
             self.answer(ln, closed=False)
             return
-        if step.do == "type":
-            if not ln.over:
-                # Only a finished line is read in full, and half a sentence is not typed.
+        if step.do in ("open_url", "search", "play_video", "open_app"):
+            clause = {
+                "do": step.do,
+                "url": step.text if step.do == "open_url" else "",
+                "query": step.text if step.do == "search" else "",
+                "creator": step.text if step.do == "play_video" else "",
+                "target": step.text if step.do == "open_app" else "",
+                "clause": step.said(),
+                "key": (step.do, liveclauses.norm_key(step.text) or "any"),
+            }
+            if liveclauses.already_acted(clause["key"], ln.acted_keys):
+                self.ran(plan, now)
+                self.advance()
                 return
+            if self.run_clause(ln, clause, plan.upto, now, plan=plan):
+                return
+            self.ran(plan, now)
+            self.advance()
+            return
+        if step.do == "type":
             one = liveplan.field_for(step, self.view)
             found = [one] if one is not None else []
         else:
@@ -1368,7 +1503,7 @@ class Session:
                 GO_BACK.match(self.line.fresh()) or self.ties and NUMBER.match(self.line.fresh())
                 or not self.acting and (SEEK.search(self.line.fresh()) or self.line.scrolled_to == self.line.handled and SEEK_ON.match(self.line.fresh()))):
             self.think()
-        if now - self.word_at > IDLE_S:
+        if self.idle_s is not None and now - self.word_at > self.idle_s:
             self.end("nothing said")
         if now - self.lock_at > LOCK_S:
             self.lock_at = now
@@ -1405,7 +1540,23 @@ class Session:
         if not ln.acted and self.pending and self.pending.asked.line == ln.id:
             self.halt()
         doing = bool(self.plan and self.plan.line == ln.id and self.plan.steps)
-        self.tell({"line": ln.id, "acted": bool(ln.acted) or doing, "said": ln.said, **({"asks": ln.asks} if ln.asks else {})})
+        verdict = None
+        held_only = bool(ln.acted) and all(str(a).startswith("left ") for a in ln.acted)
+        reader = getattr(self.eye, "end_state", None)
+        if not ln.audited and not held_only and ln.id in self.audits and (self.audit_log is not None or callable(reader)) and (ln.acted or doing or self.audits[ln.id].actions):
+            ln.audited = True
+            state = reader() if callable(reader) else {}
+            entry = self.audits[ln.id].finish(end_state=state, persist=self.audit_log is not None)
+            verdict = {"verdict": entry["verdict"], "reason": entry["reason"]}
+            if entry["verdict"] == "failed" and hasattr(self.ring, "failed"):
+                self.ring.failed(entry["reason"])
+        self.tell({
+            "line": ln.id,
+            "acted": bool(ln.acted) or doing,
+            "said": ln.said,
+            **({"asks": ln.asks} if ln.asks else {}),
+            **({"audit": verdict} if verdict else {}),
+        })
 
     def finish(self, ln):
         if ln.id:
@@ -1491,11 +1642,83 @@ class Eye:
         return out[:12]
 
     def press(self, target, view, may, back):
-        self._do(lambda: self._press(target, view, may), back)
+        self._do(lambda: self._press_recorded(target, view, may), back)
+
+    def _press_recorded(self, target, view, may):
+        with desktop.record_input() as events:
+            out = self._press(target, view, may)
+        return {**out, "input_events": events}
+
+    def clause(self, clause, may, back):
+        self._do(lambda: self._clause(clause, may), back)
+
+    def _clause(self, clause, may):
+        if hands.locked() is not False:
+            return {"ok": False, "why": "locked"}
+        if not may():
+            return {"ok": False, "why": "halted"}
+        action = clause.get("do")
+        with desktop.record_input() as events:
+            if action == "open_url":
+                ok, why = hands.open_url_in_browser(clause["url"], new_tab=clause.get("new_tab", True))
+                detail = f"opened {clause['url']}" if ok else why
+            elif action == "open_app":
+                ok, why = hands.open_app_via_launcher(clause["target"])
+                detail = f"opened {clause['target']}" if ok else why
+            elif action == "search":
+                ok, why = hands.search_in_browser(clause["query"])
+                detail = f"searched {clause['query']}" if ok else why
+            elif action == "play_video":
+                skip = ""
+                if clause.get("different"):
+                    cur = liveaudit.read_end_state()
+                    skip = next((p.get("title") or "" for p in cur.get("players") or () if p.get("title")), "") or cur.get("window_title") or ""
+                ok, why = hands.play_matching_video(clause.get("creator") or "", skip_title=skip)
+                detail = why if ok else (why or "no video is playing")
+            elif action == "fullscreen":
+                ok, why = hands.fullscreen_target(target=clause.get("target") or "auto")
+                detail = why or "fullscreen"
+            elif action == "workspace":
+                from . import apps
+
+                ok, why = apps.switch_workspace({"number": clause["workspace"]}, None)
+                detail = f"workspace {clause['workspace']}" if ok else why
+            elif action == "key_cmd":
+                from . import commands
+
+                cmd = clause.get("cmd")
+                if cmd in ("pause", "resume", "seek_back", "seek_forward", "seek_back_10", "seek_forward_10", "frame_back", "frame_forward", "mute"):
+                    res = hands.media_action(cmd)
+                    if res is not None:
+                        ok, why = res
+                        detail = why or cmd
+                        return {"ok": ok, "detail": detail, "why": "" if ok else detail, "input_events": events}
+                mapping = {
+                    "new tab": "new_tab", "next tab": "next_tab", "previous tab": "previous_tab",
+                    "reopen tab": "reopen_tab", "reload": "reload", "refresh": "reload",
+                    "go back": "go_back", "page up": "page_up", "page down": "page_down",
+                    "fullscreen": "fullscreen", "volume up": "volume_up", "volume down": "volume_down",
+                    "mute": "mute", "unmute": "unmute", "pause": "pause", "resume": "play",
+                }
+                act_name = mapping.get(cmd)
+                ok, why = commands._run_act({"action": act_name}) if act_name else (False, "unknown command")
+                detail = cmd if ok else why
+            else:
+                ok, detail = False, f"unknown clause {action}"
+        return {"ok": ok, "detail": detail, "why": "" if ok else detail, "input_events": events}
+
+    @staticmethod
+    def end_state():
+        return liveaudit.read_end_state()
 
     def write(self, target, view, text, holds, erase, may, back):
         """Types text behind what the field holds, or takes it away again. Never a key but its letters."""
-        self._do(lambda: self._write(target, view, text, holds, erase, may), back)
+        self._do(lambda: self._write_recorded(target, view, text, holds, erase, may), back)
+
+    def _write_recorded(self, target, view, text, holds, erase, may):
+        with desktop.record_input() as events:
+            out = self._write(target, view, text, holds, erase, may)
+        return {**out, "input_events": events}
 
     def _write(self, target, view, text, holds, erase, may):
         if hands.locked() is not False:
@@ -2010,6 +2233,12 @@ class Ring:
         self.body["ring"] = {"box": None, "name": "", "state": "shut"}
         self._write()
 
+    def failed(self, reason=""):
+        """Shows a failure quietly on screen without speaking."""
+        self.until = self.clock() + RESULT_S * 3
+        self.body["ring"] = {"box": None, "name": str(reason or "Couldn't finish that")[:60], "state": "failed"}
+        self._write()
+
     def clear(self):
         self.until, self.body["ring"] = None, None
         self._write()
@@ -2140,7 +2369,7 @@ def count_jev(log):
     usage.record = record
 
 
-def serve(lines=None):
+def serve(lines=None, open_mic=False):
     hands.prepare_env()
     log = livelog.Log(STATE_DIR / livelog.FILE)
     mind, ring = Mind(log), Ring()
@@ -2152,7 +2381,8 @@ def serve(lines=None):
         log_error(f"jev: {why}")
     intro = Intro(ring)
     planner = liveplan.Planner(log, lambda: Warm(prompt=liveplan.PROMPT))
-    session = Session(Eye(), Guess(jev, log), mind, ring, tell, log, intro=intro, planner=planner)
+    session = Session(Eye(), Guess(jev, log), mind, ring, tell, log, intro=intro, planner=planner,
+                      idle_s=None if open_mic else IDLE_S, audit_log=liveaudit.AuditLog())
     ring.clear()
     if intro.due():
         intro.begin()
@@ -2182,13 +2412,26 @@ def serve(lines=None):
 def main(argv=None):
     top = argparse.ArgumentParser(prog="diablo-live", description="The live session, its numbers and its introduction")
     sub = top.add_subparsers(dest="command", required=True)
-    sub.add_parser("run", help="one session, driven by the ears over its input")
+    run_cmd = sub.add_parser("run", help="one session, driven by the ears over its input")
+    run_cmd.add_argument("--open-mic", action="store_true")
     report = sub.add_parser("report", help="times, counts and cost of the sessions so far")
     report.add_argument("--days", type=float, default=7)
+    audit_cmd = sub.add_parser("audit", help="recent computer control audit records")
+    audit_cmd.add_argument("--last", type=int, default=10)
+    audit_cmd.add_argument("--json", action="store_true")
     sub.add_parser("intro", help="show the introduction again in the next session")
     args = top.parse_args(argv)
     if args.command == "run":
-        return serve()
+        return serve(open_mic=args.open_mic)
+    if args.command == "audit":
+        rows = liveaudit.AuditLog().recent(args.last)
+        if args.json:
+            print(json.dumps(rows, indent=1, ensure_ascii=False))
+        else:
+            for row in rows:
+                stamp = time.strftime("%H:%M:%S", time.localtime(row.get("at", 0)))
+                print(f"{stamp} [{row.get('verdict')}] {row.get('goal', {}).get('summary', '')} -- {row.get('reason', '')}")
+        return 0
     if args.command == "intro":
         Intro(Ring()).forget()
         print("the next live session begins with the introduction")

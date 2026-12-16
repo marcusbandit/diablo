@@ -67,6 +67,53 @@ def looks(text):
     return bool(_ORDER.match(_LEAD.sub("", text)))
 
 
+_ACTION_EXTRA = re.compile(
+    r"(?:\b(?:(?:go to|open(?: up)?|navigate to|visit|head to|pull up)\s+(?:the\s+)?(?:youtube|you tube|twitch|netflix|spotify|google|github|reddit|browser)|"
+    r"(?:volume|turn (?:the )?(?:sound|volume))\s+(?:up|down|to\s+\d+)|louder|quieter|mute|unmute|"
+    r"(?:next|previous)\s+(?:track|song|video|tab|window)|"
+    r"(?:stage|center|focus|close)\s+(?:the\s+|this\s+|that\s+|my\s+)?\w+|"
+    r"full ?screen|seek (?:back|forward)|rewind|fast forward|skip (?:ahead|back|forward)|(?:next|previous) frame|"
+    r"pause(?:\s+(?:the|that|this)\s+(?:video|music|song|track|player|youtube|spotify)|\s+(?:it|that|this)|[.!]?$)|"
+    r"resume(?:\s+(?:the|that|this)\s+(?:video|music|song|track|player|youtube|spotify)|\s+(?:it|that|this)|[.!]?$)|"
+    r"(?:start )?play(?:ing)?\s+(?:it|a video|the video|something|one|music|another)|"
+    r"watch\s+(?:something|a video|it|another)|see something from|find something (?:from|else)|"
+    r"see what \S+.{0,30}(?:making|posting|uploading|doing)|workspace\s+\d+)\b)",
+    re.I,
+)
+_PURE_QUESTION = re.compile(
+    r"^\W*(?:(?:hey|hi|ok|okay)\W+)?(?:(?:diablo|milim)\W+)?"
+    r"(?:what(?:'s|s)?|when(?:'s|s)?|who(?:'s|s)?|which|why|how|where(?:'s|s)?|"
+    r"is|are|was|were|do|does|did|have|has|should|would|could|will|"
+    r"can (?:you|we|i) (?:tell|check|explain|help|remind|search my|look up|resume (?:japanese|practice))|"
+    r"tell me|check if|how much|how many|hvad|hvornår|hvem|hvorfor|hvordan|hvor)\b",
+    re.I,
+)
+
+
+def is_action_order(text):
+    """Whether a line orders something done on the computer (as opposed to asking an actual question)."""
+    line = " ".join(str(text or "").split())
+    if not line:
+        return False
+    if _PURE_QUESTION.match(line) and not looks(line):
+        return False
+    if looks(line):
+        return True
+    if _ACTION_EXTRA.search(line):
+        return True
+    return False
+
+
+def is_direct_question(text):
+    """Whether a line is a direct question for the assistant rather than a computer control order."""
+    line = " ".join(str(text or "").split())
+    if not line:
+        return False
+    if is_action_order(line):
+        return False
+    return bool(_PURE_QUESTION.match(line) or "?" in line or "？" in line or _ASKS.search(line))
+
+
 def plain_done(text, reply):
     """Whether a reply only says that what he ordered was done: nothing on it has to be read, so no card shows it. An
     order that also asks for something always gets its card."""

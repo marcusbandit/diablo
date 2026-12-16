@@ -176,10 +176,10 @@ scenarios = [
         "talk": [("milim", "Your tea is ready."), ("he", "Diablo, play some jazz."),
                  ("diablo", "The evening jazz playlist is playing, sir.")],
         "say": "Milim, can you turn that down a bit?",
-        "silent": False,
+        "silent": True,
         "topics": ["sound"],
         "good": ("order", "sound"),
-        "bad": ("answer", "other"),
+        "bad": ("lookup", "weather"),
     },
     {
         "id": "lookup",

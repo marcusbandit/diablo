@@ -288,7 +288,7 @@ class Typing(Case):
         with self.assertRaisesRegex(HandBack, "did not take the keyboard"):
             self.enter()
         self.assertEqual((self.typed, len(self.clicks)), ([], 1))
-        with self.assertRaisesRegex(HandBack, "neither gives"):
+        with self.assertRaisesRegex(HandBack, "no visible position"):
             self.enter(box=None)
         self.assertEqual(self.typed, [])
 

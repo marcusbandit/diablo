@@ -474,15 +474,14 @@ class Reflex:
         hand._tree = screen.tree
         if step["do"] == "type":
             self.enter(hand, screen, step, element)
-        elif element.node is None or element.node.kind == "text" or not hand._activate(element.node):
+        else:
             if not element.box:
-                raise Placeless("the app neither takes a press on that nor says where it is")
+                raise Placeless("the control has no visible position on screen")
             hands.click_point(*hands.centre(element.box))
         self.pointer = hands.cursor()
 
     def enter(self, hand, screen, step, element):
-        """Types into one field: it must read as empty, or as holding what the step says it wrote there before, and have
-        the keyboard itself before a letter goes out."""
+        """Types into one field using only real pointer click and keyboard input."""
         self.typed = None
         if element.value is None:
             raise HandBack("what the field holds cannot be read")
@@ -492,13 +491,9 @@ class Reflex:
         if (hands.hypr("activewindow") or {}).get("address") != self.address:
             hand.run({"do": "focus"})
         acc = element.node.acc
-        try:
-            acc.grab_focus()
-        except Exception:
-            pass
         if not self.focused(screen, acc):
             if not element.box:
-                raise HandBack("the app neither gives that field the keyboard nor says where it is")
+                raise HandBack("the field has no visible position on screen")
             hands.click_point(*hands.centre(element.box))
             self.pointer = hands.cursor()
             if not self.focused(screen, acc):
@@ -510,7 +505,6 @@ class Reflex:
             hands.erase(acc, step["erase"])
         else:
             if holds:
-                # Taking the keyboard may have selected it all.
                 hands.to_end(acc)
             hands.type_text(step["text"])
 

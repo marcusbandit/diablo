@@ -32,11 +32,13 @@ def done(stdout="", stderr="", rc=0):
 
 
 class TestPlayback(unittest.TestCase):
-    def test_toggle_becomes_play_pause_for_the_named_player(self):
-        with mock.patch("voice.media.subprocess.run", return_value=done()) as run:
+    def test_toggle_sends_real_playpause_key_after_readonly_status(self):
+        with mock.patch("voice.media.subprocess.run", return_value=done(stdout="Paused\n")) as run, \
+                mock.patch("voice.desktop.press_key", return_value="ok") as press:
             ok, text = media.media_control({"action": "toggle", "player": "spotify"}, {})
         self.assertTrue(ok)
-        self.assertEqual(run.call_args[0][0], ["playerctl", "-p", "spotify", "play-pause"])
+        self.assertEqual(run.call_args[0][0], ["playerctl", "-p", "spotify", "status"])
+        press.assert_called_once_with("playpause")
         self.assertEqual(text, "toggle sent to spotify")
 
     def test_no_players_fails_plainly(self):

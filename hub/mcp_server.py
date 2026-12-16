@@ -117,7 +117,7 @@ EXTRA = [
     },
     {
         "name": "focus_window",
-        "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. It switches workspace if needed and moves his cursor to the window. It never stages, centers or resizes anything.",
+        "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. Uses real workspace keybinds and smooth pointer motion only (never hyprctl dispatch). It never stages, centers or resizes anything.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]},
     },
     {
@@ -158,7 +158,7 @@ EXTRA = [
     },
     {
         "name": "stage_window",
-        "description": "Put a window on the stage on Marcus's desktop, the centerpiece of his layout, exactly as his Super+Shift+Enter does, when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window. It focuses the window and moves his cursor to it too.",
+        "description": "Put a window on the stage on Marcus's desktop by focusing it with real input and pressing Super+Shift+Enter (never hyprctl eval), when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "description": "app name or part of the title; leave out for the focused window"}}},
     },
     {
@@ -924,7 +924,7 @@ HANDS = [
     },
     {
         "name": "act_on_desktop",
-        "description": "Do a whole task on Marcus's desktop in one call: steps run in order and stop at the first that fails. Act on the words you can see with click_text; never screenshot or read the window first. Put the whole task in one call, not one call per step. The result already holds the front window and a fresh list of its controls and text, so never read the window again afterwards. Steps: {do: focus} brings the window forward; {do: click_text, text, near?, button?, double?} clicks visible words, near picks the match closest to other words; {do: click, id, name?} a control id from read_window; {do: click_at, x, y}; {do: fill, field?, text} puts text in the field named field (or the focused one) and reads it back; {do: type, text}; {do: key, key} such as ctrl+l, Return or ctrl+shift+t; {do: scroll, direction, amount?}; {do: open, target} an address, file or app, the way to visit a URL (never type it into an address bar); {do: wait, seconds} up to 5. A click on words like delete, remove, pay, buy, send, sign out, uninstall or transfer, or Enter where the window title, the focused control or the default button says one, comes back as needs_confirm: ask Marcus, then run that step again with confirmed true. Nothing runs while the screen is locked.",
+        "description": "Do a task on Marcus's desktop using real user input only (smooth visible mouse movement, clicks, wheel scroll, and keyboard events; never hyprctl dispatch, xdg-open, playerctl, or accessibility actions). Steps run in order and stop at the first failure. The result holds the front window, controls, text and recorded input events. Steps: {do: focus} brings the window forward via real keys/mouse; {do: click_text, text, near?, button?, double?} moves the mouse visibly to visible words and clicks; {do: click, id, name?} moves the mouse visibly to a control from read_window and clicks; {do: click_at, x, y}; {do: fill, field?, text} clicks the field, selects all and types; {do: type, text}; {do: key, key} such as ctrl+t, ctrl+l, Return or super+1; {do: scroll, direction, amount?}; {do: open, target} opens a URL in the browser via Ctrl+T/Ctrl+L/typing/Return or an app via the launcher keybind; {do: wait, seconds} up to 5. To play a video or open a site, finish the whole flow through the UI (pick a sensible video and click play, never stop at a channel page). Risky clicks (delete, remove, pay, buy, send, sign out, uninstall, transfer) return needs_confirm until Marcus says yes. Nothing runs while the screen is locked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -958,14 +958,29 @@ HANDS = [
             "required": ["steps"],
         },
     },
+    {
+        "name": "computer_audit",
+        "description": "Read recent local computer-control audit records (partials, final transcript, transcript gaps, understood goal, timed actions with real input events, checked end state, and done/partly_done/failed verdict).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "last": {"type": "integer", "description": "how many recent records to return, default 10"},
+            },
+        },
+    },
 ]
 EXTRA += HANDS
-HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act"}
+HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act", "computer_audit": "audit"}
 
 
 def hands_argv(name, arguments):
     """The diablo-hands command line for one hands tool call."""
     command = HANDS_COMMANDS[name]
+    if command == "audit":
+        argv = ["audit"]
+        if arguments.get("last"):
+            argv += ["--last", str(int(arguments["last"]))]
+        return argv
     target = " ".join(str(arguments.get("window") or "").split())
     argv = [command] + (["--window", target] if target and command != "front" else [])
     if command == "ui" and arguments.get("max"):

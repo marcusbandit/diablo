@@ -2,6 +2,7 @@
 
 import threading
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from test_live import Talk, thing, window
@@ -304,12 +305,12 @@ def test_it_does_nothing_on_a_locked_screen_or_once_he_said_no(rig):
     assert hand.roll(["Row 499"]).why == "locked" and hand.looks == 1
 
 
-def test_the_app_is_asked_first(rig, monkeypatch):
+def test_scrolling_uses_mouse_wheel_never_atspi_scroll_to(rig, monkeypatch):
     hand = rig(ROWS)
     frame = SimpleNamespace(get_name=lambda: "", get_child_count=lambda: 1)
     row = SimpleNamespace(get_name=lambda: "Row 400", get_child_count=lambda: 0)
     frame.get_child_at_index = lambda n: row
-    row.scroll_to = lambda kind: setattr(hand, "at", 7900) or True
+    row.scroll_to = mock.Mock(side_effect=AssertionError("AT-SPI scroll_to forbidden"))
     look, tree = hand.look, SimpleNamespace(_frame=lambda: frame, map=lambda box: box)
 
     def with_tree(pixels=False):
@@ -317,9 +318,9 @@ def test_the_app_is_asked_first(rig, monkeypatch):
         screen.tree = tree
         return screen
     hand.look = with_tree
-    monkeypatch.setattr(rolling.Roll, "hand_screen_scroll", staticmethod(lambda: 0))
     got = hand.roll(["Row 400"])
-    assert got.ok and got.asked and hand.turned == []
+    assert got.ok and not got.asked and len(hand.turned) > 0
+    row.scroll_to.assert_not_called()
 
 
 def test_without_places_the_pixels_are_read(rig):

@@ -32,19 +32,40 @@ def _reason(error):
 # ---- playback -------------------------------------------------------------
 
 def media_control(args, ctx):
+    from . import desktop
+
     action = str(args.get("action") or "").lower().strip()
     if action not in ACTIONS:
         return False, "action must be one of " + ", ".join(ACTIONS)
     player = str(args.get("player") or "").strip()
-    cmd = ["playerctl"] + (["-p", player] if player else []) + ["play-pause" if action == "toggle" else action]
+    read_cmd = ["playerctl"] + (["-p", player] if player else ["-a"]) + ["status"]
     try:
-        done = _run(cmd)
+        done = _run(read_cmd)
     except FAILURES as error:
-        return False, f"playerctl failed: {_reason(error)}"
-    if "No players found" in done.stderr + done.stdout:
+        return False, f"playerctl status failed: {_reason(error)}"
+    if "No players found" in done.stderr + done.stdout or not done.stdout.strip():
         return False, "nothing is playing anywhere"
-    if done.returncode != 0:
-        return False, f"playerctl failed: {_reason(done.stderr)}"
+    statuses = [line.strip().lower() for line in done.stdout.splitlines() if line.strip()]
+    playing = any(s == "playing" for s in statuses)
+    if action == "pause":
+        from . import speakers
+
+        speakers.drop_pause(player or None)
+    if action == "play" and playing:
+        return True, f"{action} sent to {player or 'the player'}"
+    if action == "pause" and not playing:
+        return True, f"{action} sent to {player or 'the player'}"
+    keys = {
+        "play": "playpause",
+        "pause": "playpause",
+        "toggle": "playpause",
+        "next": "nextsong",
+        "previous": "previoussong",
+        "stop": "stopcd",
+    }
+    said = desktop.press_key(keys[action])
+    if said != "ok":
+        return False, f"media key failed: {said[:120]}"
     return True, f"{action} sent to {player or 'the player'}"
 
 

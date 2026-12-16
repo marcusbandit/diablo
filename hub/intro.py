@@ -91,6 +91,17 @@ TOPICS = {
 }
 
 ALSO_ASKS = re.compile(r"[.!?]\s+(?:[\w']+[, ]+){0,3}(?:can|could|will|would) you\b", re.I)
+COMPUTER_ORDER = re.compile(
+    r"\b(?:open(?: up)?|close|click|press|tap|scroll|go to|switch to|focus|stage|center|type|write|search for|navigate to|"
+    r"(?:start )?play(?:ing)? (?:it|a video|the video|something|one|another)|see something from|find something (?:from|else)|"
+    r"watch something from|see what \S+.{0,30}(?:making|posting|uploading)|full ?screen|"
+    r"new tab|next tab|previous tab|volume up|volume down|mute|unmute|pause|resume|rewind|fast forward|youtube|browser|workspace)\b",
+    re.I,
+)
+QUESTION_START = re.compile(
+    r"^\W*(?:(?:hey|hi|ok|okay)\W+)?(?:(?:diablo|milim)\W+)?(?:what|when|who|which|why|how|where|is|are|tell me|check if)\b",
+    re.I,
+)
 
 _recent = collections.deque(maxlen=RECENT)
 
@@ -204,6 +215,13 @@ def compose(text, persona, answer, asked=None, rng=random):
     answering = asked is not None and asked.quiet
     if answering and kind == LOOKUP or kind not in (ORDER, LOOKUP, PICK):
         return SILENT
+    raw_text = " ".join(str(text or "").split())
+    if kind in (ORDER, LOOKUP):
+        topic_guess = answer.get(TOPIC)
+        if kind == ORDER and topic_guess in ("screen", "sound") and _sure(answer, TOPIC) >= TOPIC_SURE:
+            return SILENT
+        if COMPUTER_ORDER.search(raw_text) and not QUESTION_START.match(raw_text) and "?" not in raw_text:
+            return SILENT
     if kind == PICK:
         named = answerwindow.heard_as(text, asked.options) if asked is not None else []
         name = named[0][1] if len(named) == 1 else next((each for each in (asked.options if asked is not None else []) if _says(text, each)), "")

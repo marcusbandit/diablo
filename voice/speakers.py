@@ -184,6 +184,7 @@ class Hush:
 GVOICE_MEDIA = Path.home() / "Projects/voice/media.py"
 # What a hold took, so ears that die mid-turn give the sound back on their next start.
 HELD_FILE = Path.home() / ".local/state/diablo/media-held.json"
+PAUSE_DROP_FILE = Path.home() / ".local/state/diablo/pause-dropped.json"
 RECOVER_WITHIN = 600
 _gvoice = None
 
@@ -290,6 +291,7 @@ class SoundHold:
         self.ops = []
         self.hush = None
         self.taken = False
+        self.taken_at = 0.0
         self.resumes = ([], [])
         self._timer = None
 
@@ -357,6 +359,7 @@ class SoundHold:
 
     def _take(self, mode, dim_to):
         self.taken = True
+        self.taken_at = time.time()
         media = self.media
         if media is None:
             if duck.DUCK.claim() != duck.ALL and mode != "dim":
@@ -391,12 +394,52 @@ class SoundHold:
         if self.ops:
             log.info("held %s", ", ".join(f"{op['op']} {op.get('name')}" for op in self.ops))
 
+    def drop_pause(self, player=None, persist=True):
+        """Forgets held pause ops (e.g. when the user explicitly ordered pause mid-turn) so release will not unpause."""
+        with self._lock:
+            if self.ops:
+                self.ops = [
+                    op for op in self.ops
+                    if op.get("op") != "pause" or (player and player.lower() not in str(op.get("player") or "").lower())
+                ]
+            if self.hush is not None:
+                if player:
+                    self.hush.paused = [p for p in self.hush.paused if player.lower() not in p.lower()]
+                else:
+                    self.hush.paused = []
+        if persist:
+            _write_pause_drop(player)
+
+    def _apply_external_pause_drops(self):
+        if self.taken_at <= 0:
+            return
+        drop = _read_pause_drop()
+        if not drop or float(drop.get("at") or 0) < self.taken_at:
+            return
+        self.drop_pause(drop.get("player") or None, persist=False)
+
+    def _ensure_resumed(self, players):
+        """Verifies paused MPRIS players actually resumed, retrying briefly for browser tabs like Zen."""
+        for player in players:
+            if not player:
+                continue
+            for attempt in range(2):
+                status = _playerctl("-p", player, "status").strip()
+                if status != "Paused":
+                    break
+                time.sleep(0.12)
+                _playerctl("-p", player, "play")
+                log.info("retried resume on %s (%d)", player, attempt + 1)
+
     def _give_back(self):
         """The ops stay in self.ops until the dims are lifted, so for that whole time the duck
         reads them as the hold's (duck.DUCK.foreign): its sweep never takes a dimmed level for a
         stream's own, and its safety net never mistakes a live dim for one left behind."""
+        self._apply_external_pause_drops()
         hush, ops, (names, streams) = self.hush, self.ops, self.resumes
-        self.hush, self.taken, self.resumes = None, False, ([], [])
+        paused_players = list(hush.paused) if hush is not None else []
+        paused_players += [op.get("player") for op in ops if op.get("op") == "pause" and op.get("player")]
+        self.hush, self.taken, self.taken_at, self.resumes = None, False, 0.0, ([], [])
         try:
             if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
                 try:
@@ -418,6 +461,8 @@ class SoundHold:
             except Exception as error:
                 log.warning("gvoice release failed: %s", error)
             log.info("gave back %d", len(ops))
+        if paused_players:
+            self._ensure_resumed(paused_players)
         HELD_FILE.unlink(missing_ok=True)
 
 
@@ -472,6 +517,11 @@ _shared = SoundHold()
 duck.DUCK.foreign = lambda: {op.get("stream") for op in list(_shared.ops) if op.get("op") == "dim"}
 duck.DUCK.exempt = kept_playing
 duck.DUCK.on_release = _shared.flush
+
+
+def drop_pause(player=None):
+    """Clears held pause ops on the shared hold when the user explicitly ordered pause."""
+    _shared.drop_pause(player)
 
 
 def shutdown():
@@ -549,6 +599,26 @@ class Hold:
                 media.undo(ops)
             except Exception as error:
                 log.warning("gvoice recover failed: %s", error)
+
+
+def _write_pause_drop(player=None):
+    import json
+
+    try:
+        PAUSE_DROP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PAUSE_DROP_FILE.write_text(json.dumps({"at": time.time(), "player": str(player or "")}))
+    except OSError:
+        pass
+
+
+def _read_pause_drop():
+    import json
+
+    try:
+        data = json.loads(PAUSE_DROP_FILE.read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def _save_held(ops):

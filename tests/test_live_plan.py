@@ -77,13 +77,13 @@ def test_a_step_waits_too_when_the_name_may_still_grow():
     assert made.wait(0.3).pressed == ["Keyboard", "Sound"]
 
 
-def test_it_is_only_asked_at_a_pause_once_and_not_when_all_is_done():
+def test_it_plans_mid_speech_without_waiting_for_a_pause_and_not_when_all_is_done():
     made = Talks("Display").say("make it so that").say("make it so that the screen", after=0.2)
-    assert made.planner.asked == []
-    made.wait(1)
-    assert len(made.planner.asked) == 1 and "He paused and may go on." in made.planner.asked[0][0]
+    assert len(made.planner.asked) >= 1 and "He paused and may go on." in made.planner.asked[0][0]
+    made.wait(0.1)
+    asked_before = len(made.planner.asked)
     made.say("make it so that the screen.", over=True).wait(1)
-    assert len(made.planner.asked) == 1
+    assert len(made.planner.asked) == asked_before
     made = Talks("Display").say("open the display", over=True).wait(1)
     assert made.pressed == ["Display"] and made.planner.asked == []
 
@@ -92,10 +92,9 @@ def test_new_words_replace_the_steps_that_were_not_done():
     made = Talks("Keyboard", "Sound")
     made.say("change how i write").wait(0.7).write(click("Layouts"), click("Norwegian"), done=False)
     made.say("change how i write the numbers").wait(0.1)
-    assert made.planner.dropped == 1 and made.s.plan is None
+    assert made.planner.dropped == 1
+    assert 'click "Layouts"; click "Norwegian"' in made.planner.asked[-1][0]
     made.eye.view = window("Layouts")
-    made.wait(0.8)
-    assert made.pressed == [] and 'click "Layouts"; click "Norwegian"' in made.planner.asked[-1][0]
     assert made.write(click("Layouts")).wait(0.2).pressed == ["Layouts"]
 
 
@@ -173,10 +172,10 @@ def test_steps_dropped_by_another_reading_of_the_line_are_asked_for_again():
     box = field("Message")
     made = Talks("Compose")
     made.eye.then = {"Compose": window(box)}
-    made.say("tell them hello there").wait(0.7).write(click("Compose"), typed("Hello there", "Message")).wait(0.2)
-    assert made.pressed == ["Compose"] and box.value == ""
+    made.say("tell them hello there").wait(0.7).write(click("Compose"), click("Missing")).wait(0.2)
+    assert made.pressed == ["Compose"]
     made.say("tell them hello their", over=True).wait(0.2)
-    assert len(made.planner.asked) == 2 and 'Already done in this sentence: pressed "Compose"' in made.planner.asked[1][0]
+    assert len(made.planner.asked) >= 2 and 'Already done in this sentence: pressed "Compose"' in made.planner.asked[-1][0]
     made.write(typed("Hello their", "Message")).wait(0.2)
     assert box.value == "Hello their" and made.told[-1]["acted"] is True
 
@@ -234,10 +233,10 @@ def test_a_line_waits_for_its_steps_but_not_for_ever():
 # ---------------------------------------------------------------- typing
 
 
-def test_it_types_what_he_said_once_the_line_is_over():
+def test_it_types_what_he_said_without_waiting_for_line_over():
     box = field("Search")
     made = Talks(box, "Display").say("type red shoes in the search").wait(0.7).write(typed("Red shoes", "Search")).wait(0.5)
-    assert box.value == ""
+    assert box.value == "Red shoes"
     made.say("type red shoes in the search", over=True).wait(0.1)
     assert box.value == "Red shoes" and made.told[-1]["acted"] is True
     assert made.s.acts.last().said == 'typed "Red shoes" into "Search"'
@@ -266,32 +265,20 @@ def test_a_field_the_app_emptied_is_empty():
     assert box.value == "Bye"
 
 
-def test_letters_are_taken_back_through_the_app_else_with_the_key(monkeypatch):
+def test_letters_are_taken_back_with_real_keys_never_atspi_delete(monkeypatch):
     class Acc:
         def __init__(self, able):
             self.able, self.text = able, "Hello you"
 
-        def get_character_count(self):
-            return len(self.text)
-
-        def set_caret_offset(self, at):
-            return False
-
-        def get_editable_text_iface(self):
-            return self if self.able else None
-
         def delete_text(self, a, b):
-            self.text = self.text[:a] + self.text[b:]
-            return True
+            raise AssertionError("AT-SPI delete_text must not be called")
     from voice import desktop
 
     sent = []
     monkeypatch.setattr(hands, "press", lambda key: sent.append(key))
     monkeypatch.setattr(desktop, "_run", lambda cmd: sent.append(cmd) or "ok")
-    able, other = Acc(True), Acc(False)
-    hands.erase(able, 4)
-    assert able.text == "Hello" and sent == []
-    hands.erase(other, 2)
+    able = Acc(True)
+    hands.erase(able, 2)
     assert sent == ["End", ["key", "-d", "4", "14:1", "14:0", "14:1", "14:0"]]
 
 

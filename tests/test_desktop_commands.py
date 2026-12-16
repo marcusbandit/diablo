@@ -176,16 +176,17 @@ class TestLoopWords(unittest.TestCase):
 class TestRun(unittest.TestCase):
     def test_close_focuses_checks_then_closes(self):
         calls = []
-        with mock.patch.object(commands.apps, "_dispatch", side_effect=lambda lua: calls.append(lua) or (True, "ok")), \
-                mock.patch.object(commands.window, "bring", side_effect=lambda a: calls.append(a) or (True, "")):
+        with mock.patch.object(commands.desktop, "press_key", side_effect=lambda k: calls.append(k) or "ok"), \
+                mock.patch.object(commands.window, "bring", side_effect=lambda a: calls.append(a) or (True, "")), \
+                mock.patch.object(commands, "verify", return_value=(True, "")):
             ok, _ = commands.run({"action": "close_window", "window": "0xbb", "name": "Spotify"})
         self.assertTrue(ok)
         self.assertEqual(calls[0], "0xbb")
-        self.assertEqual(calls[1], "hl.dsp.window.close()")
+        self.assertEqual(calls[1], "super+q")
 
     def test_close_leaves_a_window_that_would_not_come_forward(self):
         calls = []
-        with mock.patch.object(commands.apps, "_dispatch", side_effect=lambda lua: calls.append(lua) or (True, "ok")), \
+        with mock.patch.object(commands.desktop, "press_key", side_effect=lambda k: calls.append(k) or "ok"), \
                 mock.patch.object(commands.window, "bring", return_value=(False, "that window would not come forward")):
             ok, why = commands.run({"action": "close_window", "window": "0xbb", "name": "Spotify"})
         self.assertFalse(ok)
@@ -196,24 +197,27 @@ class TestRun(unittest.TestCase):
         self.assertFalse(commands.run({"action": "launch_rockets"})[0])
 
     def test_pause_without_a_player_pauses_them_all(self):
-        with mock.patch.object(commands, "_run", return_value=(True, "")) as run:
+        keys = []
+        with mock.patch.object(commands, "_statuses", return_value={"spotify": "playing"}), \
+                mock.patch.object(commands.desktop, "press_key", side_effect=lambda k: keys.append(k) or "ok"), \
+                mock.patch("voice.hands.media_action", return_value=None):
             commands._run_act({"action": "pause"})
             commands._run_act({"action": "next", "player": "spotify"})
             commands._run_act({"action": "volume_up"})
-        self.assertEqual(run.call_args_list[0].args[0], ["playerctl", "-a", "pause"])
-        self.assertEqual(run.call_args_list[1].args[0], ["playerctl", "-p", "spotify", "next"])
-        self.assertEqual(run.call_args_list[2].args[0][:2], ["wpctl", "set-volume"])
+        self.assertEqual(keys, ["playpause", "nextsong", "volumeup"])
 
 
 class TestEarsAnswer(unittest.TestCase):
-    def test_a_done_act_says_nothing_and_a_failed_one_says_why(self):
+    def test_a_done_act_says_nothing_and_a_failed_one_shows_quiet_error(self):
         found = {"reply": "Closed vesktop, sir.", "backend": "direct", "act": {"action": "close_window"}}
         with mock.patch.object(ears, "ask", return_value=found), \
                 mock.patch.object(commands, "run", return_value=(True, "")):
             self.assertEqual(ears.answer_words({}, "close this", [], None, DESKTOP), "")
         with mock.patch.object(ears, "ask", return_value=found), \
-                mock.patch.object(commands, "run", return_value=(False, "no such window")):
-            self.assertEqual(ears.answer_words({}, "close this", [], None, DESKTOP), "That didn't work: no such window.")
+                mock.patch.object(commands, "run", return_value=(False, "no such window")), \
+                mock.patch.object(ears, "quiet_error") as quiet:
+            self.assertEqual(ears.answer_words({}, "close this", [], None, DESKTOP), "")
+        quiet.assert_called_once_with("no such window")
 
     def test_direct_lights_are_quiet_unless_asked(self):
         found = {"reply": "Turned all lights off, sir.", "backend": "direct"}
@@ -510,9 +514,9 @@ class TestFeedbackAndReopen(unittest.TestCase):
                 "class": "com.marcusrosado.AniBeam", "initial": "com.marcusrosado.AniBeam", "title": "Home",
                 "cmd": ["/usr/bin/anibeam"]})
             with mock.patch.object(commands.apps, "find_app", return_value={"id": "anibeam.desktop", "name": "AniBeam"}), \
-                    mock.patch.object(commands.apps, "_launch", return_value=(True, "")) as launch:
+                    mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch:
                 self.assertEqual(commands.reopen(), (True, "reopened AniBeam"))
-            launch.assert_called_once_with(["gtk-launch", "anibeam.desktop"])
+            launch.assert_called_once_with("AniBeam")
             self.assertFalse(commands.reopen()[0])
 
     def test_reopen_is_a_jev_choice_and_an_act(self):
@@ -559,10 +563,11 @@ class TestHistoryAndUndo(unittest.TestCase):
 
     def test_a_moved_window_goes_back_to_its_workspace(self):
         commands.remember("move_to_workspace", "moved it", {"address": "0xbb", "workspace": 2})
-        with mock.patch.object(commands.apps, "_dispatch", return_value=(True, "ok")) as dispatch:
+        with mock.patch.object(commands.window, "bring", return_value=(True, "")) as bring, \
+                mock.patch.object(commands.apps, "move_to_workspace", return_value=(True, "ok")) as move_ws:
             self.assertTrue(commands.undo_last()[0])
-        self.assertIn("workspace = 2", dispatch.call_args.args[0])
-        self.assertIn("address:0xbb", dispatch.call_args.args[0])
+        bring.assert_called_once_with("0xbb")
+        move_ws.assert_called_once_with({"number": 2}, None)
 
     def test_nothing_recent_falls_back_to_the_apps_undo(self):
         with mock.patch.object(commands.desktop, "press_key", return_value="ok") as press:
@@ -853,10 +858,13 @@ class TestReviewFindings(unittest.TestCase):
     def test_a_locked_box_runs_no_act_from_the_ears(self):
         from voice import timeline
 
-        with mock.patch.object(ears, "locked", return_value=True), mock.patch.object(commands, "run") as run:
+        with mock.patch.object(ears, "locked", return_value=True), \
+                mock.patch.object(commands, "run") as run, \
+                mock.patch.object(ears, "quiet_error") as quiet:
             words = ears.run_act({"action": "enter"}, timeline.Timeline(), {})
         run.assert_not_called()
-        self.assertIn("locked", words)
+        self.assertEqual(words, "")
+        quiet.assert_called_once_with("Screen is locked")
 
 
 class TestHeardOverMusic(unittest.TestCase):

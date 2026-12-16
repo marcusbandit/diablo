@@ -107,9 +107,10 @@ class Voice:
 class Desk:
     """One session: the process, the words into it and the answers out of it."""
 
-    def __init__(self, check, command=None, env=None):
+    def __init__(self, check, command=None, env=None, open_mic=False):
         self.check, self.ended, self.proc = check, None, None
-        self.command = command or [reflex.python(), "-P", "-m", "voice.live", "run"]
+        default_cmd = [reflex.python(), "-P", "-m", "voice.live", "run"] + (["--open-mic"] if open_mic else [])
+        self.command = command or default_cmd
         self.env = env
         self.ready = threading.Event()
         self.answers, self.voices = {}, {}
@@ -172,12 +173,12 @@ class Desk:
     def words(self, line, text):
         self.voice(line).words(text)
 
-    def over(self, line, text):
+    def over(self, line, text, timeout=ANSWER_S):
         """The line is over and was his: text is its full transcription. What became of it, {} when nothing was said in time."""
         self.voices.pop(line, None)
         self._send({"line": line, "text": text, "over": True})
         with self.lock:
-            self.lock.wait_for(lambda: line in self.answers or self.ended, timeout=ANSWER_S)
+            self.lock.wait_for(lambda: line in self.answers or self.ended, timeout=timeout)
             return self.answers.pop(line, {})
 
     def drop(self, line):
@@ -219,3 +220,72 @@ def wait_ready(desk, seconds=READY_S, clock=time.monotonic):
     while desk.running() and not desk.ready.is_set() and clock() < until:
         desk.ready.wait(0.1)
     return desk.running()
+
+
+class LazyDesk:
+    """Starts a live session mid-utterance on an ordinary woken turn the instant partials look like a computer order."""
+
+    def __init__(self, factory, trigger=deskmode.is_action_order):
+        self.factory = factory
+        self.trigger = trigger
+        self.lock = threading.Lock()
+        self.desk = None
+        self.active = False
+        self.closed = False
+        self.buffered = {}
+
+    def hear(self, line, block):
+        with self.lock:
+            if self.closed:
+                return
+            if self.desk is not None:
+                desk = self.desk
+            else:
+                self.buffered.setdefault(line, []).append(block)
+                return
+        desk.hear(line, block)
+
+    def words(self, line, text):
+        with self.lock:
+            if self.closed:
+                return
+            desk = self.desk
+            if desk is None:
+                if not self.trigger(text):
+                    return
+                desk = self.factory()
+                if desk is None or not desk.start():
+                    self.closed = True
+                    return
+                self.desk = desk
+                self.active = True
+                blocks = self.buffered.pop(line, [])
+            else:
+                blocks = ()
+        for block in blocks:
+            desk.hear(line, block)
+        desk.words(line, text)
+
+    def over(self, line, text):
+        with self.lock:
+            self.closed = True
+            desk = self.desk
+            self.buffered.clear()
+        if desk is None:
+            return {}
+        try:
+            try:
+                return desk.over(line, text, timeout=max(ANSWER_S, 15.0))
+            except TypeError:
+                return desk.over(line, text)
+        finally:
+            desk.stop("turn finished")
+
+    def drop(self, line):
+        with self.lock:
+            self.closed = True
+            desk = self.desk
+            self.buffered.clear()
+        if desk is not None:
+            desk.drop(line)
+            desk.stop("turn dropped")
