@@ -58,6 +58,8 @@ REBORN_S = 5.0
 MODEL = "claude-opus-5-5"
 ESCAPES_S = 1.0
 LATE_S = 1.6
+STILL_S = 6.0
+UNSURE_S = 1.0
 SWITCHES = ("checkbox", "switch", "toggle")
 NEVER_KINDS = ("password", "terminal")
 WAYS = {"down": "down", "up": "up", "ned": "down", "op": "up", "下": "down", "上": "up"}
@@ -98,6 +100,11 @@ def joined(tokens):
     return "".join((" " if space and at else "") + word for at, (word, space) in enumerate(tokens)).strip()
 
 
+def token_at(tokens, start, chars):
+    """How many tokens the first chars letters of what joined() makes from start on take."""
+    return next((at for at in range(start, len(tokens) + 1) if len(joined(tokens[start:at])) >= chars), len(tokens))
+
+
 def carried(old, handled, new):
     """Where the handled part of a line ends once the line was read again. A reading may change earlier words, join
     two or drop one, and what was acted on must neither run twice nor swallow what comes after it."""
@@ -131,21 +138,22 @@ def ends(keys, at):
     return at
 
 
-def ordered(keys, at, end, start, going):
-    """Whether the words around a name make it an order. going says something was done or is on its way in this line."""
+def ordered(keys, at, end, start, going, corrects=False):
+    """Whether the words around a name make it an order. going says something was done or is on its way in this line,
+    corrects that he said "no" right before start, so a bare name is what he wants instead."""
     if JA_ORDER.match("".join(keys[end:end + 12])):
         return True
     before = at - 1
     while before >= start and keys[before] in BETWEEN:
         before -= 1
     if before < start:
-        return False
+        return corrects
     if keys[before] in VERBS:
         return not (before > start and keys[before - 1] in UNLESS)
     return going and (keys[before] in CORRECTS or keys[before] in NEXT)
 
 
-def named(tokens, start, rows, going=False):
+def named(tokens, start, rows, going=False, corrects=False):
     """The control an order calls by its exact name, as (row, where the order ends, whether the name is surely over), or None.
     Two with that name, or any doubt, is left to Opus. After a "no" only what follows counts."""
     keys, found = [key_of(t) for t in tokens], []
@@ -158,7 +166,7 @@ def named(tokens, start, rows, going=False):
         if hits:
             size = max(size for size, _ in hits)
             longest = [row for n, row in hits if n == size]
-            if ordered(keys, at, at + size, start, going or bool(found)):
+            if ordered(keys, at, at + size, start, going or bool(found), corrects):
                 found.append((at, at + size, longest[0] if len(longest) == 1 else None))
     while len(found) > 1 and any(key in CORRECTS for key in keys[found[0][1]:found[1][0]]):
         found.pop(0)
@@ -236,9 +244,18 @@ class Line:
     id: str = ""
     tokens: list = field(default_factory=list)
     handled: int = 0
-    halts: int = 0
+    # Where the last thing that was done ended: a "no" counts as handled, but it did nothing.
+    done_to: int = 0
     over: bool = False
+    # The ears were told what became of it, and nothing more comes of it.
     answered: bool = False
+    closed: bool = False
+    # He said "no" to something, and what he wants instead has not come yet.
+    corrects: bool = False
+    stopped: bool = False
+    # An order stands before a scroll: only what is before limit is asked about. passed is how much of it came to nothing.
+    limit: int = 0
+    passed: int = 0
     over_at: float = 0.0
     acted: list = field(default_factory=list)
     said: str = ""
@@ -262,6 +279,7 @@ class Asked:
     view: View
     at: float
     over: bool = False
+    part: bool = False
 
 
 @dataclass
@@ -295,8 +313,7 @@ class Session:
         self.escapes, self.ended, self.look_at, self.lock_at = [], None, 0.0, 0.0
         self.looking = False
         self.watching = None
-        self.stop_alone = False
-        self.stopped_running = False
+        self.lines, self.again = {}, {}
 
     def post(self, what, *said):
         self.events.put((what, said))
@@ -332,17 +349,25 @@ class Session:
     # ---------------------------------------------------------------- his words
 
     def on_words(self, line, text, over=False):
-        now = self.clock()
+        now, line = self.clock(), str(line)
         if line != self.line.id:
-            self.finish(self.line)
-            self.line = Line(str(line))
+            if line in self.lines:
+                # The last line in full, while he is at the next one: it is only told what became of it.
+                old = self.lines[line]
+                old.over = old.over or bool(over)
+                self.answer(old)
+                return
+            was = self.line
+            self.finish(was)
+            self.line = Line(line, corrects=was.corrects and not was.fresh() and now - self.word_at < STILL_S)
+            self.lines = {**dict(list(self.lines.items())[-RECENT:]), line: self.line}
             self.jev_upto = self.mind_upto = 0
             self.asked_for = None
-            self.stop_alone = False
         ln, tokens = self.line, pieces(text)
         if ln.over:
             return
-        ln.handled = carried(ln.tokens, ln.handled, tokens)
+        ln.handled, ln.done_to = carried(ln.tokens, ln.handled, tokens), carried(ln.tokens, ln.done_to, tokens)
+        ln.passed = carried(ln.tokens, ln.passed, tokens)
         same = [t[0] for t in tokens] == [t[0] for t in ln.tokens]
         ln.tokens, ln.over = tokens, bool(over)
         if over:
@@ -355,12 +380,7 @@ class Session:
                 press["more"] = True
         if now - self.look_at > LOOK_S:
             self.look()
-        if self.by_code(ln, now):
-            return
-        if ln.fresh():
-            self.ask()
-        elif over:
-            self.answer(ln)
+        self.think()
 
     def on_drop(self, line):
         """The line was not his: what it set off and has not run yet is forgotten."""
@@ -368,45 +388,76 @@ class Session:
             self.halt()
             self.line = Line()
 
+    def think(self):
+        """What is left of the line, to the code first and to the judges after it. Runs again whenever something was done."""
+        ln = self.line
+        while self.ended is None and self.by_code(ln, self.clock()):
+            pass
+        if self.ended is not None:
+            return
+        if ln.fresh():
+            self.ask()
+        else:
+            self.answer(ln)
+
     def by_code(self, ln, now):
-        """What needs no thought. True when the words are dealt with."""
-        fresh = ln.fresh()
-        if LEAVE.match(fresh) and ln.over:
+        """What needs no thought. True when it took some of the words and there may be more."""
+        ln.limit = 0
+        if ln.over and LEAVE.match(joined(ln.tokens[ln.done_to:])):
             self.tell({"line": ln.id, "acted": True})
             self.end("he said so")
-            return True
-        halts = len(HALT.findall(fresh))
-        if halts > ln.halts:
-            ln.halts = halts
+            return False
+        at = self.halted(ln)
+        if at:
             running = self.running(now)
+            before = [key_of(t) for t in ln.tokens[ln.handled:at]]
+            ln.corrects = ln.corrects or running or bool(ln.acted) or any(key in VERBS for key in before)
+            ln.stopped = ln.stopped or running
+            # Everything up to the "no" is taken back with it, or the same order would be found again.
+            ln.handled = at
             self.halt()
             self.log.row("halt", ms=self.since(now), running=running)
-            if not self.stop_alone:
-                self.stop_alone, self.stopped_running = True, running
-        if ln.over and ONLY_HALT.match(fresh):
+            self.step("stop")
+        if ln.over and not ln.closed and ONLY_HALT.match(joined(ln.tokens)):
+            ln.handled, ln.answered, ln.closed = len(ln.tokens), True, True
             self.tell({"line": ln.id, "acted": True})
-            if not self.stopped_running:
+            if not ln.stopped:
                 self.end("he said stop")
-            ln.handled, ln.answered = len(ln.tokens), True
-            return True
-        found = list(SCROLL.finditer(fresh))
-        way = WAYS[next(g for g in found[-1].groups() if g).lower()] if found else None
-        upto = len(ln.tokens)
-        if found:
-            # What follows the scroll in the same breath is still to come.
-            upto = next(at for at in range(ln.handled, upto + 1) if len(joined(ln.tokens[ln.handled:at])) >= found[-1].end())
-        if way is None and MORE.match(fresh) and self.last_scroll and now - self.last_act < 10:
-            way = self.last_scroll
-        if way is None:
             return False
-        self.scroll(way, ln, now, upto)
-        if ln.fresh():
-            self.look()
-        return True
+        fresh = ln.fresh()
+        found = SCROLL.search(fresh)
+        if found:
+            start = token_at(ln.tokens, ln.handled, len(fresh[:found.start()].rstrip()))
+            if start > max(ln.handled, ln.passed) and self.orders(ln, start):
+                ln.limit = start
+                return False
+            self.scroll(WAYS[next(g for g in found.groups() if g).lower()], ln, now, token_at(ln.tokens, ln.handled, found.end()))
+            return True
+        if MORE.match(fresh) and self.last_scroll and now - self.last_act < 10:
+            self.scroll(self.last_scroll, ln, now, len(ln.tokens))
+            return True
+        return False
+
+    def halted(self, ln):
+        """Where the last "no" or "stop" in the words ends, or 0. "Press pause" is an order when something has that name."""
+        fresh, keys, end = ln.fresh(), [key_of(t) for t in ln.tokens], 0
+        for found in HALT.finditer(fresh):
+            at = token_at(ln.tokens, ln.handled, found.end())
+            size = len(pieces(found[0]))
+            name = any(hands.norm(row.text) == hands.norm(found[0]) for row in (self.view.rows if self.view else ()))
+            if not (name and ordered(keys, at - size, at, ln.handled, False)):
+                end = at
+        return end
+
+    def orders(self, ln, upto):
+        """Whether something is still to be done with the words before upto."""
+        if self.acting or self.pending and self.pending.asked.line == ln.id:
+            return True
+        return any(key_of(t) in VERBS for t in ln.tokens[ln.handled:upto])
 
     def scroll(self, way, ln, now, upto):
-        ln.handled = upto
-        ln.halts = 0
+        ln.handled = ln.done_to = upto
+        ln.corrects = False
         ln.acted.append(f"scrolled {way}")
         self.halt()
         self.last_scroll, self.last_act = way, now
@@ -414,8 +465,7 @@ class Session:
         self.eye.scroll(way, NOTCHES, self.may())
         self.log.row("act", by="code", kind="scroll", ms=self.since(now))
         self.step("scroll")
-        if ln.over:
-            self.answer(ln)
+        self.look()
 
     def halt(self):
         """Drops whatever is on its way. The answers that come back for it are too old to count."""
@@ -437,22 +487,23 @@ class Session:
 
     def ask(self):
         ln = self.line
-        if self.view is None or self.acting or ln.answered:
+        if self.view is None or self.acting or ln.closed:
             return
-        upto = len(ln.tokens)
-        key = (self.count, ln.id, joined(ln.tokens), ln.over)
-        if key == self.asked_for or not ln.fresh():
+        upto = ln.limit or len(ln.tokens)
+        words = joined(ln.tokens[ln.handled:upto])
+        key = (self.count, ln.id, words, upto, ln.over)
+        if key == self.asked_for or not words:
             return
         self.asked_for = key
-        if ln.handled and ends([key_of(t) for t in ln.tokens], ln.handled) == upto:
+        if ln.handled and ends([key_of(t) for t in ln.tokens], ln.handled) == len(ln.tokens):
             self.answer(ln)
             return
-        asked = Asked(self.count, ln.id, upto, ln.fresh(), self.view, self.word_at, ln.over)
-        found = named(ln.tokens, ln.handled, self.view.rows, bool(ln.acted or self.pending))
+        asked = Asked(self.count, ln.id, upto, words, self.view, self.word_at, ln.over and not ln.limit, bool(ln.limit))
+        found = named(ln.tokens[:upto], ln.handled, self.view.rows, bool(ln.acted or self.pending), ln.corrects)
         if found:
             target, end, sure = found
-            self.jev_upto = self.mind_upto = upto + 1
-            self.settle(target, asked, "name", end, sure)
+            self.jev_upto = self.mind_upto = len(ln.tokens) + 1
+            self.settle(target, asked, "name", end, sure or bool(ln.limit))
             return
         near = self.near(asked)
         for target in near:
@@ -513,14 +564,18 @@ class Session:
             self.pending = None
         if target is None and got == "talk":
             self.ring.clear()
-        if asked.over and target is None:
+        if target is None and asked.part:
+            # Nothing to do before the scroll after all.
+            self.line.passed = asked.upto
+            self.think()
+        elif target is None and asked.over:
             self.answer(self.line)
 
     def check(self, target):
         """Asks, once a control, whether pressing it is harmless: as soon as the ring is on it, so the answer is there
         before the press."""
         key = self.key(target)
-        if key in self.safe or target.kind == "window":
+        if key in self.safe or target.kind == "window" or self.clock() < self.again.get(key, 0):
             return
         self.safe[key] = None
         self.jev.safe(target, self.view.app if self.view else "", lambda ok: self.post("safe", key, target, ok))
@@ -530,10 +585,15 @@ class Session:
 
     def on_safe(self, key, target, ok):
         if ok is None:
-            self.mind.safe(target, lambda said: self.post("safe", key, target, bool(said)))
+            self.mind.safe(target, lambda said: self.post("nobody", key) if said is None else self.post("safe", key, target, said))
             return
         self.safe[key] = ok
         self.press()
+
+    def on_nobody(self, key):
+        """Neither Jev nor Opus could say: that is no answer, so it is asked again in a while and not pressed until then."""
+        self.safe.pop(key, None)
+        self.again[key] = self.clock() + UNSURE_S
 
     def settle(self, target, asked, by, upto=None, sure=None):
         """Chosen, by name, Jev or Opus. sure is whether the name he said is over; only the code can tell by itself."""
@@ -564,7 +624,7 @@ class Session:
 
     def press(self):
         todo, now = self.pending, self.clock()
-        if todo is None or todo.sent or self.acting or self.late(todo.asked) or self.ended:
+        if todo is None or todo.sent or self.acting or todo.asked.count != self.count or self.ended:
             return
         if not (todo.asked.over or self.line.over) and now < todo.ready:
             return
@@ -588,16 +648,16 @@ class Session:
 
     def refuse(self, todo):
         """It may send, delete, buy or close: the ring waits on it and he presses it himself."""
-        self.line.handled, self.line.halts = todo.upto, 0
-        self.line.acted.append(f'left "{todo.target.text[:60]}" for him to press')
+        ln = self.lines.get(todo.asked.line) or self.line
+        ln.handled = ln.done_to = max(ln.handled, min(todo.upto, len(ln.tokens)))
+        ln.corrects = False
+        ln.acted.append(f'left "{todo.target.text[:60]}" for him to press')
         self.count += 1
         self.pending = None
         self.asked_for = None
         self.ring.hold(todo.target)
         self.log.row("held", by=todo.by, kind=todo.target.kind)
-        if self.line.over:
-            self.answer(self.line)
-        self.ask()
+        self.think()
 
     def on_pressed(self, todo, out):
         now = self.clock()
@@ -610,7 +670,9 @@ class Session:
             self.asked_for = None
             if out.get("why") == "mouse":
                 self.hand(now)
-            elif out.get("why") not in ("locked", "halted"):
+            elif out.get("why") == "halted":
+                self.think()
+            elif out.get("why") != "locked":
                 self.look()
             if self.line.over and not self.late(todo.asked):
                 self.answer(self.line)
@@ -621,9 +683,10 @@ class Session:
         self.last_act = now
         row = self.log.row("act", by=todo.by, kind=todo.target.kind, ms=round((out["at"] - todo.asked.at) * 1000),
                            ring_ms=round((todo.ring_at - todo.asked.at) * 1000), press_ms=out.get("ms"), more=False)
-        if todo.asked.line == self.line.id:
-            ln = self.line
-            ln.handled, ln.halts = max(ln.handled, min(todo.upto, len(ln.tokens))), 0
+        ln = self.lines.get(todo.asked.line)
+        if ln is not None:
+            ln.handled = ln.done_to = max(ln.handled, min(todo.upto, len(ln.tokens)))
+            ln.corrects = False
             ln.acted.append(name)
             ln.presses.append(row)
             if len(ln.tokens) > todo.upto:
@@ -665,11 +728,11 @@ class Session:
         if self.watching and self.watching[0] != view.sign():
             self.watching[2]["shown_ms"] = round((self.clock() - self.watching[1]) * 1000)
             self.watching = None
-        if self.clock() - self.word_at < TALKING_S * 2:
+        if self.clock() - self.word_at < TALKING_S * 2 or self.line.over and not self.line.closed:
             # Words that came before the first look, or that mean something else on the new page.
             if changed:
                 self.asked_for = None
-            self.ask()
+            self.think()
 
     # ---------------------------------------------------------------- his hand, the lock, the clock
 
@@ -689,7 +752,8 @@ class Session:
         if self.pending or self.acting or self.asked_for:
             self.log.row("hand")
             ln = self.line
-            ln.handled, ln.halts = len(ln.tokens), 0
+            ln.handled = ln.done_to = len(ln.tokens)
+            ln.corrects = False
             self.halt()
 
     def on_locked(self):
@@ -712,22 +776,35 @@ class Session:
         if self.watching and now - self.watching[1] > RESULT_S:
             self.watching[2]["shown_ms"] = None
             self.watching = None
-        if self.line.over and not self.line.answered and now - self.line.over_at > LATE_S and not self.acting:
-            self.answer(self.line)
+        ln = self.line
+        if ln.over and not ln.answered and now - ln.over_at > LATE_S and not self.acting:
+            if ln.acted:
+                # Done in part; what is left of it still runs.
+                self.answer(ln, closed=False)
+            else:
+                # The ears do something else with it now, so nothing here may come of it any more.
+                self.halt()
+                self.answer(ln)
         self.ring.tick()
 
     def since(self, now):
         return round((now - self.word_at) * 1000)
 
-    def answer(self, ln):
+    def answer(self, ln, closed=True):
         """Tells the ears what became of a line that is over: whether anything in it was done here."""
-        if ln.answered or not ln.over:
+        if not ln.over:
+            return
+        ln.closed = ln.closed or closed
+        if ln.answered:
             return
         ln.answered = True
+        if not ln.acted and self.pending and self.pending.asked.line == ln.id:
+            self.halt()
         self.tell({"line": ln.id, "acted": bool(ln.acted), "said": ln.said})
 
     def finish(self, ln):
         if ln.id:
+            self.answer(ln)
             self.log.row("line", words=len(ln.tokens), acts=len(ln.acted), said="talk" if ln.said == "talk" else "")
 
     def step(self, what):
@@ -939,8 +1016,10 @@ def question(asked, done, acted, recent, known):
         said.append("The window is as it was.")
     if recent:
         said.append("Done lately, oldest first, for what \"the other one\" or \"back\" means. He may ask for any of it again: " + "; ".join(recent))
-    if done:
-        said.append(f'Already acted on in this sentence: "{done}"' + (f" ({'; '.join(acted)})" if acted else ""))
+    if done and acted:
+        said.append(f'Already acted on in this sentence: "{done}" ({"; ".join(acted)})')
+    elif done:
+        said.append(f'Said before in this sentence and taken back, nothing was done: "{done}"')
     said.append(f'Words since: "{asked.words}"' + (" He has stopped talking." if asked.over else ""))
     return "\n".join(said)
 
@@ -965,9 +1044,8 @@ class Mind:
         def job():
             mind = self._free(wait=True)
             got = self._one(mind, lambda _: said, None, "opus safe")
-            if mind is not None:
-                mind.busy = False
-            back(got == "safe")
+            self._release(mind)
+            back(None if got is None else got == "safe")
         threading.Thread(target=job, name="live-opus-safe", daemon=True).start()
 
     def _free(self, wait=False):
@@ -996,16 +1074,21 @@ class Mind:
 
         def prime():
             mind.ask('The window is as it was.\nWords since: ""')
-            mind.busy = False
-            with self.lock:
-                job, self.waiting = self.waiting, None
-            if job is not None:
-                self._put(job)
+            self._release(mind)
         if mind.alive():
             threading.Thread(target=prime, name="live-opus-first", daemon=True).start()
         else:
             mind.busy = False
         return mind
+
+    def _release(self, mind):
+        """It is free again, and takes the question that has been waiting for that."""
+        with self.lock:
+            if mind is not None:
+                mind.busy = False
+            job, self.waiting = self.waiting, None
+        if job is not None:
+            self._put(job)
 
     def _put(self, job):
         mind = self._free()
@@ -1044,7 +1127,7 @@ class Mind:
         if mind is None:
             return None
         found = mind.plan()
-        mind.busy = False
+        self._release(mind)
         return found
 
     def close(self):
@@ -1145,7 +1228,7 @@ class Ring:
 
     def __init__(self, path=None, clock=time.monotonic, wall=time.time):
         self.path, self.clock, self.wall = Path(path) if path else STATE_DIR / STATE, clock, wall
-        self.body = {"on": True, "ring": None, "intro": None}
+        self.body = {"on": True, "pid": os.getpid(), "ring": None, "intro": None}
         self.until = None
         self.written = None
 

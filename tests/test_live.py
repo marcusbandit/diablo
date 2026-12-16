@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+import threading
 
 import pytest
 
@@ -441,7 +443,8 @@ def test_the_ring_is_written_for_the_orb_and_goes_by_itself(tmp_path):
     now = [0.0]
     ring = live.Ring(tmp_path / "live.json", clock=lambda: now[0])
     ring.guess(thing("Display", box=(1, 2, 3, 4)))
-    assert json.loads((tmp_path / "live.json").read_text()) == {"on": True, "ring": {"box": [1, 2, 3, 4], "name": "Display", "state": "guess"}, "intro": None}
+    assert json.loads((tmp_path / "live.json").read_text()) == {
+        "on": True, "pid": os.getpid(), "ring": {"box": [1, 2, 3, 4], "name": "Display", "state": "guess"}, "intro": None}
     now[0] = 10
     ring.tick()
     assert json.loads((tmp_path / "live.json").read_text())["ring"] is None
@@ -496,3 +499,58 @@ def test_what_jev_costs_goes_in_the_log(monkeypatch):
     usage.record("openrouter", "jev", "calls", 1, None, None, None, "jev reflex", False)
     told = log.summary("done")
     assert len(booked) == 2 and told["judges"]["jev"]["tokens"] == 904 and told["cost"] == 0.0001
+
+
+def test_nobody_knowing_whether_it_is_harmless_is_no_answer_and_is_asked_again():
+    talk = Talk("Display")
+    talk.jev.safe = lambda target, app, back: back(None)
+    talk.mind.safe = lambda target, back: back(None)
+    talk.say("open the display").answer("Display").wait(0.5)
+    assert talk.pressed == [] and talk.ring.now == ("guess", "Display")
+    talk.jev.safe = lambda target, app, back: back(True)
+    assert talk.wait(1).pressed == ["Display"]
+
+
+def test_a_question_that_waited_goes_to_the_session_that_is_free_again():
+    class Slow:
+        def __init__(self):
+            self.busy, self.asks, self.known, self.born, self.asked = False, 0, None, 0.0, []
+
+        def alive(self):
+            return True
+
+        def ask(self, text):
+            self.asked.append(text)
+            return "2", {}
+
+        def close(self):
+            pass
+
+    mind = live.Mind(livelog.Log(None), ["true"], minds=0)
+    slow = Slow()
+    slow.busy, mind.minds, got, there = True, [slow], [], threading.Event()
+    view = window("Display", "Sound")
+    asked = live.Asked(0, "a", 2, "open the second", view, 0.0)
+    mind.ask(asked, "", [], [], lambda said: (got.append(said), there.set()))
+    assert got == []
+    mind._release(slow)
+    assert there.wait(2) and got == ["2"]
+
+
+def test_the_introduction_ends_once_he_stopped_something(tmp_path):
+    shown = []
+
+    class Shows:
+        def intro(self, step):
+            shown.append(step)
+
+    intro = live.Intro(Shows(), tmp_path / "intro.json")
+    intro.begin()
+    talk = Talk("Display", intro=intro).say("open the display").answer("Display")
+    talk.say("scroll down", line="b").say("scroll down stop", line="b")
+    assert shown == ["press", "scroll", "stop", None]
+
+
+def test_a_stop_after_an_earlier_no_in_the_line_halts_only():
+    talk = Talk("Display").say("no, open the display").answer("Display").say("no, open the display stop").say("no, open the display. Stop.", over=True)
+    assert talk.pressed == ["Display"] and talk.s.ended is None

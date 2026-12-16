@@ -114,9 +114,10 @@ def test_a_failing_check_lets_nothing_through():
     assert spoken(voice, sent, "open") == []
 
 
-class Desk:
+class Desk(livedesk.Desk):
     def __init__(self, **answer):
-        self.answer, self.todo, self.dropped, self.lines, self.ended = answer, __import__("queue").Queue(), [], [], None
+        super().__init__(None)
+        self.answer, self.dropped, self.lines = answer, [], []
 
     def over(self, line, text):
         self.lines.append(text)
@@ -246,8 +247,32 @@ def test_asking_for_it_ends_the_turn_at_the_first_pause():
 
 def test_a_session_that_died_leaves_no_ring(tmp_path):
     file = tmp_path / "live.json"
-    file.write_text(json.dumps({"on": True, "ring": {"box": [1, 2, 3, 4], "state": "hold"}, "intro": None}))
-    livedesk._ring_off(file)
+    file.write_text(json.dumps({"on": True, "pid": 40, "ring": {"box": [1, 2, 3, 4], "state": "hold"}, "intro": None}))
+    livedesk._ring_off(41, file)
+    assert json.loads(file.read_text())["on"] is True, "a newer session's ring is not touched"
+    livedesk._ring_off(40, file)
     assert json.loads(file.read_text()) == {"on": False, "ring": None, "intro": None}
-    livedesk._ring_off(tmp_path / "none.json")
+    livedesk._ring_off(40, tmp_path / "none.json")
     assert not (tmp_path / "none.json").exists()
+
+
+def test_a_request_still_being_read_when_the_session_ends_is_not_lost(quiet, monkeypatch):
+    made, asked = Desk(), []
+    made.start, made.stop = lambda: True, lambda why: None
+    monkeypatch.setattr(livedesk, "Desk", lambda check: made)
+    monkeypatch.setattr(ears, "listening", lambda: True)
+
+    def slow(cfg, heard, tl, desk, ours):
+        time.sleep(0.3)
+        desk.todo.put((cfg, tl, "Diablo, what is on my calendar?"))
+
+    def record(*args, **more):
+        made.ended = "locked"
+        return ears.Heard(BLOCK, True, until=1.0)
+
+    monkeypatch.setattr(ears, "record", record)
+    monkeypatch.setattr(ears, "live_heard", slow)
+    monkeypatch.setattr(ears, "live_request", lambda *args: asked.append(args[-1]))
+    monkeypatch.setattr(livewords.LiveWords, "drop", lambda self, *a, **k: None)
+    ears.live_loop(mock.Mock(), mock.Mock(get=lambda: {}), None, None)
+    assert asked == ["Diablo, what is on my calendar?"]

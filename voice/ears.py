@@ -3523,6 +3523,8 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
         set_state("asleep", loop=False)
         deskmode.hold(False)
         feedback.mode(False)
+    # His last line may still be on its way to words.
+    desk.settle()
     while not desk.todo.empty():
         live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait())
     return False
@@ -3548,7 +3550,7 @@ def live_line(mic, settings, vad, tap, dictation, desk, after):
         tl.drop_live()
         return None
     tl.rebase("speech_start")
-    threading.Thread(target=live_heard, args=(cfg, heard, tl, desk, live.desk is not None), name="live-line", daemon=True).start()
+    desk.run(live_heard, cfg, heard, tl, desk, live.desk is not None)
     return heard.until
 
 

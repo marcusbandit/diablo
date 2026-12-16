@@ -24,6 +24,7 @@ log = logging.getLogger("ears")
 REPO = Path(__file__).resolve().parent.parent
 READY_S = 12.0
 ANSWER_S = 2.4
+LAST_S = 8.0
 # The plain commands (voice/commands.py) a line may still run when nothing in the window was meant by it. Nothing in
 # here sends, closes or types.
 PLAIN = frozenset((
@@ -36,11 +37,12 @@ WANTED = re.compile(
     rf"(?:go )live|live (?:session|mode|control))(?:\W+(?:please|now|on))*\W*$|^\W*{_NAME}(?:go )?(?:live|life|alive)\W*$", re.I)
 
 
-def _ring_off(path=None):
-    """One that died could not take its ring down."""
+def _ring_off(pid, path=None):
+    """One that died could not take its ring down. Only its own: a newer session may be on by now."""
     path = path or deskmode.STATE_DIR / "live.json"
     try:
-        if json.loads(path.read_text()).get("on"):
+        said = json.loads(path.read_text())
+        if said.get("on") and said.get("pid") == pid:
             path.write_text(json.dumps({"on": False, "ring": None, "intro": None}))
     except (OSError, ValueError, AttributeError):
         pass
@@ -108,6 +110,7 @@ class Desk:
         self.answers, self.voices = {}, {}
         self.lock = threading.Condition()
         self.todo = queue.Queue()
+        self.threads = []
 
     def start(self):
         """Starts the program. It is ready a moment later; words that come before wait in its pipe."""
@@ -176,6 +179,17 @@ class Desk:
         self.voices.pop(line, None)
         self._send({"drop": line})
 
+    def run(self, job, *args):
+        """Deals with a finished line beside the next one."""
+        self.threads = [t for t in self.threads if t.is_alive()] + [threading.Thread(target=job, args=args, name="live-line", daemon=True)]
+        self.threads[-1].start()
+
+    def settle(self, seconds=LAST_S):
+        """Waits for the lines that are still being read, so what he said last is not lost with the session."""
+        until = time.monotonic() + seconds
+        for thread in self.threads:
+            thread.join(max(0.0, until - time.monotonic()))
+
     def stop(self, why):
         if self.running():
             self._send({"stop": why})
@@ -192,7 +206,7 @@ class Desk:
             self.proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
             self.proc.kill()
-        _ring_off()
+        _ring_off(self.proc.pid)
 
 
 def wait_ready(desk, seconds=READY_S, clock=time.monotonic):

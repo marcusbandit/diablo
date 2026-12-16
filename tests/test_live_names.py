@@ -104,3 +104,63 @@ def test_a_switch_still_waits_for_a_pause():
     talk = Talk(thing("Night light", "switch")).say("press night light")
     assert talk.pressed == []
     assert talk.wait(0.7).pressed == ["Night light"]
+
+
+@pytest.mark.parametrize("says", [
+    ["open the display", "open the display no"], ["open the display stop"], ["open sound", "open sound stop"],
+    ["open the display", "open the display wait a second"]])
+def test_a_no_before_the_press_went_out_takes_the_order_with_it(says):
+    talk = Talk("Display", "Sound", "Sound effects")
+    waiting = []
+    talk.jev.safe = lambda target, app, back: waiting.append(back)
+    for text in says:
+        talk.say(text)
+    for back in waiting:
+        back(True)
+    talk.s.drain()
+    assert talk.wait(2).pressed == []
+
+
+def test_after_a_no_the_bare_name_is_what_he_wants():
+    talk = Talk("Display", "Account")
+    talk.jev.silent = True
+    talk.say("open the display").say("open the display no")
+    talk.jev.silent = False
+    assert talk.say("open the display no the account").pressed == ["Account"]
+    talk = Talk("Display", "Account").say("open the display").say("no", line="b", over=True).say("the account", line="c")
+    assert talk.pressed == ["Display", "Account"]
+    assert Talk("Account").say("there is no account").pressed == []
+
+
+def test_a_button_called_pause_can_be_pressed():
+    assert Talk("Pause", "Play").say("press pause").wait(1).pressed == ["Pause"]
+    talk = Talk("Pause", "Play").say("press play pause")
+    assert talk.pressed == []
+
+
+def test_the_last_line_in_full_never_runs_again_beside_the_next():
+    talk = Talk("Display", "Sound").say("open the display").say("open the sound", line="b").say("Open the display.", over=True)
+    assert talk.say("open the sound page", line="b").wait(1).pressed == ["Display", "Sound"]
+    assert talk.told == [{"line": "a", "acted": True, "said": ""}]
+
+
+def test_an_order_just_before_a_scroll_is_done_first():
+    talk = Talk("Display").say("open the display and scroll down")
+    assert talk.pressed == ["Display"] and talk.wait(0.5).eye.scrolled == ["down"]
+    talk = Talk("Display", "Sound").say("open the second one then scroll down")
+    assert talk.eye.scrolled == [] and talk.mind.words == "open the second one then"
+    talk.answer("Sound").wait(0.5)
+    assert talk.pressed == ["Sound"] and talk.eye.scrolled == ["down"]
+    talk = Talk("Display").say("I want to see more, scroll down").answer("wait").wait(0.5)
+    assert talk.eye.scrolled == ["down"]
+
+
+def test_what_the_ears_were_told_came_to_nothing_stays_that_way():
+    talk = Talk("Display")
+    waiting = []
+    talk.jev.safe = lambda target, app, back: waiting.append(back)
+    talk.say("open the display", over=True).wait(2)
+    assert talk.told == [{"line": "a", "acted": False, "said": ""}]
+    waiting[0](True)
+    talk.s.drain()
+    assert talk.wait(1).pressed == []
