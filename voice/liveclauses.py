@@ -29,7 +29,18 @@ _SEE_MAKING = re.compile(
 _SEARCH = re.compile(
     r"(?:\b(?:find|see|watch|show me|look for|get|(?:start\s+)?play(?:ing)?|put on)\s+(?:something|a video|videos?|anything|a clip|one|the latest(?: video)?|the newest(?: video)?)\s+(?:from|by|of)\s+|"
     r"\b(?:search(?: for)?|look up|find)\s+(?:the\s+)?(?:channel\s+)?)"
-    r"(?P<query>[^.?!,;]+)",
+    r"(?P<query>(?:[^.?!,;]|,(?=\s*(?:episode|ep\.?|part|pt\.?|season|chapter|#?\d+)\b))+)",
+    re.I,
+)
+_PLAY_SPECIFIC = re.compile(
+    r"\b(?:and\s+|then\s+)?(?:(?:start\s+)?play(?:ing)?|watch|put on)\s+"
+    r"(?P<poss>his|her|their)\s+"
+    r"(?P<title>(?:[^.?!,;]|,(?=\s*(?:episode|ep\.?|part|pt\.?|season|chapter|#?\d+)\b))+)",
+    re.I,
+)
+_SEE_POSS_VIDEO = re.compile(
+    r"\b(?:(?:want|wanna|like)\s+to\s+)?(?:see|watch|play|open)\s+(?:his|her|their)\s+"
+    r"(?:most\s+\w+|latest|newest|best|top|first|newest|popular)\s+video\b",
     re.I,
 )
 _PLAY_OTHER = re.compile(
@@ -37,8 +48,10 @@ _PLAY_OTHER = re.compile(
     re.I,
 )
 _PLAY = re.compile(
-    r"\b(?:and\s+|then\s+)?(?:play\s+(?:it|one|that|that one|a video|the video|something|the first(?: one)?|the latest(?: one)?|the newest(?: one)?)|"
-    r"watch\s+(?:it|one|that|the first(?: one)?|the latest(?: one)?)|put\s+it\s+on)\b",
+    r"\b(?:and\s+|then\s+)?(?:play\s+(?:it|one|that|that one|a video|the video|something|the first(?: one| video)?|the latest(?: one| video)?|the newest(?: one| video)?)|"
+    r"watch\s+(?:it|one|that|the first(?: one| video)?|the latest(?: one| video)?)|"
+    r"(?:open|click)\s+the\s+(?:first|top|latest|newest)\s+video(?:\s+(?:you\s+find|there|on\s+screen))?|"
+    r"put\s+it\s+on)\b",
     re.I,
 )
 _QUERY_BOUNDARY = re.compile(
@@ -74,6 +87,8 @@ _WS_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
 _FILLER_QUERY = frozenset((
     "something", "something else", "else", "anything", "another", "another one", "another video",
     "a", "the", "my", "to", "for", "from", "by", "of", "video", "videos", "channel", "on", "youtube", "it", "that",
+    "me", "us", "you", "him", "her", "them", "this", "here", "there", "out", "what", "where", "who", "how", "why",
+    "one", "some", "more", "all", "up", "down", "back", "now", "please", "just", "his", "their",
 ))
 _WATCH_TRIGGER = re.compile(
     r"\b(?:see|watch|(?:start\s+)?play(?:ing)?|put on)\s+(?:something|a video|videos?|anything|a clip|one|the latest(?: video)?|the newest(?: video)?)\s+(?:from|by|of)\b",
@@ -115,7 +130,7 @@ def _query_ready(raw_after_start, full_fresh, match_end, over):
         return raw_after_start[:boundary.start()], boundary.start(), True
     if over:
         return raw_after_start, len(raw_after_start), True
-    if match_end < len(full_fresh) and full_fresh[match_end] in ".?!,;":
+    if match_end < len(full_fresh) and full_fresh[match_end] in ".?!,;" and full_fresh[match_end + 1:].strip():
         return raw_after_start, len(raw_after_start), True
     words = raw_after_start.split()
     if len(words) >= 2 and words[-1].lower() in ("and", "then", "please"):
@@ -234,6 +249,43 @@ def extract(fresh, over=False, acted_keys=(), last_creator=""):
             "end_char": end_char,
         }))
 
+    for m in _SEE_POSS_VIDEO.finditer(text):
+        creator = last_creator or ""
+        key = ("play_video", norm_key(creator) or "any")
+        candidates.append((m.start(), m.end(), {
+            "do": "play_video",
+            "creator": creator,
+            "clause": m.group(0).strip(),
+            "key": key,
+            "skip": already_acted(key, acted_keys),
+            "end_char": m.end(),
+        }))
+
+    for m in _PLAY_SPECIFIC.finditer(text):
+        raw_t = m.group("title")
+        trimmed, rel_end, ready = _query_ready(raw_t, text, m.end(), over)
+        title = re.sub(r"[.?!,;]+$", "", str(trimmed or "").strip()).strip()
+        if not ready or not title or norm_key(title) in _FILLER_QUERY:
+            continue
+        if re.match(r"^(?:most\s+\w+|latest|newest|best|top|first|popular)\s+video$", title, re.I):
+            continue
+        end_char = m.start("title") + rel_end
+        if end_char < len(text) and text[end_char] in ".?!,;":
+            end_char += 1
+        query = f"{last_creator} {title}".strip() if last_creator and norm_key(last_creator) not in norm_key(title) else title
+        key = ("search", norm_key(query))
+        candidates.append((m.start(), end_char, {
+            "do": "search",
+            "query": query,
+            "watch": True,
+            "title": title,
+            "creator": last_creator or "",
+            "clause": text[m.start():end_char].strip(),
+            "key": key,
+            "skip": already_acted(key, acted_keys),
+            "end_char": end_char,
+        }))
+
     for m in _PLAY.finditer(text):
         creator = last_creator or ""
         key = ("play_video", norm_key(creator) or "any")
@@ -326,3 +378,43 @@ def extract(fresh, over=False, acted_keys=(), last_creator=""):
         return None
     candidates.sort(key=lambda item: (item[0], -item[1]))
     return candidates[0][2]
+
+
+def extract_all(text, over=True, acted_keys=(), last_creator=""):
+    """Extracts every actionable clause in order from a multi-step utterance."""
+    remaining = str(text or "")
+    seen = list(acted_keys)
+    creator = str(last_creator or "")
+    out = []
+    offset = 0
+    while remaining.strip():
+        clause = extract(remaining, over=over, acted_keys=seen, last_creator=creator)
+        if clause is None:
+            break
+        end = int(clause.get("end_char") or 0)
+        if end <= 0:
+            break
+        if not clause.get("skip"):
+            item = dict(clause)
+            item["end_char"] = offset + end
+            out.append(item)
+            if item.get("key"):
+                seen.append(item["key"])
+            if item.get("do") == "search":
+                creator = item.get("creator") or item.get("query") or creator
+                if item.get("watch"):
+                    play_key = ("play_video", norm_key(item.get("title") or creator) or "any")
+                    if not already_acted(play_key, seen):
+                        seen.append(play_key)
+                        out.append({
+                            "do": "play_video",
+                            "creator": item.get("creator") or item.get("query") or "",
+                            "title": item.get("title") or "",
+                            "clause": f"play {item.get('title') or item.get('query')}",
+                            "key": play_key,
+                            "skip": False,
+                            "end_char": offset + end,
+                        })
+        remaining = remaining[end:]
+        offset += end
+    return out

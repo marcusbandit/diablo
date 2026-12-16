@@ -38,7 +38,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, livedesk, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
+from . import burst, captions, caught, chime, clap, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, livedesk, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
@@ -613,7 +613,7 @@ def early_sure(found):
 
 def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_speech_s=NO_SPEECH_S, tl=None,
            early=None, interrupt=None, interrupt_quiet_s=INTERRUPT_QUIET_S, judge=None, ends=None,
-           early_talk_s=None, noise=stt.is_noise, live=None, line=None, quiet_from=None):
+           early_talk_s=None, noise=stt.is_noise, live=None, line=None, quiet_from=None, on_block=None):
     """Audio from `after` (a monotonic time) until he has finished.
 
     A quiet of ears.silence_s ends the turn when the words so far read as finished, and
@@ -692,6 +692,8 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             continue
         if stamp < after:
             continue
+        if on_block is not None:
+            on_block(block, stamp)
         until = stamp + len(block) / wake.RATE
         pieces.append(block)
         samples += len(block)
@@ -1595,7 +1597,8 @@ def worked(tl):
 
 def quiet_error(why):
     """Shows a computer-control failure quietly on screen without speaking."""
-    feedback.failed(why)
+    if not LIVE_STATE.get("active"):
+        feedback.failed(why)
     path = deskmode.STATE_DIR / "live.json"
     try:
         cur = json.loads(path.read_text()) if path.exists() else {}
@@ -1628,10 +1631,11 @@ def run_act(act, tl, cfg):
     log.info("act %s %s in %.0f ms%s", act.get("action"), "done" if ok else "failed",
              (time.monotonic() - started) * 1000, "" if ok else f": {why}")
     if ok:
-        if act.get("action") in ("undo", "go_back", "reopen_window"):
-            feedback.back()
-        else:
-            feedback.done()
+        if not LIVE_STATE.get("active"):
+            if act.get("action") in ("undo", "go_back", "reopen_window"):
+                feedback.back()
+            else:
+                feedback.done()
         return ""
     quiet_error(why)
     return ""
@@ -3012,7 +3016,11 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         got = bridge.over(tl.live.id, text)
         if got.get("acted"):
             worked(tl)
-            tl.note(outcome="live computer order")
+            audit = got.get("audit") or {}
+            verdict = audit.get("verdict") or "done"
+            did = audit.get("did") or audit.get("reason") or "live computer order"
+            tl.live.outcome = f"{verdict}: {did}"
+            tl.note(outcome="live computer order", verdict=verdict)
             if got.get("asks") and not deskmode.is_action_order(got["asks"]):
                 text = got["asks"]
             else:
@@ -3377,7 +3385,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     return named_request(mic, speaker, detector, tap, cfg, tl, text, desktop)
 
 
-def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=True, silent=None):
+def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=True, silent=None, on_silent_reply=None):
     """The whole turn, Claude included, for a line said to him by name inside speech control or a live session. Without
     pictures his screen stays on this box also when the line points at it."""
     if silent is None:
@@ -3386,14 +3394,24 @@ def named_request(mic, speaker, detector, tap, cfg, tl, text, desktop, pictures=
     tl.points.pop("hub_back", None)
     context = surroundings.lines()
     shot = surroundings.screenshot() if pictures and surroundings.points_at_screen(text) else None
-    words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, desktop, tl, say,
-                                                          None if silent else beat_for(speaker, cfg, tl), say.working,
-                                                          None if silent else getattr(say, "expect", None),
-                                                          on_cover=getattr(say, "cover", None),
-                                                          on_fold=getattr(say, "fold", None),
-                                                          silent=silent), tl, text,
-                                 **({"silent": True} if silent else {}))
-    if silent or not words:
+    work = lambda say: answer_words(cfg, text, context, shot, desktop, tl, say,
+                                    None if silent else beat_for(speaker, cfg, tl), say.working,
+                                    None if silent else getattr(say, "expect", None),
+                                    on_cover=getattr(say, "cover", None),
+                                    on_fold=getattr(say, "fold", None),
+                                    silent=silent)
+    if silent:
+        try:
+            words = answer_or_background(work, tl, text, silent=True)
+        except TypeError:
+            words = answer_or_background(work, tl, text)
+    else:
+        words = answer_or_background(work, tl, text)
+    if silent:
+        if words and on_silent_reply is not None:
+            on_silent_reply(words)
+        return True
+    if not words:
         return True
     if words is not None and say_answer(mic, speaker, words, cfg, detector, tap, tl):
         keep_rest(tl, [words], said=text)
@@ -3534,10 +3552,37 @@ OPEN_MIC_BACKOFF_S = 10.0
 _GUARD_CACHE = {"at": 0.0, "locked": False, "call": False}
 GUARD_TTL_S = 1.0
 USER_ENDED = ("he said so", "he said stop", "escape")
+LIVE_STATE = {"active": False, "muted": False, "want": None}
+_live_lock = threading.Lock()
+
+
+def live_mode_snapshot():
+    with _live_lock:
+        return {"active": LIVE_STATE["active"], "muted": LIVE_STATE["muted"]}
+
+
+def is_live_muted():
+    with _live_lock:
+        return bool(LIVE_STATE["muted"])
+
+
+def set_live_muted(muted=None):
+    with _live_lock:
+        LIVE_STATE["muted"] = (not LIVE_STATE["muted"]) if muted is None else bool(muted)
+        now_muted = LIVE_STATE["muted"]
+    deskmode.set_live_muted(now_muted)
+    return now_muted
+
+
+def request_live_mode(on=None):
+    with _live_lock:
+        target = (not LIVE_STATE["active"]) if on is None else bool(on)
+        LIVE_STATE["want"] = target
+        return target
 
 
 def open_mic_on(cfg):
-    return str((cfg or {}).get("ears.open_mic", "on")).strip().lower() not in ("0", "false", "off", "no")
+    return str((cfg or {}).get("ears.open_mic", "off")).strip().lower() not in ("0", "false", "off", "no")
 
 
 def guests_over():
@@ -3562,31 +3607,34 @@ def open_mic_guarded(dictation=None, fresh=False):
 
 
 def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=None, open_mic=False):
-    """Live session: the desktop does what he says while he says it (voice/live.py), staying open until he ends it
-    or a guard (screen lock, call, guests) pauses it."""
-    cfg = settings.get()
+    """Live mode: 0% connected to normal mode. Never shows Diablo's face or plays any voice/chime,
+    keeps the mic and streaming transcription on continuously with 0 ms gaps unless muted from the pill,
+    and runs any background task without ever interrupting listening or speaking aloud."""
     guard = open_mic_guarded(dictation, fresh=True) if open_mic else ("locked" if locked() else "")
     if guard:
-        if not open_mic:
-            feedback.failed()
         return "guarded" if open_mic else False
     check = lambda audio: talk_ok(audio, settings.get(), sound_slack(tap))
     desk = livedesk.Desk(check, open_mic=True) if open_mic else livedesk.Desk(check)
     if not desk.start():
-        if not open_mic:
-            feedback.failed()
         return False
-    log.info("live session on%s", " (open mic)" if open_mic else "")
+    log.info("live mode on%s", " (open mic)" if open_mic else "")
     after = time.monotonic()
     guarded_why = ""
+    clapper = clap.ClapDetector()
+    with _live_lock:
+        LIVE_STATE["active"] = True
+        if LIVE_STATE["want"] is True:
+            LIVE_STATE["want"] = None
+        muted_now = LIVE_STATE["muted"]
     try:
-        set_state("asleep" if open_mic else "listening", loop=not open_mic)
-        if not open_mic:
-            deskmode.hold(True, ADDRESSED["persona"])
-            feedback.mode(True)
-            LOOP_HOLD["hold"] = speakers.Hold(mode="dim", dim_to=loop_dim_to(cfg), gap=0)
-            LOOP_HOLD["hold"].__enter__()
+        set_state("asleep", loop=False)
+        deskmode.hold(True, ADDRESSED["persona"], live_mode=True, muted=muted_now)
         while listening() and desk.running() and not SETUP_ASKED.is_set():
+            with _live_lock:
+                want = LIVE_STATE["want"]
+            if want is False:
+                LIVE_STATE["want"] = None
+                break
             if open_mic:
                 if not open_mic_on(settings.get()):
                     log.info("open mic switched off in settings")
@@ -3596,34 +3644,31 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
                     log.info("open mic paused by guard: %s", guarded_why)
                     break
             try:
-                if PENDING.has_speech():
-                    say_ready(mic, speaker, settings.get(), detector, tap)
-                elif open_mic and READING["job"] is not None:
-                    say_read(mic, speaker, settings.get(), detector, tap)
-                elif open_mic and practice.waiting(busy=bool(PENDING.size())):
-                    practice.run(PracticeDesk(mic, settings, speaker, vad, detector, tap))
-                elif not desk.todo.empty():
-                    live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait(), **({"open_mic": True} if open_mic else {}))
-                else:
-                    after = live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=open_mic) or after
+                while not desk.todo.empty():
+                    item = desk.todo.get_nowait()
+                    desk.run(live_request, mic, settings, speaker, detector, tap, *item, open_mic=open_mic)
+                if is_live_muted():
+                    clapper.reset()
+                    deskmode.set_live_hearing(False)
+                    try:
+                        stamp, block = mic.read(timeout=0.05)
+                        after = stamp + len(block) / wake.RATE
+                    except (queue.Empty, AttributeError):
+                        time.sleep(0.05)
                     continue
-                mic.drain()
-                after = time.monotonic()
-                set_state("asleep" if open_mic else "listening", loop=not open_mic)
+                after = live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=open_mic, clapper=clapper) or after
             except Exception:
                 log.exception("live line failed")
                 after = time.monotonic()
-                time.sleep(0.2)
+                time.sleep(0.05)
     finally:
+        with _live_lock:
+            LIVE_STATE["active"] = False
+            LIVE_STATE["muted"] = False
         desk.stop(guarded_why or "the ears ended it")
-        log.info("live session off: %s", desk.ended)
-        hold, LOOP_HOLD["hold"] = LOOP_HOLD["hold"], None
-        if hold is not None:
-            hold.__exit__(None, None, None)
+        log.info("live mode off: %s", desk.ended)
         set_state("asleep", loop=False)
         deskmode.hold(False)
-        if not open_mic:
-            feedback.mode(False)
     desk.settle()
     while not desk.todo.empty():
         live_request(mic, settings, speaker, detector, tap, *desk.todo.get_nowait(), **({"open_mic": True} if open_mic else {}))
@@ -3636,42 +3681,51 @@ def live_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
     return False
 
 
-def live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=False):
-    """Hears one line of a live session and returns when it ended; what it says is dealt with beside the next."""
+def live_line(mic, settings, vad, tap, dictation, desk, after, open_mic=False, clapper=None):
+    """Hears one line of live mode continuously without dropping a millisecond between utterances."""
     cfg = dict(settings.get())
     cfg["ears.turn_max_s"] = cfg.get("ears.loop_turn_max_s") or LOOP_TURN_MAX_S
     new_reply()
     tl = timeline.Timeline("live")
-    live = live_words(cfg, tl, shows=lambda words: loop_to_claude(cfg, words))
+    live = live_words(cfg, tl, shows=lambda words: False, send=lambda *a, **k: False)
     if dictation is None or not dictation.busy():
         live.desk = desk
+
+    def on_block(block, stamp):
+        if clapper is None or not getattr(desk, "audio_triggers", None):
+            return
+        suppressed = bool(tap is not None and getattr(tap, "level", lambda *_: 0.0)(0.15) > 0.06)
+        for kind in clapper.feed(block, suppressed=suppressed):
+            if kind in desk.audio_triggers:
+                desk.trigger(kind)
+
     try:
         heard = record(mic, cfg, after, vad, no_speech_s=LOOP_LISTEN_S, tl=tl, judge=own_voice(cfg, tap), live=live,
                        ends=lambda quiet, _: quiet >= LIVE_QUIET_S, quiet_from=LIVE_QUIET_S,
-                       interrupt=lambda: PENDING.has_speech() or not desk.todo.empty() or not desk.running() or (
+                       on_block=on_block if clapper is not None else None,
+                       interrupt=lambda: not desk.running() or is_live_muted() or LIVE_STATE.get("want") is False or (
                            open_mic and (
-                               READING["job"] is not None or not open_mic_on(settings.get()) or bool(open_mic_guarded(dictation))
+                               not open_mic_on(settings.get()) or bool(open_mic_guarded(dictation))
                            )
                        ),
-                       interrupt_quiet_s=0.3)
+                       interrupt_quiet_s=0.1)
     except BaseException:
         tl.drop_live()
         raise
     if not heard[1]:
         tl.drop_live()
-        return None
+        return heard.until
     tl.rebase("speech_start")
     desk.run(live_heard, cfg, heard, tl, desk, live.desk is not None)
     return heard.until
 
 
 def live_heard(cfg, heard, tl, desk, ours):
-    """A finished line of a live session: whose it was, its words in full, and what became of it."""
+    """A finished line of live mode: whose it was, its words in full, and what became of it."""
     line = tl.live.id
     noise = False
     try:
         ok, voice = talk_ok(heard[0], cfg) if ours else (False, None)
-        # No cloud transcription here, also when the one on this box fails: his voice stays on it.
         text = transcribe(heard[0], cfg, tl) if ok else ""
         noise = not ok or stt.is_noise(text)
         tl.note(text=text, recording=recordings.keep(heard[0], text, "live", False) if text else None)
@@ -3679,7 +3733,6 @@ def live_heard(cfg, heard, tl, desk, ours):
             tl.note(outcome="noise" if ok else "refused" if ours else "ignored, dictating")
             desk.drop(line)
             return
-        into_field(tl, text)
         if bare_name(text):
             tl.note(outcome="only the name")
             desk.drop(line)
@@ -3694,8 +3747,11 @@ def live_heard(cfg, heard, tl, desk, ours):
             got = desk.over(line, text)
         tl.live.keep = bool(got.get("acted"))
         if got.get("acted"):
-            tl.note(outcome="live session")
-            deskmode.touch(tl.info.get("persona"))
+            audit = got.get("audit") or {}
+            outcome = audit.get("did") or got.get("rule") or "live session"
+            tl.note(outcome=outcome, verdict=audit.get("verdict"))
+            if audit.get("did"):
+                tl.live.outcome = f"{audit.get('verdict') or 'done'}: {audit['did']}"
         elif got.get("asks") and deskmode.is_direct_question(got["asks"]):
             if live_plain(cfg, tl, text) or not desk.running():
                 return
@@ -3735,14 +3791,22 @@ def live_plain(cfg, tl, text):
 
 
 def live_request(mic, settings, speaker, detector, tap, cfg, tl, text, open_mic=False):
-    """A question, or a line said to him by name, in a live session: asked and answered as in speech control, but no
-    picture of the screen goes with it, and computer action orders stay silent."""
+    """A background task or question in live mode: always silent, never spoken aloud, never queued into
+    normal-mode speech (PENDING), and never shows Diablo's face."""
     tl.info.pop("background", None)
     try:
-        set_state("thinking", loop=not open_mic)
         took_line(tl, personas.named(text))
-        named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state(), pictures=False,
-                      silent=deskmode.is_action_order(text))
+        if LIVE_STATE.get("active"):
+            tl.points.pop("hub_sent", None)
+            tl.points.pop("hub_back", None)
+            context = surroundings.lines()
+            words = answer_words(cfg, text, context, None, commands.desktop_state(), tl, lambda *a, **k: None,
+                                 None, None, None, silent=True)
+            if words:
+                deskmode.set_live_message(words)
+        else:
+            named_request(mic, speaker, detector, tap, cfg, tl, text, commands.desktop_state(), pictures=False,
+                          silent=True, on_silent_reply=deskmode.set_live_message)
     finally:
         tl.drop_live()
         if not tl.info.get("background"):
@@ -4017,7 +4081,9 @@ def run():
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
                                          on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips,
-                                         on_read=read_aloud, on_read_stop=stop_reading)
+                                         on_read=read_aloud, on_read_stop=stop_reading,
+                                         live_state=live_mode_snapshot, on_live_mute=set_live_muted,
+                                         on_live_mode=request_live_mode)
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -4661,6 +4727,14 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             continue
         if detector.stale():
             reload()
+            continue
+        if vad is not None and not GOING.active and LIVE_STATE.get("want") is True and not locked():
+            live_loop(mic, settings, speaker, vad, detector, ears["tap"], dictation, open_mic=False)
+            mic.drain()
+            detector.reset()
+            history.clear()
+            highs.clear()
+            set_state("asleep", loop=False)
             continue
         if (vad is not None and not GOING.active and open_mic_on(settings.get())
                 and not OPEN_MIC["paused"] and time.monotonic() >= OPEN_MIC["retry_at"]

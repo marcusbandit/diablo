@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from hub import intro, route
+from tests.fakepointer import FakePointer
 from voice import apps, commands, deskmode, desktop, ears, hands, live, liveaudit, liveclauses, livedesk, livewords, media, reflex, rolling, shortcuts, speakers, timeline, window
 
 
@@ -20,31 +21,21 @@ def _done(stdout="", stderr="", rc=0):
 # --- Point 4: Only real user input & smooth pointer motion ---
 
 
-def test_pointer_motion_arrives_as_multiple_real_motion_events_not_one_jump():
-    calls = []
-
-    def fake_ydotool(args, timeout=15):
-        calls.append(args)
-        return "ok"
-
-    with mock.patch.object(desktop, "_run", side_effect=fake_ydotool), \
-            mock.patch.object(desktop, "_cursorpos", return_value=(100, 100)), \
-            desktop.record_input() as events:
+def test_pointer_motion_arrives_as_multiple_real_motion_events_not_one_jump(monkeypatch):
+    pointer = FakePointer((100, 100)).on(monkeypatch)
+    with desktop.record_input() as events:
         out = desktop.mouse_move_smooth(700, 450, duration=0.0)
 
-    assert out == "ok"
-    assert len(calls) >= 4, "pointer must travel across the screen in multiple steps, not one jump"
-    assert all(c[:2] == ["mousemove", "--absolute"] for c in calls)
-    xs = [int(c[c.index("-x") + 1]) for c in calls]
-    ys = [int(c[c.index("-y") + 1]) for c in calls]
-    assert xs[0] > 100 and xs[-1] == 700
-    assert ys[0] > 100 and ys[-1] == 450
-    assert xs == sorted(xs) and ys == sorted(ys)
-    assert len(events) == 1 and events[0]["kind"] == "mouse_move" and len(events[0]["steps"]) == len(calls)
+    assert out == "ok" and pointer.at == (700, 450)
+    assert len(pointer.calls) >= 4, "pointer must travel across the screen in multiple steps, not one jump"
+    assert len(events) == 1 and events[0]["kind"] == "mouse_move"
+    steps = events[0]["steps"]
+    assert len(steps) == len(pointer.calls) and steps == sorted(steps) and steps[-1] == [700, 450]
 
 
 def test_computer_control_guard_blocks_all_non_input_routes():
     forbidden = []
+    pointer = FakePointer((50, 50))
 
     def guard_subprocess(cmd, *args, **kwargs):
         argv = [str(x) for x in cmd]
@@ -71,12 +62,15 @@ def test_computer_control_guard_blocks_all_non_input_routes():
         if head == "hyprctl" and argv[:3] == ["hyprctl", "-j", "activeworkspace"]:
             return _done(json.dumps({"id": 1}))
         if head == "hyprctl" and argv[:3] == ["hyprctl", "-j", "cursorpos"]:
-            return _done(json.dumps({"x": 50, "y": 50}))
+            return _done(json.dumps({"x": pointer.at[0], "y": pointer.at[1]}))
         if head == "playerctl":
             return _done("firefox\tPlaying\n")
         if head == "wpctl" and "get-volume" in argv:
             return _done("Volume: 0.50\n")
-        if head in ("ydotool", "wtype"):
+        if head == "ydotool":
+            pointer.run(argv[1:])
+            return _done("ok")
+        if head == "wtype":
             return _done("ok")
         return _done("")
 
@@ -84,7 +78,7 @@ def test_computer_control_guard_blocks_all_non_input_routes():
     with mock.patch("subprocess.run", side_effect=guard_subprocess), \
             mock.patch("subprocess.Popen", side_effect=AssertionError("Popen must not run for computer control")), \
             mock.patch.object(window, "FOCUS_WAIT_S", 0.0), \
-            mock.patch.object(desktop, "mouse_move_smooth", side_effect=lambda x, y, **k: real_move(x, y, duration=0.0, start=(50, 50))):
+            mock.patch.object(desktop, "mouse_move_smooth", side_effect=lambda x, y, **k: real_move(x, y, duration=0.0)):
         assert hands.open_url_in_browser("https://www.youtube.com")[0] is True
         assert apps.switch_workspace({"number": 3}, {})[0] is True
         assert apps.move_to_workspace({"number": 4}, {})[0] is True

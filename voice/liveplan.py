@@ -202,11 +202,13 @@ def field_for(step, view):
     return rows[0] if len(rows) == 1 else None
 
 
-def question(view, recent, acted, words, over, left=(), miss=None):
+def question(view, recent, acted, words, over, left=(), miss=None, rules=()):
     said = [f"Window: {view.app}\n" + ("\n".join(view.lines()) or "nothing in it has a name")]
     typing = [row for row in fields(view) if "focused" in row.states]
     if typing:
         said.append("The keyboard is in " + (f'the field "{typing[0].text[:60]}"' if typing[0].text else "a field without a name"))
+    if rules:
+        said.append("Session rules to follow for this session: " + "; ".join(rules))
     if recent:
         said.append("Done lately, oldest first: " + "; ".join(recent))
     if acted:

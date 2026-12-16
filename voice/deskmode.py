@@ -228,15 +228,54 @@ def touch_by_hand(now=None):
     return touch(now=now, done=False)
 
 
-def hold(held, persona=None, now=None):
+def hold(held, persona=None, now=None, live_mode=None, muted=None):
     """Speech control, or a live session, is on (held) or over. Over, the mode ends with it at once."""
     def change(state, now):
         state["held"] = bool(held)
         if personas.valid(persona):
             state["persona"] = persona
+        if live_mode is not None:
+            state["live_mode"] = bool(live_mode) if held else False
+        elif not held:
+            state["live_mode"] = False
+        if muted is not None:
+            state["muted"] = bool(muted) if held else False
+        elif not held:
+            state["muted"] = False
         if not held:
             _gone(state, (state.get("line") or {}).get("id"))
-            state.update(until=now, line=None)
+            state.update(until=now, line=None, hearing=False, message=None)
+    return _change(change, now)
+
+
+def set_live_muted(muted, now=None):
+    """Updates the live-mode microphone mute flag in control.json."""
+    def change(state, now):
+        state["muted"] = bool(muted)
+        if muted:
+            state["hearing"] = False
+    return _change(change, now)
+
+
+def set_live_hearing(hearing, now=None):
+    """Updates whether live mode is currently hearing speech."""
+    def change(state, now):
+        want = bool(hearing)
+        if state.get("hearing") == want:
+            return False
+        state["hearing"] = want
+    return _change(change, now)
+
+
+def set_live_message(text, now=None):
+    """Shows a silent text message in the live pill (never spoken aloud)."""
+    clean_text = " ".join(str(text or "").split())[:240]
+
+    def change(state, now):
+        if not clean_text:
+            state["message"] = None
+        else:
+            state["message"] = {"text": clean_text, "at": now}
     return _change(change, now)
 
 
@@ -246,5 +285,5 @@ def end(now=None):
         if not state:
             return False
         _gone(state, (state.get("line") or {}).get("id"))
-        state.update(held=False, until=now, line=None)
+        state.update(held=False, live_mode=False, muted=False, hearing=False, until=now, line=None, message=None)
     return _change(change, now)

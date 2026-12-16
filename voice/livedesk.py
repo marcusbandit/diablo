@@ -107,13 +107,14 @@ class Voice:
 class Desk:
     """One session: the process, the words into it and the answers out of it."""
 
-    def __init__(self, check, command=None, env=None, open_mic=False):
+    def __init__(self, check, command=None, env=None, open_mic=True):
         self.check, self.ended, self.proc = check, None, None
         default_cmd = [reflex.python(), "-P", "-m", "voice.live", "run"] + (["--open-mic"] if open_mic else [])
         self.command = command or default_cmd
         self.env = env
         self.ready = threading.Event()
         self.answers, self.voices = {}, {}
+        self.audio_triggers = set()
         self.lock = threading.Condition()
         self.todo = queue.Queue()
         self.threads = []
@@ -138,6 +139,9 @@ class Desk:
                 continue
             if said.get("ready"):
                 self.ready.set()
+            if isinstance(said.get("audio_triggers"), list):
+                with self.lock:
+                    self.audio_triggers = {str(t) for t in said["audio_triggers"] if t}
             if said.get("line"):
                 with self.lock:
                     self.answers[said["line"]] = said
@@ -184,6 +188,10 @@ class Desk:
     def drop(self, line):
         self.voices.pop(line, None)
         self._send({"drop": line})
+
+    def trigger(self, kind):
+        if self.running():
+            self._send({"event": "audio_trigger", "kind": str(kind)})
 
     def run(self, job, *args):
         """Deals with a finished line beside the next one."""

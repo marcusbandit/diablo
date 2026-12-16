@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const load = (file, names) => new Function(readFileSync(new URL(`../../presence/${file}`, import.meta.url), "utf8").replace(/^\.pragma library$/m, "") + `\nreturn { ${names} };`)();
-const Desk = load("desk.js", "on, islandTakes, controlling, words, waits, cards, moves, hint, target");
+const Desk = load("desk.js", "on, isLiveMode, liveLabel, islandTakes, controlling, words, waits, cards, moves, hint, target");
 const Place = load("place.js", "answerSpot");
 
 test("the field is there while the mode is on, held or not yet run out", () => {
@@ -103,4 +103,16 @@ test("the field names a target only when there is no place for a ring", () => {
     assert.deepEqual({ ...Desk.target({ box: null, name: "printers", state: "seek" }) }, { name: "printers", state: "guess" });
     assert.deepEqual({ ...Desk.target({ box: null, name: "no video playing", state: "failed" }) }, { name: "no video playing", state: "hold" });
     assert.match(Desk.target({ box: null, name: "", state: "failed" }).name, /finish/i);
+    assert.deepEqual({ ...Desk.target({ box: null, name: "Rule: clap -> fullscreen", state: "notice" }) }, { name: "Rule: clap -> fullscreen", state: "guess" });
+});
+
+test("live mode hides Diablo cards and formats listening, muted, queued, and silent messages", () => {
+    assert.equal(Desk.isLiveMode({ live_mode: true, held: true }), true);
+    assert.equal(Desk.isLiveMode({ held: true }), false);
+    assert.equal(Desk.liveLabel({ live_mode: true, muted: false }, {}, 100000), "Listening");
+    assert.equal(Desk.liveLabel({ live_mode: true, muted: true }, {}, 100000), "Muted");
+    assert.equal(Desk.liveLabel({ live_mode: true, muted: false }, { queued: 3 }, 100000), "Listening · 3 queued");
+    assert.equal(Desk.liveLabel({ live_mode: true, muted: false, message: { text: "Background task done", at: 95 } }, {}, 100000), "Background task done");
+    assert.equal(Desk.liveLabel({ live_mode: true, muted: false, message: { text: "Old message", at: 80 } }, {}, 100000), "Listening");
+    assert.deepEqual(Desk.cards([{ id: "a", kind: "reply", at: 101 }], [], 100, 110, true), []);
 });

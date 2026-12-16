@@ -229,12 +229,25 @@ ShellRoot {
     // cursor's place right then, and stays there.
     property var desk: ({})
     property bool controlling: false
-    readonly property bool faceless: root.controlling && !root.floating
+    readonly property bool liveMode: Desk.isLiveMode(root.desk)
+    readonly property bool faceless: root.liveMode || (root.controlling && !root.floating)
     property var planted: null
     property var plantedIds: []
     property real deskNow: Date.now()
     onDeskChanged: root.judgeDesk()
     onAwakeChanged: root.judgeDesk()
+
+    function toggleLiveMute() {
+        const nextMuted = !(root.desk && root.desk.muted);
+        root.desk = Object.assign({}, root.desk, { muted: nextMuted });
+        if (root.testRun)
+            return;
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "http://127.0.0.1:8758/v1/ears/live/mute");
+        xhr.setRequestHeader("X-Diablo-Ears", "1");
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ toggle: true }));
+    }
 
     function judgeDesk() {
         root.deskNow = Date.now();
@@ -287,16 +300,19 @@ ShellRoot {
 
         style: theme
         shown: root.faceless
+        liveMode: root.liveMode
+        muted: !!root.desk?.muted
+        liveStatus: Desk.liveLabel(root.desk, root.live, root.deskNow)
         screen: root.screenNamed(Hyprland.focusedMonitor?.name ?? "") ?? root.cursorScreen
-        words: Desk.words(root.desk, root.deskNow, root.ears.state === "thinking")
+        words: root.liveMode ? "" : Desk.words(root.desk, root.deskNow, root.ears.state === "thinking")
         persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
-        // A control whose app does not say where it is gets no ring, so its name stands here.
         target: root.living ? Desk.target(root.live.ring) : null
-        hint: root.living ? Desk.hint(root.live.intro) : ""
-        hearing: root.ears.state === "listening"
-        working: root.ears.state === "thinking" || root.busy
+        hint: root.liveMode ? "" : (root.living ? Desk.hint(root.live.intro) : "")
+        hearing: root.liveMode ? (!!root.desk?.hearing && !root.desk?.muted) : (root.ears.state === "listening")
+        working: root.liveMode ? false : (root.ears.state === "thinking" || root.busy)
         taken: Desk.islandTakes(island.showing)
         still: root.still
+        onToggleMute: root.toggleLiveMute()
     }
 
     // A live session (voice/live.py): the ring on what his words are taken to mean, and the introduction's line.
@@ -742,7 +758,7 @@ ShellRoot {
     property string wordsShown: ""
     onWordsCardChanged: if (root.wordsCard)
         Qt.callLater(() => root.wordsShown = root.hubWords?.id ?? "")
-    readonly property var shown: root.faceless ? Desk.cards(root.answers, root.hubNeeds.filter(n => `${n.id}` !== pointing.question && !(`need-${n.id}` in root.dismissed)), root.desk?.since ?? 0, root.now)
+    readonly property var shown: root.faceless ? Desk.cards(root.answers, root.hubNeeds.filter(n => `${n.id}` !== pointing.question && !(`need-${n.id}` in root.dismissed)), root.desk?.since ?? 0, root.now, root.liveMode)
         : Cap.among(root.answers, root.wordsCard)
     // A card up in the field's mode waits for his pick: only then does it take the pointer.
     readonly property bool asked: root.faceless && root.shown.some(c => Desk.waits(c))

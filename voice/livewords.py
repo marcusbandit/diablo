@@ -166,7 +166,7 @@ class LiveWords:
         self._text, self._spoke, self._over, self._sent = "", False, False, False
         self._started, self._link, self._behind, self._handed = False, None, False, False
         self.keep = False
-        # A live session (voice/livedesk.py) is told the same blocks and words, the moment they are there.
+        self.outcome = ""
         self.desk = None
 
     def feed(self, block, speech=True, spoke=True):
@@ -233,7 +233,13 @@ class LiveWords:
         for wait in (0, RETRY_S, RETRY_S * 2):
             time.sleep(wait)
             try:
-                self._send(self.cfg, self.id, text, persona=self._said_to(text), section=self.section, over=True, noise=noise)
+                if self.outcome:
+                    try:
+                        self._send(self.cfg, self.id, text, persona=self._said_to(text), section=self.section, over=True, noise=noise, outcome=self.outcome)
+                    except TypeError:
+                        self._send(self.cfg, self.id, text, persona=self._said_to(text), section=self.section, over=True, noise=noise)
+                else:
+                    self._send(self.cfg, self.id, text, persona=self._said_to(text), section=self.section, over=True, noise=noise)
                 return
             except Exception as error:
                 log.debug("the hub has not kept the words yet: %s", error)
