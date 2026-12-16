@@ -40,7 +40,7 @@ def test_a_heading_the_reflex_left_out_still_names_the_page():
     """In a GTK 4 window nothing has a place, so a heading that says what a button says is left out of the elements."""
     def bare(name):
         view = page(*SIDE)
-        view.screen.tree = SimpleNamespace(items=[SimpleNamespace(kind="text", name=f"{name}\n"), *(SimpleNamespace(kind="button", name=one) for one in SIDE)])
+        view.screen.tree = SimpleNamespace(items=[SimpleNamespace(kind="text", name=f"{name}\n"), *(SimpleNamespace(kind=kind, name=one) for one in SIDE for kind in ("button", "text"))])
         return view
     made = talk(bare("Network"), Display=bare("Display"), Network=bare("Network"))
     made.say("open the display").wait(0.5)
@@ -111,7 +111,7 @@ def test_opus_may_ask_for_the_way_back_once_a_line():
 def test_this_one_is_what_the_pointer_is_on():
     made = talk(page("Display", "Sound"))
     made.eye.cursor = lambda: (20, 50)
-    assert made.say("click this one").pressed == ["Sound"]
+    assert made.say("click this one").wait(0.9).pressed == ["Sound"]
     made.eye.cursor = lambda: (500, 500)
     assert made.say("click this one", line="b").pressed == ["Sound"]
     assert made.mind.words == "click this one"
@@ -131,11 +131,11 @@ def test_two_of_a_name_get_numbers_and_he_says_which():
     made = two().say("open more")
     assert made.pressed == [] and made.ring.now == ("ties", [(10, 10), (10, 100)])
     made.eye.boxes = []
-    made.say("open more two")
+    made.say("open more two").wait(0.5)
     assert made.eye.boxes == [[10, 100, 50, 20]]
     made = two().say("open more")
     made.eye.boxes = []
-    assert made.say("the first one", line="b").eye.boxes == [[10, 10, 50, 20]]
+    assert made.say("the first one", line="b").wait(0.5).eye.boxes == [[10, 10, 50, 20]]
     made = two().say("open more").say("no", line="b")
     assert made.ring.now is None and made.say("two", line="c").pressed == []
     made = two().say("open more").wait(13)
@@ -144,14 +144,14 @@ def test_two_of_a_name_get_numbers_and_he_says_which():
 
 def test_opus_may_give_numbers_too():
     made = talk(page("Save as", "Save copy", "Display")).say("open the saved thing").answer("1 2")
-    assert made.ring.now[0] == "ties" and made.say("open the saved thing two").pressed == ["Save copy"]
+    assert made.ring.now[0] == "ties" and made.say("open the saved thing two").wait(0.5).pressed == ["Save copy"]
 
 
 def test_a_number_means_nothing_without_a_tie():
     assert talk(page("Display", "Sound")).say("two").pressed == []
 
 
-@pytest.mark.parametrize("what", ["key", "mouse"])
+@pytest.mark.parametrize("what", ["key", "mouse", "click"])
 def test_his_hand_on_the_keyboard_or_the_mouse_stops_it(what):
     made = talk(page("Display"))
     made.eye.hold = True
@@ -161,6 +161,106 @@ def test_his_hand_on_the_keyboard_or_the_mouse_stops_it(what):
     made.eye.held[0]()
     made.s.drain()
     assert made.wait(1).pressed == []
+
+
+def test_a_window_that_cannot_be_read_does_not_end_the_session():
+    made = talk(page("Display", thing("browser", "window")), browser=None)
+    made.say("go to the browser").wait(0.5)
+    assert made.s.view is None
+    assert made.say("not that", line="b").wait(0.3).pressed == ["browser", "the window before"] and made.s.ended is None
+
+
+def test_not_that_about_something_not_pressed_yet_leaves_what_was_done_before():
+    made = talk(page(*SIDE, heading="Network"), Sound=page(*SIDE, "Volume", heading="Sound"))
+    made.say("open sound").wait(0.5)
+    made.jev.silent = True
+    made.say("open the display", line="b").say("open the display no", line="b").say("open the display no not that", line="b").wait(1)
+    assert made.pressed == ["Sound"] and made.s.pending is None and not made.s.acts.last().undone
+    made.jev.silent = False
+    made.say("undo that", line="c").wait(0.5)
+    assert made.pressed == ["Sound", "Network"]
+
+
+def test_a_press_not_that_came_too_late_for_is_taken_back():
+    made = talk(page(*SIDE, heading="Network"), Display=page(*SIDE, "Scale", heading="Display"))
+    made.eye.hold = True
+    made.say("open the display")
+    made.say("open the display not that")
+    made.eye.hold = False
+    made.eye.view = made.eye.then["Display"]
+    made.s.post("pressed", made.s.acting, {"ok": True, "at": made.now, "ms": 5})
+    made.s.drain()
+    assert made.wait(0.5).pressed == ["Network"]
+
+
+def test_a_number_is_one_only_when_nothing_else_follows():
+    def two():
+        return talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)), "Sound")).say("open more")
+
+    for said in ("the one at the bottom", "to the bottom of it"):
+        made, text = two(), ""
+        for word in said.split():
+            text = f"{text} {word}".strip()
+            made.say(text, line="b", after=0.1)
+        assert made.wait(1).pressed == [], said
+    assert two().say("two and then", line="b").pressed == ["More"]
+    assert two().say("2", line="b", over=True).pressed == ["More"]
+
+
+def test_that_may_go_on():
+    made = talk(page("Display", "Sound"))
+    made.eye.cursor = lambda: (20, 20)
+    made.say("open that").say("open that sound page options", after=0.4).wait(1)
+    assert made.pressed == ["Sound"]
+    made = talk(page("Display", "Sound"))
+    made.eye.cursor = lambda: (20, 20)
+    assert made.say("open that").say("open that thing from before", after=0.4).wait(1).pressed == []
+
+
+def test_another_group_of_the_same_kind_is_left_alone():
+    def group(*on):
+        return page(*(thing(name, "radio", states=["checked"] if name in on else []) for name in ("Light", "Dark", "Small", "Big")))
+
+    made = talk(group("Light", "Small"), Big=group("Light", "Big"))
+    assert made.say("press big").wait(0.3).say("not that", line="b").wait(0.3).pressed == ["Big", "Small"]
+
+
+def test_numbers_count_as_done_for_the_ears():
+    made = talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)))).say("open more", over=True).wait(2)
+    assert made.told[-1]["acted"] is True and made.ring.now[0] == "ties"
+
+
+def test_one_undo_takes_one_thing_back():
+    made = talk(page(*SIDE), Display=page(*SIDE, "Scale"), Sound=page(*SIDE, "Volume"))
+    made.say("open the display").wait(0.5).say("open sound", line="b").wait(0.5)
+    asked = len(made.mind.asked)
+    made.say("undo", line="c").say("undo that", line="c", over=True).wait(1)
+    assert made.pressed == ["Display", "Sound", "Display"] and len(made.mind.asked) == asked
+    made.say("undo please go on", line="d").answer("back").wait(0.5)
+    assert sum(act.undone for act in made.s.acts.all) == 1
+
+
+def test_a_page_he_turned_down_is_no_way_back():
+    home, display, sound = page(*SIDE), page(*SIDE, "Scale", "Back"), page(*SIDE, "Volume", "Back")
+    made = talk(home, Display=display, Sound=sound, Back=home)
+    made.say("open the display").wait(0.5).say("not that", line="b").wait(0.5)
+    made.say("open sound", line="c").wait(0.5).say("not that", line="d").wait(0.5)
+    assert made.pressed == ["Display", "Back", "Sound", "Back"]
+
+
+def test_the_pointer_may_travel_while_he_says_this_one():
+    made = talk(page("Display", "Sound"))
+    made.eye.cursor = lambda: (20, 50)
+    made.say("click")
+    made.s.post("hand", "mouse")
+    made.say("click this one", after=0.1)
+    assert made.pressed == []
+    assert made.wait(1.2).pressed == ["Sound"]
+
+
+def test_taking_me_back_presses_the_windows_own_button_when_nothing_was_done():
+    made = talk(page("Back", "Letters")).say("take me back a page").answer("back").wait(0.3)
+    assert made.pressed == ["Back"]
 
 
 def test_the_last_ten_are_kept():

@@ -59,7 +59,7 @@ class Reading:
 
     def event(self, kind, code, value):
         if kind == EV_KEY and value == 1:
-            self.tell("mouse" if code >= 0x100 else "escape" if code == ESCAPE else "key")
+            self.tell("click" if code >= 0x100 else "escape" if code == ESCAPE else "key")
         elif kind == EV_REL and value:
             now = self.clock()
             if now - self.since > NUDGE_S:
@@ -71,7 +71,7 @@ class Reading:
 
 
 def watch(tell, stop):
-    """Runs until stop is set, telling tell("mouse" | "key" | "escape")."""
+    """Runs until stop is set, telling tell("mouse" | "click" | "key" | "escape")."""
     reading, held, scanned = Reading(tell), {}, 0.0
     poller = select.poll()
     while not stop.is_set():

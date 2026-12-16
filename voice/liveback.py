@@ -3,6 +3,7 @@
 Nothing in here presses anything. A way back is a control, a window or a scroll, and goes through the same guard and
 the same harmless check as any other press. What has no sure way back gets none: the session then says so."""
 
+from collections import Counter
 from dataclasses import dataclass
 
 from voice import hands
@@ -75,9 +76,11 @@ class Acts:
         if before is None:
             return None
         # A tab, a radio button, a row: the one that was chosen until then.
+        # It is off now: another group in the window has one that is on as well, and that one stays.
         for row in before.rows:
-            if row.kind == target.kind and row.text != target.text and any(state in CHOSEN for state in row.states):
-                return view.same(row)
+            now = view.same(row) if row.kind == target.kind and row.text != target.text and _chosen(row) else None
+            if now is not None and not _chosen(now):
+                return now
         # The page he was on often carries its name as a heading, and its name is on the list beside it.
         gone = _texts(before) - _texts(view)
         named = [row for row in view.rows if row.kind == target.kind and row.text != target.text and row.text in gone]
@@ -88,10 +91,19 @@ class Acts:
         for one in reversed(self.all):
             if one is act:
                 here = True
-            elif changed and here and one.kind == "press" and one.target.kind not in SWITCHES and one.after is not None and one.after.sign() == before.sign():
+            elif changed and here and not one.undone and one.kind == "press" and one.target.kind not in SWITCHES and one.after is not None and one.after.sign() == before.sign():
                 return view.same(one.target)
-        backs = [row for row in view.rows if " ".join(row.text.lower().split()) in BACKS]
-        return backs[0] if len(backs) == 1 else None
+        return button(view)
+
+
+def button(view):
+    """The window's own Back, when it has just one."""
+    backs = [row for row in view.rows if " ".join(row.text.lower().split()) in BACKS] if view else []
+    return backs[0] if len(backs) == 1 else None
+
+
+def _chosen(row):
+    return any(state in CHOSEN for state in row.states)
 
 
 def _address(view):
@@ -99,10 +111,10 @@ def _address(view):
 
 
 def _texts(view):
-    """Every plain text in the window. From the app's own list where there is one: the reflex leaves out a text that
+    """Every plain text in the window, counted, since a button's label may say what the heading says. From the app's own list where there is one: the reflex leaves out a text that
     says what a control says, and without places (GTK 4) that takes the page's heading too."""
     screen = getattr(view, "screen", None)
     items = getattr(getattr(screen, "tree", None), "items", None)
     if items is None:
-        return {e.text for e in getattr(screen, "elements", None) or [] if e.kind == "text"}
-    return {hands.clean(item.name) for item in items if item.kind == "text"}
+        return Counter(e.text for e in getattr(screen, "elements", None) or [] if e.kind == "text")
+    return Counter(hands.clean(item.name) for item in items if item.kind == "text")
