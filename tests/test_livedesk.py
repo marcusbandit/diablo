@@ -14,7 +14,7 @@ from voice import ears, livedesk, livewords, timeline
 BLOCK = np.full(1280, 0.5, dtype=np.float32)
 
 
-@pytest.mark.parametrize("line", ["Diablo, live.", "Milim, go live", "live session", "Diablo, start a live session please.", "Hey Diablo, live mode.",
+@pytest.mark.parametrize("line", ["Diablo, live.", "Diablo, live please.", "Milim, go live", "live session", "Diablo, start a live session please.", "Hey Diablo, live mode.",
                                   "Go live.", "start live mode", "Diablo, life."])
 def test_asking_for_it(line):
     assert livedesk.wanted(line)

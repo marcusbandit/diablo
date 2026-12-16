@@ -36,7 +36,7 @@ PLAIN = frozenset((
 _NAME = r"(?:(?:hey|hi|ok|okay)\W+)?(?:diablo|milim)\W+"
 WANTED = re.compile(
     rf"^\W*(?:{_NAME})?(?:(?:please|can you|could you|let's|lets)\W+)*(?:(?:start|begin|open|turn on|switch on|go into|enter) (?:(?:a|the|your) )?live(?: (?:session|mode|control))?|"
-    rf"(?:go )live|live (?:session|mode|control))(?:\W+(?:please|now|on))*\W*$|^\W*{_NAME}(?:go )?(?:live|life|alive)\W*$", re.I)
+    rf"(?:go )live|live (?:session|mode|control))(?:\W+(?:please|now|on))*\W*$|^\W*{_NAME}(?:go )?(?:live|life|alive)(?:\W+(?:please|now|on))*\W*$", re.I)
 AFTER_NAME = re.compile(r"^\W*(?:go )?(?:live|life|alive)(?:\W+(?:please|now|on))*\W*$", re.I)
 
 
