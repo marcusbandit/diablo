@@ -66,7 +66,7 @@ NO_SPEECH_S = 6.0
 LOOP_LISTEN_S = 30.0
 LOOP_TURN_MAX_S = 90
 LOOP_IDLE_S = 300.0
-LOOP, LIVE, STOP, CUT = "loop", "live", "stop", "cut"
+LOOP, LIVE_SESSION, STOP, CUT = "loop", "live", "stop", "cut"
 # An answer not back within this long is left thinking in the background, and the ears go
 # back to listening for his name: he can ask the next thing while Diablo still works.
 INLINE_WAIT_S = 1.5
@@ -1535,7 +1535,7 @@ def with_recent(desktop):
     return {**(desktop or {}), "recent": commands.recent_lines()}
 
 
-def early_local(words, loop=False):
+def early_local(words, loop=False, named=True):
     """The ears' own mode words, read on the words so far: "dictate" (also with its text),
     "speech control" from a turn, a bare "stop" inside speech control. They end the turn at the
     first pause, so the chime answers at once instead of after the full quiet: on a box whose
@@ -1545,7 +1545,7 @@ def early_local(words, loop=False):
         return {"local": "name"}
     if commands.wants_dictation(words):
         return {"local": "dictate"}
-    if not loop and livedesk.wanted(words):
+    if not loop and livedesk.wanted(words, named=named):
         return {"local": "live"}
     intent = commands.loop_intent(words, active=loop)
     if intent == ("stop" if loop else "start"):
@@ -1553,10 +1553,10 @@ def early_local(words, loop=False):
     return None
 
 
-def early_read(cfg, words, desktop, loop=False):
+def early_read(cfg, words, desktop, loop=False, named=True):
     """Jev on the words so far, for record()'s early end. None on any failure. desktop may be a
     callable, so a mode word never pays for reading the windows."""
-    local = early_local(words, loop)
+    local = early_local(words, loop, named=named)
     if local is not None or interviewing():
         return local
     if callable(desktop):
@@ -2792,7 +2792,7 @@ def again(result, cfg):
 def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lead=None, tl=None, window=None,
          in_loop=False, went=None):
     """One turn. True when Marcus cut the reply off with the name, so another turn follows,
-    LOOP when he asked for the voice loop, LIVE for a live session. in_loop: the turn is a break inside speech control,
+    LOOP when he asked for the voice loop, LIVE_SESSION for a live session. in_loop: the turn is a break inside speech control,
     so it takes speech control's caps and mode words, ending it or sending him away returns
     STOP, and the name alone again returns True, for another break.
 
@@ -2867,7 +2867,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         heard = record(mic, cfg, after, vad, start_audio=lead,
                        probe=lambda clip: transcribe(clip, cfg), hold=set_holding, tl=tl,
                        early=lambda words: None if (answer_to is not None or went is not None) and not opens_request(words) or goes_on(words) else
-                       early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop),
+                       early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop, named=not window and went is None),
                        judge=own, live=live_words(cfg, tl, slack=slack),
                        **({"no_speech_s": window} if window else {}))
         audio, spoke = heard
@@ -2971,9 +2971,9 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         tl.note(outcome="name again" if in_loop else "name alone, listening")
         tl.drop_live(noise=True)
         return True
-    if not quiet and not in_loop and livedesk.wanted(text):
+    if not quiet and not in_loop and livedesk.wanted(text, named=not window and went is None):
         tl.note(outcome="live session on")
-        return LIVE
+        return LIVE_SESSION
     if not quiet and commands.loop_intent(text) == "start":
         tl.note(outcome="speech control on")
         return LOOP
@@ -4291,7 +4291,7 @@ def carry_on(result, mic, settings, speaker, vad, detector, tap, dictation=None)
             mic.drain()
             result = voice_loop(mic, settings, speaker, vad, detector, tap, dictation)
             continue
-        if result == LIVE:
+        if result == LIVE_SESSION:
             mic.drain()
             result = live_loop(mic, settings, speaker, vad, detector, tap, dictation)
             continue

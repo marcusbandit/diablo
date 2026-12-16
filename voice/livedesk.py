@@ -37,6 +37,7 @@ _NAME = r"(?:(?:hey|hi|ok|okay)\W+)?(?:diablo|milim)\W+"
 WANTED = re.compile(
     rf"^\W*(?:{_NAME})?(?:(?:please|can you|could you|let's|lets)\W+)*(?:(?:start|begin|open|turn on|switch on|go into|enter) (?:(?:a|the|your) )?live(?: (?:session|mode|control))?|"
     rf"(?:go )live|live (?:session|mode|control))(?:\W+(?:please|now|on))*\W*$|^\W*{_NAME}(?:go )?(?:live|life|alive)\W*$", re.I)
+AFTER_NAME = re.compile(r"^\W*(?:go )?(?:live|life|alive)(?:\W+(?:please|now|on))*\W*$", re.I)
 
 
 def _ring_off(pid, path=None):
@@ -50,9 +51,11 @@ def _ring_off(pid, path=None):
         pass
 
 
-def wanted(text):
-    """Whether the whole line only asks for a live session: "Diablo, live"."""
-    return bool(WANTED.match(" ".join(str(text or "").split())))
+def wanted(text, named=False):
+    """Whether the whole line only asks for a live session: "Diablo, live". named: his name opened the line and is not
+    in its words, so a bare "live" asks for it too."""
+    text = " ".join(str(text or "").split())
+    return bool(WANTED.match(text) or named and AFTER_NAME.match(text))
 
 
 class Voice:
