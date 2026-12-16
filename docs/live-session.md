@@ -12,8 +12,8 @@ hand on the desktop moves. Each link waits for the one before it. From the last 
 click takes about 20 to 25 seconds. Skydive often clicks before the sentence is over.
 
 **What can be had.** The parts for a live session are already on the desktop box or one call away.
-Measured one by one, they add up to about 0.6 to 0.9 seconds from the word that settles it to the
-click, for anything on screen that has a name. Most clicks would land before the sentence ends.
+Measured one by one, they add up to about 0.6 to 1.1 seconds from the word that settles it to the
+click, usually 0.9, for anything on screen that has a name. Most clicks would land before the sentence ends.
 That should feel close to Skydive for opening, switching, selecting and scrolling.
 
 **What can't.** Skydive will stay ahead wherever the eyes matter more than the words: drawing,
@@ -149,7 +149,7 @@ computer voices. Nothing touched the live desktop.
 |---|---|---|
 | Streaming words: a word is over, to the word in text | 2 of 184 wrong | 0.43 s, 0.65 at p90 |
 | Jev, asked after every word, acting when 0.8 sure | 12 of 18 commands right at the end, 2 wrong clicks on the way, 0 of 6 lines of talk acted on | 0.16 s, 0.22 |
-| the same at 0.9 sure | 7 of 18 right | |
+| the same at 0.9 sure, the gate the design uses | 7 of 18 right, 1 wrong click on the way, 0 of 6 lines of talk acted on | the same |
 | Opus 5.5 at medium, small warm session, asked after every word | 24 of 24 right at the end, 1 wrong click on the way, 0 of 6 lines of talk acted on | 0.45 s, 0.47, longest 2.5 |
 | the same session writing a plan, first step | 8 goals | 1.4 s, up to 5.2 |
 | Reflex: guard and press | from docs/reflex.md | 0.02 s, 0.10 |
@@ -164,9 +164,10 @@ Three things follow:
   earlier. Its one wrong click was "open the display page, no wait, the account page", where anyone
   acting early would start with the display page. Today's 15 seconds come from the long road and the
   heavy session, not from the model.
-- **Together they meet the target for things with names.** The sum is 0.43 + 0.16 + 0.02 = 0.6 s when
-  Jev is sure, and 0.43 + 0.45 + 0.02 = 0.9 s when Opus decides. When every stage is slow at once it is
-  about 1.2 s.
+- **Together they meet the target for things with names.** Usually Opus decides: 0.43 + 0.45 + 0.02 = 0.9 s.
+  In about 4 of 10 commands Jev is sure enough to press first: 0.43 + 0.16 + 0.02 = 0.6 s. When Opus picks
+  something the ring was not on, the harmless check adds 0.16 s: 1.1 s. With every stage slow at
+  once it is about 1.4 s.
 
 **Where they can't.** Neither watches the screen. Reacting to a moving picture, dragging along a
 shape or finding a nameless icon needs a model that takes in video. Skydive is the one that does it
@@ -199,7 +200,8 @@ path of a click.
 
 - "Diablo, live", or a key. One rising sound, and the ring round the orb that speech control already
   has, in a colour of its own. While the ring is on, the microphone is open and no name is needed.
-- It ends on "stop", "I'm done", Escape twice, the lock, or five minutes with nothing said. The ring goes out
+- "Stop" first halts whatever is running or queued. Said when nothing is, it ends the session.
+- It also ends on "I'm done", Escape twice, the lock, or five minutes with nothing said. The ring goes out
   with a falling sound. Silence costs nothing, since no model is asked.
 - Only his voice counts. The live words already check who speaks before they send anything on.
 
@@ -209,7 +211,7 @@ path of a click.
 - Whisper reads the sentence again at each pause. If it disagrees on a word that mattered, that is
   treated as a correction.
 - This is the largest single delay. A reader with shorter chunks, or on the GPU, could cut it. That
-  comes after the first try, because it only matters if 0.6 to 0.9 s still feels slow.
+  comes after the first try, because it only matters if 0.9 s still feels slow.
 
 ### Deciding on half a sentence
 
@@ -219,6 +221,12 @@ Every new word goes to code, Jev and Opus at once.
 - **Jev** moves the ring. It may also press by itself, but only at 0.9 sure, when the label's own words were
   spoken and the step is easy to take back.
 - **Opus** answers with one of three things: a control, "wait", or "talk". It overrules Jev.
+- **Is it harmless?** The reflex's check stays, whoever picked. The moment the ring lands on a control, Jev is asked
+  if pressing it is harmless, so the answer is there before the press. The word lists and the guard
+  run as well. Anything but a clear yes means the ring waits and he presses it himself.
+
+One session answers one question at a time. A word that comes while Opus is answering waits up to 0.45 s more, so two
+warm sessions take turns.
 
 How early it may act depends on what the step does:
 
@@ -265,14 +273,15 @@ Opus or Jev has then picked it.
 |---|---|
 | 0.4 s after a word | the word, beside the cursor |
 | 0.6 s | a thin ring on the likely target. It slides when the guess changes |
-| 0.6 to 0.9 s | the ring fills and the control is pressed |
+| 0.6 to 1.1 s | the ring fills and the control is pressed |
 | the result shows | the ring fades. The next target already has its thin ring |
 
 - Presses use the app's own press action where there is one, so his pointer stays his. Only windows
   read as pixels need the real pointer.
 - Diablo does not speak during a session, unless he is asked something or is stuck. He stops the moment
   he is talked over.
-- The overlay that draws rings on the real screen exists and never takes a click (`presence/Pointing.qml`).
+- The overlay that draws rings on the real screen exists, and its rings let the pointer through
+  (`presence/Pointing.qml`). Option cards on the same overlay do take clicks, so none open during a session.
 
 ### His hand wins
 
@@ -288,8 +297,8 @@ one thing not to copy. The reflex notices the mouse today; noticing the keyboard
 | two or three fit | each gets a number, and he says the number, or says more |
 | 1.5 s after a press with no result | one new look and one new try by Opus, then it says what it sees |
 | the app is slow | the ring stays and waits for it, and his next words are still taken |
-| Jev is away | Opus decides alone, about 0.3 s slower |
-| Opus is away | Jev and code go on with named things, and the orb says so |
+| Jev is away | Opus picks, and answers the harmless question too, about 0.5 s slower |
+| Opus is away | Jev and code go on with the names Jev is sure of, and the orb says so |
 
 ## The alternatives
 
@@ -299,7 +308,7 @@ the subscription.
 | | Delay | Cost | GPU memory | What leaves the machine |
 |---|---|---|---|---|
 | **A. Tune today's path**: less silence, the reflex as a tool | 5 to 10 s, my estimate; 1.3 s for the fixed commands | as today, about $0.38 a desktop turn | none, 1.25 GB for pixel windows | as today |
-| **B. Live session on the box** (recommended) | 0.6 to 0.9 s, summed from parts | about $0.004 a question, $0.25 a minute of talk at one a second | none, 1.25 GB for pixel windows | words and names of controls to Anthropic, up to 12 labels to Jev |
+| **B. Live session on the box** (recommended) | 0.6 to 1.1 s, summed from parts | about $0.004 a question, $0.60 a minute of talk without a pause | none, 1.25 GB for pixel windows | his words and the names of controls, to Anthropic and to Jev at OpenRouter, up to 12 names a question for Jev |
 | **C. Gemini 4 Live with the reflex** | 1.3 s after the end of speech, [measured by Opensky](https://github.com/saadkamal/opensky) | [at most $0.025 a minute](https://ai.google.dev/gemini-api/docs/pricing) | none | **his voice and pictures of his screen** to Google |
 | **D. GPT-Live-1.1 with the reflex** | not found | [$0.05 a minute active, $0.02 on standby](https://developers.openai.com/api/docs/models/gpt-live-1.1), plus the model behind it | none | **his voice**, and screen text, to OpenAI |
 | **E. Skydive itself** | best there is | a Mac and a Business Premium seat | none | **voice and live video of that Mac** to OpenAI |
@@ -322,8 +331,8 @@ the subscription.
 keeps the reflex's safety rules, and most of it is already running. Its weakness is the eyes.
 
 **Quota.** A question is about 18,000 tokens, nearly all from the cache, and some 13,000 of them are
-Claude Code's own fixed part. At one question a second, a minute of steady talk costs less than one
-desktop turn costs today. How much of the weekly plan that is could not be measured cleanly beside his other work, so
+Claude Code's own fixed part. At two and a half words a second, a minute of talk without
+a pause is about 150 questions. That is $0.60, or one and a half of today's desktop turns. Silence is free. How much of the weekly plan that is could not be measured cleanly beside his other work, so
 step 1 logs it. Asking Opus only when Jev is unsure would cut it, at the price of a slower correction.
 
 ## What smooth means, in numbers
@@ -332,7 +341,7 @@ step 1 logs it. Asking Opus only when Jev is unsure would cut it, at the price o
 |---|---|---|---|
 | a word, to something moving on screen | about 0.5 s, the live words | 0.5 s, 0.8 at p90 | not published |
 | the settling word, to its ring on the target | never shown | 0.7 s, 1.0 at p90 | not published |
-| the settling word, to the first action | 20 to 25 s | 0.9 s, 1.3 at p90 | not published; 0.27 to 0.5 s from a picture to a click, in two tests |
+| the settling word, to the first action | 20 to 25 s | 0.9 s, 1.4 at p90 | not published; from a picture to a click under 0.27 s in one test, about 0.5 s in another |
 | actions begun before the sentence ends, when more follows | 0% | 60% or more | "often" |
 | one step to the next | about 7.5 s | 0.6 s, 1.0 at p90 | 0.2 s on Fastest, by their figure |
 | longest stretch with nothing changing on screen while he waits | many seconds | 1 s | not published |
@@ -354,12 +363,11 @@ Each step ends with something to try, and stays off by default until he says oth
 
 1. **Feel it.** "Diablo, live" opens a session on the front window. Words beside the cursor, a ring that
    follows them, and a press the moment it is settled. Named controls, tabs and "scroll down". Code, Jev
-   and Opus as above. "Stop", "no" and Escape twice. Mouse and lock stop it. Only apps that list their
+   and Opus as above. "Stop", "no" and Escape twice, with the counter that drops late clicks. Mouse and lock stop it. Only apps that list their
    controls, and only easy steps. A short introduction shows what to say and how to stop. The replay test
    and the timing log come with it, so the first evening of use gives real numbers.
    *Go on if the settling word to the press is under 1.3 s for real speech.*
-2. **"No, the other one."** The last ten actions, undo, the counter that drops late clicks, the control
-   under the pointer, the keyboard as a stop, and numbers on targets that tie.
+2. **"No, the other one."** The last ten actions, undo, the control under the pointer, the keyboard as a stop, and numbers on targets that tie.
 3. **Real apps and scrolling.** What the reflex lacks, below. Every later step rests on it.
 4. **Thinking ahead.** The planner, steps that run while the rest is written, typing.
 5. **Windows without a list.** The pixel reader kept warm in a small service that lets go of the GPU
@@ -400,9 +408,11 @@ stays under 0.7 s. Pop-up menus need their own work, since they are often a sepa
 ## Decisions for Marcus
 
 1. **Build step 1?** Nothing starts before a yes.
-2. **May the names on screen go to Opus all through a session?** Today Opus gets a window's text only when it
-   asks for it. A session would send the names of the front window's controls with each
-   question. Field contents and passwords stay out. B does not work without this.
+2. **May his words and the names on screen go out all through a session?** To two companies: Anthropic for
+   Opus, and OpenRouter for Jev. Today Opus gets a window's text only when it asks for it, and the reflex
+   sends Jev at most 8 names a step. A session would send half sentences as they are spoken, with the names of
+   the front window's controls to Opus and up to 12 of them to Jev. Field contents and
+   passwords stay out. B does not work without this.
 3. **May it act before the sentence ends?** Only on steps that are easy to take back. It is most of the
    feeling, and it means a wrong page now and then. I recommend yes.
 4. **May voice or screen pictures ever go to a cloud model?** C, D and E need it. B does not, and the
