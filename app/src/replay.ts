@@ -20,6 +20,24 @@ export function replayer(deps: ReplayDeps) {
     listeners.forEach((fn) => fn());
   };
 
+  const start = (key: string | null, text: string, persona: string | null, reopen: boolean) => {
+    const mine = ++run;
+    set({ key, failed: false, reopen });
+    void deps
+      .play(text, persona)
+      .catch((): Played => "failed")
+      .then((how) => {
+        if (mine !== run) return;
+        const owed = now.reopen;
+        set(how === "failed" && key !== null ? { key, failed: true, reopen: false } : REPLAY_IDLE);
+        if (owed) deps.openMic();
+      });
+  };
+  const drop = () => {
+    run++;
+    if (now !== REPLAY_IDLE) set(REPLAY_IDLE);
+  };
+
   return {
     get: () => now,
     subscribe(fn: () => void) {
@@ -28,25 +46,19 @@ export function replayer(deps: ReplayDeps) {
     },
     tap(key: string, text: string, persona: string | null) {
       if (now.key === key && !now.failed) return deps.hush();
-      const mine = ++run;
-      const reopen = deps.pauseMic() || now.reopen;
-      set({ key, failed: false, reopen });
-      void deps
-        .play(text, persona)
-        .catch((): Played => "failed")
-        .then((how) => {
-          if (mine !== run) return;
-          const owed = now.reopen;
-          set(how === "failed" ? { key, failed: true, reopen: false } : REPLAY_IDLE);
-          if (owed) deps.openMic();
-        });
+      start(key, text, persona, deps.pauseMic() || now.reopen);
+    },
+    take(text: string, persona: string | null) {
+      if (!now.reopen) {
+        drop();
+        return false;
+      }
+      start(null, text, persona, true);
+      return true;
     },
     shut() {
       if (now.reopen) set({ ...now, reopen: false });
     },
-    drop() {
-      run++;
-      if (now !== REPLAY_IDLE) set(REPLAY_IDLE);
-    },
+    drop,
   };
 }

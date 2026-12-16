@@ -26,5 +26,5 @@ export function useReplay(mic: { pause: () => boolean; reopen: () => void }) {
     [replay],
   );
 
-  return { ...now, tap: replay.tap, shut: replay.shut, drop: replay.drop };
+  return { ...now, tap: replay.tap, take: replay.take, shut: replay.shut, drop: replay.drop };
 }

@@ -94,6 +94,26 @@ describe("hearing a coach phrase again", () => {
     expect(replay.get().key).toBeNull();
   });
 
+  test("a new line said over a replay still hands the microphone back, after the line", async () => {
+    const { replay, heard, mic, end } = page(true);
+    replay.tap("a", "One", null);
+    expect(replay.take("A hint.", "diablo")).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(heard.at(-1)).toEqual(["A hint.", "diablo"]);
+    expect(replay.get()).toMatchObject({ key: null, reopen: true });
+    expect(mic.opened).toBe(0);
+    await end("played");
+    expect(mic.opened).toBe(1);
+  });
+
+  test("a new line with no microphone owed is left to the ordinary voice", () => {
+    const { replay, heard } = page();
+    replay.tap("a", "One", null);
+    expect(replay.take("A hint.", null)).toBe(false);
+    expect(heard).toHaveLength(1);
+    expect(replay.get().key).toBeNull();
+  });
+
   test("when the question moves on the sound plays out and the microphone stays closed", async () => {
     const { replay, mic, end } = page(true);
     replay.tap("a", "One", null);

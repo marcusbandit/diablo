@@ -26,16 +26,23 @@ import java.util.concurrent.Executors
 object Aloud {
   enum class Phase { IDLE, WAITING, SPEAKING }
 
-  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. */
   enum class Heard { PLAYED, STOPPED, FAILED }
 
+  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. */
   class Reply(val id: Long, val text: String, val persona: String?, val asked: Long, private var over: ((Heard) -> Unit)? = null) {
     internal var made: Made? = null
+    internal var making = false
     internal val again = over != null
 
     internal fun ended(how: Heard) {
       over?.invoke(how)
       over = null
+    }
+
+    internal fun handOn(next: Reply, how: Heard) {
+      val mine = over ?: return
+      over = null
+      next.over = { mine(how) }
     }
   }
 
@@ -146,7 +153,7 @@ object Aloud {
     next(app)
   }
 
-  private fun holds(line: Reply, asked: Reply) = line.id <= 0 && line.persona == asked.persona && Spoken.words(asked.text) in Spoken.words(line.text)
+  private fun holds(line: Reply, asked: Reply) = line.id <= 0 && line.persona == asked.persona && Spoken.words(asked.text) == Spoken.words(line.text)
 
   private fun watchTalk(app: Context) {
     if (talkWatched) return
@@ -186,6 +193,8 @@ object Aloud {
     current = reply
     show(app)
     reply.made?.let { return begin(app, reply, it) }
+    if (reply.making) return
+    reply.making = true
     voice.execute {
       val made = try {
         make(app, reply)
@@ -194,8 +203,9 @@ object Aloud {
         null
       }
       main.post {
-        if (current !== reply) return@post
+        reply.making = false
         reply.made = made
+        if (current !== reply) return@post
         if (made != null) return@post begin(app, reply, made)
         // The low note says the reply is there to read.
         if (Spoken.words(reply.text).isNotEmpty()) {
@@ -269,6 +279,8 @@ object Aloud {
     current = null
     release(app)
     show(app)
+    val after = queue.firstOrNull()
+    if (how != Heard.STOPPED && reply != null && reply.again && after != null && after.id <= 0 && !after.again) reply.handOn(after, how)
     reply?.ended(how)
     next(app)
   }

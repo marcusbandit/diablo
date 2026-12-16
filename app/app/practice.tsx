@@ -229,8 +229,7 @@ export default function PracticeRoom() {
     return ok;
   };
   const speak = (words: string, persona: string | null) => {
-    replay.drop();
-    ears.say(words, persona ?? who ?? null);
+    if (!replay.take(words, persona ?? who ?? null)) ears.say(words, persona ?? who ?? null);
   };
   const say = (reply: string, persona: string | null) => {
     const words = toSay(io, can, reply);

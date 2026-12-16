@@ -89,6 +89,7 @@ const set = (on: boolean) => {
 };
 let turn = 0;
 const clipOf = clipCache((text, persona) => engine.speech(text, persona));
+let coming: { text: string; persona: string | null } | null = null;
 
 const end = (how: Played) => {
   const done = over;
@@ -105,16 +106,24 @@ const end = (how: Played) => {
   done?.(how);
 };
 
-const hush = () => end("stopped");
+const stopSound = () => end("stopped");
+const hush = () => {
+  coming = null;
+  stopSound();
+};
+const reached = (text: string) => {
+  if (coming?.text === text) coming = null;
+};
 
 function say(text: string, persona: string | null): Promise<Played> {
-  hush();
+  stopSound();
   const mine = turn;
   const played = new Promise<Played>((done) => (over = done));
   const ended = (how: Played) => () => void (mine === turn && end(how));
   set(true);
   void clipOf(text, persona).then((wav) => {
     if (mine !== turn) return;
+    reached(text);
     if (!wav) return end("failed");
     url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
     const next = new Audio(url);
@@ -126,10 +135,19 @@ function say(text: string, persona: string | null): Promise<Played> {
   return played;
 }
 
+async function replay(text: string, persona: string | null): Promise<Played> {
+  const how = await say(text, persona);
+  if (how !== "stopped" && coming) await say(coming.text, coming.persona);
+  return how;
+}
+
 export const ears: Ears = {
   can: { hear: typeof AudioContext !== "undefined", say: typeof Audio !== "undefined" },
-  say: (text, persona) => void say(text, persona),
-  replay: say,
+  say: (text, persona) => {
+    coming = { text, persona };
+    void say(text, persona);
+  },
+  replay,
   hush,
   saying: {
     subscribe: (fn) => {
