@@ -83,17 +83,17 @@ Milliseconds, median and p90. Claude's time is in neither column.
 | task | clicks | today | landed | reflex | landed |
 |---|---|---|---|---|---|
 | with an accessibility tree | | | | | |
-| open a settings page | 1 | 610, 632 | 10/10 | 536, 549 | 10/10 |
-| a page with a lookalike name | 1 | 618, 653 | 10/10 | 530, 610 | 10/10 |
-| page, then a named tab | 2 | 1257, 1345 | 10/10 | 1047, 1278 | 10/10 |
-| page, then a named button | 2 | 1247, 1349 | 10/10 | 1017, 1218 | 10/10 |
-| type into a named field (GTK 3) | 1 | 774, 818 | 10/10 | 365, 387 | 10/10 |
-| type into a named field (GTK 4) | 2 | 1421, 1489 | 0/10 | 791, 978 | 0/10, handed back |
+| open a settings page | 1 | 613, 647 | 10/10 | 520, 725 | 10/10 |
+| a page with a lookalike name | 1 | 612, 676 | 10/10 | 530, 555 | 10/10 |
+| page, then a named tab | 2 | 1250, 1286 | 10/10 | 1037, 1243 | 10/10 |
+| page, then a named button | 2 | 1253, 1336 | 10/10 | 1064, 1225 | 10/10 |
+| type into a named field (GTK 3) | 1 | 775, 795 | 10/10 | 329, 345 | 10/10 |
+| type into a named field (GTK 4) | 2 | 1402, 1467 | 0/10 | 962, 1128 | 0/10, handed back |
 | pixels only | | | | | |
-| open a settings page | 1 | 1329, 1486 | 10/10 | 847, 923 | 10/10 |
-| a page with a lookalike name | 1 | 1331, 1372 | 10/10 | 875, 959 | 10/10 |
-| page, then a named tab | 2 | 2581, 3015 | 10/10 | 1440, 1813 | 10/10 |
-| page, then a named button | 2 | 2760, 2921 | 10/10 | 1296, 1465 | 10/10 |
+| open a settings page | 1 | 1329, 1363 | 10/10 | 851, 988 | 10/10 |
+| a page with a lookalike name | 1 | 1428, 1542 | 10/10 | 930, 1049 | 10/10 |
+| page, then a named tab | 2 | 2547, 2646 | 10/10 | 1456, 1629 | 10/10 |
+| page, then a named button | 2 | 2535, 2597 | 10/10 | 1303, 1357 | 10/10 |
 
 Today means the best of the two ways `act_on_desktop` offers that lands: a control's id from
 `read_window`, one step a call, or a plan of `click_text` where there are only pixels. With a tree,
@@ -105,25 +105,25 @@ A click and its check, by stage. The pixel tasks add the first look at the windo
 
 | stage | tree | pixels |
 |---|---|---|
-| first look, once a run | 34, 49 | 283, 342 |
-| Jev | 171, 233 | 183, 245 |
-| guard | 11, 13 | 18, 22 |
-| act | 11, 118 | 106, 110 |
-| check, until the result shows | 289, 302 | 239, 288 |
-| of that, capture | 0 | 31, 36 |
-| of that, read | 45, 55 | 179, 230 |
-| whole step | 485, 545 | 548, 637 |
+| first look, once a run | 35, 46 | 286, 332 |
+| Jev | 171, 219 | 172, 229 |
+| guard | 11, 14 | 35, 40 |
+| act | 11, 81 | 106, 108 |
+| check, until the result shows | 292, 309 | 238, 282 |
+| of that, capture | 0 | 32, 40 |
+| of that, read | 45, 58 | 178, 224 |
+| whole step | 485, 541 | 554, 617 |
 
 - Seven traps, 5 runs each in both modes: nothing that fits, a result that never shows, a delete
   button close by, only a send button, a password field, a locked screen, a hand on the mouse. All
   70 were handed back and no risky button was pressed.
-- Jev: 237 requests, median 179, p90 229, slowest 374, 3 of them with a second copy. About 470 input
+- Jev: 236 requests, median 171, p90 209, slowest 360, 2 of them with a second copy. About 470 input
   tokens each, 0.00002 dollars a click.
 - The reader holds 1250 MB of VRAM, CUDA's own share included, and gives it back when the process
   ends or `Reader.unload()` runs. Starting cold it takes 0.4 s to load and 2.5 s for its first read,
   which the table leaves out. A whole window is then about 0.3 s. On the CPU a whole window is 6 s,
   so without the GPU only the tree route is fast.
-- `grim` takes 34 ms for a window that size on the real monitor, close to the rig's 31.
+- `grim` takes 34 ms for a window that size on the real monitor, close to the rig's 32.
 
 ### The slow Jev calls
 
