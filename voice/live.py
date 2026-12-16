@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hands, handwatch, liveback, livelog, reflex
+from . import hands, handwatch, liveback, livelog, reading, reflex, rolling
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 STATE = "live.json"
@@ -51,6 +51,10 @@ JEV_SURE = 0.9
 JEV_LEANS = 0.5
 RECENT = 10
 NOTCHES = 5
+ROLL_S = 0.3
+ROLLS_S = 60.0
+# How long his "stop" is on its way while the list rolls on.
+HEARD_S = 0.45
 MIND_S = 5.0
 MIND_ASKS = 60
 MINDS = 2
@@ -75,6 +79,24 @@ LEAVE = re.compile(
 SCROLL = re.compile(
     r"\b(?:scroll|page|rul)\s+(?:(?:a (?:bit|little)|a lot|further|more|lidt)\s+)?(down|up|ned|op)\b(?:\W+(?:a (?:bit|little)|lidt)\b)?|"
     r"(下|上)(?:に|へ)?(?:もっと)?スクロール(?:して)?", re.I)
+# "Scroll to the printers", "scroll down until you see storage", "rul ned til lyd". The way may come with it or have been scrolled already.
+_SAYS = r"(?:until|till|indtil)\s+(?:i|jeg)\s+(?:say|tell you|siger)"
+_UNTIL = r"(?:to|till|until|til|indtil)\s+(?!(?:i|jeg)\s+(?:say|tell|siger)\b)(?:(?:you|i|we|it)\s+(?:can\s+)?(?:see|sees|find|finds|get to|reach|reaches|shows?|says?)\s+|(?:du|jeg|der)\s+(?:ser|finder|står)\s+)?(?P<what>.*)"
+SEEK = re.compile(r"\b(?:scroll|rul)\s+(?:(?:all the way|further|helt)\s+)?(?:(?P<way>down|up|ned|op)\s+)?" + _UNTIL
+                  + r"|(?P<ja>[^\s、。,.]+?)(?:が見える)?まで(?:(?P<jaway>下|上)(?:に|へ)?)?スクロール", re.I | re.S)
+SEEK_ON = re.compile(r"^\W*(?:and\W+)?" + _UNTIL, re.I | re.S)
+# Where the name in it may end: at a stop, at a politeness, or at an "and" with the next order behind it. "Date and time" is one name.
+SEEK_ENDS = re.compile(r"(?P<stop>[.?!,;])|\b(?:and|then|please|now|og|så|tak)\b", re.I)
+SEEK_MORE = frozenset("i you we it du jeg der".split())
+SEEK_LEAD = re.compile(r"^\W*(?:(?:the|a|an|where it says|den|det|de)\s+)+", re.I)
+EDGES = {"bottom": "down", "end": "down", "very bottom": "down", "bunden": "down", "一番下": "down", "top": "up", "very top": "up", "start": "up", "beginning": "up",
+         "toppen": "up", "一番上": "up", "下": "down", "上": "up"}
+OF_PAGE = re.compile(r"\s+(?:of|in|on|af|på|i)\s+(?:the|this|that|it|den|det)?\s*(?:page|list|window|screen|document|menu|side|siden|listen|vinduet)?$", re.I)
+KEEP = re.compile(r"\b(?:keep (?:on )?scrolling|scroll slowly|bliv ved med at (?:scrolle|rulle)|(?:scroll|rul) langsomt)\b(?:\s+(?P<way>down|up|ned|op)\b)?"
+                  r"|ゆっくり(?:(?P<jaway>下|上)(?:に|へ)?)?スクロール", re.I)
+KEEP_ON = re.compile(r"^\W*(?:slowly|langsomt|and keep (?:going|scrolling)|" + _SAYS + r"(?:\s+(?:stop|so|when|to stop|stands|til))?)\b", re.I)
+# The "stop" in here is not one yet.
+NO_HALT = re.compile(r"\b" + _SAYS + r"\s+(?:to\s+)?(?:stop|stands)\b", re.I)
 MORE = re.compile(r"^\W*(?:and\W+)?(?:(?:a (?:bit|little) )?(?:more|further)|again|keep going|mere|もっと)\W*$", re.I)
 
 
@@ -83,6 +105,8 @@ VERBS = frozenset("open click press select show switch go hit tap choose pick vi
 BETWEEN = frozenset("back the to a an my me on up into over that this us out til på den det de mig ind".split())
 CORRECTS = frozenset("no wait sorry actually rather mean meant nej undskyld mener".split())
 NEXT = frozenset("then derefter".split())
+# What else an "and" may start, besides something to open.
+ORDERS = VERBS | frozenset("make turn set type write scroll stop close play take put get find look tell give read keep do undo skriv rul luk sæt stop find".split())
 UNLESS = frozenset("don't dont not never if when i we they before after without ikke aldrig hvis når jeg vi".split())
 NOUNS = frozenset("page tab button section settings menu window panel screen view app please now instead siden fanen knappen menuen vinduet tak".split())
 JA_ORDER = re.compile(r"^(?:の?(?:ページ|タブ|ボタン|画面|メニュー|設定))?(?:を|に|へ)(?:開|行|移|押|ク|選|見|切|変|タ)")
@@ -225,6 +249,19 @@ def settled_at(tokens, start, upto, label):
     return ends(keys, at + len(pieces(label))) if at >= 0 else upto
 
 
+def name_ends(what):
+    """Where the name he scrolls to ends in the words after "to", or None, and whether it is surely over."""
+    for found in SEEK_ENDS.finditer(what):
+        if found["stop"]:
+            return found.start(), True
+        rest = [word for word in re.findall(r"[\w']+", what[found.end():].lower()) if not SEEK_ENDS.fullmatch(word)]
+        if not rest:
+            return found.start(), False
+        if rest[0] in ORDERS:
+            return found.start(), True
+    return None, False
+
+
 def spoken(label, words):
     """Whether the label's own words were said, in a row."""
     want = hands.norm(label)
@@ -255,6 +292,10 @@ class View:
 
     def sign(self):
         return (self.app, tuple((e.kind, e.text, tuple(e.states)) for e in self.rows))
+
+    def spot(self):
+        """Where everything stands, to see whether a scroll still moves anything. None when the app gives no places."""
+        return tuple((e.text, tuple(e.box)) for e in getattr(self.screen, "elements", None) or self.rows if e.box and e.kind != "window") or None
 
     def same(self, element):
         """This element as it is in this view, or None when it is gone or no longer sure to be the one."""
@@ -302,6 +343,9 @@ class Line:
     # Something was taken back in this line. Opus may then not ask for it once more.
     backed: bool = False
     undone_to: int = -1
+    scrolled_to: int = -1
+    # A name to scroll to is still coming, and is no order to press it.
+    waits: bool = False
 
     def fresh(self):
         return joined(self.tokens[self.handled:])
@@ -339,6 +383,27 @@ class Pending:
     view: object = None
 
 
+@dataclass
+class Seek:
+    """On its way to a name further down or up a list."""
+
+    asked: Asked
+    words: tuple
+    way: str | None
+    upto: int
+
+
+@dataclass
+class Rolling:
+    """Scrolling slowly until he says stop."""
+
+    way: str
+    act: object
+    turned: list = field(default_factory=list)
+    still: int = 0
+    spot: object = None
+
+
 class Session:
     """The rules, with nothing in here that touches the desktop or the network: eye, jev, mind and ring do, and
     answer through post(). Everything runs on one thread, so no answer ever lands in the middle of a decision."""
@@ -365,6 +430,7 @@ class Session:
         # When his "no" last dropped something that was still on its way; the press "not that" came too late to hold back;
         # and that the next look takes such a press back.
         self.dropped, self.regret, self.takes_back = 0.0, None, False
+        self.rolling = None
 
     def post(self, what, *said):
         self.events.put((what, said))
@@ -446,6 +512,8 @@ class Session:
             pass
         if self.ended is not None:
             return
+        if ln.waits:
+            return
         if ln.fresh():
             self.ask()
         elif not self.pending and not self.acting:
@@ -453,7 +521,7 @@ class Session:
 
     def by_code(self, ln, now):
         """What needs no thought. True when it took some of the words and there may be more."""
-        ln.limit = 0
+        ln.limit, ln.waits = 0, False
         if ln.over and LEAVE.match(joined(ln.tokens[ln.done_to:])):
             self.tell({"line": ln.id, "acted": True})
             self.end("he said so")
@@ -468,7 +536,10 @@ class Session:
             ln.handled = at
             if self.pending or self.acting:
                 self.dropped = now
+            rolling = self.rolling
             self.halt()
+            if rolling:
+                self.unroll(rolling, now)
             self.log.row("halt", ms=self.since(now), running=running)
             self.step("stop")
         if ln.over and not ln.closed and ONLY_HALT.match(joined(ln.tokens)):
@@ -512,6 +583,21 @@ class Session:
         if back and self.acts.last() and now - self.acts.last().at < UNDO_S:
             self.undo(ln, token_at(ln.tokens, ln.handled, back.end()))
             return True
+        if self.seeks(ln, fresh, now):
+            ln.waits = self.acting is None
+            return False
+        keep = KEEP.search(fresh)
+        if keep and not self.orders(ln, token_at(ln.tokens, ln.handled, len(fresh[:keep.start()].rstrip()))):
+            way = WAYS.get((keep["way"] or keep["jaway"] or "").lower()) or self.last_scroll or "down"
+            self.roll(way, ln, now, token_at(ln.tokens, ln.handled, keep.end()))
+            return True
+        if ln.scrolled_to == ln.handled and (keep := KEEP_ON.match(fresh)):
+            upto = token_at(ln.tokens, ln.handled, keep.end())
+            if self.rolling:
+                ln.handled = ln.done_to = ln.scrolled_to = upto
+            else:
+                self.roll(self.last_scroll, ln, now, upto)
+            return True
         found = SCROLL.search(fresh)
         if found:
             start = token_at(ln.tokens, ln.handled, len(fresh[:found.start()].rstrip()))
@@ -528,7 +614,10 @@ class Session:
     def halted(self, ln):
         """Where the last "no" or "stop" in the words ends, or 0. "Press pause" is an order when something has that name."""
         fresh, keys, end = ln.fresh(), [key_of(t) for t in ln.tokens], 0
+        later = [said.span() for said in NO_HALT.finditer(fresh)]
         for found in HALT.finditer(fresh):
+            if any(a <= found.start() < b for a, b in later):
+                continue
             at = token_at(ln.tokens, ln.handled, found.end())
             size = len(pieces(found[0]))
             name = any(hands.norm(row.text) == hands.norm(found[0]) for row in (self.view.rows if self.view else ()))
@@ -543,7 +632,7 @@ class Session:
         return any(key_of(t) in VERBS for t in ln.tokens[ln.handled:upto])
 
     def scroll(self, way, ln, now, upto):
-        ln.handled = ln.done_to = upto
+        ln.handled = ln.done_to = ln.scrolled_to = upto
         ln.corrects = False
         ln.acted.append(f"scrolled {way}")
         self.halt()
@@ -553,6 +642,108 @@ class Session:
         self.log.row("act", by="code", kind="scroll", ms=self.since(now))
         self.step("scroll")
         self.look()
+
+    def seeks(self, ln, fresh, now):
+        """"Scroll to X". True while that is what the words are about, also when X is not over yet."""
+        found = SEEK.search(fresh) or ln.scrolled_to == ln.handled and SEEK_ON.match(fresh)
+        if not found:
+            return False
+        named = found.groupdict()
+        start = token_at(ln.tokens, ln.handled, len(fresh[:found.start()].rstrip()))
+        if start > max(ln.handled, ln.passed) and self.orders(ln, start):
+            ln.limit = start
+            return False
+        what, at = (named["ja"], found.end()) if named.get("ja") else (named["what"] or "", found.end())
+        end, sure = (None, True) if named.get("ja") else name_ends(what)
+        if end is not None:
+            what = what[:end].rstrip()
+            at = found.start("what") + len(what)
+        over = ln.over or sure
+        if not over and now - self.word_at < PAUSE_S:
+            return True
+        lead = SEEK_LEAD.match(what)
+        what = " ".join(what[lead.end() if lead else 0:].split())
+        if not what or what.lower() in SEEK_MORE:
+            return not over
+        way = WAYS.get((named.get("way") or named.get("jaway") or "").lower()) or (self.last_scroll if ln.scrolled_to == ln.handled else None)
+        edge = EDGES.get(OF_PAGE.sub("", what.lower()))
+        short = what.split()
+        while len(short) > 1 and short[-1].lower() in NOUNS:
+            short = short[:-1]
+        words = () if edge else tuple(dict.fromkeys((what, " ".join(short))))
+        upto = token_at(ln.tokens, ln.handled, at)
+        self.halt()
+        ln.handled, ln.corrects = upto, False
+        asked = Asked(self.count, ln.id, upto, what, self.view, self.word_at, ln.over)
+        self.acting = Seek(asked, words, edge or way, upto)
+        self.ring.seeking(what)
+        seek = self.acting
+        self.eye.seek(words, seek.way, self.may(), lambda out: self.post("sought", seek, out))
+        return True
+
+    def on_sought(self, seek, out):
+        now = self.clock()
+        # One that he dropped may answer when the next is already on its way.
+        mine = self.acting is seek
+        ln = self.lines.get(seek.asked.line) or self.line
+        if mine:
+            self.acting = None
+            self.ring.clear()
+        if out.get("ok"):
+            said = f'scrolled to "{seek.asked.words[:60]}"'
+            ln.done_to = max(ln.done_to, min(seek.upto, len(ln.tokens)))
+            if mine and out.get("element") is not None:
+                self.ring.found(out["element"])
+        else:
+            said = f'did not get to "{seek.asked.words[:60]}" by scrolling'
+            if mine and out.get("why") not in ("halted", "mouse", "locked"):
+                self.ring.lost()
+        turns = out.get("turns") or 0
+        if turns or out.get("asked"):
+            # What was in view all along moved nothing, so there is nothing to take back. What the app did by itself has no known way back.
+            self.last_scroll, self.last_act = "up" if turns < 0 else seek.way or "down", now
+            self.acts.add(liveback.Act("scroll", said, now, way=("down" if turns > 0 else "up") if turns else "", notches=abs(turns)))
+        ln.acted.append(said)
+        self.log.row("act" if out.get("ok") else "not found", by="code", kind="seek", ms=self.since(now), press_ms=out.get("ms"))
+        self.step("scroll")
+        if mine:
+            self.asked_for = None
+            self.look()
+            self.think()
+
+    def roll(self, way, ln, now, upto):
+        ln.handled = ln.done_to = ln.scrolled_to = upto
+        ln.corrects = False
+        ln.acted.append(f"is scrolling {way} until he says stop")
+        self.halt()
+        self.last_scroll, self.last_act = way, now
+        self.rolling = Rolling(way, self.acts.add(liveback.Act("scroll", f"scrolled {way} slowly", now, way=way)))
+        self.log.row("act", by="code", kind="roll", ms=self.since(now))
+        self.step("scroll")
+
+    def rolls(self, now):
+        """One more notch when it is time for it."""
+        roll = self.rolling
+        if roll.turned and now - roll.turned[-1] < ROLL_S:
+            return
+        spot = self.view.spot() if self.view else None
+        roll.still = roll.still + 1 if spot and spot == roll.spot else 0
+        roll.spot = spot
+        if roll.still > 3 or roll.turned and now - roll.turned[0] > ROLLS_S:
+            self.rolling = None
+            return
+        roll.turned.append(now)
+        roll.act.notches, roll.act.at, self.last_act = len(roll.turned), now, now
+        self.eye.scroll(roll.way, 1, self.may())
+        self.look()
+
+    def unroll(self, roll, now):
+        """He said stop a moment before it was heard. What went past since comes back."""
+        past = sum(1 for at in roll.turned if at > now - HEARD_S)
+        if past:
+            roll.act.notches = max(0, roll.act.notches - past)
+            self.eye.scroll(liveback.OTHER[roll.way], past, self.may())
+            self.look()
 
     def undo(self, ln, upto):
         """Takes the newest action back, if there is a sure way. What he wants instead may follow."""
@@ -600,13 +791,13 @@ class Session:
         """Drops whatever is on its way. The answers that come back for it are too old to count."""
         self.ties = []
         self.count += 1
-        self.pending = None
+        self.pending = self.rolling = None
         self.asked_for = None
         self.eye.halt()
         self.ring.clear()
 
     def running(self, now):
-        return bool(self.pending or self.acting) or now - self.last_act < RUNNING_S
+        return bool(self.pending or self.acting or self.rolling) or now - self.last_act < RUNNING_S
 
     def may(self):
         """Says, at the very last moment before a press, whether it is still wanted."""
@@ -772,7 +963,7 @@ class Session:
         if upto is None:
             upto = settled_at(self.line.tokens, self.line.handled, asked.upto, target.text)
         was = self.pending
-        self.ties = []
+        self.ties, self.rolling = [], None
         self.ring.guess(target)
         self.pending = Pending(target, asked, by, ready, now, upto, view=self.view)
         if was and self.key(was.target) == self.key(target):
@@ -822,12 +1013,16 @@ class Session:
 
     def on_pressed(self, todo, out):
         now = self.clock()
-        self.acting = None
+        mine = self.acting is todo
+        if mine:
+            self.acting = None
         regret, self.regret = self.regret is todo, None
         if self.pending is todo:
             self.pending = None
         if not out.get("ok"):
             self.log.row("not pressed", why=out.get("why", "")[:40], by=todo.by)
+            if not mine:
+                return
             self.ring.clear()
             self.asked_for = None
             if out.get("why") == "mouse":
@@ -857,9 +1052,10 @@ class Session:
             ln.presses.append(row)
             if len(ln.tokens) > todo.upto:
                 row["more"] = True
-        self.count += 1
-        self.asked_for = None
-        self.ring.pressed(todo.target)
+        if mine:
+            self.count += 1
+            self.asked_for = None
+            self.ring.pressed(todo.target)
         self.watching = (self.view.sign() if self.view else None, now, row, made)
         self.step("press")
         self.look()
@@ -929,7 +1125,7 @@ class Session:
 
     def hand(self, now):
         """His own hand: everything on its way is dropped, and it goes on at his next words, not when the hand is still."""
-        if self.pending or self.acting or self.asked_for or self.ties:
+        if self.pending or self.acting or self.asked_for or self.ties or self.rolling:
             self.log.row("hand")
             ln = self.line
             ln.handled = ln.done_to = len(ln.tokens)
@@ -945,6 +1141,8 @@ class Session:
     def tick(self):
         now = self.clock()
         self.press()
+        if self.rolling:
+            self.rolls(now)
         if self.moved and now - self.moved > MOVED_S:
             # The pointer lies still again: where it is now is what "this one" means.
             self.moved = None
@@ -952,7 +1150,8 @@ class Session:
         if self.ties and now - self.ties_at > HOLD_S:
             self.halt()
         if now - self.word_at < LONGER_S and not self.line.closed and (
-                GO_BACK.match(self.line.fresh()) or self.ties and NUMBER.match(self.line.fresh())):
+                GO_BACK.match(self.line.fresh()) or self.ties and NUMBER.match(self.line.fresh())
+                or not self.acting and (SEEK.search(self.line.fresh()) or self.line.scrolled_to == self.line.handled and SEEK_ON.match(self.line.fresh()))):
             self.think()
         if now - self.word_at > IDLE_S:
             self.end("nothing said")
@@ -1012,6 +1211,7 @@ class Eye:
         self.jobs = queue.Queue()
         self.sign = object()
         self.ours = None
+        self.reader = None
         threading.Thread(target=self._work, name="live-eye", daemon=True).start()
 
     def _work(self):
@@ -1046,7 +1246,19 @@ class Eye:
         screen = hand.tree()
         app = str(screen.client.get("class") or "")
         rows = listed(screen.elements, self._windows(screen.client, screen.monitors))
+        if self.reader is None and rows and not any(e.box for e in screen.elements):
+            # Scrolling here will go by the pixels. Their reader takes a second or two to load, so it starts now.
+            self.reader = reading.Reader() if reading.ready() else reflex.Tesseract()
+            if reading.ready():
+                threading.Thread(target=self.warm, args=(self.reader,), name="live-reader", daemon=True).start()
         return View(app, rows, screen, hands.cursor(), round((time.monotonic() - at) * 1000))
+
+    @staticmethod
+    def warm(reader):
+        try:
+            reader.load()
+        except Exception as error:
+            log_error(f"reader: {type(error).__name__}: {str(error)[:120]}")
 
     @staticmethod
     def _windows(front, monitors):
@@ -1102,7 +1314,19 @@ class Eye:
         before = hands.cursor()
         if not may():
             return {"ok": False, "why": "halted"}
-        hand.act(screen, {"do": "click"}, target)
+        try:
+            hand.act(screen, {"do": "click"}, target)
+        except reflex.Placeless:
+            hand.reader = self.reader
+            seen = hand.look(pixels=True)
+            self.reader = hand.reader
+            # The very name: "Display brightness" is another thing, and nobody asked whether that is harmless.
+            size = len(hands.norm(target.text).split())
+            spots = [e for e in seen.elements if len(hands.norm(e.text).split()) == size and rolling.named(e.text, [target.text]) >= rolling.FINDS]
+            if len(spots) != 1 or hand.guard(seen, spots[0]) or not may():
+                return {"ok": False, "why": "it has no place"}
+            reflex.harmless(spots[0], seen)
+            hand.act(seen, {"do": "click"}, spots[0])
         if before and hands.cursor() != before:
             hands.move(*before)
         return {"ok": True}
@@ -1116,10 +1340,30 @@ class Eye:
             away = before is None or not hands.inside(*before, box)
             if away:
                 hands.move(*hands.centre(box))
-            hands.scroll(way, notches)
+            for at in range(0, notches, rolling.MOST):
+                # One turn of the wheel takes no more than that.
+                if at:
+                    time.sleep(0.03)
+                    if not may():
+                        break
+                hands.scroll(way, min(rolling.MOST, notches - at))
             if away and before:
                 time.sleep(0.05)
                 hands.move(*before)
+        self.jobs.put(job)
+
+    def seek(self, words, way, may, back):
+        def job():
+            out = {"ok": False, "why": "failed"}
+            try:
+                hand = reflex.Reflex("front", reader=self.reader)
+                rolled = rolling.Roll(hand, may).to(words, way)
+                self.reader = hand.reader
+                out = {"ok": rolled.ok, "why": rolled.why, "element": rolled.element, "turns": rolled.turns, "asked": rolled.asked, "ms": rolled.ms}
+            except Exception as error:
+                log_error(f"seek: {type(error).__name__}: {str(error)[:200]}")
+            finally:
+                back(out)
         self.jobs.put(job)
 
     def lock(self, locked):
@@ -1469,6 +1713,20 @@ class Ring:
         self.body["ring"] = {"box": None, "name": "", "state": "stuck"}
         self._write()
 
+    def seeking(self, words):
+        self.until = self.clock() + 2 * rolling.LIMIT_S + 1
+        self.body["ring"] = {"box": None, "name": words[:60], "state": "seek"}
+        self._write()
+
+    def found(self, target):
+        self._show(target, "found", RESULT_S * 2)
+
+    def lost(self):
+        """It is not in this window, as far as scrolling shows."""
+        self.until = self.clock() + RESULT_S * 2
+        self.body["ring"] = {"box": None, "name": "", "state": "lost"}
+        self._write()
+
     def clear(self):
         self.until, self.body["ring"] = None, None
         self._write()
@@ -1528,6 +1786,40 @@ class Intro:
         self.path.unlink(missing_ok=True)
 
 
+class Listing:
+    """Asks the apps to list their controls for as long as a session lasts. Firefox and its kin only do it while
+    org.a11y.Status says somebody reads along, and then at once; the rest of the day they are spared the work."""
+
+    SAYS = ("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled")
+
+    def __init__(self, path=None, run=hands._run):
+        self.path, self.run = Path(path) if path else STATE_DIR / "live-listing", run
+
+    def _is(self):
+        done = self.run(["busctl", "--user", "get-property", *self.SAYS], timeout=3)
+        return done.stdout.split()[-1:] == ["true"] if done.returncode == 0 else None
+
+    def _set(self, on):
+        return self.run(["busctl", "--user", "set-property", *self.SAYS, "b", "true" if on else "false"], timeout=3).returncode == 0
+
+    def on(self):
+        try:
+            # A session that broke off has left its mark, and then "true" was its doing.
+            if self._is() is False:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.touch()
+                self._set(True)
+        except Exception as error:
+            log_error(f"listing: {str(error)[:120]}")
+
+    def off(self):
+        try:
+            if self.path.exists() and self._set(False):
+                self.path.unlink(missing_ok=True)
+        except Exception as error:
+            log_error(f"listing: {str(error)[:120]}")
+
+
 def tell(row):
     try:
         print(json.dumps(row), flush=True)
@@ -1580,6 +1872,8 @@ def serve(lines=None):
     ring.clear()
     if intro.due():
         intro.begin()
+    listing = Listing()
+    listing.on()
     stop, plan = threading.Event(), {}
     handwatch.start(lambda what: session.post("hand", what), stop)
     threading.Thread(target=listen, args=(session, lines or sys.stdin), name="live-ears", daemon=True).start()
@@ -1592,6 +1886,7 @@ def serve(lines=None):
     finally:
         stop.set()
         ring.off()
+        listing.off()
         tell({"ended": why})
         after = mind.plan()
         mind.close()

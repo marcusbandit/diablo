@@ -45,12 +45,17 @@ function hint(step) {
     return Object.keys(HINTS).includes(step) ? HINTS[step] : "";
 }
 
-// What stands in the field in place of a ring: the name of a control whose app does not say where it is, or that the
-// last thing cannot be taken back.
+// What the live session has to say for itself. Everything else in the field is his own words or a name on screen.
+var SAYS = { stuck: "Can't undo that", lost: "Can't find that" };
+
+// What stands in the field in place of a ring: the name of a control whose app does not say where it is, what it is
+// scrolling to, or that something did not work.
 function target(ring) {
     if (!ring || ring.box || (ring.ties || []).length)
         return null;
-    return ring.state === "stuck" ? { name: "Can't undo that", state: "hold" } : ring;
+    if (ring.state === "seek")
+        return { name: ring.name, state: "guess" };
+    return SAYS[ring.state] ? { name: SAYS[ring.state], state: "hold" } : ring;
 }
 
 // How far down the field goes for what banditshell's island shows there: a pill is one row, a notification or an

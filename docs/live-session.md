@@ -273,6 +273,8 @@ until he has chosen.
 A small picture in memory, in text: the controls in the front window with their kind and place, the last
 ten actions, the control under the pointer, and where the ring was last. Opus gets it with each question.
 
+- Firefox and Zen only list their controls while somebody asks for it, so a session switches `org.a11y.Status` on
+  and puts it back when it ends. Chrome and Electron do it only when started with `--force-renderer-accessibility`.
 - It is read from the app's own list of controls, 35 ms a look: when the window changes, after each
   action, and twice a second while he talks.
 - Windows without such a list are read as pixels on the GPU, only where they changed. That takes 0.1 to 0.3 s.
@@ -407,7 +409,7 @@ Each step ends with something to try, and stays off by default until he says oth
    and the timing log come with it, so the first evening of use gives real numbers.
    *Go on if the settling word to the press is under 1.3 s for real speech.*
 2. **"No, the other one."** Built. The last ten actions, undo, the control under the pointer, the keyboard as a stop, and numbers on targets that tie.
-3. **Real apps and scrolling.** What the reflex lacks, below. Every later step rests on it.
+3. **Real apps and scrolling.** Built. What the reflex lacked, below. Every later step rests on it.
 4. **Thinking ahead.** The planner, steps that run while the rest is written, typing.
 5. **Windows without a list.** The pixel reader kept warm in a small service that lets go of the GPU
    after a few idle minutes and while a game runs. Then names for icons, where Dexter-1 gets its trial.
@@ -433,11 +435,16 @@ stays under 0.7 s. Pop-up menus need their own work, since they are often a sepa
 
 ### Scrolling for the reflex
 
+Built, in `voice/rolling.py`, for the reflex's plans and for a live session alike.
+
 - A `scroll` step takes a direction, or a label to look for.
-- With a label it first asks the app to bring the control into view, where the app can. Otherwise it turns the
-  wheel three notches, looks, and repeats. It stops when the label shows, when nothing moves any more, or
-  after five seconds.
-- The wheel goes to the list that holds the target, not to whatever is under the pointer.
+- With a label it first asks the app to bring the control into view, where the app can: Firefox, Zen, Chrome and
+  Electron do it in under half a second. Otherwise it turns the wheel three notches, looks, and goes on in steps of
+  two thirds of what the list shows. It stops when the label shows or when nothing moves any more, after five seconds
+  one way and five the other. A label that is nowhere leaves the list where it was.
+- The wheel goes to the list that holds the target, not to whatever is under the pointer. GTK 4 says of nothing where
+  it is, so there the pixels are read, on this computer, and the list is found by the target's neighbours that show.
+- "Scroll down" goes at once, and "to the printers" after it goes on from there.
 - "Keep scrolling" runs slowly until "stop". The word takes about 0.4 s to arrive, so it then scrolls
   back by what ran past in that time.
 - After any scroll, places are read again before a press. An old place is never clicked.

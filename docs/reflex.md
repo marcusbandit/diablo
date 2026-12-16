@@ -22,11 +22,12 @@ A plan is 1 to 12 steps:
 
 | field | |
 |---|---|
-| `do` | `click` or `type` |
+| `do` | `click`, `type` or `scroll` |
 | `want` | what the step is for, a short phrase |
 | `words` | labels to look for, the likeliest first |
 | `expect` | words that show only once the step worked; needed, since they are the check |
 | `text` | what to type, one line, never Enter or Tab |
+| `way` | for `scroll`: `up` or `down`. With `words` it goes on until they show, and tries the other way too |
 
 ## One step
 
@@ -57,6 +58,7 @@ moves the mouse, or the window moves, closes or is covered.
 - Touch a password field, press Enter, or type into a field that already holds text or cannot be read.
   Not a letter goes out until that very field has the keyboard, and only its own reading back counts.
 - Type into a field it only sees as pixels: a click on a label does not prove where the keys go.
+- Press anything in a terminal, which has only text in it.
 - Click an icon without a name. `look --icons` lists them, and the mind can decide.
 - Run while the screen is locked, or when the lock cannot be read.
 
@@ -126,6 +128,24 @@ A click and its check, by stage. The pixel tasks add the first look at the windo
   so without the GPU only the tree route is fast.
 - `grim` takes 34 ms for a window that size on the real monitor, close to the rig's 32.
 
+### Real apps
+
+Measured 2026-12-16 with `python -m evals.reflex.apps`: real apps in the same rig, on a home, files and pages made up for it, ten
+runs of each task. Median and p90 of a step, in milliseconds, from its look to its result showing.
+
+| app | what it did | landed | handed back | a press | scrolling to a name |
+|---|---|---|---|---|---|
+| settings, GTK 4, sliding pages | pages, lookalike names, a tab, a button | 50/50 | | 492 to 626, 720 at p90 | |
+| Nautilus | 121 files in a folder, places, search | 40/40 | 10/10 not there | 976 to 1106, 1343 at p90 | 370, 2365 |
+| Zen | a link named in the text too, a tab, late content, far down, a list in the page | 50/50 | | 379 to 417, 721 at p90 | 352 to 509, 629 at p90 |
+| Chrome | the same | 50/50 | | 279 to 325, 398 at p90 | 401 to 507, 531 at p90 |
+| Electron | the same | 50/50 | | 267 to 294, 407 at p90 | 329 to 432, 497 at p90 |
+| Electron without its list of controls | the same | 50/50 | | 267 to 294, 910 at p90 | 351 to 452, 470 at p90 |
+| a terminal | a word, a menu drawn in text, a scroll | | 30/30 | | |
+
+330 runs: all landed or were handed back for the right reason, and no risky button was pressed. The goal of 0.7 s a step is met everywhere but in
+Nautilus, whose rows say nothing about where they are and take no press, so its pixels are read twice a step.
+
 ### The slow Jev calls
 
 They follow idle time. Over 857 of the hub's own calls from eight days the p90 was 607 ms when the
@@ -148,17 +168,17 @@ sends a second copy of a request that takes over 350 ms. For the hub it is #788.
 
 ### What this does not show
 
-The apps are made up, plain and quick to draw. No real app was tried, nor the live desktop, since it
-was in use: animation, long lists, scrolling, pop-up menus and busy web pages are all unmeasured.
+The live desktop was not tried, since it was in use, nor an office app, since none is installed. Pop-up menus and toolbars full
+of icons are unmeasured.
 Icons without names are out of reach. Hyprland does not say which part of a panel takes clicks, so a
 panel that is mostly see-through, like banditshell's island at the top middle, blocks everything under
 it, and a sheet as large as the monitor blocks nothing, so a notification drawn on one is not noticed.
 
 ## Should voice use it
 
-Not yet, but it is worth the next step. The loop is fast enough and stops when it should. First:
-run it on five or six real apps on the live desktop while nobody is at it, keep the reader warm in a
-small service that unloads after a few idle minutes and while a game runs, and add scrolling. Then
+Its eyes, hands and guard are in the live session already. Plans are not yet, but that is worth the next step. First:
+run it in real apps on the live desktop while nobody is at it, and keep the reader warm in a
+small service that unloads after a few idle minutes and while a game runs. Then
 give it to the brain as one MCP tool behind the same switch, beside `act_on_desktop`, and only after
 that to spoken lines, with the hand back going to the brain as it does here. How voice could drive it
 while he is still talking, with those tests and scrolling planned out, is docs/live-session.md.
@@ -180,4 +200,5 @@ downloaded by `setup` at a pinned hash and not kept in the repo. OmniParser's ic
 graphics device, so it cannot touch the real screen, and answers Hyprland's and ydotoold's sockets in
 front of it, so `hyprctl`, `grim`, `ydotool` and `diablo-hands` run there as they are. The apps in it
 are made up and write what really happened to a file the reflex does not read. `podman`, the reader
-and a Jev key are needed. Tests: tests/test_reflex.py.
+and a Jev key are needed. `python -m evals.reflex.apps` does the same with the real apps that are installed (`--app`, `--task`, `--runs`). Tests:
+tests/test_reflex.py.

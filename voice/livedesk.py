@@ -17,6 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import reflex
+
 from . import deskmode
 
 log = logging.getLogger("ears")
@@ -104,7 +106,7 @@ class Desk:
 
     def __init__(self, check, command=None, env=None):
         self.check, self.ended, self.proc = check, None, None
-        self.command = command or ["/usr/bin/python3", "-P", "-m", "voice.live", "run"]
+        self.command = command or [reflex.python(), "-P", "-m", "voice.live", "run"]
         self.env = env
         self.ready = threading.Event()
         self.answers, self.voices = {}, {}

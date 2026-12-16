@@ -21,12 +21,14 @@ a guard before acting, an independent check after it).
 
 import difflib
 import json
+import os
 import queue
 import re
 import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import hands, reading
 
@@ -46,7 +48,8 @@ TRIES = 2
 MOVED = 3
 SEEN = 40
 EXIT_BACK = 3
-DOES = ("click", "type")
+DOES = ("click", "type", "scroll")
+VENV = Path.home() / ".local/share/diablo/reflex/venv/bin/python"
 
 STOP = re.compile(
     r"\b(?:publish|post|share|reply|forward|checkout|check out|subscribe|donate|order|book|discard|don'?t save|erase|wipe|"
@@ -55,12 +58,22 @@ STOP = re.compile(
     r"udgiv|del|svar|videresend|kassen|abonner|kassér|nulstil|tøm|ryd|papirkurv|annullér|annuller|afmeld|opsig|flyt til|luk|afslut|overskriv|erstat|installer|genstart|sluk|"
     r"accepter|godkend|log ind|adgangskode|kodeord|kortnummer)\b", re.I)
 BARE = re.compile(r"^(?:ok|okay|yes|ja|continue|fortsæt|confirm|bekræft|apply|anvend|next|næste|proceed|go|done|udfør|got it)$", re.I)
+TERMINAL = re.compile(r"kitty|alacritty|foot|wezterm|ghostty|konsole|terminal|xterm|ptyxis", re.I)
 SECRET_LABEL = re.compile(r"password|passcode|passphrase|adgangskode|kodeord|\bpin\b|cvv|secret|token|api key", re.I)
 SECRET_SHAPE = re.compile(r"(?=\S*\d)(?=\S*[a-z])\S{20,}", re.I)
 
 
+def python():
+    """The Python the reader gets the GPU in, once `diablo-reflex setup` made it, else the system's."""
+    return str(VENV) if os.access(VENV, os.X_OK) else "/usr/bin/python3"
+
+
 class HandBack(Exception):
     """The reflex stops here and the mind takes over."""
+
+
+class Placeless(HandBack):
+    """The app lists the thing, but takes no press on it and does not say where it is (GTK 4). Its pixels may."""
 
 
 @dataclass
@@ -122,6 +135,14 @@ def validate(plan):
         words = [" ".join(str(w).split()) for w in words or [] if hands.norm(w)][:6]
         step = {"do": raw["do"], "want": " ".join(str(raw.get("want") or "").split())[:160], "words": words,
                 "expect": " ".join(str(raw.get("expect") or "").split())[:80], "text": str(raw.get("text") or "")}
+        if step["do"] == "scroll":
+            # Nothing is pressed, so there is nothing in it to refuse. Without words it goes as far as the list does.
+            step["way"] = raw.get("way") if raw.get("way") in ("up", "down") else None
+            if not words and not step["way"]:
+                raise HandBack(f"step {n}: scrolling needs words to look for, or a way")
+            step["want"] = step["want"] or "scroll to " + (words[0] if words else step["way"])
+            out.append(step)
+            continue
         if not words or not step["want"]:
             raise HandBack(f"step {n}: want and words are needed")
         if step["do"] == "type":
@@ -322,6 +343,8 @@ class Reflex:
             if any(e.kind != "text" and e.text for e in screen.elements):
                 return screen
             self.pixels = True
+        if TERMINAL.search(str(client.get("class") or "")):
+            raise HandBack("a terminal has nothing in it to press")
         if hands.locked() is not False:
             raise HandBack("the screen is locked, or its lock cannot be read")
         region = hands.ocr_region(client, monitors)
@@ -453,7 +476,7 @@ class Reflex:
             self.enter(hand, screen, step, element)
         elif element.node is None or element.node.kind == "text" or not hand._activate(element.node):
             if not element.box:
-                raise HandBack("the app neither takes a press on that nor says where it is")
+                raise Placeless("the app neither takes a press on that nor says where it is")
             hands.click_point(*hands.centre(element.box))
         self.pointer = hands.cursor()
 
@@ -505,6 +528,22 @@ class Reflex:
             if found == "new" or time.perf_counter() > until:
                 return now, found
 
+    def roll(self, step, row):
+        """Brings what the step names into view. Places are read again after it, so no old one is ever pressed."""
+        from . import rolling
+
+        got = rolling.Roll(self, self.still_free).to(step["words"], step["way"])
+        row["ms"]["step"] = got.ms
+        row["turns"] = got.turns
+        if not got.ok:
+            raise HandBack({"mouse": "somebody is using the mouse", "locked": "the screen is locked, or its lock cannot be read"}.get(
+                got.why, f'"{step["words"][0] if step["words"] else step["way"]}" did not come into view: {got.why}'))
+        return self.look(pixels=got.screen.source == "pixels")
+
+    def still_free(self):
+        """Nobody else says stop to the reflex; the pointer and the lock are looked at before every turn anyway."""
+        return True
+
     def choose(self, screen, step, last):
         """(element, answer, screen): what Jev picks, with every check on the pick done."""
         choices = candidates(screen.elements, step)
@@ -550,7 +589,15 @@ class Reflex:
                 at = time.perf_counter()
                 row = {"want": step["want"], "ms": {}}
                 result["steps"].append(row)
-                for attempt in range(TRIES):
+                if step["do"] == "scroll":
+                    if not self.live:
+                        result.update(ok=True, status="dry run, nothing was clicked")
+                        return result
+                    screen = self.roll(step, row)
+                    continue
+                tries, unplaced = 0, False
+                while True:
+                    tries += 1
                     mark = time.perf_counter()
                     element, answer, screen = self.choose(screen, step, last)
                     row["ms"]["jev"] = round((time.perf_counter() - mark) * 1000, 1)
@@ -561,13 +608,21 @@ class Reflex:
                     mark = time.perf_counter()
                     stale = self.guard(screen, element)
                     row["ms"]["guard"] = round((time.perf_counter() - mark) * 1000, 1)
-                    if not stale:
+                    if stale:
+                        if tries >= TRIES:
+                            raise HandBack("the target keeps moving")
+                        screen = self.look(pixels=screen.source == "pixels")
+                        continue
+                    mark = time.perf_counter()
+                    try:
+                        self.act(screen, step, element)
                         break
-                    screen = self.look(pixels=screen.source == "pixels")
-                else:
-                    raise HandBack("the target keeps moving")
-                mark = time.perf_counter()
-                self.act(screen, step, element)
+                    except Placeless:
+                        if unplaced or screen.source == "pixels" or step["do"] == "type":
+                            raise
+                        # Nothing was pressed, so the same step is chosen again from what the window looks like, once:
+                        # words that cannot be read there bring the app's own list back, and it is no wiser.
+                        tries, unplaced, screen = 0, True, self.look(pixels=True)
                 acted = time.perf_counter()
                 row["ms"]["act"] = round((acted - mark) * 1000, 1)
                 before, (screen, found) = screen, self.settle(step, screen)
@@ -581,7 +636,7 @@ class Reflex:
                 last = {"want": step["want"], "found": found, "evidence": "The text was typed and the field reads it back." if step["do"] == "type" else (
                     f'After it, "{step["expect"]}" ' + ("showed up on screen and was not there before." if found == "new" else
                     f"is on screen in {count} places, and was there before the click too."))}
-            if last["found"] == "there":
+            if last and last["found"] == "there":
                 answer = self.jev.ask(f"One step in an app window: {last['want']}. {last['evidence']}", {"done": {
                     "type": "choice", "instructions": "Did the step work", "criteria": {
                         "yes": "the screen shows what it should", "no": "it did not work, or nothing shows that it did"}}})
@@ -620,7 +675,8 @@ class Tesseract:
 MIND = """You plan clicks in one app window on a Linux desktop for a small fast program that cannot think.
 Answer with one JSON object and nothing else: {"steps": [{"do": "click" or "type", "want": "what the step is for, a short phrase",
 "words": ["the visible label to look for", "another wording of it"], "expect": "a word or two that show on screen only once the step worked, never the label just clicked",
-"text": "only for type: the text to type, one line"}]}. At most %d steps, as few as the goal needs. A step that types clicks its field itself.
+"text": "only for type: the text to type, one line"}]}.
+For something further down or up a list, put a step before its click: {"do": "scroll", "words": ["the label to bring into view"]}. At most %d steps, as few as the goal needs. A step that types clicks its field itself.
 Never plan a step that sends, deletes, buys, publishes, closes, installs, signs in or types a password, and never one that presses Enter:
 when the goal needs one, plan up to it and stop there. When you cannot plan it, answer {"steps": []}.""" % MAX_STEPS
 

@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -111,7 +112,9 @@ class TestMemo(unittest.TestCase):
 
         with mock.patch.object(media, "MEMOS", Path(tmp.name)), mock.patch(
             "voice.media.subprocess.Popen", side_effect=popen
-        ) as started, mock.patch("voice.media.time.sleep") as sleep:
+        ) as started, mock.patch.object(media, "time", mock.Mock(wraps=time)) as clock:
+            # Only this module's clock: patching time.sleep itself makes every thread another test left behind spin.
+            clock.sleep = sleep = mock.Mock()
             ok, text = media.record_memo({"seconds": 3}, {})
         self.assertTrue(ok, text)
         cmd = started.call_args[0][0]
@@ -127,7 +130,8 @@ class TestMemo(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         with mock.patch.object(media, "MEMOS", Path(tmp.name)), mock.patch(
             "voice.media.subprocess.Popen", return_value=mock.Mock()
-        ), mock.patch("voice.media.time.sleep") as sleep:
+        ), mock.patch.object(media, "time", mock.Mock(wraps=time)) as clock:
+            clock.sleep = sleep = mock.Mock()
             ok, text = media.record_memo({"seconds": 900}, {})
         self.assertFalse(ok)
         sleep.assert_called_once_with(120)

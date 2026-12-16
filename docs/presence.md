@@ -164,7 +164,7 @@ While a live session is on (docs/live-session.md) a ring stands on the control h
 (`Ring.qml`, from `~/.local/state/diablo/live.json`, written by `voice/live.py`). It is thin while it is a guess and slides
 to the next one, breathes after a second without an answer, fills when the control is pressed, and is yellow on a
 control he has to press himself. When two or three controls fit equally well each gets a numbered ring. When a press
-can't be taken back the field says so for a moment. It is in the colour of who he talks to, lets every click through, and is in no capture. The first
+can't be taken back, or what he scrolls to is not there, the field says so for a moment. It is in the colour of who he talks to, lets every click through, and is in no capture. The first
 session shows a few lines in the empty field, one at a time, with something to say; each later step adds its own. `diablo-live intro` brings them back.
 `presence/preview/ringcheck.py` runs it offscreen.
 

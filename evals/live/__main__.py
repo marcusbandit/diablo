@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from evals.reflex.rig import Rig
-from voice import livedesk, livewords
+from voice import livedesk, livewords, reflex
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 RATE, BLOCK = 16000, 1280
@@ -48,6 +48,7 @@ SERIES = [
     [("Open the display page.", [("Display", "display")], ()), ("No, not that.", [("Network", "that")], ())],
     [("Go to storage.", [("Storage", "storage")], ()), ("Now the updates page.", [("Updates", "updates")], ()), ("Undo that.", [("Storage", "that")], ())],
     [("Open the printers.", [("Printers", "printers")], ()), ("No, the one above it.", [("Keyboard", "above")], ("Network",))],
+    [("Open the language page.", [("Language", "language")], ()), ("Scroll down to Norwegian and pick it.", [("Norwegian", "it")], ())],
     [("Show me the language page.", [("Language", "language")], ()), ("Not that, the one with the disks.", [("Storage", "disks")], ("Network",))],
 ]
 
@@ -198,7 +199,7 @@ def main(argv=None):
         (state / "diablo/live-intro.json").write_text("{}")
         watch = Watch(truth, state / "diablo/live.json")
         app = fresh(rig, truth, app)
-        desk = livedesk.Desk(lambda audio: (True, 0.9), ["/usr/bin/python3", "-P", "-m", "evals.live.session", "judges" if args.judges else ""], {**rig.env, "XDG_STATE_HOME": str(state)})
+        desk = livedesk.Desk(lambda audio: (True, 0.9), [reflex.python(), "-P", "-m", "evals.live.session", "judges" if args.judges else ""], {**rig.env, "XDG_STATE_HOME": str(state)})
         desk.start()
         livedesk.wait_ready(desk)
         time.sleep(6)
