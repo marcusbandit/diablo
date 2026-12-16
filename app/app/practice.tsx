@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, FlatList, Keyboard, Platform, Pressable, Text, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSyncExternalStore } from "react";
@@ -31,8 +31,9 @@ import { engine, useEngine } from "../src/useEngine";
 import { flipPracticeIo, usePracticeIo } from "../src/usePracticeIo";
 import { Composer } from "../src/ui/Composer";
 import { MenuLayer, useDock } from "../src/ui/Dock";
-import { AnswerBar, IoSwitches, ModeSwitch } from "../src/ui/PracticeBar";
+import { AnswerBar, IoSwitches, ModeSwitch, ReplayButton } from "../src/ui/PracticeBar";
 import { RoomTalk } from "../src/ui/RoomTalk";
+import { useReplay } from "../src/useReplay";
 
 const T = S.practice;
 const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
@@ -115,7 +116,7 @@ function Before({ was }: { was: Was }) {
   );
 }
 
-function Row({ x }: { x: Exchange }) {
+function Row({ x, replay }: { x: Exchange; replay: ReactNode }) {
   return (
     <View style={{ gap: space(1), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line }}>
       {x.mine ? (
@@ -126,7 +127,14 @@ function Row({ x }: { x: Exchange }) {
           </View>
         </View>
       ) : null}
-      {x.his ? <RubyText text={x.his} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} /> : null}
+      {x.his ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <RubyText text={x.his} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} />
+          </View>
+          <View style={{ marginTop: -space(2.5), marginBottom: -space(2), marginRight: -space(2) }}>{replay}</View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -232,9 +240,12 @@ export default function PracticeRoom() {
     if (!ok) setFailed(true);
     return ok;
   };
+  const speak = (words: string, persona: string | null) => {
+    if (!replay.take(words, persona ?? who ?? null)) ears.say(words, persona ?? who ?? null);
+  };
   const say = (reply: string, persona: string | null) => {
     const words = toSay(io, can, reply);
-    if (words) ears.say(words, persona ?? who ?? null);
+    if (words) speak(words, persona);
     return !!words;
   };
   const start = async () => {
@@ -246,6 +257,7 @@ export default function PracticeRoom() {
   };
   const stop = () => {
     auto.used();
+    replay.drop();
     voice.cancel();
     ears.hush();
     void run(() => engine.stopPractice());
@@ -270,11 +282,21 @@ export default function PracticeRoom() {
     } else auto.begin(say(took.reply, took.persona), asking.current);
   };
   const voice = useAnswerMic(can.hear, p?.session?.open ?? null, (text, spoken) => void answer(text, spoken));
+  const replay = useReplay({
+    pause: () => voice.pause() && !auto.hold(),
+    reopen: () => {
+      auto.used();
+      voice.reopen();
+    },
+  });
+  const replaying = replay.key != null && !replay.failed;
   const auto = useAutoMic(
-    { speaking: heard.speaking, asking: p?.session?.asking === true && p.session.open != null, ask, here: focused && active, coach: coachSaying, busy, replaying: false, writing: !!draft.trim() || typing || (Platform.OS === "web" && inField), phase: voice.mic.phase },
+    { speaking: heard.speaking, asking: p?.session?.asking === true && p.session.open != null, ask, here: focused && active, coach: coachSaying, busy, replaying, writing: !!draft.trim() || typing || (Platform.OS === "web" && inField), phase: voice.mic.phase },
     p?.session?.open?.id ?? null,
     { open: voice.auto, cancel: voice.cancel },
   );
+  const replayButton = (key: string, text: string, persona: string | null | undefined, plain = false) =>
+    can.say ? <ReplayButton plain={plain} playing={replaying && replay.key === key} failed={replay.failed && replay.key === key} onPress={() => replay.tap(key, text, persona ?? p?.session?.persona ?? who ?? null)} /> : null;
   const submit = () => {
     const text = draft;
     setDraft("");
@@ -290,12 +312,15 @@ export default function PracticeRoom() {
     const words = question.current;
     if (!words) return;
     voice.cancel();
-    ears.say(words, who ?? null);
+    speak(words, p?.session?.persona ?? null);
     auto.begin(true, asking.current);
   }, [heard.listening, who]);
   const wasSpeaking = useRef(heard.speaking);
   useEffect(() => {
-    if (wasSpeaking.current && !heard.speaking) voice.reset();
+    if (wasSpeaking.current && !heard.speaking) {
+      replay.shut();
+      voice.reset();
+    }
     wasSpeaking.current = heard.speaking;
   }, [heard.speaking]);
 
@@ -338,6 +363,9 @@ export default function PracticeRoom() {
   useEffect(() => {
     if (!micShown) micCancel();
   }, [micShown, micCancel]);
+  const shutReplay = replay.shut;
+  useEffect(() => shutReplay(), [open?.id, micShown, shutReplay]);
+  useFocusEffect(useCallback(() => shutReplay, [shutReplay]));
   question.current = on?.asking ? (open?.question ?? "") : "";
   const again = on?.tone && !on.tone.result ? on.tone : null;
   const size = open ? bigSize(open.big) : 0;
@@ -379,9 +407,12 @@ export default function PracticeRoom() {
               ) : null}
               {open ? (
                 <View style={{ gap: space(1), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(1) }}>
-                    <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
-                    <ColourMark of={open} />
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
+                    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(1) }}>
+                      <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
+                      <ColourMark of={open} />
+                    </View>
+                    {open.question ? replayButton(`open:${open.id}`, open.question, null) : null}
                   </View>
                   <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space(5), rowGap: space(3) }}>
                     <View style={{ flexShrink: 1, minWidth: 0 }}>
@@ -426,7 +457,7 @@ export default function PracticeRoom() {
                     ) : null}
                   </View>
                   {said.map((x) => (
-                    <Row key={x.key} x={x} />
+                    <Row key={x.key} x={x} replay={x.his ? replayButton(x.key, x.his, x.persona, true) : null} />
                   ))}
                 </View>
               ) : null}
@@ -482,10 +513,12 @@ export default function PracticeRoom() {
             onFocused={setInField}
             onMic={() => {
               auto.used();
+              replay.drop();
               voice.press();
             }}
             onCancel={() => {
               auto.used();
+              replay.drop();
               voice.cancel();
             }}
           />

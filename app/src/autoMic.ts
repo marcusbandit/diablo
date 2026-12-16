@@ -75,6 +75,13 @@ export function turns(deps: TurnDeps) {
       mine = false;
       settle();
     },
+    hold(): boolean {
+      if (!mine) return false;
+      mine = false;
+      owed = shown = true;
+      target = seen;
+      return true;
+    },
     see(next: Scene, id: string | null) {
       const was = scene;
       scene = next;

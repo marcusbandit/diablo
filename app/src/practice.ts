@@ -4,7 +4,7 @@ import type { Pair } from "./furigana";
 import type { Point, Tone, TonePhrase } from "./tone";
 
 export type Ask = "mean" | "repeat" | "say" | "reply";
-export type Said = { id: number; mine: boolean; text: string; verdict: string; clientId?: string | null };
+export type Said = { id: number; mine: boolean; text: string; verdict: string; clientId?: string | null; persona?: string };
 /** One accent phrase: each mora with 1 for high or 0 for low, and whether the voice falls after the last. */
 export type Phrase = { moras: [string, 0 | 1][]; drop: boolean };
 /** How well he has a word. word is the one it is about when the line holds more; pitch is null without a sure accent. */
@@ -15,7 +15,7 @@ export type Standing = { colour: Colour | null; word: string; pitch: Phrase[] | 
 export type Open = { id: string; ask: Ask; big: string; small: string; question: string; hear?: string } & Standing;
 /** The line he answered last, in the colour his answer gave its word. */
 export type Was = { line: string; meaning: string; right: boolean } & Standing;
-export type Session = { id: number; asking: boolean; right: number; missed: number; open: Open | null; was: Was | null; tone: Tone | null; lines: Said[] };
+export type Session = { id: number; persona?: string; asking: boolean; right: number; missed: number; open: Open | null; was: Was | null; tone: Tone | null; lines: Said[] };
 export type Practice = { on: boolean; session: Session | null; last: { right: number; missed: number } | null };
 
 const ASKS: Record<string, Ask> = { mean: "mean", repeat: "repeat", say: "say", answer: "reply" };
@@ -77,7 +77,7 @@ function lines(v: unknown): Said[] {
   return (Array.isArray(v) ? v : [])
     .map(obj)
     .filter((x): x is Raw => !!x && !!str(x.text))
-    .map((x) => ({ id: num(x.id), mine: x.role === "user", text: str(x.text), verdict: str(x.verdict), clientId: str(x.client_id) || null }));
+    .map((x) => ({ id: num(x.id), mine: x.role === "user", text: str(x.text), verdict: str(x.verdict), clientId: str(x.client_id) || null, ...(str(x.persona) ? { persona: str(x.persona) } : {}) }));
 }
 
 export function readPractice(v: unknown): Practice | null {
@@ -87,12 +87,12 @@ export function readPractice(v: unknown): Practice | null {
   const last = obj(x.last);
   return {
     on: x.on === true,
-    session: s ? { id: num(s.id), asking: s.status === "asking", right: num(s.right), missed: num(s.missed), open: open(s.item), was: was(s.was), tone: tone(obj(s.item)?.tone), lines: lines(s.lines) } : null,
+    session: s ? { id: num(s.id), ...(str(s.persona) ? { persona: str(s.persona) } : {}), asking: s.status === "asking", right: num(s.right), missed: num(s.missed), open: open(s.item), was: was(s.was), tone: tone(obj(s.item)?.tone), lines: lines(s.lines) } : null,
     last: last ? { right: num(last.right), missed: num(last.missed) } : null,
   };
 }
 
-export type Exchange = { key: string; mine: string; verdict: string; his: string };
+export type Exchange = { key: string; mine: string; verdict: string; his: string; persona?: string };
 
 /** The lines with the answer he is still saying at the end, until the hub has that very answer. */
 export function withLive(said: Said[], live: { id: string; text: string } | null): Said[] {
@@ -107,8 +107,8 @@ export function exchanges(said: Said[]): Exchange[] {
     const now = out[out.length - 1];
     const key = line.clientId ?? String(line.id);
     if (line.mine) out.push({ key, mine: line.text, verdict: line.verdict, his: "" });
-    else if (now) now.his = `${now.his} ${line.text}`.trim();
-    else out.push({ key, mine: "", verdict: "", his: line.text });
+    else if (now) Object.assign(now, { his: `${now.his} ${line.text}`.trim() }, line.persona ? { persona: line.persona } : {});
+    else out.push({ key, mine: "", verdict: "", his: line.text, ...(line.persona ? { persona: line.persona } : {}) });
   }
   return out.reverse();
 }

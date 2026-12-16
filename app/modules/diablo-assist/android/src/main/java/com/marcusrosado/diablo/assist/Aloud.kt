@@ -26,9 +26,24 @@ import java.util.concurrent.Executors
 object Aloud {
   enum class Phase { IDLE, WAITING, SPEAKING }
 
+  enum class Heard { PLAYED, STOPPED, FAILED }
+
   /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. */
-  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long) {
+  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long, private var over: ((Heard) -> Unit)? = null) {
     internal var made: Made? = null
+    internal var making = false
+    internal val again = over != null
+
+    internal fun ended(how: Heard) {
+      over?.invoke(how)
+      over = null
+    }
+
+    internal fun handOn(next: Reply, how: Heard) {
+      val mine = over ?: return
+      over = null
+      next.over = { mine(how) }
+    }
   }
 
   /** What is said for a reply, as a clip. whole: every word of it, not a sum-up or its first part. */
@@ -43,6 +58,7 @@ object Aloud {
   private val main = Handler(Looper.getMainLooper())
   private val voice = Executors.newCachedThreadPool()
   private val player = Player(AudioAttributes.USAGE_MEDIA)
+  private val clips = Clips()
   private val listeners = LinkedHashSet<(Phase) -> Unit>()
   private val queue = ArrayDeque<Reply>()
   private val taken = LinkedHashSet<Long>()
@@ -106,13 +122,43 @@ object Aloud {
     if (reply.asked <= silentTo || reply.id > 0 && !taken.add(reply.id)) return
     while (taken.size > KEPT) taken.remove(taken.first())
     val app = context.applicationContext
-    if (!talkWatched) {
-      talkWatched = true
-      Talk.listen { if (talking()) cut(app) else next(app) }
-    }
+    watchTalk(app)
     queue.addLast(reply)
+    if (reply.id <= 0) {
+      drop { it.again }
+      if (current?.again == true) cut(app, again = false)
+    }
     show(app)
     next(app)
+  }
+
+  private fun drop(which: (Reply) -> Boolean) = queue.filter(which).forEach {
+    queue.remove(it)
+    it.ended(Heard.STOPPED)
+  }
+
+  fun replay(context: Context, reply: Reply) {
+    val app = context.applicationContext
+    watchTalk(app)
+    drop { it.again || holds(it, reply) }
+    queue.addFirst(reply)
+    current?.let { now ->
+      if (phase == Phase.SPEAKING) return@let cut(app, again = false)
+      player.stop()
+      release(app)
+      current = null
+      if (now.again || holds(now, reply)) now.ended(Heard.STOPPED) else queue.add(1, now)
+    }
+    show(app)
+    next(app)
+  }
+
+  private fun holds(line: Reply, asked: Reply) = line.id <= 0 && line.persona == asked.persona && Spoken.words(asked.text) == Spoken.words(line.text)
+
+  private fun watchTalk(app: Context) {
+    if (talkWatched) return
+    talkWatched = true
+    Talk.listen { if (talking()) cut(app) else next(app) }
   }
 
   /** Stops the reading part way, with what waits behind it. With nothing read yet, the reply on its way stays silent. */
@@ -122,8 +168,10 @@ object Aloud {
       silentTo = System.currentTimeMillis()
       waiting = false
     }
+    val dropped = queue.toList()
     queue.clear()
     cut(app, again = false)
+    dropped.forEach { it.ended(Heard.STOPPED) }
     show(app)
   }
 
@@ -145,6 +193,8 @@ object Aloud {
     current = reply
     show(app)
     reply.made?.let { return begin(app, reply, it) }
+    if (reply.making) return
+    reply.making = true
     voice.execute {
       val made = try {
         make(app, reply)
@@ -153,15 +203,16 @@ object Aloud {
         null
       }
       main.post {
-        if (current !== reply) return@post
+        reply.making = false
         reply.made = made
+        if (current !== reply) return@post
         if (made != null) return@post begin(app, reply, made)
         // The low note says the reply is there to read.
         if (Spoken.words(reply.text).isNotEmpty()) {
           if (!talking() && !calling(app)) Chime.play(Chime.Sound.NEVER)
           tell(app, reply, "none")
         }
-        ended(app)
+        ended(app, Heard.FAILED)
       }
     }
   }
@@ -170,7 +221,7 @@ object Aloud {
   private fun make(app: Context, reply: Reply): Made? {
     val words = Spoken.words(reply.text)
     if (words.isEmpty()) return null
-    if (Spoken.readWhole(words)) return Made(clip(app, words, reply), words, "all")
+    if (reply.again || Spoken.readWhole(words)) return Made(clip(app, words, reply), words, "all")
     val sum = try {
       HubLink.sumUp(app, reply.text, reply.persona)
     } catch (_: Exception) {
@@ -181,8 +232,11 @@ object Aloud {
     return Made(clip(app, first, reply), first, "part")
   }
 
-  private fun clip(app: Context, words: String, reply: Reply) =
-    HubLink.speech(app, words, reply.persona, message = reply.id.takeIf { it > 0 })
+  private fun clip(app: Context, words: String, reply: Reply): ByteArray {
+    val message = reply.id.takeIf { it > 0 }
+    val make = { HubLink.speech(app, words, reply.persona, message = message) }
+    return if (message == null) clips.of(reply.persona, words, make) else make()
+  }
 
   private fun begin(app: Context, reply: Reply, made: Made) {
     if (talking()) {
@@ -194,13 +248,13 @@ object Aloud {
     if (calling(app)) {
       // Never into a phone call.
       tell(app, reply, "none")
-      return ended(app)
+      return ended(app, Heard.FAILED)
     }
     val file = try {
       File(app.cacheDir, "diablo-aloud.wav").apply { writeBytes(made.wav) }
     } catch (_: Exception) {
       tell(app, reply, "none")
-      return ended(app)
+      return ended(app, Heard.FAILED)
     }
     var begun = false
     player.play(
@@ -214,16 +268,20 @@ object Aloud {
       done = { whole ->
         if (current === reply) {
           tell(app, reply, if (whole) made.state else if (begun) "part" else "none", if (whole) made.words else "")
-          ended(app)
+          ended(app, if (whole) Heard.PLAYED else if (begun) Heard.STOPPED else Heard.FAILED)
         }
       },
     )
   }
 
-  private fun ended(app: Context) {
+  private fun ended(app: Context, how: Heard) {
+    val reply = current
     current = null
     release(app)
     show(app)
+    val after = queue.firstOrNull()
+    if (how != Heard.STOPPED && reply != null && reply.again && after != null && after.id <= 0 && !after.again) reply.handOn(after, how)
+    reply?.ended(how)
     next(app)
   }
 
@@ -231,9 +289,10 @@ object Aloud {
   private fun cut(app: Context, again: Boolean = true) {
     val reply = current ?: return
     if (!player.playing) {
-      if (again) return
+      if (again && !reply.again) return
       current = null
-      return show(app)
+      show(app)
+      return reply.ended(Heard.STOPPED)
     }
     val made = reply.made
     val heard = Spoken.heard(made?.words.orEmpty(), player.share)
@@ -242,6 +301,7 @@ object Aloud {
     current = null
     release(app)
     show(app)
+    reply.ended(Heard.STOPPED)
   }
 
   /** Tells the hub how much was really played, which is all it may call spoken. Never matters to the reply. */

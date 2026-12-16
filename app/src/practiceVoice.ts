@@ -55,6 +55,7 @@ const watchSaying = (fn: () => void) => {
 export const ears: Ears = {
   can: { hear: assist.talk.canDictate, say: assist.available },
   say: (text, persona) => assist.aloud.say({ id: 0, text, persona, asked: Date.now() / 1000 }),
+  replay: (text, persona) => assist.aloud.replay(text, persona),
   hush: () => assist.aloud.stop(),
   saying: { subscribe: watchSaying, get: () => assist.aloud.now() !== "idle" },
   allowed,

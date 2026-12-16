@@ -41,6 +41,8 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   text.current = onText;
   const question = useRef(asked);
   question.current = asked;
+  const phase = useRef(now.phase);
+  phase.current = now.phase;
   const saying = useSyncExternalStore(ears.saying.subscribe, ears.saying.get, () => false);
 
   useEffect(() => {
@@ -122,5 +124,16 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     send({ kind: "speaking", on: speaking });
   }, [cancel, speaking]);
 
-  return { mic: now, press, auto, cancel, reset, said, open: hearing(now) };
+  const pause = useCallback(() => {
+    if (phase.current !== "listening" && phase.current !== "asking") return false;
+    phase.current = "ready";
+    cancel();
+    return true;
+  }, [cancel]);
+
+  const reopen = useCallback(() => {
+    if (phase.current === "ready") void start();
+  }, [start]);
+
+  return { mic: now, press, auto, cancel, reset, pause, reopen, said, open: hearing(now) };
 }

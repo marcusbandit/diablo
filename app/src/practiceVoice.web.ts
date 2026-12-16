@@ -2,6 +2,8 @@ import { Endpoint, QUIET_MS, WAIT_MS } from "./endpoint";
 import { rms, resample, encodeWav, RATE } from "./wav";
 import type { Allowed, Asked, Ears, Hear, Listen } from "./practiceVoice.types";
 import { engine } from "./useEngine";
+import { clipCache } from "./clips";
+import type { Played } from "./replay";
 
 export type { Allowed, Ears, Hear, Listen } from "./practiceVoice.types";
 
@@ -82,6 +84,7 @@ function hear(on: Hear, _asked?: Asked | null, waitMs = WAIT_MS): Listen {
 
 let audio: HTMLAudioElement | null = null;
 let url: string | null = null;
+let over: ((how: Played) => void) | null = null;
 const listeners = new Set<() => void>();
 let playing = false;
 const set = (on: boolean) => {
@@ -90,8 +93,12 @@ const set = (on: boolean) => {
   listeners.forEach((fn) => fn());
 };
 let turn = 0;
+const clipOf = clipCache((text, persona) => engine.speech(text, persona));
+let coming: { text: string; persona: string | null } | null = null;
 
-const hush = () => {
+const end = (how: Played) => {
+  const done = over;
+  over = null;
   turn++;
   if (audio) {
     audio.pause();
@@ -101,26 +108,51 @@ const hush = () => {
   if (url) URL.revokeObjectURL(url);
   url = null;
   set(false);
+  done?.(how);
 };
 
-async function say(text: string, persona: string | null) {
-  hush();
+const stopSound = () => end("stopped");
+const hush = () => {
+  coming = null;
+  stopSound();
+};
+const reached = (text: string) => {
+  if (coming?.text === text) coming = null;
+};
+
+function say(text: string, persona: string | null): Promise<Played> {
+  stopSound();
   const mine = turn;
+  const played = new Promise<Played>((done) => (over = done));
+  const ended = (how: Played) => () => void (mine === turn && end(how));
   set(true);
-  const wav = await engine.speech(text, persona);
-  if (mine !== turn) return;
-  if (!wav) return set(false);
-  url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-  const next = new Audio(url);
-  audio = next;
-  next.onended = () => mine === turn && hush();
-  next.onerror = () => mine === turn && hush();
-  void next.play().catch(() => mine === turn && hush());
+  void clipOf(text, persona).then((wav) => {
+    if (mine !== turn) return;
+    reached(text);
+    if (!wav) return end("failed");
+    url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+    const next = new Audio(url);
+    audio = next;
+    next.onended = ended("played");
+    next.onerror = ended("failed");
+    void next.play().catch(ended("failed"));
+  });
+  return played;
+}
+
+async function replay(text: string, persona: string | null): Promise<Played> {
+  const how = await say(text, persona);
+  if (how !== "stopped" && coming) await say(coming.text, coming.persona);
+  return how;
 }
 
 export const ears: Ears = {
   can: { hear: typeof AudioContext !== "undefined", say: typeof Audio !== "undefined" },
-  say: (text, persona) => void say(text, persona),
+  say: (text, persona) => {
+    coming = { text, persona };
+    void say(text, persona);
+  },
+  replay,
   hush,
   saying: {
     subscribe: (fn) => {

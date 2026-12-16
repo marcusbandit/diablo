@@ -5,7 +5,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, 
 import { type Io, type IoKey, type Mic } from "../practiceIO";
 import { S } from "../strings";
 import { color, font, radius, space, state, type } from "../tokens";
-import { ArrowUp, MicLine, Speaker } from "./Icon";
+import { ArrowUp, MicLine, Speaker, Stop } from "./Icon";
 
 const T = S.practice.io;
 
@@ -72,6 +72,30 @@ function Breath() {
 
 const refusal = (m: Mic): string | null =>
   m.phase === "refused" ? (m.always ? T.micBlockedForever : T.micBlocked) : m.phase === "unavailable" ? (m.why === "browser" ? T.micInsecure : T.micNone) : null;
+
+export function ReplayButton({ playing, failed, plain, onPress }: { playing: boolean; failed: boolean; plain?: boolean; onPress: () => void }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+      {failed ? <Text accessibilityLiveRegion="polite" style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{S.practice.replayFailed}</Text> : null}
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={playing ? S.practice.replayStop : S.practice.replay}
+        hitSlop={space(1)}
+        style={({ pressed }) => ({
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: playing ? color.text : pressed ? color.hisLine : plain ? "transparent" : color.press,
+        })}
+      >
+        {playing ? <Stop ink={color.bg} /> : <Speaker ink={color.sub} />}
+      </Pressable>
+    </View>
+  );
+}
 
 const TAIL = 110;
 const tailOf = (text: string) => (text.length > TAIL ? `…${text.slice(-TAIL)}` : text);

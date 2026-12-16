@@ -228,6 +228,38 @@ describe("the microphone opening by itself", () => {
     expect(r.log).toEqual([]);
   });
 
+  test("a phrase heard again shuts the microphone and it comes back once the phrase is over", () => {
+    const r = room();
+    r.mic.begin(false, "q1");
+    r.pass(SETTLE_MS);
+    expect(r.mic.hold()).toBe(true);
+    r.show({ phase: "ready", replaying: true, coach: true });
+    r.pass(30_000);
+    expect(r.log).toEqual(["open"]);
+    r.show({ replaying: false, coach: false });
+    r.pass(SETTLE_MS);
+    expect(r.log).toEqual(["open", "open"]);
+  });
+
+  test("a phrase heard again does not bring back a microphone for another question", () => {
+    const r = room();
+    r.mic.begin(false, "q1");
+    r.pass(SETTLE_MS);
+    r.mic.hold();
+    r.show({ phase: "ready", replaying: true, coach: true });
+    r.show({}, "q2");
+    r.show({ replaying: false, coach: false });
+    r.pass(60_000);
+    expect(r.log).toEqual(["open"]);
+  });
+
+  test("a microphone he opened himself is not taken over by a phrase heard again", () => {
+    const r = room();
+    r.mic.used();
+    r.show({ phase: "listening" });
+    expect(r.mic.hold()).toBe(false);
+  });
+
   test("he gets long to think before he starts", () => {
     expect(AUTO_WAIT_MS).toBeGreaterThanOrEqual(30_000);
   });

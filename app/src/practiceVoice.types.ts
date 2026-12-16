@@ -1,4 +1,5 @@
 import type { Can } from "./practiceIO";
+import type { Played } from "./replay";
 
 export type Hear = {
   heard: (phase: "listening" | "thinking", text: string) => void;
@@ -19,6 +20,7 @@ export type Allowed = "yes" | "no" | "never" | "none" | "insecure";
 export type Ears = {
   can: Can;
   say: (text: string, persona: string | null) => void;
+  replay: (text: string, persona: string | null) => Promise<Played>;
   hush: () => void;
   saying: { subscribe: (fn: () => void) => () => void; get: () => boolean };
   allowed: () => Promise<Allowed>;
