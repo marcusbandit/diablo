@@ -372,6 +372,19 @@ def ask(state, questions, key, timeout=None, origin="jev"):
     return out
 
 
+def choose(state, questions, timeout=None, origin="jev"):
+    """ask() with the stored key, or None when Jev is turned off, has no key, fails or is slow."""
+    if str(settings.get("jev.enabled") or "on").strip().lower() in ("0", "off", "false", "no"):
+        return None
+    key = _key()
+    return ask(state, questions, key, timeout, origin=origin) if key else None
+
+
+def sure(answer, name, least):
+    """The choice for one question when Jev is at least this sure of it, else ""."""
+    return answer.get(name) or "" if answer and float(answer.get(f"{name}_confidence") or 0) >= least else ""
+
+
 def decide(text, card="", labels=(), timeout=None, extra=None):
     """One jev call for a message: tier, a direct light action if one fits, and its details.
 

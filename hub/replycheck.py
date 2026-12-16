@@ -149,7 +149,7 @@ def his_language():
 
 
 async def rewrite(text, language):
-    """The text in his language, from a small model."""
+    """The text in his language, rewritten by Opus."""
     done = await asyncio.wait_for(threads.Quick(SYSTEM.format(language=language), effort="medium").ask(text), REWRITE_S)
     done = done.strip()
     if not done or foreign(done):

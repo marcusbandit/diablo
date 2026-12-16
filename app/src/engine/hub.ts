@@ -29,7 +29,7 @@ const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
 /** The hub gives Claude up to 90 s to look at a food photo. */
 const MEAL_PHOTO = 120_000;
-/** A practice answer no list settles goes past Haiku first. */
+/** A practice answer no list settles goes past a model first. */
 const PRACTICE = 20_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;

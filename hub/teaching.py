@@ -2,7 +2,7 @@
 
 Marcus asked on 2026-12-13 that practice teach and not only grade. So a word he misses gets both, right after
 its meaning, and a sentence whenever he asks for one. Both are ready before they are needed, so he never waits
-for a model: those of the everyday words ship with the hub (hub/practice_aids.py), Haiku writes those of any
+for a model: those of the everyday words ship with the hub (hub/practice_aids.py), Opus writes those of any
 other word in the background (fill()), and until it has, a sentence is put together here. A sentence always
 holds the word as it is written, so he hears it in use.
 """
@@ -59,7 +59,7 @@ def scene(item):
 
 
 def missing(words):
-    """The words among these that have neither, and that Haiku has not answered about since the hub started."""
+    """The words among these that have neither, and that Opus has not answered about since the hub started."""
     written = db.coach_aids()
     return [word for word in dict.fromkeys(words) if word not in practice_aids.AIDS and word not in written and word not in _asked]
 
@@ -70,7 +70,7 @@ def _plain(text):
 
 
 def written(raw, words):
-    """The usable aids in what Haiku wrote, {word: aid}."""
+    """The usable aids in what Opus wrote, {word: aid}."""
     try:
         rows = json.loads(raw[raw.index("["):raw.rindex("]") + 1])
     except (ValueError, TypeError):
@@ -89,7 +89,7 @@ def written(raw, words):
 
 
 async def fill(ask, held, first, now):
-    """Has Haiku write aids for words that have none: those of first, then every word he has met, then the
+    """Has Opus write aids for words that have none: those of first, then every word he has met, then the
     words of the lines it wrote. Returns how many came."""
     def wanted():
         met = [(word, card["reading"], card["meaning"]) for side in held.values() for word, card in side.items()]

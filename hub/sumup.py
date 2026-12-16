@@ -1,7 +1,7 @@
 """A short spoken sum-up of a reply too long to read aloud.
 
 The written reply is never cut. When it runs past what the ears will say in one go, they send it
-here and Haiku writes what Diablo says instead: a varied line that the answer ran long, the gist in
+here and Opus writes what Diablo says instead: a varied line that the answer ran long, the gist in
 a few plain sentences, and a closing question offering to read the whole thing or open the chat. For a
 reply the phone app reads aloud (place "phone") it closes by saying the rest is in the chat instead.
 When some of the reply was already said aloud while it streamed, the sum-up covers only the rest.
@@ -105,4 +105,4 @@ async def sum_up(text, said="", persona="", place=DESK):
     say = tidy(found)
     ms = round((time.monotonic() - started) * 1000)
     logger.info("summed up a %d character reply in %d ms", len(str(text)), ms)
-    return {"say": say, "via": "haiku" if say else "", "ms": ms}
+    return {"say": say, "via": "opus" if say else "", "ms": ms}

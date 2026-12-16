@@ -90,41 +90,23 @@ class TestNames(unittest.TestCase):
 
 
 class TestIntro(unittest.TestCase):
-    def test_the_intro_knows_the_question_and_the_name(self):
-        text = intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo="", asked=asked())
-        self.assertIn(QUESTION, text)
-        self.assertIn('"auto" is most likely "Ado"', text)
-        self.assertIn("He is answering", text)
-        self.assertIn("the label is PICK", text)
-        self.assertNotIn("He is answering", intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo=""))
+    def said(self, text, kind, asked_now, persona=personas.DIABLO):
+        answer = {intro.KIND: kind, f"{intro.KIND}_confidence": 0.9, intro.TOPIC: "other", f"{intro.TOPIC}_confidence": 0.9}
+        return intro.compose(text, persona, answer, asked_now)
 
-    def test_a_question_without_a_choice_is_not_called_one(self):
-        for question, choice in (("Which animal is さかな?", False), ("Is さかな a fish or a bird?", False),
-                                 ("Which phrase would you use to thank a baker, ありがとう or すみません?", False),
-                                 ("Which would you pick to greet Alex, はい or やあ?", False),
-                                 ("Which one do you like better, Amber or Mira?", True),
-                                 ("Which one shall it be, Amber or Mira?", True), ("Should I take Amber or Mira?", True)):
-            asked_now = answerwindow.Asked(question=question, options=answerwindow.options(question))
-            with self.subTest(question):
-                text = intro.prompt("A fish.", personas.MILIM, nihongo="", asked=asked_now)
-                self.assertEqual("the label is PICK" in text, choice)
+    def test_the_intro_knows_the_question_and_the_name(self):
+        self.assertIn(QUESTION, intro.before_line(personas.DIABLO, asked()))
+        self.assertIn("Ado", self.said("I like the auto better.", "pick", asked()))
+
+    def test_an_answer_gets_no_line(self):
+        self.assertEqual(self.said("A fish.", "answer", answerwindow.Asked(question="Which animal is さかな?")), intro.SILENT)
 
     def test_a_yes_to_an_offer_is_an_order(self):
-        for question, offer in (("Shall I sort the garden log?", True), ("Do you want me to water it?", True),
-                                ("Which animal is さかな?", False), ("How was the hike?", False)):
-            with self.subTest(question):
-                text = intro.prompt("Yes, please.", personas.DIABLO, nihongo="", asked=answerwindow.Asked(question=question))
-                self.assertEqual("You offered to do something" in text, offer)
+        self.assertTrue(self.said("Yes, please.", "order", answerwindow.Asked(question="Shall I sort the garden log?")).endswith("."))
 
     def test_a_named_request_in_the_window_is_not_called_an_answer(self):
-        text = intro.prompt("Diablo, next song.", personas.DIABLO, sir=False, nihongo="", asked=asked("Diablo, next song."))
-        self.assertIn("may be a new request", text)
-        self.assertNotIn("He is answering", text)
-
-    def test_the_intro_rules_never_turn_an_answer_into_an_order(self):
-        system = intro.quick(personas.DIABLO).system
-        self.assertIn("his words are that answer and never an order", system)
-        self.assertIn("never speak of switching", system)
+        self.assertNotEqual(self.said("Diablo, what is playing?", "lookup", asked("Diablo, what is playing?")), intro.SILENT)
+        self.assertEqual(self.said("What is playing?", "lookup", asked("What is playing?")), intro.SILENT)
 
     def test_the_gate_hands_the_question_to_the_writer(self):
         seen = {}

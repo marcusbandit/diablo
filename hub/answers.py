@@ -16,7 +16,7 @@ line to himself first: a repeat of it, a piece of it or a fragment of Japanese g
 alone gives HUM, and a meaning after it is judged alone. Asked to say something in Japanese, his
 Japanese is the answer. A question he puts after an answer (asked()) does not spoil the answer. Where he was
 asked whether he knows the word (if_known), a yes alone gives KNOWS, and a yes or no in front of a meaning is
-taken off it. What it cannot settle it calls UNSURE and Haiku decides
+taken off it. What it cannot settle it calls UNSURE and Jev or Opus decides
 (hub/practice.py). The ears use the same functions to end his turn the moment a clear answer is in
 (voice/practice.py), so both sides always agree.
 """

@@ -354,7 +354,7 @@ class SpellingCase(CoachCase):
         self.assertEqual({row["word"]: row["right"] for row in coach.words()}, {"水": 2, "雨": 1})
         self.assertEqual(coach.cards()[coach.HEARD]["雨"], box)
 
-    def test_the_words_haiku_wrote_are_kept_under_one_spelling_too(self):
+    def test_the_words_opus_wrote_are_kept_under_one_spelling_too(self):
         db.coach_bank_add([{"line": "みずがいい", "reading": "みずがいい", "meaning": "water is good", "level": 2, "accept": [],
                             "words": [{"word": "みず", "reading": "みず", "meaning": "water"}]}], NOW)
         self.assertEqual(coach.bank()[-1]["words"][0]["word"], "水")
@@ -456,7 +456,7 @@ class GreenWordsCase(CoachCase):
             rng = mock.Mock(random=lambda: 0.0, choice=lambda found: found[0])
             found = coach.green_words(self.store.get)
             for text in (japanese.note("hello", self.store.get, None, rng, NOW, green=found),
-                         japanese.intro_line("hello", self.store.get, rng, NOW, green=found)):
+                         japanese.opened("Sure, adding it now.", "hello", self.store.get, rng, NOW, green=found)):
                 self.assertIn("もちろん", text)
                 self.assertLessEqual(set(japanese._SCRIPT.findall(text)), allowed, text)
 
@@ -466,8 +466,8 @@ class GreenWordsCase(CoachCase):
                 mock.patch.object(brains.japanese, "note", return_value="[japanese]") as made:
             brains.japanese_note("hello")
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
-        with mock.patch.object(intro.japanese, "intro_line", return_value="") as made:
-            intro.nihongo_line("hello")
+        with mock.patch.object(intro.japanese, "opened", return_value="") as made:
+            intro.greened("Sure, adding it now.", "hello", random)
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
 
 

@@ -124,7 +124,7 @@ last report is under a minute old.
 `POST /v1/voice/sum-up` turns a reply too long to read aloud, over 1700 characters for both the desk's
 ears and the phone app (docs/ears.md), into what is said instead:
 `{"text", "said", "persona", "place"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
-streamed, so the sum-up covers only the rest. Haiku writes it in the persona's voice through the claude
+streamed, so the sum-up covers only the rest. Opus writes it in the persona's voice through the claude
 CLI (hub/sumup.py): a varied line that it ran long, the gist, and a question offering to read the whole
 thing or open the chat. With `"place": "phone"`, for a reply the phone app reads aloud, it ends by saying
 the whole answer is in the chat instead. Nothing is stored; an empty `say` means it failed. docs/ears.md.
@@ -321,9 +321,9 @@ hub's own split of the turn, when the turn went through the router. `first_text_
 text block was done and `first_say_ms` when his first sentence went out, both from the start of the turn.
 
 `"stream": true` answers as ndjson lines instead of one body. On a spoken turn (source `voice`; a
-phone turn its wake word sent gets it too once the phone streams, #503) the hub first has Haiku write the intro line, one short sentence that
-names what he asked for (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment it is
-written, while the main brain is already working. The claude brain streams its text token by token
+phone turn its wake word sent gets it too once the phone streams, #503) the hub first picks the intro line, one short prepared sentence that
+names the subject he asked about (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment Jev has
+read his line, while the main brain is already working. The claude brain streams its text token by token
 (`--include-partial-messages`), but only its final message is said: the sentences of a message are held
 until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}`, with `"expressive"`
 beside it when the sentence has expression cues, when the message ends
@@ -334,10 +334,10 @@ A list item goes out as its own say line without its bullet or number, with a fu
 none. Code fences, table rows and headings are never sent as say lines. Before any say
 line, `{"brain": "claude", "beat": false, "intro_s": 1.8}` comes the moment the hub knows the turn
 goes to the full brain, after Jev found no plain command and no direct answer: no beat, and the intro
-should come within `intro_s` seconds. An intro not written within `voice.intro_budget_ms` (2000) of the
+should come within `intro_s` seconds. An intro not there within `voice.intro_budget_ms` (2000) of the
 line's arrival is dropped and a second `{"brain": "claude", "beat": true}` asks the ears for the cached
 beat instead, for an order only; a line of the answer that is ready first drops the intro too, so two
-acknowledgements never play. The fast model may also choose silence, for an answer or small talk: then a
+acknowledgements never play. An answer, small talk or a plain question of general knowledge gets silence: then a
 second `{"brain": "claude", "beat": false, "intro_s": 0}` comes, no intro and no beat, and the ears stop waiting for one. The main brain's message waits on the intro at most that long, so it can
 carry the intro's exact words and never acknowledge again. With `voice.intro` off, or on a locked
 desk, there is no intro and the brain line asks for the beat at once; words before a tool call stay
@@ -489,7 +489,7 @@ default 15); a client that wants to notice a silent hub quickly asks for a short
 `POST /v1/resolve {"kind": "exercise", "text": "that one where I bounce on my toes"}` answers what he
 most likely meant: `{"kind", "text", "match", "also", "sure", "by"}`. `match` is
 `{id, name, group, timed, known, point?}` or null, `also` up to three other readings, `sure` 0 to 1,
-`by` is `name` (the library knows the words), `diablo` (one Haiku call through the claude CLI with the
+`by` is `name` (the library knows the words), `diablo` (Jev picks from the list, and when he is not sure one Opus call through the claude CLI reads it with the
 whole list in its fixed prompt, hub/plainwords.py) or `search` (the name search, when the call fails
 or takes over 12 s). An exercise the library lacks comes back under its usual name with `known` false
 and its group, never as his words; logging it with that `group` and `timed` adds it. Answers are kept
@@ -1207,7 +1207,7 @@ The app's audit lists every hook under a plain name, with the raw name under it 
 `POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
 one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
 `action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
-a saved name go to Haiku 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
+a saved name go to Opus 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
 at a time across the hub and up to 800 hooks a request, so a huge app is named over a few visits.
 The answer is `{"package", "names": {id: name}, "missing"}`, where `missing` counts the hooks still
 unnamed. Names are kept in `phone/phone-hook-names.json` beside the database, keyed by package and

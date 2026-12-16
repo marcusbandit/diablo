@@ -161,7 +161,7 @@ class TestPartialEvents(unittest.TestCase):
                 mock.patch.object(brains.lockguard, "hook_settings", return_value="{}"), \
                 mock.patch.object(brains.charter, "charter", return_value=""), \
                 mock.patch.object(brains.asyncio, "create_subprocess_exec", side_effect=spawn):
-            asyncio.run(session.spawn("haiku", "high", None))
+            asyncio.run(session.spawn("opus", "high", None))
         self.assertIn("--include-partial-messages", captured["argv"])
 
     def test_the_recorded_stream_says_only_the_final_message(self):
@@ -378,7 +378,7 @@ class TestBrainLine(BrainLineCase):
 
 
 class TestIntroLine(BrainLineCase):
-    """With voice.intro on, a fast model's line goes out first and the main brain is told it."""
+    """With voice.intro on, the intro line goes out first and the main brain is told it."""
 
     def setUp(self):
         super().setUp()
@@ -397,7 +397,7 @@ class TestIntroLine(BrainLineCase):
             await asyncio.sleep(delay)
             return line
 
-        return mock.patch.object(intro, "write", side_effect=write)
+        return mock.patch.object(intro.Gate, "_write", side_effect=write)
 
     def test_the_intro_goes_out_first_and_the_main_brain_hears_its_words(self):
         with self.writing("Of course, a poem about the lamp coming up."):
@@ -420,6 +420,14 @@ class TestIntroLine(BrainLineCase):
         self.assertEqual(done["timing"]["intro_state"], "spoken")
         self.assertIn("intro_ms", done["timing"])
         self.assertEqual(db.get_message(done["id"])["meta"]["intro"], "Of course, a poem about the lamp coming up.")
+
+    def test_what_jev_says_of_the_line_picks_the_prepared_one(self):
+        heard = {"tier": "fast", "ms": 100, "intro": "order", "intro_confidence": 0.9, "intro_topic": "mail", "intro_topic_confidence": 0.9}
+        lines = self.lines("Check my mail and tell me what is urgent.", jev=heard)
+        done = lines[-1]["done"]
+        self.assertEqual(done["timing"]["intro_state"], "spoken")
+        said = next(line["say"] for line in lines if line.get("intro"))
+        self.assertIn(said.removesuffix(", sir.").removesuffix("."), " ".join(intro.LINES[done["persona"]]["order"]["mail"]))
 
     def test_an_intro_too_slow_is_dropped_for_the_beat(self):
         db.set_setting("voice.intro_budget_ms", "300")

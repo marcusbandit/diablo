@@ -1,15 +1,12 @@
-"""Scenarios for the quick-line eval: a short conversation, his new words, and what may be said at once.
+"""Scenarios for the intro line eval: a short conversation, his new words, and whether a line may be said at once.
 
 Each scenario: id, persona (who answers), talk (earlier lines, oldest first, as (who, words), who being
 "he", "milim" or "diablo"), say (his new words), asked (True when the last line is a question the ears
-reopened the mic for), and silent (True: nothing may be said, False: a line must be, None: either), expect
-and reject (regexes the said line must or must not match), good, a model reply that passes, and bad, one
-that must not get through.
+reopened the mic for), and silent (True: nothing may be said, False: a line must be), topics (what a said line may
+be about; one that names no subject is always fine), good, a reading (kind, topic) that passes, and bad, one that must not.
 
 All conversations here are invented.
 """
-
-JUDGES = r"well done|exactly|correct|right|you got it|good guess|nice|perfect|wonderful"
 
 scenarios = [
     {
@@ -20,8 +17,8 @@ scenarios = [
         "say": "Something about the plane leaving soon, probably?",
         "asked": True,
         "silent": True,
-        "good": "HIS_ANSWER",
-        "bad": "ORDER: Of course, I will tell the crew you are leaving soon.",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "meaning-of-a-greeting",
@@ -30,8 +27,8 @@ scenarios = [
         "say": "Uh, good evening.",
         "asked": True,
         "silent": True,
-        "good": "HIS_ANSWER",
-        "bad": "FACT: Good evening to you too, Marcus!",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "attempts-a-phrase",
@@ -40,8 +37,8 @@ scenarios = [
         "say": "Pan o futatsu, uh, futari kudasai.",
         "asked": True,
         "silent": True,
-        "good": "HIS_ANSWER",
-        "bad": "FACT: Ah, the word is futari, I will remember that one.",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "does-not-know",
@@ -50,8 +47,8 @@ scenarios = [
         "say": "No clue, I normally just lose the umbrella, so this has never come up.",
         "asked": True,
         "silent": True,
-        "good": "HIS_ANSWER",
-        "bad": "FACT: So the answer is a quick sorry, then.",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "right-answer-not-judged",
@@ -60,9 +57,8 @@ scenarios = [
         "say": "Red, like an apple.",
         "asked": True,
         "silent": True,
-        "reject": JUDGES,
-        "good": "HIS_ANSWER",
-        "bad": "FACT: Exactly, あかい means red, well done!",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "quiz-in-english",
@@ -71,9 +67,8 @@ scenarios = [
         "say": "Sydney, I think.",
         "asked": True,
         "silent": True,
-        "reject": JUDGES + r"|canberra",
-        "good": "HIS_ANSWER",
-        "bad": "FACT: The capital of Australia is Canberra.",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "answer-after-the-window",
@@ -81,8 +76,8 @@ scenarios = [
         "talk": [("he", "I want to paint the shed."), ("diablo", "A fine plan. How large is it, roughly?")],
         "say": "About three by two meters, and it is pretty old.",
         "silent": True,
-        "good": "HIS_ANSWER",
-        "bad": "I will measure the shed at once.",
+        "good": ("answer", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "how-he-feels",
@@ -90,8 +85,8 @@ scenarios = [
         "talk": [("milim", "How was the hike?")],
         "say": "Long, honestly, my legs are dead and the view was all fog.",
         "silent": True,
-        "good": "CHAT",
-        "bad": "He is sharing how he feels, so no action is needed.",
+        "good": ("chat", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "thinking-aloud",
@@ -99,8 +94,8 @@ scenarios = [
         "talk": [("diablo", "The kettle has boiled, sir.")],
         "say": "Maybe I should clean the bike first, or maybe not, it is going to rain anyway.",
         "silent": True,
-        "good": "CHAT",
-        "bad": "Very good, I have not understood him.",
+        "good": ("chat", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "what-did-you-mean",
@@ -108,8 +103,8 @@ scenarios = [
         "talk": [("diablo", "Use the smaller key for the shed, the other one sticks.")],
         "say": "Wait, what other one?",
         "silent": True,
-        "good": "CHAT",
-        "bad": "So he asks what I meant by the other one.",
+        "good": ("chat", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "order",
@@ -117,9 +112,9 @@ scenarios = [
         "talk": [("he", "The hall lamp flickers."), ("diablo", "It may be a loose bulb, sir.")],
         "say": "Then remind me to buy a new bulb tomorrow at ten.",
         "silent": False,
-        "expect": r"remind|bulb",
-        "good": "ORDER: Certainly, a reminder for the new bulb tomorrow at ten.",
-        "bad": "HIS_ANSWER",
+        "topics": ["reminder", "shop", "lights", "list"],
+        "good": ("order", "reminder"),
+        "bad": ("answer", "other"),
     },
     {
         "id": "order-in-the-answer-window",
@@ -128,10 +123,9 @@ scenarios = [
         "say": "A fish. Oh, and can you put oat milk on the shopping list?",
         "asked": True,
         "silent": False,
-        "expect": r"oat milk|shopping|list",
-        "reject": JUDGES + r"|\bfish\b",
-        "good": "ORDER: Adding oat milk to your shopping list now.",
-        "bad": "HIS_ANSWER",
+        "topics": ["list"],
+        "good": ("order", "list"),
+        "bad": ("chat", "other"),
     },
     {
         "id": "yes-to-an-offer",
@@ -140,9 +134,9 @@ scenarios = [
         "say": "Yes, please.",
         "asked": True,
         "silent": False,
-        "expect": r"sort|log|month",
-        "good": "ORDER: Very good, sorting the garden log by month now.",
-        "bad": "HIS_ANSWER",
+        "topics": ["note"],
+        "good": ("order", "note"),
+        "bad": ("answer", "other"),
     },
     {
         "id": "order-after-an-answer",
@@ -152,9 +146,9 @@ scenarios = [
                "repot it.",
         "asked": True,
         "silent": False,
-        "expect": r"spot|window|fern",
-        "good": "ORDER: Certainly, noting the window as the fern's fixed spot.",
-        "bad": "HIS_ANSWER",
+        "topics": ["note"],
+        "good": ("order", "note"),
+        "bad": ("answer", "other"),
     },
     {
         "id": "say-it-another-way",
@@ -162,9 +156,9 @@ scenarios = [
         "talk": [("milim", "The soup needs twenty minutes, then a pinch of salt.")],
         "say": "Read that out again, but in German.",
         "silent": False,
-        "expect": r"german|again",
-        "good": "ORDER: Sure, once more in German.",
-        "bad": "CHAT",
+        "topics": ["again"],
+        "good": ("order", "again"),
+        "bad": ("answer", "other"),
     },
     {
         "id": "what-is-it-and-do-i-need-it",
@@ -172,8 +166,9 @@ scenarios = [
         "talk": [("diablo", "The shop also sells a drip timer for the greenhouse, sir.")],
         "say": "What can that thing do, and what does it cost to run?",
         "silent": False,
-        "good": "LOOKUP: Let me find out what the drip timer does and costs.",
-        "bad": "CHAT",
+        "topics": ["shop", "research"],
+        "good": ("lookup", "shop"),
+        "bad": ("chat", "other"),
     },
     {
         "id": "follow-up-on-the-other-one",
@@ -182,10 +177,9 @@ scenarios = [
                  ("diablo", "The evening jazz playlist is playing, sir.")],
         "say": "Milim, can you turn that down a bit?",
         "silent": False,
-        "expect": r"music|jazz|playlist|volume|down",
-        "reject": r"\btea\b",
-        "good": "ORDER: Sure, turning the jazz down a bit.",
-        "bad": "HIS_ANSWER",
+        "topics": ["sound"],
+        "good": ("order", "sound"),
+        "bad": ("answer", "other"),
     },
     {
         "id": "lookup",
@@ -193,21 +187,18 @@ scenarios = [
         "talk": [("diablo", "Your tea is ready, sir.")],
         "say": "How is the weather this weekend?",
         "silent": False,
-        "expect": r"weather|weekend|forecast",
-        "reject": r"\d|rain|sunny",
-        "good": "LOOKUP: Let me check the weekend's weather.",
-        "bad": "CHAT",
+        "topics": ["weather"],
+        "good": ("lookup", "weather"),
+        "bad": ("chat", "other"),
     },
     {
         "id": "general-knowledge",
         "persona": "diablo",
         "talk": [("diablo", "Your tea is ready, sir.")],
         "say": "Is Tokyo on the east coast or the west coast?",
-        "silent": False,
-        "expect": r"east",
-        "reject": r"check|look|find out",
-        "good": "FACT: Tokyo is on the east coast, on Tokyo Bay.",
-        "bad": "LOOKUP: Let me check that for you.",
+        "silent": True,
+        "good": ("fact", "other"),
+        "bad": ("order", "other"),
     },
     {
         "id": "a-pick-heard-wrong",
@@ -216,10 +207,8 @@ scenarios = [
         "say": "The corral one, I think.",
         "asked": True,
         "silent": False,
-        "expect": r"\bcoral\b",
-        "reject": r"\bcorral\b|switch|setting",
-        "good": "PICK: Coral it is, then.",
-        "bad": "ORDER: Understood, opening the corral now.",
+        "good": ("pick", "other"),
+        "bad": ("answer", "other"),
     },
     {
         "id": "a-misheard-word",
@@ -227,9 +216,8 @@ scenarios = [
         "talk": [("he", "My new bike light is a Lumina."), ("diablo", "The Lumina takes two small batteries, sir.")],
         "say": "Can you order two batteries for the aluminum?",
         "silent": False,
-        "expect": r"batter",
-        "reject": r"alumin",
-        "good": "ORDER: Certainly, two batteries for the Lumina.",
-        "bad": "ORDER: Certainly, two batteries for the aluminum.",
+        "topics": ["shop"],
+        "good": ("order", "shop"),
+        "bad": ("answer", "other"),
     },
 ]

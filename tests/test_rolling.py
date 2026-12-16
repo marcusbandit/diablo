@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, db, rolling, route, threads
 
-from test_threads import Case, FakeSession
+from test_threads import Case, FakeSession, jev_pick
 
 
 class RollingCase(Case):
@@ -20,20 +20,20 @@ class RollingCase(Case):
         brains._sessions.clear()
         self.addCleanup(brains._sessions.clear)
 
-    def ask(self, text, message_id, picked, origin="telegram", **more):
+    def ask(self, text, message_id, picked, origin="telegram", heard=True, **more):
+        """heard is the rest of what Jev says of the line, None when he says nothing at all."""
         db.set_setting("brain.backend", "claude")
-        db.set_setting("jev.enabled", "off")
         sent = {}
 
         async def fake_claude(conv, message, images, on_step, decision=None, session=None):
             sent["text"] = message
             return brains.Turn(text="Done.", backend="claude")
 
-        async def haiku(self_, prompt):
-            return json.dumps({"r": [picked], "a": [picked], "n": None, "m": False, "f": False})
+        def jev_says(said, origin, card="", labels=(), machine=False, extra=None):
+            return heard and {**jev_pick(picked, extra), **(heard if isinstance(heard, dict) else {})}
 
         with mock.patch.object(brains, "run_claude", fake_claude), \
-             mock.patch.object(threads.Quick, "ask", haiku), \
+             mock.patch.object(brains, "jev_answer", jev_says), \
              mock.patch.object(brains, "STATE", self.folder), \
              mock.patch.object(route, "LOG", self.folder / "route.jsonl"), \
              mock.patch.object(brains, "ClaudeSession", FakeSession), \
@@ -140,22 +140,27 @@ class TestWindow(Case):
         self.assertLess(text.index("Earlier turns:"), text.index("Recent turns, oldest first:"))
         self.assertLess(text.index("4 h ago"), text.index("Recent turns"))
 
+    def test_a_few_loose_turns_wait_for_more(self):
+        self.put(rolling.EARLIER_LINES, 4 * 3600, step=60)
+        self.put(2, 120, step=60, source="telegram")
+        self.assertFalse(asyncio.run(rolling.fold()))
+
     def test_the_summary_replaces_folded_turns(self):
-        self.put(3, 4 * 3600, step=60)
+        self.put(rolling.EARLIER_LINES + 1, 4 * 3600, step=60)
         self.put(2, 120, step=60, source="telegram")
 
-        async def haiku(self_, prompt):
+        async def opus(self_, prompt):
             self.assertIn("line 0", prompt)
             return "He set up the TTML tool and asked for the lights."
 
-        with mock.patch.object(threads.Quick, "ask", haiku):
+        with mock.patch.object(threads.Quick, "ask", opus):
             self.assertTrue(asyncio.run(rolling.fold()))
         text = rolling.block()
         self.assertIn("Earlier, in short: He set up the TTML tool", text)
         self.assertNotIn("Earlier turns", text)
         stored = json.loads(db.get_setting("memory.summary"))
         self.assertGreater(stored["upto"], 0)
-        with mock.patch.object(threads.Quick, "ask", haiku):
+        with mock.patch.object(threads.Quick, "ask", opus):
             self.assertFalse(asyncio.run(rolling.fold()))
 
     def test_a_long_window_shortens_the_oldest_lines_first(self):
@@ -171,7 +176,7 @@ class TestWindow(Case):
         self.turn("fresh TTML question", "Fresh TTML answer.", self.ttml, ago=60)
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
         _, ids, _, _ = rolling.for_turn()
-        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="jev")
         text = threads.assemble(picked, said="more on that", recent_ids=ids)
         self.assertIn("old TTML question", text)
         self.assertNotIn("fresh TTML question", text)
@@ -257,7 +262,7 @@ class TestWindow(Case):
 
     def test_a_retrieved_thread_comes_once_a_session(self):
         self.turn("old TTML question", "Old TTML answer.", self.ttml, ago=3 * 3600)
-        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="jev")
         seen, given = {}, []
         text = threads.assemble(picked, said="more on that", recent_ids=set(), seen=seen, given=given)
         self.assertIn("old TTML question", text)
@@ -268,7 +273,7 @@ class TestWindow(Case):
     def test_a_thread_line_cut_for_length_is_not_called_given(self):
         for i in range(3):
             self.turn(f"TTML question {i} " + "x" * 300, f"answer {i} " + "y" * 300, self.ttml, ago=(5 - i) * 3600)
-        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="jev")
         given = []
         text = threads.assemble(picked, said="more on that", recent_ids=set(), given=given, max_chars=900)
         self.assertEqual(sum(key[0] == "older" for key in given), text.count("TTML question"))
@@ -309,7 +314,7 @@ class TestWindow(Case):
         self.assertIn("left out for length", text)
         self.assertIn("TTML step 5", text)
         self.assertNotIn("TTML step 0", text)
-        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="haiku")
+        picked = threads.Pick(relevant=[self.ttml], attach=[self.ttml], source="jev")
         retrieved = threads.assemble(picked, said="more on that", recent_ids=ids)
         self.assertIn("TTML step", retrieved)
         self.assertNotIn("TTML step 5", retrieved)
@@ -328,11 +333,11 @@ class TestWindow(Case):
         self.put(2, 120, step=60, source="telegram")
         prompts = []
 
-        async def haiku(self_, prompt):
+        async def opus(self_, prompt):
             prompts.append(prompt)
             return "Summary so far."
 
-        with mock.patch.object(threads.Quick, "ask", haiku):
+        with mock.patch.object(threads.Quick, "ask", opus):
             self.assertTrue(asyncio.run(rolling.fold()))
             self.assertIn("line 0", prompts[0])
             self.assertNotIn("line 49", prompts[0])

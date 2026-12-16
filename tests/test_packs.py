@@ -161,9 +161,8 @@ class TestHisOwnPull(unittest.TestCase):
 class TestInTheTurn(RollingCase):
     def said(self, text, answer=None, **more):
         message_id = db.add_message("telegram", "user", text, None)
-        with mock.patch.object(brains, "jev_answer", return_value=answer), \
-                mock.patch.object(brains, "pick_tier", return_value=None):
-            _, sent = self.ask(text, message_id, self.lights, **more)
+        with mock.patch.object(brains, "pick_tier", return_value=None):
+            _, sent = self.ask(text, message_id, self.lights, heard=answer, **more)
         db.add_message("telegram", "assistant", "Done.", {"backend": "claude"})
         return sent
 

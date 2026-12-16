@@ -5,13 +5,14 @@ Three things, none of which ever runs before a reply or blocks one:
     skills    after a claude turn that used at least MIN_TOOLS tools, none of them failing, the
               hub waits for Marcus's next message or three quiet minutes. A correction ("no",
               "that's wrong", "nej") cancels it, also one he said while the turn still ran.
-              Otherwise one Haiku call with no tools reads his request, the tool steps and the
-              index of learned skills and answers with a new skill, a better version of a learned
-              one, or skip. It is saved through skillbook, the same checks as the save_skill tool.
+              Otherwise Jev (hub/jev.py) says from his request and the names of the tools whether it
+              was a job worth keeping, and a sure no ends it there. Else one Opus call with no tools
+              reads his request, the tool steps and the index of learned skills and answers with a
+              new skill, a better version of a learned one, or skip. It is saved through skillbook, the same checks as the save_skill tool.
               Setting learn.skills.
 
     facts     once the main conversation has been quiet for learn.facts.quiet_s (the idle
-              reaper's 15 minutes), or learn.facts.batch new messages piled up, one Haiku call
+              reaper's 15 minutes), or learn.facts.batch new messages piled up, one Opus call
               reads the messages since the last pass and the stored facts that share words with
               them and answers with durable facts to add, each optionally replacing an old one,
               which is updated in place. learn.facts.upto holds the last message id read, so
@@ -35,7 +36,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, events, personas, sensitive, settings, skillbook, standby, threads
+from . import db, events, jev, personas, sensitive, settings, skillbook, standby, threads
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,7 @@ CONTEXT_RELATED = 8
 CONTEXT_FACT_CHARS = 220
 MESSAGE_CHARS = 500
 HEARD_KEPT = 32
+ONCE_SURE = 0.8
 UPTO = "learn.facts.upto"
 
 SKILL_SYSTEM = """You turn a task Diablo, a personal assistant running Claude Code, just finished well into a reusable skill, so next time he does it at once. You get Marcus's request, the tool steps Diablo took, in order, and the index of skills Diablo already learned. Reply at once with one line of JSON and nothing else, one of:
@@ -75,6 +77,11 @@ CORRECTION = re.compile(
     r"|\b(?:that'?s|that is|it'?s|it is|this is)\s+(?:wrong|not right|incorrect|not it)\b"
     r"|\bnot what i (?:asked|meant|wanted|said)\b|\byou got it wrong\b|\bundo (?:that|it|this)\b"
     r"|\bforkert\b|\bikke det jeg\b|\bdet var ikke\b", re.I)
+
+WORTH = {"worth": {"type": "choice", "criteria": {
+    "yes": "a job with several steps that he or someone like him will ask for again, where knowing the way beforehand saves time",
+    "once": "a one-off, a plain question or lookup, small talk, or a job that will never come again in this form",
+}, "instructions": "Whether how this was done is worth writing down for the next time"}}
 
 quick_skill = threads.Quick(SKILL_SYSTEM)
 quick_facts = threads.Quick(FACTS_SYSTEM)
@@ -306,6 +313,14 @@ def parse_skill(raw, learned=()):
     return {"name": name, "description": description, "steps": steps}
 
 
+def just_once(said, steps):
+    """Whether Jev is sure this job is not worth a skill. He gets the request and the tools' names, never what they were given or found."""
+    names = ", ".join(dict.fromkeys(tool_name(step) for step in steps))
+    answer = jev.choose(f"Marcus asked his assistant: {threads.clip(said, 600)}\nThe assistant did it in {len(steps)} steps with these tools: {names[:400]}",
+                        WORTH, origin="jev learn")
+    return jev.sure(answer, "worth", ONCE_SURE) == "once"
+
+
 async def learn_skill(said, steps, session_id):
     record = await asyncio.to_thread(tool_record, session_id, said)
     if record is None:
@@ -314,6 +329,9 @@ async def learn_skill(said, steps, session_id):
     calls, errors = record
     if errors or calls < MIN_TOOLS:
         logger.info("no skill learned from %r: %d tools, %d failed", said[:80], calls, errors)
+        return None
+    if await asyncio.to_thread(just_once, said, steps):
+        logger.info("no skill learned from %r: a job for once", said[:80])
         return None
     learned = [row["name"] for row in skillbook.listing(learned_only=True)]
     raw = await asyncio.wait_for(quick_skill.ask(skill_prompt(said, steps, skillbook.index_text())), timeout=120)

@@ -637,7 +637,7 @@ class TestQuickLine(Case):
 
         async def run():
             cli = FakeClaude(asked)
-            with self.claude(cli), mock.patch.object(intro, "write", side_effect=write):
+            with self.claude(cli), mock.patch.object(intro.Gate, "_write", side_effect=write):
                 return cli, await self.both(cli, lambda c: c.working)
 
         cli, (one, two) = asyncio.run(run())

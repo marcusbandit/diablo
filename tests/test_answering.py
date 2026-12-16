@@ -1,6 +1,8 @@
 import asyncio
+import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +19,16 @@ WAKE = {
 }
 
 
+def says(answer, sure=0.95, **more):
+    """Jev's answer, as hub/jev.py ask gives it."""
+    out = {"answer": answer, "answer_confidence": sure, "ms": 170}
+    for name, value in more.items():
+        out[name] = value
+        if not name.endswith("_confidence"):
+            out.setdefault(f"{name}_confidence", more.get(f"{name}_confidence", sure))
+    return out
+
+
 class Judge(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -24,94 +36,136 @@ class Judge(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         self.question = questions.ask("main", WAKE, origin="desktop app")
 
-    def judge(self, text, said=None):
-        model = mock.AsyncMock(return_value=said) if said is not None else mock.AsyncMock(side_effect=AssertionError("no model"))
-        with mock.patch.object(answering.quick, "ask", model):
-            verdict = asyncio.run(answering.judge(self.question, text))
-        return verdict, model
+    def judge(self, text, said=None, sure=0.95, question=None, **more):
+        """said is what Jev answers: o3 for the third option, own or no. None means he may not be asked."""
+        jev = mock.Mock(return_value=says(said, sure, **more)) if said is not None else mock.Mock(side_effect=AssertionError("no Jev"))
+        with mock.patch.object(answering.jev, "choose", jev):
+            verdict = asyncio.run(answering.judge(question or self.question, text))
+        return verdict, jev
 
-    def test_a_pick_by_number_answers_without_the_model(self):
-        verdict, model = self.judge("option two")
+    def test_a_pick_by_number_answers_without_jev(self):
+        verdict, jev = self.judge("option two")
         self.assertEqual((verdict.kind, verdict.choices, verdict.by), ("pick", [1], "rule"))
-        model.assert_not_called()
+        jev.assert_not_called()
 
-    def test_a_pick_by_label_answers_without_the_model(self):
-        verdict, model = self.judge("half past ten")
+    def test_a_pick_by_label_answers_without_jev(self):
+        verdict, jev = self.judge("half past ten")
         self.assertEqual((verdict.kind, verdict.choices), ("pick", [1]))
-        model.assert_not_called()
+        jev.assert_not_called()
 
-    def test_a_paraphrased_pick_answers_through_the_model(self):
-        verdict, _ = self.judge("The late one is best, I am a night owl", '{"verdict": "pick", "options": [3]}')
-        self.assertEqual((verdict.kind, verdict.choices, verdict.by), ("pick", [2], "model"))
+    def test_a_paraphrased_pick_answers_through_jev(self):
+        verdict, _ = self.judge("The late one is best, I am a night owl", "o3")
+        self.assertEqual((verdict.kind, verdict.choices, verdict.by), ("pick", [2], "jev"))
 
     def test_a_free_text_answer_answers(self):
-        verdict, _ = self.judge("Let us make it a quarter past, starting tomorrow.", '{"verdict": "own"}')
+        verdict, _ = self.judge("Let us make it a quarter past, starting tomorrow.", "own")
         self.assertTrue(verdict.answers)
         self.assertEqual(verdict.kind, "own")
 
     def test_give_me_a_moment_is_no_answer(self):
         for line in ("Give me a moment to think about this.", "let me think", "hold on", "wait", "Hmm, hang on a sec"):
-            verdict, model = self.judge(line)
+            verdict, jev = self.judge(line)
             self.assertEqual(verdict.kind, "defer", line)
             self.assertFalse(verdict.answers)
-            model.assert_not_called()
+            jev.assert_not_called()
 
-    def test_a_defer_that_names_an_option_goes_to_the_model(self):
-        verdict, model = self.judge("wait, eleven is fine actually", '{"verdict": "pick", "options": [3]}')
-        model.assert_called_once()
+    def test_a_defer_that_names_an_option_goes_to_jev(self):
+        verdict, jev = self.judge("wait, eleven is fine actually", "o3")
+        jev.assert_called_once()
         self.assertEqual(verdict.choices, [2])
 
-    def test_filler_words_in_a_real_answer_go_to_the_model(self):
+    def test_filler_words_in_a_real_answer_go_to_jev(self):
         for line in ("Uh, I'd go with the later one", "Um, make it noon", "Hmm, wait, noon works better"):
-            verdict, model = self.judge(line, '{"verdict": "own"}')
+            verdict, jev = self.judge(line, "own")
             self.assertTrue(verdict.answers, line)
-            model.assert_called_once()
+            jev.assert_called_once()
 
-    def test_a_counter_question_goes_to_the_model(self):
+    def test_a_counter_question_goes_to_jev(self):
         for line in ("Why not?", "What about noon?"):
-            verdict, model = self.judge(line, '{"verdict": "own"}')
+            verdict, jev = self.judge(line, "own")
             self.assertTrue(verdict.answers, line)
-            model.assert_called_once()
+            jev.assert_called_once()
 
     def test_a_question_about_the_options_is_no_answer(self):
         for line in ("what does option two mean?", "What's the difference between ten and eleven?"):
-            verdict, model = self.judge(line)
+            verdict, jev = self.judge(line)
             self.assertEqual(verdict.kind, "clarify", line)
             self.assertFalse(verdict.answers)
-            model.assert_not_called()
+            jev.assert_not_called()
 
     def test_an_unrelated_line_is_no_answer(self):
-        verdict, _ = self.judge("Turn the lights in the office a bit warmer", '{"verdict": "no"}')
+        verdict, _ = self.judge("Turn the lights in the office a bit warmer", "no")
         self.assertFalse(verdict.answers)
+        self.assertEqual(verdict.kind, "other")
 
-    def test_a_slow_model_is_no_answer(self):
-        async def slow(text):
-            await asyncio.sleep(5)
-            return '{"verdict": "own"}'
+    def test_an_unsure_jev_is_never_an_answer(self):
+        for said in ("o1", "o3", "own", "no"):
+            verdict, _ = self.judge("Something only Jev could read", said, sure=0.5)
+            self.assertEqual((verdict.kind, verdict.answers), ("unsure", False), said)
 
-        with mock.patch.object(answering.quick, "ask", slow), mock.patch.object(answering, "timeout", return_value=0.05):
-            verdict = asyncio.run(answering.judge(self.question, "Something only the model could read"))
+    def test_a_slow_jev_is_no_answer(self):
+        def slow(*args, **kwargs):
+            time.sleep(0.6)
+            return says("own")
+
+        with mock.patch.object(answering.jev, "choose", slow), mock.patch.object(answering, "timeout", return_value=0.05):
+            verdict = asyncio.run(answering.judge(self.question, "Something only Jev could read"))
         self.assertEqual((verdict.kind, verdict.by), ("unsure", "timeout"))
         self.assertFalse(verdict.answers)
 
-    def test_a_failed_or_garbled_model_is_no_answer(self):
-        verdict, _ = self.judge("Something only the model could read", "I think he means the second one")
-        self.assertFalse(verdict.answers)
-        verdict, _ = self.judge("Something only the model could read", '{"verdict": "pick", "options": [9]}')
-        self.assertFalse(verdict.answers)
+    def test_jev_off_failing_or_garbled_is_no_answer(self):
+        for said in (None, {}, says("o9"), says("nonsense"), says("")):
+            with mock.patch.object(answering.jev, "choose", return_value=said):
+                verdict = asyncio.run(answering.judge(self.question, "Something only Jev could read"))
+            self.assertEqual((verdict.kind, verdict.answers), ("unsure", False), said)
+        with mock.patch.object(answering.jev, "choose", side_effect=RuntimeError("down")):
+            verdict = asyncio.run(answering.judge(self.question, "Something only Jev could read"))
+        self.assertEqual((verdict.kind, verdict.by), ("unsure", "error"))
+
+    def test_a_yes_that_could_cost_him_needs_a_surer_jev(self):
+        asked = ({"question": "Buy the blue lamp?", "options": ["Yes", "No"]}, {"question": "Merge the pull request?", "options": ["Go", "Wait"]},
+                 {"question": "Shall I go on?", "options": ["Delete it", "Keep it"]}, {"question": "Send the reply to Alex?", "options": ["Fine", "No"]})
+        for each in asked:
+            question = questions.ask("main", each)
+            self.assertTrue(answering.weighty(question), each)
+            self.assertEqual(self.judge("Sounds good I suppose", "o1", sure=0.85, question=question)[0].kind, "unsure", each)
+            self.assertEqual(self.judge("By all means, go right ahead", "o1", sure=0.95, question=question)[0].choices, [0], each)
+        for words in ("Shall I start deleting the old backups?", "Is merging it fine?", "Removing the folder, yes?", "Purchasing two, all right?",
+                      "Ready for deployment?", "Wiping the card now?", "Was it approved by you?", "Replies go out now?"):
+            self.assertTrue(answering.weighty({"question": words}), words)
+        self.assertFalse(answering.weighty({"question": "Which lives longer, the oak or the birch?"}))
+        self.assertFalse(answering.weighty(self.question))
+        self.assertTrue(answering.weighty(dict(self.question, approval={"kind": "x"})))
+        self.assertTrue(answering.weighty(dict(self.question, action={"kind": "x"})))
+
+    def test_several_picks_need_a_sure_word_on_each_option(self):
+        question = questions.ask("main", dict(WAKE, multi=True))
+        verdict, _ = self.judge("the early one and the late one, not the middle", "some", question=question, o1="yes", o2="no", o3="yes")
+        self.assertEqual((verdict.kind, verdict.choices), ("pick", [0, 2]))
+        verdict, _ = self.judge("the early one and maybe the late one", "some", question=question, o1="yes", o2="no", o3="yes", o3_confidence=0.4)
+        self.assertEqual(verdict.kind, "unsure")
+        verdict, _ = self.judge("some of them I think", "some", question=question, o1="no", o2="no", o3="no")
+        self.assertEqual(verdict.kind, "unsure")
+
+    def test_jev_gets_the_question_its_options_and_the_line_only(self):
+        question = dict(self.question, approval={"kind": "send_mail", "body": "Dear Alex, a private text"}, context="a private note")
+        _, jev = self.judge("The late one is best", "o3", question=question)
+        sent = jev.call_args.args[0] + json.dumps(jev.call_args.args[1])
+        self.assertIn("Half past ten", sent)
+        self.assertNotIn("private", sent)
 
     def test_recording_keeps_the_question_until_a_real_answer(self):
         defer, _ = self.judge("give me a moment")
         self.assertIn("does not answer", answering.still_open_note(self.question, defer))
         self.assertEqual(questions.get(self.question["id"])["state"], "pending")
-        own, _ = self.judge("A quarter past ten", '{"verdict": "own"}')
+        own, _ = self.judge("A quarter past ten", "own")
         answered = answering.record(self.question, own, "A quarter past ten", "voice")
         self.assertEqual(answered["answer"]["text"], "A quarter past ten")
         self.assertIn("in his own words", questions.answer_line(answered))
 
     def test_an_answer_in_words_on_an_options_only_question_stays_open(self):
         strict = questions.ask("main", dict(WAKE, allow_text=False))
-        own = answering.Verdict("own", by="model")
+        own = answering.Verdict("own", by="jev")
         self.assertIsNone(answering.record(strict, own, "noon", "voice"))
         self.assertEqual(questions.get(strict["id"])["state"], "pending")
 

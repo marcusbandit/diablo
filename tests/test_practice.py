@@ -75,14 +75,14 @@ class SessionCase(Base):
         self.assertNotEqual(out["coach"]["line"], "天気")
         self.assertEqual(self.state["right"], 1)
 
-    def test_a_near_synonym_goes_to_haiku(self):
+    def test_a_near_synonym_goes_to_the_judge(self):
         self.open("天気")
         ask = said("answer", right=True)
         out = self.take("how it is outside, sunny or not", ask)
         ask.assert_awaited_once()
         self.assertIn("Right answers: weather", ask.await_args.args[0])
         self.assertEqual(out["verdict"], answers.RIGHT)
-        self.assertEqual((practice.MODEL, practice.EFFORT), ("claude-haiku-5-5", "medium"))
+        self.assertEqual((practice.MODEL, practice.EFFORT), ("claude-opus-5-5", "medium"))
 
     def test_a_wrong_answer_gets_a_hint_then_the_answer_and_comes_back(self):
         self.open("天気")
@@ -238,7 +238,7 @@ class SessionCase(Base):
         ask = mock.AsyncMock(side_effect=[RuntimeError("down"), json.dumps({"kind": "answer", "right": True, "say": ""})])
         self.assertEqual(self.take("how it is outside", ask)["verdict"], answers.RIGHT)
 
-    def test_haiku_may_hear_a_repeat_in_english_words(self):
+    def test_the_judge_may_hear_a_repeat_in_english_words(self):
         item = self.open("食べる")
         out = self.take("table", said("repeat"))
         self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]))
@@ -284,7 +284,7 @@ class SessionCase(Base):
         started, out, asked, clear, old = asyncio.run(both())
         self.assertEqual((started, out["verdict"], asked, clear, old), (True, "wrong", 1, False, False))
 
-    def test_haiku_may_call_it_thinking_too(self):
+    def test_the_judge_may_call_it_thinking_too(self):
         self.open("天気")
         out = self.take("now what was that one again hmm", said("thinking"))
         self.assertEqual((out["verdict"], self.card("天気")), ("thinking", None))
@@ -407,7 +407,7 @@ class SessionCase(Base):
         for text in ("coach", "what is coach mode", "turn coach mode off", "practice makes perfect", "book a coach to town"):
             self.assertFalse(practice.starts(text), text)
 
-    def test_the_lines_haiku_writes_are_checked(self):
+    def test_the_lines_opus_writes_are_checked(self):
         rows = [{"line": "傘", "reading": "かさ", "meaning": "umbrella", "accept": ["an umbrella"],
                  "words": [{"word": "傘", "reading": "かさ", "meaning": "umbrella"}]},
                 {"line": "kasa", "reading": "kasa", "meaning": "umbrella", "words": [{"word": "kasa", "reading": "kasa", "meaning": "x"}]},

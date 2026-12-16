@@ -320,7 +320,7 @@ class TestTools(StoreCase):
 
     def test_an_answer_goes_to_the_thread_it_was_asked_in(self):
         thread = threads.create("Shipping the hub", "")
-        picked = asyncio.run(threads.pick("2", hint=[thread]))
+        picked = threads.pick("2", hint=[thread])
         self.assertEqual((picked.attach, picked.source), ([thread], "answer"))
 
 

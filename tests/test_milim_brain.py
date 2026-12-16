@@ -101,7 +101,8 @@ class TestHistories(Base):
         self.assertIn("Off!", both)
 
     def test_each_persona_has_her_own_summary(self):
-        self.turn("an old thing", "Kept.", personas.MILIM, ago=40000)
+        for i in range(rolling.EARLIER_LINES + 1):
+            self.turn(f"an old thing {i}", "Kept.", personas.MILIM, ago=40000 - i * 60)
         self.turn("lights off", "Off!", personas.MILIM, ago=30)
 
         async def fold_with(text):

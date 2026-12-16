@@ -28,7 +28,7 @@ HELP_TEXT = (
     "/new starts a fresh conversation\n"
     "/stop stops what I am doing\n"
     "/brain shows or switches the brain: /brain claude, /brain opencode, /brain api, /brain claude opus high\n"
-    "/model <name> pins one model for every message, /model auto lets me pick haiku, sonnet or opus per message\n"
+    "/model <name> pins one model for every message, /model auto lets me pick the model per message\n"
     "/t3 shows the T3 Code links, /t3 refresh renews them\n"
     "/pair makes a one-time code that pairs a phone or a browser, /devices lists them and revokes one\n"
     "/status shows all of it"
@@ -45,7 +45,7 @@ FRESH_TEXT = "A fresh page, then."
 CHUNK = 3900
 EDIT_EVERY = 2.5
 POLL_DOWN_S = 300
-MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-1"}
+MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 COMMANDS = [

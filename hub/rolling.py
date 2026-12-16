@@ -13,8 +13,9 @@ client and section, so a line about B right after A still sees A.
                     saying what he heard. Over memory.window_chars it gives way from the oldest
                     end (compose).
     earlier         turns older than the window, within the recap horizon (12 hours): a short
-                    rolling summary that a background Haiku pass (fold) keeps in memory.summary,
-                    plus short lines for the turns that left the window since its last fold. A
+                    rolling summary that a background pass on Opus (fold) keeps in memory.summary,
+                    plus short lines for the turns that left the window since its last fold. The
+                    pass waits until those are more than such lines show (EARLIER_LINES). A
                     session gets the summary once, at its start: every turn after that it ran
                     itself or was given.
 
@@ -338,11 +339,12 @@ def quick(persona=None):
 
 async def fold(now=None, persona=personas.DIABLO):
     """Folds the oldest turns of a persona that left her window into her rolling summary,
-    FOLD_TURNS at a time, so a long backlog catches up over a few folds. True when it changed."""
+    FOLD_TURNS at a time, so a long backlog catches up over a few folds. True when it changed. Up to
+    EARLIER_LINES of them are left as they are: every bracket shows those in short lines anyway."""
     now = time.time() if now is None else now
     _, older = split(now, persona=persona)
     loose = list(reversed(unfolded(older, now, persona)))[:FOLD_TURNS]
-    if not loose:
+    if len(loose) <= EARLIER_LINES:
         return False
     previous = summary(now, persona).get("text") or ""
     raw = await asyncio.wait_for(quick(persona).ask(fold_prompt(previous, loose)), timeout=90)
