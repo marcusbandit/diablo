@@ -99,9 +99,10 @@ new, which also covers a long downtime. Himalaya fails on a page past the end, s
 error counts as the end of the list.
 
 When reading the mail fails, the hub checks whether it can connect to the mail server at all. While it cannot,
-the box is offline: one warning when the outage starts and one line when the server answers again, since an
-error every poll made the self-test start a fix thread for an internet outage (#813). With the server in reach,
-or after six hours without it, every failure is an error.
+the box is offline: no errors, one warning when the outage starts (a listing that hangs still warns when it is
+tried again) and one line when the server can be reached again, since an error every poll made the self-test start a
+fix thread for an internet outage (#813). A mail whose read or sorting failed then keeps its tries. With the server
+in reach, or after six hours without it, every failure is an error.
 
 ## Approvals
 

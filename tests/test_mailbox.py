@@ -534,6 +534,39 @@ class TestTelling(MailCase):
         self.assertEqual([record.getMessage() for record in logged], ["the mail server can be reached again after 0 min"])
         self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE uid = '3' AND error = ''")), 1)
 
+    def test_an_outage_while_mails_are_read_costs_them_no_tries(self):
+        self.baseline()
+        for uid in (2, 3, 4):
+            self.important(uid, f"Letter {uid}")
+
+        def cut_while_reading(*args, stdin=None, timeout=90):
+            if args[:2] == ("message", "read"):
+                raise RuntimeError("cannot connect to TCP stream")
+            return self.inbox(*args, stdin=stdin, timeout=timeout)
+
+        self.server.return_value = False
+        mailbox.himalaya.side_effect = cut_while_reading
+        logged = self.ticks()
+        self.assertEqual([record.levelname for record in logged if record.levelname != "INFO"], ["WARNING"])
+        self.assertEqual([row["attempts"] for row in mailbox.query("SELECT attempts FROM mails WHERE error != ''")],
+                         [0, 0, 0])
+        self.server.return_value = True
+        mailbox.himalaya.side_effect = self.inbox
+        self.ticks()
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE error = ''")), 3)
+
+    def test_a_limit_warning_that_cannot_go_out_in_an_outage_is_no_error(self):
+        self.server.return_value = False
+        low = {"windows": {"five_hour": {"utilization": 0.99, "resetsAt": str(int(time.time()) + 3600)}}}
+        with mock.patch.object(mailbox, "limits", return_value=low), \
+                mock.patch.object(mailbox, "addresses", return_value=[JORBIS]), \
+                mock.patch.object(mailbox, "talked_lately", return_value=True), \
+                mock.patch.object(mailbox, "send_to_agent", side_effect=RuntimeError("cannot connect")), \
+                self.assertLogs("hub.mailbox", "WARNING") as logged:
+            self.go(mailbox.check_limits())
+            self.go(mailbox.check_limits())
+        self.assertEqual([record.levelname for record in logged.records], ["WARNING"])
+
     def test_a_failure_with_the_server_in_reach_is_an_error_every_poll(self):
         self.baseline()
         mailbox.himalaya.side_effect = RuntimeError("authentication failed")

@@ -403,7 +403,7 @@ def reachable():
 
 
 async def log_failure(message, *args):
-    """Logs a failed read of the mail, called from its except block. While the mail server cannot be reached the
+    """Logs failed mail work, called from its except block, and says whether the server was in reach. While the mail server cannot be reached the
     box's connection is down and nothing here is broken, so an outage is one warning, not an error every poll that
     the self-test takes for a fault in the code. One that lasts CUT_OFF_ERROR_S is an error after all, so mail that
     stays away is never silent."""
@@ -411,13 +411,14 @@ async def log_failure(message, *args):
     if await asyncio.to_thread(reachable):
         answered()
         log.exception(message, *args)
-        return
+        return True
     now = time.monotonic()
     if _cut_off_at is None:
         _cut_off_at = now
         log.warning("the mail server cannot be reached, trying again every poll: " + message, *args, exc_info=True)
     elif now - _cut_off_at >= CUT_OFF_ERROR_S:
         log.exception(message, *args)
+    return False
 
 
 def answered():
@@ -1081,7 +1082,7 @@ async def check_limits():
                 await asyncio.to_thread(send_to_agent, address, "[Agent] Diablo is low on limits",
                                         warning_text(agent_name(address), window, info), False)
             except Exception:
-                log.exception("mail: could not warn %s about limits, trying again next poll", address)
+                await log_failure("mail: could not warn %s about limits, trying again next poll", address)
                 continue
             settings.set_setting(key, reset)
 
@@ -1140,7 +1141,6 @@ def folder_for(account, box):
 
 async def handle_account(account, account_email):
     count = await handle_box(account, account_email, "inbox")
-    answered()
     if setting("mail.spam") in ("1", "true", "on"):
         try:
             count += await handle_box(account, account_email, SPAM)
@@ -1162,6 +1162,7 @@ async def handle_box(account, account_email, box):
         log.info("mail %s: starting after uid %s", key, top)
         return 0
     fresh = await asyncio.to_thread(fresh_envelopes, account, last, folder)
+    answered()
     retry = {}
     for row in query("SELECT * FROM mails WHERE account = ? AND error != '' AND attempts < ?", (account, MAX_ATTEMPTS)):
         if box_of(row["uid"]) == box and raw_uid(row["uid"]).isdigit():
@@ -1190,10 +1191,10 @@ async def handle_one(account, account_email, uid, envelope, box="inbox", folder=
     try:
         await handle_mail(account, account_email, uid, envelope, box, folder)
     except Exception as error:
-        log.exception("mail %s %s failed", account, stored)
+        online = await log_failure("mail %s %s failed", account, stored)
         sender = str((envelope.get("from") or {}).get("addr") or "")
         subject = str(envelope.get("subject") or "")
-        tried = attempts if isinstance(error, SignInNeeded) else attempts + 1
+        tried = attempts if isinstance(error, SignInNeeded) or not online else attempts + 1
         write("INSERT OR REPLACE INTO mails (account, uid, sender, subject, received, error, attempts)"
               " VALUES (?, ?, ?, ?, ?, ?, ?)",
               (account, stored, sender, subject, time.time(), str(error)[:300] or "failed", tried))
