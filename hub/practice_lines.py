@@ -37,6 +37,7 @@ SAID = {
 KEPT_IT = ("Right, {meaning}. That one has stuck.", "{meaning}, yes. You kept that one.", "Yes, {meaning}. That one stayed with you.")
 KEPT_IT_SAID = ("Well said. That one has stuck.", "Very good. You kept that one.", "Nicely done. That one stayed with you.")
 CLOSE = ("Almost there. It's {line}, for {meaning}.", "Very close. The word is {line}, {meaning}.", "Nearly right. That's {line}, for {meaning}.")
+NOT_THAT_SAID = ("Not quite. That was {said}, a different word.", "Not that one. You said {said}, another word.", "That came out as {said}, which is another word.")
 CLOSE_ANSWER = ("Almost there. You could say {line}.", "Very close. One answer is {line}.", "Nearly right. You'd say {line}.")
 REVEAL = {
     personas.DIABLO: ("It means {meaning}.", "That one is {meaning}.", "{line} is {meaning}.", "The answer is {meaning}."),

@@ -275,15 +275,38 @@ class AnotherWordIsNotRightCase(Talk):
         self.he_says("以来", "いらい", answer="wrong", say="That is いらい, since.")
         self.assertNotIn("sounds close to", self.asked_of_the_model())
 
-    def test_right_from_the_tutor_with_nothing_heard_near_it_is_asked_again(self):
+    def test_another_word_the_tutor_took_as_right_is_corrected(self):
         self.asks(IKURA, answers.SAY)
         _, before = practice._open()
         out = self.he_says("以来", "いらい", answer="right", say="Yes, that is it.", heard="いくら", ask="And what is water?")
         _, state = practice._open()
+        self.assertEqual(out["verdict"], "wrong")
+        self.assertIn(out["say"][0].replace("以来", "{said}"), practice_lines.NOT_THAT_SAID)
+        self.assertNotIn("いくら", " ".join(out["say"]))
+        self.assertEqual((state["right"], state["item"]["target"]), (before["right"], "いくら"))
+        self.assertEqual(out["coach"]["last"]["mark"], "wrong")
+
+    def test_another_word_with_the_answer_given_away_is_corrected_and_comes_back(self):
+        self.asks(IKURA, answers.SAY)
+        _, before = practice._open()
+        out = self.he_says("以来", "いらい", answer="right", say="Yes, いくら.", heard="いくら")
+        _, state = practice._open()
+        self.assertEqual(out["verdict"], practice.CORRECTED)
+        self.assertTrue(out["say"][0].startswith(("Not quite. That was 以来", "Not that one. You said 以来", "That came out as 以来")))
+        self.assertIn("いくら", out["say"][0])
+        self.assertEqual(state["right"], before["right"])
+
+    def test_a_sound_off_stays_right_and_he_hears_the_word(self):
+        self.asks(IKURA, answers.SAY)
+        out = self.he_says("いぐら", answer="right", say="Yes, that is it.", heard="いくら")
+        self.assertEqual(out["verdict"], answers.RIGHT)
+        self.assertIn("いくら", out["say"][0])
+
+    def test_nothing_japanese_to_quote_is_asked_again(self):
+        self.asks(IKURA, answers.SAY)
+        out = self.he_says("Eerie.", answer="right", say="Yes.", heard="いくら")
         self.assertEqual(out["verdict"], practice.UNCLEAR)
         self.assertIn(out["say"][0], practice_lines.MISHEARD)
-        self.assertEqual((state["right"], state["item"]["target"]), (before["right"], "いくら"))
-        self.assertEqual((out["coach"]["last"]["understood"], out["coach"]["last"]["mark"]), ("", "unheard"))
 
     def test_an_english_line_is_not_shown_as_understood_as_its_summary(self):
         self.assertEqual(practice._last("No, that was wrong, I said irai.", "He says the last answer was wrong", "explain")["understood"], "")

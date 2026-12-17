@@ -1494,22 +1494,51 @@ def _tells(text, item):
     return any(f" {answers.plain(one, fold=False)} " in words for one in item["accept"][:6] if answers.plain(one, fold=False))
 
 
-def _unheard_right(item, found, text, readings):
-    """Whether the tutor heard a short line of his as the Japanese asked for while no reading holds it or sounds near it:
-    いらい for いくら. That is another word or a mishearing, never a right answer, so it is asked once more (#811).
-    Another word for the same, うまい for おいしい, is heard as itself and stays right."""
-    return (item["kind"] in (answers.SAY, answers.SAY_AFTER) and not found.get("corrected") and not _tells(found["say"], item)
-            and answers.said_right(found.get("heard"), item["accept"]) == answers.RIGHT and answers.guesswork(text)
-            and not any(answers.near(one, item["accept"]) for one in readings))
+def _for_the_same(item, found, readings):
+    """Whether the tutor heard him say another word than the one asked for that the readings hold: うまい for おいしい."""
+    words = [found.get("heard") or "", *(found.get("used") or ())]
+    return any(word and answers.said_right(word, item["accept"]) != answers.RIGHT and answers.holds_word(one, word)
+               for word in words for one in readings)
+
+
+def _unearned(item, found, readings):
+    """How a right from the tutor stands when he was to say Japanese: "" when it holds, CLOSE when no reading has the
+    answer but one is a sound off it, "wrong" when none is near. A right needs what he said: a reading with the answer, a
+    line of his own with it, or a word for the same. The tutor reading the answer into another word is not that (#811)."""
+    if item["kind"] not in (answers.SAY, answers.SAY_AFTER) or found.get("corrected"):
+        return ""
+    if _in_his_line(item, readings) or _has_it(item, readings) or _for_the_same(item, found, readings):
+        return ""
+    return answers.CLOSE if any(answers.near(one, item["accept"]) for one in readings) else "wrong"
+
+
+def _put_right(state, found, readings, rng):
+    """What he hears when the tutor called his line right and it was not quite (_unearned()), so that nothing wrong is
+    ever let pass as right. A sound off is more likely the ears than him, so it stays right, and he hears the word said
+    right. Another word: he hears what he said, and the word when the tutor gave it away, which brings it back later
+    (CORRECTED), else he tries again. The verdict the tutor's right becomes."""
+    item = state["item"]
+    how = _unearned(item, found, readings)
+    word = item["answer"] or item["line"]
+    if how == answers.CLOSE and not _tells(found["say"], item):
+        found["say"] = f"{found['say']} {_line(lines.REVEAL_SAID, item, state, rng, line=word)}".strip()
+    if how != "wrong":
+        return answers.RIGHT
+    said = next((one.strip(" 。、.,!?") for one in readings if answers.SCRIPT.search(one)), "")
+    say = _line(lines.NOT_THAT_SAID, item, state, rng, said=said) if said else _line(lines.MISHEARD, item, state, rng)
+    if _tells(found["say"], item):
+        found.update(corrected=True, next=True, used=[], heard=said, say=f"{say} {_line(lines.REVEAL_SAID, item, state, rng, line=word)}")
+        return answers.RIGHT
+    found.update(answer=tutor.WRONG if said else UNCLEAR, say=say, ask="", next=False, heard=said, used=[], corrected=False, other=bool(said))
+    return found["answer"]
 
 
 def _tutor_says(state, found, text, readings, now, rng):
     """Moves the session along by what the tutor made of his line: (verdict, what to say). The tutor says what his
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
-    if verdict == answers.RIGHT and not (_in_his_line(item, readings) or _has_it(item, readings)) and _unheard_right(item, found, text, readings):
-        found.update(answer=UNCLEAR, say=_line(lines.MISHEARD, item, state, rng), ask="", next=False, heard="", used=[])
-        verdict = UNCLEAR
+    if verdict == answers.RIGHT:
+        verdict = _put_right(state, found, readings, rng)
     speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text, item["target"] or item["line"], found["missed"])
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
@@ -1535,7 +1564,8 @@ def _tutor_says(state, found, text, readings, now, rng):
         return verdict, [found["say"], _next_question(state, found, True, now, rng)]
     missed = False
     if verdict == tutor.WRONG:
-        missed = item["kind"] != answers.SAY_AFTER and answers.clearly_other(readings, item["accept"]) if speaking else not answers.sounds_like(text, item["accept"])
+        missed = found.get("other") or (item["kind"] != answers.SAY_AFTER and answers.clearly_other(readings, item["accept"]) if speaking
+                                        else not answers.sounds_like(text, item["accept"]))
         item["fails"] = item.get("fails", item["tries"]) + 1
         verdict = "wrong" if missed else UNCLEAR
     elif verdict == UNCLEAR:
