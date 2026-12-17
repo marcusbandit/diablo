@@ -12,6 +12,7 @@ import re
 from functools import lru_cache
 
 from . import localenv
+from .lang import ja
 
 
 _SHOUTS = "!！‼⁉⁈❗❕﹗"
@@ -19,7 +20,7 @@ _ASKS = "?？⁉⁈⁇﹖"
 _RUN = re.compile(f"[{_ASKS}]*[{_SHOUTS}][{_SHOUTS}{_ASKS}︎️]*|¡")
 _STOPS = ".．。…,，、;；:："
 _CLOSERS = "\"'”’»)]}）］」』】〉》*_"
-_JAPANESE = re.compile("[々぀-ヿㇰ-ㇿ㐀-䶿一-鿿ｦ-ﾟ]")
+_JAPANESE = ja.PROFILE.script
 _OPENED = re.compile(r"(?:[(\[{=&|,;?:`]|\b(?:if|elif|while|until|return|and|or|not|assert|let|then|case))\s*\Z")
 _ALONE = re.compile(r"[\w$.()\[\]]+\s*(?:\Z|[&|=?;)])")
 _MACRO = re.compile(r"\b(?:e?print(?:ln)?|format|vec|panic|assert|todo|unimplemented|unreachable|writeln|write|dbg|matches|"

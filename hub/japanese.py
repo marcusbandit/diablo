@@ -29,7 +29,8 @@ import re
 import threading
 import time
 
-from . import furigana, localenv, personas, romaji, settings
+from . import furigana, lang, localenv, personas, romaji, settings
+from .lang import ja
 
 MAX = 5
 TIME_CAP = 2
@@ -56,7 +57,7 @@ ASSENTS = frozenset({
 })
 _ENGLISH = re.compile(r"(?:Certainly|Of course|Very good|As you wish|Gladly|Sure|Okay|Got it|On it), ")
 
-_SCRIPT = re.compile("[々぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]+")
+_SCRIPT = ja.PROFILE.run
 _KANA_RUN = re.compile("[぀-ゟ]+(?:[ \t]+[぀-ゟ]+)*")
 _HONORIFIC = re.compile(r"\b[A-Za-z]+-(?:sama|san|kun|chan|sensei|senpai|dono)\b", re.IGNORECASE)
 _ASKS = re.compile(
@@ -188,7 +189,7 @@ def track(text, get=settings.get, put=settings.set_setting, now=None):
     """(level as a number, the Japanese he used) for a turn of his: stamps a level never stamped and
     raises it by STEP when he used Japanese. put None reads without writing."""
     now = time.time() if now is None else now
-    used = words_in(text)
+    used = words_in(text) if lang.is_active(ja.PROFILE.code, get) else []
     with _lock:
         if put is not None and not stored(get)[1]:
             store(stored(get)[0], put, now)

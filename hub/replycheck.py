@@ -1,10 +1,11 @@
 """The last look at a reply before he reads or hears it: no em or en dash, and no language he did not ask for.
 
 A dash is replaced in place, by rule, which costs microseconds. Code, quotes, links and a draft in a
-foreign language he asked for keep theirs. A reply that as a whole is not English, Danish or Japanese is
-written again by a small model; that takes a few seconds and only ever happens to such a reply. Names and
-single foreign words never count: the language is told by the small words of a whole reply, three of them
-at least and twice as many as English and Danish have in it.
+foreign language he asked for keep theirs. A reply that as a whole is not English, Danish, Japanese or the
+language he practises (hub/lang, practice.language) is written again by a small model; that takes a few
+seconds and only ever happens to such a reply. Names and single foreign words never count: the language
+is told by the small words of a whole reply, three of them at least and twice as many as English and
+Danish have in it.
 
 A check that fails lets the reply through as it was and logs it (hub/rules.py).
 """
@@ -14,7 +15,7 @@ import logging
 import re
 import time
 
-from . import cues, db, rules, sentences, threads
+from . import cues, db, lang, rules, sentences, threads
 
 logger = logging.getLogger("diablo.replycheck")
 
@@ -108,8 +109,18 @@ def undash(text, keep_foreign=False):
     return "".join(part if not part.strip() or foreign(part) else _outside(part, _undash) for part in re.split(r"(\n[ \t]*\n)", text))
 
 
-def foreign(text):
-    """The language of a text that as a whole is neither English, Danish nor Japanese, or None."""
+def foreign(text, practised=None):
+    """The language of a text that as a whole is neither English, Danish, Japanese nor the language he
+    practises, or None. practised is that language's code, the active profile's when None."""
+    found = _language(text)
+    if found is None:
+        return None
+    if practised is None:
+        practised = lang.active().code
+    return None if found == practised else found
+
+
+def _language(text):
     text = cues.read(KEPT.sub(" ", str(text or "")))
     letters = len(LETTERS.findall(text))
     if not letters:

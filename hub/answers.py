@@ -27,6 +27,7 @@ import unicodedata
 from functools import lru_cache
 
 from . import furigana, romaji
+from .lang import ja
 
 RIGHT, CLOSE, UNSURE, ECHO = "right", "close", "unsure", "echo"
 GIVE_UP, REPEAT, STOP, WAIT, HINT, HUM = "give up", "repeat", "stop", "wait", "hint", "hum"
@@ -199,7 +200,7 @@ _IN_JAPANESE = (
 _DIGITS = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
            "9": "nine", "10": "ten", "100": "one hundred", "1000": "one thousand"}
 _GLUE = frozenset("です だ ます ね よ か な は が を に の も と で さ わ とても あの えっと うん はい".split())
-SCRIPT = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]")
+SCRIPT = ja.PROFILE.script
 INVENTED = re.compile("ご視聴|ご清聴|チャンネル登録|次の動画|字幕|お会いしましょう")
 SCRIPT_RUN = re.compile(f"{SCRIPT.pattern}+")
 _OBJECTS = re.compile(
@@ -219,7 +220,7 @@ _WONDERS = re.compile(r"^(?:(?:and|so|but|okay|ok|wait|um|uh) )*(?:what|why|how|
 _MEANING_WANTED = re.compile(
     r"\b(?:means?|meaning|meant|english|translat\w+)\b|"
     r"\bwhat (?:am|is|are|was|were|did|does|do|might|could|would) (?:\w+ ){1,4}?(?:tell|ask|say|wish|warn|offer|want|complain|thank|greet|call|order|promis|announc|suggest|mention|describ|answer|reply)\w*\b", re.I)
-_TOKEN = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々]+|[a-z0-9'\\-]+")
+_TOKEN = re.compile(f"[{ja.CHARS}]+|[a-z0-9'\\-]+")
 _HUMMED = re.compile(r"^(?:u+[hmg]+|e+[hrm]+|a+h+|h+m+|m+h*m*|o+h+|e+to+|a+no+|u+n*|so|and|then|like|okay|ok|well|no wait|wait)$")
 
 
