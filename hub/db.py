@@ -357,8 +357,13 @@ def _open(db_path):
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(_SCHEMA)
     _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
+    for table in PRACTICE_TABLES:
+        _add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
     conn.commit()
     return conn
+
+
+PRACTICE_TABLES = ("japanese_words", "japanese_tries", "japanese_cards", "japanese_grammar", "japanese_said")
 
 
 def _add_columns(conn, table, columns):
@@ -2303,9 +2308,9 @@ def untagged_count(after, main_sources=()):
         ).fetchone()[0]
 
 
-def japanese_word(word):
+def japanese_word(word, lang="ja"):
     with _lock:
-        row = _conn.execute("SELECT * FROM japanese_words WHERE word = ?", (word,)).fetchone()
+        row = _conn.execute("SELECT * FROM japanese_words WHERE word = ? AND lang = ?", (word, lang)).fetchone()
     return dict(row) if row else None
 
 
@@ -2313,52 +2318,54 @@ WORD_COLUMNS = ("word", "reading", "meaning", "box", "due", "right_count", "wron
 CARD_COLUMNS = ("word", "how", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong")
 
 
-def japanese_cards():
-    """Every card, each with its word's reading, meaning and when it was first met."""
+def japanese_cards(lang="ja"):
+    """Every card of a language, each with its word's reading, meaning and when it was first met."""
     with _lock:
         rows = _conn.execute(
             "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
-            " ORDER BY c.box, c.due",
+            " WHERE c.lang = ? ORDER BY c.box, c.due", (lang,),
         ).fetchall()
     return [dict(row) for row in rows]
 
 
-def japanese_card(word, how):
+def japanese_card(word, how, lang="ja"):
     with _lock:
-        row = _conn.execute("SELECT * FROM japanese_cards WHERE word = ? AND how = ?", (word, how)).fetchone()
+        row = _conn.execute("SELECT * FROM japanese_cards WHERE word = ? AND how = ? AND lang = ?", (word, how, lang)).fetchone()
     return dict(row) if row else None
 
 
-def japanese_words():
+def japanese_words(lang="ja"):
     with _lock:
-        return [dict(row) for row in _conn.execute("SELECT * FROM japanese_words ORDER BY added, word")]
+        return [dict(row) for row in _conn.execute("SELECT * FROM japanese_words WHERE lang = ? ORDER BY added, word", (lang,))]
 
 
-def japanese_mark():
-    """What changes when a word or a written practice line comes in, and at nothing else."""
+def japanese_mark(lang="ja"):
+    """What changes when a word of a language or a written practice line comes in, and at nothing else."""
     with _lock:
-        return (_path, *(tuple(_conn.execute(f"SELECT COUNT(*), MAX(added) FROM {table}").fetchone()) for table in ("japanese_words", "coach_bank")))
+        return (_path, lang, tuple(_conn.execute("SELECT COUNT(*), MAX(added) FROM japanese_words WHERE lang = ?", (lang,)).fetchone()),
+                tuple(_conn.execute("SELECT COUNT(*), MAX(added) FROM coach_bank").fetchone()))
 
 
-def japanese_history():
-    """{words, tries, cards}: everything kept about his words, oldest first."""
+def japanese_history(lang="ja"):
+    """{words, tries, cards}: everything kept about his words in a language, oldest first."""
     with _lock:
-        return {name: [dict(row) for row in _conn.execute(f"SELECT * FROM japanese_{name} ORDER BY {order}")]
+        return {name: [dict(row) for row in _conn.execute(f"SELECT * FROM japanese_{name} WHERE lang = ? ORDER BY {order}", (lang,))]
                 for name, order in (("words", "added, word"), ("tries", "at, id"), ("cards", "word, how"))}
 
 
-def japanese_settle(words, cards, moved, key, value):
-    """Writes the words and cards as given, moves the tries of the spellings in moved to the spelling they
-    went to, and sets the setting key, all of it or none."""
+def japanese_settle(words, cards, moved, key, value, lang="ja"):
+    """Writes the words and cards of a language as given, moves the tries of the spellings in moved to the
+    spelling they went to, and sets the setting key, all of it or none. Other languages are left alone."""
     with _lock:
         try:
-            _conn.execute("DELETE FROM japanese_words")
-            _conn.executemany(f"INSERT INTO japanese_words ({', '.join(WORD_COLUMNS)}) VALUES ({', '.join('?' for _ in WORD_COLUMNS)})",
-                              [tuple(word[column] for column in WORD_COLUMNS) for word in words])
-            _conn.execute("DELETE FROM japanese_cards")
-            _conn.executemany(f"INSERT INTO japanese_cards ({', '.join(CARD_COLUMNS)}) VALUES ({', '.join('?' for _ in CARD_COLUMNS)})",
-                              [tuple(card[column] for column in CARD_COLUMNS) for card in cards])
-            _conn.executemany("UPDATE japanese_tries SET word = ? WHERE word = ?", [(kept, word) for word, kept in moved.items()])
+            _conn.execute("DELETE FROM japanese_words WHERE lang = ?", (lang,))
+            _conn.executemany(f"INSERT INTO japanese_words ({', '.join(WORD_COLUMNS)}, lang) VALUES ({', '.join('?' for _ in WORD_COLUMNS)}, ?)",
+                              [(*(word[column] for column in WORD_COLUMNS), lang) for word in words])
+            _conn.execute("DELETE FROM japanese_cards WHERE lang = ?", (lang,))
+            _conn.executemany(f"INSERT INTO japanese_cards ({', '.join(CARD_COLUMNS)}, lang) VALUES ({', '.join('?' for _ in CARD_COLUMNS)}, ?)",
+                              [(*(card[column] for column in CARD_COLUMNS), lang) for card in cards])
+            _conn.executemany("UPDATE japanese_tries SET word = ? WHERE word = ? AND lang = ?",
+                              [(kept, word, lang) for word, kept in moved.items()])
             _conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
             _conn.commit()
         except Exception:
@@ -2366,30 +2373,30 @@ def japanese_settle(words, cards, moved, key, value):
             raise
 
 
-def japanese_try(word, reading, meaning, right, how, side, box, due, now):
+def japanese_try(word, reading, meaning, right, how, side, box, due, now, lang="ja"):
     """Records one try at a word, adding the word and its card the first time, and sets when the card
     is due again. side is the card it goes to."""
     column = "right" if right else "wrong"
     with _lock:
         _conn.execute(
-            "INSERT INTO japanese_words (word, reading, meaning, box, due, added) VALUES (?, ?, ?, ?, ?, ?)"
+            "INSERT INTO japanese_words (word, reading, meaning, box, due, added, lang) VALUES (?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(word) DO UPDATE SET"
             " reading = CASE WHEN excluded.reading != '' THEN excluded.reading ELSE reading END,"
             " meaning = CASE WHEN excluded.meaning != '' THEN excluded.meaning ELSE meaning END",
-            (word, reading, meaning, box, due, now),
+            (word, reading, meaning, box, due, now, lang),
         )
         _conn.execute(
             f"UPDATE japanese_words SET {column}_count = {column}_count + 1, last_{column} = ? WHERE word = ?",
             (now, word),
         )
         _conn.execute(
-            f"INSERT INTO japanese_cards (word, how, box, due, {column}_count, last_{column}) VALUES (?, ?, ?, ?, 1, ?)"
+            f"INSERT INTO japanese_cards (word, how, box, due, {column}_count, last_{column}, lang) VALUES (?, ?, ?, ?, 1, ?, ?)"
             f" ON CONFLICT(word, how) DO UPDATE SET box = excluded.box, due = excluded.due,"
             f" {column}_count = {column}_count + 1, last_{column} = excluded.last_{column}",
-            (word, side, box, due, now),
+            (word, side, box, due, now, lang),
         )
-        _conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)",
-                      (word, now, 1 if right else 0, how))
+        _conn.execute("INSERT INTO japanese_tries (word, at, right, how, lang) VALUES (?, ?, ?, ?, ?)",
+                      (word, now, 1 if right else 0, how, lang))
         _conn.commit()
         row = _conn.execute(
             "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
@@ -2397,9 +2404,9 @@ def japanese_try(word, reading, meaning, right, how, side, box, due, now):
     return dict(row)
 
 
-def japanese_recent(limit):
+def japanese_recent(limit, lang="ja"):
     with _lock:
-        rows = _conn.execute("SELECT * FROM japanese_tries ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = _conn.execute("SELECT * FROM japanese_tries WHERE lang = ? ORDER BY id DESC LIMIT ?", (lang, limit)).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -2419,32 +2426,32 @@ def coach_open(persona, state, now):
         return cur.lastrowid
 
 
-def japanese_grammar():
-    """Every time a small word of Japanese was explained to him or shown by him, oldest first: {point, at, how}."""
+def japanese_grammar(lang="ja"):
+    """Every time a small word of a language was explained to him or shown by him, oldest first: {point, at, how}."""
     with _lock:
-        return [dict(row) for row in _conn.execute("SELECT point, at, how FROM japanese_grammar ORDER BY at, id")]
+        return [dict(row) for row in _conn.execute("SELECT point, at, how FROM japanese_grammar WHERE lang = ? ORDER BY at, id", (lang,))]
 
 
-def japanese_grammar_add(point, how, now):
+def japanese_grammar_add(point, how, now, lang="ja"):
     with _lock:
-        _conn.execute("INSERT INTO japanese_grammar (point, at, how) VALUES (?, ?, ?)", (point, now, how))
+        _conn.execute("INSERT INTO japanese_grammar (point, at, how, lang) VALUES (?, ?, ?, ?)", (point, now, how, lang))
         _conn.commit()
 
 
-def japanese_said_add(row):
+def japanese_said_add(row, lang="ja"):
     """Keeps how he said a word once (hub/accent.py): no recording, only what was measured. Returns its id."""
     keys = ("word", "line", "reading", "at", "session", "right", "problem", "mora", "sure", "again")
     with _lock:
-        cur = _conn.execute(f"INSERT INTO japanese_said ({', '.join(keys)}, detail) VALUES ({', '.join('?' * (len(keys) + 1))})",
-                            (*(row.get(key) for key in keys), json.dumps(row.get("detail") or {}, ensure_ascii=False)))
+        cur = _conn.execute(f"INSERT INTO japanese_said ({', '.join(keys)}, detail, lang) VALUES ({', '.join('?' * (len(keys) + 2))})",
+                            (*(row.get(key) for key in keys), json.dumps(row.get("detail") or {}, ensure_ascii=False), lang))
         _conn.commit()
         return cur.lastrowid
 
 
-def japanese_said(word=None, detail=False, limit=2000):
-    """How he said his words, oldest first, the drawing of each with detail."""
+def japanese_said(word=None, detail=False, limit=2000, lang="ja"):
+    """How he said his words in a language, oldest first, the drawing of each with detail."""
     columns = "*" if detail else "id, word, line, reading, at, session, right, problem, mora, sure, again"
-    where, values = ("WHERE word = ?", (word,)) if word else ("", ())
+    where, values = ("WHERE lang = ? AND word = ?", (lang, word)) if word else ("WHERE lang = ?", (lang,))
     with _lock:
         rows = _conn.execute(f"SELECT {columns} FROM japanese_said {where} ORDER BY id DESC LIMIT ?", (*values, limit)).fetchall()
     return [dict(row, **({"detail": json.loads(row["detail"])} if detail else {})) for row in reversed(rows)]

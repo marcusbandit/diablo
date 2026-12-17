@@ -13,7 +13,7 @@ So a word is explained in a clause the first times, gets a few words after that,
 
 import time
 
-from . import answers, db, furigana, green, settings
+from . import answers, db, furigana, green, lang, settings
 
 NEW, TOLD, KNOWN = "new", "told", "known"
 SHOWN = 3
@@ -45,7 +45,7 @@ def points(*texts):
 
 def standing(point, rows=None):
     """NEW, TOLD or KNOWN for a small word."""
-    rows = [row for row in (db.japanese_grammar() if rows is None else rows) if row["point"] == point]
+    rows = [row for row in (db.japanese_grammar(lang.active().code) if rows is None else rows) if row["point"] == point]
     told = [row["at"] for row in rows if row["how"] == "told"]
     shown = [row["at"] for row in rows if row["how"] == "shown"]
     if len(shown) >= SHOWN and (len({green.day(at) for at in shown}) > 1 or shown[-1] - max(told, default=0) >= LATER_S):
@@ -59,14 +59,14 @@ def note(told=(), shown=(), now=None):
     for how, found in (("told", told), ("shown", shown)):
         for point in dict.fromkeys(answers.kana_only(one) for one in found or ()):
             if point in POINTS:
-                db.japanese_grammar_add(point, how, now)
+                db.japanese_grammar_add(point, how, now, lang.active().code)
 
 
 def brief(*texts):
     """What the tutor is told about the small words in these lines, or ""."""
     if not on():
         return ""
-    rows, found = db.japanese_grammar(), {}
+    rows, found = db.japanese_grammar(lang.active().code), {}
     for point in points(*texts):
         found.setdefault(standing(point, rows), []).append(point)
     said = []
@@ -84,5 +84,5 @@ def learning(line):
     """The small words in a line that he does not have yet, with what they do, for a screen: [{word, does}]."""
     if not on():
         return []
-    rows = db.japanese_grammar()
+    rows = db.japanese_grammar(lang.active().code)
     return [{"word": point, "does": DOES[point]} for point in points(line) if standing(point, rows) != KNOWN][:LEARNING_SHOWN]
