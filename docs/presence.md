@@ -95,14 +95,27 @@ has the cards' colours as the theme's variables and loads nothing from the netwo
 A picture fills the bubble's width at its own proportions, at most 260 px tall, and a click opens it
 full size in the image viewer. A readout shows its first six cells, a table its first five rows and
 four columns, a list its first five rows and code or a diff its first twelve rows, the code in
-`CodeBlock.qml`. Places, commits, builds, flights, html pages and the rest are a row with their kind
-and title. Of more than two in one turn only the first is drawn and the rest are such rows, so a
-bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the
+`CodeBlock.qml`. Places are a map card (`Places.qml`, `PlacesMap.qml`, rules and Web Mercator maths in
+`places.js`): a small map, 16:10 and at most 300 px tall, with a numbered pin per place and a blue dot
+where he is when the object has an origin, and under it the card of one place, its name, kind, note,
+walk, price and hours, with arrows to step through them and an Open in Google Maps button. A pin picks
+its card and an arrow picks its pin, moving the map just enough to show it; the picked one is orange
+and on top. The map drags 1:1 with the pointer, and the wheel zooms one step a notch, glided to one
+target about the pointer the way `WheelStep.qml` scrolls; + and − do the same. Tiles are Esri's dark
+gray canvas, from that one https host only (level 16 at most, scaled to zoom 17), drawn over a quiet
+grid so a tile that never comes looks like a map still loading, with "© Esri © OpenStreetMap" in the
+corner. The link is the object's `maps_url` when it is https on Google Maps, else one built from the
+name and address, the coordinates or the name, as hub/places.py builds it for older objects; only his
+click opens it. Places without coordinates anywhere have no map, only the card. Opened whole, the map
+takes the left of the central card and every place's card scrolls beside it (above it when the card
+is narrow), with the same picking both ways. Commits, builds, flights, html pages and the rest are a
+row with their kind and title. Of more than two in one turn only the first is drawn and the rest are
+such rows, places by their title and names, so a bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the
 web view. A card with any of them stays at least 20 s. None of it is ever said: `hub.visuals.unspoken`
 takes every picture out of what a voice gets (voice/ears.py `spoken`, voice/spoken.py `bare`, and hub/tts.py
 `speak` for the phone and voice notes).
-`node --test tests/presence/visuals.test.mjs` and `tests/test_bubble_visuals.py` hold it, and
-`shellcheck.py` draws both bubbles with a picture.
+`node --test tests/presence/visuals.test.mjs tests/presence/places.test.mjs` and `tests/test_bubble_visuals.py` hold it, and
+`shellcheck.py` draws both bubbles with a picture and a reply with places in each of its shapes.
 
 ## Locked to the cursor, held with Control
 

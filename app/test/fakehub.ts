@@ -1464,6 +1464,29 @@ export function seedFlight(hub: FakeHub) {
   hub.trip = { flight: flightBlock(), message: reply.id, section: "diablo", leg: 0, departs: Date.parse("2026-12-12T06:10:00Z") / 1000 };
 }
 
+/** Five invented places and where he stands, as emit_object kind places sends them once the hub has cleaned them. */
+export function placesBlock(): Record<string, unknown> {
+  const maps = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  return {
+    kind: "places",
+    title: "Coffee and a short walk",
+    origin: { lat: 50.0875, lon: 14.4213, label: "Example Station" },
+    places: [
+      { name: "Example Roasters", lat: 50.0881, lon: 14.423, address: "Sample Street 4, Sometown", kind_label: "Cafe", note: "Quiet in the morning, good flat white", price: "about 60 kr", hours: "Open until 22:00", url: "https://example.com/roasters", maps_url: maps("Example Roasters Sample Street 4, Sometown"), distance_m: 140, walk_min: 2 },
+      { name: "Sample Pottery Studio", lat: 50.0902, lon: 14.4181, address: "Sample Lane 9, Sometown", kind_label: "Workshop", note: "Drop in and throw a bowl, no booking", price: "about 250 kr", hours: "Open until 18:00", maps_url: maps("Sample Pottery Studio Sample Lane 9, Sometown"), distance_m: 330, walk_min: 5 },
+      { name: "Riverside Garden", lat: 50.0838, lon: 14.413, kind_label: "Park", note: "A long flat loop by the water", price: "Free", maps_url: maps("50.083800,14.413000"), distance_m: 590, walk_min: 9 },
+      { name: "Fictional Book Barn", lat: 50.0911, lon: 14.4262, address: "Example Square 2, Sometown", kind_label: "Bookshop", note: "Second hand, with a tea corner", price: "$$", hours: "Open until 19:00", maps_url: maps("Fictional Book Barn Example Square 2, Sometown"), distance_m: 510, walk_min: 8 },
+      { name: "Imaginary Night Market", lat: 50.0795, lon: 14.4295, kind_label: "Market", note: "Street food stalls, busiest after eight", price: "about 90 kr", maps_url: maps("50.079500,14.429500"), distance_m: 1130, walk_min: 18 },
+    ],
+  };
+}
+
+/** A what to do question answered with the places card and one line. Every value is invented. */
+export function seedPlaces(hub: FakeHub) {
+  hub.say("What is there to do near the station with a friend?", "diablo", "user");
+  hub.say("Five ideas within a short walk, sir.", "diablo", "assistant", { objects: [placesBlock()] });
+}
+
 /** Invented mail pushes as the hub sends them: a new mail with a deadline, a reminder that one is still unread, and a code. */
 export function mailBlocks(): Record<string, unknown>[] {
   const url = "https://mail.google.com/mail/u/?authuser=you%40example.com#search/rfc822msgid%3Aone%40example.com";

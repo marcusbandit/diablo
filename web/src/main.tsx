@@ -10,6 +10,7 @@ import { applyTheme, readTheme } from "./lib/theme";
 import { tokensCss, type TokenFile } from "./lib/tokens";
 import "./styles/app.css";
 import "./styles/nod-shell.css";
+import "./styles/places.css";
 
 const style = document.createElement("style");
 style.dataset.tokens = "design/tokens.json";

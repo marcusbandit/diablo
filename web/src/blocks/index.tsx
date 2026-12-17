@@ -2,6 +2,7 @@ import type { Block } from "@diablo/hub";
 import { Actions, Asks, Code, Diff, Git, Html, Image, Notice, Question } from "./content";
 import { Bars, Devices, Goal, List, Machines, Progress, Readout, Stats, Table } from "./data";
 import { Lamps, Scenes } from "./lights";
+import { Places } from "./places";
 import type { BlockView } from "./core";
 
 export { BlockContext, type BlockCtx } from "./core";
@@ -22,6 +23,7 @@ export const registry: Record<string, BlockView> = {
   list: List,
   machines: Machines,
   notice: Notice,
+  places: Places,
   progress: Progress,
   question: Question,
   readout: Readout,

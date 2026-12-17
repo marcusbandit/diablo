@@ -47,7 +47,7 @@ Column {
                 id: body
 
                 width: parent.width
-                sourceComponent: ({ image: picture, cells: cells, table: table, rows: rows, code: code, preview: preview })[box.shown.shape]
+                sourceComponent: ({ image: picture, cells: cells, table: table, rows: rows, code: code, places: placesShape, preview: preview })[box.shown.shape]
             }
 
             MouseArea {
@@ -285,6 +285,16 @@ Column {
                     index: box.modelData.index
                     size: 13
                     block: ({ language: box.shown.language, code: box.shown.code + (box.shown.more ? "\n…" : "") })
+                }
+            }
+
+            Component {
+                id: placesShape
+
+                Places {
+                    width: box.width
+                    style: visuals.style
+                    visual: box.shown.visual
                 }
             }
 

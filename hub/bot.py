@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, cues, db, devices, events, personas, places, questions, settings, stt, t3link, tts
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -180,9 +180,14 @@ def command_cards(objects):
     return out
 
 
+def place_cards(objects):
+    """Each places object as text messages with a Google Maps link per place, since Telegram draws no map."""
+    return [card for b in objects or [] if isinstance(b, dict) and b.get("kind") == "places" for card in places.text_parts(b)]
+
+
 async def send_commands(message, objects):
-    for card in command_cards(objects):
-        await message.reply_text(card, parse_mode=ParseMode.HTML)
+    for card in command_cards(objects) + place_cards(objects):
+        await message.reply_text(card, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
 async def take_answer(message, text):
