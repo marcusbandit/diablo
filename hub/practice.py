@@ -506,8 +506,14 @@ def choose(state, now, rng=random, held=None):
         found = make()
         if found:
             return found
-    source = rng.choice([item for item in practice_words.BANK if item["level"] == 0 and item["line"] not in used])
+    source = _easiest(used, rng)
     return _item(source, answers.MEAN, source["words"][0]["word"], colour=coach.colour_of(source["words"][0]["word"], held))
+
+
+def _easiest(used, rng):
+    """A first-level line of the shipped bank, one not asked lately while there is one."""
+    easiest = [item for item in practice_words.BANK if item["level"] == 0]
+    return rng.choice([item for item in easiest if item["line"] not in used] or easiest)
 
 
 def _praise(state, phrases, rng, kept=False):
@@ -1949,8 +1955,8 @@ def _heard_him(job, contour, found, now=None, rng=random):
 def _weighed(job, contour, found, wrong, before, tone, now, rng):
     """Keeps what is to be said of a clip for the next gap, when there is anything."""
     right = not wrong
-    _, state = _open()
-    if state is None or job["session"] != db.coach_session()["id"]:
+    session, state = _open()
+    if state is None or job["session"] != session:
         return
     wanted = wrong and not job["again"] and accent_lesson.due(state, wrong, before, now, len(contour) > 1)
     if wanted:
