@@ -421,7 +421,8 @@ Rectangle {
         readonly property int foot: 28
         // His text scrolls on its own, and with a list or code that a short window leaves no room for.
         readonly property bool page: (panel.card?.page ?? "") !== ""
-        readonly property bool flows: !nowPage.page && (!(panel.listing || panel.coding) || nowPage.height - nowPage.below < 220)
+        readonly property bool placing: !!panel.card?.places
+        readonly property bool flows: !nowPage.page && !nowPage.placing && (!(panel.listing || panel.coding) || nowPage.height - nowPage.below < 220)
 
         x: panel.nowSide
         y: 124 + header.drop
@@ -551,7 +552,7 @@ Rectangle {
             y: nowPage.flows ? 0 : nowPage.below
             width: parent.width
             height: parent.height - y
-            visible: !nowPage.page
+            visible: !nowPage.page && !nowPage.placing
             contentWidth: width
             contentHeight: listView.above + (panel.coding ? codeColumn.implicitHeight : listGrid.implicitHeight)
             interactive: contentHeight > height
@@ -616,6 +617,21 @@ Rectangle {
                 baseHeight: listGrid.shape.base
                 roomHeight: listGrid.shape.room
                 onToggled: (section, item, done) => panel.itemToggled(section, item, done)
+            }
+        }
+
+        Loader {
+            y: nowPage.below
+            width: parent.width
+            height: parent.height - y
+            active: nowPage.placing && panel.view === "now"
+            visible: active
+
+            sourceComponent: Places {
+                style: panel.style
+                visual: panel.card?.places ?? null
+                backdrop: panel.color
+                big: true
             }
         }
 

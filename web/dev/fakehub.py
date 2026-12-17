@@ -358,6 +358,22 @@ def seed():
             {"kind": "html", "title": "Week at a glance", "html": PAGE, "height": 150},
             {"kind": "mystery", "note": "an unknown kind, skipped"},
         ]})
+    add("diablo", "user", "Somewhere for coffee near the station?", now - 1760)
+    add("diablo", "assistant", "Five close by, the roastery first.", now - 1750, {"objects": [{
+        "kind": "places", "title": "Coffee and a short walk", "origin": {"lat": 50.0875, "lon": 14.4213, "label": "Example Station"},
+        "places": [
+            {"name": "Example Roasters", "lat": 50.0881, "lon": 14.423, "address": "Sample Street 4, Sometown", "kind_label": "Cafe",
+             "note": "Quiet in the morning, good flat white", "price": "about 60 kr", "hours": "Open until 22:00",
+             "url": "https://example.com/roasters", "distance_m": 140, "walk_min": 2,
+             "maps_url": "https://www.google.com/maps/search/?api=1&query=Example%20Roasters%20Sample%20Street%204%2C%20Sometown"},
+            {"name": "Sample Pottery Studio", "lat": 50.0902, "lon": 14.4181, "kind_label": "Workshop",
+             "note": "Drop in and throw a bowl, no booking", "price": "about 250 kr", "distance_m": 380, "walk_min": 6},
+            {"name": "Riverside Garden", "lat": 50.0838, "lon": 14.413, "kind_label": "Park", "note": "A long flat loop by the water",
+             "price": "Free", "distance_m": 720, "walk_min": 11},
+            {"name": "Fictional Book Barn", "address": "Example Square 2, Sometown", "kind_label": "Bookshop",
+             "note": "Second hand, with a tea corner", "hours": "Open until 19:00"},
+            {"name": "Imaginary Night Market", "lat": 50.0795, "lon": 14.4295, "kind_label": "Market",
+             "note": "Street food stalls, busiest after eight", "distance_m": 3460, "walk_min": 52}]}]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",
         "options": [{"label": "Morning", "description": "09:12, back by 18:00"}, {"label": "Afternoon", "description": "13:40, back late"}],

@@ -56,9 +56,17 @@ test("code and a diff show their head, the whole goes to the central card", () =
         { id: "c-v1", kind: "visual", title: "Fix", big: "", lines: [], code: [{ language: "diff", code: "+a" }] });
 });
 
+test("places are drawn as a map card, and as a row with their names among many", () => {
+    const visual = { kind: "places", title: "Coffee", places: [{ name: "Café Example", lat: 1, lon: 2 }, { name: "Example Park" }] };
+    assert.deepEqual(shown.compact(visual), { shape: "places", title: "Coffee", visual: visual });
+    assert.equal(shown.compact({ kind: "places", places: [{ lat: 1, lon: 2 }] }).shape, "preview", "places without a name are only a row");
+    const list = { kind: "list", title: "Next", items: [{ title: "Milk" }] };
+    assert.deepEqual(shown.laid([list, list, visual])[2].shown, { shape: "preview", title: "Coffee", kind: "Places", detail: "Café Example, Example Park" });
+    assert.deepEqual(shown.full(visual, "c-v0"), { id: "c-v0", kind: "visual", title: "Coffee", big: "", lines: [], places: visual });
+    assert.deepEqual(shown.full({ ...visual, cut: true }, "c-v0").lines, [], "a map card never gets a cut line");
+});
+
 test("what only the central card shows well is a row to tap", () => {
-    const places = shown.compact({ kind: "places", places: [{ name: "Café Example", lat: 1, lon: 2 }, { name: "Example Park" }] });
-    assert.deepEqual(places, { shape: "preview", title: "Places", kind: "Places", detail: "Café Example, Example Park" });
     const page = shown.compact({ kind: "html", title: "Status board", page: "/state/pages/visual1.html" });
     assert.equal(page.title, "Status board");
     assert.deepEqual(shown.full({ kind: "html", title: "Status board", page: "/state/pages/visual1.html" }, "c-v2"),
@@ -75,9 +83,8 @@ test("every kind the hub draws opens as something in the central card", () => {
     };
     for (const [kind, more] of Object.entries(kinds)) {
         const card = shown.full({ kind, ...more }, "c-v0");
-        assert.ok(card.lines.length || card.big || card.page || card.code, kind);
+        assert.ok(card.lines.length || card.big || card.page || card.code || card.places, kind);
     }
-    assert.deepEqual(shown.full({ kind: "places", places: [{ name: "P", address: "Example Street 1" }] }, "x").lines, ["P, Example Street 1"]);
 });
 
 test("his own words carry the pictures he sent", () => {

@@ -79,6 +79,8 @@ function compact(visual) {
         return { shape: "code", title: text(v.title, 60), language: v.kind === "diff" ? "diff" : text(v.lang || v.language), code: shown.code,
             more: shown.cut };
     }
+    if (v.kind === "places" && (v.places || []).some(p => text(p?.name)))
+        return { shape: "places", title: text(v.title, 60) || label(v), visual: v };
     if (!v.kind)
         return null;
     return { shape: "preview", title: text(v.title, 60) || label(v), kind: label(v), detail: text(summary(v), 120) };
@@ -108,7 +110,7 @@ function laid(visuals) {
 
 function full(visual, id) {
     const card = whole(visual, id);
-    if (card && visual?.cut === true && !card.page) {
+    if (card && visual?.cut === true && !card.page && !card.places) {
         if (card.code)
             card.code = card.code.map(block => Object.assign({}, block, { code: block.code + "\n…" }));
         else
@@ -137,7 +139,8 @@ function whole(visual, id) {
     case "list":
         return Object.assign(card, { lines: (v.items || []).map(i => [text(i?.title), text(i?.detail), text(i?.trailing)].filter(Boolean).join("  ·  ")) });
     case "places":
-        return Object.assign(card, { lines: (v.places || []).map(p => [text(p?.name), text(p?.address)].filter(Boolean).join(", ")) });
+        return (v.places || []).some(p => text(p?.name)) ? Object.assign(card, { places: v })
+            : Object.assign(card, { lines: [summary(v)].filter(Boolean) });
     case "git":
         return Object.assign(card, { lines: (v.commits || []).map(c => [text(c?.text), text(c?.rtime), text(c?.rstate)].filter(Boolean).join("  ·  ")) });
     case "artifact":

@@ -104,6 +104,11 @@ export function PlacesMap({ places, origin, selected, onSelect, height }: Props)
   const bx = useSharedValue(0.5);
   const by = useSharedValue(0.5);
   const bz = useSharedValue(3);
+  const sx = useSharedValue(0);
+  const sy = useSharedValue(0);
+  const sz = useSharedValue(0);
+  const sux = useSharedValue(0);
+  const suy = useSharedValue(0);
   const live = useRef<MapView | null>(null);
   const box = useRef<HTMLElement | null>(null);
 
@@ -197,35 +202,34 @@ export function PlacesMap({ places, origin, selected, onSelect, height }: Props)
   const w = size.w;
   const h = size.h;
   const gesture = useMemo(() => {
-    const start = { x: 0, y: 0, z: 0, ux: 0, uy: 0 };
     const pan = Gesture.Pan()
       .maxPointers(1)
       .minDistance(3)
       .onBegin(() => {
-        start.x = cx.value;
-        start.y = cy.value;
+        sx.value = cx.value;
+        sy.value = cy.value;
       })
       .onUpdate((e) => {
         const s = 256 * 2 ** zoom.value;
-        cx.value = start.x - e.translationX / s;
-        cy.value = start.y - e.translationY / s;
+        cx.value = sx.value - e.translationX / s;
+        cy.value = sy.value - e.translationY / s;
       })
       .onEnd(() => {
         runOnJS(commit)(cx.value, cy.value, zoom.value);
       });
     const pinch = Gesture.Pinch()
       .onBegin((e) => {
-        start.z = zoom.value;
+        sz.value = zoom.value;
         const s = 256 * 2 ** zoom.value;
-        start.ux = cx.value + (e.focalX - w / 2) / s;
-        start.uy = cy.value + (e.focalY - h / 2) / s;
+        sux.value = cx.value + (e.focalX - w / 2) / s;
+        suy.value = cy.value + (e.focalY - h / 2) / s;
       })
       .onUpdate((e) => {
-        const z = Math.max(3, Math.min(17, start.z + Math.log2(e.scale)));
+        const z = Math.max(3, Math.min(17, sz.value + Math.log2(e.scale)));
         const s = 256 * 2 ** z;
         zoom.value = z;
-        cx.value = start.ux - (e.focalX - w / 2) / s;
-        cy.value = start.uy - (e.focalY - h / 2) / s;
+        cx.value = sux.value - (e.focalX - w / 2) / s;
+        cy.value = suy.value - (e.focalY - h / 2) / s;
       })
       .onEnd(() => {
         runOnJS(commit)(cx.value, cy.value, zoom.value);
@@ -237,7 +241,7 @@ export function PlacesMap({ places, origin, selected, onSelect, height }: Props)
         runOnJS(glide)(keep(to));
       });
     return Gesture.Simultaneous(pan, pinch, twice);
-  }, [w, h, commit, glide, cx, cy, zoom]);
+  }, [w, h, commit, glide, cx, cy, zoom, sx, sy, sz, sux, suy]);
 
   const layer = useAnimatedStyle(() => {
     const k = 2 ** (zoom.value - bz.value);

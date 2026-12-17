@@ -9,6 +9,8 @@ const PATHS: Record<string, string> = {
   calendar: "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5",
   done: "M4 12.5l5 5L20 6.5",
   add: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
+  fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   insights: "M4 20V10M10 20V4M16 20v-8M22 20H2",
   trend: "M3 17l6-6 4 4 8-8M15 7h6v6",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 3",

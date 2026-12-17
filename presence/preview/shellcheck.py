@@ -383,6 +383,102 @@ def pictures(shell, rig):
     shell.wait(1500)
 
 
+PLACES = {
+    "kind": "places", "title": "Coffee and a short walk", "origin": {"lat": 50.0875, "lon": 14.4213, "label": "Example Station"},
+    "places": [
+        {"name": "Example Roasters", "lat": 50.0881, "lon": 14.423, "address": "Sample Street 4, Sometown", "kind_label": "Cafe",
+         "note": "Quiet in the morning, good flat white", "price": "about 60 kr", "hours": "Open until 22:00",
+         "maps_url": "https://www.google.com/maps/search/?api=1&query=Example%20Roasters", "distance_m": 140, "walk_min": 2},
+        {"name": "Sample Pottery Studio", "lat": 50.0902, "lon": 14.4181, "address": "Sample Lane 9, Sometown", "kind_label": "Workshop",
+         "note": "Drop in and throw a bowl, no booking", "price": "about 250 kr", "hours": "Open until 18:00", "distance_m": 380, "walk_min": 6},
+        {"name": "Riverside Garden", "lat": 50.0838, "lon": 14.413, "kind_label": "Park", "note": "A long flat loop by the water", "price": "Free",
+         "distance_m": 720, "walk_min": 11},
+        {"name": "Fictional Book Barn", "lat": 50.0911, "lon": 14.4262, "address": "Example Square 2, Sometown", "kind_label": "Bookshop",
+         "note": "Second hand, with a tea corner", "hours": "Open until 19:00", "distance_m": 530, "walk_min": 8},
+        {"name": "Imaginary Night Market", "lat": 50.0795, "lon": 14.4295, "kind_label": "Market", "note": "Street food stalls, busiest after eight",
+         "price": "about 90 kr", "distance_m": 1060, "walk_min": 17},
+    ],
+}
+FIND_PLACES = """(() => { const out = []; const walk = item => { if (item.visual !== undefined && item.big !== undefined && item.selected !== undefined) out.push(item);
+    Array.from(item.children ?? []).forEach(walk); }; walk(%s); return out; })()"""
+TILES = """(() => { let all = 0, ready = 0; const walk = item => { if (item.fillMode !== undefined && String(item.source).indexOf("arcgisonline") >= 0) {
+    all++; if (item.status === 1) ready++; } Array.from(item.children ?? []).forEach(walk); }; walk(%s); return JSON.stringify([ready, all]); })()"""
+
+
+def places_map(shell):
+    shell.js('root.setPanel({ open: false, card: null })')
+    shell.cards([])
+    for b in shell.bubbles():
+        shell.js(f'root.closeCard("{b["id"]}"); cards.remove("{b["id"]}", "here")')
+    shell.wait(600)
+    shell.cursor(420, 560)
+    shell.ears("speaking")
+
+    def bubble(cid, visual, line, name):
+        card = {"id": cid, "kind": "reply", "title": "Diablo", "persona": "diablo", "big": "", "lines": [line], "at": time.time(), "ttl": 60,
+                "visuals": [visual]}
+        for b in shell.bubbles():
+            shell.js(f'root.closeCard("{b["id"]}"); cards.remove("{b["id"]}", "here")')
+        shell.cards([card])
+        for _ in range(30):
+            shell.wait(200)
+            tiles = json.loads(shell.js(TILES % "cards"))
+            if tiles[1] and tiles[0] == tiles[1]:
+                break
+        shell.wait(300)
+        up = shell.bubbles()
+        mine = [b for b in up if b["id"] == cid]
+        check(len(mine) == 1, f"{name}: the reply with places comes up", up)
+        check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 and b["x"] >= 0 and b["x"] + b["w"] <= WIDTH for b in up), f"{name}: on screen", up)
+        check(all(a["y"] + a["h"] < b["y"] for a, b in zip(up, up[1:])), f"{name}: no overlap", up)
+        shell.shot(name)
+        return card, tiles
+
+    card, tiles = bubble("P1", PLACES, "Five places close by, sir.", "places-bubble")
+    print(f"     tiles ready {tiles[0]} of {tiles[1]}", flush=True)
+    found = shell.js("(" + FIND_PLACES % "cards" + ").length")
+    check(found == 1, "a places object draws one map card", found)
+    shown = json.loads(shell.js("""(() => { const p = (%s)[0]; const pins = []; const walk = item => { if (item.lit !== undefined && item.at !== undefined && item.modelData?.n)
+        pins.push({ n: item.modelData.n, x: item.x, y: item.y, w: item.width, shown: item.visible, inside: item.x >= 0 && item.y >= 0 }); Array.from(item.children ?? []).forEach(walk); };
+        walk(p); return JSON.stringify({ pins: pins, w: p.width, h: p.height }); })()""" % (FIND_PLACES % "cards")))
+    check(len(shown["pins"]) == 5 and all(p["shown"] and p["inside"] for p in shown["pins"]), "every pin is on the map", shown)
+    check(shown["w"] <= 400, "the map card stays inside the bubble's width", shown)
+    shell.js("(" + FIND_PLACES % "cards" + ")[0].pick(2)")
+    shell.wait(500)
+    lit = shell.js("(" + FIND_PLACES % "cards" + ")[0].place.name")
+    check(lit == "Riverside Garden", "a picked pin shows its card", lit)
+    shell.shot("places-selected")
+
+    known = shell.js("root.prefsKnown")
+    shell.js("root.prefsKnown = true")
+    shell.js(f"root.setPanel(({{ open: true, view: 'now', card: {{ id: 'P1-v0', kind: 'visual', title: 'Coffee and a short walk', big: '', lines: [], places: {json.dumps(PLACES)} }} }}))")
+    for _ in range(30):
+        shell.wait(200)
+        tiles = json.loads(shell.js(TILES % "panel"))
+        if tiles[1] and tiles[0] == tiles[1]:
+            break
+    shell.wait(300)
+    big = json.loads(shell.js("JSON.stringify((" + FIND_PLACES % "panel" + ").map(p => ({ big: p.big, w: p.width, h: p.height })))"))
+    check(len(big) == 1 and big[0]["big"] and big[0]["h"] > 300, "opened whole, places fill the central card", big)
+    shell.js("(" + FIND_PLACES % "panel" + ")[0].pick(4)")
+    shell.wait(500)
+    shell.shot("places-whole")
+    shell.js('root.setPanel({ open: false, card: null })')
+    shell.js(f"root.prefsKnown = {'true' if known else 'false'}")
+
+    away = dict(PLACES, title="Somewhere to read", origin=None)
+    away.pop("origin")
+    bubble("P2", away, "These, sir.", "places-no-origin")
+    bare = {"kind": "places", "title": "Shops", "places": [{"name": "Example Hardware", "address": "Example Street 12, Sometown"},
+                                                         {"name": "Sometown Market", "note": "Fresh bread on Saturdays"}]}
+    bubble("P3", bare, "Two shops, sir.", "places-no-coordinates")
+    check(shell.js("(" + FIND_PLACES % "cards" + ")[0].model.mapped") is False, "no coordinates draw no map", "")
+    one = {"kind": "places", "title": "Dinner", "places": [dict(PLACES["places"][0], name="Example Bistro", kind_label="Restaurant")]}
+    bubble("P4", one, "One place, sir.", "places-single")
+    shell.cards([])
+    shell.wait(400)
+
+
 def ageing(shell):
     shell.js("root.away = ({}); cards.quietMs = 600000; cards.fadeMs = 800")
     shell.cursor(420, 560)
@@ -524,6 +620,7 @@ def main():
         check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
 
         pictures(shell, rig)
+        places_map(shell)
         ageing(shell)
 
         check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))
