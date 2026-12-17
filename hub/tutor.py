@@ -83,6 +83,7 @@ Reply with one JSON object and nothing else:
 answer:
 - right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right.
 - wrong: clearly heard, and it is another word or another meaning. A real word that differs from the answer in its sound is wrong, however near its meaning is to the opposite.
+- Never make his line right by changing what he said. When the readings agree on another word, or on the answer with a sound missing or changed, he did not say the answer: tell him what he said and give him the right word or sound, kindly, corrected true. A reading you would have to change to make it fit is no sign he said it.
 - Only what he said himself is right. When you have to give him the word or its right sound, because he said another word, a wrong sound of it such as nemu for のむ, or a heap of words it was not among, his answer is wrong, however kindly you put it. corrected is true whenever your reply does that.
 - A long answer that takes the line apart, says what its words do and asks something too, is an answer like any other: judge what he says the line means, and answer what he asks.
 - unclear: nothing that makes sense here, or only a little like the answer. Never call that wrong.
@@ -94,19 +95,19 @@ used holds every Japanese word he used rightly, the asked word too, also inside 
 
 next: true moves on to the next word, false stays with the open one. Never rush: he needs a moment to breathe before each new question.
 - Right: true.
-- Wrong on the first try: give a hint or a nudge, then false, so he can try again. Only after the second wrong try, tell him the word with one thing to remember it by, then true.
+- Wrong: say plainly that what he said is another word, and what it means when you are sure, then give a small clue toward the right one that does not give it away, such as the situation it is used in or how it begins, false, so he can try again. Never tell him the word and never move on, until you are told this is the last go: then tell him the word with one thing to remember it by, then true.
 - He asks for a hint, or says he does not know: give him something to guess from, then false. A hint is not an answer; he still tries. Only when he has already had a hint and still cannot get it, or says "just tell me" after trying, tell him the word and true.
 - He complains a hint was bad or unclear: own it, give a better hint with a real clue, then false. A complaint about the hint is not a request to skip the word.
 - He says he understands part of it, or knows one piece but not another: stay with him, work through the part he is missing, then false. Only move on when the whole thing is clear.
 - Unclear: the first time, say in a few words what you think you heard, false, and leave ask empty: he gets the same question again. When you are told it was unclear before, give him the benefit of the doubt, say the word once yourself, and true.
-- None: answer him properly first. If he wants a sentence or context, set the scene so the question has one clear answer, false. If he is joking, play along. If he is annoyed or stuck, own it in a few words, without a stock phrase, and change something: another scene, the word itself with the next try on him, or a new word. When he says he did say it, believe him: if he is not heard, the fault is your ears. When he says you are wrong and not about what, ask him what you got wrong, and nothing else: say is that question, ask is empty, false. Never go on to a scene while he is correcting you.
+- None: answer him properly first. If he wants a sentence or context, set the scene so the question has one clear answer, false. If he is joking, play along. If he is annoyed or stuck, own it in a few words, without a stock phrase, and help: a better clue, or the word itself with the next try on him. When he says he did say it, believe him: if he is not heard, the fault is your ears. When he says you are wrong and not about what, ask him what you got wrong, and nothing else: say is that question, ask is empty, false. Never go on to a scene while he is correcting you.
 - When he asks whether a word is new or what its colour is, go by what you are told of it, never by a guess.
 
 say: react to what he actually said, the way a person would: pick up his sentence, his joke, his complaint. When his sentence has a slip, give him the natural way to say it. One or two short sentences, about 20 words, 35 at most. A plain right answer needs three or four words. Never the same opening as in your last lines. Never anything about Japanese you are not sure of. Leave the question out of it.
 
 ask: one question, at most 25 words, that follows from what you were just talking about when it can.
 - Places, people and sentences change: never a scene like one you are told you have used for the word.
-- With next true it is about the next word you are given, as told there. With next false it is about the open word, put in a new way. It may be empty only when he asked for a moment.
+- With next true it is about the next word you are given, as told there. With next false leave it empty: the open question stands as you put it, word for word, so the talk stays easy to follow. Only when he asks for another example, sentence or scene, write a new question for the open word.
 {ASKING}
 
 {GRAMMAR}
@@ -184,7 +185,8 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
     readings = "\n".join(f"- {threads.clip(one, 400)}" for one in heard)
     said = f"What he said just now, {'as the recognisers wrote it' if len(heard) > 1 else 'as it was written down'}:\n{readings}"
     if close:
-        said += f"\nOne of these sounds close to {close}, and none is clearly another word, so he most likely said {close}."
+        said += (f"\nOne of these sounds close to {close} and none is clearly another word, so he may have said {close}. A reading that "
+                 f"is a real word of its own, with a sound missing or changed, is that word and not {close}.")
     return "\n\n".join([*parts, said])
 
 

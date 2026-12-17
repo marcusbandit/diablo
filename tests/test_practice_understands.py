@@ -63,8 +63,17 @@ class LongAnswerCase(Talk):
 
 
 class CorrectedCase(Talk):
+    def test_another_word_is_said_back_with_a_clue_and_he_tries_again(self):
+        self.asks("食べる", answers.SAY)
+        self.model.side_effect, self.model.return_value = None, reply("right", say="So close. It is 食べる, with a be.")
+        out = asyncio.run(practice.take("I would say kaeru kaeranai, for eating", now=NOW + 5, rng=self.rng,
+                                        heard=("I would say kaeru kaeranai, for eating", "帰る帰らない"), item_id=self.state["item"]["id"]))
+        self.assertEqual((out["verdict"], out["coach"]["id"]), ("wrong", self.state["item"]["id"]))
+        self.assertIn("帰る帰らない", out["say"][0])
+        self.assertNotIn("食べる", " ".join(out["say"]))
+
     def test_a_word_he_was_given_is_no_right_answer_and_no_miss(self):
-        for more in ({"say": "So close. It is 食べる, with a be."}, {"say": "So close, one sound off."}):
+        for more in ({"say": "So close, one sound off."},):
             with self.subTest(**more):
                 self.asks("食べる", answers.SAY)
                 before = self.state["right"], self.state["missed"], self.tries("食べる")
@@ -190,7 +199,7 @@ class SpacingCase(Talk):
                 known = [known for _, known in practice._ways(item, state, self.rng)]
                 if len(known) > 1:
                     more += 1
-                    again = practice._again(state, self.rng)
+                    again = practice._again(state, self.rng, other=True)
                     self.assertFalse([one for one in known if one in again and one in state["question"]], (item["line"], kind))
         self.assertGreater(more, 50)
 
@@ -252,6 +261,103 @@ class WordsStayCase(Talk):
     def test_the_end_says_plainly_what_he_knew(self):
         for line in practice_lines.STUCK:
             self.assertNotIn("stuck", line.lower())
+
+
+IKURA = {"line": "いくら", "reading": "いくら", "meaning": "how much", "accept": ["いくら"], "level": 1,
+         "words": [{"word": "いくら", "reading": "いくら", "meaning": "how much"}]}
+
+
+class AnotherWordIsNotRightCase(Talk):
+    """#811: いらい for いくら was taken as いくら and marked right."""
+
+    def test_a_word_with_a_mora_dropped_and_one_changed_is_not_close(self):
+        self.assertEqual((answers.said_right("いらい", ["いくら"]), answers.near("いらい", ["いくら"])), ("", False))
+        self.assertEqual(answers.said_right("いぐら", ["いくら"]), answers.CLOSE)
+        self.assertEqual(answers.said_right("えち", ["駅"]), answers.CLOSE)
+
+    def test_the_tutor_is_not_told_he_said_the_word(self):
+        self.asks(IKURA, answers.SAY)
+        self.he_says("以来", "いらい", answer="wrong", say="That is いらい, since.")
+        self.assertNotIn("sounds close to", self.asked_of_the_model())
+
+    def test_another_word_the_tutor_took_as_right_is_said_back_with_a_clue(self):
+        for say in ("Yes, that is it.", "Yes, いくら."):
+            with self.subTest(say=say):
+                self.asks(IKURA, answers.SAY)
+                _, before = practice._open()
+                out = self.he_says("以来", "いらい", answer="right", say=say, heard="いくら", ask="And what is water?")
+                _, state = practice._open()
+                self.assertEqual(out["verdict"], "wrong")
+                self.assertTrue(out["say"][0].startswith(tuple(one.split("{said}")[0] + "以来" for one in practice_lines.NOT_THAT_SAID)))
+                self.assertIn("starts with い", out["say"][0])
+                self.assertNotIn("いくら", " ".join(out["say"]))
+                self.assertEqual(out["say"][1], before["question"])
+                self.assertEqual((state["right"], state["item"]["target"]), (before["right"], "いくら"))
+                self.assertEqual(out["coach"]["last"]["mark"], "wrong")
+
+    def test_the_same_question_stands_until_he_asks_for_another(self):
+        self.asks(IKURA, answers.SAY)
+        _, before = practice._open()
+        out = self.he_says("お金", answer="wrong", say="お金 is money. Think of a shop.", ask="At the market you point at apples. How do you ask the price?", moves=False)
+        self.assertEqual(out["say"][-1], before["question"])
+        out = self.he_says("Can you give me another example?", answer="none", say="Of course.", ask="At the market you point at apples. How do you ask the price?", moves=False)
+        self.assertEqual(out["say"][-1], "At the market you point at apples. How do you ask the price?")
+
+    def test_he_asks_for_another_example(self):
+        for line in ("Can you give me another example?", "a different scene please", "Give me an example", "ask it another way"):
+            self.assertTrue(answers.wants_other(line), line)
+        for line in ("I don't know", "いらい", "that was a good example of nothing"):
+            self.assertFalse(answers.wants_other(line), line)
+
+    def test_a_sound_off_stays_right_and_he_hears_the_word(self):
+        self.asks(IKURA, answers.SAY)
+        out = self.he_says("いぐら", answer="right", say="Yes, that is it.", heard="いくら")
+        self.assertEqual(out["verdict"], answers.RIGHT)
+        self.assertIn("いくら", out["say"][0])
+
+    def test_nothing_japanese_to_quote_is_asked_again(self):
+        self.asks(IKURA, answers.SAY)
+        out = self.he_says("Eerie.", answer="right", say="Yes.", heard="いくら")
+        self.assertEqual(out["verdict"], practice.UNCLEAR)
+        self.assertIn(out["say"][0], practice_lines.MISHEARD)
+
+    def test_a_sound_off_with_a_polite_end_or_a_filler_is_still_close(self):
+        for said in ("いぐらです", "えーと いぐら"):
+            self.assertEqual(answers.said_right(said, ["いくら"]), answers.CLOSE, said)
+
+    def test_morae_count_n_as_its_own(self):
+        self.assertEqual(answers._morae("sensei"), ["se", "n", "se", "i"])
+        self.assertEqual(answers._morae("konbanwa"), ["ko", "n", "ba", "n", "wa"])
+        self.assertEqual(answers._morae("nyan"), ["nya", "n"])
+
+    def test_the_misheard_word_is_no_word_for_the_same(self):
+        for more in ({"heard": "いらい"}, {"used": ["以来"]}):
+            with self.subTest(**more):
+                self.asks(IKURA, answers.SAY)
+                self.model.side_effect, self.model.return_value = None, json.dumps({**json.loads(reply("right", say="Yes.")), **more})
+                out = asyncio.run(practice.take("以来", now=NOW + 5, rng=self.rng, heard=("以来", "いらい"), item_id=self.state["item"]["id"]))
+                self.assertEqual(out["verdict"], "wrong")
+
+    def test_a_repeat_after_the_voice_is_asked_again_never_a_miss(self):
+        self.asks(IKURA, answers.SAY_AFTER)
+        _, before = practice._open()
+        out = self.he_says("以来", "いらい", answer="right", say="Yes.", heard="いくら")
+        _, state = practice._open()
+        self.assertEqual(out["verdict"], practice.UNCLEAR)
+        self.assertEqual((state["missed"], state["item"]["tries"]), (before["missed"], before["item"]["tries"]))
+
+    def test_the_word_said_back_after_a_sound_off_does_not_count_as_told(self):
+        self.asks(IKURA, answers.SAY)
+        out = self.he_says("いぐら", answer="right", say="Yes, that is it.", heard="いくら")
+        _, state = practice._open()
+        self.assertEqual(out["verdict"], answers.RIGHT)
+        self.assertNotIn("いくら", state["told"])
+
+    def test_an_english_mishearing_still_shows(self):
+        self.assertEqual(practice._last("Wader.", "water", "right")["understood"], "water")
+
+    def test_an_english_line_is_not_shown_as_understood_as_its_summary(self):
+        self.assertEqual(practice._last("No, that was wrong, I said irai.", "He says the last answer was wrong", "explain")["understood"], "")
 
 
 if __name__ == "__main__":

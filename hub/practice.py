@@ -61,6 +61,7 @@ it on from anywhere starts a session, turning it off ends it.
 """
 
 import asyncio
+import difflib
 import json
 import logging
 import random
@@ -276,11 +277,14 @@ def _in_a_line(item, state, rng):
     return _line(lines.IN_A_LINE, item, state, rng, sentence=sentence, translation=translation)
 
 
-def _again(state, rng):
-    """The open question once more, put another way where there is one."""
+def _again(state, rng, other=False):
+    """The open question once more, as it was put: the same scene keeps the talk easy to follow (#811). Only with
+    other, when he asked for another example, is it put another way where there is one."""
     item = state["item"]
     if item["kind"] not in lines.IN_A_LINE:
         return _line(lines.AGAIN, item, state, rng)
+    if not other:
+        return state["question"]
     ways = [way for way, known in _ways(item, state, rng) if known not in state["question"]]
     return _plainly(ways[0], item, state, rng) if ways else state["question"]
 
@@ -1494,10 +1498,61 @@ def _tells(text, item):
     return any(f" {answers.plain(one, fold=False)} " in words for one in item["accept"][:6] if answers.plain(one, fold=False))
 
 
+def _for_the_same(item, found, readings):
+    """Whether the tutor heard him say another word than the one asked for that the readings hold: うまい for おいしい.
+    A word for the same sounds nothing like the answer; one that sounds like it, いらい for いくら, is a mishearing or a
+    slip, never a word for the same."""
+    words = [found.get("heard") or "", *(found.get("used") or ())]
+    return any(word and answers.said_right(word, item["accept"]) != answers.RIGHT and not _sounds_alike(word, item["accept"])
+               and answers.holds_word(one, word) for word in words for one in readings)
+
+
+def _sounds_alike(word, accepted):
+    heard = answers.sound(word)
+    return any(difflib.SequenceMatcher(None, heard, answers.sound(one), autojunk=False).ratio() >= answers.CLOSE_SOUND for one in accepted or ())
+
+
+def _unearned(item, found, readings):
+    """How a right from the tutor stands when he was to say Japanese: "" when it holds, CLOSE when no reading has the
+    answer but one is a sound off it, "wrong" when none is near. A right needs what he said: a reading with the answer, a
+    line of his own with it, or a word for the same. The tutor reading the answer into another word is not that (#811)."""
+    if item["kind"] not in (answers.SAY, answers.SAY_AFTER) or found.get("corrected"):
+        return ""
+    if _in_his_line(item, readings) or _has_it(item, readings) or _for_the_same(item, found, readings):
+        return ""
+    return answers.CLOSE if any(answers.near(one, item["accept"]) for one in readings) else "wrong"
+
+
+def _put_right(state, found, readings, rng):
+    """What he hears when the tutor called his line right and it was not quite (_unearned()), so that nothing wrong is
+    ever let pass as right. A sound off is more likely the ears than him, so it stays right, and he hears the word said
+    right. Another word: he hears that it is another word and gets a clue, never the answer, and tries again on the same
+    question (#811). The verdict the tutor's right becomes."""
+    item = state["item"]
+    how = _unearned(item, found, readings)
+    found["tutor_say"] = found["say"]
+    if how == answers.CLOSE and not _tells(found["say"], item):
+        found["say"] = f"{found['say']} {_line(lines.REVEAL_SAID, item, state, rng, line=item['answer'] or item['line'])}".strip()
+    if how != "wrong":
+        return answers.RIGHT
+    said = next((one.strip(" 。、.,!?") for one in readings if answers.SCRIPT.search(one)), "")
+    if not said or item["kind"] == answers.SAY_AFTER:
+        found.update(answer=UNCLEAR, say=_line(lines.MISHEARD, item, state, rng), ask="", next=False, heard="", used=[], corrected=False)
+        return UNCLEAR
+    clue = "" if item.get("hinted") else _hint(item, state, rng)
+    item["hinted"] = item.get("hinted") or bool(clue)
+    say = f"{_line(lines.NOT_THAT_SAID, item, state, rng, said=said)} {clue}".strip()
+    found.update(answer=tutor.WRONG, say=say, ask="", next=False, heard=said, used=[], corrected=False, other=True)
+    return found["answer"]
+
+
 def _tutor_says(state, found, text, readings, now, rng):
     """Moves the session along by what the tutor made of his line: (verdict, what to say). The tutor says what his
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
+    found["fresh"] = answers.wants_other(text) or verdict == tutor.NONE and "?" in str(text) and not answers.tells(text)
+    if verdict == answers.RIGHT:
+        verdict = _put_right(state, found, readings, rng)
     speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text, item["target"] or item["line"], found["missed"])
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
@@ -1513,17 +1568,19 @@ def _tutor_says(state, found, text, readings, now, rng):
         if item["kind"] == answers.MEAN and answers.doubted(text, item["accept"]):
             item["guessing"] = True
         heard = not speaking or own or _has_it(item, readings)
-        if not heard and (found.get("corrected") or _tells(found["say"], item) and (
+        tutor_say = found.get("tutor_say", found["say"])
+        if not heard and (found.get("corrected") or _tells(tutor_say, item) and (
                 answers.clearly_other(readings, item["accept"]) or not any(answers.near(one, item["accept"]) for one in readings))):
             _corrected(state, now)
             return CORRECTED, [found["say"], _next_question(state, found, True, now, rng)]
         _got_it(state, now, used=own, marked=heard)
-        if not heard and item["target"] and _tells(found["say"], item):
+        if not heard and item["target"] and _tells(tutor_say, item):
             state["told"][item["target"]] = now
         return verdict, [found["say"], _next_question(state, found, True, now, rng)]
     missed = False
     if verdict == tutor.WRONG:
-        missed = item["kind"] != answers.SAY_AFTER and answers.clearly_other(readings, item["accept"]) if speaking else not answers.sounds_like(text, item["accept"])
+        missed = found.get("other") or (item["kind"] != answers.SAY_AFTER and answers.clearly_other(readings, item["accept"]) if speaking
+                                        else not answers.sounds_like(text, item["accept"]))
         item["fails"] = item.get("fails", item["tries"]) + 1
         verdict = "wrong" if missed else UNCLEAR
     elif verdict == UNCLEAR:
@@ -1533,7 +1590,7 @@ def _tutor_says(state, found, text, readings, now, rng):
         missed = gave_up and (moving or last)
     if verdict == UNCLEAR:
         item["unclear"] = True
-    moving = moving or last
+    moving = moving or (item.get("talks", 0) >= TALKS if verdict == "explain" and not gave_up else last)
     told = _tells(found["say"] if moving else f"{found['say']} {found['ask']}", item)
     if missed and not item["tries"]:
         _mark(state, False, now)
@@ -1586,8 +1643,10 @@ def _next_question(state, found, moving, now, rng, told=False):
     if not ask and not told and found["answer"] == tutor.NONE and found["say"].endswith("?"):
         state["question"] = found["say"]
         return ""
+    if not found.get("fresh"):
+        return state["question"]
     if not (ask and (told or tutor.opens(ask, state["item"]))):
-        ask = _again(state, rng)
+        ask = _again(state, rng, other=True)
     state["question"] = ask
     _asked(state, state["item"]["target"], ask)
     return ask
@@ -1767,8 +1826,10 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
 
 
 def _last(text, meant, verdict):
-    """His last line for a screen: the words, what they were understood as when that is something else, and what it came to."""
-    other = meant and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
+    """His last line for a screen: the words, what they were understood as when that is other Japanese, and what it came
+    to. English shows only when it sounds like what he said, wader for water: the tutor's summary of an English line is no
+    mishearing, so it is not shown (#811)."""
+    other = meant and (answers.SCRIPT.search(meant) or _sounds_alike(meant, [text])) and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
     return {"text": text, "understood": meant if other else "", "verdict": verdict, "mark": MARKS.get(verdict, "")}
 
 

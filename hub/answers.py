@@ -49,6 +49,7 @@ COUNTED = ("ひとつ", "ふたつ", "みっつ", "よっつ", "いつつ", "む
            *(f"{number}つ" for number in "一二三四五六七八九"))
 NUMBERS = {"一": "いち", "二": "に", "三": "さん", "四": "よん", "五": "ご", "六": "ろく", "七": "なな", "八": "はち", "九": "きゅう"}
 CLOSE_SOUND = 0.6
+CLOSE_MORAE = 3
 FAR_SOUND = 0.45
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
@@ -516,6 +517,20 @@ def _opened(text):
     return rest, doubts
 
 
+_OTHER_ONE = re.compile(
+    r"\b(?:another|a different|a new|other|different|new|some other)(?: \w+){0,2} (?:example|scene|sentence|question|context|situation|way)s?\b"
+    r"|\b(?:give|show|tell) me (?:an? |some )?(?:example|sentence|context|situation)s?\b"
+    r"|\b(?:ask|put|say) (?:it|that|this|the question) (?:another|a different|differently|in another|other)\b"
+    r"|\b(?:change|switch) (?:the )?(?:example|scene|question|situation)\b")
+
+
+def wants_other(text):
+    """Whether he asks for another example, scene or way to put the question. Without that the open question stays as
+    it was put (#811)."""
+    words = plain(text, fold=False)
+    return bool(_SENTENCE.match(words) or _OTHER_ONE.search(words))
+
+
 def doubted(text, accepted=()):
     """Whether he said he does not know it before he gave a meaning in the same line. A meaning that opens
     with a no itself, such as "I don't eat meat", is no doubt."""
@@ -547,6 +562,41 @@ def _consonants(heard):
     return re.sub("[aiueo]", "", heard)
 
 
+def _morae(heard):
+    """A sound() cut into its morae: ikura is i, ku, ra."""
+    return re.findall(r"n(?![aiueoy])|[^aiueo]*[aiueo]|[^aiueo]+$", heard)
+
+
+def _swap(one, other):
+    """What it costs to hear one mora as another: nothing alike, half when the consonant or the vowel stays."""
+    if one == other:
+        return 0
+    return 0.5 if one[:-1] == other[:-1] or one[-1:] == other[-1:] else 1
+
+
+def _morae_apart(heard, wanted):
+    """How many morae have to change, go or come for one sound to be the other. A mora that keeps its consonant
+    or its vowel counts half, ike for eki is one change, and a mora dropped or added counts whole."""
+    mine, theirs = _morae(heard), _morae(wanted)
+    row = list(range(len(theirs) + 1))
+    for at, one in enumerate(mine, 1):
+        last, row[0] = row[0], at
+        for to, other in enumerate(theirs, 1):
+            last, row[to] = row[to], min(row[to] + 1, row[to - 1] + 1, last + _swap(one, other))
+    return row[-1]
+
+
+def _close_enough(heard, wanted):
+    """Whether a sound is near enough to the one asked for to be misheard rather than another word: in a short word
+    one change at most, somewhere in what he said, so that a filler before it does not count. いらい for いくら drops a mora
+    and adds another, so it is another word (#811)."""
+    size, said = len(_morae(wanted)), _morae(heard)
+    if size > CLOSE_MORAE:
+        return True
+    parts = {heard, *("".join(said[at:at + size]) for at in range(1, len(said) - size + 1))}
+    return any(_morae_apart(part, wanted) <= 1 for part in parts)
+
+
 def said_right(text, accepted):
     """RIGHT, CLOSE or "" for his Japanese against the Japanese that was asked for, by its sound. An
     answer said twice, or with a filler around it, is still the answer."""
@@ -564,7 +614,8 @@ def said_right(text, accepted):
             return RIGHT
         if abs(len(heard) - len(wanted)) <= 1 and heard and _consonants(heard) == _consonants(wanted):
             ratio = 1.0
-        best = max(best, ratio)
+        if _close_enough(heard, wanted) or _close_enough(once, wanted):
+            best = max(best, ratio)
     return CLOSE if best >= CLOSE_SOUND else ""
 
 
