@@ -184,7 +184,8 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
     readings = "\n".join(f"- {threads.clip(one, 400)}" for one in heard)
     said = f"What he said just now, {'as the recognisers wrote it' if len(heard) > 1 else 'as it was written down'}:\n{readings}"
     if close:
-        said += f"\nOne of these sounds close to {close}, and none is clearly another word, so he most likely said {close}."
+        said += (f"\nOne of these sounds close to {close} and none is clearly another word, so he may have said {close}. A reading that "
+                 f"is a real word of its own, with a sound missing or changed, is that word and not {close}.")
     return "\n\n".join([*parts, said])
 
 

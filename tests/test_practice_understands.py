@@ -256,3 +256,34 @@ class WordsStayCase(Talk):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+IKURA = {"line": "いくら", "reading": "いくら", "meaning": "how much", "accept": ["いくら"], "level": 1,
+         "words": [{"word": "いくら", "reading": "いくら", "meaning": "how much"}]}
+
+
+class AnotherWordIsNotRightCase(Talk):
+    """#811: いらい for いくら was taken as いくら and marked right."""
+
+    def test_a_word_with_a_mora_dropped_and_one_changed_is_not_close(self):
+        self.assertEqual((answers.said_right("いらい", ["いくら"]), answers.near("いらい", ["いくら"])), ("", False))
+        self.assertEqual(answers.said_right("いぐら", ["いくら"]), answers.CLOSE)
+        self.assertEqual(answers.said_right("えち", ["駅"]), answers.CLOSE)
+
+    def test_the_tutor_is_not_told_he_said_the_word(self):
+        self.asks(IKURA, answers.SAY)
+        self.he_says("以来", "いらい", answer="wrong", say="That is いらい, since.")
+        self.assertNotIn("sounds close to", self.asked_of_the_model())
+
+    def test_right_from_the_tutor_with_nothing_heard_near_it_is_asked_again(self):
+        self.asks(IKURA, answers.SAY)
+        _, before = practice._open()
+        out = self.he_says("以来", "いらい", answer="right", say="Yes, that is it.", heard="いくら", ask="And what is water?")
+        _, state = practice._open()
+        self.assertEqual(out["verdict"], practice.UNCLEAR)
+        self.assertIn(out["say"][0], practice_lines.MISHEARD)
+        self.assertEqual((state["right"], state["item"]["target"]), (before["right"], "いくら"))
+        self.assertEqual((out["coach"]["last"]["understood"], out["coach"]["last"]["mark"]), ("", "unheard"))
+
+    def test_an_english_line_is_not_shown_as_understood_as_its_summary(self):
+        self.assertEqual(practice._last("No, that was wrong, I said irai.", "He says the last answer was wrong", "explain")["understood"], "")

@@ -1494,10 +1494,22 @@ def _tells(text, item):
     return any(f" {answers.plain(one, fold=False)} " in words for one in item["accept"][:6] if answers.plain(one, fold=False))
 
 
+def _unheard_right(item, found, text, readings):
+    """Whether the tutor heard a short line of his as the Japanese asked for while no reading holds it or sounds near it:
+    いらい for いくら. That is another word or a mishearing, never a right answer, so it is asked once more (#811).
+    Another word for the same, うまい for おいしい, is heard as itself and stays right."""
+    return (item["kind"] in (answers.SAY, answers.SAY_AFTER) and not found.get("corrected") and not _tells(found["say"], item)
+            and answers.said_right(found.get("heard"), item["accept"]) == answers.RIGHT and answers.guesswork(text)
+            and not any(answers.near(one, item["accept"]) for one in readings))
+
+
 def _tutor_says(state, found, text, readings, now, rng):
     """Moves the session along by what the tutor made of his line: (verdict, what to say). The tutor says what his
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
+    if verdict == answers.RIGHT and not (_in_his_line(item, readings) or _has_it(item, readings)) and _unheard_right(item, found, text, readings):
+        found.update(answer=UNCLEAR, say=_line(lines.MISHEARD, item, state, rng), ask="", next=False, heard="", used=[])
+        verdict = UNCLEAR
     speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text, item["target"] or item["line"], found["missed"])
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
@@ -1767,8 +1779,9 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
 
 
 def _last(text, meant, verdict):
-    """His last line for a screen: the words, what they were understood as when that is something else, and what it came to."""
-    other = meant and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
+    """His last line for a screen: the words, what they were understood as when that is other Japanese, and what it came
+    to. The tutor's English summary of an English line is no mishearing, so it is not shown (#811)."""
+    other = meant and answers.SCRIPT.search(meant) and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
     return {"text": text, "understood": meant if other else "", "verdict": verdict, "mark": MARKS.get(verdict, "")}
 
 
