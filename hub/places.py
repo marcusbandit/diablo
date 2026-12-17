@@ -138,13 +138,13 @@ def distance_words(place):
     return f"{metres / 1000:.1f} km"
 
 
-def text_html(obj):
-    """The object as one Telegram message in HTML: a numbered line per place with its note and a link to Google Maps."""
+def text_parts(obj, limit=3500):
+    """The object as Telegram messages in HTML, each under the limit and cut only between places: a numbered line per place with its note and a link to Google Maps."""
     shown = obj.get("places") if isinstance(obj, dict) else None
-    lines = []
+    blocks = []
     title = _text(obj.get("title"), 120) if isinstance(obj, dict) else ""
     if title:
-        lines.append(f"<b>{html.escape(title)}</b>")
+        blocks.append(f"<b>{html.escape(title)}</b>")
     for number, place in enumerate(shown or [], 1):
         if not isinstance(place, dict) or not _text(place.get("name"), 120):
             continue
@@ -153,11 +153,26 @@ def text_html(obj):
         facts = [f for f in facts if f]
         if facts:
             head += " · " + html.escape(" · ".join(facts))
-        lines.append(head)
+        lines = [head]
         note = _text(place.get("note"), 200)
         if note:
             lines.append(html.escape(note))
         link = place.get("maps_url") if isinstance(place.get("maps_url"), str) and place["maps_url"].startswith("https://") else maps_url(place)
         lines.append(f'<a href="{html.escape(link, quote=True)}">Open in Google Maps</a>')
-        lines.append("")
-    return "\n".join(lines).strip()
+        blocks.append("\n".join(lines))
+    parts, current = [], ""
+    for block in blocks:
+        joined = f"{current}\n\n{block}" if current else block
+        if current and len(joined) > limit:
+            parts.append(current)
+            current = block
+        else:
+            current = joined
+    if current:
+        parts.append(current)
+    return parts
+
+
+def text_html(obj):
+    """The whole object as one Telegram message in HTML."""
+    return "\n\n".join(text_parts(obj, limit=10**9))

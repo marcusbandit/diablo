@@ -138,7 +138,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
 
         function show(index: int) {
-            const row = rows.children[index];
+            const row = rowRepeater.itemAt(index);
             if (!row)
                 return;
             if (row.y < listWheel.target || row.y + row.height > listWheel.target + list.height)
@@ -158,6 +158,8 @@ Item {
             spacing: 10
 
             Repeater {
+                id: rowRepeater
+
                 model: places.big ? places.model.places : []
 
                 PlaceCard {

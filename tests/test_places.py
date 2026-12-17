@@ -94,6 +94,17 @@ class TestPlacesInTelegram(unittest.TestCase):
         self.assertEqual(len(bot.place_cards([obj, {"kind": "readout"}, "x"])), 1)
         self.assertEqual(bot.place_cards(None), [])
 
+    def test_a_long_list_is_split_between_places(self):
+        many = [{"name": f"Example Place {i}", "lat": 1.0 + i / 100, "lon": 2.0, "note": "x" * 200} for i in range(12)]
+        obj = agent.clean_object({"kind": "places", "places": many})
+        parts = places.text_parts(obj, limit=800)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(len(p) <= 800 for p in parts))
+        for part in parts:
+            self.assertEqual(part.count("<a "), part.count("</a>"))
+            self.assertEqual(part.count("<b>"), part.count("</b>"))
+        self.assertEqual(sum(p.count("Open in Google Maps") for p in parts), 12)
+
     def test_an_old_object_without_the_new_fields_still_reads(self):
         card = places.text_html({"kind": "places", "places": [{"name": "Old Bakery", "lat": 1.5, "lon": 2.5, "address": "Example Road 1"}]})
         self.assertIn("1. <b>Old Bakery</b>", card)

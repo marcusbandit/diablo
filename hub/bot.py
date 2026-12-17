@@ -181,8 +181,8 @@ def command_cards(objects):
 
 
 def place_cards(objects):
-    """Each places object as one message of text with a Google Maps link per place, since Telegram draws no map."""
-    return [card for card in (places.text_html(b) for b in objects or [] if isinstance(b, dict) and b.get("kind") == "places") if card]
+    """Each places object as text messages with a Google Maps link per place, since Telegram draws no map."""
+    return [card for b in objects or [] if isinstance(b, dict) and b.get("kind") == "places" for card in places.text_parts(b)]
 
 
 async def send_commands(message, objects):
