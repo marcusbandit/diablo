@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -113,6 +113,15 @@ EXTRA = [
                 "hours": {"type": "number", "description": "how long guest mode lasts, when he says (default 12)"},
             },
             "required": ["present"],
+        },
+    },
+    {
+        "name": "streamer_mode",
+        "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when Marcus says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
+            "required": ["state"],
         },
     },
     {
@@ -1423,7 +1432,8 @@ def wake(arguments):
 
 def call(name, arguments):
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
-    refused = lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
+    refused = (lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
+               or streamer.refusal(name, guard_conv(), arguments, "mcp"))
     if refused:
         return refused
     if name == "t3_where":
@@ -1453,6 +1463,8 @@ def call(name, arguments):
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      guard_conv())
+    if name == "streamer_mode":
+        return streamer.order(arguments.get("state"), guard_conv())
     if name == "desk_call":
         return desk_call(arguments)
     if name == "play_at_desk":

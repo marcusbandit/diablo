@@ -49,7 +49,7 @@ SAFE_HOUSE = {
     "hue_light", "phone_status", "fleet_where", "emit_object", "recall_facts",
     "t3_where", "list_devices", "watch_t3_thread", "workout_stats", "workout_exercises",
     "list_reminders", "add_reminder", "now", "update_task", "ask_user", "cancel_question",
-    "show_on_screen", "open_settings", "keep_sound_up", "guests", "choose_voice", "japanese_level", "japanese_coach", "grocery_add", "grocery_list",
+    "show_on_screen", "open_settings", "keep_sound_up", "guests", "streamer_mode", "choose_voice", "japanese_level", "japanese_coach", "grocery_add", "grocery_list",
     "meal_log", "meal_status", "meal_kind", "food_delivery_options", "pizza_size", "taste_add", "taste_list", "purchase_search", "purchase_status", "health_status", "health_query", "on_screen", "phone_trip", "phone_hooks",
     "talk_to_milim", "talk_to_diablo", "load_pack",
 }
@@ -403,10 +403,11 @@ def hook_settings(conv):
     """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, with
     the hub's other hooks behind it: guests, the Gmail connector, which is refused whatever the screen says
     (hub/mailtools.py), and the rules of hub/rules.py. This list is the one place a further hook is added."""
-    from . import character, mailtools, rules
+    from . import character, mailtools, rules, streamer
 
     return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv), mailtools.hook_entry(), *rules.entries(conv)]}})
+                                                character.hook_entry(conv), streamer.hook_entry(conv), mailtools.hook_entry(),
+                                                *rules.entries(conv)]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):

@@ -582,6 +582,8 @@ def holds(ctx, cfg, now, moment=None):
         out.append("spoken reminders are off")
     if ctx.get("guests"):
         out.append("guests are over")
+    if ctx.get("streaming"):
+        out.append("streamer mode is on")
     if ctx.get("screen") != "unlocked":
         out.append(f"the screen is {ctx.get('screen') or 'unknown'}")
     ears = ctx.get("ears")
@@ -657,10 +659,10 @@ class Loop:
         self.last = {}
 
     def context(self, now):
-        from . import character, lockguard, selfrestart
+        from . import character, lockguard, selfrestart, streamer
 
         ears = selfrestart.ears_view()
-        ctx = {"guests": character.guests(), "ears": ears["state"], "ears_age": ears["age"]}
+        ctx = {"guests": character.guests(), "streaming": streamer.on(), "ears": ears["state"], "ears_age": ears["age"]}
         if ears["age"] is None or ears["age"] > EARS_FRESH_S or not ears["state"] or ears["state"] in EARS_AWAY:
             return dict(ctx, screen=None, desk={})
         ctx["screen"] = lockguard.screen()
@@ -724,8 +726,8 @@ class Loop:
                 if not found.get("seen_desk_at") and looked > (AWAY_GRACE_S if where == "away" else STILL_S):
                     note(found["client_id"], self.path, state="away", why="he was away from the desk")
                 continue
-            if ctx.get("guests"):
-                note(found["client_id"], self.path, why="guests are over")
+            if ctx.get("guests") or ctx.get("streaming"):
+                note(found["client_id"], self.path, why="guests are over" if ctx.get("guests") else "streamer mode is on")
                 continue
             if not found.get("shown_at"):
                 show_card(found)

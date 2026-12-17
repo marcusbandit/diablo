@@ -107,8 +107,20 @@ def _write(message_id, said, over, now):
     return message_id
 
 
+def _restored(message_id, said):
+    """Lines streamer mode scrubbed before they were spoken, matched back to the stored reply's words."""
+    from . import streamer
+
+    if not any(streamer.HIDDEN in line.lower() for line in said):
+        return said
+    message = db.get_message(message_id)
+    text = message["text"] if message is not None else ""
+    return [streamer.restore(line, text) for line in said]
+
+
 def _keep(message_id, waiting, now):
     """Writes a report on a stored reply. Its id when that changed something, else None."""
+    waiting = dict(waiting, said=_restored(message_id, waiting["said"]))
     placed = _write(message_id, waiting["said"], waiting["over"], now)
     return message_id if _say(message_id, waiting["state"], now, waiting["said"]) or placed is not None else None
 
