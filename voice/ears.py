@@ -4015,6 +4015,10 @@ def run():
     deskmode.end()
     REPORT = HubReport(cfg)
     atexit.register(REPORT.stop)
+    from . import onair
+
+    if onair.installed():
+        atexit.register(onair.OnAir(cfg).stop)
     atexit.register(rested)
     timeline.ON_SAVE.append(lambda row: hubclient.report_timing(cfg, timeline.hub_report(row)))
     settings = Settings(cfg)

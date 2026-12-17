@@ -277,7 +277,7 @@ class Desk:
 
 
 def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=False, waiting=False, moment=None,
-             talked=None):
+             talked=None, streaming=False):
     """Every reason not to speak up right now, in words; empty when the moment is clear. talked is what
     talk() found in the recent conversation."""
     out = []
@@ -301,6 +301,8 @@ def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=Fa
         out.append("a turn is running")
     if guests:
         out.append("guests are over")
+    if streaming:
+        out.append("streamer mode is on")
     if waiting:
         out.append("a question already waits on him")
     if at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
@@ -408,8 +410,11 @@ def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None, key=None):
     """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed.
     persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last. key
     marks a line to say: the ears take each key once, so asking again never says it twice."""
-    from . import desktop
+    from . import desktop, streamer
 
+    held = streamer.holds_desk(args)
+    if held:
+        return {"ok": False, "why": held}
     env = [f"DIABLO_SAY_AS={persona}"] if persona else []
     env += [f"DIABLO_SAY_KEY={key}"] if key else []
     voice = ["env", *env] if env else []
@@ -462,7 +467,7 @@ class Loop:
 
     def tick(self, now=None):
         """Synchronous: runs in a worker thread. The goal it offered, or None."""
-        from . import character, lockguard, questions, selfrestart, brains
+        from . import character, lockguard, questions, selfrestart, brains, streamer
 
         now = time.time() if now is None else now
         cfg = config()
@@ -481,7 +486,7 @@ class Loop:
         ears = selfrestart.ears_view()
         ears_state = ears["state"] if ears["age"] is not None and ears["age"] <= 60 else snapshot.get("ears")
         why = blockers(snapshot, cfg, now, screen=lockguard.screen(), ears=ears_state, busy=brains.any_busy(),
-                       guests=character.guests(), waiting=waiting_on_him(),
+                       guests=character.guests(), waiting=waiting_on_him(), streaming=streamer.on(),
                        talked=talk(now, cfg["after_turn_min"] * 60))
         self.last = {"at": now, "why": why, "desk": {k: snapshot.get(k) for k in ("idle_s", "quiet_s", "sound", "call")}}
         if why:

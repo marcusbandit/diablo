@@ -214,6 +214,8 @@ def blockers(kind, ctx, cfg, now, moment=None):
         out.append(f"{kind} check-ins are off")
     if ctx.get("guests"):
         out.append("guests are over")
+    if ctx.get("streaming"):
+        out.append("streamer mode is on")
     ears, age = ctx.get("ears"), ctx.get("ears_age")
     if age is None or age > EARS_FRESH_S:
         out.append("the ears are not reporting")
@@ -1217,10 +1219,10 @@ class Loop:
         return {"reminder": bool(record.get("remind_at"))}
 
     def context(self, now, need_probe, cfg=None):
-        from . import brains, character, lockguard, selfrestart, waiting
+        from . import brains, character, lockguard, selfrestart, streamer, waiting
 
         ears = selfrestart.ears_view()
-        ctx = {"guests": character.guests(), "ears": ears["state"], "ears_age": ears["age"],
+        ctx = {"guests": character.guests(), "streaming": streamer.on(), "ears": ears["state"], "ears_age": ears["age"],
                "busy": brains.any_busy(), "waiting": proactive.waiting_on_him(), "asking": waiting.busy(now)}
         cheap = blockers("t3", dict(ctx, screen="unlocked", desk={"call": None, "idle_s": 0}, waiting=ctx["asking"]),
                          {"t3": True, "active_min": 1e9, "night": ""}, now)

@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, places, questions, rules, settings, voicebook, voices
+from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,18 @@ TOOLS = [
                     "hours": {"type": "number", "description": "how long it lasts (default 12)"},
                 },
                 "required": ["present"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "streamer_mode",
+            "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when Marcus says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
+            "parameters": {
+                "type": "object",
+                "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
+                "required": ["state"],
             },
         },
     },
@@ -817,6 +829,9 @@ def _call_tool(name, arguments, ctx=None):
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
                                      (ctx or {}).get("guard_conv") or "main")
+    if name == "streamer_mode":
+        from . import streamer
+        return streamer.order(arguments.get("state"), (ctx or {}).get("guard_conv") or "main")
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=(ctx or {}).get("message"), persona=(ctx or {}).get("persona"))
     if name == "set_speech_rate":
@@ -964,6 +979,7 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
                 try:
                     refused = (lockguard.refusal(function.get("name", ""), ctx["guard_conv"], "api", arguments)
                                or character.refusal(function.get("name", ""), ctx["guard_conv"], arguments, "api")
+                               or streamer.refusal(function.get("name", ""), ctx["guard_conv"], arguments, "api")
                                or rules.refusal(function.get("name", ""), ctx["guard_conv"], arguments, os.getcwd(), "api")) if ctx.get("guard_conv") else None
                     result = refused or _call_tool(function.get("name", ""), arguments, ctx)
                 except Exception as exc:

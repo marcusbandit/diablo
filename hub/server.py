@@ -27,6 +27,7 @@ from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
 from . import cues
+from . import streamer
 from . import visuals
 from . import heard as heard_place
 from . import followup
@@ -392,6 +393,16 @@ class EarsReportIn(BaseModel):
     state: str
     detail: str = ""
     host: str = ""
+
+
+class StreamerIn(BaseModel):
+    mode: str
+
+
+class StreamerObsIn(BaseModel):
+    live: bool
+    what: list[str] = []
+    unsure: bool = False
 
 
 class EarsWordsIn(BaseModel):
@@ -914,7 +925,34 @@ def list_messages(limit: int = 50, source: Optional[str] = None, _: None = Depen
 async def chat(body: ChatIn, caller: dict = Depends(require_token)):
     if body.stream:
         return StreamingResponse(chat_lines(body, caller), media_type="application/x-ndjson")
-    return await run_chat(body, caller)
+    out = await run_chat(body, caller)
+    return streamer.scrub_reply(out) if to_desk(body, caller) else out
+
+
+def to_desk(body, caller):
+    """Whether a turn's reply is spoken or shown at the desk, the one a stream shows."""
+    source = body.source.strip() or "fleet"
+    if source == "voice":
+        return True
+    try:
+        return bool(lockguard.kind_of(devices.origin_for(caller, source, voice_host(caller, body.host), body.client)))
+    except Exception:
+        return True
+
+
+def for_desk(caller, value):
+    """A response scrubbed of his private details while streamer mode is on and the reader sits at the desk."""
+    return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
+
+
+def desk_caller(caller):
+    """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
+    if (caller or {}).get("master"):
+        return True
+    try:
+        return bool(lockguard.kind_of(devices.origin_for(caller, "desktop")))
+    except Exception:
+        return True
 
 
 _streamed = set()
@@ -987,8 +1025,11 @@ async def chat_lines(body, caller):
     task = asyncio.create_task(run())
     _streamed.add(task)
     task.add_done_callback(_streamed.discard)
+    desk = to_desk(body, caller)
     while True:
         line = await lines.get()
+        if desk and ("say" in line or "done" in line):
+            line = dict(line, done=streamer.scrub_reply(line["done"])) if "done" in line else streamer.scrub_reply(line)
         yield json.dumps(line) + "\n"
         if "done" in line or "error" in line:
             return
@@ -1894,21 +1935,21 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
 
 
 @app.get("/v1/needs")
-def list_needs(_: dict = Depends(require_token)):
+def list_needs(caller: dict = Depends(require_token)):
     """Everything that waits on him, oldest first (hub/waiting.py): the count on the orb."""
-    return {"needs": waiting.needs(), "now": time.time()}
+    return for_desk(caller, {"needs": waiting.needs(), "now": time.time()})
 
 
 @app.get("/v1/questions")
-def list_questions(state: str = "pending", _: dict = Depends(require_token)):
+def list_questions(state: str = "pending", caller: dict = Depends(require_token)):
     wanted = tuple(x for x in (s.strip() for s in state.split(",")) if x in questions.STATES)
     if wanted == ("pending",):
         found = questions.pending()
     else:
         found = questions.listed(wanted or None)
     found = [q for q in found if not q.get("plain")]
-    return {"questions": [dict(questions.public(q), message=q.get("message"), section=q.get("section"), conv=q.get("conv")) for q in found],
-            "now": time.time()}
+    return for_desk(caller, {"questions": [dict(questions.public(q), message=q.get("message"), section=q.get("section"), conv=q.get("conv")) for q in found],
+            "now": time.time()})
 
 
 @app.post("/v1/questions/cancel")
@@ -2193,7 +2234,7 @@ def history_out(m):
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            persona: str = "", _: None = Depends(require_token)):
+            persona: str = "", caller: dict = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
     `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
@@ -2209,7 +2250,7 @@ def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str =
     if after <= 0:
         body["channels"] = db.history_channels(hidden)
         body["personas"] = db.history_personas(hidden)
-    return body
+    return streamer.scrub_deep(body) if streamer.on() and desk_caller(caller) else body
 
 
 @app.post("/v1/threads")
@@ -3210,12 +3251,12 @@ async def t3_threads(_: None = Depends(require_token)):
 
 
 @app.get("/v1/tasks")
-def list_tasks(state: Optional[str] = None, since: Optional[float] = None, _: None = Depends(require_token)):
+def list_tasks(state: Optional[str] = None, since: Optional[float] = None, caller: dict = Depends(require_token)):
     states = [part.strip() for part in (state or "").split(",") if part.strip()]
     bad = [part for part in states if part not in tasks.STATES]
     if bad:
         raise HTTPException(status_code=400, detail=f"unknown state {bad[0]}; use {', '.join(tasks.STATES)}")
-    return {"tasks": tasks.listing(states or None, since), "now": time.time()}
+    return for_desk(caller, {"tasks": tasks.listing(states or None, since), "now": time.time()})
 
 
 @app.post("/v1/tasks")
@@ -3357,22 +3398,22 @@ async def screen_marks(body: MarksIn, caller: dict = Depends(require_token)):
 
 
 @app.get("/v1/screen/items")
-def screen_items(history: bool = False, limit: int = 20, full: bool = False, _: dict = Depends(require_token)):
+def screen_items(history: bool = False, limit: int = 20, full: bool = False, caller: dict = Depends(require_token)):
     """What Diablo has up on the desktop now, newest first (hub/onscreen.py); with history, the
     newest `limit` things he drew whether up or not; with full, what is up with every payload, as
     the `onscreen` event carries it. `indicator` is whether the desktop labels them."""
     if full:
-        return onscreen.listing()
-    return {"indicator": onscreen.indicator(), "items": onscreen.items(history, max(1, min(limit, 100)))}
+        return for_desk(caller, onscreen.listing())
+    return for_desk(caller, {"indicator": onscreen.indicator(), "items": onscreen.items(history, max(1, min(limit, 100)))})
 
 
 @app.get("/v1/screen/items/{item_id}")
-def screen_item(item_id: int, _: dict = Depends(require_token)):
+def screen_item(item_id: int, caller: dict = Depends(require_token)):
     """One thing he drew in full: the beats or the card that draw it again, and what it was made from."""
     item = onscreen.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail=f"nothing numbered {item_id} has been on screen")
-    return item
+    return for_desk(caller, item)
 
 
 @app.post("/v1/screen/items/{item_id}")
@@ -3604,7 +3645,7 @@ async def voice_sum_up(body: SumUpIn, caller: dict = Depends(require_token)):
     """What to say aloud for a reply too long to read out: {"text", "said", "persona"} gives
     {"say", "via", "ms"}, an opening that it ran long, the gist, and the offer to read it all or open
     the chat. said is what was already spoken of it. An empty say means it failed; the ears then cut it."""
-    return await sumup.sum_up(body.text, body.said, body.persona, body.place)
+    return streamer.scrub_reply(await sumup.sum_up(body.text, body.said, body.persona, body.place))
 
 
 class VoiceTimingIn(BaseModel):
@@ -3717,7 +3758,30 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
         # He is about to say something: have the thread list warm for "go to the ... thread".
         t3threads.voice_threads()
     selfrestart.report_ears(body.state, body.detail, body.host)
-    return {"ok": True, "guests": character.guests()}
+    return {"ok": True, "guests": character.guests(), "streamer": streamer.on()}
+
+
+@app.get("/v1/streamer")
+def streamer_view(_: dict = Depends(require_token)):
+    """Streamer mode (hub/streamer.py): whether it is on, the mode, and what OBS on the desk last said."""
+    return streamer.view()
+
+
+@app.post("/v1/streamer")
+def streamer_change(body: StreamerIn, _: dict = Depends(require_token)):
+    """Sets streamer mode to on, off or auto. A typed client only: spoken orders go through the tool."""
+    try:
+        return streamer.set_mode(body.mode)
+    except ValueError as problem:
+        raise HTTPException(status_code=400, detail=str(problem))
+
+
+@app.post("/v1/streamer/obs")
+def streamer_obs(body: StreamerObsIn, caller: dict = Depends(require_token)):
+    """What OBS on the desk is doing, from the ears (voice/onair.py)."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may report OBS")
+    return streamer.report_obs(body.live, body.what, body.unsure)
 
 
 @app.post("/v1/ears/words")

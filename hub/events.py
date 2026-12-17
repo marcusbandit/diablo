@@ -21,6 +21,11 @@ def _deliver(event):
 
 
 def publish(event):
+    from . import streamer
+
+    event = streamer.scrub_event(event)
+    if event is None:
+        return
     if isinstance(event, dict) and event.get("kind") == "screen":
         from . import onscreen
 
