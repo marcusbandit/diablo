@@ -1,6 +1,7 @@
 import contextlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -240,7 +241,8 @@ CREATE TABLE IF NOT EXISTS tastes (
 );
 CREATE INDEX IF NOT EXISTS tastes_key ON tastes (person_key, category, item_key, context_key);
 CREATE TABLE IF NOT EXISTS japanese_words (
-    word TEXT PRIMARY KEY,
+    lang TEXT NOT NULL DEFAULT 'ja',
+    word TEXT NOT NULL,
     reading TEXT NOT NULL DEFAULT '',
     meaning TEXT NOT NULL DEFAULT '',
     box INTEGER NOT NULL DEFAULT 0,
@@ -249,7 +251,8 @@ CREATE TABLE IF NOT EXISTS japanese_words (
     wrong_count INTEGER NOT NULL DEFAULT 0,
     last_right REAL,
     last_wrong REAL,
-    added REAL NOT NULL
+    added REAL NOT NULL,
+    PRIMARY KEY (lang, word)
 );
 CREATE INDEX IF NOT EXISTS japanese_words_due ON japanese_words (due);
 CREATE TABLE IF NOT EXISTS japanese_tries (
@@ -282,6 +285,7 @@ CREATE TABLE IF NOT EXISTS japanese_said (
 );
 CREATE INDEX IF NOT EXISTS japanese_said_word ON japanese_said (word, at);
 CREATE TABLE IF NOT EXISTS japanese_cards (
+    lang TEXT NOT NULL DEFAULT 'ja',
     word TEXT NOT NULL,
     how TEXT NOT NULL,
     box INTEGER NOT NULL DEFAULT 0,
@@ -290,7 +294,7 @@ CREATE TABLE IF NOT EXISTS japanese_cards (
     wrong_count INTEGER NOT NULL DEFAULT 0,
     last_right REAL,
     last_wrong REAL,
-    PRIMARY KEY (word, how)
+    PRIMARY KEY (lang, word, how)
 );
 CREATE TABLE IF NOT EXISTS coach_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -359,8 +363,32 @@ def _open(db_path):
     _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     for table in PRACTICE_TABLES:
         _add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
+    _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
+    _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
     return conn
+
+
+def _keyed_by_lang(conn, table, key):
+    """Rebuilds a practice table from an older hub, keyed by word alone, so that its key holds the language
+    too (#818): the same spelling in two languages is two rows. Every row is copied over in one transaction."""
+    info = list(conn.execute(f"PRAGMA table_info({table})"))
+    if tuple(row["name"] for row in sorted((row for row in info if row["pk"]), key=lambda row: row["pk"])) == key:
+        return
+    create = re.search(rf"CREATE TABLE IF NOT EXISTS {table} \(.*?\n\);", _SCHEMA, re.S).group(0)
+    columns = ", ".join(row["name"] for row in info)
+    conn.commit()
+    conn.execute("BEGIN")
+    try:
+        conn.execute(f"ALTER TABLE {table} RENAME TO {table}_before_lang")
+        conn.execute(create)
+        conn.execute(f"INSERT INTO {table} ({columns}) SELECT {columns} FROM {table}_before_lang")
+        conn.execute(f"DROP TABLE {table}_before_lang")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    conn.executescript(_SCHEMA)
 
 
 PRACTICE_TABLES = ("japanese_words", "japanese_tries", "japanese_cards", "japanese_grammar", "japanese_said")
@@ -2322,7 +2350,7 @@ def japanese_cards(lang="ja"):
     """Every card of a language, each with its word's reading, meaning and when it was first met."""
     with _lock:
         rows = _conn.execute(
-            "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
+            "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word AND w.lang = c.lang"
             " WHERE c.lang = ? ORDER BY c.box, c.due", (lang,),
         ).fetchall()
     return [dict(row) for row in rows]
@@ -2380,18 +2408,18 @@ def japanese_try(word, reading, meaning, right, how, side, box, due, now, lang="
     with _lock:
         _conn.execute(
             "INSERT INTO japanese_words (word, reading, meaning, box, due, added, lang) VALUES (?, ?, ?, ?, ?, ?, ?)"
-            " ON CONFLICT(word) DO UPDATE SET"
+            " ON CONFLICT(lang, word) DO UPDATE SET"
             " reading = CASE WHEN excluded.reading != '' THEN excluded.reading ELSE reading END,"
             " meaning = CASE WHEN excluded.meaning != '' THEN excluded.meaning ELSE meaning END",
             (word, reading, meaning, box, due, now, lang),
         )
         _conn.execute(
-            f"UPDATE japanese_words SET {column}_count = {column}_count + 1, last_{column} = ? WHERE word = ?",
-            (now, word),
+            f"UPDATE japanese_words SET {column}_count = {column}_count + 1, last_{column} = ? WHERE word = ? AND lang = ?",
+            (now, word, lang),
         )
         _conn.execute(
             f"INSERT INTO japanese_cards (word, how, box, due, {column}_count, last_{column}, lang) VALUES (?, ?, ?, ?, 1, ?, ?)"
-            f" ON CONFLICT(word, how) DO UPDATE SET box = excluded.box, due = excluded.due,"
+            f" ON CONFLICT(lang, word, how) DO UPDATE SET box = excluded.box, due = excluded.due,"
             f" {column}_count = {column}_count + 1, last_{column} = excluded.last_{column}",
             (word, side, box, due, now, lang),
         )
@@ -2399,8 +2427,8 @@ def japanese_try(word, reading, meaning, right, how, side, box, due, now, lang="
                       (word, now, 1 if right else 0, how, lang))
         _conn.commit()
         row = _conn.execute(
-            "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word"
-            " WHERE c.word = ? AND c.how = ?", (word, side)).fetchone()
+            "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word AND w.lang = c.lang"
+            " WHERE c.word = ? AND c.how = ? AND c.lang = ?", (word, side, lang)).fetchone()
     return dict(row)
 
 

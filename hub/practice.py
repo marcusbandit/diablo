@@ -71,6 +71,7 @@ import time
 import uuid
 
 from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, jev, models, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from .lang import ja
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -213,13 +214,13 @@ def ready():
     else:
         _model("judge", JUDGE).prepare()
     fill_soon()
-    pitch.learn(_lines_to_say, db.japanese_mark())
+    pitch.learn(_lines_to_say, db.japanese_mark(ja.PROFILE.code))
 
 
 def _lines_to_say():
     """Every (line, reading) practice may show, for its pitch accent."""
     lines_ = [(item["line"], item["reading"]) for item in (*coach.bank(), *practice_words.PROMPTS)]
-    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in db.japanese_words()]
+    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in db.japanese_words(ja.PROFILE.code)]
 
 
 def starts(text):
@@ -1971,7 +1972,7 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
             came = accent_lesson.compared(job["problem"], found)
             if not came:
                 return
-            first = next((one["detail"] for one in db.japanese_said(job["word"], detail=True) if one["id"] == job["again"]), {})
+            first = next((one["detail"] for one in db.japanese_said(job["word"], detail=True, lang=ja.PROFILE.code) if one["id"] == job["again"]), {})
             state["tone_say"] = accent_lesson.line(came, state["phrases"], rng, line=job["reading"])
             state["tone_result"] = {**tone, "result": came, "before": first.get("phrases")}
         elif wanted and not state.get("tone_next"):

@@ -107,6 +107,21 @@ class StorageCase(Database):
         conn.close()
         db.init(old)
         self.assertEqual([(row["word"], row["lang"]) for row in db.japanese_words()], [("水", "ja")])
+        keys = sorted((row["pk"], row["name"]) for row in db._conn.execute("PRAGMA table_info(japanese_words)") if row["pk"])
+        self.assertEqual([name for _, name in keys], ["lang", "word"])
+        db.init(old)
+        self.assertEqual(len(db.japanese_words()), 1)
+
+    def test_one_spelling_in_two_languages_is_two_words(self):
+        db.japanese_try("水", "みず", "water", True, "heard", "heard", 3, NOW, NOW)
+        db.japanese_try("水", "shuǐ", "water", False, "heard", "heard", 0, NOW, NOW, lang="zh")
+        ja_word, zh_word = db.japanese_word("水"), db.japanese_word("水", "zh")
+        self.assertEqual((ja_word["right_count"], ja_word["wrong_count"]), (1, 0))
+        self.assertEqual((zh_word["right_count"], zh_word["wrong_count"]), (0, 1))
+        self.assertEqual(db.japanese_card("水", "heard")["box"], 3)
+        self.assertEqual(db.japanese_card("水", "heard", "zh")["box"], 0)
+        db.japanese_settle(db.japanese_words("zh"), db.japanese_cards("zh"), {}, "practice.settled.test", "1", lang="zh")
+        self.assertEqual(db.japanese_card("水", "heard")["box"], 3)
 
     def test_a_try_is_kept_under_its_language(self):
         db.japanese_try("水", "みず", "water", True, "heard", "heard", 1, NOW, NOW)
@@ -146,23 +161,18 @@ class StorageCase(Database):
 
 
 class GateCase(Database):
-    def test_japanese_turns_count_while_japanese_is_practised(self):
-        store = Store(**{"japanese.level": f"0@{NOW}", "practice.language": "ja"})
-        self.assertEqual(japanese.track("ありがとう", store.get, None, NOW)[1], ["ありがとう"])
-
     def test_a_reply_in_the_practised_language_is_not_foreign(self):
         spanish = "Hola señor, ya está todo listo y la luz de la cocina está apagada ahora."
         self.assertEqual(replycheck.foreign(spanish, practised="ja"), "es")
         self.assertIsNone(replycheck.foreign(spanish, practised="es"))
         self.assertEqual(replycheck.foreign(spanish), "es")
 
-    def test_romaji_is_spoken_as_kana_while_japanese_is_practised(self):
+    def test_romaji_is_spoken_as_kana_whatever_is_practised(self):
         none = str(Path(self.tmp.name) / "none.toml")
-        with mock.patch.object(lang, "is_active", return_value=False):
-            off = pronunciation.spoken("arigatou gozaimasu, sir", path=none)
         on = pronunciation.spoken("arigatou gozaimasu, sir", path=none)
-        self.assertNotEqual(on, off)
-        self.assertIn("arigatou", "".join(run for _, run in off))
+        with mock.patch.object(lang, "active", return_value=lang.Profile(code="es", name="Spanish", stt_code="es", chars="a-z")):
+            other = pronunciation.spoken("arigatou gozaimasu, sir", path=none)
+        self.assertEqual(on, other)
 
 
 class SttCase(unittest.TestCase):
@@ -185,5 +195,8 @@ class PracticeBugCase(Database):
     def test_a_clip_weighed_after_the_session_ended_is_dropped(self):
         job = {"session": 4, "word": "水", "again": None}
         with mock.patch.object(practice, "_open", return_value=(5, {"status": "asking"})), \
-                mock.patch.object(db, "coach_session", return_value=None):
+                mock.patch.object(db, "coach_session", return_value=None), \
+                mock.patch.object(practice.accent_lesson, "due") as due:
             practice._weighed(job, [], {}, "", None, {}, NOW, random.Random(1))
+            practice._weighed(job, [], {}, "wrong", None, {}, NOW, random.Random(1))
+        due.assert_not_called()

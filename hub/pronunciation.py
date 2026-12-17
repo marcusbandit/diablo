@@ -24,7 +24,7 @@ import threading
 import tomllib
 from pathlib import Path
 
-from . import cues, lang, romaji, saying
+from . import cues, romaji, saying
 from .lang import ja
 
 log = logging.getLogger("diablo.pronunciation")
@@ -141,10 +141,9 @@ def spoken(text, language="en", path=None):
     Japanese "ヤマボックス"."""
     text = saying.calm(text)
     parts = []
-    romaji_spoken = lang.is_active(ja.PROFILE.code)
     for code, run in segments(text, language, path):
         said = saying.for_speech(run)
-        if romaji_spoken and code == language and str(code).lower().startswith("en"):
+        if code == language and str(code).lower().startswith("en"):
             said = romaji.for_speech(said)
         if _script_language(code):
             parts.append([code, said])

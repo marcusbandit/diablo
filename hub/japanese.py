@@ -29,7 +29,7 @@ import re
 import threading
 import time
 
-from . import furigana, lang, localenv, personas, romaji, settings
+from . import furigana, localenv, personas, romaji, settings
 from .lang import ja
 
 MAX = 5
@@ -189,7 +189,7 @@ def track(text, get=settings.get, put=settings.set_setting, now=None):
     """(level as a number, the Japanese he used) for a turn of his: stamps a level never stamped and
     raises it by STEP when he used Japanese. put None reads without writing."""
     now = time.time() if now is None else now
-    used = words_in(text) if lang.is_active(ja.PROFILE.code, get) else []
+    used = words_in(text)
     with _lock:
         if put is not None and not stored(get)[1]:
             store(stored(get)[0], put, now)
