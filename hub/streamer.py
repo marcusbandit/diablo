@@ -36,23 +36,25 @@ SCRUB_MAX = 400_000
 PRIVATE_TOOLS = {
     "mail_recent", "mail_search", "mail_read", "mail_send", "mail_agent", "mail_acknowledge", "mail_approvals",
     "health_status", "health_query", "calendar_list", "calendar_show", "phone_trip", "phone_status",
-    "fleet_where", "room_camera", "parcels", "parcels_show", "brain_search", "brain_read", "thread_history",
-    "meal_status", "purchase_status",
+    "phone_command", "phone_recipes", "fleet_where", "fleet_run", "fleet_fetch", "run_shell", "room_camera",
+    "parcels", "parcels_show", "brain_search", "brain_read", "thread_history", "recall_facts", "list_reminders",
+    "meal_status", "purchase_status", "purchase_search", "purchase_quote", "taste_list", "workout_stats",
+    "workout_exercises",
 }
+BUILTIN_TOOLS = {"Bash", "Read", "Grep", "Glob"}
 PRIVATE_OBJECTS = {"places", "place", "map", "flight", "mail", "parcel"}
 DROPPED_CARDS = {"mail", "parcel", "reminder"}
 DESK_VERBS = {"say", "tell", "ask"}
+QUICK_EVENTS = {"live_words"}
 
-MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PUBLIC_MAIL = re.compile(r"@(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|invalid|test)$|^(?:no-?reply|git)@", re.I)
-PHONE = re.compile(r"(?<![\w.,-])(?:\+\d{2}[ .-]?)(?:\d[ .-]?){7,11}\d(?![\w-])")
 PHONE_NAMED = re.compile(r"((?:phone|mobile|mobil|tlf|telefon|cell)\b[^\d\n]{0,24})((?:\d[ .-]?){7}\d)(?![\w-])", re.I)
 COORDS = re.compile(r"(?<![\d.])-?\d{1,3}\.\d{3,},\s*-?\d{1,3}\.\d{3,}")
 LAN = re.compile(r"\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")
 HOME = re.compile(r"/home/[\w.-]+")
 
 _lock = threading.RLock()
-_details = {"at": 0.0, "found": []}
+_details_lock = threading.Lock()
+_details = {"at": 0.0, "found": [], "loading": False, "loaded": False}
 
 
 def read():
@@ -75,16 +77,23 @@ def mode():
     return found if found in MODES else "auto"
 
 
-def obs_live(data=None, now=None):
-    """Whether OBS was last reported live. A live report that goes quiet (the ears stopped) still counts
-    for hours: only a fresh report that OBS stopped ends it."""
-    data = read() if data is None else data
-    now = time.time() if now is None else now
-    obs = data.get("obs") if isinstance(data.get("obs"), dict) else {}
-    at = float(obs.get("at") or 0)
+def _hosts(data):
+    found = data.get("obs") if isinstance(data.get("obs"), dict) else {}
+    return {host: obs for host, obs in found.items() if isinstance(obs, dict)}
+
+
+def _live(obs, now):
     if not obs.get("live"):
         return False
-    return now - at < (OBS_FRESH_S if obs.get("unsure") else OBS_LIVE_HOLD_S)
+    return now - float(obs.get("at") or 0) < (OBS_FRESH_S if obs.get("unsure") else OBS_LIVE_HOLD_S)
+
+
+def obs_live(data=None, now=None):
+    """Whether OBS on any box was last reported live. A live report that goes quiet (the ears stopped) still
+    counts for hours: only a fresh report from that box that OBS stopped ends it."""
+    data = read() if data is None else data
+    now = time.time() if now is None else now
+    return any(_live(obs, now) for obs in _hosts(data).values())
 
 
 def on(now=None):
@@ -99,13 +108,17 @@ def on(now=None):
 
 def view():
     data = read()
-    obs = data.get("obs") if isinstance(data.get("obs"), dict) else {}
-    return {"on": on(), "mode": mode(), "obs": {"live": obs_live(data), "what": obs.get("what") or [],
-                                                  "at": obs.get("at") or 0}}
+    now = time.time()
+    hosts = _hosts(data)
+    what = sorted({str(w) for obs in hosts.values() if _live(obs, now) for w in obs.get("what") or []})
+    return {"on": on(), "mode": mode(), "obs": {"live": obs_live(data, now), "what": what,
+                                                  "at": max([float(o.get("at") or 0) for o in hosts.values()] or [0])}}
 
 
 def _changed(before):
     after = on()
+    if after:
+        warm()
     if after != before:
         log("on" if after else "off", mode())
         try:
@@ -131,13 +144,17 @@ def set_mode(value):
     return view()
 
 
-def report_obs(live, what=(), unsure=False):
-    """What the desk saw of OBS: live, and which of stream, record and virtual camera are running."""
+def report_obs(live, what=(), unsure=False, host=""):
+    """What a box saw of its OBS: live, and which of stream, record and virtual camera are running. Each box
+    reports for itself, so one with OBS closed never ends another's stream."""
+    host = re.sub(r"[^\w.-]", "", str(host or ""))[:60] or "desk"
     with _lock:
         before = on()
         data = read()
-        data["obs"] = {"live": bool(live), "what": [str(w)[:20] for w in list(what or ())[:4]],
+        hosts = _hosts(data)
+        hosts[host] = {"live": bool(live), "what": [str(w)[:20] for w in list(what or ())[:4]],
                        "unsure": bool(unsure), "at": time.time()}
+        data["obs"] = hosts
         _write(data)
         _changed(before)
     return view()
@@ -192,7 +209,7 @@ def line(kind):
 def refusal(name, conv, arguments=None, where="hub"):
     """The refusal text for a private tool on a desk turn while the mode is on, else None."""
     short = str(name or "").split("__")[-1]
-    private = short in PRIVATE_TOOLS or (
+    private = short in PRIVATE_TOOLS or str(name or "") in BUILTIN_TOOLS or (
         short == "emit_object" and isinstance(arguments, dict) and str(arguments.get("kind") or "") in PRIVATE_OBJECTS)
     if not private or not on():
         return None
@@ -206,25 +223,42 @@ def refusal(name, conv, arguments=None, where="hub"):
             "with notify.")
 
 
-def details():
-    """His private details as patterns, from hub/private.py, read at most every two minutes."""
-    now = time.monotonic()
-    with _lock:
-        if _details["at"] and now - _details["at"] < DETAILS_S:
-            return _details["found"]
+def _load():
     try:
         from . import private
 
         found = [detail.pattern for detail in private.details()]
     except Exception:
-        found = _details["found"]
-    with _lock:
-        _details.update(at=now, found=found)
+        found = None
+    with _details_lock:
+        if found is not None:
+            _details.update(at=time.monotonic(), found=found, loaded=True)
+        _details["loading"] = False
+    return found is not None
+
+
+def warm():
+    """Reads his private details again in a thread of its own, unless that is already under way."""
+    with _details_lock:
+        if _details["loading"]:
+            return
+        _details["loading"] = True
+    threading.Thread(target=_load, name="streamer-details", daemon=True).start()
+
+
+def details():
+    """His private details as patterns, from hub/private.py. Read again in the background every two minutes,
+    so a scrub never waits on the database; only the very first read waits, and a failed read is tried again
+    at the next scrub instead of being kept as clean."""
+    with _details_lock:
+        loaded, at, found = _details["loaded"], _details["at"], _details["found"]
+    if not loaded:
+        _load()
+        with _details_lock:
+            return _details["found"]
+    if time.monotonic() - at >= DETAILS_S:
+        warm()
     return found
-
-
-def _mail(match):
-    return match[0] if PUBLIC_MAIL.search(match[0]) else HIDDEN
 
 
 def _card(match):
@@ -246,7 +280,9 @@ def scrub(text, known=None):
     for _, pattern in sensitive.PATTERNS:
         out = pattern.sub(HIDDEN, out)
     out = sensitive.CARD.sub(_card, out)
-    out = MAIL.sub(_mail, out)
+    from .private import MAIL, PHONE, PUBLIC_MAIL
+
+    out = MAIL.sub(lambda match: match[0] if PUBLIC_MAIL.search(match[0]) else HIDDEN, out)
     out = PHONE_NAMED.sub(lambda m: m[1] + HIDDEN, out)
     out = PHONE.sub(HIDDEN, out)
     out = COORDS.sub(HIDDEN, out)
@@ -271,6 +307,17 @@ def scrub_deep(value, known=None):
     return value
 
 
+def restore(line, text):
+    """A spoken line the scrub changed, matched back to the words of the stored reply it came from, so
+    hub/heard.py can still find where the voice got to; the line as it was when it matches nothing."""
+    parts = re.split(HIDDEN, str(line or ""), flags=re.I)
+    if len(parts) < 2:
+        return line
+    pattern = r"(.+?)".join(re.escape(part) for part in parts)
+    found = re.search(pattern, str(text or ""), re.I | re.S)
+    return found[0] if found else line
+
+
 def keep_visual(visual):
     return not (isinstance(visual, dict) and str(visual.get("kind") or "") in PRIVATE_OBJECTS)
 
@@ -288,8 +335,9 @@ def scrub_reply(out):
 
 
 def scrub_event(event):
-    """An event on its way to the screen, or None when it must not show at all."""
-    if not isinstance(event, dict) or not on():
+    """An event on its way to the desk's screen, or None when it must not show at all. His own words as he
+    says them were heard by the stream already, and come too fast to scrub."""
+    if not isinstance(event, dict) or not on() or event.get("kind") in QUICK_EVENTS:
         return event
     card = event.get("card") if isinstance(event.get("card"), dict) else None
     if event.get("kind") == "screen" and card is not None and str(card.get("kind") or "") in DROPPED_CARDS:
@@ -329,7 +377,7 @@ def hook_command(conv, root=None, python=None):
 
 
 def hook_entry(conv):
-    return {"matcher": "|".join(f"mcp__diablo__{name}" for name in sorted(PRIVATE_TOOLS | {"emit_object"})),
+    return {"matcher": "|".join(sorted(BUILTIN_TOOLS) + [f"mcp__diablo__{name}" for name in sorted(PRIVATE_TOOLS | {"emit_object"})]),
             "hooks": [{"type": "command", "command": hook_command(conv)}]}
 
 

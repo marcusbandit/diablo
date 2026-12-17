@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -109,7 +110,8 @@ def tell(cfg, live, what, unsure):
     try:
         response = httpx.post(f"{cfg['hub_url'].rstrip('/')}/v1/streamer/obs",
                               headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-                              json={"live": live, "what": what, "unsure": unsure}, timeout=5, verify=tls.context())
+                              json={"live": live, "what": what, "unsure": unsure, "host": socket.gethostname()},
+                              timeout=5, verify=tls.context())
         response.raise_for_status()
         return True
     except (httpx.HTTPError, ValueError) as error:

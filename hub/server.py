@@ -403,6 +403,7 @@ class StreamerObsIn(BaseModel):
     live: bool
     what: list[str] = []
     unsure: bool = False
+    host: str = ""
 
 
 class EarsWordsIn(BaseModel):
@@ -510,8 +511,10 @@ def ping_interval(value: Optional[int]) -> int:
 @app.get("/v1/events")
 async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, x_diablo_token: Optional[str] = Header(default=None)):
     token = x_diablo_token or token
-    if devices.authorized(token) is None:
+    caller = devices.authorized(token)
+    if caller is None:
         raise HTTPException(status_code=403, detail="forbidden")
+    desk = desk_caller(caller)
     q: asyncio.Queue = asyncio.Queue()
     _subs.add(q)
     every = ping_interval(ping)
@@ -520,7 +523,9 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
         try:
             yield "retry: 3000\n\n"
             for event in livewords.snapshot():
-                yield f"data: {json.dumps(event)}\n\n"
+                event = streamer.scrub_event(event) if desk else event
+                if event is not None:
+                    yield f"data: {json.dumps(event)}\n\n"
             while standby.serving():
                 if devices.authorized(token) is None:
                     break
@@ -528,6 +533,10 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                     event = await asyncio.wait_for(q.get(), timeout=every)
                     if event is None:
                         break
+                    if desk:
+                        event = streamer.scrub_event(event)
+                        if event is None:
+                            continue
                     yield f"data: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
@@ -917,8 +926,8 @@ def post_message(body: MessageIn, _: None = Depends(require_token)):
 
 
 @app.get("/v1/messages")
-def list_messages(limit: int = 50, source: Optional[str] = None, _: None = Depends(require_token)):
-    return {"messages": db.get_messages(limit, source or None)}
+def list_messages(limit: int = 50, source: Optional[str] = None, caller: dict = Depends(require_token)):
+    return for_desk(caller, {"messages": db.get_messages(limit, source or None)})
 
 
 @app.post("/v1/chat")
@@ -3084,11 +3093,11 @@ async def _run_scheduled(text, client_id, said_id=None):
 
 
 @app.get("/v1/facts")
-def list_facts(q: Optional[str] = None, limit: int = 20, scope: str = "kept", _: None = Depends(require_token)):
+def list_facts(q: Optional[str] = None, limit: int = 20, scope: str = "kept", caller: dict = Depends(require_token)):
     if scope not in ("kept", "let_go", "all"):
         raise HTTPException(status_code=400, detail="scope must be kept, let_go or all")
-    return {"facts": [memory.public(f) for f in db.get_facts(q=q, limit=memory.clamp(limit), scope=scope)],
-            "counts": db.fact_counts()}
+    return for_desk(caller, {"facts": [memory.public(f) for f in db.get_facts(q=q, limit=memory.clamp(limit), scope=scope)],
+                             "counts": db.fact_counts()})
 
 
 class FuriganaIn(BaseModel):
@@ -3645,7 +3654,8 @@ async def voice_sum_up(body: SumUpIn, caller: dict = Depends(require_token)):
     """What to say aloud for a reply too long to read out: {"text", "said", "persona"} gives
     {"say", "via", "ms"}, an opening that it ran long, the gist, and the offer to read it all or open
     the chat. said is what was already spoken of it. An empty say means it failed; the ears then cut it."""
-    return streamer.scrub_reply(await sumup.sum_up(body.text, body.said, body.persona, body.place))
+    out = await sumup.sum_up(body.text, body.said, body.persona, body.place)
+    return out if body.place == "phone" else streamer.scrub_reply(out)
 
 
 class VoiceTimingIn(BaseModel):
@@ -3781,7 +3791,7 @@ def streamer_obs(body: StreamerObsIn, caller: dict = Depends(require_token)):
     """What OBS on the desk is doing, from the ears (voice/onair.py)."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may report OBS")
-    return streamer.report_obs(body.live, body.what, body.unsure)
+    return streamer.report_obs(body.live, body.what, body.unsure, body.host)
 
 
 @app.post("/v1/ears/words")

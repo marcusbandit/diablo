@@ -69,6 +69,13 @@ class TestMode(Case):
         self.assertTrue(streamer.on(now=time.time() + 3600))
         self.assertFalse(streamer.on(now=time.time() + streamer.OBS_LIVE_HOLD_S + 10))
 
+    def test_a_box_with_obs_closed_never_ends_anothers_stream(self):
+        streamer.report_obs(True, ["stream"], host="desk")
+        streamer.report_obs(False, host="laptop")
+        self.assertTrue(streamer.on())
+        streamer.report_obs(False, host="desk")
+        self.assertFalse(streamer.on())
+
     def test_an_unsure_report_goes_stale(self):
         streamer.report_obs(True, [], unsure=True)
         self.assertTrue(streamer.on())
@@ -93,6 +100,31 @@ class TestMode(Case):
         with mock.patch.object(events, "_deliver", seen.append):
             streamer.set_mode("on")
         self.assertIn({"kind": "streamer", "on": True}, seen)
+
+
+class TestDetails(unittest.TestCase):
+    def setUp(self):
+        streamer._details.update(at=0.0, found=[], loading=False, loaded=False)
+        self.addCleanup(streamer._details.update, at=0.0, found=[], loading=False, loaded=False)
+
+    def test_a_failed_read_is_tried_again(self):
+        calls = []
+
+        def broken():
+            calls.append(1)
+            raise RuntimeError("locked")
+
+        with mock.patch("hub.private.details", broken):
+            self.assertEqual(streamer.details(), [])
+            streamer.details()
+        self.assertEqual(len(calls), 2)
+
+    def test_a_good_read_is_kept(self):
+        found = [mock.Mock(pattern=KNOWN[0])]
+        with mock.patch("hub.private.details", lambda: found) as _:
+            self.assertEqual(streamer.details(), [KNOWN[0]])
+        with mock.patch("hub.private.details", side_effect=AssertionError):
+            self.assertEqual(streamer.details(), [KNOWN[0]])
 
 
 class TestScrub(Case):
@@ -157,12 +189,27 @@ class TestLive(Case):
         out = streamer.scrub_event({"kind": "screen", "card": {"kind": "note", "lines": ["Alex Example"]}})
         self.assertEqual(out["card"]["lines"], ["hidden"])
 
-    def test_publish_drops_and_scrubs(self):
+    def test_publish_leaves_other_subscribers_whole(self):
         seen = []
         with mock.patch.object(events, "_deliver", seen.append), mock.patch("hub.onscreen.observe", lambda e: e):
-            events.publish({"kind": "screen", "card": {"kind": "mail", "lines": ["Alex Example"]}})
             events.publish({"kind": "task", "title": "Ring Alex Example"})
-        self.assertEqual(seen, [{"kind": "task", "title": "Ring hidden"}])
+        self.assertEqual(seen, [{"kind": "task", "title": "Ring Alex Example"}])
+
+    def test_his_live_words_pass(self):
+        event = {"kind": "live_words", "text": "Alex Example"}
+        self.assertIs(streamer.scrub_event(event), event)
+
+    def test_builtins_refused_at_the_desk(self):
+        self.arm(VOICE)
+        for name in ("Bash", "Read", "mcp__diablo__recall_facts", "run_shell"):
+            self.assertIsNotNone(streamer.refusal(name, "main"), name)
+        self.assertIn("Bash", streamer.hook_entry("main")["matcher"].split("|"))
+
+    def test_heard_lines_are_matched_back(self):
+        text = "Alex Example wrote back. He says hello."
+        self.assertEqual(streamer.restore("hidden wrote back.", text), "Alex Example wrote back.")
+        self.assertEqual(streamer.restore("He says hello.", text), "He says hello.")
+        self.assertEqual(streamer.restore("hidden nowhere", "other"), "hidden nowhere")
 
     def test_private_tools_refused_at_the_desk(self):
         self.arm(VOICE)
@@ -231,6 +278,15 @@ class TestApi(Case):
         streamer.set_mode("off")
         text = self.client.get("/v1/history", headers=HEADERS).json()["messages"][-1]["text"]
         self.assertEqual(text, "Alex Example sent the keys")
+
+    def test_the_phone_sum_up_stays_whole(self):
+        streamer.set_mode("on")
+        said = {"say": "Alex Example wrote", "via": "opus", "ms": 1}
+        with mock.patch("hub.sumup.sum_up", mock.AsyncMock(return_value=dict(said))):
+            phone = self.client.post("/v1/voice/sum-up", json={"text": "x", "place": "phone"}, headers=HEADERS).json()
+            desk = self.client.post("/v1/voice/sum-up", json={"text": "x"}, headers=HEADERS).json()
+        self.assertEqual(phone["say"], "Alex Example wrote")
+        self.assertEqual(desk["say"], "hidden wrote")
 
     def test_desk_turns(self):
         body = server.ChatIn(text="hi", source="voice")
