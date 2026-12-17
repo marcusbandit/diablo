@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, questions, rules, settings, voicebook, voices
+from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, places, questions, rules, settings, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ SYSTEM_PROMPT = (
     "https://api.frankfurter.app/latest?from=EUR&to=DKK), code as code, comparisons as a table, "
     "shops and restaurants as places (fetch real ones from nominatim with run_shell: curl "
     "'https://nominatim.openstreetmap.org/search?q=bakery+near+<his town>&format=json&limit=5&addressdetails=1' "
-    "with a User-Agent header, give name, lat, lon, address), recent commits as git (git log over "
+    "with a User-Agent header, give name, lat, lon, address, and a note, price and hours when known), recent commits as git (git log over "
     "ssh with fleet_run), builds as artifact, currencies as converter, flights and bookings as flight. Gather the real data with "
     "your tools first, then emit the object. Never spread an order he has already given over many turns asking "
     "permission; carry it. Following orders to the letter is your pride; grey areas you resolve as "
@@ -299,7 +299,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "emit_object",
-            "description": "Emit a structured object into the ledger instead of describing it in words. kind readout: cells of big values and small keys, for statuses and rates. kind code: a code snippet. kind table: a table with head and rows. kind places: real places with names, lat and lon, shown on a map browser. kind git: commits with kind add, chg or fix, a short text, an rtime and a state like shipped or working. kind artifact: a build with a version and facts. kind converter: a currency converter with a, b and the rate. kind diff: a unified diff in diff, drawn with added and removed lines. kind image: a picture, from path (a file on this machine, png, jpeg, webp, gif or svg, under 20 MB), url (https) or file (an id from an attachment), with an optional caption. kind list: items, each a title with an optional detail line and a trailing value. kind flight: a booking drawn as a boarding pass, for every question about his flights, from mail, calendar or a booking lookup: airline, booking (the reference), passengers, status, legs (each flight of the booking in order, outbound and return in one object) and notices (what the airline says, each with the options it offers as buttons and a deadline). Times are local at that airport as HH:MM with the zone, dates as YYYY-MM-DD; leave out what you do not know rather than guessing. His app draws it; on a turn from his app reply in one short line, never the details again in prose. kind html: a whole web page in html, drawn live and sandboxed in the desktop app's chat, for overviews, status boards, tables and charts: inline scripts and styles run, nothing loads from the network, so put the data, the css and any svg or canvas drawing code in the page itself. The page may use the app's theme as css variables (--bg, --raised, --sunken, --ink, --muted, --faint, --line, --accent, --ok, --warn, --fail, --font-sans, --font-mono). height is a hint in pixels for the inline view. At most 512 KB",
+            "description": "Emit a structured object into the ledger instead of describing it in words. kind readout: cells of big values and small keys, for statuses and rates. kind code: a code snippet. kind table: a table with head and rows. kind places: where to go or what to do, drawn as one map with a card per place, so never list them again in prose. Each place has a name, lat and lon (look real ones up first, never guess coordinates), and fill what you know: address, kind_label (like cafe or museum), note (one line on why it fits what he asked), price (a rough cost like free, about 60 kr or $$), hours (like open until 22:00) and url (the place's own https page). Rank them best first, at most 12. Give origin with lat and lon (and a label like the station he is at) when you know where he is or where he asked about, and the card shows how far each place is by walking. title is a few words like Coffee near the station. Every card has an Open in Google Maps button, made for you. His app draws it; on a turn from his app reply in one short line, and Telegram gets the list as text by itself. kind git: commits with kind add, chg or fix, a short text, an rtime and a state like shipped or working. kind artifact: a build with a version and facts. kind converter: a currency converter with a, b and the rate. kind diff: a unified diff in diff, drawn with added and removed lines. kind image: a picture, from path (a file on this machine, png, jpeg, webp, gif or svg, under 20 MB), url (https) or file (an id from an attachment), with an optional caption. kind list: items, each a title with an optional detail line and a trailing value. kind flight: a booking drawn as a boarding pass, for every question about his flights, from mail, calendar or a booking lookup: airline, booking (the reference), passengers, status, legs (each flight of the booking in order, outbound and return in one object) and notices (what the airline says, each with the options it offers as buttons and a deadline). Times are local at that airport as HH:MM with the zone, dates as YYYY-MM-DD; leave out what you do not know rather than guessing. His app draws it; on a turn from his app reply in one short line, never the details again in prose. kind html: a whole web page in html, drawn live and sandboxed in the desktop app's chat, for overviews, status boards, tables and charts: inline scripts and styles run, nothing loads from the network, so put the data, the css and any svg or canvas drawing code in the page itself. The page may use the app's theme as css variables (--bg, --raised, --sunken, --ink, --muted, --faint, --line, --accent, --ok, --warn, --fail, --font-sans, --font-mono). height is a hint in pixels for the inline view. At most 512 KB",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -316,7 +316,8 @@ TOOLS = [
                     "items": {"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "detail": {"type": "string"}, "trailing": {"type": "string"}}}, "description": "kind list: the rows"},
                     "head": {"type": "array", "items": {"type": "string"}},
                     "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-                    "places": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "address": {"type": "string"}, "kind_label": {"type": "string"}}}},
+                    "places": {"type": "array", "description": "kind places: the places, best first", "items": {"type": "object", "properties": {"name": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "address": {"type": "string"}, "kind_label": {"type": "string"}, "note": {"type": "string", "description": "one line on why it fits"}, "price": {"type": "string", "description": "a rough cost: free, about 60 kr, $$"}, "hours": {"type": "string", "description": "like open until 22:00"}, "url": {"type": "string", "description": "the place's own https page"}}, "required": ["name"]}},
+                    "origin": {"type": "object", "description": "kind places: where he is or where he asked about, for the you are here pin and the walking time to each place", "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}, "label": {"type": "string"}}},
                     "commits": {"type": "array", "items": {"type": "object", "properties": {"kind": {"type": "string"}, "text": {"type": "string"}, "rtime": {"type": "string"}, "rstate": {"type": "string"}}}},
                     "version": {"type": "string"},
                     "facts": {"type": "array", "items": {"type": "string"}},
@@ -744,6 +745,8 @@ def object_problem(arguments):
         return image_problem(arguments)
     if kind == "flight":
         return flights.problem(arguments)
+    if kind == "places":
+        return places.problem(arguments)
     if kind != "html":
         return ""
     page = arguments.get("html")
@@ -759,6 +762,8 @@ def clean_object(arguments):
     """The object as it is stored with the reply: kind as text, an html page's title and height tidied."""
     if arguments.get("kind") == "flight":
         return flights.clean(arguments)
+    if arguments.get("kind") == "places":
+        return places.clean(arguments)
     obj = dict(arguments)
     obj["kind"] = str(arguments.get("kind") or "")
     if obj["kind"] == "html":

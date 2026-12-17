@@ -78,6 +78,18 @@ export const S = {
     months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   },
 
+  places: {
+    open: "Open in Google Maps",
+    website: "Website",
+    walk: (n: number) => `${n} min walk`,
+    km: (km: string) => `${km} km`,
+    you: "You are here",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    fit: "Show all places",
+    pin: (n: number, name: string) => `${n}, ${name}`,
+  },
+
   mail: {
     open: "Open in Gmail",
     unread: "Still unread",

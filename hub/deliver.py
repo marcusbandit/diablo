@@ -115,7 +115,7 @@ async def _telegram(text, markup, buttons, objects):
         sent = await bot.push_card(text, buttons)
     else:
         sent = await bot.push(text)
-    for card in bot.command_cards(objects) if sent else ():
+    for card in bot.command_cards(objects) + bot.place_cards(objects) if sent else ():
         await bot.push_card(card)
     if sent and not buttons and any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or []):
         await bot.push_questions()
