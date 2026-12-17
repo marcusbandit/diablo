@@ -517,6 +517,20 @@ def _opened(text):
     return rest, doubts
 
 
+_OTHER_ONE = re.compile(
+    r"\b(?:another|a different|a new|other|different|new|some other)(?: \w+){0,2} (?:example|scene|sentence|question|context|situation|way)s?\b"
+    r"|\b(?:give|show|tell) me (?:an? |some )?(?:example|sentence|context|situation)s?\b"
+    r"|\b(?:ask|put|say) (?:it|that|this|the question) (?:another|a different|differently|in another|other)\b"
+    r"|\b(?:change|switch) (?:the )?(?:example|scene|question|situation)\b")
+
+
+def wants_other(text):
+    """Whether he asks for another example, scene or way to put the question. Without that the open question stays as
+    it was put (#811)."""
+    words = plain(text, fold=False)
+    return bool(_SENTENCE.match(words) or _OTHER_ONE.search(words))
+
+
 def doubted(text, accepted=()):
     """Whether he said he does not know it before he gave a meaning in the same line. A meaning that opens
     with a no itself, such as "I don't eat meat", is no doubt."""

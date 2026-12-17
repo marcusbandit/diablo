@@ -63,8 +63,17 @@ class LongAnswerCase(Talk):
 
 
 class CorrectedCase(Talk):
+    def test_another_word_is_said_back_with_a_clue_and_he_tries_again(self):
+        self.asks("食べる", answers.SAY)
+        self.model.side_effect, self.model.return_value = None, reply("right", say="So close. It is 食べる, with a be.")
+        out = asyncio.run(practice.take("I would say kaeru kaeranai, for eating", now=NOW + 5, rng=self.rng,
+                                        heard=("I would say kaeru kaeranai, for eating", "帰る帰らない"), item_id=self.state["item"]["id"]))
+        self.assertEqual((out["verdict"], out["coach"]["id"]), ("wrong", self.state["item"]["id"]))
+        self.assertIn("帰る帰らない", out["say"][0])
+        self.assertNotIn("食べる", " ".join(out["say"]))
+
     def test_a_word_he_was_given_is_no_right_answer_and_no_miss(self):
-        for more in ({"say": "So close. It is 食べる, with a be."}, {"say": "So close, one sound off."}):
+        for more in ({"say": "So close, one sound off."},):
             with self.subTest(**more):
                 self.asks("食べる", answers.SAY)
                 before = self.state["right"], self.state["missed"], self.tries("食べる")
@@ -190,7 +199,7 @@ class SpacingCase(Talk):
                 known = [known for _, known in practice._ways(item, state, self.rng)]
                 if len(known) > 1:
                     more += 1
-                    again = practice._again(state, self.rng)
+                    again = practice._again(state, self.rng, other=True)
                     self.assertFalse([one for one in known if one in again and one in state["question"]], (item["line"], kind))
         self.assertGreater(more, 50)
 
@@ -275,26 +284,34 @@ class AnotherWordIsNotRightCase(Talk):
         self.he_says("以来", "いらい", answer="wrong", say="That is いらい, since.")
         self.assertNotIn("sounds close to", self.asked_of_the_model())
 
-    def test_another_word_the_tutor_took_as_right_is_corrected(self):
-        self.asks(IKURA, answers.SAY)
-        _, before = practice._open()
-        out = self.he_says("以来", "いらい", answer="right", say="Yes, that is it.", heard="いくら", ask="And what is water?")
-        _, state = practice._open()
-        self.assertEqual(out["verdict"], "wrong")
-        self.assertIn(out["say"][0].replace("以来", "{said}"), practice_lines.NOT_THAT_SAID)
-        self.assertNotIn("いくら", " ".join(out["say"]))
-        self.assertEqual((state["right"], state["item"]["target"]), (before["right"], "いくら"))
-        self.assertEqual(out["coach"]["last"]["mark"], "wrong")
+    def test_another_word_the_tutor_took_as_right_is_said_back_with_a_clue(self):
+        for say in ("Yes, that is it.", "Yes, いくら."):
+            with self.subTest(say=say):
+                self.asks(IKURA, answers.SAY)
+                _, before = practice._open()
+                out = self.he_says("以来", "いらい", answer="right", say=say, heard="いくら", ask="And what is water?")
+                _, state = practice._open()
+                self.assertEqual(out["verdict"], "wrong")
+                self.assertTrue(out["say"][0].startswith(tuple(one.split("{said}")[0] + "以来" for one in practice_lines.NOT_THAT_SAID)))
+                self.assertIn("starts with い", out["say"][0])
+                self.assertNotIn("いくら", " ".join(out["say"]))
+                self.assertEqual(out["say"][1], before["question"])
+                self.assertEqual((state["right"], state["item"]["target"]), (before["right"], "いくら"))
+                self.assertEqual(out["coach"]["last"]["mark"], "wrong")
 
-    def test_another_word_with_the_answer_given_away_is_corrected_and_comes_back(self):
+    def test_the_same_question_stands_until_he_asks_for_another(self):
         self.asks(IKURA, answers.SAY)
         _, before = practice._open()
-        out = self.he_says("以来", "いらい", answer="right", say="Yes, いくら.", heard="いくら")
-        _, state = practice._open()
-        self.assertEqual(out["verdict"], practice.CORRECTED)
-        self.assertTrue(out["say"][0].startswith(("Not quite. That was 以来", "Not that one. You said 以来", "That came out as 以来")))
-        self.assertIn("いくら", out["say"][0])
-        self.assertEqual(state["right"], before["right"])
+        out = self.he_says("お金", answer="wrong", say="お金 is money. Think of a shop.", ask="At the market you point at apples. How do you ask the price?", moves=False)
+        self.assertEqual(out["say"][-1], before["question"])
+        out = self.he_says("Can you give me another example?", answer="none", say="Of course.", ask="At the market you point at apples. How do you ask the price?", moves=False)
+        self.assertEqual(out["say"][-1], "At the market you point at apples. How do you ask the price?")
+
+    def test_he_asks_for_another_example(self):
+        for line in ("Can you give me another example?", "a different scene please", "Give me an example", "ask it another way"):
+            self.assertTrue(answers.wants_other(line), line)
+        for line in ("I don't know", "いらい", "that was a good example of nothing"):
+            self.assertFalse(answers.wants_other(line), line)
 
     def test_a_sound_off_stays_right_and_he_hears_the_word(self):
         self.asks(IKURA, answers.SAY)

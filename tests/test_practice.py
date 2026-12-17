@@ -184,10 +184,11 @@ class SessionCase(Base):
             question = practice._question(practice._item(source, kind, "肉"), self.state, self.rng)
             self.assertIn(wanted, question)
 
-    def test_a_question_asked_again_is_put_another_way(self):
+    def test_a_question_asked_again_stays_as_it_was_unless_he_asks_for_another(self):
         for line, kind in (("水", answers.SAY), ("水", answers.MEAN)):
             self.open(line, kind)
-            self.assertNotEqual(practice._again(self.state, self.rng), self.state["question"])
+            self.assertEqual(practice._again(self.state, self.rng), self.state["question"])
+            self.assertNotEqual(practice._again(self.state, self.rng, other=True), self.state["question"])
         for line in practice_lines.ECHOED:
             self.assertRegex(line, "(?i)english")
 
