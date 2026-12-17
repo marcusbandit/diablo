@@ -564,7 +564,7 @@ def _consonants(heard):
 
 def _morae(heard):
     """A sound() cut into its morae: ikura is i, ku, ra."""
-    return re.findall(r"[^aiueo]*[aiueo]|n(?![aiueo])|[^aiueo]+$", heard)
+    return re.findall(r"n(?![aiueoy])|[^aiueo]*[aiueo]|[^aiueo]+$", heard)
 
 
 def _swap(one, other):
@@ -588,8 +588,13 @@ def _morae_apart(heard, wanted):
 
 def _close_enough(heard, wanted):
     """Whether a sound is near enough to the one asked for to be misheard rather than another word: in a short word
-    one change at most. いらい for いくら drops a mora and adds another, so it is another word (#811)."""
-    return len(_morae(wanted)) > CLOSE_MORAE or _morae_apart(heard, wanted) <= 1
+    one change at most, somewhere in what he said, so that a filler before it does not count. いらい for いくら drops a mora
+    and adds another, so it is another word (#811)."""
+    size, said = len(_morae(wanted)), _morae(heard)
+    if size > CLOSE_MORAE:
+        return True
+    parts = {heard, *("".join(said[at:at + size]) for at in range(1, len(said) - size + 1))}
+    return any(_morae_apart(part, wanted) <= 1 for part in parts)
 
 
 def said_right(text, accepted):
@@ -609,7 +614,7 @@ def said_right(text, accepted):
             return RIGHT
         if abs(len(heard) - len(wanted)) <= 1 and heard and _consonants(heard) == _consonants(wanted):
             ratio = 1.0
-        if _close_enough(heard, wanted):
+        if _close_enough(heard, wanted) or _close_enough(once, wanted):
             best = max(best, ratio)
     return CLOSE if best >= CLOSE_SOUND else ""
 

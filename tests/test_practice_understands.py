@@ -263,10 +263,6 @@ class WordsStayCase(Talk):
             self.assertNotIn("stuck", line.lower())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 IKURA = {"line": "いくら", "reading": "いくら", "meaning": "how much", "accept": ["いくら"], "level": 1,
          "words": [{"word": "いくら", "reading": "いくら", "meaning": "how much"}]}
 
@@ -325,5 +321,44 @@ class AnotherWordIsNotRightCase(Talk):
         self.assertEqual(out["verdict"], practice.UNCLEAR)
         self.assertIn(out["say"][0], practice_lines.MISHEARD)
 
+    def test_a_sound_off_with_a_polite_end_or_a_filler_is_still_close(self):
+        for said in ("いぐらです", "えーと いぐら"):
+            self.assertEqual(answers.said_right(said, ["いくら"]), answers.CLOSE, said)
+
+    def test_morae_count_n_as_its_own(self):
+        self.assertEqual(answers._morae("sensei"), ["se", "n", "se", "i"])
+        self.assertEqual(answers._morae("konbanwa"), ["ko", "n", "ba", "n", "wa"])
+        self.assertEqual(answers._morae("nyan"), ["nya", "n"])
+
+    def test_the_misheard_word_is_no_word_for_the_same(self):
+        for more in ({"heard": "いらい"}, {"used": ["以来"]}):
+            with self.subTest(**more):
+                self.asks(IKURA, answers.SAY)
+                self.model.side_effect, self.model.return_value = None, json.dumps({**json.loads(reply("right", say="Yes.")), **more})
+                out = asyncio.run(practice.take("以来", now=NOW + 5, rng=self.rng, heard=("以来", "いらい"), item_id=self.state["item"]["id"]))
+                self.assertEqual(out["verdict"], "wrong")
+
+    def test_a_repeat_after_the_voice_is_asked_again_never_a_miss(self):
+        self.asks(IKURA, answers.SAY_AFTER)
+        _, before = practice._open()
+        out = self.he_says("以来", "いらい", answer="right", say="Yes.", heard="いくら")
+        _, state = practice._open()
+        self.assertEqual(out["verdict"], practice.UNCLEAR)
+        self.assertEqual((state["missed"], state["item"]["tries"]), (before["missed"], before["item"]["tries"]))
+
+    def test_the_word_said_back_after_a_sound_off_does_not_count_as_told(self):
+        self.asks(IKURA, answers.SAY)
+        out = self.he_says("いぐら", answer="right", say="Yes, that is it.", heard="いくら")
+        _, state = practice._open()
+        self.assertEqual(out["verdict"], answers.RIGHT)
+        self.assertNotIn("いくら", state["told"])
+
+    def test_an_english_mishearing_still_shows(self):
+        self.assertEqual(practice._last("Wader.", "water", "right")["understood"], "water")
+
     def test_an_english_line_is_not_shown_as_understood_as_its_summary(self):
         self.assertEqual(practice._last("No, that was wrong, I said irai.", "He says the last answer was wrong", "explain")["understood"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

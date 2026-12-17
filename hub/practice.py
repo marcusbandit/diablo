@@ -61,6 +61,7 @@ it on from anywhere starts a session, turning it off ends it.
 """
 
 import asyncio
+import difflib
 import json
 import logging
 import random
@@ -1498,10 +1499,17 @@ def _tells(text, item):
 
 
 def _for_the_same(item, found, readings):
-    """Whether the tutor heard him say another word than the one asked for that the readings hold: うまい for おいしい."""
+    """Whether the tutor heard him say another word than the one asked for that the readings hold: うまい for おいしい.
+    A word for the same sounds nothing like the answer; one that sounds like it, いらい for いくら, is a mishearing or a
+    slip, never a word for the same."""
     words = [found.get("heard") or "", *(found.get("used") or ())]
-    return any(word and answers.said_right(word, item["accept"]) != answers.RIGHT and answers.holds_word(one, word)
-               for word in words for one in readings)
+    return any(word and answers.said_right(word, item["accept"]) != answers.RIGHT and not _sounds_alike(word, item["accept"])
+               and answers.holds_word(one, word) for word in words for one in readings)
+
+
+def _sounds_alike(word, accepted):
+    heard = answers.sound(word)
+    return any(difflib.SequenceMatcher(None, heard, answers.sound(one), autojunk=False).ratio() >= answers.CLOSE_SOUND for one in accepted or ())
 
 
 def _unearned(item, found, readings):
@@ -1522,12 +1530,13 @@ def _put_right(state, found, readings, rng):
     question (#811). The verdict the tutor's right becomes."""
     item = state["item"]
     how = _unearned(item, found, readings)
+    found["tutor_say"] = found["say"]
     if how == answers.CLOSE and not _tells(found["say"], item):
         found["say"] = f"{found['say']} {_line(lines.REVEAL_SAID, item, state, rng, line=item['answer'] or item['line'])}".strip()
     if how != "wrong":
         return answers.RIGHT
     said = next((one.strip(" 。、.,!?") for one in readings if answers.SCRIPT.search(one)), "")
-    if not said:
+    if not said or item["kind"] == answers.SAY_AFTER:
         found.update(answer=UNCLEAR, say=_line(lines.MISHEARD, item, state, rng), ask="", next=False, heard="", used=[], corrected=False)
         return UNCLEAR
     clue = "" if item.get("hinted") else _hint(item, state, rng)
@@ -1559,12 +1568,13 @@ def _tutor_says(state, found, text, readings, now, rng):
         if item["kind"] == answers.MEAN and answers.doubted(text, item["accept"]):
             item["guessing"] = True
         heard = not speaking or own or _has_it(item, readings)
-        if not heard and (found.get("corrected") or _tells(found["say"], item) and (
+        tutor_say = found.get("tutor_say", found["say"])
+        if not heard and (found.get("corrected") or _tells(tutor_say, item) and (
                 answers.clearly_other(readings, item["accept"]) or not any(answers.near(one, item["accept"]) for one in readings))):
             _corrected(state, now)
             return CORRECTED, [found["say"], _next_question(state, found, True, now, rng)]
         _got_it(state, now, used=own, marked=heard)
-        if not heard and item["target"] and _tells(found["say"], item):
+        if not heard and item["target"] and _tells(tutor_say, item):
             state["told"][item["target"]] = now
         return verdict, [found["say"], _next_question(state, found, True, now, rng)]
     missed = False
@@ -1817,8 +1827,9 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
 
 def _last(text, meant, verdict):
     """His last line for a screen: the words, what they were understood as when that is other Japanese, and what it came
-    to. The tutor's English summary of an English line is no mishearing, so it is not shown (#811)."""
-    other = meant and answers.SCRIPT.search(meant) and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
+    to. English shows only when it sounds like what he said, wader for water: the tutor's summary of an English line is no
+    mishearing, so it is not shown (#811)."""
+    other = meant and (answers.SCRIPT.search(meant) or _sounds_alike(meant, [text])) and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
     return {"text": text, "understood": meant if other else "", "verdict": verdict, "mark": MARKS.get(verdict, "")}
 
 
