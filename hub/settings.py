@@ -175,6 +175,7 @@ DEFAULTS = {
     "checkins.github_poll_min": "5",
     "checkins.github_self": "",
     "reminders.speak": "on",
+    "reminders.fit": "on",
     "bedtime.reading": "on",
     "bedtime.browsers": "on",
     "bedtime.after_min": "15",

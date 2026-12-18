@@ -19,6 +19,9 @@ most one more comes bedtime.again_min minutes later while he still reads; then n
 The night's nudges are kept in STATE, so a restart never sends a third. A nudge the phone claimed counts even
 when its answer comes late; one the phone refuses (notifications off) stops the nudges for that night.
 
+Each answer is kept in STATE as front with when it came, so a due reminder at that hour is worded for the app
+in front (hub/reminderfit.py).
+
 bedtime.reading turns it off; it shows under On his own in the central card's Settings. Only the main
 hub runs it, never the standby.
 """
@@ -269,6 +272,8 @@ class Loop:
         state["looked"] = now
         front = parse_front(await self.send({"op": "front", "label": "bedtime look"}))
         state["screen_on"] = bool(front and front["screen_on"])
+        if front is not None:
+            state["front"] = dict(front, at=now)
         which, why = decide(front, nudges, night[0].timestamp(), now, cfg)
         self.last = why
         if which:

@@ -41,6 +41,10 @@ before arrive() is called: while he is not known to be home it answers that the 
 stored, shown, said or pinged, and the reminder service asks again until he is or the day's limit passes. The
 second tries make the same check: the phone ping (ping_again) and the ask at the desk (say_again).
 
+What is said, shown and pinged is worded for what he is doing at that moment (hub/reminderfit.py): a reminder
+that tells him to put the phone down while he watches a video at the desk says to close the video instead. The
+stored text never changes, and without a moment to read the words go out as they are.
+
 A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
 shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
 """
@@ -56,7 +60,7 @@ import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import proactive, settings
+from . import proactive, reminderfit, settings
 
 logger = logging.getLogger(__name__)
 
@@ -438,11 +442,12 @@ def say_again(client_id, now=None, path=None):
         return None
     if still_open(client_id, path) is None:
         return None
-    said = say(LINES["again"].format(text=found.get("text") or found.get("said") or ""), f"{client_id}-again")
+    text = shown_text(found, now)
+    said = say(LINES["again"].format(text=text), f"{client_id}-again")
     if not said.get("ok"):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
         return False
-    show_card(found)
+    show_card(found, text)
     note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
     personas.spoke(personas.DIABLO)
     logger.info("reminder %s brought up again at the desk", found.get("reminder"))
@@ -477,6 +482,28 @@ def words(found, now):
     return NEXT_RE.sub("", said) + (f"\n\nI shall remind you again {coming}." if coming else "")
 
 
+def look_now(now):
+    """How the moment is read when the loop has not read it this tick."""
+    return lambda: _loop.moment(now)
+
+
+def shown_text(found, now, look=None):
+    """The reminder's own words, fitted to the moment for the card and the line said again."""
+    return reminderfit.fit_now(found.get("text") or found.get("said") or "", look or look_now(now), now)
+
+
+def delivered(found, said, now, look=None):
+    """What to say or ping, fitted to the moment. The reminder service wraps the reminder's own words in a
+    line of its own, so those words are fitted once and put back in it, and the card says the same."""
+    look = look or look_now(now)
+    text = str(found.get("text") or "").strip()
+    if text and text in said:
+        return said.replace(text, shown_text(found, now, look), 1)
+    tail = NEXT_RE.search(said)
+    body = said[:tail.start()] if tail else said
+    return reminderfit.fit_now(body, look, now) + (said[tail.start():] if tail else "")
+
+
 def day_of(at):
     return dt.datetime.fromtimestamp(float(at), COPENHAGEN).date()
 
@@ -492,7 +519,9 @@ async def push(client_id, send, path=None):
 async def ping(found, send, path=None, now=None):
     client_id, tries = found["client_id"], int((found.get("pushed") or {}).get("tries") or 0) + 1
     note(client_id, path, pushed={"state": "sending", "at": time.time(), "tries": tries})
-    said = await asyncio.to_thread(words, found, time.time() if now is None else now)
+    now = time.time() if now is None else now
+    said = await asyncio.to_thread(words, found, now)
+    said = await asyncio.to_thread(delivered, found, said, now)
     text = " ".join(said.split())[:PUSH_TEXT]
     try:
         buttons = {"question": found["question"], "choices": list(LABELS)} if found.get("question") else {}
@@ -601,16 +630,16 @@ def holds(ctx, cfg, now, moment=None):
     return out
 
 
-def card(found):
+def card(found, text=None):
     return {"id": f"reminder-{found['question']}", "kind": KIND, "title": LINES["header"], "big": "",
-            "lines": [found.get("text") or found.get("said") or ""], "ttl": float(CARD_TTL_S),
+            "lines": [text or found.get("text") or found.get("said") or ""], "ttl": float(CARD_TTL_S),
             "question": found["question"], "choices": list(LABELS), "dismiss": DISMISS}
 
 
-def show_card(found):
+def show_card(found, text=None):
     from . import events
 
-    events.publish({"kind": "screen", "card": card(found), "size": "small"})
+    events.publish({"kind": "screen", "card": card(found, text), "size": "small"})
 
 
 def drop_card(found):
@@ -657,8 +686,15 @@ class Loop:
         self.creatine_at = 0.0
         self.cancelled_at = 0.0
         self.last = {}
+        self.reading = threading.Lock()
 
     def context(self, now):
+        """What the loop reads of the desk. The tick, a phone ping and a line said again can each ask, from
+        their own threads, so one reads at a time."""
+        with self.reading:
+            return self.read(now)
+
+    def read(self, now):
         from . import character, lockguard, selfrestart, streamer
 
         ears = selfrestart.ears_view()
@@ -671,6 +707,14 @@ class Loop:
             self.probed_at = now
         ctx["desk"] = self.snapshot
         return ctx
+
+    def moment(self, now, ctx=None, where=None):
+        """The moment a reminder is worded for (reminderfit.scene): the desk only while he is at it."""
+        if ctx is None:
+            ctx = self.context(now)
+        if where is None:
+            where = presence(ctx, config(), now, last_spoken_s(now))
+        return reminderfit.scene(where, ctx.get("desk"), reminderfit.phone_scene(now))
 
     def settle(self, waiting, now):
         """Entries whose question was answered elsewhere, or expired, stop waiting."""
@@ -729,15 +773,16 @@ class Loop:
             if ctx.get("guests") or ctx.get("streaming"):
                 note(found["client_id"], self.path, why="guests are over" if ctx.get("guests") else "streamer mode is on")
                 continue
+            look = lambda: self.moment(now, ctx, where)
             if not found.get("shown_at"):
-                show_card(found)
+                show_card(found, shown_text(found, now, look))
                 found = note(found["client_id"], self.path, shown_at=now, seen_desk_at=found.get("seen_desk_at") or now)
             elif not found.get("seen_desk_at"):
                 found = note(found["client_id"], self.path, seen_desk_at=now)
             if why:
                 note(found["client_id"], self.path, why=", ".join(why))
                 continue
-            if self.speak(found, now):
+            if self.speak(found, now, look):
                 return found["client_id"]
             return None
         return None
@@ -784,12 +829,12 @@ class Loop:
                 close(found, "up", "he was already up", now, self.path)
                 logger.info("reminder %s settled: he is up", found.get("reminder"))
 
-    def speak(self, found, now):
+    def speak(self, found, now, look=None):
         from . import personas
 
         if not self.settle([found], now):
             return False
-        said = say(words(found, now), found["client_id"])
+        said = say(delivered(found, words(found, now), now, look or (lambda: self.moment(now))), found["client_id"])
         if not said.get("ok"):
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))

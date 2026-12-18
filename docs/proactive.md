@@ -272,6 +272,26 @@ prints that beside the service's own "sent". A retry or a hub restart finds the 
 nothing; the ears also take each client id once, so an answer lost on the way never makes him say it
 twice. `reminders.speak` off leaves the card and the phone ping.
 
+### Worded for what he is doing
+
+A lights out reminder that said to finish the chapter and put the phone down was said aloud while he
+watched a video at the desk, with the phone unused. What is said, shown on the card and pinged is now worded
+for that moment (hub/reminderfit.py); the stored text never changes.
+
+- Only a reminder whose words assume a moment (the phone, a chapter, a video, a game, the computer) is
+  looked at. Everything else goes out as written, with no look and no model.
+- The moment is what the hub already reads: at the desk or not (the same presence as above), the focused
+  window's class and title and the windows in view (voice/quiet.py's probe), and the phone's last fresh
+  report with the app in front when the bedtime look read it lately.
+- A cue that plainly does not match, such as the phone while he is at the desk and the phone is unused, gets
+  one Opus call at medium effort that words it again with the same intent, or says it stands. A thing the
+  reminder asks him to do with the phone, such as charging it, stays.
+- When that call fails or is slow, a bedtime reminder keeps its fitting sentences and ends on a fixed line
+  for the moment ("Close the video and head to bed, sir."); any other reminder goes out as written. With
+  nothing known about the moment it goes out as written too.
+- One wording per moment is kept for five minutes, so the card, the spoken line and the ping agree.
+  `reminders.fit` off sends every reminder as written.
+
 ### Only when he is home
 
 A daily reminder that makes sense only at home went off while he was out. `add_reminder` takes `home_only`
