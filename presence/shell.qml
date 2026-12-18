@@ -304,7 +304,7 @@ ShellRoot {
         muted: !!root.desk?.muted
         status: Desk.status(root.desk, root.living ? root.live : null, {
             busy: !root.liveMode && (root.ears.state === "thinking" || root.busy),
-            hearing: root.liveMode ? !!root.desk?.hearing : root.ears.state === "listening"
+            hearing: root.liveMode && !!root.desk?.hearing
         })
         screen: root.screenNamed(Hyprland.focusedMonitor?.name ?? "") ?? root.cursorScreen
         persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
@@ -317,7 +317,25 @@ ShellRoot {
     }
 
     property var live: ({})
-    readonly property bool living: root.live?.on === true && (root.desk?.held === true || root.controlling)
+    readonly property bool living: root.live?.on === true && root.liveAlive && (root.desk?.held === true || root.controlling)
+    property bool liveAlive: true
+
+    FileView {
+        id: livePid
+
+        path: root.live?.on === true && root.live?.pid ? `/proc/${root.live.pid}/stat` : ""
+        printErrors: false
+        onPathChanged: root.liveAlive = true
+        onLoaded: root.liveAlive = true
+        onLoadFailed: root.liveAlive = false
+    }
+
+    Timer {
+        interval: 2000
+        repeat: true
+        running: !root.testRun && livePid.path !== ""
+        onTriggered: livePid.reload()
+    }
 
     FileView {
         id: liveFile

@@ -109,6 +109,7 @@ test("the field says a short status and nothing he or they said", () => {
     assert.equal(st({}, on({ box: [1, 2, 3, 4], state: "hold" })), "hold:Waiting for a yes");
     assert.equal(st({}, on({ state: "tie", ties: [[1, 2, 3, 4]] })), "pick:Say a number");
     assert.equal(st({}, on({ name: "printers", state: "seek" })), "work:Scrolling");
+    assert.equal(st({}, on({ box: [1, 2, 3, 4], name: "Printers", state: "found" })), "ok:Found it");
     assert.equal(st({}, on({ name: words, state: "notice" })), "ok:Rule saved");
     assert.equal(st({}, on({ name: "no video playing in the browser", state: "failed" })), "fail:Couldn't do that");
     assert.match(st({}, on({ state: "stuck" })), /^fail:.*undo/);

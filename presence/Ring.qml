@@ -15,7 +15,7 @@ PanelWindow {
     readonly property var box: overlay.ring?.box ?? null
     readonly property string step: overlay.ring?.state ?? ""
     readonly property bool here: !!overlay.box && !!overlay.screen
-    readonly property var area: mark.opacity > 0.01 && overlay.visible ? { x: mark.x - 8, y: mark.y - 8, w: mark.width + 16, h: mark.height + 16 } : null
+    readonly property var area: mark.opacity > 0.01 && overlay.visible ? { x: mark.x - 12, y: mark.y - 12, w: mark.width + 24, h: mark.height + 24 } : null
 
     function areas(): var {
         const tied = overlay.ties.map(box => ({ x: box[0] - overlay.originX - 20, y: box[1] - overlay.originY - 20, w: box[2] + 30, h: box[3] + 30 }));
@@ -177,7 +177,7 @@ PanelWindow {
             ParallelAnimation {
                 id: pop
 
-                NumberAnimation { target: ripple; property: "grow"; from: 0; to: 16; duration: 420; easing.type: Easing.OutCubic }
+                NumberAnimation { target: ripple; property: "grow"; from: 0; to: 9; duration: 420; easing.type: Easing.OutCubic }
                 NumberAnimation { target: ripple; property: "opacity"; from: 0.8; to: 0; duration: 420; easing.type: Easing.OutCubic }
             }
         }

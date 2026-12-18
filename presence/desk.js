@@ -26,6 +26,8 @@ function status(desk, live, opts) {
         return say("Rule saved", "ok");
     if (state === "pressed")
         return say("Done", "ok");
+    if (state === "found")
+        return say("Found it", "ok");
     if (state === "seek")
         return say("Scrolling", "work");
     if (state || queued > 0 || o.busy)

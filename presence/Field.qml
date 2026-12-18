@@ -52,7 +52,8 @@ PanelWindow {
 
     visible: field.shown || pill.opacity > 0.01
     color: "transparent"
-    implicitHeight: 420
+    implicitHeight: Math.max(80, pill.y + pill.height, introCard.opacity > 0.01 ? introCard.y + introCard.height : 0,
+        answerCard.opacity > 0.01 ? answerCard.y + answerCard.height : 0) + 24
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None

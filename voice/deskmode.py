@@ -50,6 +50,14 @@ _ACK = re.compile(
     r"selected|highlighted|pasted|undone|redone|minimi[sz]ed|maximi[sz]ed|focused|moved|resized|refreshed|reloaded|zoomed|gone|back|up|"
     r"on it|at once|right away|færdig|åbnet|lukket|klikket|skiftet|rullet|sådan)\b|"
     r"(?:there (?:you go|you are|it is)|there|as you wish|certainly|very well|right away|at once|of course)[\s,.!]*(?:sir)?[\s.!]*$)", re.I)
+_ACK_ALL = re.compile(
+    r"(?:(?:right|okay|ok|very well|certainly|of course|sure|yes|alright|as you wish|sir|there)[\s,.!]+)*"
+    r"(?:(?:it's |it is |that's |that is |all |now |i've |i have |is |already )*(?:done|open(?:ed)?|closed|clicked|pressed|scrolled|switched|typed|"
+    r"selected|highlighted|pasted|undone|redone|minimi[sz]ed|maximi[sz]ed|focused|moved|resized|refreshed|reloaded|zoomed|gone|"
+    r"on it|at once|right away|færdig|åbnet|lukket|klikket|skiftet|rullet|sådan)|"
+    r"there (?:you go|you are|it is)|as you wish|certainly|very well|right away|at once|of course)"
+    r"(?:[\s,.!]+(?:sir|now))?[\s.!]*", re.I)
+_JA_SCRIPT = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
 _ACK_JA = re.compile("(?:ました|完了です)(?:よ)?[。！!\\s]*$")
 _ASKS = re.compile(
     r"\?|？|\b(?:tell me|read (?:me|it|out|that|this)|say (?:what|when|who|which|how)|what|when|who|which|why|how|where|whether|find out|"
@@ -270,7 +278,11 @@ def set_live_hearing(hearing, now=None):
 def chatter(text):
     """Whether an answer only says that something was done: during computer control that stays off the screen."""
     text = " ".join(str(text or "").split())
-    return bool(text) and len(text) <= PLAIN_CHARS and not _TROUBLE.search(text) and bool(_ACK.match(text) or _ACK_JA.search(text))
+    if not text or len(text) > PLAIN_CHARS or _TROUBLE.search(text):
+        return False
+    if _JA_SCRIPT.search(text):
+        return len(text) <= 12 and bool(_ACK_JA.search(text))
+    return bool(_ACK_ALL.fullmatch(text))
 
 
 def set_live_message(text, now=None):
@@ -278,7 +290,7 @@ def set_live_message(text, now=None):
     only says it was done is not shown."""
     clean_text = " ".join(str(text or "").split())[:600]
     if chatter(clean_text):
-        clean_text = ""
+        return False
 
     def change(state, now):
         if not clean_text:
