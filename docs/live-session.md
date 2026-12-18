@@ -268,8 +268,12 @@ The way back is looked for on the screen as it is now, in this order, and the fi
 The press back goes through the same checks as any other. It never sends a key such as Ctrl+Z, since an app may take that for
 something else.
 
-When two or three controls fit equally well, each gets a ring with a number, and he says the number. Nothing is pressed
-until he has chosen.
+When two or three controls fit equally well, the one nearest his pointer is pressed, else the first on the page. Choosing
+is ours to do; a number said within 12 seconds takes that one instead, and "not that" takes it back.
+
+A button that may send, delete, buy or close is held under a ring, and a spoken yes ("yes", "do it", "go ahead") at the
+end of a line within 15 seconds presses it. Another order in between, or a "no", forgets it. Lines reach the session only
+after his voiceprint passes, and a password field is never pressed that way.
 
 ### Knowing what "there" means
 
@@ -345,7 +349,7 @@ one thing not to copy. The reflex notices the mouse today; noticing the keyboard
 | After the settling word | What happens |
 |---|---|
 | 1 s without a choice | the ring pulses on the best guess |
-| two or three fit | each gets a number, and he says the number, or says more |
+| two or three fit | the one nearest his pointer is pressed, else the first on the page |
 | 1.5 s after a press with no result | one new look and one new try by Opus, then it says what it sees |
 | the app is slow | the ring stays and waits for it, and his next words are still taken |
 | Jev is away | Opus picks, and answers the harmless question too, about 0.5 s slower |

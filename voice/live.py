@@ -81,6 +81,10 @@ SWITCHES = ("checkbox", "switch", "toggle")
 NEVER_KINDS = ("password", "terminal")
 WAYS = {"down": "down", "up": "up", "ned": "down", "op": "up", "下": "down", "上": "up"}
 
+IN_QUERY = re.compile(r"\b(?:search(?:\s+for)?|look\s+up|type|write|skriv|søg(?:\s+efter)?)\s+[^,.;!?]*$", re.I)
+YES = re.compile(r"^\W*(?:(?:ok|okay|yes|yeah|yep|sure|ja|jo)\W+)*(?:yes|yeah|yep|yup|sure|do it|go ahead|press it|click it|send it|ja|jo|gør det|はい|うん)"
+                 r"(?:\W+(?:do it|please|go|now|go ahead|press it|tak))*\W*$", re.I)
+HELD_S = 15.0
 HALT = re.compile(r"\b(?:stop|wait|hold on|hold it|pause|no|nope|nej|vent|stands|undskyld|never mind)\b|ストップ|止まって|待って|違う|ちがう|いや", re.I)
 ONLY_HALT = re.compile(r"^\W*(?:(?:diablo|milim|no|please|ok|okay)\W+)*(?:stop|that's enough|stands|ストップ|止まって)(?:\W+(?:it|now|please|stop))*\W*$", re.I)
 LEAVE = re.compile(
@@ -126,7 +130,7 @@ JA_ORDER = re.compile(r"^(?:の?(?:ページ|タブ|ボタン|画面|メニュ�
 UNDO = re.compile(
     r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej)\W+)*(?:(?:not that(?: one)?|undo(?: (?:that|it))?|(?:take|put) (?:that|it) back|ikke den(?: der)?|"
     r"fortryd(?: det)?)\b|それじゃない|そっちじゃない|元に戻して)", re.I)
-GO_BACK = re.compile(r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej|now)\W+)*(?:(?:go back|gå tilbage)\b(?!\W+(?:to|til)\b)|戻って)", re.I)
+GO_BACK = re.compile(r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej|now)\W+)*(?:(?:go back|gå tilbage)\b(?!\W+(?:to|til)\b|\W+(?:(?:\d+(?:[.,]\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|half|few|couple|and|of)\W+)+(?:s|secs?|seconds?|minutes?|mins?)\b|\W+a\W+(?:bit|little)\b)|戻って)", re.I)
 THIS = re.compile(
     r"^\W*(?:(?:no|and|then|now|ok|okay|please)\W+)*(?:click|press|open|select|tap|choose|hit|tryk|klik|åbn|vælg)(?:\s+(?:on|på))?\s+"
     r"(?:this|that|it|here|there|den|denne|det|her|der)(?:\s+(?:one|here|there|her|der))?\W*$|^\W*(?:これ|それ|ここ|そこ)(?:を|に)?(?:開|押|ク|選)", re.I)
@@ -199,6 +203,14 @@ def cued(tokens):
     """Words that may be an order: a verb, a correction, a number, or a language read by the letter."""
     keys = [key_of(t) for t in tokens]
     return any(k in ORDERS or k in CORRECTS or k in NUMBERS or re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", k) for k in keys)
+
+
+def vet(target, screen, approved=False):
+    """The code's own word on a press. A spoken yes lets a risky button through, never a password field."""
+    if not approved:
+        reflex.harmless(target, screen)
+    elif target.kind == "password" or reflex.SECRET_LABEL.search(target.text):
+        raise reflex.HandBack("that is a password field")
 
 
 def at_label(keys, start, label):
@@ -420,6 +432,7 @@ class Pending:
     # What is typed into it, and what it holds before that. None is a press.
     text: str | None = None
     holds: str = ""
+    approved: bool = False
 
 
 @dataclass
@@ -479,6 +492,7 @@ class Session:
         self.watching = None
         self.lines, self.again = {}, {}
         self.ties, self.ties_at = [], 0.0
+        self.held = None
         self.moved = None
         self.dropped, self.regret, self.takes_back = 0.0, None, False
         self.rolling = None
@@ -634,6 +648,21 @@ class Session:
         """What needs no thought. True when it took some of the words and there may be more."""
         ln.limit, ln.waits = 0, False
         full_text = joined(ln.tokens)
+        if self.held and not YES.match(ln.fresh()) and cued(ln.tokens[ln.handled:]):
+            self.held = None
+        if self.held and YES.match(ln.fresh()):
+            if not ln.over or self.acting:
+                ln.waits = True
+                return False
+            target, at = self.held
+            self.held = None
+            if now - at <= HELD_S:
+                ln.handled = ln.done_to = len(ln.tokens)
+                asked = Asked(self.count, ln.id, len(ln.tokens), full_text, self.view or View(), self.word_at, True)
+                self.pending = Pending(target, asked, "yes", now, now, len(ln.tokens), view=self.view, approved=True)
+                self.log.row("yes", kind=target.kind)
+                self.press()
+                return False
         if ln.over and LEAVE.match(joined(ln.tokens[ln.done_to:])):
             self.queue.cancel_all("ended")
             self.tell({"line": ln.id, "acted": True})
@@ -880,13 +909,17 @@ class Session:
         """Where the last "no" or "stop" in the words ends, or 0. "Press pause" is an order when something has that name,
         and "pause that video" or "pause" when nothing is running is a media command rather than a halt."""
         fresh, keys, end = ln.fresh(), [key_of(t) for t in ln.tokens], 0
-        running = self.running(self.clock())
+        busy = bool(self.pending or self.acting or self.rolling or self.queue.has_work())
         later = [said.span() for said in NO_HALT.finditer(fresh)]
         for found in HALT.finditer(fresh):
             if any(a <= found.start() < b for a, b in later):
                 continue
+            if IN_QUERY.search(fresh[:found.start()]):
+                rest = fresh[found.end():].lstrip(" ,")
+                if rest and not HALT.match(rest) or not rest and not ln.over:
+                    continue
             at = token_at(ln.tokens, ln.handled, found.end())
-            if found[0].lower() == "pause" and _is_media_pause(keys, ln.handled, at, running, ln.over):
+            if found[0].lower() == "pause" and _is_media_pause(keys, ln.handled, at, busy, ln.over):
                 continue
             size = len(pieces(found[0]))
             name = any(hands.norm(row.text) == hands.norm(found[0]) for row in (self.view.rows if self.view else ()))
@@ -1059,15 +1092,22 @@ class Session:
         self.press()
 
     def tie(self, ln, rows, now):
-        """They fit equally well: each gets a number, and he says which."""
-        self.ties, self.ties_at = list(rows)[:TIED], now
-        ln.acted.append(f"gave {len(self.ties)} things that fit a number, for him to choose")
-        self.ring.ties(self.ties)
-        self.log.row("tie", of=len(self.ties))
+        """They fit equally well, and the choice is ours to make: the one nearest his pointer, else the first on the page.
+        "Not that" takes it back."""
+        view = self.view
+        at = view.pointer if view is not None else None
+        if at:
+            best = min(rows, key=lambda r: (r.box[0] + r.box[2] / 2 - at[0]) ** 2 + (r.box[1] + r.box[3] / 2 - at[1]) ** 2)
+        else:
+            best = min(rows, key=lambda r: (r.box[1], r.box[0]))
+        self.log.row("tie", of=len(rows))
+        asked = Asked(self.count, ln.id, ln.handled, joined(ln.tokens[:ln.handled]), view, self.word_at, ln.over)
+        self.settle(best, asked, "tie", ln.handled)
+        self.ties, self.ties_at = sorted(rows, key=lambda r: (r.box[1], r.box[0]))[:TIED], now
 
     def halt(self):
         """Drops whatever is on its way. The answers that come back for it are too old to count."""
-        self.ties = []
+        self.ties, self.held = [], None
         self.count += 1
         self.unplan()
         self.pending = self.rolling = None
@@ -1250,7 +1290,7 @@ class Session:
         if upto is None:
             upto = settled_at(self.line.tokens, self.line.handled, asked.upto, target.text)
         was = self.pending
-        self.ties, self.rolling = [], None
+        self.ties, self.rolling, self.held = [], None, None
         self.ring.guess(target)
         self.pending = Pending(target, asked, by, ready, now, upto, view=self.view)
         if was and self.key(was.target) == self.key(target):
@@ -1269,11 +1309,11 @@ class Session:
         target = todo.target
         try:
             view = todo.asked.view or View()
-            reflex.harmless(target, view.screen or reflex.Screen({}, [], view.rows, "atspi"))
+            vet(target, view.screen or reflex.Screen({}, [], view.rows, "atspi"), todo.approved)
         except reflex.HandBack:
             self.refuse(todo)
             return
-        if target.kind != "window" and target.text.strip():
+        if target.kind != "window" and target.text.strip() and not todo.approved:
             safe = self.safe.get(self.key(target))
             if safe is None:
                 self.check(target)
@@ -1284,7 +1324,9 @@ class Session:
         todo.sent = True
         self.acting = todo
         back = lambda out: self.post("pressed", todo, out)
-        if todo.text is None:
+        if todo.text is None and todo.approved:
+            self.eye.press(target, todo.asked.view, self.may(), back, approved=True)
+        elif todo.text is None:
             self.eye.press(target, todo.asked.view, self.may(), back)
         else:
             self.eye.write(target, todo.asked.view, todo.text, todo.holds, todo.undoes is not None, self.may(), back)
@@ -1295,6 +1337,8 @@ class Session:
         ln.handled = ln.done_to = max(ln.handled, min(todo.upto, len(ln.tokens)))
         ln.corrects = False
         ln.acted.append(f'left "{todo.target.text[:60]}" for him to press')
+        if not todo.approved and todo.text is None:
+            self.held = (todo.target, self.clock())
         self.count += 1
         self.unplan()
         self.pending = None
@@ -1633,7 +1677,7 @@ class Session:
             self.moved = None
             self.look()
         if self.ties and now - self.ties_at > HOLD_S:
-            self.halt()
+            self.ties = []
         if now - self.word_at < LONGER_S and not self.line.closed and (
                 GO_BACK.match(self.line.fresh()) or self.ties and NUMBER.match(self.line.fresh())
                 or not self.acting and (SEEK.search(self.line.fresh()) or self.line.scrolled_to == self.line.handled and SEEK_ON.match(self.line.fresh()))):
@@ -1779,12 +1823,12 @@ class Eye:
             out.append(reflex.Element(client["address"], "window", said, [*client["at"], *client["size"]], "hypr", place="another open window"))
         return out[:12]
 
-    def press(self, target, view, may, back):
-        self._do(lambda: self._press_recorded(target, view, may), back)
+    def press(self, target, view, may, back, approved=False):
+        self._do(lambda: self._press_recorded(target, view, may, approved), back)
 
-    def _press_recorded(self, target, view, may):
+    def _press_recorded(self, target, view, may, approved=False):
         with desktop.record_input() as events:
-            out = self._press(target, view, may)
+            out = self._press(target, view, may, approved)
         return {**out, "input_events": events}
 
     def clause(self, clause, may, back):
@@ -1910,7 +1954,7 @@ class Eye:
                 back({**out, "at": now, "ms": round((now - at) * 1000)})
         self.jobs.put(job)
 
-    def _aim(self, target, view, same):
+    def _aim(self, target, view, same, approved=False):
         """(hand, screen, target) once nothing moves any more, or why not. same finds the target again in a newer view."""
         hand, screen = reflex.Reflex("front", live=True), view.screen
         hand.address, hand.pointer = screen.client.get("address"), view.pointer
@@ -1924,10 +1968,10 @@ class Eye:
             if found is None:
                 return "gone"
             target, screen = found, fresh.screen
-            reflex.harmless(target, screen)
+            vet(target, screen, approved)
         return "it keeps moving"
 
-    def _press(self, target, view, may):
+    def _press(self, target, view, may, approved=False):
         if hands.locked() is not False:
             return {"ok": False, "why": "locked"}
         if target.kind == "window":
@@ -1935,7 +1979,7 @@ class Eye:
                 return {"ok": False, "why": "halted"}
             hands.Hands(target.id).run({"do": "focus"})
             return {"ok": True}
-        aimed = self._aim(target, view, lambda fresh: fresh.same(target))
+        aimed = self._aim(target, view, lambda fresh: fresh.same(target), approved)
         if isinstance(aimed, str):
             return {"ok": False, "why": aimed}
         hand, screen, target = aimed
@@ -1952,7 +1996,7 @@ class Eye:
             spots = [e for e in seen.elements if len(hands.norm(e.text).split()) == size and rolling.named(e.text, [target.text]) >= rolling.FINDS]
             if len(spots) != 1 or hand.guard(seen, spots[0]) or not may():
                 return {"ok": False, "why": "it has no place"}
-            reflex.harmless(spots[0], seen)
+            vet(spots[0], seen, approved)
             hand.act(seen, {"do": "click"}, spots[0])
         return {"ok": True}
 
