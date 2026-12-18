@@ -16,6 +16,9 @@ QtObject {
     readonly property var language: coach.view?.language ?? null
     readonly property var session: coach.view?.session ?? null
 
+    onHubUrlChanged: if (coach.hubUrl)
+        coach.refresh()
+
     function refresh() {
         wait.restart();
     }

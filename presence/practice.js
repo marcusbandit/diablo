@@ -8,15 +8,15 @@ const WORDS = {
     title: "Japanese",                   // the card's title when the hub names no language
     colours: { green: "Green", yellow: "Yellow", red: "Red", new: "New" },
     moved: "{from} to {to}",             // what a colour change chip says, read aloud by a screen reader
-    pip: { right: "Right", help: "With help", missed: "Missed", now: "Asked now", later: "Still to come" },
-    pipTip: "Question {n}: {state}",
+    pip: { right: "right", help: "with help", missed: "missed", now: "asked now", later: "still to come" },
+    pipTip: "Question {n}, {state}",
     pipMore: "+{n}",
-    yourVoice: "Your voice",
-    target: "Target",                    // the target line when the language has no pitch standard
-    targetOf: "{standard} target",       // the target line of a language whose pitch follows one standard
-    targetBefore: "Tokyo target",        // until the hub names the language
-    playYours: "Play your try",
-    playTarget: "Play the target",
+    yourVoice: "Your pitch",
+    target: "Target pitch",                    // the target line when the language has no pitch standard
+    targetOf: "{standard} pitch",       // the target line of a language whose pitch follows one standard
+    targetBefore: "Tokyo pitch",         // until the hub names the language
+    playYours: "Play yours",
+    playTarget: "Play model",
     playMora: "Play {kana}",
     playMoraBoth: "Play {kana}, the target then yours"
 };
@@ -61,7 +61,7 @@ function pips(results, size, open, most) {
     while (planned && all.length < planned)
         all.push({ state: "later" });
     all.forEach((pip, i) => pip.n = i + 1);
-    const room = Math.max(1, most || all.length);
+    const room = Math.max(1, most === null || most === undefined ? all.length : most);
     const cut = Math.max(0, all.length - room);
     return { cut: cut, pips: all.slice(cut) };
 }
@@ -98,14 +98,14 @@ function moraTip(tone, kana) {
 }
 
 // His practice words from GET /v1/coach/words as Ruby.qml underlines them: the ones with a colour, longest first so a
-// longer word wins over one inside it. A word of one kana is left out: it is in too many other words.
+// longer word wins over one inside it. A word of kana only needs three or more of them: a shorter one is inside too many other words (いい in いいえ).
 function known(listing) {
     const out = [];
     const words = listing && listing.words || {};
     for (const colour of ["green", "yellow", "red"]) {
         for (const row of words[colour] || []) {
             const word = String(row && row.word || "");
-            if (!word || (word.length < 2 && !/[\u3400-\u9fff\uf900-\ufaff]/.test(word)))
+            if (!word || (word.length < 3 && !/[\u3400-\u9fff\uf900-\ufaff]/.test(word)))
                 continue;
             out.push({ word: word, colour: colour, meaning: String(row.meaning || "") });
         }

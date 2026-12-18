@@ -38,8 +38,14 @@ Column {
     }
 
     Flow {
+        // Above the key row while a kana is pointed at, so the kana's tip is not drawn under the buttons.
+        z: flowHover.hovered ? 2 : 0
         width: graph.width
         spacing: graph.gap
+
+        HoverHandler {
+            id: flowHover
+        }
 
         Repeater {
             model: graph.phrases

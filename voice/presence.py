@@ -306,6 +306,8 @@ def show_practice(item, was=None, persona=None):
         if parts:
             shown["parts"] = parts
         shown.update({key: item[key] for key in _PASSED if item.get(key) is not None})
+        if language is None:
+            shown.pop("language", None)
         card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice",
                 "title": str((language or {}).get("name") or PRACTICE_TITLE), "big": "", "lines": [],
                 "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"), "practice": shown}

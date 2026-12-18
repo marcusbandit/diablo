@@ -1337,20 +1337,38 @@ ShellRoot {
         hubUrl: root.hubUrl
         hubToken: root.hubToken
         player: (urls, token) => {
-            coachSound.running = false;
-            coachSound.environment = { DIABLO_COACH_TOKEN: token };
-            coachSound.command = ["sh", "-c", coachSound.script, "coach", `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/diablo-coach`].concat(urls);
-            coachSound.running = true;
+            coachSound.next = { urls: urls, token: token };
+            if (coachSound.running)
+                coachSound.running = false;
+            else
+                coachSound.start();
         }
     }
 
     // Fetches each wav from the hub (the token stays out of the command line), then plays them one after another.
+    // A new play stops the one before: its sh catches TERM and stops the curl or pw-play it waits on, and the new one
+    // starts once the old has exited, in a folder of its own so it never reads the old one's half-written wav.
     Process {
         id: coachSound
 
-        readonly property string script: 'dir="$1"; shift; mkdir -p "$dir" || exit 1; n=0; for url; do n=$((n + 1)); '
-            + 'curl -sf --max-time 10 -H "X-Diablo-Token: $DIABLO_COACH_TOKEN" -o "$dir/$n.wav" "$url" || exit 1; done; '
-            + 'i=1; while [ "$i" -le "$n" ]; do pw-play "$dir/$i.wav"; i=$((i + 1)); done'
+        property var next: null
+        readonly property string script: 'dir="$1/$$"; shift; mkdir -p "$dir" || exit 1; '
+            + 'trap \'[ -n "$child" ] && kill "$child" 2>/dev/null; rm -rf "$dir"; exit 143\' TERM; '
+            + 'n=0; for url; do n=$((n + 1)); curl -sf --max-time 10 -H "X-Diablo-Token: $DIABLO_COACH_TOKEN" -o "$dir/$n.wav" "$url" & child=$!; wait "$child" || { rm -rf "$dir"; exit 1; }; done; '
+            + 'i=1; while [ "$i" -le "$n" ]; do pw-play "$dir/$i.wav" & child=$!; wait "$child"; i=$((i + 1)); done; rm -rf "$dir"'
+
+        function start() {
+            const one = coachSound.next;
+            coachSound.next = null;
+            if (!one)
+                return;
+            coachSound.environment = { DIABLO_COACH_TOKEN: one.token };
+            coachSound.command = ["sh", "-c", coachSound.script, "coach", `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/diablo-coach`].concat(one.urls);
+            coachSound.running = true;
+        }
+
+        onRunningChanged: if (!coachSound.running)
+            coachSound.start()
     }
 
     Pointing {

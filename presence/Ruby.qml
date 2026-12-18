@@ -37,6 +37,10 @@ Item {
 
     property real widest: 0
     property var pointed: null     // the practice word under the pointer, {hit, at}
+
+    // A tip over the next line needs this Ruby above its siblings; a rebuilt row never sends its unhover.
+    z: ruby.pointed ? 5 : 0
+    onRowsChanged: ruby.pointed = null
     readonly property real used: ruby.lit ? ruby.widest : fallback.contentWidth
 
     function measure() {

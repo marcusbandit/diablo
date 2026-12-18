@@ -10,8 +10,8 @@ test("the title and the target line come from the language's profile, and read a
   assert.equal(practice.title({ name: "Spanish" }, "Japanese"), "Spanish");
   assert.equal(practice.title(null, "Japanese"), "Japanese");
   assert.equal(practice.title(null, ""), practice.WORDS.title);
-  assert.equal(practice.targetName({ name: "Japanese", pitch_standard: "Tokyo" }), "Tokyo target");
-  assert.equal(practice.targetName({ name: "Spanish", pitch_standard: null }), "Target");
+  assert.equal(practice.targetName({ name: "Japanese", pitch_standard: "Tokyo" }), "Tokyo pitch");
+  assert.equal(practice.targetName({ name: "Spanish", pitch_standard: null }), "Target pitch");
   assert.equal(practice.targetName(null), practice.WORDS.targetBefore);
 });
 
@@ -31,7 +31,7 @@ test("a pip for every question: how each went, the one asked now, and the ones t
   assert.deepEqual(got.pips.map(p => p.n), [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(practice.pips(["right"], null, true, 20).pips.map(p => p.state), ["right", "now"]);
   assert.deepEqual(practice.pips(["right", "odd"], 0, false, 20).pips.map(p => p.state), ["right"]);
-  assert.equal(practice.pipTip({ n: 4, state: "help" }), "Question 4: With help");
+  assert.equal(practice.pipTip({ n: 4, state: "help" }), "Question 4, with help");
   assert.ok(practice.hasPips([]));
   assert.ok(!practice.hasPips(undefined));
 });
@@ -66,4 +66,13 @@ test("his words with a colour are underlined, longest first, and lone kana are l
 test("the card's words carry no dashes", () => {
   const all = JSON.stringify(practice.WORDS);
   assert.ok(!/[\u2013\u2014]/.test(all));
+});
+
+test("a header with no room left still shows one pip, never the whole session", () => {
+  assert.equal(practice.pips(Array(12).fill("right"), null, true, 0).pips.length, 1);
+});
+
+test("a practice word of two kana is not underlined inside longer words", () => {
+  const got = practice.known({ words: { green: [{ word: "いい", meaning: "good" }, { word: "ありがとう", meaning: "thanks" }] } });
+  assert.deepEqual(got.map(w => w.word), ["ありがとう"]);
 });

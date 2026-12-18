@@ -31,7 +31,10 @@ Column {
     readonly property string changes: [practice.info.id ?? "", practice.was?.id ?? "", practice.info.last?.id ?? "", practice.asked].join("|")
 
     onChangesChanged: practice.coach?.refresh()
-    onMovedChanged: if (practice.moved)
+    // A new string only when an answer moved a colour, so the word list is asked once per change, not per redraw.
+    readonly property string movedKey: practice.moved ? [practice.was?.id ?? "", practice.was?.before ?? "", practice.was?.colour ?? ""].join("|") : ""
+
+    onMovedKeyChanged: if (practice.movedKey)
         practice.readings?.fetchWords?.()
     Component.onCompleted: practice.coach?.refresh()
 
