@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { bigSize, exchanges, firstColour, readPractice, readWords, withLive } from "../src/practice";
+import { bigSize, changed, exchanges, firstColour, pips, readPractice, readWords, shares, stepsSpell, verdictOf, withLive } from "../src/practice";
 import { segments } from "../src/furigana";
 import { beats, fit, runs, steps } from "../src/tone";
 import { FakeCoach } from "./fakehub";
@@ -10,13 +10,15 @@ describe("reading the session", () => {
     const coach = new FakeCoach();
     coach.take("start", "");
     expect(readPractice(coach.view())?.session?.open).toEqual({
-      id: "q0", ask: "mean", big: "天気", small: "", question: "A red one. 天気. Do you know what that means?", colour: "red", word: "",
+      id: "q0", ask: "mean", big: "天気", small: "", question: "A red one. 天気. Do you know what that means?", reading: "てんき", colour: "red", word: "",
       pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }],
     });
     coach.take("answer", "weather");
     const now = readPractice(coach.view())?.session;
-    expect(now?.open).toEqual({ id: "q1", ask: "say", big: "water, please", small: "", question: "A yellow one. How do you say water, please?", colour: "yellow", word: "", pitch: null });
-    expect(now?.was).toEqual({ line: "天気", meaning: "weather", right: true, colour: "yellow", word: "", pitch: null });
+    expect(now?.open).toEqual({ id: "q1", ask: "say", big: "water, please", small: "", question: "A yellow one. How do you say water, please?", reading: "", colour: "yellow", word: "", pitch: null });
+    expect(now?.was).toEqual({ line: "天気", meaning: "weather", right: true, before: "red", colour: "yellow", word: "", pitch: null });
+    expect(now?.results).toEqual(["right"]);
+    expect(now?.size).toBe(10);
     expect(now?.right).toBe(1);
   });
 
@@ -25,9 +27,11 @@ describe("reading the session", () => {
     coach.take("start", "");
     coach.take("answer", "a bus");
     coach.take("stop", "");
-    expect(readPractice(coach.view())).toEqual({ on: false, session: null, last: { right: 0, missed: 1 } });
+    const after = readPractice(coach.view());
+    expect(after).toMatchObject({ on: false, session: null, last: { right: 0, missed: 1, moved: [] } });
+    expect(after?.language).toEqual({ code: "ja", name: "Japanese", pitchStandard: "Tokyo", readingAid: "furigana" });
     expect(readPractice(null)).toBeNull();
-    expect(readPractice({ on: true, session: { id: 2, status: "paused", item: { kind: "else" }, lines: "bad" } })?.session).toEqual({ id: 2, asking: false, right: 0, missed: 0, open: null, was: null, tone: null, lines: [] });
+    expect(readPractice({ on: true, session: { id: 2, status: "paused", item: { kind: "else" }, lines: "bad" } })?.session).toEqual({ id: 2, asking: false, right: 0, missed: 0, size: null, results: [], open: null, was: null, tone: null, lines: [] });
   });
 
   test("a line to say in Japanese never carries its word or its pitch while it is open, and has the pitch after", () => {
@@ -52,7 +56,7 @@ describe("reading the session", () => {
 
   test("a hub that sends no colour or a broken pitch shows neither", () => {
     const item = { id: "a", kind: "mean", line: "犬", colour: "blue", pitch: [{ moras: [] }] };
-    expect(readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.open).toEqual({ id: "a", ask: "mean", big: "犬", small: "", question: "", colour: null, word: "", pitch: null });
+    expect(readPractice({ on: true, session: { id: 1, status: "asking", item } })?.session?.open).toEqual({ id: "a", ask: "mean", big: "犬", small: "", question: "", reading: "", colour: null, word: "", pitch: null });
   });
 });
 
@@ -160,4 +164,76 @@ describe("how he said a line", () => {
     expect(readWords(new FakeCoach().words())?.off).toEqual([{ word: "友達", kind: "fall" }, { word: "先生", kind: "early" }]);
     expect(readWords({ words: {} })?.off).toEqual([]);
   });
+});
+
+describe("the upgrade's fields", () => {
+  test("a hub without the new fields reads as before: no size, no results, no language, no colour it came from", () => {
+    const now = readPractice({ on: true, session: { id: 1, status: "asking", item: { id: "a", kind: "mean", line: "犬" }, was: { line: "猫", meaning: "cat", right: true, colour: "yellow" } }, last: null });
+    expect(now?.language).toBeNull();
+    expect(now?.session).toMatchObject({ size: null, results: [] });
+    expect(now?.session?.was?.before).toBeNull();
+    expect(now?.session?.was && changed(now.session.was)).toBeNull();
+    expect(readPractice({ on: false, session: null, last: { right: 2, missed: 1 } })?.last).toEqual({ right: 2, missed: 1, at: 0, seconds: 0, moved: [] });
+  });
+
+  test("a session ends with when, how long and every word that moved, and a move to the same colour is no move", () => {
+    const last = readPractice({ on: false, session: null, last: { right: 7, missed: 3, at: 1700000000, seconds: 450, moved: [
+      { word: "天気", reading: "てんき", meaning: "weather", from: "red", to: "yellow" },
+      { word: "本", reading: "ほん", meaning: "book", from: "green", to: "green" },
+      { word: "犬", from: "blue", to: "red" },
+    ] } })?.last;
+    expect(last).toEqual({ right: 7, missed: 3, at: 1700000000, seconds: 450, moved: [{ word: "天気", reading: "てんき", meaning: "weather", from: "red", to: "yellow" }] });
+  });
+
+  test("the fake coach ends with a recap of the words that moved", () => {
+    const coach = new FakeCoach();
+    coach.take("start", "");
+    coach.take("answer", "weather");
+    coach.take("stop", "");
+    expect(readPractice(coach.view())?.last?.moved).toEqual([{ word: "天気", reading: "てんき", meaning: "weather", from: "red", to: "yellow" }]);
+  });
+
+  test("the pips are how each question went, the open one, and those still to come", () => {
+    expect(pips({ results: ["right", "help", "missed"], size: 6, open: {} as never })).toEqual(["right", "help", "missed", "now", "later", "later"]);
+    expect(pips({ results: ["right"], size: null, open: {} as never })).toEqual(["right", "now"]);
+    expect(pips({ results: ["right", "right"], size: 2, open: null })).toEqual(["right", "right"]);
+    expect(pips({ results: ["right", "right", "right"], size: 2, open: {} as never })).toEqual(["right", "right", "right", "now"]);
+  });
+
+  test("a hint answered right counts as with help", () => {
+    const coach = new FakeCoach();
+    coach.take("start", "");
+    coach.take("answer", "hint please");
+    coach.take("answer", "weather");
+    coach.take("answer", "no idea");
+    expect(readPractice(coach.view())?.session?.results).toEqual(["help", "missed"]);
+  });
+
+  test("the rule beside an answer: green right, yellow with help, red not right, none for what is no answer", () => {
+    expect(["right", "hint", "close", "give up", "give_up", "wrong", "silence", ""].map(verdictOf)).toEqual(["right", "help", "help", "missed", "missed", "missed", null, null]);
+  });
+
+  test("a colour change shows only when the colour moved", () => {
+    expect(changed({ before: "red", colour: "yellow" })).toEqual({ from: "red", to: "yellow" });
+    expect(changed({ before: "yellow", colour: "yellow" })).toBeNull();
+    expect(changed({ before: null, colour: "green" })).toBeNull();
+  });
+
+  test("furigana goes when the pitch steps already spell the reading", () => {
+    const pitch = [{ moras: [["て", 1], ["ん", 0], ["き", 0]] as [string, 0 | 1][], drop: false }];
+    expect(stepsSpell({ reading: "てんき", pitch })).toBe(true);
+    expect(stepsSpell({ reading: "てんきです", pitch })).toBe(false);
+    expect(stepsSpell({ reading: "", pitch })).toBe(false);
+    expect(stepsSpell({ reading: "てんき", pitch: null })).toBe(false);
+    expect(stepsSpell({ reading: "きのう、ほんを", pitch: [{ moras: [["き", 0], ["の", 1], ["う", 0]], drop: false }, { moras: [["ほ", 1], ["ん", 0], ["を", 0]], drop: false }] })).toBe(true);
+  });
+});
+
+test("the word bar gives each colour room by its count, never less than a tap", () => {
+  const w = shares([3, 8, 17, 120], 400, 48);
+  expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(400);
+  expect(Math.min(...w)).toBeGreaterThanOrEqual(48);
+  expect(w[3]).toBeGreaterThan(w[2]);
+  expect(shares([0, 0, 0, 0], 400, 48)).toEqual([100, 100, 100, 100]);
+  expect(shares([1, 1], 60, 48)).toEqual([30, 30]);
 });

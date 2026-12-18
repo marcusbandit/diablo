@@ -172,3 +172,16 @@ test("each exchange keeps the voice the coach said it in", () => {
   expect(read?.session?.persona).toBe("milim");
   expect(exchanges(read!.session!.lines).map((x) => [x.his, x.persona])).toEqual([["Second.", "milim"], ["First.", "diablo"]]);
 });
+
+test("a sound that is no coach line plays under its key, and a second tap on it stops it", async () => {
+  let hushed = 0;
+  let ended: (how: "played") => void = () => undefined;
+  const r = replayer({ play: async () => "played", hush: () => void hushed++, pauseMic: () => false, openMic: () => undefined });
+  r.sound("tone:take:t1", () => new Promise((done) => (ended = done)));
+  expect(r.get().key).toBe("tone:take:t1");
+  r.sound("tone:take:t1", async () => "played");
+  expect(hushed).toBe(1);
+  ended("played");
+  await Bun.sleep(0);
+  expect(r.get().key).toBeNull();
+});

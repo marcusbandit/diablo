@@ -1,10 +1,11 @@
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, FlatList, Keyboard, Platform, Pressable, Text, View } from "react-native";
+import { type ComponentRef, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, FlatList, Keyboard, Platform, Pressable, ScrollView, Text, type TextInput, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSyncExternalStore } from "react";
 import Animated from "react-native-reanimated";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { doing, needsYou } from "../src/engine/derive";
@@ -17,13 +18,19 @@ import { useChosenPersona } from "../src/persona";
 import { effective, toSay } from "../src/practiceIO";
 import { ears } from "../src/practiceVoice";
 import type { Spoken } from "../src/practiceVoice.types";
-import { bigSize, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Practice, readPractice, readWords, type Standing, type Was, withLive, type Word, type Words } from "../src/practice";
+import { bigSize, changed, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Last, pips, type Practice, readPractice, readWords, type Result, type Session, shares, type Standing, stepsSpell, verdictOf, type Was, withLive, type Word, type Words } from "../src/practice";
+import { askAbout, askLabel, roomTitle, targetLabel } from "../src/practiceLabels";
+import { practiceSide } from "../src/practiceSide";
+import { clock, dayLabel } from "../src/days";
 import { S } from "../src/strings";
-import { color, font, learned, radius, space, state, type } from "../src/tokens";
+import { color, font, learned, radius, space, state, tone, type } from "../src/tokens";
 import { RubyText } from "../src/ui/Markdown";
 import type { Tone } from "../src/tone";
 import { PitchSteps } from "../src/ui/PitchSteps";
-import { ToneGraph } from "../src/ui/ToneGraph";
+import { ToneGraph, toneKey, type TonePlay } from "../src/ui/ToneGraph";
+import { Question, Sliders } from "../src/ui/Icon";
+import { Tip } from "../src/ui/Tip";
+import { MarkWords } from "../src/ui/Words";
 import { useAnswerMic } from "../src/useAnswerMic";
 import { useAppActive, useAutoMic } from "../src/useAutoMic";
 import { useAgent } from "../src/useAgent";
@@ -31,43 +38,90 @@ import { engine, useEngine } from "../src/useEngine";
 import { flipPracticeIo, usePracticeIo } from "../src/usePracticeIo";
 import { Composer } from "../src/ui/Composer";
 import { MenuLayer, useDock } from "../src/ui/Dock";
-import { AnswerBar, IoSwitches, ModeSwitch, ReplayButton } from "../src/ui/PracticeBar";
+import { AnswerBar, DotButton, IoSwitches, ReplayButton } from "../src/ui/PracticeBar";
 import { RoomTalk } from "../src/ui/RoomTalk";
 import { useReplay } from "../src/useReplay";
 
 const T = S.practice;
-const MARK: Record<string, string> = { right: state.speaking, wrong: state.trouble, give_up: state.trouble, close: color.attention };
 const DOT: Record<Colour, string> = { ...learned, new: color.dim };
 const INK: Record<Colour, string> = { ...learned, new: color.sub };
+/** How each question went, in the learned colours: right green, with help yellow, missed red. */
+const RESULT: Record<Result, string> = { right: learned.green, help: learned.yellow, missed: learned.red };
 const OFF_SHOWN = 6;
+const WEB = Platform.OS === "web";
 /** The two words a button sends are read by the hub like any answer he types. */
 const HINT = "Give me a hint";
 const UNKNOWN = "I don't know";
 
-function Button({ label, onPress, strong, disabled }: { label: string; onPress: () => void; strong?: boolean; disabled?: boolean }) {
+function Button({ label, onPress, strong, disabled, tip }: { label: string; onPress: () => void; strong?: boolean; disabled?: boolean; tip?: string }) {
   return (
-    <Pressable
+    <Tip
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
-      style={({ pressed }) => ({
+      label={label}
+      tip={tip}
+      tint={false}
+      below
+      style={({ pressed, hovered }) => ({
         minHeight: 44,
         justifyContent: "center",
         paddingHorizontal: space(4),
         borderRadius: radius.control,
-        backgroundColor: strong ? color.text : pressed ? color.press : color.raised,
-        opacity: disabled ? 0.4 : strong && pressed ? 0.8 : 1,
+        backgroundColor: strong ? color.text : pressed || hovered ? color.press : color.raised,
+        opacity: disabled ? 0.4 : strong && (pressed || hovered) ? 0.85 : 1,
       })}
     >
       <Text style={{ color: strong ? color.bg : color.text, fontFamily: strong ? font.heavy : font.medium, ...type.body }}>{label}</Text>
-    </Pressable>
+    </Tip>
   );
 }
 
-function Score({ n, label }: { n: number; label: string }) {
+/** A round button with an icon, for the room's quieter controls. */
+function RoundButton({ label, onPress, on, children }: { label: string; onPress: () => void; on?: boolean; children: (ink: string) => ReactNode }) {
+  return (
+    <Tip
+      onPress={onPress}
+      label={label}
+      tip={label}
+      selected={on}
+      tint={false}
+      below
+      style={({ pressed, hovered }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: on ? color.text : pressed || hovered ? color.hisLine : color.press })}
+    >
+      {children(on ? color.bg : color.sub)}
+    </Tip>
+  );
+}
+
+/** One pip per question of the session, in the colour of how it went, the open one ringed. */
+function Pips({ session }: { session: Session }) {
+  const all = pips(session);
+  if (all.length < 2) return null;
+  const at = session.results.length + 1;
+  return (
+    <View accessible accessibilityLabel={T.progress(at, session.size)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1) }}>
+      {all.map((pip, i) => (
+        <Tip key={i} tip={`${T.progress(i + 1, session.size)}: ${T.result[pip]}`} tint={false} below style={{ paddingVertical: space(1) }}>
+          <View
+            style={{
+              width: 14,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: pip === "now" ? "transparent" : pip === "later" ? color.line : RESULT[pip],
+              borderWidth: pip === "now" ? 1.5 : 0,
+              borderColor: color.text,
+            }}
+          />
+        </Tip>
+      ))}
+    </View>
+  );
+}
+
+function Score({ n, label, ink }: { n: number; label: string; ink: string }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "baseline", gap: space(1.5) }}>
-      <Text style={{ color: color.text, fontFamily: font.display, ...type.title }}>{n}</Text>
+      <Text style={{ color: ink, fontFamily: font.display, ...type.title }}>{n}</Text>
       <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{label}</Text>
     </View>
   );
@@ -85,101 +139,189 @@ function ColourMark({ of: { colour, word } }: { of: Standing }) {
   );
 }
 
+/** A word moving from one colour to another: the old colour fading into the new, with an arrow between their names. */
+function ChangeChip({ from, to, big }: { from: Colour; to: Colour; big?: boolean }) {
+  const id = `move-${from}-${to}`;
+  const tall = big ? 36 : 28;
+  return (
+    <Tip tip={T.moved(T.colour[from], T.colour[to])} tint={false} style={{ alignSelf: "flex-start" }}>
+      <View accessible accessibilityLabel={T.moved(T.colour[from], T.colour[to])} style={{ height: tall, flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), borderRadius: tall / 2, overflow: "hidden" }}>
+        <Svg style={{ position: "absolute", left: 0, top: 0 }} width="100%" height="100%">
+          <Defs>
+            <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={DOT[from]} stopOpacity={0.22} />
+              <Stop offset="1" stopColor={DOT[to]} stopOpacity={0.34} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
+        </Svg>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: DOT[from] }} />
+        <Text style={{ color: INK[from], fontFamily: font.medium, ...(big ? type.body : type.sub) }}>{T.colour[from]}</Text>
+        <Svg width={16} height={12} viewBox="0 0 16 12">
+          <Path d="M1 6h13M9.5 1.5 14 6l-4.5 4.5" stroke={color.text} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </Svg>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: DOT[to] }} />
+        <Text style={{ color: INK[to], fontFamily: font.heavy, ...(big ? type.body : type.sub) }}>{T.colour[to]}</Text>
+      </View>
+    </Tip>
+  );
+}
+
 const ink = ({ colour }: Standing) => (colour ? INK[colour] : color.sub);
 
 /** How he said a line, as a card of its own once it is no longer the question. */
-function Told({ tone }: { tone: Tone }) {
+function Told({ tone, target, play }: { tone: Tone; target: string; play?: TonePlay }) {
   return (
     <View style={{ gap: space(3), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
       <RubyText text={`${tone.line}  ${tone.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
-      <ToneGraph tone={tone} ink={tone.colour ? INK[tone.colour] : color.sub} />
+      <ToneGraph tone={tone} ink={tone.colour ? INK[tone.colour] : color.sub} target={target} play={play} />
     </View>
   );
 }
 
-/** The line he answered last, in its new colour. */
+/** The line he answered last: its colour change when it moved, else its colour, with a rule for how it went. */
 function Before({ was }: { was: Was }) {
   const [room, setRoom] = useState(0);
+  const move = changed(was);
   return (
-    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ gap: space(2) }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(3), rowGap: space(1) }}>
-        <View style={{ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space(2) }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: was.right ? MARK.right : MARK.wrong }} />
-          <View style={{ flexShrink: 1, minWidth: 0 }}>
-            <RubyText text={`${was.line}  ${was.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
-          </View>
-        </View>
-        <ColourMark of={was} />
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ gap: space(2), paddingLeft: space(3), borderLeftWidth: 3, borderLeftColor: was.right ? learned.green : learned.red }}>
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <RubyText text={`${was.line}  ${was.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
       </View>
+      {move ? <ChangeChip from={move.from} to={move.to} big /> : <ColourMark of={was} />}
       {was.pitch ? <PitchSteps phrases={was.pitch} ink={ink(was)} label={T.pitch} room={room} size={14} /> : null}
     </View>
   );
 }
 
+/** One exchange: his answer over what came back, with a rule beside it in the colour of how it went. */
 function Row({ x, replay }: { x: Exchange; replay: ReactNode }) {
+  const how = x.mine ? verdictOf(x.verdict) : null;
   return (
-    <View style={{ gap: space(1), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line }}>
-      {x.mine ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: MARK[x.verdict] ?? color.dim }} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <RubyText text={x.mine} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
+    <Tip tip={how ? T.result[how] : null} tint={false} style={({ hovered }) => ({ flexDirection: "row", gap: space(3), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line, backgroundColor: hovered ? color.surface : "transparent" })}>
+      <View style={{ width: 3, borderRadius: 1.5, backgroundColor: how ? RESULT[how] : "transparent" }} />
+      <View style={{ flex: 1, minWidth: 0, gap: space(1) }}>
+        {x.mine ? <RubyText text={x.mine} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} /> : null}
+        {x.his ? (
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <RubyText text={x.his} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} />
+            </View>
+            <View style={{ marginTop: -space(2.5), marginBottom: -space(2), marginRight: -space(2) }}>{replay}</View>
           </View>
+        ) : null}
+      </View>
+    </Tip>
+  );
+}
+
+/** What was said in the session, newest first, under its heading and the score so far. */
+function Transcript({ said, right, missed, replay }: { said: Exchange[]; right: number; missed: number; replay: (x: Exchange) => ReactNode }) {
+  return (
+    <View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: space(4) }}>
+        <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.said}</Text>
+        <View style={{ flexDirection: "row", gap: space(4) }}>
+          <Score n={right} label={T.right} ink={learned.green} />
+          <Score n={missed} label={T.missed} ink={learned.red} />
         </View>
-      ) : null}
-      {x.his ? (
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <RubyText text={x.his} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} />
-          </View>
-          <View style={{ marginTop: -space(2.5), marginBottom: -space(2), marginRight: -space(2) }}>{replay}</View>
+      </View>
+      {said.map((x) => (
+        <Row key={x.key} x={x} replay={x.his ? replay(x) : null} />
+      ))}
+    </View>
+  );
+}
+
+/** The session before: when and how long, right and missed in their colours, and every word that changed colour. */
+function Recap({ last }: { last: Last }) {
+  const when = last.at ? T.recap.when(dayLabel(last.at), clock(last.at)) : "";
+  const long = last.seconds ? T.recap.minutes(Math.round(last.seconds / 60)) : "";
+  return (
+    <View style={{ gap: space(4), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: space(4), rowGap: space(2) }}>
+        <View style={{ gap: space(0.5) }}>
+          <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{T.last}</Text>
+          {when || long ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{[when, long].filter(Boolean).join(S.glance.practice.sep)}</Text> : null}
+        </View>
+        <View style={{ flexDirection: "row", gap: space(4) }}>
+          <Score n={last.right} label={T.right} ink={learned.green} />
+          <Score n={last.missed} label={T.missed} ink={learned.red} />
+        </View>
+      </View>
+      {last.moved.length ? (
+        <View style={{ gap: space(2) }}>
+          {last.moved.map((m) => (
+            <View key={`${m.word} ${m.from}`} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(1.5) }}>
+              <View style={{ flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: space(2) }}>
+                <RubyText text={m.word} known={m.reading && m.reading !== m.word ? [[m.word, m.reading]] : []} style={{ color: color.text, fontFamily: font.medium, ...type.title }} />
+                <Text numberOfLines={1} style={{ flexShrink: 1, color: color.sub, fontFamily: font.regular, ...type.sub }}>{m.meaning}</Text>
+              </View>
+              <ChangeChip from={m.from} to={m.to} />
+            </View>
+          ))}
         </View>
       ) : null}
     </View>
   );
 }
 
-function Chip({ colour, n, on, onPress }: { colour: Colour; n: number; on: boolean; onPress: () => void }) {
+/** All his words as one bar, each colour a segment sized by its count, the segment a tap that shows that colour's list. */
+function WordBar({ words, picked, onPick }: { words: Words; picked: Colour; onPick: (colour: Colour) => void }) {
+  const [room, setRoom] = useState(0);
+  const widths = shares(COLOURS.map((c) => words.by[c].length), room - space(1) * (COLOURS.length - 1), 52);
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on }}
-      style={({ pressed }) => ({
-        minHeight: 44,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space(1.5),
-        paddingHorizontal: space(2.25),
-        borderRadius: radius.control,
-        borderWidth: 1,
-        borderColor: on ? DOT[colour] : color.raised,
-        backgroundColor: pressed ? color.press : color.raised,
-      })}
-    >
-      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DOT[colour] }} />
-      <Text style={{ color: on ? color.text : color.sub, fontFamily: font.medium, ...type.body }}>{T.colour[colour]}</Text>
-      <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{n}</Text>
-    </Pressable>
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ flexDirection: "row", gap: space(1) }}>
+      {room
+        ? COLOURS.map((one, i) => {
+            const n = words.by[one].length;
+            const on = one === picked;
+            const name = `${T.colour[one]} ${n}`;
+            return (
+              <Tip
+                key={one}
+                onPress={() => onPick(one)}
+                selected={on}
+                label={name}
+                tip={name}
+                tint={false}
+                style={({ pressed, hovered }) => ({ width: widths[i], height: 44, justifyContent: "center", opacity: pressed || hovered ? 0.85 : 1 })}
+              >
+                <View style={{ height: on ? 32 : 24, justifyContent: "center", paddingHorizontal: space(2), borderRadius: 8, backgroundColor: DOT[one], borderWidth: on ? 2 : 0, borderColor: color.text }}>
+                  <Text numberOfLines={1} style={{ color: tone.ink, fontFamily: font.heavy, ...type.sub }}>
+                    {on && widths[i] > 96 ? name : String(n)}
+                  </Text>
+                </View>
+              </Tip>
+            );
+          })
+        : null}
+    </View>
   );
 }
 
 /** One word, and how many of the separate days to green it has been right on. */
 const WordRow = memo(function WordRow({ w, colour, need }: { w: Word; colour: Colour; need: number }) {
+  const bars = colour === "yellow" || colour === "red";
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(3), paddingVertical: space(2.5), borderBottomWidth: 1, borderBottomColor: color.line }}>
+    <Tip
+      tip={bars ? S.practice.io.wordDays(w.days, need) : T.colour[colour]}
+      tint={false}
+      style={({ hovered }) => ({ flexDirection: "row", alignItems: "center", gap: space(3), paddingVertical: space(2.5), paddingLeft: space(3), borderBottomWidth: 1, borderBottomColor: color.line, backgroundColor: hovered ? color.surface : "transparent" })}
+    >
+      <View style={{ position: "absolute", left: 0, top: space(2.5), bottom: space(2.5), width: 3, borderRadius: 1.5, backgroundColor: DOT[colour] }} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <RubyText text={w.word} known={w.ruby} style={{ color: color.text, fontFamily: font.medium, ...type.title }} />
       </View>
       <Text style={{ flex: 1, minWidth: 0, color: color.sub, fontFamily: font.regular, ...type.body }}>{w.meaning}</Text>
-      {colour === "yellow" || colour === "red" ? (
+      {bars ? (
         <View style={{ flexDirection: "row", gap: space(1) }} accessibilityLabel={`${w.days}/${need}`}>
           {Array.from({ length: need }, (_, i) => (
             <View key={i} style={{ width: 6, height: 14, borderRadius: 3, backgroundColor: i < w.days ? DOT[colour] : color.line }} />
           ))}
         </View>
       ) : null}
-    </View>
+    </Tip>
   );
 });
 
@@ -295,6 +437,7 @@ export default function PracticeRoom() {
     p?.session?.open?.id ?? null,
     { open: voice.auto, cancel: voice.cancel },
   );
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
   const replayButton = (key: string, text: string, persona: string | null | undefined, plain = false) =>
     can.say ? <ReplayButton plain={plain} playing={replaying && replay.key === key} failed={replay.failed && replay.key === key} onPress={() => replay.tap(key, text, persona ?? p?.session?.persona ?? who ?? null)} /> : null;
   const submit = () => {
@@ -370,17 +513,72 @@ export default function PracticeRoom() {
   const again = on?.tone && !on.tone.result ? on.tone : null;
   const size = open ? bigSize(open.big) : 0;
   const said = on ? exchanges(withLive(on.lines, s.practiceLive)) : [];
-  const score = on ?? p?.last ?? null;
   // An open question hides the words, whose meanings would answer it.
   const shown = open ? null : words;
   const colour = picked ?? (shown ? firstColour(shown) : "green");
+  const language = p?.language ?? null;
+  const target = targetLabel(language);
+  const tonePlay = (tone: Tone): TonePlay | undefined =>
+    can.say && (tone.take || tone.model)
+      ? { playing: replaying ? replay.key : null, play: (which, mora) => replay.sound(toneKey(tone, which, mora), () => ears.clip(which, which === "take" ? tone.take : tone.model, mora)) }
+      : undefined;
+  const plainBig = open ? stepsSpell(open) && !again : false;
+  const transcript = on && said.length > 0 ? <Transcript said={said} right={on.right} missed={on.missed} replay={(x) => replayButton(x.key, x.his, x.persona, true)} /> : null;
+  // Wide, a session takes both halves: the question on the left, what was said on the right in the place of the chat. A question
+  // he asks about the language is answered in the chat, so asking hands the right half back to it.
+  const wide = split && on != null && focused && !ask;
+  const sideShown = wide && on ? (transcript ?? <Transcript said={[]} right={on.right} missed={on.missed} replay={() => null} />) : null;
+  const sideKey = wide ? `${said.length}:${said[0]?.key}:${said[0]?.his.length}:${on?.right}:${on?.missed}:${replay.key}:${replay.failed}` : "";
+  useEffect(() => {
+    practiceSide.set(sideShown ? <SidePane>{sideShown}</SidePane> : null);
+  }, [sideKey]);
+  useEffect(() => () => practiceSide.set(null), []);
+
+  // The browser's keys: Enter answers, H asks for a hint, Space held down holds the microphone open.
+  const keysOn = WEB && focused && open != null && !ask && on?.asking === true;
+  const keyed = useRef({ submit, hint: () => void answer(HINT), mic: () => (auto.used(), replay.drop(), voice.press()), phase: voice.mic.phase, draft });
+  keyed.current = { submit, hint: () => void answer(HINT), mic: () => (auto.used(), replay.drop(), voice.press()), phase: voice.mic.phase, draft };
+  useEffect(() => {
+    if (!keysOn) return;
+    const typingIn = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || typingIn(e)) return;
+      const k = keyed.current;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (k.draft.trim()) k.submit();
+        else field.current?.focus();
+      } else if (e.key === "h" || e.key === "H") {
+        e.preventDefault();
+        k.hint();
+      } else if (e.key === " " && !e.repeat) {
+        e.preventDefault();
+        if (k.phase === "ready" || k.phase === "refused") k.mic();
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key !== " " || typingIn(e)) return;
+      e.preventDefault();
+      if (keyed.current.phase === "listening") keyed.current.mic();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [keysOn]);
 
   return (
+    <MarkWords.Provider value={false}>
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, dock.lift]}>
       <MenuLayer dock={dock} side={space(3.5)}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
       <MoodBlock
-        mood={{ ...m, headline: S.rooms.practice }}
+        mood={{ ...m, headline: roomTitle(language) }}
         label={S.state[now]}
         height={118}
         inset={insets.top}
@@ -389,7 +587,12 @@ export default function PracticeRoom() {
       />
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(1), paddingBottom: space(2) }}>
         <IoSwitches io={io} can={can} flip={flipPracticeIo} />
-        {on ? <Button label={T.stop} onPress={stop} disabled={busy} /> : p ? <Button label={T.start} strong onPress={() => void start()} disabled={busy} /> : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+          <RoundButton label={T.settings} onPress={() => router.push("/practice-settings")}>
+            {(tint) => <Sliders ink={tint} />}
+          </RoundButton>
+          {on ? <Button label={T.stop} onPress={stop} disabled={busy} /> : p ? <Button label={T.start} strong onPress={() => void start()} disabled={busy} /> : null}
+        </View>
       </View>
       <FlatList
         style={{ flex: 1 }}
@@ -406,17 +609,27 @@ export default function PracticeRoom() {
                 </Pressable>
               ) : null}
               {open ? (
-                <View style={{ gap: space(1), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
-                    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(1) }}>
-                      <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{T.ask[open.ask]}</Text>
-                      <ColourMark of={open} />
+                <View style={{ borderRadius: radius.card, backgroundColor: color.raised }}>
+                  {open.colour ? <View accessible accessibilityLabel={T.colour[open.colour]} style={{ height: 6, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, backgroundColor: DOT[open.colour] }} /> : null}
+                  <View style={{ gap: space(1), padding: space(5), paddingTop: open.colour ? space(3.5) : space(5) }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: space(1.5) }}>
+                      {on ? <Pips session={on} /> : null}
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(1) }}>
+                        <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{askLabel(open.ask, language)}</Text>
+                        <ColourMark of={open} />
+                      </View>
                     </View>
+                    {on?.asking ? (
+                      <RoundButton label={T.askThis} on={ask} onPress={() => setAsk(!ask)}>
+                        {(tint) => <Question ink={tint} />}
+                      </RoundButton>
+                    ) : null}
                     {open.question ? replayButton(`open:${open.id}`, open.question, null) : null}
                   </View>
                   <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space(5), rowGap: space(3) }}>
                     <View style={{ flexShrink: 1, minWidth: 0 }}>
-                      <RubyText text={open.big} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
+                      <RubyText text={open.big} known={plainBig ? [] : undefined} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
                     </View>
                     {open.pitch && !again ? (
                       <View style={{ flexShrink: 1, paddingBottom: space(2) }}>
@@ -427,7 +640,7 @@ export default function PracticeRoom() {
                   {open.small ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{open.small}</Text> : null}
                   {again ? (
                     <View style={{ paddingTop: space(3) }}>
-                      <ToneGraph tone={again} ink={ink(open)} />
+                      <ToneGraph tone={again} ink={ink(open)} target={target} play={tonePlay(again)} />
                     </View>
                   ) : null}
                   {on && !on.asking ? (
@@ -435,9 +648,10 @@ export default function PracticeRoom() {
                       <Button label={T.resume} strong onPress={() => void start()} disabled={busy} />
                     </View>
                   ) : null}
+                  </View>
                 </View>
               ) : null}
-              {on?.tone?.result ? <Told tone={on.tone} /> : null}
+              {on?.tone?.result ? <Told tone={on.tone} target={target} play={tonePlay(on.tone)} /> : null}
               {on?.was ? <Before was={on.was} /> : null}
               {on && !open && !on.asking ? (
                 <View style={{ flexDirection: "row" }}>
@@ -445,22 +659,8 @@ export default function PracticeRoom() {
                 </View>
               ) : null}
               {p && !on && !p.last ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{T.empty}</Text> : null}
-              {(on ? said.length > 0 : p?.last) ? (
-                <View>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: space(4) }}>
-                    <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{on ? T.said : T.last}</Text>
-                    {score ? (
-                      <View style={{ flexDirection: "row", gap: space(4) }}>
-                        <Score n={score.right} label={T.right} />
-                        <Score n={score.missed} label={T.missed} />
-                      </View>
-                    ) : null}
-                  </View>
-                  {said.map((x) => (
-                    <Row key={x.key} x={x} replay={x.his ? replayButton(x.key, x.his, x.persona, true) : null} />
-                  ))}
-                </View>
-              ) : null}
+              {!on && p?.last ? <Recap last={p.last} /> : null}
+              {wide ? null : transcript}
             {shown?.off.length ? (
               <View>
                 <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.tone.words}</Text>
@@ -477,11 +677,7 @@ export default function PracticeRoom() {
             {shown ? (
               <View style={{ gap: space(2), paddingBottom: space(1) }}>
                 <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.words}</Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1.5) }}>
-                  {COLOURS.map((one) => (
-                    <Chip key={one} colour={one} n={shown.by[one].length} on={one === colour} onPress={() => setPicked(one)} />
-                  ))}
-                </View>
+                <WordBar words={shown} picked={colour} onPick={setPicked} />
               </View>
             ) : null}
           </View>
@@ -490,19 +686,15 @@ export default function PracticeRoom() {
       />
       <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2) }, dock.bar]}>
         {talkHere ? <RoomTalk section={section} open={talkOpen} seeing={focused} share={typing ? 0.16 : 0.45} onOpen={() => setTalk(true)} onClose={() => setTalk(false)} /> : null}
-        {open ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space(2) }}>
-            <ModeSwitch ask={ask} onChange={setAsk} />
-            {!ask ? (
-              <View style={{ flexDirection: "row", gap: space(2) }}>
-                <Button label={T.hint} onPress={() => void answer(HINT)} disabled={busy} />
-                <Button label={T.unknown} onPress={() => void answer(UNKNOWN)} disabled={busy} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
         {open && !ask ? (
           <AnswerBar
+            field={field}
+            aside={
+              <>
+                <DotButton label={T.hint} dot={learned.yellow} tip={WEB ? T.keyed(T.hint, T.keys.hint) : undefined} onPress={() => void answer(HINT)} disabled={busy} />
+                <DotButton label={T.unknown} dot={learned.red} tip={T.unknown} onPress={() => void answer(UNKNOWN)} disabled={busy} />
+              </>
+            }
             draft={draft}
             onDraft={setDraft}
             onSend={submit}
@@ -523,10 +715,23 @@ export default function PracticeRoom() {
             }}
           />
         ) : (
-          <Composer section={section} placeholder={T.io.askPlaceholder} place={place} onSent={asked} />
+          <Composer section={section} placeholder={askAbout(language)} place={place} onSent={asked} />
         )}
       </Animated.View>
       </MenuLayer>
     </Animated.View>
+    </MarkWords.Provider>
+  );
+}
+
+/** The right half of a wide screen while a session runs: what was said, scrolling on its own. */
+function SidePane({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <MarkWords.Provider value={false}>
+      <ScrollView style={{ flex: 1, backgroundColor: color.bg }} contentContainerStyle={{ paddingHorizontal: space(6), paddingTop: insets.top + space(6), paddingBottom: space(8), maxWidth: 760, width: "100%", alignSelf: "center" }}>
+        {children}
+      </ScrollView>
+    </MarkWords.Provider>
   );
 }

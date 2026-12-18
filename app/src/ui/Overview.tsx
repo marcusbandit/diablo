@@ -16,10 +16,12 @@ import { useChosenPersona } from "../persona";
 import { BarButton, Face } from "../MoodBlock";
 import { S } from "../strings";
 import { board, boardLine, stack } from "../tasks";
-import { color, font, radius, space, type } from "../tokens";
+import { color, font, learned, radius, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
 import { costText, stillToday } from "../usage";
 import { useGlance } from "../useGlance";
+import { glanceOf } from "../practiceWords";
+import { usePracticeWords } from "../usePracticeWords";
 import { useNow } from "../useNow";
 import { useUpdate } from "../useUpdate";
 import { useWhatChanged } from "../useWhatChanged";
@@ -38,12 +40,13 @@ const TWO_COLUMNS = 640;
 type Glyph = (p: { ink: string }) => ReactNode;
 
 /** One line of the drawer: a section's icon and name, and what it holds right now on the right. */
-function Row({ icon: Icon, label, value, onPress, strong }: { icon: Glyph; label: string; value?: string | null; onPress: () => void; strong?: boolean }) {
+function Row({ icon: Icon, label, value, onPress, strong, inks }: { icon: Glyph; label: string; value?: string | null; onPress: () => void; strong?: boolean; inks?: { text: string; ink: string }[] }) {
+  const said = inks?.length ? inks.map((p) => p.text).join(S.glance.practice.sep) : value;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={value ? `${label}, ${value}` : label}
+      accessibilityLabel={said ? `${label}, ${said}` : label}
       style={({ pressed }) => ({ minHeight: 50, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(4), borderRadius: radius.field, backgroundColor: pressed ? color.press : "transparent" })}
     >
       <View style={{ flexShrink: 0 }}>
@@ -52,7 +55,16 @@ function Row({ icon: Icon, label, value, onPress, strong }: { icon: Glyph; label
       <Text numberOfLines={1} style={{ flexGrow: 1, flexShrink: 0, color: color.text, fontFamily: font.body, fontWeight: "500", ...type.row }}>
         {label}
       </Text>
-      {value ? (
+      {inks?.length ? (
+        <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: color.dim, fontFamily: font.body, ...type.sub, ...tabular }}>
+          {inks.map((p, i) => (
+            <Text key={i}>
+              {i ? S.glance.practice.sep : ""}
+              <Text style={{ color: p.ink }}>{p.text}</Text>
+            </Text>
+          ))}
+        </Text>
+      ) : value ? (
         <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: strong ? color.attention : color.dim, fontFamily: font.body, ...type.sub, ...tabular }}>
           {value}
         </Text>
@@ -92,6 +104,10 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const s = useEngine((x) => x);
   const asks = useAsks();
   const glance = useGlance();
+  const learning = glanceOf(usePracticeWords());
+  const practiceInks = learning
+    ? [...(learning.red ? [{ text: S.glance.practice.red(learning.red), ink: learned.red }] : []), ...(learning.yellow ? [{ text: S.glance.practice.yellow(learning.yellow), ink: learned.yellow }] : [])]
+    : undefined;
   const update = useUpdate();
   const assistLeft = useAssistLeft();
   const who = useChosenPersona();
@@ -159,7 +175,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
       )}
       <Row icon={Cutlery} label={S.rooms.meals} onPress={() => go("/meals")} />
       <Row icon={Dumbbell} label={S.rooms.workout} onPress={() => go("/workout")} />
-      <Row icon={Torii} label={S.rooms.practice} onPress={() => go("/practice")} />
+      <Row icon={Torii} label={S.rooms.practice} inks={practiceInks} onPress={() => go("/practice")} />
       <Row icon={Calendar} label={S.rooms.calendar} onPress={() => go("/calendar")} />
     </View>
   );

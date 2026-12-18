@@ -305,3 +305,19 @@ export const Sliders = ({ ink }: { ink: string }) => (
       <Circle cx={9.5} cy={16.5} r={2.5} />
   </Glyph>
 );
+
+/** A question mark in a ring, for asking about the open question. */
+export const Question = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M9.500 9.500a2.600 2.600 0 1 1 3.600 2.400c-.700.300-1.100.900-1.100 1.600v.500" />
+      <Path d="M12 16.900v.1" />
+  </Glyph>
+);
+
+/** A triangle pointing right, for playing a recording. */
+export const Play = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M8 5.500v13l10.500-6.500Z" fill={ink} />
+  </Glyph>
+);

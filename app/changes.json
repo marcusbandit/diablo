@@ -1,4 +1,11 @@
 {
+  "0.77.0": [
+    "Practice cards wear the word's colour, a dot per question",
+    "A word moving up a colour gets its own chip",
+    "Hear your try next to the model, and tap a kana to hear it",
+    "A recap after each session, and a Practice settings page",
+    "Your words are underlined in chat, and can be added there"
+  ],
   "0.76.0": [
     "Places now come as a map with a card for each one",
     "Tap a card or a pin and the other lights up",

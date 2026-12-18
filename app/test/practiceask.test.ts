@@ -47,7 +47,8 @@ describe("a question about Japanese", () => {
   test("never takes him off the practice page, where its answer shows", async () => {
     const page = await Bun.file(new URL("../app/practice.tsx", import.meta.url)).text();
     expect(page).not.toContain("openTalk");
-    expect(page).not.toMatch(/router\.(push|navigate)/);
+    // The one page it opens is its own settings, from their button.
+    expect(page.replace('router.push("/practice-settings")', "")).not.toMatch(/router\.(push|navigate)/);
     expect(page).toMatch(/<RoomTalk section=\{section\}/);
     expect(page).toMatch(/<Composer section=\{section\}/);
   });

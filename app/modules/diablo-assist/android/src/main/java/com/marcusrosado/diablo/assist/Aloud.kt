@@ -28,8 +28,9 @@ object Aloud {
 
   enum class Heard { PLAYED, STOPPED, FAILED }
 
-  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. */
-  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long, private var over: ((Heard) -> Unit)? = null) {
+  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. clip is a hub path whose wav is
+   * played in place of the words, such as a practice recording. */
+  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long, private var over: ((Heard) -> Unit)? = null, val clip: String? = null) {
     internal var made: Made? = null
     internal var making = false
     internal val again = over != null
@@ -219,6 +220,7 @@ object Aloud {
 
   /** The clip for a reply, or null when it has no words to say. Blocks. */
   private fun make(app: Context, reply: Reply): Made? {
+    reply.clip?.let { return Made(HubLink.getBytes(app, it, readMs = 15_000), "", "all") }
     val words = Spoken.words(reply.text)
     if (words.isEmpty()) return null
     if (reply.again || Spoken.readWhole(words)) return Made(clip(app, words, reply), words, "all")

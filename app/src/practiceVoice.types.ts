@@ -21,6 +21,8 @@ export type Ears = {
   can: Can;
   say: (text: string, persona: string | null) => void;
   replay: (text: string, persona: string | null) => Promise<Played>;
+  /** Plays a practice recording from the hub: the model reading of a line or his own try, cut to one mora when given. */
+  clip: (which: "model" | "take", key: string, mora?: number) => Promise<Played>;
   hush: () => void;
   saying: { subscribe: (fn: () => void) => () => void; get: () => boolean };
   allowed: () => Promise<Allowed>;
