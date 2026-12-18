@@ -20,11 +20,10 @@ export function replayer(deps: ReplayDeps) {
     listeners.forEach((fn) => fn());
   };
 
-  const start = (key: string | null, text: string, persona: string | null, reopen: boolean) => {
+  const start = (key: string | null, play: () => Promise<Played>, reopen: boolean) => {
     const mine = ++run;
     set({ key, failed: false, reopen });
-    void deps
-      .play(text, persona)
+    void play()
       .catch((): Played => "failed")
       .then((how) => {
         if (mine !== run) return;
@@ -46,14 +45,19 @@ export function replayer(deps: ReplayDeps) {
     },
     tap(key: string, text: string, persona: string | null) {
       if (now.key === key && !now.failed) return deps.hush();
-      start(key, text, persona, deps.pauseMic() || now.reopen);
+      start(key, () => deps.play(text, persona), deps.pauseMic() || now.reopen);
+    },
+    /** Like tap, for a sound that is no line of the coach: a tap on it while it plays stops it. */
+    sound(key: string, play: () => Promise<Played>) {
+      if (now.key === key && !now.failed) return deps.hush();
+      start(key, play, deps.pauseMic() || now.reopen);
     },
     take(text: string, persona: string | null) {
       if (!now.reopen) {
         drop();
         return false;
       }
-      start(null, text, persona, true);
+      start(null, () => deps.play(text, persona), true);
       return true;
     },
     shut() {

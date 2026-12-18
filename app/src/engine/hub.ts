@@ -287,6 +287,30 @@ export class Hub {
     return this.call("POST", "/v1/japanese/word", { surface, reading, lemma });
   }
 
+  /** The practice settings with what each can be, read by readPracticeSettings(). */
+  practiceSettings(): Promise<unknown> {
+    return this.call("GET", "/v1/coach/settings");
+  }
+
+  /** Changes some of the practice settings; the hub answers with all of them. */
+  setPracticeSettings(change: Record<string, unknown>): Promise<unknown> {
+    return this.call("PUT", "/v1/coach/settings", change);
+  }
+
+  /** Puts a word met elsewhere into practice, as a new word. */
+  async addPracticeWord(word: string, reading: string, meaning: string): Promise<boolean> {
+    const out = await this.call<{ ok?: boolean }>("POST", "/v1/coach/words/add", { word, reading, meaning });
+    return out.ok !== false;
+  }
+
+  /** A practice recording as a wav: the model reading of a line or his own try (GET /v1/coach/model|take/{key}), cut to one mora when given. */
+  async practiceClip(which: "model" | "take", key: string, mora?: number): Promise<ArrayBuffer> {
+    const query = mora == null ? "" : `?mora=${mora}`;
+    const response = await this.fetchFn(`${this.base}/v1/coach/${which}/${enc(key)}${query}`, { headers: this.headers(true, false) });
+    if (!response.ok) throw new HubError(response.status, `${which} ${response.status}`);
+    return response.arrayBuffer();
+  }
+
   /** A line in the voice of a persona, as a wav. */
   async speech(text: string, persona: string | null): Promise<ArrayBuffer> {
     const response = await this.fetchFn(`${this.base}/v1/speech`, {

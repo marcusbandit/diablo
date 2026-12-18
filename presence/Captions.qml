@@ -19,6 +19,7 @@ Item {
     property bool following: true
     property bool expressive: false   // the expression cues the voice was sent, between the words
     property var readings: null   // Furigana.qml: a line with kanji reads along with their readings over them
+    property bool practised: true // his practice words underlined, in a reply (not in his own words)
 
     readonly property int count: Cap.shownCount(root.lines, root.clock, root.lead)
     readonly property int current: root.count - 1
@@ -154,6 +155,8 @@ Item {
                         plain: line.whole
                         text: line.text
                         readings: root.readings
+                        practised: root.practised
+                        style: root.style
                         marked: line.word
                         parts: JSON.parse(line.split)
                         markColor: root.style.speaking

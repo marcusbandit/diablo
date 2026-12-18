@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import QtMultimedia
 import "place.js" as Place
 import "cues.js" as Cues
+import "practice.js" as Practice
 
 // One thing Diablo shows: a title, an optional big figure, and a few short lines.
 Rectangle {
@@ -24,6 +25,7 @@ Rectangle {
     property real lipsyncDelay: 0
     property var commands: null            // Commands.qml, for the code blocks he can run
     property var readings: null            // Furigana.qml, the readings over any kanji
+    property var coach: null               // Coach.qml, the practice session as the hub sees it
     property bool labelled: false
     property int size: card.style.body
     // A card the pointer passes through has no way to be closed, and goes by itself.
@@ -45,6 +47,11 @@ Rectangle {
     readonly property string persona: card.info.persona ?? ""
     // What he shows, not says, takes a colour of its own: the one asked for, else its title's.
     readonly property color accent: card.persona !== "" ? card.style.quiet : card.style.accent(card.info.color, card.style.turnOf(card.info.title ?? ""))
+    // The practice card wears the colour of the word it asks about, along its top, and its title is the language.
+    readonly property bool practising: card.info.kind === "practice"
+    readonly property string wordColour: card.practising ? card.info.practice?.colour ?? "" : ""
+    readonly property color band: ({ green: card.style.ok, yellow: card.style.warn, red: card.style.fail, new: card.style.fresh })[card.wordColour] ?? "transparent"
+    readonly property string title: card.practising ? Practice.title(card.info.practice?.language ?? card.coach?.language ?? null, card.info.title ?? "") : card.info.title ?? ""
 
     width: style.cardWidth
     implicitHeight: column.implicitHeight + 36
@@ -65,6 +72,30 @@ Rectangle {
 
             PathSvg {
                 path: Place.g2Path(card.width, card.height, card.style.radius, card.sharp, 0.5, undefined, undefined, card.round)
+            }
+        }
+    }
+
+    // The band in the word's colour: the top of the card's own shape, so it follows the rounded corners.
+    Item {
+        z: -1
+        visible: card.wordColour !== ""
+        width: parent.width
+        height: 5
+        clip: true
+
+        Shape {
+            width: card.width
+            height: card.height
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                fillColor: card.band
+                strokeWidth: -1
+
+                PathSvg {
+                    path: Place.g2Path(card.width, card.height, card.style.radius, card.sharp, 0.5, undefined, undefined, card.round)
+                }
             }
         }
     }
@@ -190,9 +221,9 @@ Rectangle {
 
         Text {
             width: parent.width - (closer.visible ? 28 : 0) - (cueChip.visible ? cueChip.width + 8 : 0)
-            text: (card.info.title ?? "").toUpperCase() + (card.spokenBy ? "   " + (card.info.voice?.dropped ? "Cues not spoken" : card.spokenBy) : "")
+            text: card.title.toUpperCase() + (card.spokenBy ? "   " + (card.info.voice?.dropped ? "Cues not spoken" : card.spokenBy) : "")
             visible: text.length > 0
-            color: card.style.shade(card.accent, card.persona, 0.7)
+            color: card.practising ? card.style.text : card.style.shade(card.accent, card.persona, 0.7)
             font.family: card.style.family
             font.pixelSize: card.style.caption - 1
             font.letterSpacing: 0.8
@@ -217,6 +248,7 @@ Rectangle {
             sourceComponent: PracticeCard {
                 style: card.style
                 readings: card.readings
+                coach: card.coach
                 info: card.info.practice ?? ({})
                 spoken: card.spoken
             }
@@ -300,6 +332,7 @@ Rectangle {
             height: implicitHeight
             visible: card.voiced
             style: card.style
+            practised: !card.mine
             readings: card.info.growing ? null : card.readings
             lines: card.info.said ?? []
             until: card.info.until ?? 0
@@ -316,6 +349,8 @@ Rectangle {
                 width: column.width
                 text: modelData
                 readings: card.readings
+                practised: card.persona !== "" && !card.mine
+                style: card.style
                 color: card.style.text
                 family: card.style.family
                 size: card.size

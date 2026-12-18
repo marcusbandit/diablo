@@ -67,6 +67,13 @@ function lookUp(cut: Cut): Promise<Detail | null> {
   return call;
 }
 
+/** Keeps what is now known of a word, such as its standing once it was added to practice, for every card that opens it. */
+export function remember(cut: Cut, detail: Detail) {
+  known.set(keyOf(cut), detail);
+  changed.forEach((fn) => fn(keyOf(cut), detail));
+}
+const changed = new Set<(key: string, detail: Detail) => void>();
+
 /** What the hub knows of a word: loading, then its reading, pitch and meaning. A word the hub cannot be asked about still has what the text gave it. */
 export function useDetail(cut: Cut): Looked {
   const bare: Detail = { surface: cut.surface, reading: cut.reading, lemma: cut.lemma, meaning: null, pitch: null };
@@ -74,6 +81,12 @@ export function useDetail(cut: Cut): Looked {
     const have = known.get(keyOf(cut));
     return have ? { status: "ready", detail: have } : { status: "loading", detail: bare };
   });
+  useEffect(() => {
+    const mine = keyOf(cut);
+    const follow = (key: string, detail: Detail) => key === mine && setGot({ status: "ready", detail });
+    changed.add(follow);
+    return () => void changed.delete(follow);
+  }, [cut.surface, cut.reading, cut.lemma]);
   useEffect(() => {
     let live = true;
     void lookUp(cut)

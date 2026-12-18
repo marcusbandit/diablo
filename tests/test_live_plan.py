@@ -156,9 +156,9 @@ def test_it_scrolls_to_a_step_that_is_further_down():
     assert made.eye.sought == [(("Norwegian",), None)] and made.pressed == ["Norwegian"]
 
 
-def test_two_by_that_name_get_numbers():
-    made = Talks(thing("Edit", box=(10, 10, 50, 20)), thing("Edit", box=(10, 90, 50, 20))).say("change the thing").wait(0.7).write(click("Edit")).wait(0.2)
-    assert made.pressed == [] and made.ring.now[0] == "ties"
+def test_two_by_that_name_the_first_is_pressed_for_him():
+    made = Talks(thing("Edit", box=(10, 10, 50, 20)), thing("Edit", box=(10, 90, 50, 20))).say("change the thing").wait(0.7).write(click("Edit")).wait(0.5)
+    assert made.pressed == ["Edit"] and made.eye.boxes == [[10, 10, 50, 20]]
 
 
 def test_the_likeliest_name_counts_first_and_a_whole_one_before_a_part():

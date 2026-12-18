@@ -790,6 +790,8 @@ Item {
                                 markdown: !line.mine
                                 text: line.body
                                 readings: history.readings
+                                practised: !line.mine
+                                style: history.style
                                 color: line.mine ? history.style.strong : history.style.text
                                 linkColor: history.style.listening
                                 family: history.style.family

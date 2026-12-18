@@ -473,10 +473,31 @@ export const S = {
   practice: {
     ask: {
       mean: "What does this mean?",
-      repeat: "Say it after me",
-      say: "Say in Japanese",
+      repeat: "Repeat after me",
+      say: "Say it in Japanese",
       reply: "Answer in Japanese",
     } as Record<string, string>,
+    /** The prompts that name the language, from its profile; ask above holds them for a hub that does not name it. */
+    askIn: { say: (name: string) => `Say it in ${name}`, reply: (name: string) => `Answer in ${name}` } as Record<string, (name: string) => string>,
+    askAbout: (name: string) => `Ask about ${name}`,
+    askThis: "Ask about this",
+    /** How each question of a session went, for the pips and the rule beside each answer. */
+    result: { right: "Right", help: "With help", missed: "Missed", now: "Now", later: "Still to come" } as Record<string, string>,
+    progress: (n: number, size: number | null) => (size ? `Question ${n} of ${size}` : `Question ${n}`),
+    /** One pip of a session, named by its question and how it went. */
+    pip: { right: (n: number) => `Question ${n}, right`, help: (n: number) => `Question ${n}, with help`, missed: (n: number) => `Question ${n}, missed` } as Record<string, (n: number) => string>,
+    moved: (from: string, to: string) => `${from} to ${to}`,
+    movedGreen: "Now green",
+    recap: {
+      when: (day: string, time: string) => `${day} ${time}`,
+      line: (when: string, long: string) => [when, long].filter(Boolean).join(", "),
+      minutes: (n: number) => (n < 1 ? "Under a minute" : n === 1 ? "1 min" : `${n} min`),
+      moved: "Changed colour",
+    },
+    settings: "Practice settings",
+    /** Hover titles on the browser, with the key that does the same. */
+    keyed: (label: string, key: string) => `${label} (${key})`,
+    keys: { answer: "Enter", hint: "H", hold: "Space" },
     right: "right",
     missed: "missed",
     start: "Start",
@@ -498,8 +519,13 @@ export const S = {
     tone: {
       kind: { "no fall": "Voice stayed up", fall: "Fell by mistake", early: "Fell too soon", late: "Fell too late", short: "Held too short", long: "Held too long", stress: "Beat pushed too hard" } as Record<string, string>,
       result: { better: "All right now", right: "All right now", closer: "Closer than before" } as Record<string, string>,
-      him: "Your voice",
-      target: "Tokyo target",
+      him: "Your pitch",
+      target: "Tokyo pitch",
+      targetOf: (standard: string) => `${standard} pitch`,
+      targetPlain: "Target pitch",
+      playTake: "Play yours",
+      playModel: "Play model",
+      playMora: (kana: string) => `Play ${kana}`,
       words: "Words to practise",
     },
     none: { green: "No green words yet, sir.", yellow: "No yellow words, sir.", red: "No red words, sir.", new: "No new words, sir." },
@@ -532,6 +558,12 @@ export const S = {
       wordNoReading: "Reading not known",
       wordPitch: "Pitch accent",
       wordLookupFailed: "Can't reach the hub",
+      wordPlay: "Play",
+      wordAdd: "Add to practice",
+      wordAdding: "Adding",
+      wordAdded: "Added",
+      wordAddFailed: "Could not add",
+      wordDays: (days: number, need: number) => `${days} of ${need} days`,
     },
   },
   ears: { label: "Listening", on: "On", talking: "On", trouble: "Stopped", off: "Off" },
@@ -546,6 +578,8 @@ export const S = {
     noReminders: "Nothing set",
     nothingToBuy: "Nothing to buy",
     toBuy: "to buy",
+    /** The practice row's glance: words still to learn, each count in its colour. */
+    practice: { red: (n: number) => `${n} red`, yellow: (n: number) => `${n} yellow`, sep: ", " },
     done: (n: number) => (n === 1 ? "One finished" : `${n} finished`),
     in: (time: string) => `in ${time}`,
     departed: "Departed",
@@ -841,6 +875,21 @@ export const S = {
     failed: (detail: string) => `Sign-in failed: ${detail}`,
   },
 
+  /** Practice settings, its own page reached from the practice room. */
+  practiceSettings: {
+    title: "Practice",
+    language: "Language",
+    level: "Level",
+    levelOf: (n: number, max: number) => `${n} of ${max}`,
+    length: "Session length",
+    lengthOf: (n: number) => (n ? `${n} questions` : "No limit"),
+    kinds: "Question types",
+    coach: "Practice at the desk",
+    mix: (name: string) => `${name} in everyday replies`,
+    offline: "Can't reach the hub.",
+    saveFailed: "Could not save",
+  },
+
   settings: {
     title: "Settings",
     app: "App",
@@ -860,7 +909,6 @@ export const S = {
     claudeFine: "Signed in",
     claudeNeeded: "Signed out",
     claudeOpen: "Sign in again",
-    coach: "Japanese practice",
     wake: "Wake by name",
     wakeOn: "Turn on",
     wakeStop: "Turn off",

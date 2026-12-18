@@ -205,8 +205,10 @@ function sameStyle(a, b) {
 // Each unit is {word, pieces: [{text, ruby, open, bold, italic, code, link}]}, `word` the index of
 // the word it starts in, the way the read-along captions count words: `parts`, which joined are the text, or
 // else what stands between its spaces. `open` is whether a reading wider than its base may reach over the plain
-// text on both sides of it.
-function layout(text, pairs, markdown, parts) {
+// text on both sides of it. With `whole` the characters of one of `parts` are held together, so a row breaks only
+// between words. `known` are his practice words, [{word, colour, meaning}] longest first (practice.js, known): a piece
+// inside one carries its index as `hit`, and the word is held together too.
+function layout(text, pairs, markdown, parts, whole, known) {
     const list = clean(pairs);
     let cursor = 0;
     let word = -1;
@@ -238,6 +240,7 @@ function layout(text, pairs, markdown, parts) {
             }
         }
         atoms.forEach((atom, k) => atom.open = k > 0 && k < atoms.length - 1 && atoms[k - 1].ruby === "" && atoms[k + 1].ruby === "");
+        hits(atoms, known);
         const units = [];
         let prev = null;
         for (const atom of atoms) {
@@ -251,11 +254,14 @@ function layout(text, pairs, markdown, parts) {
                 word += 1;
                 gap = false;
             }
+            atom.word = word;
             const unit = units.length ? units[units.length - 1] : null;
             const held = unit && prev && prev.kind !== "space" && (
                 (atom.kind === "latin" && prev.kind === "latin")
                 || (atom.ruby === "" && NO_START.indexOf(atom.text) >= 0)
-                || NO_END.indexOf(prev.text) >= 0);
+                || NO_END.indexOf(prev.text) >= 0
+                || (whole && ends.length > 0 && atom.word === prev.word)
+                || (atom.hit >= 0 && atom.hit === prev.hit && atom.from === prev.from));
             if (atom.kind === "space" && unit)
                 add(unit, atom);
             else if (held)
@@ -270,13 +276,60 @@ function layout(text, pairs, markdown, parts) {
 
 function piece(atom) {
     return { text: atom.text, ruby: atom.ruby, open: atom.ruby !== "" && atom.open, bold: atom.look.bold, italic: atom.look.italic, code: atom.look.code,
-        link: atom.look.link };
+        link: atom.look.link, hit: atom.hit >= 0 ? atom.hit : -1 };
 }
 
 function add(unit, atom) {
     const last = unit.pieces[unit.pieces.length - 1];
-    if (atom.ruby === "" && last.ruby === "" && sameStyle(last, atom.look))
+    if (atom.ruby === "" && last.ruby === "" && sameStyle(last, atom.look) && last.hit === (atom.hit >= 0 ? atom.hit : -1))
         last.text += atom.text;
     else
         unit.pieces.push(piece(atom));
+}
+
+// Marks the atoms of a paragraph that stand inside one of his practice words: `hit` is the word's index in `known`
+// and `from` where that stretch starts, so two of the same word side by side stay apart. Longer words are looked
+// for first and a character belongs to one word at most. A ruby base only partly inside a word is not marked.
+function hits(atoms, known) {
+    atoms.forEach(atom => atom.hit = -1);
+    if (!known || !known.length || !atoms.length)
+        return;
+    const starts = [];
+    let text = "";
+    for (const atom of atoms) {
+        starts.push(text.length);
+        text += atom.text;
+    }
+    const taken = new Array(text.length).fill(false);
+    known.forEach((entry, index) => {
+        const word = String(entry && entry.word || "");
+        if (!word)
+            return;
+        for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+            const end = at + word.length;
+            let free = true;
+            for (let c = at; c < end && free; c++)
+                free = !taken[c];
+            const inside = atoms.map((atom, k) => k).filter(k => starts[k] >= at && starts[k] + atoms[k].text.length <= end);
+            const covered = inside.reduce((sum, k) => sum + atoms[k].text.length, 0);
+            if (!free || covered !== word.length)
+                continue;
+            for (let c = at; c < end; c++)
+                taken[c] = true;
+            for (const k of inside) {
+                atoms[k].hit = index;
+                atoms[k].from = at;
+            }
+        }
+    });
+}
+
+// A line held together inside each of its words: a word joiner between every two characters of a word, so the line
+// breaks only where one word ends and the next starts. `parts` joined are the text; when they are not, the text
+// stays as it is.
+function joined(text, parts) {
+    text = String(text || "");
+    if (!parts || !parts.length || parts.join("") !== text)
+        return text;
+    return parts.map(part => Array.from(part).join("\u2060")).join("");
 }

@@ -30,6 +30,10 @@ describe("reading the words the hub cut", () => {
     expect(readDetail({ meaning: "  ", pitch: null, reading: "きのうほん" }, c)).toEqual({ surface: "昨日本", reading: "きのうほん", lemma: "昨日本", meaning: null, pitch: null });
     expect(readDetail({ meaning: "book", pitch: [{ moras: [["ほ", 1], ["ん", 0]], drop: false }] }, c)).toMatchObject({ meaning: "book", pitch: [{ moras: [["ほ", 1], ["ん", 0]], drop: false }] });
     expect(readDetail(null, c).meaning).toBeNull();
+    expect(readDetail({ meaning: "book" }, c)).not.toHaveProperty("practice");
+    expect(readDetail({ practice: null }, c).practice).toBeNull();
+    expect(readDetail({ practice: { colour: "red", days: 1.2, need: 3 } }, c).practice).toEqual({ colour: "red", days: 1, need: 3 });
+    expect(readDetail({ practice: { colour: "blue" } }, c).practice).toBeNull();
   });
 
   test("Japanese script is told from the rest", () => {

@@ -62,6 +62,20 @@ describe("the hub calls of practice by voice and of the word popup", () => {
     const known = cuts.find((c) => c.surface === "天気")!;
     expect(readDetail(await hub.japaneseWord(known.surface, known.reading, known.lemma), known)).toMatchObject({ meaning: "weather", reading: "てんき", pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }] });
     const bare = { at: 0, end: 1, surface: "猫", lemma: "猫", reading: "ねこ", kind: "word" as const };
-    expect(readDetail(await hub.japaneseWord("猫", "ねこ", "猫"), bare)).toEqual({ surface: "猫", reading: "ねこ", lemma: "猫", meaning: null, pitch: null });
+    expect(readDetail(await hub.japaneseWord("猫", "ねこ", "猫"), bare)).toEqual({ surface: "猫", reading: "ねこ", lemma: "猫", meaning: null, pitch: null, practice: null });
+    expect(readDetail(await hub.japaneseWord(known.surface, known.reading, known.lemma), known).practice).toEqual({ colour: "yellow", days: 2, need: 3 });
   });
+});
+
+test("the practice hub calls: settings read and change, a word is added, recordings come as wavs", async () => {
+  const fake = new FakeHub();
+  const hub = new Hub(fake.base, "tok-known", fetch);
+  expect(await hub.practiceSettings()).toMatchObject({ level: { value: 2 }, coach: false });
+  expect(await hub.setPracticeSettings({ coach: true, length: 0 })).toMatchObject({ coach: true, length: { value: 0 } });
+  expect(await hub.addPracticeWord("猫", "ねこ", "cat")).toBe(true);
+  expect(fake.coach.added).toEqual([{ word: "猫", reading: "ねこ", meaning: "cat" }]);
+  expect((await hub.practiceClip("take", "t1")).byteLength).toBeGreaterThan(0);
+  await hub.practiceClip("model", "m1", 2);
+  expect(fake.clipsAsked).toEqual(["take t1", "model m1 2"]);
+  fake.stop();
 });

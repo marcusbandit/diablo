@@ -246,28 +246,71 @@ def clear(kind="reply", persona=None):
 
 
 PRACTICE_TTL_S = 600.0
+PRACTICE_TITLE = "Japanese"
+# What the hub may send with the question beyond what the card always shows (#825): how each question of the session
+# went, how many it has, and the language practised. The card asks the hub itself for any that are missing.
+_PASSED = ("results", "size", "language")
+
+
+def cut_words(line):
+    """A line as the words it is said in, each with the spaces after it, so the card's big line breaks only between
+    them: Japanese is cut by the reader (voice/morae.py, cut), any other text at its spaces. Joined they are the line;
+    [] when the line cannot be cut, and then it wraps as before."""
+    line = str(line or "")
+    if not line.strip():
+        return []
+    try:
+        from voice import morae
+
+        found = [written for written, _ in morae.cut(line)]
+    except Exception:
+        return []
+    out, at = [], 0
+    for written in found:
+        start = line.find(written, at)
+        if start < 0:
+            return []
+        if out:
+            out[-1] += line[at:start]
+            out.append(written)
+        else:
+            out.append(line[:start] + written)
+        at = start + len(written)
+    if out:
+        out[-1] += line[at:]
+    return out if "".join(out) == line else []
 
 
 def show_practice(item, was=None, persona=None):
-    """The one card of a Japanese practice session (voice/practice.py): the question that is open with what he last said
+    """The one card of a language practice session (voice/practice.py): the question that is open with what he last said
     to it, and the line he answered before it with his words, how it went, and its reading and meaning. It stays in place
-    from question to question and goes when practice waits or ends, when item is None."""
+    from question to question and goes when practice waits or ends, when item is None. The big line comes with the
+    words it is cut into (`parts`), and the card is titled with the language when the hub names it."""
     if not item:
         clear("practice")
         return
     say, question = item.get("kind") == "say", str(item.get("question") or "")
     if say and item.get("line") and item["line"] in question:
         question = ""
+    ask = "" if say else str(item.get("line") or "")
+    parts = cut_words(ask) if ask else []
+    language = item.get("language") if isinstance(item.get("language"), dict) else None
     with _lock, _file_lock():
         cards = _read()
         old = next((c for c in cards if c.get("kind") == "practice"), None)
-        card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice", "title": "Japanese", "big": "", "lines": [],
-                "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"),
-                "practice": {"id": item.get("id", ""), "question": question,
-                             "ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
-                             "colour": item.get("colour", ""), "word": "" if say else item.get("word", ""),
-                             "pitch": None if say else item.get("pitch"), "right": item.get("right", 0), "missed": item.get("missed", 0),
-                             "last": item.get("last"), "tone": item.get("tone"), "was": was or ((old or {}).get("practice") or {}).get("was")}}
+        shown = {"id": item.get("id", ""), "question": question,
+                 "ask": ask, "say": item.get("meaning", "") if say else "",
+                 "colour": item.get("colour", ""), "word": "" if say else item.get("word", ""),
+                 "pitch": None if say else item.get("pitch"), "right": item.get("right", 0), "missed": item.get("missed", 0),
+                 "last": item.get("last"), "tone": item.get("tone"), "was": was or ((old or {}).get("practice") or {}).get("was")}
+        if parts:
+            shown["parts"] = parts
+        shown.update({key: item[key] for key in _PASSED if item.get(key) is not None})
+        if language is None:
+            shown.pop("language", None)
+        card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice",
+                "title": str((language or {}).get("name") or PRACTICE_TITLE), "big": "", "lines": [],
+                "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"), "practice": shown}
         _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 

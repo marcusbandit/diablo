@@ -202,6 +202,13 @@ Bun.serve({
       if (mute) return Response.json({ detail: "no voice answers" }, { status: 502 });
       return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
     }
+    // His take and the model line of a pitch retry, whole or one mora: a hum the phone can play, where the shared fake has a stub.
+    const clip = url.pathname.match(/^\/v1\/coach\/(model|take)\/([^/]+)$/);
+    if (clip && req.headers.get("X-Diablo-Token")) {
+      const mora = url.searchParams.get("mora");
+      console.log("practice clip", clip[1], decodeURIComponent(clip[2]), mora == null ? "whole" : `mora ${mora}`);
+      return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
+    }
     if (url.pathname === "/v1/voice/sum-up" && req.method === "POST") {
       const body = (await req.json()) as { text: string; place?: string };
       console.log("sum up", body.place ?? "", body.text.length, "characters");

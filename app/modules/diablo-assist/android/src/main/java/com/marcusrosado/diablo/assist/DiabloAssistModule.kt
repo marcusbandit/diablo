@@ -71,7 +71,11 @@ class DiabloAssistModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("aloudReplay") { text: String, persona: String?, promise: Promise ->
-      Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis()) { promise.resolve(it.name.lowercase()) })
+      Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis(), over = { promise.resolve(it.name.lowercase()) }))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudClip") { path: String, promise: Promise ->
+      Aloud.replay(context, Aloud.Reply(0, path, null, System.currentTimeMillis(), over = { promise.resolve(it.name.lowercase()) }, clip = path))
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("aloudStop") { Aloud.stop(context) }.runOnQueue(Queues.MAIN)

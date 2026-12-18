@@ -28,8 +28,9 @@ object Aloud {
 
   enum class Heard { PLAYED, STOPPED, FAILED }
 
-  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. */
-  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long, private var over: ((Heard) -> Unit)? = null) {
+  /** id is the reply's message on the hub, 0 when it has none. asked is when its line was sent, in ms. clip is a hub path whose wav is
+   * played in place of the words, such as a practice recording. */
+  class Reply(val id: Long, val text: String, val persona: String?, val asked: Long, private var over: ((Heard) -> Unit)? = null, val clip: String? = null) {
     internal var made: Made? = null
     internal var making = false
     internal val again = over != null
@@ -207,8 +208,8 @@ object Aloud {
         reply.made = made
         if (current !== reply) return@post
         if (made != null) return@post begin(app, reply, made)
-        // The low note says the reply is there to read.
-        if (Spoken.words(reply.text).isNotEmpty()) {
+        // The low note says the reply is there to read. A recording has nothing to read, so it fails quietly.
+        if (reply.clip == null && Spoken.words(reply.text).isNotEmpty()) {
           if (!talking() && !calling(app)) Chime.play(Chime.Sound.NEVER)
           tell(app, reply, "none")
         }
@@ -219,6 +220,7 @@ object Aloud {
 
   /** The clip for a reply, or null when it has no words to say. Blocks. */
   private fun make(app: Context, reply: Reply): Made? {
+    reply.clip?.let { return Made(HubLink.getBytes(app, it, readMs = 15_000), "", "all") }
     val words = Spoken.words(reply.text)
     if (words.isEmpty()) return null
     if (reply.again || Spoken.readWhole(words)) return Made(clip(app, words, reply), words, "all")

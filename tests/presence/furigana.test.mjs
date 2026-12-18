@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/furigana.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const furi = new Function(`${source}; return { isKanji, hasKanji, segments, plan, take, spans, layout };`)();
+const furi = new Function(`${source}; return { isKanji, hasKanji, segments, plan, take, spans, layout, joined };`)();
 
 const flat = units => units.map(u => u.pieces.map(p => p.ruby ? `${p.text}(${p.ruby})` : p.text).join(""));
 
@@ -98,7 +98,7 @@ test("each line of a plain text is its own paragraph and pairs run on across the
 test("Markdown keeps bold, links and lists, with ruby inside them", () => {
     const rows = furi.layout("**今日**は [天気](https://example.com)\n\n- 雨です", [["今日", "きょう"], ["天気", "てんき"], ["雨", "あめ"]], true);
     assert.equal(rows.length, 3);
-    assert.deepEqual(rows[0][0].pieces[0], { text: "今日", ruby: "きょう", open: false, bold: true, italic: false, code: false, link: "" });
+    assert.deepEqual(rows[0][0].pieces[0], { text: "今日", ruby: "きょう", open: false, bold: true, italic: false, code: false, link: "", hit: -1 });
     assert.equal(rows[0].find(u => u.pieces[0].ruby === "てんき").pieces[0].link, "https://example.com");
     assert.deepEqual(rows[1], []);
     assert.deepEqual(flat(rows[2]), ["• ", "雨(あめ)", "で", "す"]);
@@ -121,3 +121,29 @@ test("the mark counts the parts of a line that has no spaces", () => {
     assert.deepEqual(said, parts);
     assert.equal(units.find(u => u.pieces[0].text === "泳").pieces[0].ruby, "およ");
 });
+
+test("a line kept whole breaks only between its words", () => {
+  const parts = ["京都は", "明日", "雨が", "降ります"];
+  const pairs = [["京都", "きょうと"], ["明日", "あした"], ["雨", "あめ"], ["降", "ふ"]];
+  assert.deepEqual(flat(furi.layout("京都は明日雨が降ります", pairs, false, parts, true)[0]),
+    ["京都(きょうと)は", "明日(あした)", "雨(あめ)が", "降(ふ)ります"]);
+  assert.equal(furi.layout("京都は明日雨が降ります", pairs, false, parts, false)[0].length, 9);
+});
+
+test("without readings the words are joined inside, so the plain text breaks only between them", () => {
+  assert.equal(furi.joined("雨が降る", ["雨が", "降る"]), "雨\u2060が降\u2060る");
+  assert.equal(furi.joined("雨が降る", ["雨が", "降"]), "雨が降る");
+  assert.equal(furi.joined("雨が降る", []), "雨が降る");
+});
+
+test("his practice words are marked where they stand and held together", () => {
+  const known = [{ word: "日本語", colour: "red" }, { word: "天気", colour: "green" }, { word: "雨", colour: "yellow" }];
+  const units = furi.layout("天気は雨。日本語と雨", [["天気", "てんき"], ["雨", "あめ"], ["日本語", "にほんご"]], false, null, false, known)[0];
+  const hits = units.flatMap(u => u.pieces.filter(p => p.hit >= 0).map(p => [p.text, p.hit]));
+  assert.deepEqual(hits, [["天気", 1], ["雨", 2], ["日本語", 0], ["雨", 2]]);
+  const plain = furi.layout("いい天気", [["天", "てん"], ["気", "き"]], false, null, false, known)[0];
+  assert.deepEqual(flat(plain), ["い", "い", "天(てん)気(き)"]);
+  assert.ok(plain[2].pieces.every(p => p.hit === 1));
+  assert.ok(furi.layout("天気", [["天気", "てんき"]], false, null, false, null)[0][0].pieces.every(p => p.hit === -1));
+});
+
