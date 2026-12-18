@@ -57,6 +57,15 @@ CUES = {
     "computer": re.compile(r"\b(?:computer|pc|desktop|monitors?|laptop|keyboard)\b", re.I),
 }
 ACTIVITIES = {"reading", "video", "game"}
+THE = r"(?:(?:the|this|that|your|a|an|my)\s+)?"
+ASSUME_RE = re.compile(
+    rf"\b(?:(?:finish|wrap\s+up|end|close|stop|leave|pause|quit|exit)\s+{THE}(?:chapters?|videos?|episodes?|games?|"
+    rf"reading|scrolling|watching|gaming|manhwa|manga|webtoons?|comics?|youtube|series)"
+    rf"(?:\s+(?:you'?re|you\s+are)\s+on)?"
+    rf"|(?:put|set|lay|turn|switch|lock)\s+{THE}(?:phone|mobile)\s+(?:down|away|off)"
+    rf"|(?:put|set|lay|turn|switch|lock)\s+(?:it\s+)?(?:down|away|off)\s+{THE}(?:phone|mobile)"
+    rf"|(?:get|step|come)\s+(?:off|away\s+from)\s+{THE}(?:phone|mobile|computer|pc|desk|screen))\b",
+    re.I)
 BED_RE = re.compile(r"\b(?:lights?[\s-]*(?:out|off)|bed|bedtime|sleep|asleep)\b", re.I)
 SENTENCE_RE = re.compile(r"[^.!?]+[.!?]*")
 
@@ -89,6 +98,7 @@ SYSTEM = (
 
 _lock = threading.Lock()
 _cache = {}
+_gates = {}
 _quick = None
 
 
@@ -149,12 +159,14 @@ def phone_scene(now, report=None, received=None, front=None):
         except (TypeError, ValueError):
             report, received = None, 0.0
     screen = None
-    if isinstance(report, dict) and report.get("screen_on") is not None and now - float(received or 0) <= PHONE_FRESH_S:
+    reported = isinstance(report, dict) and report.get("screen_on") is not None and now - float(received or 0) <= PHONE_FRESH_S
+    if reported:
         screen = "on" if report.get("screen_on") else "off"
     if front is None:
         front = (bedtime.load() or {}).get("front")
     app, doing = "", None
-    if isinstance(front, dict) and now - float(front.get("at") or 0) <= FRONT_FRESH_S:
+    looked = float(front.get("at") or 0) if isinstance(front, dict) else 0.0
+    if looked and now - looked <= FRONT_FRESH_S and (not reported or looked >= float(received or 0)):
         if front.get("screen_on") is False:
             screen = "off"
         elif front.get("screen_on"):
@@ -171,7 +183,7 @@ def phone_scene(now, report=None, received=None, front=None):
 def scene(where, desk=None, phone=None):
     """The moment as one dict: where he is ("desk", "phone" or None when the hub cannot tell), what he does
     there, and the kinds of moment that hold (a set of CUES keys)."""
-    titled = isinstance(desk, dict) and "title" in desk
+    titled = isinstance(desk, dict) and desk.get("title") is not None
     desk = desk_scene(desk) if where == "desk" else None
     phone = phone or {"screen": None, "app": "", "doing": None}
     holds, unsure = set(), set()
@@ -190,6 +202,8 @@ def scene(where, desk=None, phone=None):
             holds.add(phone["doing"])
         elif at == "phone":
             unsure |= ACTIVITIES
+    elif phone["screen"] == "on":
+        unsure.add("phone")
     return {"at": at, "desk": desk, "phone": phone, "holds": holds, "unsure": unsure}
 
 
@@ -220,8 +234,10 @@ def described(moment):
         lines.append("His phone screen is on" + (f", with {phone['app']} in front" if phone.get("app") else "") + ".")
         if phone.get("doing"):
             lines.append(f"He is {DOING[phone['doing']]} on the phone.")
-    elif phone.get("screen") == "off" or desk is not None:
+    elif phone.get("screen") == "off":
         lines.append("He is not using his phone.")
+    elif desk is not None:
+        lines.append("Nothing says he is on his phone.")
     return "\n".join(lines)
 
 
@@ -239,13 +255,29 @@ def bed_line(moment):
     return BED_LINES.get(f"{at}_{doing}") or BED_LINES[at]
 
 
+def only_assumes(sentence, clashing):
+    """Whether a clashing sentence only tells him to stop what it assumed he was doing, so the bedtime line
+    can stand in for it. One that also asks for something with that thing, such as charging the phone,
+    does not."""
+    rest = ASSUME_RE.sub(" ", sentence)
+    return not cues(rest) & clashing
+
+
 def by_rules(text, moment, clashing):
-    """The rule rewrite: a bedtime reminder keeps its sentences that fit and ends on one line that fits the
-    moment. Anything else, None."""
+    """The rule rewrite: a bedtime reminder keeps its sentences that fit, drops those that only assumed
+    another moment, and ends on one line that fits this one. None when it is no bedtime reminder or a
+    clashing sentence asks for something more."""
     if not BED_RE.search(text):
         return None
-    kept = [s.strip() for s in SENTENCE_RE.findall(text) if s.strip() and not cues(s) & clashing]
-    kept = [s if s[-1] in ".!?" else s + "." for s in kept]
+    kept = []
+    for sentence in (s.strip() for s in SENTENCE_RE.findall(text)):
+        if not sentence:
+            continue
+        if cues(sentence) & clashing:
+            if not only_assumes(sentence, clashing):
+                return None
+            continue
+        kept.append(sentence if sentence[-1] in ".!?" else sentence + ".")
     return " ".join(kept + [bed_line(moment)])
 
 
@@ -253,10 +285,13 @@ def clean(answer, text):
     """The model's words when they are a usable reminder, None to keep the text, raising when odd."""
     from .replycheck import undash
 
-    answer = " ".join(str(answer or "").split()).strip().strip('"').strip()
+    answer = str(answer or "").strip().strip('"').strip()
+    if "\n" in answer:
+        raise ValueError("the rewrite is no reminder")
+    answer = " ".join(answer.split())
     if not answer or answer.upper().rstrip(".") == STAND:
         return None
-    if len(answer) > max(2 * len(text), 160) or "\n" in answer:
+    if len(answer) > max(2 * len(text), 160):
         raise ValueError("the rewrite is no reminder")
     return undash(answer)
 
@@ -283,6 +318,14 @@ def cached(key, now):
     return None
 
 
+def gate_of(key):
+    """The lock that lets one fit of a reminder and moment run at a time."""
+    with _lock:
+        for old in [k for k, gate in _gates.items() if k != key and k not in _cache and not gate.locked()]:
+            _gates.pop(old)
+        return _gates.setdefault(key, threading.Lock())
+
+
 def keep(key, words, now):
     with _lock:
         _cache[key] = (now, words)
@@ -307,6 +350,20 @@ async def fit(text, look, now=None, model=None):
     if not clashing:
         return text
     key = key_of(text, moment)
+    found = cached(key, now)
+    if found is not None:
+        return found
+    gate = gate_of(key)
+    if not await asyncio.to_thread(gate.acquire, True, FIT_S + 2):
+        return text
+    try:
+        return await fitted(text, moment, clashing, key, now, model)
+    finally:
+        gate.release()
+
+
+async def fitted(text, moment, clashing, key, now, model):
+    """One rewrite per moment: whoever waited on the gate finds the first answer kept."""
     found = cached(key, now)
     if found is not None:
         return found

@@ -40,6 +40,7 @@ EARS_URL = "http://127.0.0.1:8758"
 EARS_STALE_S = 15 * 60
 GVOICE_STALE_S = 600
 TITLE_MOST = 120
+UNREAD = object()
 VISIBLE_MOST = 6
 OWN = ("diablo", "pw-play", "pw-cat", "paplay", "speech-dispatcher")
 CALL_APPS = ("discord", "vesktop", "legcord", "armcord", "webcord", "equibop", "dissent", "zoom", "teams", "slack",
@@ -146,30 +147,30 @@ def spotify_running():
         for c in clients)
 
 
-def window():
-    """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
-    the window's address and class, never its title, which many apps change on their own."""
-    out = hypr("-j", "activewindow")
+def read_hypr(*args):
+    """One hyprctl -j answer, parsed, or None."""
     try:
-        found = json.loads(out) if out else None
+        return json.loads(hypr("-j", *args) or "null")
     except ValueError:
-        found = None
+        return None
+
+
+def window(found=UNREAD):
+    """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
+    the window's address and class, never its title, which many apps change on their own. found is
+    Hyprland's activewindow answer when it was already read."""
+    found = read_hypr("activewindow") if found is UNREAD else found
     if not isinstance(found, dict):
         return None, None
     key = f"{found.get('address') or ''} {found.get('class') or ''}".strip()
     return key, fullscreen(found)
 
 
-def in_view():
+def in_view(active=UNREAD):
     """(focused window title, [{"class", "title"}] of the windows on the workspaces in view), each None when
-    Hyprland did not answer."""
-    def read(*args):
-        try:
-            return json.loads(hypr("-j", *args) or "null")
-        except ValueError:
-            return None
-
-    active, clients, monitors = read("activewindow"), read("clients"), read("monitors")
+    Hyprland did not answer. active is Hyprland's activewindow answer when it was already read."""
+    active = read_hypr("activewindow") if active is UNREAD else active
+    clients, monitors = read_hypr("clients"), read_hypr("monitors")
     title = " ".join(str(active.get("title") or "").split())[:TITLE_MOST] if isinstance(active, dict) else None
     if not isinstance(clients, list) or not isinstance(monitors, list):
         return title, None
@@ -231,8 +232,9 @@ def ears(now=None, path=EARS_STATE):
 
 
 def probe():
-    key, full = window()
-    title, visible = in_view()
+    active = read_hypr("activewindow")
+    key, full = window(active)
+    title, visible = in_view(active)
     nodes = streams()
     playing = sound(nodes)
     status = players()

@@ -686,8 +686,15 @@ class Loop:
         self.creatine_at = 0.0
         self.cancelled_at = 0.0
         self.last = {}
+        self.reading = threading.Lock()
 
     def context(self, now):
+        """What the loop reads of the desk. The tick, a phone ping and a line said again can each ask, from
+        their own threads, so one reads at a time."""
+        with self.reading:
+            return self.read(now)
+
+    def read(self, now):
         from . import character, lockguard, selfrestart, streamer
 
         ears = selfrestart.ears_view()

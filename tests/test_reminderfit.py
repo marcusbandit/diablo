@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ LIGHTS = "Lights out. Finish the chapter and put the phone down."
 VIDEO_DESK = {"window": "0x1a firefox", "title": "Ten cats in a box - YouTube", "visible": [], "sound": ["Firefox"]}
 CODE_DESK = {"window": "0x2b code", "title": "notes.py - Editor", "visible": [], "sound": []}
 NO_PHONE = {"screen": None, "app": "", "doing": None}
+PHONE_OFF = {"screen": "off", "app": "", "doing": None}
 READER = {"screen": "on", "app": "Webtoon", "doing": "reading"}
 
 
@@ -91,12 +93,13 @@ class CueCase(unittest.TestCase):
         self.assertEqual(reminderfit.clash(LIGHTS, moment), set())
         self.assertEqual(reminderfit.clash("Close the video and sleep.", moment), set())
         self.assertEqual(reminderfit.clash("Shut the computer down.", moment), {"computer"})
-        old_desk = {"window": "0x1a firefox", "sound": []}
-        self.assertEqual(reminderfit.clash(LIGHTS, reminderfit.scene("desk", old_desk, NO_PHONE)), {"phone"})
+        for old_desk in ({"window": "0x1a firefox", "sound": []}, {"window": "0x1a firefox", "title": None}):
+            self.assertEqual(reminderfit.clash(LIGHTS, reminderfit.scene("desk", old_desk, NO_PHONE)), {"phone"})
 
     def test_the_phone_counts_at_the_desk_only_with_its_app_known(self):
         on_unknown = {"screen": "on", "app": "", "doing": None}
         self.assertNotIn("phone", reminderfit.scene("desk", CODE_DESK, on_unknown)["holds"])
+        self.assertEqual(reminderfit.clash(LIGHTS, reminderfit.scene("desk", VIDEO_DESK, on_unknown)), {"reading"})
         self.assertTrue({"phone", "reading"} <= reminderfit.scene("desk", CODE_DESK, READER)["holds"])
 
 
@@ -113,7 +116,12 @@ class PhoneCase(FitBase):
         video = dict(front, package="com.google.android.youtube", label="YouTube")
         self.assertEqual(reminderfit.phone_scene(NOON, {}, 0, video)["doing"], "video")
         self.assertEqual(reminderfit.phone_scene(NOON, {}, 0, dict(front, at=NOON - 3600))["screen"], None)
-        self.assertEqual(reminderfit.phone_scene(NOON, {"screen_on": True}, NOON, dict(front, screen_on=False))["screen"], "off")
+        self.assertEqual(reminderfit.phone_scene(NOON, {"screen_on": True}, NOON - 120, dict(front, screen_on=False))["screen"], "off")
+
+    def test_the_newer_of_the_report_and_the_look_says_whether_the_screen_is_on(self):
+        front = {"screen_on": True, "package": "com.naver.linewebtoon", "label": "Webtoon", "at": NOON - 540}
+        self.assertEqual(reminderfit.phone_scene(NOON, {"screen_on": False}, NOON - 30, front)["screen"], "off")
+        self.assertEqual(reminderfit.phone_scene(NOON, {"screen_on": False}, NOON - 600, dict(front, at=NOON - 30))["screen"], "on")
 
     def test_the_report_is_read_from_settings(self):
         settings.set_setting("phone.report", json.dumps({"screen_on": False}))
@@ -124,7 +132,7 @@ class PhoneCase(FitBase):
 class FitCase(FitBase):
     def test_the_desk_moment_rewords_a_phone_reminder(self):
         ask = model("Lights out. Close the video and head to bed.")
-        out, looked = self.fit(LIGHTS, reminderfit.scene("desk", VIDEO_DESK, NO_PHONE), ask)
+        out, looked = self.fit(LIGHTS, reminderfit.scene("desk", VIDEO_DESK, PHONE_OFF), ask)
         self.assertEqual(out, "Lights out. Close the video and head to bed.")
         self.assertEqual(len(ask.calls), 1)
         text, said = ask.calls[0]
@@ -138,6 +146,51 @@ class FitCase(FitBase):
         self.assertEqual(out, "Lights out. " + reminderfit.BED_LINES["desk_video"])
         out, _ = self.fit(LIGHTS, reminderfit.scene("desk", CODE_DESK, NO_PHONE), model(error=RuntimeError()))
         self.assertEqual(out, "Lights out. " + reminderfit.BED_LINES["desk"])
+
+    def test_the_prompt_never_claims_an_unknown_phone_is_unused(self):
+        said = reminderfit.prompt(LIGHTS, reminderfit.scene("desk", VIDEO_DESK, NO_PHONE))
+        self.assertNotIn("not using his phone", said)
+        self.assertIn("Nothing says he is on his phone", said)
+
+    def test_the_bedtime_rule_never_drops_an_ask(self):
+        for text, moment in (("Charge your phone and go to bed.", reminderfit.scene("desk", VIDEO_DESK, PHONE_OFF)),
+                             ("Lights out. Shut down the computer and go to bed.", reminderfit.scene("away", None, READER))):
+            reminderfit._cache.clear()
+            with self.subTest(text=text):
+                out, _ = self.fit(text, moment, model(error=TimeoutError()))
+                self.assertEqual(out, text)
+
+    def test_the_bedtime_rule_drops_what_only_assumed_the_phone(self):
+        for text in ("Lights out. Wrap up the chapter you're on and set the phone down.", "Get off the phone and go to sleep.",
+                     "Lights out. Stop scrolling. Put your phone away and sleep."):
+            reminderfit._cache.clear()
+            with self.subTest(text=text):
+                out, _ = self.fit(text, reminderfit.scene("desk", VIDEO_DESK, PHONE_OFF), model(error=TimeoutError()))
+                self.assertTrue(out.endswith(reminderfit.BED_LINES["desk_video"]))
+                self.assertNotIn("phone", out.lower())
+
+    def test_an_answer_over_several_lines_is_odd(self):
+        out, _ = self.fit(LIGHTS, reminderfit.scene("desk", VIDEO_DESK, NO_PHONE), model("Lights out.\nHere is why."))
+        self.assertEqual(out, "Lights out. " + reminderfit.BED_LINES["desk_video"])
+
+    def test_two_fits_at_once_make_one_call(self):
+        calls = []
+
+        async def slow(text, moment):
+            calls.append(text)
+            await asyncio.sleep(0.3)
+            return f"Close the video {len(calls)}."
+
+        moment = reminderfit.scene("desk", VIDEO_DESK, NO_PHONE)
+        out = []
+        workers = [threading.Thread(target=lambda: out.append(reminderfit.fit_now(LIGHTS, lambda: moment, NOON, slow)))
+                   for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(out, ["Close the video 1."] * 2)
 
     def test_a_failed_rewrite_outside_bedtime_keeps_the_text(self):
         text = "Charge your phone before the trip."
@@ -266,6 +319,24 @@ class ProbeCase(unittest.TestCase):
         self.assertEqual(visible, [{"class": "firefox", "title": "Ten cats in a box - YouTube"}])
         with mock.patch.object(quiet, "hypr", return_value=None):
             self.assertEqual(quiet.in_view(), (None, None))
+            self.assertEqual(quiet.window(), (None, None))
+
+    def test_the_probe_asks_for_the_focused_window_once(self):
+        from voice import quiet
+
+        asked = []
+        answers = {"activewindow": {"address": "0x1a", "class": "kitty", "title": "shell"}, "clients": [], "monitors": []}
+
+        def hypr(*args):
+            asked.append(args[-1])
+            return json.dumps(answers[args[-1]]) if args[-1] in answers else None
+
+        with mock.patch.object(quiet, "hypr", side_effect=hypr), mock.patch.object(quiet, "streams", return_value=None), \
+                mock.patch.object(quiet, "players", return_value={}), mock.patch.object(quiet, "dictating", return_value=False), \
+                mock.patch.object(quiet, "ears", return_value=None):
+            found = quiet.probe()
+        self.assertEqual(asked.count("activewindow"), 1)
+        self.assertEqual((found["window"], found["title"], found["visible"]), ("0x1a kitty", "shell", []))
 
 
 if __name__ == "__main__":
