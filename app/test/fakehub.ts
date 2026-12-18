@@ -86,7 +86,7 @@ export class FakeCoach {
     language: { value: "ja", options: [{ code: "ja", name: "Japanese" }, { code: "es", name: "Spanish" }] },
     level: { value: 2, max: 5, samples: ["Good morning, sir.", "Good morning, sir. おはよう.", "おはよう, sir. The weather is fine.", "おはようございます. 天気がいいですね, sir.", "おはようございます. 今日はいい天気ですね.", "おはようございます。今日はいい天気ですね。散歩しましょうか。"] },
     length: { value: 10, options: [5, 10, 15, 20, 0] },
-    kinds: { value: ["mean", "repeat", "say", "reply"], options: [{ id: "mean", name: "What it means" }, { id: "repeat", name: "Say it after me" }, { id: "say", name: "Say it in Japanese" }, { id: "reply", name: "Answer in Japanese" }] },
+    kinds: { value: ["mean", "repeat", "say", "reply"], options: [{ id: "mean", name: "What it means" }, { id: "repeat", name: "Repeat after me" }, { id: "say", name: "Say it in Japanese" }, { id: "reply", name: "Answer in Japanese" }] },
     coach: false,
     mix: true,
   };
