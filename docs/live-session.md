@@ -26,6 +26,8 @@ machine.
 
 ## How Skydive works
 
+The longer study, with reviews, measurements and what each finding changed here, is `docs/skydive.md`.
+
 ### What OpenAI says
 
 - The model gets a live video feed of the whole desktop and keeps seeing while its own actions run.

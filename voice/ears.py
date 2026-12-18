@@ -1587,6 +1587,19 @@ def locked():
         return False
 
 
+_SCREEN_LOCK = {"at": float("-inf"), "locked": False}
+
+
+def live_locked():
+    """Whether a live session may not start: the check a session ends on, so a start is never followed by a lock end."""
+    now = time.monotonic()
+    if now - _SCREEN_LOCK["at"] >= 1.0:
+        from . import hands
+
+        _SCREEN_LOCK.update(at=now, locked=hands.locked() is not False)
+    return _SCREEN_LOCK["locked"] or locked()
+
+
 def worked(tl):
     """Something was done on the desktop for a line: the desk shows the input field (voice/deskmode.py), and the
     line is kept in History, since nothing else will say it."""
@@ -4732,7 +4745,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         if detector.stale():
             reload()
             continue
-        if vad is not None and not GOING.active and LIVE_STATE.get("want") is True and not locked():
+        if vad is not None and not GOING.active and LIVE_STATE.get("want") is True and not live_locked():
             live_loop(mic, settings, speaker, vad, detector, ears["tap"], dictation, open_mic=False)
             mic.drain()
             detector.reset()

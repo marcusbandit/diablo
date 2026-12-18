@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, livequeue, liverules, reading, reflex, rolling
+from hub import models
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 STATE = "live.json"
@@ -66,6 +67,7 @@ LATE_S = 1.6
 PLANNED_S = 4.5
 STILL_S = 6.0
 UNSURE_S = 1.0
+FRESH_S = 1.0
 # A pause this long is when the steps ahead are asked for (the live words themselves come 0.4 s apart), and how long one of them may take to show.
 PLAN_S = 0.55
 SHOWS_S = 1.5
@@ -190,6 +192,12 @@ def carried(old, handled, new):
 
 def key_of(token):
     return re.sub(r"[^\w']+", "", token[0]).lower() or token[0]
+
+
+def cued(tokens):
+    """Words that may be an order: a verb, a correction, a number, or a language read by the letter."""
+    keys = [key_of(t) for t in tokens]
+    return any(k in ORDERS or k in CORRECTS or k in NUMBERS or re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", k) for k in keys)
 
 
 def at_label(keys, start, label):
@@ -775,7 +783,7 @@ class Session:
                     if c.get("key") and c["key"] not in ln.acted_keys:
                         ln.acted_keys.append(c["key"])
                     if c.get("do") == "search" and c.get("query"):
-                        ln.last_creator = c.get("creator") or c["query"]
+                        ln.last_creator = c.get("creator") or liveclauses.subject(c["query"])
                         self.last_creator = ln.last_creator
                 self.queue.enqueue(ln.id, joined(ln.tokens), clauses)
                 self._sync_queue_status()
@@ -803,10 +811,10 @@ class Session:
         if clause.get("key") and clause["key"] not in ln.acted_keys:
             ln.acted_keys.append(clause["key"])
         if action == "search" and clause.get("query"):
-            ln.last_creator = clause.get("creator") or clause["query"]
+            ln.last_creator = clause.get("creator") or liveclauses.subject(clause["query"])
             self.last_creator = ln.last_creator
             if clause.get("watch") and group is None:
-                ln.watch_pending = clause["query"]
+                ln.watch_pending = clause.get("creator") or liveclauses.subject(clause["query"])
         if action == "play_video":
             ln.watch_pending = ""
         self.halt()
@@ -1124,6 +1132,8 @@ class Session:
                 self.check(target)
         if near:
             self.jev.pick(asked, near, self.told(), lambda got: self.post("jev", asked, near, got))
+        if not (asked.over or asked.part or near or ln.corrects or ln.acted or self.pending or cued(ln.tokens[ln.handled:upto])):
+            return
         under = self.view.at(self.view.pointer)
         asked.under = self.view.rows.index(under) + 1 if under is not None else 0
         self.owed = asked
@@ -1414,7 +1424,7 @@ class Session:
         ln = self.line
         if self.planner is None or ln.closed or ln.waits or not (ln.fresh() or ln.loose):
             return
-        if not ln.over and len(ln.tokens) - ln.handled < 3 and now - self.word_at <= PLAN_S:
+        if not ln.over and now - self.word_at <= PLAN_S and (len(ln.tokens) - ln.handled < 3 or not cued(ln.tokens[ln.handled:])):
             return
         if self.pending or self.acting or self.ties or self.rolling or self.stale or self.view is None or self.plan:
             return
@@ -1704,6 +1714,7 @@ class Eye:
         self.sign = object()
         self.ours = None
         self.reader = None
+        self.seen = None
         threading.Thread(target=self._work, name="live-eye", daemon=True).start()
 
     def _work(self):
@@ -1743,7 +1754,9 @@ class Eye:
             self.reader = reading.Reader() if reading.ready() else reflex.Tesseract()
             if reading.ready():
                 threading.Thread(target=self.warm, args=(self.reader,), name="live-reader", daemon=True).start()
-        return View(app, rows, screen, hands.cursor(), round((time.monotonic() - at) * 1000))
+        view = View(app, rows, screen, hands.cursor(), round((time.monotonic() - at) * 1000))
+        self.seen = (screen.tree, time.monotonic())
+        return view
 
     @staticmethod
     def warm(reader):
@@ -1782,6 +1795,7 @@ class Eye:
         if not may():
             return {"ok": False, "why": "halted"}
         action = clause.get("do")
+        tree = self.fresh()
         with desktop.record_input() as events:
             if action == "open_url":
                 ok, why = hands.open_url_in_browser(clause["url"], new_tab=clause.get("new_tab", True))
@@ -1790,17 +1804,17 @@ class Eye:
                 ok, why = hands.open_app_via_launcher(clause["target"])
                 detail = f"opened {clause['target']}" if ok else why
             elif action == "search":
-                ok, why = hands.search_in_browser(clause["query"])
+                ok, why = hands.search_in_browser(clause["query"], tree=tree)
                 detail = f"searched {clause['query']}" if ok else why
             elif action == "play_video":
                 skip = ""
                 if clause.get("different"):
                     cur = liveaudit.read_end_state()
                     skip = next((p.get("title") or "" for p in cur.get("players") or () if p.get("title")), "") or cur.get("window_title") or ""
-                ok, why = hands.play_matching_video(clause.get("creator") or "", skip_title=skip, title=clause.get("title") or "")
+                ok, why = hands.play_matching_video(clause.get("creator") or "", skip_title=skip, title=clause.get("title") or "", tree=tree)
                 detail = why if ok else (why or "no video is playing")
             elif action == "fullscreen":
-                ok, why = hands.fullscreen_target(target=clause.get("target") or "auto")
+                ok, why = hands.fullscreen_target(target=clause.get("target") or "auto", tree=tree)
                 detail = why or "fullscreen"
             elif action == "workspace":
                 from . import apps
@@ -1812,7 +1826,7 @@ class Eye:
 
                 cmd = clause.get("cmd")
                 if cmd in ("pause", "resume", "seek_back", "seek_forward", "seek_back_10", "seek_forward_10", "frame_back", "frame_forward", "mute"):
-                    res = hands.media_action(cmd)
+                    res = hands.media_action(cmd, tree=tree)
                     if res is not None:
                         ok, why = res
                         detail = why or cmd
@@ -1830,6 +1844,13 @@ class Eye:
             else:
                 ok, detail = False, f"unknown clause {action}"
         return {"ok": ok, "detail": detail, "why": "" if ok else detail, "input_events": events}
+
+    def fresh(self):
+        """The tree of the last look, while nothing has been done since and it is no older than FRESH_S."""
+        seen, self.seen = self.seen, None
+        if seen is None or seen[0] is None or time.monotonic() - seen[1] > FRESH_S:
+            return None
+        return seen[0]
 
     @staticmethod
     def end_state():
@@ -1877,6 +1898,7 @@ class Eye:
             except Exception as error:
                 out = {"ok": False, "why": f"{type(error).__name__}: {str(error)[:60]}"}
             finally:
+                self.seen = None
                 now = time.monotonic()
                 back({**out, "at": now, "ms": round((now - at) * 1000)})
         self.jobs.put(job)
@@ -1910,7 +1932,6 @@ class Eye:
         if isinstance(aimed, str):
             return {"ok": False, "why": aimed}
         hand, screen, target = aimed
-        before = hands.cursor()
         if not may():
             return {"ok": False, "why": "halted"}
         try:
@@ -1926,12 +1947,11 @@ class Eye:
                 return {"ok": False, "why": "it has no place"}
             reflex.harmless(spots[0], seen)
             hand.act(seen, {"do": "click"}, spots[0])
-        if before and hands.cursor() != before:
-            hands.move(*before)
         return {"ok": True}
 
     def scroll(self, way, notches, may):
         def job():
+            self.seen = None
             if hands.locked() is not False or not may():
                 return
             client, _ = hands.resolve("front")
@@ -1953,6 +1973,7 @@ class Eye:
 
     def seek(self, words, way, may, back):
         def job():
+            self.seen = None
             out = {"ok": False, "why": "failed"}
             try:
                 hand = reflex.Reflex("front", reader=self.reader)
@@ -2188,7 +2209,7 @@ class Warm:
             "claude", "-p", "--model", MODEL, "--effort", "medium", "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages", "--verbose", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
             "--system-prompt", prompt]
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        env = {**{k: v for k, v in os.environ.items() if k != "CLAUDECODE"}, **models.ENV}
         quiet = STATE_DIR / "quick"
         try:
             quiet.mkdir(parents=True, exist_ok=True)

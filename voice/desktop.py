@@ -21,6 +21,7 @@ STILL_MOST = 4
 SETTLE_S = 0.06
 SETTLE_POLL_S = 0.002
 GAIN_LEAST, GAIN_MOST = 0.1, 8.0
+KEY_GAP_MS = 12
 
 
 @contextmanager
@@ -254,7 +255,7 @@ def press_key(combo):
     sequence.append(f"{codes[-1]}:0")
     for code in reversed(codes[:-1]):
         sequence.append(f"{code}:0")
-    said = _run(["key", "-d", "60", *sequence])
+    said = _run(["key", "-d", str(KEY_GAP_MS), *sequence])
     if said == "ok":
         _log_event("key", combo=str(combo).strip())
     return said

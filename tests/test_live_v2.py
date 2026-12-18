@@ -727,7 +727,7 @@ def test_shortcuts_data_and_jev_keyboard_vs_mouse_choice_with_fallback():
 
     pressed_keys = []
     clicked_pts = []
-    fs_checks = iter([False, False, True])
+    fs_checks = iter([False, True])
 
     def fake_press(k):
         pressed_keys.append(k)
