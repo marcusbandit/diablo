@@ -24,6 +24,8 @@ Column {
     readonly property var session: practice.coach?.session?.item?.id === practice.info.id ? practice.coach.session : null
     readonly property var results: practice.info.results ?? practice.session?.results ?? null
     readonly property var size: practice.info.size ?? practice.session?.size ?? null
+    // Whether the header has pips to show, known here so the header never waits on its own child.
+    readonly property bool hasPips: Practice.hasPips(practice.results)
     readonly property var language: practice.info.language ?? practice.coach?.language ?? null
     readonly property var moved: Practice.moved(practice.was)
     // The pitch steps or the drawing spell the reading of the line, so it needs no furigana as well.
@@ -45,8 +47,8 @@ Column {
     Item {
         z: 2
         width: parent.width
-        height: Math.max(standing.height, count.visible ? count.height : 0, pips.visible ? pips.height : 0)
-        visible: standing.colour !== "" || practice.asked > 0 || pips.visible
+        height: Math.max(standing.height, count.visible ? count.height : 0, practice.hasPips ? pips.height : 0)
+        visible: standing.colour !== "" || practice.asked > 0 || practice.hasPips
 
         WordColour {
             id: standing
@@ -79,7 +81,7 @@ Column {
 
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: Practice.hasPips(practice.results) && pips.shown.pips.length > 0
+            visible: practice.hasPips && pips.shown.pips.length > 0
             spacing: 0
 
             Text {
