@@ -80,6 +80,8 @@ def _object(obj):
         return None
     if obj.get("name"):
         out["name"] = str(obj["name"])
+    if obj.get("private"):
+        out["private"] = True
     return out
 
 

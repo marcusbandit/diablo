@@ -125,6 +125,22 @@ def get(file_id):
     return record
 
 
+def sent_images(lines):
+    """The pictures he attached to his own lines, [(ts, attachments)] from db.attached_since, that the
+    store still holds, each once, with the time of the line, for the people index (docs/people.md).
+    Pictures the brain showed or a machine uploaded are never his photos, so they are not listed."""
+    found, seen = [], set()
+    for ts, attached in lines:
+        for item in attached:
+            record = get(item.get("id"))
+            if record is None or record["id"] in seen or record["media_type"] not in IMAGE_TYPES:
+                continue
+            seen.add(record["id"])
+            found.append({"id": record["id"], "name": record["name"], "size": record["size"],
+                          "media_type": record["media_type"], "created": float(ts)})
+    return found
+
+
 def public(record):
     return {key: record[key] for key in ("id", "name", "size", "media_type") if key in record}
 

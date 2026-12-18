@@ -2108,6 +2108,15 @@ async def upload_file(request: Request, name: str = "", caller: dict = Depends(r
     return files.public(record)
 
 
+@app.get("/v1/people/chat-images")
+def people_chat_images(since: float = 0.0, caller: dict = Depends(require_token)):
+    """The pictures he sent in chat since a time, for the people index on the photo box (docs/people.md).
+    Machines only: a paired phone or browser never lists the store."""
+    if not (caller or {}).get("master"):
+        raise HTTPException(status_code=403, detail="machines only")
+    return {"images": files.sent_images(db.attached_since(since))}
+
+
 @app.get("/v1/files/{file_id}/where")
 def file_where(file_id: str, _: dict = Depends(require_token)):
     record = files.get(file_id)

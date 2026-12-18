@@ -1230,6 +1230,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
     try:
         asked = questions.claim(conv, time.time() + 60, asking)
         reply = questions.put(reply, asked)
+        asked = asked + modules.people.claim(conv, started, asking)
         await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
@@ -2609,6 +2610,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             turn.text = questions.put(turn.text, asked)
     except Exception:
         logger.exception("could not claim the questions of the turn")
+    try:
+        turn.objects = list(turn.objects) + modules.people.claim(conv, started, asking)
+    except Exception:
+        logger.exception("could not claim the photos the turn showed")
     if filed:
         turn.threads = list(picked.attach)
         threads.touched(picked.attach)

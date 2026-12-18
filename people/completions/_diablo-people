@@ -1,0 +1,70 @@
+#compdef diablo-people
+
+_diablo-people_names() {
+  local -a names
+  names=(${(f)"$(diablo-people people 2>/dev/null | python3 -c 'import json,sys
+d=json.loads(sys.stdin.read().strip().splitlines()[-1])
+for p in d.get("people", []):
+    print(p["name"])
+    for a in p.get("aliases", []): print(a)' 2>/dev/null)"})
+  compadd -a names
+}
+
+_diablo-people_groups() {
+  local -a groups
+  groups=(${(f)"$(diablo-people people 2>/dev/null | python3 -c 'import json,sys
+d=json.loads(sys.stdin.read().strip().splitlines()[-1])
+for g in d.get("groups", []): print(g)' 2>/dev/null)"})
+  compadd -a groups
+}
+
+_diablo-people() {
+  local -a commands
+  commands=(
+    'status:how big the index is and whether the models are in'
+    'scan:index new photos'
+    'people:everyone with a name'
+    'show:a person'"'"'s best photos'
+    'unnamed:the biggest groups of faces with no name yet'
+    'group:a group'"'"'s faces, numbered'
+    'name:give a group a name'
+    'rename:change a person'"'"'s name'
+    'alias:add other names for a person'
+    'unalias:drop another name'
+    'photo-is:this picture shows this person'
+    'forget-person:drop a person and every face of theirs'
+    'forget-photo:drop a photo from the index for good'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'diablo-people command' commands
+    return
+  fi
+  case $words[2] in
+    scan)
+      _arguments '--source[which photos]:source:(all pictures chat)' '--limit[stop after this many new pictures]:count:' \
+        '--budget[stop after this many seconds]:seconds:' ;;
+    show)
+      _arguments '1:name:_diablo-people_names' '--count[how many photos]:count:(1 2 4 6)' '--side[longest side in pixels]:pixels:(800 1600 2400)' ;;
+    unnamed)
+      _arguments '--count[how many groups]:count:(1 3 5 10)' '--least[only groups in at least this many photos]:photos:(1 2 3 5)' ;;
+    group)
+      _arguments '1:group:_diablo-people_groups' '--count[how many faces]:count:(8 12 16)' ;;
+    name)
+      _arguments '1:group:_diablo-people_groups' '2:name:' '*--alias[another name]:alias:' ;;
+    rename)
+      _arguments '1:name:_diablo-people_names' '2:new name:' ;;
+    alias)
+      _arguments '1:name:_diablo-people_names' '*:other name:' ;;
+    unalias)
+      _arguments '1:other name:_diablo-people_names' ;;
+    photo-is)
+      _arguments '1:name:_diablo-people_names' '--file[the picture, - for stdin]:picture:_files' \
+        '--base64[the picture comes as base64 text]' '--taken[when it was taken or sent, unix time]:time:' '--ref[where it came from]:ref:' '--face[which face, from 1]:face:(1 2 3 4)' '*--alias[another name]:alias:' ;;
+    forget-person)
+      _arguments '1:name:_diablo-people_names' ;;
+    forget-photo)
+      _arguments '1:photo id, chat file id or path:_files' ;;
+  esac
+}
+
+_diablo-people "$@"

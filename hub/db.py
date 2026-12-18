@@ -2126,6 +2126,23 @@ def thread_counts():
     return {row["thread"]: {"count": row["n"], "last": row["last"]} for row in rows}
 
 
+def attached_since(since, limit=500):
+    """His own lines that carry attachments, kept after a time, oldest first, as [(ts, attachments)]."""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT ts, meta FROM messages WHERE role = 'user' AND ts > ? AND meta LIKE '%\"attachments\"%' ORDER BY ts LIMIT ?",
+            (float(since), int(limit)),
+        ).fetchall()
+    out = []
+    for ts, meta in rows:
+        try:
+            attached = (json.loads(meta) or {}).get("attachments") or []
+        except (TypeError, ValueError):
+            continue
+        out.append((ts, [a for a in attached if isinstance(a, dict)]))
+    return out
+
+
 def get_message(message_id):
     with _lock:
         row = _conn.execute(f"SELECT {MESSAGE} FROM messages WHERE id = ?", (message_id,)).fetchone()

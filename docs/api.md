@@ -809,6 +809,9 @@ A client attaches files to a message by uploading each one first, then naming th
 - `GET /v1/files/{id}` gives the bytes back with their type and name.
 - `GET /v1/files/{id}/where` says where the file is kept: the upload answer plus `path` and `host`,
   the machine that path is on.
+- `GET /v1/people/chat-images?since=<unix time>` lists the pictures kept after that time, oldest
+  first, as `{"images": [{id, name, size, media_type, created}]}`, for the people index
+  (docs/people.md). Machines only: a paired device gets 403. Telegram photos are kept here too.
 - `POST /v1/chat` takes `"attachments": [id, ...]`, at most 8. An unknown id fails the turn with a
   404 before the brain sees it. `text` may be empty when there are attachments; the hub asks
   "What do you make of this?" for him. The stored user message carries
