@@ -8,8 +8,9 @@ import time
 import wave
 from unittest import mock
 
+import struct
+
 import numpy as np
-import soundfile
 from fastapi.testclient import TestClient
 
 from accent import judge as accent_judge
@@ -17,6 +18,27 @@ from accent import voice as accent_voice
 from hub import accent, answers, coach, db, devices, green, lang, practice, practice_lines, practice_settings, practice_words, server, settings, standby, wordtap
 from tests.test_accent_lesson import FLAT, Lesson, found
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
+
+
+def float_wav(samples, rate):
+    """A mono 32-bit float WAV (format 3) built by hand, so the test needs no audio library."""
+    data = samples.astype("<f4").tobytes()
+    fmt = struct.pack("<HHIIHH", 3, 1, rate, rate * 4, 4, 32)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"fact" + struct.pack("<II", 4, len(samples)) + b"data" + struct.pack("<I", len(data)) + data
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def read_float_wav(sound):
+    """The samples, rate and format code of a WAV, read chunk by chunk."""
+    at, rate, kind, samples = 12, 0, 0, None
+    while at + 8 <= len(sound):
+        name, size = sound[at:at + 4], struct.unpack("<I", sound[at + 4:at + 8])[0]
+        if name == b"fmt ":
+            kind, _, rate = struct.unpack("<HHI", sound[at + 8:at + 16])
+        elif name == b"data":
+            samples = np.frombuffer(sound[at + 8:at + 8 + size], dtype="<f4")
+        at += 8 + size + (size & 1)
+    return samples, rate, kind
 
 
 def wav(seconds=0.8, rate=16000):
@@ -386,13 +408,11 @@ class Takes(Lesson):
         self.assertEqual(frames(self.client.get(f"/v1/coach/model/{key}?mora=2", headers=HEADERS).content), 4800)
 
     def test_a_float_take_is_cut_by_mora_too(self):
-        out = io.BytesIO()
-        soundfile.write(out, np.linspace(-0.5, 0.5, 16000, dtype=np.float32), 16000, format="WAV", subtype="FLOAT")
-        sound = out.getvalue()
+        sound = float_wav(np.linspace(-0.5, 0.5, 16000, dtype=np.float32), 16000)
         cut = accent.mora(sound, TIMES, 2)
-        samples, rate = soundfile.read(io.BytesIO(cut), dtype="float32")
-        self.assertEqual((rate, len(samples), soundfile.info(io.BytesIO(cut)).subtype), (16000, 3200, "FLOAT"))
-        whole, _ = soundfile.read(io.BytesIO(sound), dtype="float32")
+        samples, rate, kind = read_float_wav(cut)
+        self.assertEqual((rate, len(samples), kind), (16000, 3200, 3))
+        whole, _, _ = read_float_wav(sound)
         self.assertTrue(np.array_equal(samples, whole[6400:9600]))
         self.assertEqual(frames(accent.mora(wav(), TIMES, 3)), 3200)
         self.assertIsNone(accent.mora(b"not a wav", TIMES, 0))
