@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 _CANCEL_PREFIX = re.compile(
     r"^\W*(?:(?:oh|uh|um|wait|no|nope|hold on|sorry|okay|ok)\W+)*"
     r"(?:(?:actually\W+)?(?:never\s*mind|i\s+changed\s+my\s+mind|change\s+of\s+plan|scratch\s+that|forget\s+(?:that|it)|cancel\s+(?:that|the\s+last(?:\s+one)?|those)|abort\s+that)|"
-    r"actually\W+(?:no|don'?t|do\s+not|stop|cancel|go\s+back|instead))\b"
+    r"actually\W+(?:no|don'?t|do\s+not|stop|cancel|go\s+back(?!\W+(?:to|til)\b)|instead))\b"
     r"(?:[\s,.!?]+(?:i\s+changed\s+my\s+mind|never\s*mind|scratch\s+that|forget\s+that|cancel\s+that|actually|instead))*[\s,.!?]*",
     re.I,
 )

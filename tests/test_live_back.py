@@ -1,4 +1,4 @@
-"""Taking the last thing back, "this one", numbers on a tie, and the keyboard as a stop (voice/live.py, voice/liveback.py)."""
+"""Taking the last thing back, "this one", a tie picked for him, and the keyboard as a stop (voice/live.py, voice/liveback.py)."""
 
 import json
 from types import SimpleNamespace
@@ -124,28 +124,21 @@ def test_opus_is_told_what_the_pointer_is_on():
     assert "His pointer is on: 2" in live.question(*made.mind.asked[-1][:4], None)
 
 
-def test_two_of_a_name_get_numbers_and_he_says_which():
-    def two():
-        return talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)), "Display"))
+def test_two_of_a_name_the_one_nearest_his_pointer_is_pressed_for_him():
+    def two(pointer=None):
+        view = page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)), "Display")
+        view.pointer = pointer
+        return talk(view)
 
-    made = two().say("open more")
-    assert made.pressed == [] and made.ring.now == ("ties", [(10, 10), (10, 100)])
-    made.eye.boxes = []
-    made.say("open more two").wait(0.5)
-    assert made.eye.boxes == [[10, 100, 50, 20]]
-    made = two().say("open more")
-    made.eye.boxes = []
-    assert made.say("the first one", line="b").wait(0.5).eye.boxes == [[10, 10, 50, 20]]
-    made = two().say("open more").say("no", line="b")
-    assert made.ring.now is None and made.say("two", line="c").pressed == []
-    made = two().say("open more").wait(13)
-    assert made.ring.now is None
+    made = two().say("open more").wait(0.5)
+    assert made.eye.boxes == [[10, 10, 50, 20]] and made.ring.now == ("pressed", "More")
+    assert two((30, 105)).say("open more").wait(0.5).eye.boxes == [[10, 100, 50, 20]]
+    made = two().say("open more").wait(0.5).say("two", line="b").wait(0.5)
+    assert made.eye.boxes == [[10, 10, 50, 20]]
 
-
-def test_opus_may_give_numbers_too():
+def test_when_opus_names_two_the_first_is_pressed_for_him():
     made = talk(page("Save as", "Save copy", "Display")).say("open the saved thing").answer("1 2")
-    assert made.ring.now[0] == "ties" and made.say("open the saved thing two").wait(0.5).pressed == ["Save copy"]
-
+    assert made.wait(0.5).pressed == ["Save as"]
 
 def test_a_number_means_nothing_without_a_tie():
     assert talk(page("Display", "Sound")).say("two").pressed == []
@@ -193,19 +186,16 @@ def test_a_press_not_that_came_too_late_for_is_taken_back():
     assert made.wait(0.5).pressed == ["Network"]
 
 
-def test_a_number_is_one_only_when_nothing_else_follows():
+def test_words_after_a_tie_was_picked_press_nothing_more():
     def two():
-        return talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)), "Sound")).say("open more")
+        return talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)), "Sound")).say("open more").wait(0.5)
 
-    for said in ("the one at the bottom", "to the bottom of it"):
+    for said in ("the one at the bottom", "to the bottom of it", "2"):
         made, text = two(), ""
         for word in said.split():
             text = f"{text} {word}".strip()
             made.say(text, line="b", after=0.1)
-        assert made.wait(1).pressed == [], said
-    assert two().say("two and then", line="b").pressed == ["More"]
-    assert two().say("2", line="b", over=True).pressed == ["More"]
-
+        assert made.wait(1).eye.boxes == [[10, 10, 50, 20]], said
 
 def test_that_may_go_on():
     made = talk(page("Display", "Sound"))
@@ -225,9 +215,9 @@ def test_another_group_of_the_same_kind_is_left_alone():
     assert made.say("press big").wait(0.3).say("not that", line="b").wait(0.3).pressed == ["Big", "Small"]
 
 
-def test_numbers_count_as_done_for_the_ears():
+def test_a_picked_tie_counts_as_done_for_the_ears():
     made = talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)))).say("open more", over=True).wait(2)
-    assert made.told[-1]["acted"] is True and made.ring.now[0] == "ties"
+    assert made.told[-1]["acted"] is True and made.pressed == ["More"]
 
 
 def test_one_undo_takes_one_thing_back():
