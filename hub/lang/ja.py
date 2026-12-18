@@ -16,6 +16,11 @@ def _levels():
     return japanese.LEVELS
 
 
+def _level_samples():
+    from .. import japanese
+    return japanese.SAMPLES
+
+
 def _grammar():
     from .. import grammar
     return grammar.POINTS
@@ -50,7 +55,9 @@ PROFILE = Profile(
     romanized_ok=False,
     reading_aid="furigana",
     scores_pronunciation=True,
+    pitch_standard="Tokyo",
     levels=_levels,
+    level_samples=_level_samples,
     grammar=_grammar,
     tokenize=_tokenize,
     readings=_readings,

@@ -141,8 +141,8 @@ the tailnet only, on port 8761.
 
 | Path | What |
 |---|---|
-| `POST /judge` | A wav, or raw 16 bit mono at 16 kHz, with `X-Line`, percent-encoded JSON `{line, contour}`. Answers `{verdict, why, phrases, problems}`. |
-| `POST /say` | `{line, contour}`, answers the line said right as a wav, 422 when there is no version it is sure of. |
+| `POST /judge` | A wav, or raw 16 bit mono at 16 kHz, with `X-Line`, percent-encoded JSON `{line, contour}`. Answers `{verdict, why, phrases, problems, times}`, `times` the `[start, end]` in seconds of each mora. |
+| `POST /say` | `{line, contour}`, answers the line said right as a wav, with who says it in `X-Voice` and the times of its morae in `X-Times`, 422 when there is no version it is sure of. |
 | `GET /health` | `{ok, loaded, waiting}`: whether the models are in memory, and how many requests are in hand. |
 
 Four requests may wait and the next is told 503. The unit has a hard limit of 700 MB and one and a half cores. After a quarter of an
@@ -159,6 +159,9 @@ neither passes, he hears no model and the lesson says the words alone.
   left alone for a minute.
 - **The recording is never written down.** It is in memory until it has been looked at, 45 seconds at most. `japanese_said` keeps
   what was measured: the word, right or not, what was off, and the drawing. A clip without a verdict leaves nothing.
+- **His take, beside the model.** A clip that was looked at stays in memory as his take, the newest three, so a screen can play
+  his try next to the line said right (`tone.take`, `GET /v1/coach/take/{key}`). Takes are never written down or logged, and all
+  of them are dropped when the session ends, or at once when the session the clip was from is already over.
 - **One thing at a time.** Of what was off he hears the one that changes the word most: where the voice falls goes before
   stress, and that before a length. It is told when it is beyond doubt (97%) or the same thing was off before, at a gap between
   questions, at most once in 4 questions and 90 seconds. Older than 4 minutes it is let go.
@@ -176,6 +179,13 @@ The setting `japanese.accent` turns it off. `DIABLO_ACCENT_URL` on the hub point
 
 `GET /v1/coach` and the practice part of a reply carry `tone` on the open item: the phrases with their steps, his voice on the
 same scale (0 the low step, 1 the high one, five semitones apart, moved to fit but never stretched), how long he held
-each mora, the morae that went wrong, and for a second try the one before. `presence/ToneGraph.qml` draws it at the desk and
+each mora, the morae that went wrong, and for a second try the one before. `model` and `take` are the keys of the line said right
+and of his own try.
+
+**Each mora alone.** The service says where each mora starts and ends: `times` (`[[start, end], ...]` in seconds of the clip) in
+what `/judge` finds, and the same for the line said right in the `X-Times` header of `/say`, moved to fit the room trimmed off
+around it. The hub keeps them with the take and the model, and `?mora=i` on `GET /v1/coach/take/{key}` or
+`GET /v1/coach/model/{key}` answers mora `i` alone, counted across all the phrases in the order the kana are drawn, so a tap on a
+kana plays it. A service from before this answers no times, and those ask 404. `presence/ToneGraph.qml` draws it at the desk and
 `app/src/ui/ToneGraph.tsx` in the app. The web app's Japanese page (`web/src/views/Japanese.tsx`) lists every word he has said, the ones
 that are wrong first, with each time he said it drawn under the other (`GET /v1/coach/said?word=`).

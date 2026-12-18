@@ -55,6 +55,12 @@ in the background, and what came of it waits for the next gap between two questi
 to put it right, the line said right, and a try of his own. It never marks a card, and the question that was ready stays
 the next one.
 
+How long a session runs and which kinds of question it asks are his to set (hub/practice_settings.py, #825). Both are read
+when a session starts: after its size in questions it ends the way a stopped one does, with what stuck, and a kind he did
+not pick is never asked: a question of another kind for the same word is asked in its place (_fit()). Each answered
+question leaves right, help or missed in results, each question the colour its word had when it was asked, and the end
+of a session the words whose colour it moved (_moved()), so a screen can show the session as it went.
+
 A session and everything said in it live in coach_sessions and coach_lines, never in the messages;
 the main conversation gets one line when it ends. The setting japanese.coach is the switch: turning
 it on from anywhere starts a session, turning it off ends it.
@@ -70,7 +76,7 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, jev, models, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, jev, lang as languages, models, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
 from .lang import ja
 
 logger = logging.getLogger("diablo.hub.practice")
@@ -318,8 +324,38 @@ def _item(source, kind, target="", new=False, colour=""):
     item = {key: source[key] for key in ("line", "reading", "meaning", "level", "words")}
     item.update(id=uuid.uuid4().hex[:12], kind=kind, target=target, new=new, **FRESH)
     item["answer"] = source.get("answer", "")
+    item["english"] = list(source["accept"])
     item["accept"] = list(source["accept"]) if kind in (answers.MEAN, answers.REPLY) else [source["line"], source["reading"]]
     return _coloured(item, colour)
+
+
+def _as_kind(item, kind):
+    """The question about the same line asked as another kind, never as or from a reply to a question in Japanese."""
+    english = item.get("english") or (item["accept"] if item["kind"] == answers.MEAN else [item["meaning"]])
+    accept = list(english) if kind == answers.MEAN else [item["line"], item["reading"]]
+    return _coloured(dict(item, kind=kind, accept=accept), item.get("colour", ""))
+
+
+def _fit(item, state, held, rng):
+    """The question as one of the kinds he picked (practice.kinds): the same line asked another way where there is one,
+    a reply to a question in Japanese when that is all he wants, else the easiest line asked a way he picked."""
+    kinds = state.get("kinds")
+    if item is None or not kinds or item["kind"] in kinds:
+        return item
+    if item["kind"] != answers.REPLY:
+        solid = item.get("colour") in (green.GREEN, green.YELLOW)
+        order = {answers.MEAN: (answers.SAY, answers.SAY_AFTER) if solid else (answers.SAY_AFTER, answers.SAY),
+                 answers.SAY: (answers.MEAN, answers.SAY_AFTER), answers.SAY_AFTER: (answers.MEAN, answers.SAY)}.get(item["kind"], ())
+        for kind in order:
+            if kind in kinds:
+                return _as_kind(item, kind)
+    used = state["used"][-RECENT_LINES:]
+    if answers.REPLY in kinds:
+        left = [one for one in practice_words.PROMPTS if one["line"] not in used] or list(practice_words.PROMPTS)
+        return _item(rng.choice(left), answers.REPLY)
+    source = _easiest(used, rng)
+    word = source["words"][0]["word"]
+    return _fit(_item(source, answers.MEAN, word, colour=coach.colour_of(word, held)), state, held, rng)
 
 
 def _brief(meaning):
@@ -361,7 +397,13 @@ def _line_for(card, held, used, rng, may=lambda word: True):
 
 
 def choose(state, now, rng=random, held=None):
-    """The next question. A missed word that is to come back goes first. Then it is the few words he is
+    """The next question, of a kind he picked (_fit())."""
+    held = held or coach.cards()
+    return _fit(_choose(state, now, rng, held), state, held, rng)
+
+
+def _choose(state, now, rng=random, held=None):
+    """The next question as the cards have it. A missed word that is to come back goes first. Then it is the few words he is
     working on, with every REVIEW_EVERY question one of the others that is due, a new word when its turn has
     come, and now and then something to say in Japanese. A red word that is not among the few waits.
 
@@ -545,6 +587,9 @@ def _asked(state, word, question):
 
 
 def _ask(state, item, question, now, rng):
+    item["before"] = item.get("colour", "")
+    state["scored"] = [state["right"], state["missed"]]
+    _first_colours(state, item)
     _asked(state, item["target"], question)
     if item["target"]:
         state["times"][item["target"]] = state["times"].get(item["target"], 0) + 1
@@ -554,16 +599,60 @@ def _ask(state, item, question, now, rng):
     _plan(state, now, rng)
 
 
+def _first_colours(state, item):
+    """Keeps the colour each word of a question had the first time it came in this session, for _moved()."""
+    kept = state.setdefault("colours", {})
+    named = [word for word in item.get("words") or () if word.get("word") and word["word"] not in kept]
+    if not named:
+        return
+    held = coach.cards()
+    for word in named:
+        kept[word["word"]] = {"from": coach.colour_of(word["word"], held), "reading": word.get("reading", ""), "meaning": _brief(word.get("meaning"))}
+
+
+def _moved(state):
+    """The words whose colour this session moved: [{word, reading, meaning, from, to}]."""
+    kept = state.get("colours") or {}
+    if not kept:
+        return []
+    held = coach.cards()
+    out = []
+    for word, was in kept.items():
+        colour = coach.colour_of(word, held)
+        if colour != was["from"]:
+            out.append({"word": word, "reading": was["reading"], "meaning": was["meaning"], "from": was["from"], "to": colour})
+    return out
+
+
+def _outcome(state, item):
+    """How the question he is done with went: right, help (right after a hint, a guess or a try, or neither right nor
+    missed) or missed."""
+    right, missed = (now - then for now, then in zip((state["right"], state["missed"]), state.get("scored") or (state["right"], state["missed"])))
+    if missed:
+        return "missed"
+    return "right" if right and not (item["tries"] or item.get("hinted") or item.get("guessing")) else "help"
+
+
+def _finished(state, rng):
+    """Ends a session that has asked as many questions as he wanted (practice.length), the way a stopped one ends."""
+    state["status"] = "ended"
+    return lines.vary(lines.END, state["phrases"], rng, persona=state["persona"], summary=summary(state, rng)).strip()
+
+
 def _onwards(state, now, rng):
-    """Moves to the question made ready while he thought, and returns it."""
+    """Moves to the question made ready while he thought, and returns it: the closing line instead once the session has
+    asked all it was to."""
     plan, item = state["plan"], state["item"]
     following = plan["item"]
+    if not item.get("tone"):
+        state["results"] = [*state.get("results", []), _outcome(state, item)]
+        state["used"] = (state["used"] + [item["line"]])[-RECENT_LINES * 2:]
+        state["count"] += 1
+        if state.get("size") and state["count"] >= state["size"]:
+            return _finished(state, rng)
     colour = coach.colour_of(following["target"]) if following["target"] else ""
     if colour != following.get("colour", ""):
         _coloured(following, colour)
-    if not item.get("tone"):
-        state["used"] = (state["used"] + [item["line"]])[-RECENT_LINES * 2:]
-        state["count"] += 1
     state.update(phrases=plan["phrases"], since_new=plan["since_new"], again=plan["again"] + state["late"], late=[],
                  pool=plan.get("pool", state["pool"]))
     state["gap"], state["tone_shown"] = "", None
@@ -758,6 +847,9 @@ def _keep(session, state, said, verdict, now, text=None, source="", client_id=No
     reply = " ".join(part for part in said if part)
     if reply or client_id is not None:
         db.coach_add_line(session, "assistant", reply, {"result": result or {}, "persona": state["persona"]}, now, client_id)
+    if state["status"] == "ended":
+        _closed(session, state, now, source or "fleet")
+        return
     db.coach_save(session, state["persona"], state)
     events.publish({"kind": KIND, "state": state["status"]})
 
@@ -787,13 +879,16 @@ def start(persona=None, now=None, rng=random, greet=True, session_type=None):
         left = {word for word, one in before.get("words", {}).items() if not one["stuck"]}
         # Decide session type (uses its own rng call only when there are enough solid words)
         held = coach.cards()
+        kinds = practice_settings.kinds()
+        if kinds and not set(kinds) & {answers.SAY, answers.REPLY}:
+            session_type = coach.LEARNING
         if session_type not in coach.SESSION_TYPES:
             recent = db.coach_sessions(coach.RECENT_SESSIONS)
             session_type = coach.session_type(held, recent, rng, now)
         state = {"left": bool(left & set(before.get("pool", []))), "told": {word: at for word, at in before.get("told", {}).items() if now - at < SPACED_S}, "pool": sorted(before.get("pool", []), key=lambda word: word not in left),
                  "words": {}, "persona": persona, "status": ASKING, "item": None, "asked_at": now, "silences": 0, "count": 0, "since_new": 0,
                  "right": 0, "missed": 0, "new": [], "used": [], "again": [], "late": [], "phrases": [], "started": now, "scenes": dict(before.get("scenes", {})), "times": {}, "last": None,
-                 "session_type": session_type}
+                 "session_type": session_type, "size": practice_settings.length() or None, "kinds": kinds, "results": [], "colours": {}}
         first = choose(state, now, rng, held)
         _ask(state, first, _question(first, state, rng), now, rng)
         session = db.coach_open(persona, state, now)
@@ -867,22 +962,34 @@ def stop(now=None, rng=random, say=True, source="fleet", client_id=None):
             settings.set_setting("japanese.coach", "off")
         if state is None:
             return None
-        count, told = score(state), summary(state, rng)
+        told = summary(state, rng)
         said = [lines.vary(lines.END, [], rng, persona=state["persona"], summary=told) if told
                 else lines.vary(lines.STOPPED, [], rng, persona=state["persona"])] if say else []
         state["status"] = "ended"
         result = _result(state, said, answers.STOP)
         if said:
             db.coach_add_line(session, "assistant", said[0], {"persona": state["persona"], "result": result}, now, client_id)
-        db.coach_save(session, state["persona"], state, ended=now)
+        _closed(session, state, now, source)
+    return result
+
+
+def _closed(session, state, now, source="fleet"):
+    """Ends a session for good: when it ended, how long it ran and which words it moved are kept with it, his takes are
+    forgotten, the switch goes off, and the main conversation gets one line."""
+    seconds = max(0, round(min(now, state["asked_at"] + 60) - state["started"]))
+    state.update(status="ended", ended=now, seconds=seconds, moved=_moved(state))
+    db.coach_save(session, state["persona"], state, ended=now)
+    accent.drop_takes()
+    if coach.coaching():
+        settings.set_setting("japanese.coach", "off")
+    count = score(state)
     if count:
-        minutes = max(1, round((min(now, state["asked_at"] + 60) - state["started"]) / 60))
+        minutes = max(1, round(seconds / 60))
         new = f" New: {', '.join(state['new'][:8])}." if state["new"] else ""
         kept = [f"{name}: {', '.join([word for word, _ in words[:KEPT_NAMES]] + [f'{len(words) - KEPT_NAMES} more'] * (len(words) > KEPT_NAMES))}." for name, words in zip(("You remembered", "To practise more"), _standing(state)) if words]
-        db.add_message(source, "assistant", f"Japanese practice, {minutes} min. {' '.join(kept) or f'{count}.'}{new}",
+        db.add_message(source, "assistant", f"{languages.active().name} practice, {minutes} min. {' '.join(kept) or f'{count}.'}{new}",
                        {"section": "diablo", "backend": KIND, "kind": KIND, "persona": state["persona"], "coach": session})
     events.publish({"kind": KIND, "state": "ended"})
-    return result
 
 
 def silence(item_id, now=None, rng=random, spoke=False):
@@ -1638,6 +1745,8 @@ def _next_question(state, found, moving, now, rng, told=False):
     ask = found["ask"]
     if moving:
         question = _onwards(state, now, rng)
+        if state["status"] == "ended":
+            return question
         if state["item"].get("tone"):
             if found["next"] and tutor.opens(ask, state["plan"]["item"]):
                 state["plan"]["question"] = ask
@@ -1826,7 +1935,7 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
             said = []
         state["last"] = dict(_last(text, meant, verdict), id=item["id"], client_id=client_id or "")
         result = dict(_result(state, said, verdict), **({"passed": True} if passed else {}))
-        if state["item"]["id"] != item_id:
+        if state["item"]["id"] != item_id or state["status"] == "ended":
             state["was"] = result["was"] = _was(item, state["last"])
         _keep(session, state, said, verdict, now, text, source, client_id, result, meant)
         return result
@@ -1847,7 +1956,7 @@ def _was(item, last):
     word = next((word for word in item.get("words") or () if word["word"] == target), None)
     return {"id": item["id"], "line": line, "reading": "" if item["answer"] else item["reading"], "meaning": item["meaning"],
             "right": last["verdict"] == answers.RIGHT, "verdict": last["verdict"], "mark": last["mark"], "said": last["text"], "understood": last["understood"],
-            "colour": item.get("colour", ""), "word": {key: word[key] for key in ("word", "reading", "meaning")} if word else None, "small": grammar.learning(line),
+            "colour": item.get("colour", ""), "before": item.get("before", ""), "word": {key: word[key] for key in ("word", "reading", "meaning")} if word else None, "small": grammar.learning(line),
             "pitch": pitch.of(item["line"], item["reading"]) if item["kind"] == answers.SAY else None}
 
 
@@ -1879,29 +1988,41 @@ def view():
     what was said. word is the one the colour is of when the line holds more than it. was is the line he
     answered last, with the colour his answer gave it, and its pitch accent when he had to say it."""
     session, state = _open()
+    language = _language()
     if state is None:
         past = db.coach_sessions(1)
-        return {"on": coach.coaching(), "session": None, "last": _past(past[0]) if past else None}
+        return {"on": coach.coaching(), "session": None, "last": _past(past[0]) if past else None, "language": language}
     item = state["item"]
     hidden = item["kind"] == answers.SAY
+    tone = _tone(state)
     shown = {"id": item["id"], "kind": item["kind"], "question": state["question"], "asked_at": state["asked_at"],
              "line": "" if hidden else item["line"], "reading": "" if hidden else item["reading"],
-             "meaning": item["meaning"] if hidden else "", "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "tone": _tone(state), "hear": hears(item)}
-    return {"on": True, "last": None, "session": {
+             "meaning": item["meaning"] if hidden else "", "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "tone": tone, "hear": hears(item)}
+    return {"on": True, "last": None, "language": language, "session": {
         "id": session, "persona": state["persona"], "status": state["status"], "started": state["started"],
         "right": state["right"], "missed": state["missed"], "item": shown, "was": state.get("was"), "last": state.get("last"),
-        "session_type": state.get("session_type", coach.LEARNING),
+        "session_type": state.get("session_type", coach.LEARNING), "size": state.get("size"), "results": list(state.get("results", [])), "tone": tone,
         "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text,
                    "verdict": (row["meta"] or {}).get("verdict", ""), "understood": _last(row["text"], (row["meta"] or {}).get("heard", ""), "")["understood"], "client_id": row["client_id"],
                    "persona": "" if row["role"] == "user" else (row["meta"] or {}).get("persona", "")} for row, text in _told(db.coach_lines(session, 60), item)],
     }}
 
 
+def _language():
+    """The language practised now, as a screen names it."""
+    profile = languages.active()
+    return {"code": profile.code, "name": profile.name, "pitch_standard": profile.pitch_standard, "reading_aid": profile.reading_aid}
+
+
 def _past(row):
+    """The last session for a screen: its score, when it ended (at), how long it ran in seconds, and the words whose colour
+    it moved."""
     state = row["state"]
+    ended = row["ended"] or row["started"]
     return {"id": row["id"], "started": row["started"], "ended": row["ended"], "persona": row["persona"],
             "right": state.get("right", 0), "missed": state.get("missed", 0), "new": state.get("new", []),
-            "session_type": state.get("session_type", coach.LEARNING)}
+            "session_type": state.get("session_type", coach.LEARNING), "at": ended,
+            "seconds": state.get("seconds", max(0, round(ended - row["started"]))), "moved": list(state.get("moved", []))}
 
 
 def _job(session, item, readings, verdict):
@@ -1947,7 +2068,7 @@ def _heard_him(job, contour, found, now=None, rng=random):
     drawn = accent_lesson.drawing(contour, found, wrong)
     said = accent.note(job, right, wrong, drawn, now)
     tone = {**drawn, "line": job["line"], "reading": job["reading"], "word": job["word"], "meaning": job["meaning"], "colour": job["colour"], "at": now,
-            "said": said, "problem": wrong, "model": "", "result": "", "before": None}
+            "said": said, "problem": wrong, "model": "", "result": "", "before": None, "take": job.get("take") or ""}
     _weighed(job, contour, found, wrong, before, tone, now, rng)
     _, state = _open()
     events.publish({"kind": KIND, "state": state["status"] if state else "ended"})
@@ -1958,6 +2079,7 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
     right = not wrong
     session, state = _open()
     if state is None or job["session"] != session:
+        accent.forget_take(job.get("take"))
         return
     wanted = wrong and not job["again"] and accent_lesson.due(state, wrong, before, now, len(contour) > 1)
     if wanted:

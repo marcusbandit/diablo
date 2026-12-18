@@ -217,11 +217,13 @@ def cards(get=settings.get):
     return out
 
 
-def words(get=settings.get):
+def words(get=settings.get, settled=True):
     """Every word he has been asked, oldest first: {word, reading, meaning, colour, days, right, missed,
     last}. days is on how many separate days he has been right since he last missed it. Words he only
-    said after the voice, or only guessed, count as asked, not as right."""
-    settle()
+    said after the voice, or only guessed, count as asked, not as right. settled False reads the words as they are
+    kept, for a lookup that may write nothing."""
+    if settled:
+        settle()
     rows = db.japanese_history(language())
     tries, said_wrong = {}, {}
     for one in rows["tries"]:
@@ -246,6 +248,25 @@ def colour_of(word, held=None):
     held = held or cards()
     card = held[HEARD].get(word) or held[SAID].get(word)
     return card["colour"] if card else green.NEW
+
+
+def add_word(word, reading="", meaning="", now=None):
+    """Puts a word he met outside practice into it as a new word, a line of the bank of its own (#825), and answers its
+    colour. A word he has met already, or one a line already brings in, stays as it is. ValueError when it is not
+    written in the language practised now or has no meaning."""
+    profile = lang.active()
+    word, reading, meaning = (str(value or "").strip() for value in (word, reading, meaning))
+    if not word or len(word) > 24 or not profile.written(word) or not meaning:
+        raise ValueError("a word in the language practised now, with its meaning")
+    held = cards()
+    colour = colour_of(word, held)
+    if colour != green.NEW or any(word == one["word"] for item in bank() for one in item["words"]):
+        return colour
+    reading = furigana.hiragana(reading or word)
+    accept = [part.strip() for part in re.split(r"[,;/]|\bor\b", re.sub(r"\([^)]*\)", "", meaning)) if part.strip()] or [meaning]
+    db.coach_bank_add([{"line": word, "reading": reading, "meaning": accept[0], "level": 0, "accept": accept[:20],
+                        "words": [{"word": word, "reading": reading, "meaning": meaning}]}], time.time() if now is None else now)
+    return green.NEW
 
 
 def spelling(word, reading="", meaning=""):

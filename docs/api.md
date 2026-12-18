@@ -537,27 +537,41 @@ phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hu
 second or two the first time). Null when Open JTalk does not know the word, when that process fails,
 and on a standby when it was not kept, since the standby works nothing out. Neither endpoint touches the
 database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/wordtap.py). A standby serving the phone answers both.
+The card also carries `practice`, how the word stands in his practice: `{colour, days, need}` for a word he has met (`days` right
+so far, `need` the days that make it green), `{colour: "new", days: 0, need}` for one a practice line brings in, and null when
+it is in neither. `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
+word, a line of its own that new words are drawn from, and answers `{ok: true, colour}`: `new`, or the colour it has when he
+has met it already. The word must be written in the language practised now and have a meaning, else 400.
 
 ## Japanese practice
 
 The coach mode session (docs/voice.md). Nothing of it is in the messages.
 
-- `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
-  ("asking" or "paused"), started, right, missed, item, was, last, lines}`. `item` is the open question without its
+- `GET /v1/coach`: `{on, session, last, language}`. `language` is the language practised now, from its profile (hub/lang):
+  `{code, name, pitch_standard, reading_aid}`, `pitch_standard` the accent the pitch is drawn after (`Tokyo` for Japanese), null
+  for a language without a pitch accent, and `reading_aid` `furigana` or empty. `session` is null when none is open, else `{id, persona, status
+  ("asking" or "paused"), started, right, missed, item, was, last, lines, size, results, tone}`. `size` is the number of questions
+  the session asks before it ends by itself (the practice length when it started), null when it runs until he stops it.
+  `results` has one entry per question answered so far, in order: `right`, `help` (right after a hint, a guess or a try, or
+  neither right nor missed) or `missed`. `tone` is `item.tone` again. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
   they would give it away. `hear` is the language an answer is expected in, `ja-JP` or `en-US`; the `coach` of a chat reply has it too. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
   word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
   `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
-  line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, colour, word, small, pitch}`. `said` is his answer and
+  line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, colour, before, word, small, pitch}`. `said` is his answer and
   `understood` what it was taken for, empty when that is the same. `mark` is how it went: `right`, `corrected` (with help, so neither right nor missed),
-  `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `word` `{word, reading, meaning}` of its word when the line holds
+  `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `before` the one it had when it was asked
+  (`green`, `yellow`, `red`, `new`, or empty), `word` `{word, reading, meaning}` of its word when the line holds
   more, and `small` the small words in it he is still learning, `[{word, does}]`. `session.last` is the last thing he said,
   `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id, persona}`,
   `persona` being whose voice said an assistant line, empty for his own.
-  The outer `last` is the score of the last session. `item.tone` is the drawing of how he said a word, or null: `{line, reading, meaning, colour, word, kind, result,
-  model, phrases, before}`. `kind` is what was off (docs/pronunciation.md), empty when nothing was; `result` what came of his second try
+  The outer `last` is the last session when none is open: `{id, started, ended, persona, right, missed, new, session_type, at, seconds,
+  moved}`, `at` the epoch seconds it ended, `seconds` how long it ran, and `moved` the words whose colour it changed,
+  `[{word, reading, meaning, from, to}]`. `item.tone` is the drawing of how he said a word, or null: `{line, reading, meaning, colour, word, kind, result,
+  model, take, phrases, before}`. `kind` is what was off (docs/pronunciation.md), empty when nothing was; `result` what came of his second try
   (`better`, `closer`, `same`, `right`), empty before it; `before` the phrases of the first try. A phrase is as in `pitch`, with `his` (for each kana up to three
-  `[place in it 0 to 1, height]`), `held` (seconds of each) and `off` (the kana that went wrong, from 0). `model` is the key of the line said right, or empty.
+  `[place in it 0 to 1, height]`), `held` (seconds of each) and `off` (the kana that went wrong, from 0). `model` is the key of the line said right, or empty,
+  and `take` the key of his own try the drawing is of, or empty.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
   first. `ruby` is the word's `[base, reading]` pairs, one per kanji run and none over kana (Furigana above). `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
@@ -566,6 +580,20 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
 - `POST /v1/coach/voice`: the ears' wav of a line he said in practice, its words percent-encoded in `X-Text`. It answers at once and the recording is never written down.
   A phone sends it only when the hub could not write the clip down; else the clip it sends to `/v1/stt` is used.
 - `GET /v1/coach/model/{key}`: the line of a `tone` said right, a wav, 404 when it is gone. `POST /v1/speech` with the question that holds it plays it in its place by itself.
+- `GET /v1/coach/take/{key}`: his own try of a `tone`, the wav as it came in. Kept in memory only, the newest three, never written
+  down or logged, and gone when the session ends: 404 after that.
+- `?mora=i` on either answers mora `i` alone, counted from 0 across all the phrases in the order the kana are drawn. 404 when the
+  times of the morae are not known (docs/pronunciation.md) or there is no mora `i`.
+- `GET /v1/coach/settings`: `{language: {value, options: [{code, name}]}, level: {value, max, samples}, length: {value, options},
+  kinds: {value: [id], options: [{id, name}]}, coach, mix}`. `samples` is an ordinary reply at each level, from the profile.
+  `length` is the number of questions a session asks, one of `[5, 10, 15, 20, 0]`, 0 for one that runs until he stops it. `kinds`
+  are the kinds of question he wants, ids `mean`, `repeat`, `say` and `reply` (`item.kind` `mean`, `repeat`, `say` and `answer`),
+  every one when none is set. `coach` and `mix` are `japanese.coach` and `japanese.mix`.
+  `PUT /v1/coach/settings` takes any of `{language, level, length, kinds, coach, mix}`, stores them in `practice.language`,
+  `japanese.level`, `practice.length`, `practice.kinds`, `japanese.coach` and `japanese.mix`, and answers the settings as GET does.
+  A value that cannot be is 400 and changes nothing. Turning `coach` on starts a session and off ends it. Length and kinds are read
+  when a session starts: it ends with its usual closing after `length` questions, and asks no kind he did not pick (the same word
+  is asked another way, hub/practice_settings.py).
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
 - `POST /v1/coach/answer` `{text, client_id, source, heard, spoken}` answers the open question. `spoken`, from a phone, here and in

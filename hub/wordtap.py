@@ -8,12 +8,13 @@ POST /v1/japanese/word for the one word he taps (docs/api.md, "Japanese words").
 A meaning is only ever looked up, never made: his own words first, then the words of the practice lines that ship
 with the hub, by the word as written and then by its dictionary form. A pitch accent comes from hub/pitch.py, kept
 from before or worked out once in a short process of its own, and a word Open JTalk does not know has none. Nothing
-here writes to the database or counts as a try at a word. The pitch cache is the one thing a lookup may keep.
+here writes to the database or counts as a try at a word. The pitch cache is the one thing a lookup may keep. The card says
+how the word stands in his practice (practice()), and POST /v1/coach/words/add puts a word that is not there into it.
 """
 
 import logging
 
-from . import coach, db, furigana, pitch, standby
+from . import coach, db, furigana, green, pitch, standby
 from .lang import ja
 
 logger = logging.getLogger("diablo.hub.wordtap")
@@ -73,9 +74,26 @@ def contour(surface, reading):
     return pitch.of(surface, reading)
 
 
+def practice(surface, lemma=""):
+    """{colour, days, need} of a word in his list, by the word as written and then by its dictionary form: one he has met,
+    or a new one a practice line brings in. None when it is not in his list or the list cannot be read."""
+    try:
+        rows, need = coach.words(settled=False), green.days_needed()
+        for written in dict.fromkeys(filter(None, (surface, lemma))):
+            row = next((row for row in rows if row["word"] == written), None)
+            if row:
+                return {"colour": row["colour"], "days": row["days"], "need": need}
+        for written in dict.fromkeys(filter(None, (surface, lemma))):
+            if any(written == word["word"] for item in coach.bank() for word in item["words"]):
+                return {"colour": green.NEW, "days": 0, "need": need}
+    except Exception as error:
+        logger.warning("no practice colour for a word: %s", type(error).__name__)
+    return None
+
+
 def card(surface, reading="", lemma=""):
-    """{surface, reading, lemma, meaning, pitch} of a word he tapped, each part cut to LONGEST characters."""
+    """{surface, reading, lemma, meaning, pitch, practice} of a word he tapped, each part cut to LONGEST characters."""
     surface, lemma = (str(value or "").strip()[:LONGEST] for value in (surface, lemma))
     reading = furigana.hiragana(str(reading or "").strip()[:LONGEST])
     return {"surface": surface, "reading": reading, "lemma": lemma, "meaning": meaning(surface, lemma),
-            "pitch": contour(surface, reading)}
+            "pitch": contour(surface, reading), "practice": practice(surface, lemma)}

@@ -27,7 +27,9 @@ class Profile:
     romanized_ok: bool = True
     reading_aid: str = ""
     scores_pronunciation: bool = False
+    pitch_standard: str | None = None
     levels: Callable[[], tuple] = tuple
+    level_samples: Callable[[], tuple] = tuple
     grammar: Callable[[], tuple] = tuple
     tokenize: Callable[[str], list] = _nothing
     readings: Callable[[str], list] = _nothing
