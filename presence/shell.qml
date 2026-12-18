@@ -1330,6 +1330,29 @@ ShellRoot {
         hubToken: root.hubToken
     }
 
+    // The practice session as the hub sees it, for the practice card, and the player of his takes and the target.
+    Coach {
+        id: coach
+
+        hubUrl: root.hubUrl
+        hubToken: root.hubToken
+        player: (urls, token) => {
+            coachSound.running = false;
+            coachSound.environment = { DIABLO_COACH_TOKEN: token };
+            coachSound.command = ["sh", "-c", coachSound.script, "coach", `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/diablo-coach`].concat(urls);
+            coachSound.running = true;
+        }
+    }
+
+    // Fetches each wav from the hub (the token stays out of the command line), then plays them one after another.
+    Process {
+        id: coachSound
+
+        readonly property string script: 'dir="$1"; shift; mkdir -p "$dir" || exit 1; n=0; for url; do n=$((n + 1)); '
+            + 'curl -sf --max-time 10 -H "X-Diablo-Token: $DIABLO_COACH_TOKEN" -o "$dir/$n.wav" "$url" || exit 1; done; '
+            + 'i=1; while [ "$i" -le "$n" ]; do pw-play "$dir/$i.wav"; i=$((i + 1)); done'
+    }
+
     Pointing {
         id: pointing
 
@@ -1873,6 +1896,7 @@ ShellRoot {
             spoken: root.hubWords
             commands: cardCommands
             readings: furigana
+            coach: coach
             onExpressiveToggled: on => root.setExpressive(on)
             onAct: verb => root.callAct(verb)
             onClose: id => root.closeCard(id)

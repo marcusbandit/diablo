@@ -50,6 +50,8 @@ Window {
         ];
     }
     readonly property var linkText: ["Checking whether the last step went through. The page is up, and the link example.com/someone/a-rather-long-project-name/pulls/42 is on your clipboard."]
+    // A reply with his practice words in it, one of each colour (rubyhub.py, /v1/coach/words).
+    readonly property var wordsText: ["Good evening, sir. 今日はいい天気ですね。でも明日は雨なので、傘を持って行ってください。", "電気を消しましょうか?"]
     readonly property var rubyText: ["Good evening, sir. 今日はいい天気ですね。大丈夫、すぐに行きます。 Shall I put the kettle on?", "The lights stay as they are."]
     function rubyLines(grabS) {
         const now = win.t0 + grabS;
@@ -75,6 +77,13 @@ Window {
 
     Furigana {
         id: furigana
+
+        hubUrl: win.hub
+        hubToken: "preview-token"
+    }
+
+    Coach {
+        id: coach
 
         hubUrl: win.hub
         hubToken: "preview-token"
@@ -238,15 +247,15 @@ Window {
         "card-ruby": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.rubyText }] },
         "card-ruby-captions": { mood: "speaking", at: [240, 100], grab: 2000, cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", voiced: true, lines: [win.rubyText[0]], said: win.rubyLines(2) }] },
         "card-ruby-practice": win.practising("diablo", win.heardLine({ question: "The forecast comes on before you leave the house. 明日は雨です。 What does that tell you, in English?" }), win.answered.right),
-        "card-ruby-practice-new": win.practising("diablo", { id: "q2", question: "A neighbour points at the garden and says 犬. What is it, in English?", ask: "犬", say: "", colour: "new", word: "",
+        "card-ruby-practice-new": win.practising("diablo", { id: "q0", question: "A neighbour points at the garden and says 犬. What is it, in English?", ask: "犬", say: "", colour: "new", word: "",
             pitch: [{ moras: [["い", 0], ["ぬ", 1]], drop: true }], right: 0, missed: 0, last: null }, null),
         "card-ruby-practice-talking": Object.assign(win.practising("diablo", win.heardLine({}), win.answered.right),
             { spoken: { id: "c9", section: "practice", state: "live", text: "I think 明日 is tomorrow, and 雨 is" } }),
         "card-ruby-practice-unheard": win.practising("milim", win.heardLine({ last: { id: "q2", client_id: "c8", text: "It will brain tomorrow", understood: "It will rain tomorrow", verdict: "unclear", mark: "unheard" } }), win.answered.right),
         "card-ruby-practice-say": win.practising("milim", { id: "q3", question: "You are leaving a friend at the station. How do you say see you tomorrow in Japanese?", ask: "", say: "see you tomorrow", colour: "red", word: "",
-            pitch: null, right: 11, missed: 3, last: null }, win.answered.wrong),
+            pitch: null, right: 11, missed: 3, last: null, size: 15, results: win.results(14) }, win.answered.wrong),
         "card-ruby-practice-long": Object.assign(win.practising("milim", { id: "q3", question: "You want the window shut. How do you ask for that in Japanese?", ask: "", say: "please close the window", colour: "yellow", word: "",
-            pitch: null, right: 4, missed: 1, last: null }, win.answered.corrected),
+            pitch: null, right: 4, missed: 1, last: null, size: null, results: win.results(5) }, win.answered.corrected),
             { spoken: { id: "c9", section: "practice", state: "final", text: "So window is 窓, and the small word after it is を because I am doing something to the window, so then it would be 窓を閉めてください, I think." } }),
         "card-ruby-practice-tone": win.practising("diablo", Object.assign({ id: "t1", question: "Your voice fell after も, but ともだち stays up to the end. Keep the last three kana on one level. Now you.", ask: "友達", say: "", colour: "green", word: "",
             pitch: [{ moras: [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], drop: false }], right: 6, missed: 1, last: null }, { tone: win.tones.flat }), win.answered.right),
@@ -254,7 +263,28 @@ Window {
         "card-ruby-practice-tone-long": win.practising("milim", Object.assign({ id: "t2", question: "The う in ひこうき was too short. Give it a beat of its own. Now you.", ask: "飛行機", say: "", colour: "yellow", word: "",
             pitch: [{ moras: [["ひ", 0], ["こ", 1], ["う", 0], ["き", 0]], drop: false }], right: 6, missed: 1, last: null }, { tone: win.tones.short }), win.answered.right),
         "card-ruby-practice-tone-sentence": win.practising("diablo", Object.assign({ id: "t3", question: "Your voice stayed low in あした. Let it rise on し. Now you.", ask: "京都は明日雨が降ります", say: "", colour: "yellow", word: "",
-            pitch: null, right: 6, missed: 1, last: null }, { tone: win.tones.sentence }), win.answered.right),
+            pitch: null, right: 6, missed: 1, last: null, parts: ["京都は", "明日", "雨が", "降ります"] }, { tone: win.tones.sentence }), win.answered.right),
+        "card-ruby-practice-wrap": win.practising("milim", { id: "w1", question: "Tell me what you are doing tomorrow morning.", ask: "明日の朝は早く起きて駅まで歩いて行きます",
+            parts: ["明日の", "朝は", "早く", "起きて", "駅まで", "歩いて", "行きます"], say: "", colour: "red", word: "駅", pitch: null, right: 3, missed: 2, last: null,
+            size: 10, results: win.results(5), language: win.japanese }, win.answered.right),
+        "card-ruby-practice-wrap-pitch": win.practising("diablo", { id: "w2", question: "Tell me what you are doing tomorrow morning.", ask: "明日の朝は早く起きて駅まで歩いて行きます",
+            parts: ["明日の", "朝は", "早く", "起きて", "駅まで", "歩いて", "行きます"], say: "", colour: "green", word: "",
+            pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["の", 1]], drop: false }, { moras: [["あ", 1], ["さ", 0], ["は", 0]], drop: false }],
+            right: 3, missed: 2, last: null, size: 10, results: win.results(5), language: win.japanese }, null),
+        "card-ruby-practice-moved-hover": Object.assign(win.practising("milim", { id: "q3", question: "You want the window shut. How do you ask for that in Japanese?", ask: "", say: "please close the window", colour: "yellow", word: "",
+            pitch: null, right: 4, missed: 1, last: null, size: 10, results: win.results(5) }, win.answered.corrected), { hover: [350, 388] }),
+        "card-ruby-practice-pip-hover": Object.assign(win.practising("diablo", win.heardLine({}), win.answered.right), { hover: [597, 172] }),
+        "card-ruby-practice-talking-long": Object.assign(win.practising("milim", { id: "q3", question: "You want the window shut. How do you ask for that in Japanese?", ask: "", say: "please close the window", colour: "yellow", word: "",
+            pitch: null, right: 4, missed: 1, last: null, size: 10, results: win.results(5) }, win.answered.corrected),
+            { spoken: { id: "c9", section: "practice", state: "live", text: "So window is 窓, and the small word after it is を because I am doing something to the window, so then it would be 窓を閉めて" } }),
+        "card-ruby-practice-tone-play": Object.assign(win.practising("diablo", Object.assign({ id: "t3", question: "Your voice stayed low in あした. Let it rise on し. Now you.", ask: "京都は明日雨が降ります", say: "", colour: "yellow", word: "",
+            pitch: null, right: 6, missed: 1, last: null, parts: ["京都は", "明日", "雨が", "降ります"], size: 10, results: win.results(7), language: win.japanese },
+            { tone: Object.assign({ take: "take-1", model: "model-1" }, win.tones.sentence) }), win.answered.right), { hover: [330, 600] }),
+        "card-ruby-practice-kana-hover": Object.assign(win.practising("diablo", Object.assign({ id: "t3", question: "Your voice stayed low in あした. Let it rise on し. Now you.", ask: "京都は明日雨が降ります", say: "", colour: "yellow", word: "",
+            pitch: null, right: 6, missed: 1, last: null, parts: ["京都は", "明日", "雨が", "降ります"], size: 10, results: win.results(7), language: win.japanese },
+            { tone: Object.assign({ take: "take-1", model: "model-1" }, win.tones.sentence) }), win.answered.right), { hover: [478, 390] }),
+        "card-ruby-words": { mood: "speaking", at: [240, 100], grab: 2400, hover: [534, 246], cards: [{ id: "a", kind: "reply", title: "Diablo", persona: "diablo", big: "", lines: win.wordsText }] },
+        "card-ruby-words-milim": { mood: "speaking", persona: "milim", at: [240, 100], grab: 2400, cards: [{ id: "a", kind: "reply", title: "Milim", persona: "milim", big: "", lines: win.wordsText }] },
         "panel-history-search": { mood: "asleep", panel: { view: "history", query: "basil" } },
         "panel-tasks": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "all" } },
         "panel-tasks-calm": { mood: "asleep", screen: [5120, 1440], panel: { view: "tasks", tasks: "calm" } },
@@ -359,8 +389,13 @@ Window {
         return { mood: "listening", persona: persona, at: [240, 40], screen: [760, 900], grab: 2000,
             cards: [{ id: "a", kind: "practice", title: "Japanese", persona: persona, big: "", lines: [], practice: Object.assign({}, open, { was: was }) }] };
     }
+    // How the questions of a session went, as the hub's session.results lists them, the first n.
+    function results(n: int): var {
+        return ["right", "right", "missed", "right", "help", "right", "right", "right", "missed", "right", "right", "help", "right", "right"].slice(0, n);
+    }
+    readonly property var japanese: ({ code: "ja", name: "Japanese", pitch_standard: "Tokyo", reading_aid: "furigana" })
     function heardLine(more: var): var {
-        return Object.assign({ id: "q2", question: "明日は雨です。 What does that tell you, in English?", ask: "明日は雨です", say: "", colour: "yellow", word: "雨", right: 11, missed: 2, last: null,
+        return Object.assign({ id: "q2", question: "明日は雨です。 What does that tell you, in English?", ask: "明日は雨です", parts: ["明日は", "雨です"], say: "", colour: "yellow", word: "雨", right: 11, missed: 2, last: null,
             pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] }, more);
     }
     // Drawings as hub/accent_lesson.py makes them, of a made voice.
@@ -371,11 +406,11 @@ Window {
         sentence: {"kind": "early", "colour": "yellow", "phrases": [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}]}
     })
     readonly property var answered: ({
-        right: { id: "q1", line: "天気", reading: "てんき", meaning: "weather", right: true, mark: "right", said: "The weather.", understood: "", colour: "green", pitch: null, word: null, small: [] },
-        wrong: { id: "q1", line: "明日は雨です", reading: "あしたはあめです", meaning: "it will rain tomorrow", right: false, mark: "wrong", said: "Ashita wa yuki desu", understood: "明日は雪です", colour: "red",
+        right: { id: "q1", line: "天気", reading: "てんき", meaning: "weather", right: true, mark: "right", said: "The weather.", understood: "", colour: "green", before: "yellow", pitch: null, word: null, small: [] },
+        wrong: { id: "q1", line: "明日は雨です", reading: "あしたはあめです", meaning: "it will rain tomorrow", right: false, mark: "wrong", said: "Ashita wa yuki desu", understood: "明日は雪です", colour: "red", before: "yellow",
             word: { word: "雨", reading: "あめ", meaning: "rain" }, small: [{ word: "は", does: "what you are talking about" }],
             pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] },
-        corrected: { id: "q1", line: "傘を持っていきます", reading: "かさをもっていきます", meaning: "I will take an umbrella", right: false, mark: "corrected", said: "Kasa wo motte ikimas", understood: "", colour: "yellow", pitch: null,
+        corrected: { id: "q1", line: "傘を持っていきます", reading: "かさをもっていきます", meaning: "I will take an umbrella", right: false, mark: "corrected", said: "Kasa wo motte ikimas", understood: "", colour: "yellow", before: "red", pitch: null,
             word: { word: "傘", reading: "かさ", meaning: "umbrella" }, small: [{ word: "を", does: "what it is done to" }] } })
 
     readonly property bool tile: win.s.tile === true
@@ -547,6 +582,7 @@ Window {
         expressive: win.s.expressive === true
         commands: win.sampleRuns
         readings: furigana
+        coach: coach
     }
 
     property int round: 0
@@ -597,8 +633,14 @@ Window {
         onTriggered: win.s.panel.keys.forEach(key => previewPanel.pageKey({ key: key, accepted: false }))
     }
 
+    // A scene with `hover: [x, y]` has the pointer moved there before the shot (render.py), so it shows what
+    // answers the pointer.
+    readonly property real hoverX: win.s.hover?.[0] ?? -1
+    readonly property real hoverY: win.s.hover?.[1] ?? -1
+    readonly property int grabAt: win.s.grab ?? (win.panelScene || win.marksScene ? 2600 : 1400)
+
     Timer {
-        interval: win.s.grab ?? (win.panelScene || win.marksScene ? 2600 : 1400)
+        interval: win.grabAt
         running: true
         onTriggered: win.contentItem.grabToImage(result => {
             result.saveToFile(win.out);
