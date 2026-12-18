@@ -2609,6 +2609,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             turn.text = questions.put(turn.text, asked)
     except Exception:
         logger.exception("could not claim the questions of the turn")
+    try:
+        turn.objects = list(turn.objects) + modules.people.claim(conv, started, asking)
+    except Exception:
+        logger.exception("could not claim the photos the turn showed")
     if filed:
         turn.threads = list(picked.attach)
         threads.touched(picked.attach)

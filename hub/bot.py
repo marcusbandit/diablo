@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, personas, places, questions, settings, stt, t3link, tts
+from . import agent, brains, cues, db, devices, events, files, personas, places, questions, settings, stt, t3link, tts
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -218,7 +218,7 @@ def steps_meta(turn):
     return {"steps": [{"step": step, "tool": events.plain_step(step)} for step in steps]} if steps else {}
 
 
-async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None):
+async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None, notes=None):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
     if answering is None and left_open is None and not images:
@@ -234,7 +234,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering), persona=persona,
+                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering) + list(notes or []), persona=persona,
                                 message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
@@ -569,7 +569,13 @@ async def _on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         tg_file = await photo.get_file()
         data = bytes(await tg_file.download_as_bytearray())
         text = (message.caption or "").strip() or "What do you make of this?"
-        await answer(update, context, text, images=[(data, "image/jpeg")], meta={"photo": True})
+        try:
+            record = files.save(data, f"telegram-{message.message_id}.jpg", "image/jpeg", device="telegram")
+        except files.FileProblem:
+            record = None
+        kept = {"attachments": [files.public(record)]} if record else {}
+        note = [f"(The photo is kept on the hub as attached file {record['id']}.)"] if record else []
+        await answer(update, context, text, images=[(data, "image/jpeg")], meta={"photo": True, **kept}, notes=note)
     except Exception:
         logger.exception("photo handler failed")
         await message.reply_text(ERROR_TEXT)

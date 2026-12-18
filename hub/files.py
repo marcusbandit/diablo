@@ -125,6 +125,23 @@ def get(file_id):
     return record
 
 
+def images_since(since=0.0, most=500):
+    """The pictures in the store kept after since, oldest first, for the people index (docs/people.md)."""
+    folder = root()
+    if not folder.is_dir():
+        return []
+    found = []
+    for entry in folder.iterdir():
+        try:
+            record = json.loads((entry / RECORD).read_text())
+        except (OSError, ValueError):
+            continue
+        if (str(record.get("media_type") or "") in IMAGE_TYPES and float(record.get("created") or 0) > float(since)
+                and record.get("device") != "people" and (entry / record.get("name", "")).is_file()):
+            found.append({key: record.get(key) for key in ("id", "name", "size", "media_type", "created")})
+    return sorted(found, key=lambda r: float(r["created"] or 0))[:most]
+
+
 def public(record):
     return {key: record[key] for key in ("id", "name", "size", "media_type") if key in record}
 

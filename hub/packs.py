@@ -40,6 +40,7 @@ INDEX = {
     "japanese": "Japanese words, how much of it you use, his practice",
     "voice": "voices and how you sound, recordings of his wake words",
     "fleet": "his machines, shells, waking and shutting down, restarting yourself",
+    "people": "photos of people he knows",
     "t3-pulls": "pull requests and their checks, through T3",
     "t3-issues": "issues in a project's tracker, through T3",
     "t3-scheduled": "T3 work that runs on a schedule",
@@ -60,6 +61,7 @@ WHEN = {
     "japanese": "the line is about Japanese, words he is learning, or his practice, which is called coach mode",
     "voice": "the line is about how the assistant sounds, its voice, or recordings of its name being said",
     "fleet": "the line is about his computers or servers: whether one is up, waking, shutting down, running a command, or restarting Diablo",
+    "people": "the line asks to see a photo or picture of someone, asks who is in a picture, or names, renames or forgets a person in his photos",
 }
 T3_WHEN = {
     "t3-pulls": "pull requests, merging, reviews or CI checks",
@@ -111,6 +113,7 @@ HOUSE = {
     "japanese": ("japanese_level",),
     "voice": ("catalogue_voice", "review_wake_clips", "play_at_desk"),
     "fleet": ("fleet_power", "restart_self", "wake_*", "focus_window", "stage_window"),
+    "people": ("people_*",),
 }
 CONNECTED = {
     "mail": tuple(f"mcp__{CALENDAR}__{name}" for name in ("list_events", "create_event", "update_event"))
@@ -251,7 +254,7 @@ def tool(arguments):
 
 TOOL = {
     "name": "load_pack",
-    "description": "Read the rules and exact tool names for one or more kinds of work (the packs in your instructions) when the turn did not bring them.",
+    "description": "Read the rules and exact tool names of one or more packs from your instructions when the turn did not bring them.",
     "inputSchema": {
         "type": "object",
         "properties": {"names": {"type": "array", "items": {"type": "string", "enum": list(INDEX)}}},

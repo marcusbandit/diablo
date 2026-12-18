@@ -39,7 +39,7 @@ PRIVATE_TOOLS = {
     "phone_command", "phone_recipes", "fleet_where", "fleet_run", "fleet_fetch", "run_shell", "room_camera",
     "parcels", "parcels_show", "brain_search", "brain_read", "thread_history", "recall_facts", "list_reminders",
     "meal_status", "purchase_status", "purchase_search", "purchase_quote", "taste_list", "workout_stats",
-    "workout_exercises",
+    "workout_exercises", "people_show", "people_list", "people_unnamed", "people_name",
 }
 BUILTIN_TOOLS = {"Bash", "Read", "Grep", "Glob"}
 PRIVATE_OBJECTS = {"places", "place", "map", "flight", "mail", "parcel"}
