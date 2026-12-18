@@ -159,7 +159,7 @@ neither passes, he hears no model and the lesson says the words alone.
   left alone for a minute.
 - **The recording is never written down.** It is in memory until it has been looked at, 45 seconds at most. `japanese_said` keeps
   what was measured: the word, right or not, what was off, and the drawing. A clip without a verdict leaves nothing.
-- **His take, beside the model.** A clip that was looked at stays in memory as his take, the newest three, so a screen can play
+- **His take, beside the model.** A clip that practice puts beside a tone stays in memory as his take while the tone shows it, so a screen can play
   his try next to the line said right (`tone.take`, `GET /v1/coach/take/{key}`). Takes are never written down or logged, and all
   of them are dropped when the session ends, or at once when the session the clip was from is already over.
 - **One thing at a time.** Of what was off he hears the one that changes the word most: where the voice falls goes before

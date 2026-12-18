@@ -541,7 +541,8 @@ The card also carries `practice`, how the word stands in his practice: `{colour,
 so far, `need` the days that make it green), `{colour: "new", days: 0, need}` for one a practice line brings in, and null when
 it is in neither. `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
 word, a line of its own that new words are drawn from, and answers `{ok: true, colour}`: `new`, or the colour it has when he
-has met it already. The word must be written in the language practised now and have a meaning, else 400.
+has met it already. The word must be written in the language practised now and have a meaning, else 400. A `reading` left out is
+read from the word (kana for Japanese); one that is not kana, such as kanji or Latin letters, is 400.
 
 ## Japanese practice
 
@@ -580,10 +581,10 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
 - `POST /v1/coach/voice`: the ears' wav of a line he said in practice, its words percent-encoded in `X-Text`. It answers at once and the recording is never written down.
   A phone sends it only when the hub could not write the clip down; else the clip it sends to `/v1/stt` is used.
 - `GET /v1/coach/model/{key}`: the line of a `tone` said right, a wav, 404 when it is gone. `POST /v1/speech` with the question that holds it plays it in its place by itself.
-- `GET /v1/coach/take/{key}`: his own try of a `tone`, the wav as it came in. Kept in memory only, the newest three, never written
+- `GET /v1/coach/take/{key}`: his own try of a `tone`, the wav as it came in. Kept in memory only while a tone shows it, never written
   down or logged, and gone when the session ends: 404 after that.
 - `?mora=i` on either answers mora `i` alone, counted from 0 across all the phrases in the order the kana are drawn. 404 when the
-  times of the morae are not known (docs/pronunciation.md) or there is no mora `i`.
+  times of the morae are not known (docs/pronunciation.md), the times of that one mora made no sense, or there is no mora `i`.
 - `GET /v1/coach/settings`: `{language: {value, options: [{code, name}]}, level: {value, max, samples}, length: {value, options},
   kinds: {value: [id], options: [{id, name}]}, coach, mix}`. `samples` is an ordinary reply at each level, from the profile.
   `length` is the number of questions a session asks, one of `[5, 10, 15, 20, 0]`, 0 for one that runs until he stops it. `kinds`
@@ -591,9 +592,10 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   every one when none is set. `coach` and `mix` are `japanese.coach` and `japanese.mix`.
   `PUT /v1/coach/settings` takes any of `{language, level, length, kinds, coach, mix}`, stores them in `practice.language`,
   `japanese.level`, `practice.length`, `practice.kinds`, `japanese.coach` and `japanese.mix`, and answers the settings as GET does.
-  A value that cannot be is 400 and changes nothing. Turning `coach` on starts a session and off ends it. Length and kinds are read
+  A value that cannot be is 400 and changes nothing. Turning `coach` on starts a session and off ends it; sent as it already stood, it leaves the session alone. Length and kinds are read
   when a session starts: it ends with its usual closing after `length` questions, and asks no kind he did not pick (the same word
-  is asked another way, hub/practice_settings.py).
+  is asked another way, hub/practice_settings.py). A new or red word is never asked as `say`: a word he has is asked instead, or
+  the new one as `repeat`, and a session of only `say` and `reply` is a speaking one.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
 - `POST /v1/coach/answer` `{text, client_id, source, heard, spoken}` answers the open question. `spoken`, from a phone, here and in

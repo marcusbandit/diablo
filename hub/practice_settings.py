@@ -9,7 +9,7 @@ them. practice.py reads both when a session starts (start()) and honours them fo
 The level samples come from the language's profile, so a second language shows its own.
 """
 
-from . import answers, japanese, lang, settings
+from . import answers, coach, japanese, lang, settings
 
 LENGTH = "practice.length"
 KINDS = "practice.kinds"
@@ -21,7 +21,7 @@ _ON = ("on", "1", "true", "yes")
 
 def _names(profile):
     """What each kind of question is called on a screen, in the language of the profile where that matters."""
-    return {"mean": "What it means", "repeat": "Say it after me", "say": f"Say it in {profile.name}", "reply": "Answer a question"}
+    return {"mean": "What it means", "repeat": "Repeat after me", "say": f"Say it in {profile.name}", "reply": f"Answer in {profile.name}"}
 
 
 def length(get=settings.get):
@@ -99,8 +99,9 @@ def check(changes):
     return out
 
 
-def write(changes, put=settings.set_setting):
-    """Stores what check() let through. Says whether the coach was switched, so the caller starts or ends a session."""
+def write(changes, put=settings.set_setting, get=settings.get):
+    """Stores what check() let through. Says whether the coach was switched on or off, so the caller starts or ends a session:
+    a form that sends the switch as it already stood changes nothing about the session."""
     if "language" in changes:
         put(lang.SETTING, changes["language"])
     if "level" in changes:
@@ -112,6 +113,7 @@ def write(changes, put=settings.set_setting):
     if "mix" in changes:
         put("japanese.mix", "on" if changes["mix"] else "off")
     if "coach" in changes:
+        was = coach.coaching(get)
         put("japanese.coach", "on" if changes["coach"] else "off")
-        return True
+        return changes["coach"] != was
     return False

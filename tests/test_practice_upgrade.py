@@ -9,6 +9,7 @@ import wave
 from unittest import mock
 
 import numpy as np
+import soundfile
 from fastapi.testclient import TestClient
 
 from accent import judge as accent_judge
@@ -91,8 +92,36 @@ class Kinds(Client):
             self.answer(NOW + number + 1)
         return set(kinds)
 
-    def test_only_saying_it_asks_every_word_the_other_way(self):
+    def test_only_saying_it_asks_every_word_he_has_the_other_way(self):
+        for word in ("天気", "駅", "水", "猫", "犬", "本", "車", "山", "川"):
+            for day in range(4):
+                coach.mark(word, True, how=coach.HEARD, now=NOW - (day + 1) * 86400)
         self.assertEqual(self.asked(["say"]), {answers.SAY})
+
+    def test_only_saying_it_never_asks_a_new_or_red_word_from_the_english(self):
+        coach.mark("駅", False, how=coach.HEARD, now=NOW - 86400)
+        settings.set_setting(practice_settings.KINDS, "say")
+        practice.start("diablo", NOW, self.rng)
+        self.assertEqual(self.state["session_type"], coach.SPEAKING)
+        shown = set()
+        for number in range(12):
+            item = self.state["item"]
+            self.assertIn(item["kind"], (answers.SAY, answers.SAY_AFTER))
+            if item["target"] not in shown:
+                # The first time a word comes up he hears it; only a return of it asks him to say it himself.
+                self.assertEqual(item["kind"], answers.SAY_AFTER, item["target"])
+            shown.add(item["target"])
+            self.answer(NOW + number + 1)
+
+    def test_a_new_word_is_swapped_for_one_he_has_when_only_saying_it_is_picked(self):
+        coach.mark("天気", True, how=coach.HEARD, now=NOW - 3 * 86400)
+        coach.mark("天気", True, how=coach.HEARD, now=NOW - 86400)
+        held = coach.cards()
+        self.assertIn(held[coach.HEARD]["天気"]["colour"], (green.GREEN, green.YELLOW))
+        state = {"kinds": [answers.SAY], "used": []}
+        new = practice._item(practice_words.BY_LINE["駅"], answers.MEAN, "駅", new=True, colour=green.NEW)
+        got = practice._fit(new, state, held, self.rng)
+        self.assertEqual((got["kind"], got["target"]), (answers.SAY, "天気"))
 
     def test_only_what_it_means_holds_even_where_a_speaking_session_would_ask_to_say_it(self):
         for word in ("天気", "駅", "水", "猫", "犬", "本", "車", "山", "川"):
@@ -183,6 +212,17 @@ class Settings(Client):
         self.assertFalse(self.client.put("/v1/coach/settings", headers=HEADERS, json={"coach": False}).json()["coach"])
         self.assertIsNone(practice.view()["session"])
 
+    def test_saving_the_form_with_the_coach_as_it_was_leaves_the_session_alone(self):
+        with mock.patch.object(practice, "start") as start, mock.patch.object(practice, "stop") as stop:
+            self.client.put("/v1/coach/settings", headers=HEADERS, json={"coach": True})
+            self.assertEqual(start.call_count, 1)
+            for body in ({"length": 10, "coach": True}, {"coach": True}, {"kinds": ["mean"], "coach": True}):
+                self.assertEqual(self.client.put("/v1/coach/settings", headers=HEADERS, json=body).status_code, 200)
+            self.assertEqual((start.call_count, stop.call_count), (1, 0))
+            self.client.put("/v1/coach/settings", headers=HEADERS, json={"coach": False})
+            self.client.put("/v1/coach/settings", headers=HEADERS, json={"length": 5, "coach": False})
+            self.assertEqual((start.call_count, stop.call_count), (1, 1))
+
     def test_what_cannot_be_is_refused_and_nothing_changes(self):
         for body in ({"language": "xx"}, {"level": 9}, {"length": 7}, {"kinds": []}, {"kinds": ["sing"]}, {"length": 5, "kinds": ["sing"]}):
             self.assertEqual(self.client.put("/v1/coach/settings", headers=HEADERS, json=body).status_code, 400, body)
@@ -217,6 +257,19 @@ class WordCard(Client):
         self.assertEqual(again.json(), {"ok": True, "colour": "new"})
         self.assertEqual(sum(item["line"] == "鍵盤" for item in coach.bank()), 1)
 
+    def test_a_word_without_its_reading_is_read_in_kana(self):
+        for body, reading in (({"word": "鍵盤", "meaning": "keyboard"}, "けんばん"), ({"word": "電卓", "reading": "デンタク", "meaning": "calculator"}, "でんたく"),
+                              ({"word": "時計", "reading": "時計", "meaning": "clock"}, "とけい")):
+            self.assertEqual(self.client.post("/v1/coach/words/add", headers=HEADERS, json=body).status_code, 200, body)
+            line = next(item for item in coach.bank() if item["line"] == body["word"])
+            self.assertEqual((line["reading"], line["words"][0]["reading"]), (reading, reading))
+
+    def test_a_reading_that_is_not_kana_is_refused(self):
+        for reading in ("kenban", "けんban", "ken ban"):
+            out = self.client.post("/v1/coach/words/add", headers=HEADERS, json={"word": "鍵盤", "reading": reading, "meaning": "keyboard"})
+            self.assertEqual(out.status_code, 400, reading)
+        self.assertNotIn("鍵盤", [item["line"] for item in coach.bank()])
+
     def test_a_word_not_in_the_language_or_without_a_meaning_is_refused(self):
         for body in ({"word": "keyboard", "meaning": "keyboard"}, {"word": "鍵盤", "meaning": ""}, {"word": ""}):
             self.assertEqual(self.client.post("/v1/coach/words/add", headers=HEADERS, json=body).status_code, 400, body)
@@ -226,6 +279,7 @@ class Takes(Lesson):
     def setUp(self):
         super().setUp()
         accent._takes.clear()
+        accent._ended.clear()
         accent._model_times.clear()
         for target in (server, devices, standby):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
@@ -233,9 +287,10 @@ class Takes(Lesson):
             self.addCleanup(config.stop)
         self.client = TestClient(server.app)
 
-    def looked_at(self, sound):
-        with mock.patch.object(accent, "judge", return_value={**found("fall"), "times": TIMES}), mock.patch.object(practice.time, "time", return_value=NOW + 2):
-            accent._look({**self.job(), "audio": sound, "at": time.monotonic()})
+    def looked_at(self, sound, result=None, word="友達", reading="ともだち", **judged):
+        result = found("fall") if result is None else result
+        with mock.patch.object(accent, "judge", return_value={**result, "times": TIMES}, **judged), mock.patch.object(practice.time, "time", return_value=NOW + 2):
+            accent._look({**self.job(word, reading), "audio": sound, "at": time.monotonic()})
 
     def test_his_take_is_kept_in_memory_beside_the_tone_and_cut_by_mora(self):
         self.asked()
@@ -256,17 +311,55 @@ class Takes(Lesson):
         self.assertEqual(self.client.get(f"/v1/coach/take/{key}", headers=HEADERS).status_code, 404)
         self.assertFalse(accent._takes)
 
-    def test_only_the_newest_few_are_kept(self):
+    def test_a_take_a_tone_shows_stays_however_many_clips_come_after_it(self):
         self.asked()
-        for _ in range(accent.TAKES + 2):
-            self.looked_at(wav())
-        self.assertEqual(len(accent._takes), accent.TAKES)
+        sound = wav()
+        self.looked_at(sound)
+        key = practice._open()[1]["tone_next"]["take"]
+        self.assertTrue(key)
+        unsure = {**found(), "verdict": "none"}
+        for result in (unsure, found(), unsure, found(), unsure, found(), unsure, found()):
+            self.looked_at(wav(0.4), result, word="天気", reading="てんき")
+        self.assertEqual(practice._open()[1]["tone_next"]["take"], key)
+        self.assertEqual(accent.take(key), sound)
+        self.assertLessEqual(len(accent._takes), 2)
+
+    def test_a_clip_that_came_to_nothing_is_not_kept(self):
+        self.asked()
+        for result in ({**found(), "verdict": "none"}, found()):
+            self.looked_at(wav(), result)
+        self.assertFalse(accent._takes)
 
     def test_a_take_from_a_session_that_is_over_is_not_kept(self):
         self.asked()
         practice.stop(NOW + 1, self.rng, say=False)
         self.looked_at(wav())
         self.assertFalse(accent._takes)
+
+    def test_a_clip_on_its_way_while_the_session_ends_is_not_kept(self):
+        self.asked()
+        session = practice._open()[0]
+
+        def ended(*_):
+            practice.stop(NOW + 1, self.rng, say=False)
+            return {**found("fall"), "times": TIMES}
+
+        self.looked_at(wav(), side_effect=ended)
+        self.assertFalse(accent._takes)
+        self.assertEqual(accent.keep_take({"audio": wav(), "times": TIMES}, session), "")
+
+    def test_a_take_another_tone_took_the_place_of_is_forgotten(self):
+        self.asked()
+        self.looked_at(wav())
+        first = practice._open()[1]["tone_next"]["take"]
+        with practice._lock:
+            session, state = practice._open()
+            state["tone_next"] = None
+            db.coach_save(session, state["persona"], state)
+        self.looked_at(wav())
+        second = practice._open()[1]["tone_next"]["take"]
+        self.assertNotEqual(first, second)
+        self.assertEqual(list(accent._takes), [second])
 
     def test_the_line_said_right_plays_by_mora_when_the_service_gave_its_times(self):
         sound = wav(1.0, 24000)
@@ -281,6 +374,28 @@ class Takes(Lesson):
             other = Takes.real_correct("友達です", FLAT)
         self.assertEqual(self.client.get(f"/v1/coach/model/{other}?mora=0", headers=HEADERS).status_code, 404)
         self.assertEqual(self.client.get(f"/v1/coach/model/{other}", headers=HEADERS).status_code, 200)
+
+
+    def test_one_mora_whose_times_make_no_sense_leaves_the_others_playable(self):
+        sound = wav(1.0, 24000)
+        answer = mock.Mock(status_code=200, content=sound, headers={"x-times": json.dumps([[0.0, 0.2], [0.0, 0.0], [0.4, 0.6]])})
+        with mock.patch.object(accent.httpx, "post", return_value=answer):
+            key = Takes.real_correct("友達", FLAT)
+        self.assertEqual(frames(self.client.get(f"/v1/coach/model/{key}?mora=0", headers=HEADERS).content), 4800)
+        self.assertEqual(self.client.get(f"/v1/coach/model/{key}?mora=1", headers=HEADERS).status_code, 404)
+        self.assertEqual(frames(self.client.get(f"/v1/coach/model/{key}?mora=2", headers=HEADERS).content), 4800)
+
+    def test_a_float_take_is_cut_by_mora_too(self):
+        out = io.BytesIO()
+        soundfile.write(out, np.linspace(-0.5, 0.5, 16000, dtype=np.float32), 16000, format="WAV", subtype="FLOAT")
+        sound = out.getvalue()
+        cut = accent.mora(sound, TIMES, 2)
+        samples, rate = soundfile.read(io.BytesIO(cut), dtype="float32")
+        self.assertEqual((rate, len(samples), soundfile.info(io.BytesIO(cut)).subtype), (16000, 3200, "FLOAT"))
+        whole, _ = soundfile.read(io.BytesIO(sound), dtype="float32")
+        self.assertTrue(np.array_equal(samples, whole[6400:9600]))
+        self.assertEqual(frames(accent.mora(wav(), TIMES, 3)), 3200)
+        self.assertIsNone(accent.mora(b"not a wav", TIMES, 0))
 
 
 # Lesson stands in for correct(); these tests ask the real one, with the service made up.

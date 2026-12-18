@@ -6,6 +6,8 @@ CHARS is the one Japanese script range: hiragana and katakana, the small katakan
 ideographs with extension A and the compatibility block, halfwidth katakana and 々.
 """
 
+import re
+
 from .profile import Profile
 
 CHARS = "\u3005\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f"
@@ -46,6 +48,13 @@ def _romanized(word):
     return romaji.is_japanese(word)
 
 
+def _read(text):
+    """A word or a reading of it in hiragana, the kanji read out, or None when what is left is not all kana."""
+    from .. import furigana
+    reading = furigana.hiragana(furigana.in_kana(text)).replace(" ", "")
+    return reading if re.fullmatch("[\u3041-\u3096\u30fc]+", reading) else None
+
+
 PROFILE = Profile(
     code="ja",
     name="Japanese",
@@ -63,4 +72,5 @@ PROFILE = Profile(
     readings=_readings,
     romanize=_romanize,
     romanized=_romanized,
+    read=_read,
 )

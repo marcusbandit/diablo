@@ -252,8 +252,9 @@ def colour_of(word, held=None):
 
 def add_word(word, reading="", meaning="", now=None):
     """Puts a word he met outside practice into it as a new word, a line of the bank of its own (#825), and answers its
-    colour. A word he has met already, or one a line already brings in, stays as it is. ValueError when it is not
-    written in the language practised now or has no meaning."""
+    colour. A word he has met already, or one a line already brings in, stays as it is. A reading left out is read from the
+    word by the language's profile. ValueError when it is not written in the language practised now, has no meaning, or its
+    reading is not one (kanji or Latin letters where Japanese wants kana)."""
     profile = lang.active()
     word, reading, meaning = (str(value or "").strip() for value in (word, reading, meaning))
     if not word or len(word) > 24 or not profile.written(word) or not meaning:
@@ -262,7 +263,9 @@ def add_word(word, reading="", meaning="", now=None):
     colour = colour_of(word, held)
     if colour != green.NEW or any(word == one["word"] for item in bank() for one in item["words"]):
         return colour
-    reading = furigana.hiragana(reading or word)
+    reading = profile.read(reading or word)
+    if not reading:
+        raise ValueError("a reading in the language's own letters")
     accept = [part.strip() for part in re.split(r"[,;/]|\bor\b", re.sub(r"\([^)]*\)", "", meaning)) if part.strip()] or [meaning]
     db.coach_bank_add([{"line": word, "reading": reading, "meaning": accept[0], "level": 0, "accept": accept[:20],
                         "words": [{"word": word, "reading": reading, "meaning": meaning}]}], time.time() if now is None else now)

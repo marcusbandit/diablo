@@ -57,7 +57,9 @@ the next one.
 
 How long a session runs and which kinds of question it asks are his to set (hub/practice_settings.py, #825). Both are read
 when a session starts: after its size in questions it ends the way a stopped one does, with what stuck, and a kind he did
-not pick is never asked: a question of another kind for the same word is asked in its place (_fit()). Each answered
+not pick is never asked: a question of another kind for the same word is asked in its place (_fit()). A word he has not
+got yet (new or red) is never asked to be said from the English: with only that kind picked, a word he has is asked instead,
+else he says the new one after the voice, and a session of only such kinds is a speaking one. Each answered
 question leaves right, help or missed in results, each question the colour its word had when it was asked, and the end
 of a session the words whose colour it moved (_moved()), so a screen can show the session as it went.
 
@@ -344,11 +346,19 @@ def _fit(item, state, held, rng):
         return item
     if item["kind"] != answers.REPLY:
         solid = item.get("colour") in (green.GREEN, green.YELLOW)
+        unseen = item.get("new") or item.get("colour", "") in ("", green.NEW, green.RED)
         order = {answers.MEAN: (answers.SAY, answers.SAY_AFTER) if solid else (answers.SAY_AFTER, answers.SAY),
                  answers.SAY: (answers.MEAN, answers.SAY_AFTER), answers.SAY_AFTER: (answers.MEAN, answers.SAY)}.get(item["kind"], ())
         for kind in order:
-            if kind in kinds:
+            if kind in kinds and not (unseen and kind == answers.SAY):
                 return _as_kind(item, kind)
+        if unseen and answers.SAY in kinds:
+            # A word he has not got yet is never asked from the English: one he has is asked instead, else he says it after the voice.
+            known = _known(state, held, rng)
+            if known:
+                return _as_kind(known, answers.SAY)
+            if answers.REPLY not in kinds:
+                return _as_kind(item, answers.SAY_AFTER)
     used = state["used"][-RECENT_LINES:]
     if answers.REPLY in kinds:
         left = [one for one in practice_words.PROMPTS if one["line"] not in used] or list(practice_words.PROMPTS)
@@ -356,6 +366,18 @@ def _fit(item, state, held, rng):
     source = _easiest(used, rng)
     word = source["words"][0]["word"]
     return _fit(_item(source, answers.MEAN, word, colour=coach.colour_of(word, held)), state, held, rng)
+
+
+def _known(state, held, rng):
+    """A line for a word he already has (yellow or green), or None when he has none."""
+    used = state["used"][-RECENT_LINES:]
+    cards = [card for card in held[coach.HEARD].values() if card["colour"] in (green.GREEN, green.YELLOW) and card["word"] not in used]
+    rng.shuffle(cards)
+    for card in cards:
+        source = _line_for(dict(card, box=0), held, used, rng)
+        if source:
+            return _item(source, answers.MEAN, card["word"], colour=card["colour"])
+    return None
 
 
 def _brief(meaning):
@@ -882,6 +904,8 @@ def start(persona=None, now=None, rng=random, greet=True, session_type=None):
         kinds = practice_settings.kinds()
         if kinds and not set(kinds) & {answers.SAY, answers.REPLY}:
             session_type = coach.LEARNING
+        elif kinds and session_type is None and set(kinds) <= {answers.SAY, answers.REPLY}:
+            session_type = coach.SPEAKING
         if session_type not in coach.SESSION_TYPES:
             recent = db.coach_sessions(coach.RECENT_SESSIONS)
             session_type = coach.session_type(held, recent, rng, now)
@@ -979,7 +1003,7 @@ def _closed(session, state, now, source="fleet"):
     seconds = max(0, round(min(now, state["asked_at"] + 60) - state["started"]))
     state.update(status="ended", ended=now, seconds=seconds, moved=_moved(state))
     db.coach_save(session, state["persona"], state, ended=now)
-    accent.drop_takes()
+    accent.drop_takes(session)
     if coach.coaching():
         settings.set_setting("japanese.coach", "off")
     count = score(state)
@@ -2068,7 +2092,7 @@ def _heard_him(job, contour, found, now=None, rng=random):
     drawn = accent_lesson.drawing(contour, found, wrong)
     said = accent.note(job, right, wrong, drawn, now)
     tone = {**drawn, "line": job["line"], "reading": job["reading"], "word": job["word"], "meaning": job["meaning"], "colour": job["colour"], "at": now,
-            "said": said, "problem": wrong, "model": "", "result": "", "before": None, "take": job.get("take") or ""}
+            "said": said, "problem": wrong, "model": "", "result": "", "before": None, "take": ""}
     _weighed(job, contour, found, wrong, before, tone, now, rng)
     _, state = _open()
     events.publish({"kind": KIND, "state": state["status"] if state else "ended"})
@@ -2079,7 +2103,6 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
     right = not wrong
     session, state = _open()
     if state is None or job["session"] != session:
-        accent.forget_take(job.get("take"))
         return
     wanted = wrong and not job["again"] and accent_lesson.due(state, wrong, before, now, len(contour) > 1)
     if wanted:
@@ -2096,26 +2119,40 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
                 return
             first = next((one["detail"] for one in db.japanese_said(job["word"], detail=True, lang=ja.PROFILE.code) if one["id"] == job["again"]), {})
             state["tone_say"] = accent_lesson.line(came, state["phrases"], rng, line=job["reading"])
-            state["tone_result"] = {**tone, "result": came, "before": first.get("phrases")}
+            state["tone_result"] = _with_take({**tone, "result": came, "before": first.get("phrases")}, job, session)
         elif wanted and not state.get("tone_next"):
             times = (state.get("toned") or {}).get("times", 0)
             say = accent_lesson.says(wrong, contour, state["phrases"], rng, source=times % accent_lesson.SOURCE_EVERY == 0)
             if tone["model"]:
                 say += [accent_lesson.line("invite", state["phrases"], rng), f"{job['line']}。"]
-            state["tone_next"] = {**tone, "say": [*say, accent_lesson.line("your turn", state["phrases"], rng)]}
+            state["tone_next"] = _with_take({**tone, "say": [*say, accent_lesson.line("your turn", state["phrases"], rng)]}, job, session)
         elif right and before and before["last"] == accent.OFF:
             state["tone_say"] = accent_lesson.line("right now", state["phrases"], rng, line=job["reading"])
-            state["tone_result"] = {**tone, "result": "better"}
+            state["tone_result"] = _with_take({**tone, "result": "better"}, job, session)
         elif right:
             state["well"] = state.get("well", 0) + 1
             if state["well"] % accent_lesson.PRAISE_EVERY:
                 db.coach_save(session, state["persona"], state)
                 return
             state["tone_say"] = accent_lesson.line("right", state["phrases"], rng, line=job["reading"])
-            state["tone_result"] = {**tone, "result": "right"}
+            state["tone_result"] = _with_take({**tone, "result": "right"}, job, session)
         else:
             return
+        accent.keep_only(_takes_shown(state))
         db.coach_save(session, state["persona"], state)
+
+
+def _with_take(tone, job, session):
+    """A tone with his clip kept beside it as his take. Only a clip a tone shows is kept, so none that a screen may still ask
+    for is pushed out by clips that came to nothing."""
+    tone["take"] = accent.keep_take(job.get("clip"), session)
+    return tone
+
+
+def _takes_shown(state):
+    """The takes of every tone the session can still show."""
+    tones = (state.get("tone_next"), state.get("tone_result"), state.get("tone_shown"), (state.get("item") or {}).get("tone"))
+    return {tone.get("take") for tone in tones if tone and tone.get("take")}
 
 
 accent.listener["tell"] = _heard_him
