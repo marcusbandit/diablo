@@ -511,7 +511,9 @@ class TestHook(Case):
                               env={"PATH": "/usr/bin:/bin", "HOME": str(self.dir)})
 
     def bash(self, command, **more):
-        return {"tool_name": "Bash", "tool_input": {"command": command, **more}, "cwd": str(self.dir)}
+        # A fixed folder: the hook reads the cwd too, and a random temp name such as /tmp/tmpk2x9absu
+        # would hold a telling word and send a plain command on to Python.
+        return {"tool_name": "Bash", "tool_input": {"command": command, **more}, "cwd": "/srv/lamp"}
 
     def test_the_real_command_line_blocks_and_lets_through(self):
         for command in ("sudo id", "ls\nsu - root", "gh pr merge 12 -R acme/lamp", "su"):
