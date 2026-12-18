@@ -752,6 +752,42 @@ class TestSpeakerEcho(unittest.TestCase):
         self.assertFalse(tap.said_name())
         self.assertEqual(tap.level(), 0.0)
 
+    def test_digital_silence_skips_speaker_wake_inference_and_wakes_on_sound(self):
+        from unittest import mock
+
+        from voice import speakers
+
+        calls = []
+
+        class CountingDetector:
+            level = 0.2
+
+            def feed(self, chunk):
+                calls.append("feed")
+
+            def reset(self):
+                calls.append("reset")
+
+        tap = self.tap([])
+        tap.detector = CountingDetector()
+        tap._sound_at = 0.0
+        tap._sleeping = True
+        now = [100.0]
+        with mock.patch.object(speakers.time, "monotonic", side_effect=lambda: now[0]):
+            for _ in range(5):
+                tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, [])
+            tap.feed(np.full(wake.CHUNK, 0.2, dtype=np.float32))
+            self.assertEqual(calls, ["feed"])
+            now[0] += 0.5
+            tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, ["feed", "feed"])
+            now[0] += speakers.SILENCE_TAIL_S + 0.1
+            tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, ["feed", "feed", "reset"])
+            tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, ["feed", "feed", "reset"])
+
 
 class TestHush(unittest.TestCase):
     def test_pauses_only_what_played_and_resumes_only_that(self):

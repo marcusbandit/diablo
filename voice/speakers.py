@@ -36,6 +36,10 @@ log = logging.getLogger("diablo.speakers")
 # name's own threshold (Detector.level), so one bar fits Diablo and Milim alike.
 ECHO_FACTOR = 0.5
 REOPEN_S = 30.0
+# Monitor output from PipeWire is exact digital silence when nothing is playing; skip wake-model
+# inference after SILENCE_TAIL_S (longer than the 1.3 s wake window) so silent speakers cost 0% CPU.
+SILENCE_RMS = 1e-4
+SILENCE_TAIL_S = 1.6
 
 
 def default_sink():
@@ -57,6 +61,8 @@ class Speakers:
         self.opened = 0.0
         self.lock = threading.Lock()
         self.running = True
+        self._sound_at = 0.0
+        self._sleeping = True
         self._open()
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -117,9 +123,22 @@ class Speakers:
         rms = float(np.sqrt(np.mean(block ** 2)))
         score = None
         if self.detector is not None:
-            # Only this reader thread touches the detector, so inference runs outside the lock.
-            self.detector.feed(wake.to_int16(block))
-            score = self.detector.level
+            sound_at = getattr(self, "_sound_at", 0.0)
+            sleeping = getattr(self, "_sleeping", True)
+            if rms >= SILENCE_RMS:
+                self._sound_at = now
+                self._sleeping = False
+                # Only this reader thread touches the detector, so inference runs outside the lock.
+                self.detector.feed(wake.to_int16(block))
+                score = self.detector.level
+            elif not sleeping and now - sound_at <= SILENCE_TAIL_S:
+                self.detector.feed(wake.to_int16(block))
+                score = self.detector.level
+            else:
+                if not sleeping:
+                    self.detector.reset()
+                    self._sleeping = True
+                score = 0.0
         with self.lock:
             self.levels.append((now, rms))
             if score is not None:

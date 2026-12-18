@@ -39,7 +39,7 @@ QUEUED = 400
 LANGUAGE = "auto"
 COACH = "coach"
 JAPANESE = "japanese"
-WHOLE_S = 1.5
+WHOLE_S = 6.0
 FRESH = 4
 _LETTER = "\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f"
 _PIECE = re.compile(f"(\\s*)([{_LETTER}][^\\w\\s]*|(?:(?![{_LETTER}])\\S)+)")
@@ -121,6 +121,24 @@ def connect():
     link.settimeout(2)
     link.connect(str(socket_path()))
     return link
+
+
+def warm(language=None, connect=connect):
+    """Pokes diablo-livewords in the background so its model loads while the user starts speaking."""
+    def go():
+        try:
+            with connect() as link:
+                link.settimeout(1.0)
+                payload = {"warm": True}
+                if language:
+                    payload["language"] = language
+                link.sendall(json.dumps(payload).encode() + b"\n")
+        except OSError:
+            pass
+
+    thread = threading.Thread(target=go, name="livewords-warm", daemon=True)
+    thread.start()
+    return thread
 
 
 def read_japanese(audio, connect=connect, expect=()):

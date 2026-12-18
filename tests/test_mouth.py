@@ -175,3 +175,63 @@ class TestReplyNeverWaitsForTheModel(unittest.TestCase):
         aligner = mouth.Aligner()
         with aligner._lock, mock.patch.object(mouth, "warm"):
             self.assertIsNone(aligner.measure("hello sir", b"wav", load=False))
+
+
+class WorkerAlignerTest(unittest.TestCase):
+    def test_worker_loop_handles_warm_and_measure_then_exits_on_eof(self):
+        import base64
+
+        class FakeAligner:
+            def warm(self):
+                return True
+
+            def measure(self, text, wav, lang="en", load=True):
+                return [(0.1, "open"), (0.3, "rest", 0.2)], [0.1], [0.1]
+
+        req = (json.dumps({"op": "warm"}) + "\n" +
+               json.dumps({"op": "measure", "text": "hi", "lang": "en",
+                           "wav": base64.b64encode(b"RIFF").decode("ascii")}) + "\n").encode()
+        out = io.BytesIO()
+        code = mouth._worker_main(idle=0, stdin=io.BytesIO(req), stdout=out, aligner=FakeAligner())
+        self.assertEqual(code, 0)
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(lines[0], {"ok": True})
+        self.assertEqual(lines[1]["result"], [[[0.1, "open"], [0.3, "rest", 0.2]], [0.1], [0.1]])
+
+    def test_worker_aligner_restarts_after_worker_exits_and_never_blocks_on_load_false(self):
+        spawns = []
+
+        class FakeProc:
+            def __init__(self, alive=True, reply=None):
+                self.alive = alive
+                self.stdin = io.BytesIO()
+                self.stdout = io.BytesIO(reply or b'{"ok": true}\n')
+                self.killed = False
+
+            def poll(self):
+                return None if self.alive else 0
+
+            def wait(self, timeout=None):
+                self.alive = False
+                return 0
+
+            def kill(self):
+                self.killed = True
+                self.alive = False
+
+        def spawn():
+            proc = FakeProc(reply=b'{"ok": true}\n{"ok": true, "result": [[[0.0, "open"]], [0.0], [0.0]]}\n')
+            spawns.append(proc)
+            return proc
+
+        worker = mouth.WorkerAligner(idle=60, spawn=spawn)
+        with mock.patch.object(mouth, "warm") as warm_fn:
+            self.assertIsNone(worker.measure("hi", b"RIFF", load=False))
+            warm_fn.assert_called_once()
+        self.assertEqual(worker.measure("hi", b"RIFF", load=True), ([(0.0, "open")], [0.0], [0.0]))
+        self.assertEqual(len(spawns), 1)
+        # Simulate worker exiting after idle; next load=True spawns a fresh worker.
+        spawns[0].alive = False
+        self.assertEqual(worker.measure("hi", b"RIFF", load=True), ([(0.0, "open")], [0.0], [0.0]))
+        self.assertEqual(len(spawns), 2)
+        worker.close()

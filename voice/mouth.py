@@ -16,6 +16,7 @@ play it against their own clock.
 The shapes are Marcus's drawings in assets/faces/mouths/<shape>/: rest (m b p, silence),
 open (vowels), mid (s t k n and most consonants), fv, oo (w r oo), l (l th), ee (ee y), h.
 """
+import base64
 import difflib
 import io
 import itertools
@@ -23,6 +24,9 @@ import json
 import logging
 import os
 import re
+import select
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -41,6 +45,7 @@ logging.getLogger("phonemizer").setLevel(logging.ERROR)
 TRACK_FILE = vstate.STATE_DIR / "mouth.json"
 MODEL = "facebook/wav2vec2-lv-60-espeak-cv-ft"
 RETRY = 300            # seconds before a failed model load is tried again
+IDLE = float(os.environ.get("DIABLO_MOUTH_IDLE", "300"))
 LONGEST_SOUND = 0.22   # a sound with no next one closes after this, so pauses fall back to rest
 VOICE_GONE = {"open": 0.14, "ee": 0.14, "oo": 0.14, "rest": LONGEST_SOUND}  # how long its last sound is heard
 CONSONANT_GONE = 0.08
@@ -122,16 +127,22 @@ def by_loudness(wav_bytes):
     return track
 
 
-def _pretrained(cls):
+def _pretrained(cls, **kwargs):
     """From the local cache without a network call; the hub only when the cache has no copy.
     Transformers otherwise asks the hub for a safetensors copy in a thread of its own, even
     for a cached model."""
     os.environ.setdefault("DISABLE_SAFETENSORS_CONVERSION", "1")
     try:
-        return cls.from_pretrained(MODEL, local_files_only=True)
+        return cls.from_pretrained(MODEL, local_files_only=True, **kwargs)
     except OSError:
         log.info("%s is not cached yet, fetching it", MODEL)
-        return cls.from_pretrained(MODEL)
+        return cls.from_pretrained(MODEL, **kwargs)
+
+
+def _cuda_dtype(torch):
+    if hasattr(torch.cuda, "is_bf16_supported") and torch.cuda.is_bf16_supported():
+        return torch.bfloat16
+    return torch.float16
 
 
 class Aligner:
@@ -142,6 +153,7 @@ class Aligner:
         self._lock = threading.Lock()
         self._ready = None   # None: not tried yet, False: unavailable until _retry_at
         self._retry_at = 0.0
+        self._dtype = None
 
     def _load(self):
         """Call with the lock held. A failed load is tried again after RETRY seconds, so a
@@ -159,14 +171,15 @@ class Aligner:
                 # on the CPU a sentence takes most of a second, which a reply would wait for
                 raise RuntimeError("no GPU for the mouth aligner")
             self._device = "cuda"
-            self._model = _pretrained(Wav2Vec2ForCTC).eval().to(self._device)
+            self._dtype = _cuda_dtype(torch)
+            self._model = _pretrained(Wav2Vec2ForCTC, torch_dtype=self._dtype).eval().to(self._device)
             self._vocab = self._proc.tokenizer.get_vocab()
             self._blank = self._proc.tokenizer.pad_token_id
             with torch.inference_mode():  # the first pass on a GPU pays its warm-up, here and not in a reply
-                self._model(torch.zeros(1, 16000, device=self._device))
+                self._model(torch.zeros(1, 16000, device=self._device, dtype=self._dtype))
             morae.warm()
             self._ready = True
-            log.info("mouth aligner ready on %s in %.1f s", self._device, time.monotonic() - started)
+            log.info("mouth aligner ready on %s (%s) in %.1f s", self._device, self._dtype, time.monotonic() - started)
         except Exception:
             log.exception("mouth aligner unavailable, mouths follow loudness")
             self._ready = False
@@ -261,7 +274,7 @@ class Aligner:
 
     def warm(self):
         with self._lock:
-            self._load()
+            return self._load()
 
     def measure(self, text, wav_bytes, lang="en", load=True):
         """(mouth cues, start of each word in text.split() or None, the same for morae.cut(text)), or None
@@ -283,8 +296,9 @@ class Aligner:
                     return None
                 torch = self._torch
                 with torch.inference_mode():
-                    x = self._proc(at16, sampling_rate=16000, return_tensors="pt").input_values.to(self._device)
-                    logp = torch.log_softmax(self._model(x).logits[0], -1).float().cpu().numpy()
+                    x = self._proc(at16, sampling_rate=16000, return_tensors="pt").input_values.to(
+                        self._device, dtype=self._dtype or torch.float32)
+                    logp = torch.log_softmax(self._model(x).logits[0].float(), -1).cpu().numpy()
                 starts = self._viterbi(logp, ids)
                 if starts is None:
                     return None
@@ -332,7 +346,123 @@ def closed(timed):
     return cues
 
 
-_aligner = Aligner()
+class WorkerAligner:
+    """Runs the CUDA mouth aligner in a child process that exits after IDLE seconds of silence,
+    so the ears hold zero VRAM and none of PyTorch/transformers while waiting between turns."""
+
+    def __init__(self, idle=None, spawn=None):
+        self._lock = threading.Lock()
+        self._ready = None
+        self._retry_at = 0.0
+        self._proc = None
+        self._idle = IDLE if idle is None else idle
+        self._spawn = spawn
+
+    def _alive(self):
+        return self._proc is not None and self._proc.poll() is None
+
+    def _drop(self):
+        proc, self._proc = self._proc, None
+        self._ready = None
+        if proc is None:
+            return
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=2)
+        except OSError:
+            pass
+
+    def _request(self, payload):
+        line = (json.dumps(payload) + "\n").encode("utf-8")
+        self._proc.stdin.write(line)
+        self._proc.stdin.flush()
+        raw = self._proc.stdout.readline()
+        if not raw:
+            raise EOFError("mouth worker closed")
+        return json.loads(raw)
+
+    def _load(self):
+        """Call with the lock held."""
+        if self._ready and self._alive():
+            return True
+        if self._ready and not self._alive():
+            self._drop()
+        if self._ready is False and time.monotonic() < self._retry_at:
+            return False
+        try:
+            if self._spawn is not None:
+                self._proc = self._spawn()
+            else:
+                env = {**os.environ, "DIABLO_MOUTH_IDLE": str(self._idle)}
+                self._proc = subprocess.Popen(
+                    [sys.executable, "-m", "voice.mouth", "--worker"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
+                )
+            reply = self._request({"op": "warm"})
+            if not reply.get("ok"):
+                raise RuntimeError(reply.get("error") or "mouth worker unavailable")
+            self._ready = True
+            return True
+        except Exception:
+            log.exception("mouth worker unavailable, mouths follow loudness")
+            self._drop()
+            self._ready = False
+            self._retry_at = time.monotonic() + RETRY
+            return False
+
+    def warm(self):
+        with self._lock:
+            return self._load()
+
+    def close(self):
+        with self._lock:
+            self._drop()
+
+    def measure(self, text, wav_bytes, lang="en", load=True):
+        if not load and (self._ready is not True or not self._alive()):
+            if text:
+                warm()
+            return None
+        with self._lock:
+            if not text:
+                return None
+            for attempt in range(2):
+                if not self._load():
+                    return None
+                try:
+                    reply = self._request({
+                        "op": "measure", "text": text, "lang": lang,
+                        "wav": base64.b64encode(wav_bytes).decode("ascii"),
+                    })
+                    res = reply.get("result")
+                    if res is None:
+                        return None
+                    cues, word_starts, piece_starts = res
+                    return [tuple(c) for c in cues], word_starts, piece_starts
+                except (EOFError, BrokenPipeError, OSError, ValueError):
+                    self._drop()
+                    if not load or attempt:
+                        return None
+                except Exception:
+                    log.exception("aligning a clip failed, this one follows loudness")
+                    return None
+        return None
+
+
+_aligner = Aligner() if os.environ.get("DIABLO_MOUTH_INPROC") == "1" else WorkerAligner()
+
+
+def close():
+    """Stops any running mouth aligner worker process."""
+    if hasattr(_aligner, "close"):
+        _aligner.close()
 
 
 def as_said(text, lang="en"):
@@ -421,3 +551,57 @@ def playing(track, duration, latency=0.0, at=None):
 
 def stopped():
     _write({"start": 0, "duration": 0, "cues": [], "eyes": [], "feelings": []})
+
+
+def _worker_main(idle=None, stdin=None, stdout=None, aligner=None):
+    """Line-delimited JSON RPC loop for WorkerAligner; exits cleanly after `idle` seconds quiet."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s", stream=sys.stderr)
+    idle = IDLE if idle is None else idle
+    inp = sys.stdin.buffer if stdin is None else stdin
+    out = sys.stdout.buffer if stdout is None else stdout
+    engine = Aligner() if aligner is None else aligner
+    fd = None
+    try:
+        fd = inp.fileno()
+    except (OSError, AttributeError, io.UnsupportedOperation):
+        fd = None
+    while True:
+        if idle > 0 and fd is not None:
+            ready, _, _ = select.select([fd], [], [], idle)
+            if not ready:
+                log.info("mouth worker exiting after %.0f s idle", idle)
+                return 0
+        raw = inp.readline()
+        if not raw:
+            return 0
+        try:
+            req = json.loads(raw)
+        except ValueError:
+            out.write(b'{"ok": false, "error": "bad json"}\n')
+            out.flush()
+            continue
+        op = req.get("op")
+        if op == "warm":
+            ok = bool(engine.warm())
+            out.write((json.dumps({"ok": ok}) + "\n").encode("utf-8"))
+            out.flush()
+            if not ok:
+                return 1
+        elif op == "measure":
+            try:
+                wav = base64.b64decode(req.get("wav") or "")
+                res = engine.measure(req.get("text") or "", wav, req.get("lang") or "en", load=True)
+                payload = {"ok": True, "result": [list(res[0]), res[1], res[2]] if res is not None else None}
+            except Exception as error:
+                log.exception("mouth worker measure failed")
+                payload = {"ok": False, "error": type(error).__name__, "result": None}
+            out.write((json.dumps(payload) + "\n").encode("utf-8"))
+            out.flush()
+        else:
+            out.write(b'{"ok": false, "error": "unknown op"}\n')
+            out.flush()
+
+
+if __name__ == "__main__":
+    if "--worker" in sys.argv[1:]:
+        sys.exit(_worker_main())
