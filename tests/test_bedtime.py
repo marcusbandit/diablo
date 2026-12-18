@@ -155,14 +155,35 @@ class LoopCase(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         self.state = Path(self.tmp.name) / "bedtime.json"
         self.stored = []
+        self.plan = ""
 
     def loop(self, fake, lights=(("Lights out", "03:15", "daily"),)):
         return bedtime.Loop(fake.send, path=self.state, rows=lambda: rows(*lights), store=self.stored.append,
-                            rng=random.Random(1))
+                            rng=random.Random(1), plan=lambda now: self.plan)
 
     def run_at(self, loop, *moments):
         for moment in moments:
             asyncio.run(loop.tick(moment))
+
+    def test_a_planned_morning_ends_the_nudge_and_never_promises_a_late_one(self):
+        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        for seed in range(12):
+            line = bedtime.nudge_line("first", ts(12, 3, 44), lambda now: self.plan, random.Random(seed))
+            self.assertTrue(line.endswith(self.plan), line)
+            self.assertNotIn("eleven", line)
+        fake = Phone(front(since=ts(12, 3, 0)))
+        self.run_at(self.loop(fake), *[ts(12, 3, 15) + 60 * m for m in range(0, 40)])
+        self.assertTrue(fake.nudges()[0]["text"].endswith(self.plan))
+
+    def test_a_free_morning_may_promise_a_late_one(self):
+        lines = {bedtime.nudge_line("first", ts(12, 3, 44), lambda now: "", random.Random(seed)) for seed in range(40)}
+        self.assertEqual(lines, set(bedtime.LINES["first"] + bedtime.LINES["free"]))
+
+    def test_a_failed_plan_read_still_nudges(self):
+        def broken(now):
+            raise RuntimeError("no store")
+
+        self.assertIn(bedtime.nudge_line("again", ts(12, 3, 44), broken, random.Random(1)), bedtime.LINES["again"])
 
     def test_two_nudges_in_milims_voice_then_quiet(self):
         fake = Phone(front(since=ts(12, 3, 0)))
@@ -171,7 +192,7 @@ class LoopCase(unittest.TestCase):
         nudges = fake.nudges()
         self.assertEqual(len(nudges), 2)
         self.assertEqual({n["title"] for n in nudges}, {"Milim"})
-        self.assertIn(nudges[0]["text"], bedtime.LINES["first"])
+        self.assertIn(nudges[0]["text"], bedtime.LINES["first"] + bedtime.LINES["free"])
         self.assertIn(nudges[1]["text"], bedtime.LINES["again"])
         self.assertEqual(self.stored, [n["text"] for n in nudges])
         times = json.loads(self.state.read_text())["nudges"]

@@ -10,6 +10,8 @@ something over several days, `at` for a time, `ref` (the course an exam belongs 
 `unconfirmed`. The tools are `calendar_add` (an `id` changes one), `calendar_list` and
 `calendar_remove`.
 
+Entries in the next day also ride on the `[upcoming]` line of every turn of his (hub/upcoming.py, docs/proactive.md "The morning's plan").
+
 Another kind of entry is one more line in `KINDS`, and a name for it in `app/src/strings.ts`
 (`calendar.kinds`). The app draws a kind it has no name for as well.
 

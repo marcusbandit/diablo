@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, duereminders, reminderfit, settings
+from hub import db, duereminders, reminderfit, settings, upcoming
 from tests.test_duereminders import CLIENT, NOON, Base
 
 LIGHTS = "Lights out. Finish the chapter and put the phone down."
@@ -41,6 +41,9 @@ class FitBase(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         reminderfit._cache.clear()
         self.addCleanup(reminderfit._cache.clear)
+        plan = mock.patch.object(upcoming, "sleep_words", return_value="")
+        plan.start()
+        self.addCleanup(plan.stop)
 
     def fit(self, text, moment, ask, now=NOON):
         looked = []
@@ -264,7 +267,9 @@ class DeliveryCase(Base):
         self.row = {"text": LIGHTS, "kind": "remind"}
         self.desk_extra = {"window": "0x1a firefox", "title": "Ten cats in a box - YouTube", "visible": []}
         self.ask = model(self.FITTED)
+        self.plan = ""
         for patch in (mock.patch.object(reminderfit, "ask_model", self.ask),
+                      mock.patch.object(upcoming, "sleep_words", side_effect=lambda now=None: self.plan),
                       mock.patch.object(reminderfit, "phone_scene", return_value=NO_PHONE)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -295,6 +300,28 @@ class DeliveryCase(Base):
             asyncio.run(duereminders.push(CLIENT, send, self.state))
         self.assertEqual(send.await_args.args[0]["text"], LIGHTS)
         self.assertEqual(self.ask.calls, [])
+
+    def test_a_bedtime_ping_ends_on_the_mornings_plan(self):
+        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        duereminders.arrive(CLIENT, LIGHTS, now=NOON)
+        send = mock.AsyncMock(return_value={"state": "done", "claimed": True})
+        moment = reminderfit.scene("desk", dict(self.desk_extra), NO_PHONE)
+        with mock.patch.object(duereminders._loop, "moment", return_value=moment):
+            asyncio.run(duereminders.push(CLIENT, send, self.state))
+        self.assertEqual(send.await_args.args[0]["text"], f"{self.FITTED} {self.plan}")
+        self.assertEqual(self.entry()["text"], LIGHTS)
+
+    def test_the_plan_needs_no_moment_and_comes_once(self):
+        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        found = {"text": "Bedtime soon.", "said": "Bedtime soon.\n\nI shall remind you again tomorrow."}
+        out = duereminders.delivered(found, found["said"], time.time(), lambda: reminderfit.scene("away", None, NO_PHONE))
+        self.assertEqual(out, f"Bedtime soon. {self.plan}\n\nI shall remind you again tomorrow.")
+        self.assertEqual(reminderfit.ahead(out, "Bedtime soon."), out)
+
+    def test_a_reminder_not_about_sleep_gets_no_plan(self):
+        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        self.assertEqual(reminderfit.ahead("Change the bed sheets.", "Change the bed sheets."), "Change the bed sheets.")
+        self.assertEqual(reminderfit.ahead("Take the creatine.", "Take the creatine."), "Take the creatine.")
 
     def test_the_next_time_line_stays_after_the_fitted_words(self):
         found = {"text": "", "said": LIGHTS + "\n\nI shall remind you again tomorrow."}
