@@ -1175,8 +1175,7 @@ def open_url_in_browser(url, new_tab=True):
     if new_tab:
         press("ctrl+t")
         time.sleep(NEW_TAB_S)
-    else:
-        press("ctrl+l")
+    press("ctrl+l")
     type_text(url)
     press("Return")
     return True, ""
@@ -1378,14 +1377,16 @@ def play_matching_video(creator="", wait_s=2.5, skip_title="", title="", tree=No
 
         def started(st):
             return any(str(p.get("status") or "").lower() == "playing" and p.get("title") not in was for p in st.get("players") or ())
+        def done(st):
+            return started(st) or not skip_title and liveaudit.evaluate(goal, st)[0] == "done"
         click_point(*click_xy)
         state = _until(started, PLAYS_S)
-        if started(state):
+        if done(state):
             return True, f'playing "{picked_name}"'
-        if "/watch" in str(state.get("url") or "").lower() and state.get("players") and not _playing(state):
+        if "/watch" in str(state.get("url") or "").lower() and state.get("players"):
             ensure_page_focus(client, monitors)
             press("k")
-            if started(_until(started, TURNS_S)):
+            if done(_until(started, TURNS_S)):
                 return True, f'playing "{picked_name}"'
         tree = None
     state = liveaudit.read_end_state()
@@ -1488,7 +1489,7 @@ def fullscreen_target(target="auto", chooser=None, tree=None):
             return True, "toggled window fullscreen"
         return False, "window fullscreen did not change"
 
-    if int(client.get("fullscreenClient") or 0) >= 2 or client.get("fullscreen") and _video_is_fullscreen(client, monitors, tree=look.get()):
+    if int(client.get("fullscreenClient") or 0) >= 2 or _video_is_fullscreen(client, monitors, tree=look.get()):
         return True, "video is already fullscreen"
 
     cls = str(client.get("class") or "")
@@ -1567,10 +1568,7 @@ def media_action(action, chooser=None, tree=None):
             return True, "already playing"
         if len(players) == 1:
             press("playpause")
-            if _players_after(action, TURNS_S):
-                return True, f"{'paused' if action == 'pause' else 'resumed'} via media key"
-            state = liveaudit.read_end_state()
-            if _playing(state) == (action == "resume"):
+            if _players_after(action, PLAYS_S):
                 return True, f"{'paused' if action == 'pause' else 'resumed'} via media key"
     spec, info = shortcuts.shortcut_for(action, cls, title, url)
     if not spec or not info["is_video"]:

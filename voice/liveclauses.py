@@ -94,9 +94,15 @@ _DESCRIPTORS = frozenset((
     "newest", "latest", "new", "last", "recent", "most", "version", "episode", "episodes", "video", "videos", "one", "first", "top",
     "best", "popular", "the", "a", "an", "of", "his", "her", "their", "its", "from", "by",
 ))
+_VAGUE = frozenset((
+    "newest", "latest", "recent", "version", "episode", "episodes", "video", "videos", "me", "the", "a", "an", "of", "from", "by",
+    "something", "anything", "else", "another", "some", "more", "this", "that", "it", "one", "please", "just",
+))
+_RECENT = frozenset(("newest", "latest", "recent", "version", "episode", "episodes", "video", "videos"))
+_JOINS = frozenset(("the", "a", "an", "of", "from", "by", "his", "her", "their", "its", "most", "new", "last"))
 _STILL_TALKING = re.compile(r"^\s*(?:\.\.\.|\u2026)")
 _TRAILING = re.compile(r"(?:\s+(?:and|then|please|also|so|but|while|og|så))+\s*$", re.I)
-_LEADING = re.compile(r"^(?:(?:me|us|him|her|them|for me|for us)\s+)+", re.I)
+_LEADING = re.compile(r"^(?:(?:me|for me|for us)\s+)+")
 _WATCH_TRIGGER = re.compile(
     r"\b(?:see|watch|(?:start\s+)?play(?:ing)?|put on)\s+(?:something|a video|videos?|anything|a clip|one|the latest(?: video)?|the newest(?: video)?)\s+(?:from|by|of)\b",
     re.I,
@@ -126,16 +132,32 @@ def already_acted(key, acted_keys):
 def is_filler(query):
     """Nothing in it but words like "the newest version": it names no one and nothing to look for yet."""
     words = norm_key(query).split()
-    return not words or norm_key(query) in _FILLER_QUERY or all(w in _DESCRIPTORS or w in _FILLER_QUERY for w in words)
+    return not words or norm_key(query) in _FILLER_QUERY or all(w in _VAGUE for w in words)
 
 
 def subject(query):
-    """Who or what a search is about, without "newest episode": "Jet Lag The Game newest episode" is Jet Lag The Game."""
+    """Who or what a search is about, without "newest episode": "Example Show newest episode" is Example Show. Only a run of
+    such words with a word like newest or episode in it goes, so "Top Gear" and "Formula One" keep their names."""
     words = str(query or "").split()
-    while words and norm_key(words[0]) in _DESCRIPTORS:
-        words = words[1:]
-    while words and norm_key(words[-1]) in _DESCRIPTORS:
-        words = words[:-1]
+    keys = [norm_key(w) for w in words]
+    head = 0
+    while head < len(words) and keys[head] in _DESCRIPTORS:
+        head += 1
+    recent = [at for at in range(head) if keys[at] in _RECENT]
+    if recent:
+        cut = recent[-1] + 1
+        while cut < head and keys[cut] in _JOINS:
+            cut += 1
+        words, keys = words[cut:], keys[cut:]
+    tail = len(words)
+    while tail and keys[tail - 1] in _DESCRIPTORS:
+        tail -= 1
+    recent = [at for at in range(tail, len(words)) if keys[at] in _RECENT]
+    if recent:
+        cut = recent[0]
+        while cut > tail and keys[cut - 1] in _JOINS:
+            cut -= 1
+        words = words[:cut]
     out = " ".join(words).strip(" ,.;")
     return out or str(query or "").strip()
 

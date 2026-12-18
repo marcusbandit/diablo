@@ -19,14 +19,14 @@ def _browser(page="watch"):
             "workspace": {"id": 1, "name": "1"}, "fullscreen": 0, "fullscreenClient": 0, "focusHistoryID": 0}
 
 
-def test_a_new_tab_takes_its_address_without_ctrl_l_or_select_all():
+def test_a_new_tab_takes_its_address_in_its_own_bar_without_select_all():
     keys = []
     with mock.patch.object(hands, "_find_browser", return_value=_browser()), \
             mock.patch.object(hands.window, "bring", return_value=(True, "")), \
             mock.patch.object(hands, "press", side_effect=keys.append), \
             mock.patch.object(hands, "type_text", side_effect=lambda text: keys.append(f"type {text}")):
         assert hands.open_url_in_browser("https://example.com", new_tab=True) == (True, "")
-        assert keys == ["ctrl+t", "type https://example.com", "Return"]
+        assert keys == ["ctrl+t", "ctrl+l", "type https://example.com", "Return"]
         keys.clear()
         assert hands.open_url_in_browser("https://example.com", new_tab=False) == (True, "")
         assert keys == ["ctrl+l", "type https://example.com", "Return"]
@@ -156,18 +156,17 @@ def test_a_video_that_does_not_start_by_itself_is_started_once_with_k():
 
 
 def test_the_eye_hands_its_last_look_to_one_order_only_and_only_while_fresh():
-    eye = live.Eye.__new__(live.Eye)
-    tree = object()
-    eye.seen = (tree, time.monotonic())
-    assert eye.fresh() is tree
-    assert eye.fresh() is None
-    eye.seen = (tree, time.monotonic() - live.FRESH_S - 0.1)
-    assert eye.fresh() is None
+    tree = mock.Mock(client={"address": "0xa", "title": "Example - YouTube"})
+    with mock.patch.object(hands, "hypr", return_value={"address": "0xa", "title": "Example - YouTube"}):
+        eye = _eye_with((tree, time.monotonic()))
+        assert eye.fresh() is tree
+        assert eye.fresh() is None
+        assert _eye_with((tree, time.monotonic() - live.FRESH_S - 0.1)).fresh() is None
 
 
 def test_a_search_is_not_cut_at_a_trailing_and_while_he_is_still_talking():
-    got = liveclauses.extract("On YouTube, please search for CaptainSparklez and...", over=False)
-    assert got["do"] == "search" and got["query"] == "CaptainSparklez"
+    got = liveclauses.extract("On YouTube, please search for ExampleCreator and...", over=False)
+    assert got["do"] == "search" and got["query"] == "ExampleCreator"
 
 
 def test_find_me_the_newest_version_is_not_a_search_yet():
@@ -268,3 +267,82 @@ def test_the_warm_judges_run_opus_for_every_side_call(monkeypatch, tmp_path):
     monkeypatch.setattr(live.subprocess, "Popen", popen)
     assert live.Warm(command=["claude"]).proc is None
     assert {k: seen.get(k) for k in models.ENV} == models.ENV
+
+
+def test_a_title_of_common_words_is_still_a_search():
+    got = liveclauses.extract_all("Search for The Last of Us and play it.", over=True)
+    assert [c["do"] for c in got] == ["search", "play_video"] and got[0]["query"] == "Last of Us"
+
+
+def test_a_query_that_begins_with_a_pronoun_keeps_it():
+    assert liveclauses.extract("search for US election results", over=True)["query"] == "US election results"
+    assert liveclauses.extract("search for Her soundtrack", over=True)["query"] == "Her soundtrack"
+
+
+def test_names_made_of_descriptor_words_keep_them():
+    for name in ("Top Gear", "Formula One", "One Direction", "New Order"):
+        assert liveclauses.subject(name) == name
+    assert liveclauses.subject("newest video from One Direction") == "One Direction"
+    assert liveclauses.subject("Formula One newest episode") == "Formula One"
+
+
+def _eye_with(seen, did_at=float("-inf")):
+    eye = live.Eye.__new__(live.Eye)
+    eye.seen, eye.did_at = seen, did_at
+    return eye
+
+
+def test_a_look_that_began_right_after_an_act_is_not_handed_on():
+    tree = mock.Mock(client={"address": "0xa", "title": "Example - YouTube"})
+    with mock.patch.object(hands, "hypr", return_value={"address": "0xa", "title": "Example - YouTube"}):
+        now = time.monotonic()
+        assert _eye_with((tree, now - 0.1), did_at=now - 0.3).fresh() is None
+        assert _eye_with((tree, now - 0.1), did_at=now - 2.0).fresh() is tree
+
+
+def test_a_look_of_a_page_whose_title_changed_is_not_handed_on():
+    tree = mock.Mock(client={"address": "0xa", "title": "Example - YouTube"})
+    with mock.patch.object(hands, "hypr", return_value={"address": "0xa", "title": "results - YouTube"}):
+        assert _eye_with((tree, time.monotonic())).fresh() is None
+
+
+def test_a_slow_media_key_is_waited_for_and_never_followed_by_a_second_toggle():
+    reads = {"n": 0}
+
+    def read():
+        reads["n"] += 1
+        return _state("Playing") if reads["n"] < 25 else _state("Paused")
+    keys = []
+    with mock.patch.object(hands, "hypr", side_effect=lambda *a: _browser() if a == ("activewindow",) else []), \
+            mock.patch.object(liveaudit, "read_end_state", side_effect=read), \
+            mock.patch("voice.speakers.drop_pause"), \
+            mock.patch.object(hands, "press", side_effect=keys.append):
+        assert hands.media_action("pause") == (True, "paused via media key")
+    assert keys == ["playpause"]
+
+
+def test_a_paused_video_is_started_with_k_while_music_plays_elsewhere():
+    link = hands.Node(None, "link", "link", "Example video two by Example Creator 3 days ago 12:01", [300, 300, 600, 120], [])
+    music = {"player": "spotify", "status": "Playing", "title": "Example song"}
+    results = {"url": "https://www.youtube.com/results?search_query=example", "players": [music]}
+    paused = {"url": "https://www.youtube.com/watch?v=two", "players": [music, {"player": "firefox", "status": "Paused",
+                                                                                 "title": "Example video two"}]}
+    started = {**paused, "players": [music, {**paused["players"][1], "status": "Playing"}]}
+    keys, box = [], {"state": results}
+
+    def click(*a):
+        box["state"] = paused
+
+    def press(key):
+        keys.append(key)
+        box["state"] = started
+    with mock.patch.object(hands, "_find_browser", return_value=_browser("results")), \
+            mock.patch.object(hands.window, "bring"), \
+            mock.patch.object(hands, "hypr", return_value=[]), \
+            mock.patch.object(hands, "PLAYS_S", 0.05), \
+            mock.patch.object(liveaudit, "read_end_state", side_effect=lambda: box["state"]), \
+            mock.patch.object(hands, "click_point", side_effect=click), \
+            mock.patch.object(hands, "ensure_page_focus"), \
+            mock.patch.object(hands, "press", side_effect=press):
+        ok, _ = hands.play_matching_video("Example Creator", tree=mock.Mock(controls=[link], client=_browser("results")))
+    assert ok and keys == ["k"]

@@ -115,13 +115,13 @@ recognised to the action verified:
 
 | Order | Before | After | After, just looked |
 |---|---|---|---|
-| Search on the page | 1616 | 1142 | 530 |
-| Open a new tab | 1090 | 139 | |
-| Go to the site's home | 698 | 88 | |
+| Search on the page | 1616 | 1128 | 532 |
+| Open a new tab | 1090 | 188 | |
+| Go to the site's home | 698 | 89 | |
 | Pause | 1141 | 65 | |
 | Resume | 1142 | 65 | |
-| Play a video by name | 3182 | 2103 | 1494 |
-| Fullscreen | 1182 | 659 | 56 |
+| Play a video by name | 3182 | 2095 | 1501 |
+| Fullscreen | 1182 | 656 | 60 |
 | Next tab | 246 | 54 | |
 
 Replaying lines word by word through the session with judges that count questions: ten of his real
@@ -136,7 +136,7 @@ to start the video, which is the app being the bottleneck, as with Skydive.
 
 | Skydive | Ours, before | Change | Where |
 |---|---|---|---|
-| Sees the screen while words arrive | Each clause walked the tree again | The eye's last look (under 1 s old) is handed to the action | `Eye.fresh`, `voice/hands.py` `tree=` |
+| Sees the screen while words arrive | Each clause walked the tree again | The eye's last look is handed to the action when it is under 1 s old, began 0.8 s or more after the last act, and the window title has not changed since | `Eye.fresh`, `voice/hands.py` `tree=` |
 | Clicks and types at a "Fast" action speed | 60 ms between keys, fixed sleeps after each key | 12 ms between keys; no sleep after keys that are confirmed by polling | `desktop.KEY_GAP_MS`, `hands.open_url_in_browser` |
 | Waits for the app, not a timer | Fixed waits (0.6 to 2.5 s) before checking | Polls the end state every 40 ms and stops at the first change | `hands._until`, `_until_window` |
 | Prefers what the app already offers | Asked Jev whether to use the keyboard or the mouse | The app's own shortcut whenever it has one; the media key for a lone player | `shortcuts.known_first`, `hands.media_action` |

@@ -68,6 +68,7 @@ PLANNED_S = 4.5
 STILL_S = 6.0
 UNSURE_S = 1.0
 FRESH_S = 1.0
+SETTLE_S = 0.8
 # A pause this long is when the steps ahead are asked for (the live words themselves come 0.4 s apart), and how long one of them may take to show.
 PLAN_S = 0.55
 SHOWS_S = 1.5
@@ -1714,7 +1715,7 @@ class Eye:
         self.sign = object()
         self.ours = None
         self.reader = None
-        self.seen = None
+        self.seen, self.did_at = None, float("-inf")
         threading.Thread(target=self._work, name="live-eye", daemon=True).start()
 
     def _work(self):
@@ -1755,7 +1756,7 @@ class Eye:
             if reading.ready():
                 threading.Thread(target=self.warm, args=(self.reader,), name="live-reader", daemon=True).start()
         view = View(app, rows, screen, hands.cursor(), round((time.monotonic() - at) * 1000))
-        self.seen = (screen.tree, time.monotonic())
+        self.seen = (screen.tree, at)
         return view
 
     @staticmethod
@@ -1846,11 +1847,17 @@ class Eye:
         return {"ok": ok, "detail": detail, "why": "" if ok else detail, "input_events": events}
 
     def fresh(self):
-        """The tree of the last look, while nothing has been done since and it is no older than FRESH_S."""
+        """The tree of the last look, when it began well after the last act, is no older than FRESH_S, and the window
+        still has the title it had: a page that was loading when it was read is read again."""
         seen, self.seen = self.seen, None
-        if seen is None or seen[0] is None or time.monotonic() - seen[1] > FRESH_S:
+        if seen is None or seen[0] is None or time.monotonic() - seen[1] > FRESH_S or seen[1] < self.did_at + SETTLE_S:
             return None
-        return seen[0]
+        try:
+            now = hands.hypr("activewindow") or {}
+        except hands.HandsError:
+            return None
+        then = getattr(seen[0], "client", None) or {}
+        return seen[0] if (now.get("address"), now.get("title")) == (then.get("address"), then.get("title")) else None
 
     @staticmethod
     def end_state():
@@ -1898,7 +1905,7 @@ class Eye:
             except Exception as error:
                 out = {"ok": False, "why": f"{type(error).__name__}: {str(error)[:60]}"}
             finally:
-                self.seen = None
+                self.seen, self.did_at = None, time.monotonic()
                 now = time.monotonic()
                 back({**out, "at": now, "ms": round((now - at) * 1000)})
         self.jobs.put(job)
@@ -1951,7 +1958,7 @@ class Eye:
 
     def scroll(self, way, notches, may):
         def job():
-            self.seen = None
+            self.seen, self.did_at = None, time.monotonic()
             if hands.locked() is not False or not may():
                 return
             client, _ = hands.resolve("front")
@@ -1973,7 +1980,7 @@ class Eye:
 
     def seek(self, words, way, may, back):
         def job():
-            self.seen = None
+            self.seen, self.did_at = None, time.monotonic()
             out = {"ok": False, "why": "failed"}
             try:
                 hand = reflex.Reflex("front", reader=self.reader)
