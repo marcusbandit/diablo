@@ -145,8 +145,8 @@ to start the video, which is the app being the bottleneck, as with Skydive.
 | Thinks when there is something to think about | Opus was asked on every partial word | Asked only with an order word, a correction, a number, a name on screen, after an action, or once the line is over; the planner the same while he talks | `live.cued`, `Session.ask`, `Session.plans` |
 | Leaves the pointer where it acted | Moved the pointer back after every press | Stays where it clicked, as Skydive's does | `Eye._press` |
 | Never starts when it cannot act | The session and the ears asked two different lock checks and disagreed, so a session started and ended twice a second | The ears start a session only when the session's own check says unlocked | `ears.live_locked` |
-| Takes an approval through audio | A held risky button needed a second order | A spoken yes at the end of a line within 30 s presses it; never a password field | `live.YES`, `Session.by_code`, `vet` |
-| Picks and lets him correct | Two equal fits waited for him to say a number | The one nearest his pointer, else the first on the page; "not that" takes it back | `Session.tie` |
+| Takes an approval through audio | A held risky button needed a second order | A spoken yes at the end of a line within 15 s presses it; never a password field | `live.YES`, `Session.by_code`, `vet` |
+| Picks and lets him correct | Two equal fits waited for him to say a number | The one nearest his pointer, else the first on the page; a number takes the other, "not that" takes it back | `Session.tie` |
 | One model family for the thinking | The warm Opus processes could fall back to a small model for side calls | They get the same Opus pinning as the hub | `Warm`, `hub.models.ENV` |
 
 Already in place from steps 1 to 4 and kept as they are: silence while acting, the real pointer

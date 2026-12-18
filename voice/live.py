@@ -81,10 +81,10 @@ SWITCHES = ("checkbox", "switch", "toggle")
 NEVER_KINDS = ("password", "terminal")
 WAYS = {"down": "down", "up": "up", "ned": "down", "op": "up", "下": "down", "上": "up"}
 
-IN_QUERY = re.compile(r"\b(?:search(?:\s+for)?|look\s+up|google|type|write|skriv|søg(?:\s+efter)?)\s+[^,.;!?]*$", re.I)
+IN_QUERY = re.compile(r"\b(?:search(?:\s+for)?|look\s+up|type|write|skriv|søg(?:\s+efter)?)\s+[^,.;!?]*$", re.I)
 YES = re.compile(r"^\W*(?:(?:ok|okay|yes|yeah|yep|sure|ja|jo)\W+)*(?:yes|yeah|yep|yup|sure|do it|go ahead|press it|click it|send it|ja|jo|gør det|はい|うん)"
                  r"(?:\W+(?:do it|please|go|now|go ahead|press it|tak))*\W*$", re.I)
-HELD_S = 30.0
+HELD_S = 15.0
 HALT = re.compile(r"\b(?:stop|wait|hold on|hold it|pause|no|nope|nej|vent|stands|undskyld|never mind)\b|ストップ|止まって|待って|違う|ちがう|いや", re.I)
 ONLY_HALT = re.compile(r"^\W*(?:(?:diablo|milim|no|please|ok|okay)\W+)*(?:stop|that's enough|stands|ストップ|止まって)(?:\W+(?:it|now|please|stop))*\W*$", re.I)
 LEAVE = re.compile(
@@ -130,7 +130,7 @@ JA_ORDER = re.compile(r"^(?:の?(?:ページ|タブ|ボタン|画面|メニュ�
 UNDO = re.compile(
     r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej)\W+)*(?:(?:not that(?: one)?|undo(?: (?:that|it))?|(?:take|put) (?:that|it) back|ikke den(?: der)?|"
     r"fortryd(?: det)?)\b|それじゃない|そっちじゃない|元に戻して)", re.I)
-GO_BACK = re.compile(r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej|now)\W+)*(?:(?:go back|gå tilbage)\b(?!\W+(?:to|til)\b|\W+(?:\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty|a few|a couple)\W*(?:of\W+)?(?:s|secs?|seconds?|minutes?|mins?)\b)|戻って)", re.I)
+GO_BACK = re.compile(r"^\W*(?:(?:no|oh|wait|please|and|then|ok|okay|sorry|nej|now)\W+)*(?:(?:go back|gå tilbage)\b(?!\W+(?:to|til)\b|\W+(?:(?:\d+(?:[.,]\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|half|few|couple|and|of)\W+)+(?:s|secs?|seconds?|minutes?|mins?)\b|\W+a\W+(?:bit|little)\b)|戻って)", re.I)
 THIS = re.compile(
     r"^\W*(?:(?:no|and|then|now|ok|okay|please)\W+)*(?:click|press|open|select|tap|choose|hit|tryk|klik|åbn|vælg)(?:\s+(?:on|på))?\s+"
     r"(?:this|that|it|here|there|den|denne|det|her|der)(?:\s+(?:one|here|there|her|der))?\W*$|^\W*(?:これ|それ|ここ|そこ)(?:を|に)?(?:開|押|ク|選)", re.I)
@@ -648,13 +648,15 @@ class Session:
         """What needs no thought. True when it took some of the words and there may be more."""
         ln.limit, ln.waits = 0, False
         full_text = joined(ln.tokens)
+        if self.held and not YES.match(ln.fresh()) and cued(ln.tokens[ln.handled:]):
+            self.held = None
         if self.held and YES.match(ln.fresh()):
-            if not ln.over:
+            if not ln.over or self.acting:
                 ln.waits = True
                 return False
             target, at = self.held
             self.held = None
-            if now - at <= HELD_S and not self.acting:
+            if now - at <= HELD_S:
                 ln.handled = ln.done_to = len(ln.tokens)
                 asked = Asked(self.count, ln.id, len(ln.tokens), full_text, self.view or View(), self.word_at, True)
                 self.pending = Pending(target, asked, "yes", now, now, len(ln.tokens), view=self.view, approved=True)
@@ -910,8 +912,12 @@ class Session:
         busy = bool(self.pending or self.acting or self.rolling or self.queue.has_work())
         later = [said.span() for said in NO_HALT.finditer(fresh)]
         for found in HALT.finditer(fresh):
-            if any(a <= found.start() < b for a, b in later) or IN_QUERY.search(fresh[:found.start()]):
+            if any(a <= found.start() < b for a, b in later):
                 continue
+            if IN_QUERY.search(fresh[:found.start()]):
+                rest = fresh[found.end():].lstrip(" ,")
+                if rest and not HALT.match(rest) or not rest and not ln.over:
+                    continue
             at = token_at(ln.tokens, ln.handled, found.end())
             if found[0].lower() == "pause" and _is_media_pause(keys, ln.handled, at, busy, ln.over):
                 continue
@@ -1095,8 +1101,9 @@ class Session:
         else:
             best = min(rows, key=lambda r: (r.box[1], r.box[0]))
         self.log.row("tie", of=len(rows))
-        asked = Asked(self.count, ln.id, ln.handled, joined(ln.tokens[:ln.handled]), view, self.word_at, True)
-        self.settle(best, asked, "tie", ln.handled, True)
+        asked = Asked(self.count, ln.id, ln.handled, joined(ln.tokens[:ln.handled]), view, self.word_at, ln.over)
+        self.settle(best, asked, "tie", ln.handled)
+        self.ties, self.ties_at = sorted(rows, key=lambda r: (r.box[1], r.box[0]))[:TIED], now
 
     def halt(self):
         """Drops whatever is on its way. The answers that come back for it are too old to count."""
@@ -1283,7 +1290,7 @@ class Session:
         if upto is None:
             upto = settled_at(self.line.tokens, self.line.handled, asked.upto, target.text)
         was = self.pending
-        self.ties, self.rolling = [], None
+        self.ties, self.rolling, self.held = [], None, None
         self.ring.guess(target)
         self.pending = Pending(target, asked, by, ready, now, upto, view=self.view)
         if was and self.key(was.target) == self.key(target):
@@ -1670,7 +1677,7 @@ class Session:
             self.moved = None
             self.look()
         if self.ties and now - self.ties_at > HOLD_S:
-            self.halt()
+            self.ties = []
         if now - self.word_at < LONGER_S and not self.line.closed and (
                 GO_BACK.match(self.line.fresh()) or self.ties and NUMBER.match(self.line.fresh())
                 or not self.acting and (SEEK.search(self.line.fresh()) or self.line.scrolled_to == self.line.handled and SEEK_ON.match(self.line.fresh()))):

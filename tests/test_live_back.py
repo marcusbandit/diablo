@@ -133,8 +133,8 @@ def test_two_of_a_name_the_one_nearest_his_pointer_is_pressed_for_him():
     made = two().say("open more").wait(0.5)
     assert made.eye.boxes == [[10, 10, 50, 20]] and made.ring.now == ("pressed", "More")
     assert two((30, 105)).say("open more").wait(0.5).eye.boxes == [[10, 100, 50, 20]]
-    made = two().say("open more").wait(0.5).say("two", line="b").wait(0.5)
-    assert made.eye.boxes == [[10, 10, 50, 20]]
+    made = two().say("open more").wait(0.5).say("two", line="b", over=True).wait(0.5)
+    assert made.eye.boxes == [[10, 10, 50, 20], [10, 100, 50, 20]]
 
 def test_when_opus_names_two_the_first_is_pressed_for_him():
     made = talk(page("Save as", "Save copy", "Display")).say("open the saved thing").answer("1 2")
@@ -186,11 +186,11 @@ def test_a_press_not_that_came_too_late_for_is_taken_back():
     assert made.wait(0.5).pressed == ["Network"]
 
 
-def test_words_after_a_tie_was_picked_press_nothing_more():
+def test_words_after_a_tie_was_picked_that_are_no_number_press_nothing_more():
     def two():
         return talk(page(thing("More", box=(10, 100, 50, 20)), thing("More", box=(10, 10, 50, 20)), "Sound")).say("open more").wait(0.5)
 
-    for said in ("the one at the bottom", "to the bottom of it", "2"):
+    for said in ("the one at the bottom", "to the bottom of it"):
         made, text = two(), ""
         for word in said.split():
             text = f"{text} {word}".strip()

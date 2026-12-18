@@ -269,10 +269,11 @@ The press back goes through the same checks as any other. It never sends a key s
 something else.
 
 When two or three controls fit equally well, the one nearest his pointer is pressed, else the first on the page. Choosing
-is ours to do; "not that" takes it back.
+is ours to do; a number said within 12 seconds takes that one instead, and "not that" takes it back.
 
 A button that may send, delete, buy or close is held under a ring, and a spoken yes ("yes", "do it", "go ahead") at the
-end of a line within 30 seconds presses it. A password field is never pressed that way.
+end of a line within 15 seconds presses it. Another order in between, or a "no", forgets it. Lines reach the session only
+after his voiceprint passes, and a password field is never pressed that way.
 
 ### Knowing what "there" means
 
