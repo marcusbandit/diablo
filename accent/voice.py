@@ -75,19 +75,23 @@ class Voice:
         return resampled(samples.astype(np.float32) / 32768, self.engine.get_sampling_frequency())
 
     def say(self, line, contour, tools):
-        """(samples at 16 kHz, native or drawn) of the line with the accent of the contour."""
+        """(samples at 16 kHz, native or drawn, [start, end] in seconds of every mora in them) of the line with the accent of
+        the contour."""
         morae = [mora for phrase in contour for mora, _ in phrase["moras"]]
         recorded = self.native(line, "".join(morae))
-        if recorded is not None and judge.judge(recorded, contour, tools)["verdict"] == judge.RIGHT:
-            return trimmed(recorded), "native"
+        if recorded is not None:
+            found = judge.judge(recorded, contour, tools)
+            if found["verdict"] == judge.RIGHT:
+                return trimmed(recorded), "native", moved(found.get("times") or [], recorded)
         base = self.made(line)
         said, _ = tools.aligner.align(tools.aligner.hear(base), morae)
         if said is None:
             raise Unsaid
         samples = drawn(base, said, contour)
-        if judge.judge(samples, contour, tools)["verdict"] != judge.RIGHT:
+        found = judge.judge(samples, contour, tools)
+        if found["verdict"] != judge.RIGHT:
             raise Unsaid
-        return trimmed(samples), "drawn"
+        return trimmed(samples), "drawn", moved(found.get("times") or [], samples)
 
 
 def resampled(samples, rate, to=alter.RATE):
@@ -102,12 +106,25 @@ def resampled(samples, rate, to=alter.RATE):
     return (np.fft.irfft(kept, count) * to / rate).astype(np.float32)
 
 
-def trimmed(samples):
-    """The line with a little room around it, all of them as loud."""
+def _kept(samples):
+    """(first, last) sample trimmed() keeps."""
     heard = np.flatnonzero(np.abs(samples) > 0.02 * np.abs(samples).max())
     room = int(ROOM_S * alter.RATE)
-    samples = samples[max(0, heard[0] - room):heard[-1] + room]
+    return max(0, int(heard[0]) - room), int(heard[-1]) + room
+
+
+def trimmed(samples):
+    """The line with a little room around it, all of them as loud."""
+    first, last = _kept(samples)
+    samples = samples[first:last]
     return samples / np.abs(samples).max() * LOUD
+
+
+def moved(times, samples):
+    """The mora times of samples as they are once trimmed(): earlier by the room cut off before the line."""
+    first, last = _kept(samples)
+    at, until = first / alter.RATE, (min(last, len(samples)) - first) / alter.RATE
+    return [[round(min(max(0.0, start - at), until), 3), round(min(max(0.0, end - at), until), 3)] for start, end in times]
 
 
 def wav(samples, rate=alter.RATE):

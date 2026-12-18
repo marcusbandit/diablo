@@ -2,7 +2,8 @@
 
 Marcus asked on 2026-12-17 that practice work for any language, with Japanese first (#818). What is
 particular to a language lives in its profile: its script, the code speech recognition knows it by, how
-it is cut into words and read, how it is written in Latin letters, its levels and its grammar points. A
+it is cut into words and read, how it is written in Latin letters, its levels with a sample reply at each, its grammar points
+and the standard its pitch accent is drawn after (pitch_standard, None for a language without one). A
 second language is one more file beside ja.py and one line in PROFILES. Code that only makes sense for
 one language asks the profile, never a hard-coded "ja".
 

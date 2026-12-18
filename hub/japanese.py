@@ -48,6 +48,15 @@ LEVELS = (
     "A sentence or two of simple Japanese where the moment makes the meaning clear, and English for the rest.",
     "Whole short replies in simple Japanese when he talks Japanese with you, and English for anything hard or important.",
 )
+# What an ordinary reply sounds like at each level, for the level picker in the practice settings. Invented lines.
+SAMPLES = (
+    "The rain stops around noon, so take your 傘 just in case.",
+    "おはよう. The rain stops around noon, so the walk can wait.",
+    "The rain stops around noon. 傘を持って, just in case.",
+    "雨は昼に止みます。The rain stops around noon.",
+    "雨は昼に止みます。傘を持って行ってください。After that it stays dry all afternoon.",
+    "雨は昼に止みますよ。午後はずっと晴れです。散歩はその後にしましょう。",
+)
 GREEN_SHOWN = 40
 JOINED = 2
 

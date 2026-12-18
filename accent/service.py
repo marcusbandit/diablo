@@ -2,7 +2,8 @@
 
 POST /judge takes a wav, or 16 kHz mono s16le samples, with {"line", "contour"} as percent-encoded JSON in X-Line, and answers
 what judge() found, with his pitch on every mora. POST /say takes {"line", "contour"} and answers a wav of the line said
-right (accent/voice.py), with who says it in X-Voice, or 422 when there is none that is sure to be. GET /health answers {"ok", "loaded", "waiting"}.
+right (accent/voice.py), with who says it in X-Voice and where each mora of it starts and ends in X-Times ([[start, end], ...] in
+seconds), or 422 when there is none that is sure to be. GET /health answers {"ok", "loaded", "waiting"}.
 
 Only the tailnet may ask. A recording lives in memory for as long as it is looked at and is never written down, and
 nothing of it is logged. One is looked at at a time and WAITING may wait; a further one is told busy (503). The models
@@ -113,13 +114,13 @@ class Desk:
         return self.in_turn(work)
 
     def say(self, line, contour):
-        """(a wav of the line, native or drawn)."""
+        """(a wav of the line, native or drawn, [start, end] in seconds of every mora in it)."""
         from . import voice
 
         def work():
             self._load()
-            samples, who = self.voice.say(line, contour, self.tools)
-            return voice.wav(voice.resampled(samples, RATE, SAID_RATE), SAID_RATE), who
+            samples, who, times = self.voice.say(line, contour, self.tools)
+            return voice.wav(voice.resampled(samples, RATE, SAID_RATE), SAID_RATE), who, times
 
         return self.in_turn(work)
 
@@ -227,8 +228,8 @@ def handler_for(desk):
             started = time.monotonic()
             try:
                 if self.path == "/say":
-                    sound, who = desk.say(line, contour)
-                    return self._send(200, sound, "audio/wav", X_Voice=who)
+                    sound, who, times = desk.say(line, contour)
+                    return self._send(200, sound, "audio/wav", X_Voice=who, X_Times=json.dumps(times))
                 found = desk.judge(body, line, contour)
             except Busy:
                 return self._send(503, {"detail": "busy"})

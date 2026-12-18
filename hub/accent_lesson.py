@@ -142,4 +142,7 @@ def item(tone, rng, identity):
 
 def shown(tone):
     """A tone as a screen gets it."""
-    return {key: tone.get(key) for key in ("line", "reading", "meaning", "colour", "word", "kind", "phrases", "model", "result", "before")} if tone else None
+    if not tone:
+        return None
+    return {**{key: tone.get(key) for key in ("line", "reading", "meaning", "colour", "word", "kind", "phrases", "model", "result", "before")},
+            "take": tone.get("take") or ""}
