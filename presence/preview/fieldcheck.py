@@ -12,15 +12,36 @@ from shellcheck import FAILED, HEIGHT, WIDTH, Shell, build, check
 
 
 
-def desk(shell, line=None, state="live", persona="diablo", held=False, until=None, since=None):
+def desk(shell, line=None, state="live", persona="diablo", held=False, until=None, since=None, **more):
     now = time.time()
     body = {"held": held, "until": now + 60 if until is None else until, "since": now - 5 if since is None else since, "at": now, "persona": persona,
-            "line": {"id": "l1", "text": line, "state": state, "at": now} if line else None}
+            "line": {"id": "l1", "text": line, "state": state, "at": now} if line else None, **more}
     shell.js(f"root.desk = {json.dumps(body)}")
 
 
 def field(shell):
-    return json.loads(shell.js("JSON.stringify({ box: field.box, shown: field.shown, words: field.words, dot: `${theme.speakerColor(field.persona)}` })"))
+    return json.loads(shell.js("JSON.stringify({ box: field.box, shown: field.shown, said: field.said, tone: field.tone, dot: `${field.own}` })"))
+
+
+SHOWN = """(function walk(it, out) {
+    if (!it || it.visible === false || it.opacity <= 0.01)
+        return out;
+    if (typeof it.text === "string" && it.text !== "")
+        out.push(it.text);
+    for (const child of it.children || [])
+        walk(child, out);
+    return out;
+})(field, [])"""
+
+
+def shown_text(shell):
+    """Every piece of text the field draws right now."""
+    return " | ".join(json.loads(shell.js(f"JSON.stringify({SHOWN})")))
+
+
+def none_of(shell, words):
+    seen = shown_text(shell).lower()
+    return not any(w.lower() in seen for w in words if len(w) > 3)
 
 
 def faces(shell):
@@ -57,12 +78,13 @@ def main():
         shell.wait(700)
         got = field(shell)
         check(not faces(shell) and not card_ids(shell), "working by voice takes the orb, his words and the cards away", card_ids(shell))
-        check(got["shown"] and got["words"] == "Open the settings" and got["dot"] == "#a58bf5", "the field has his words and Diablo's colour", got)
+        check(got["shown"] and got["said"] == "Listening" and got["dot"] == "#a58bf5", "the field says a status in Diablo's colour", got)
+        check(none_of(shell, ["Open the settings"]), "and never his words", shown_text(shell))
         check(abs(got["box"]["x"] + got["box"]["w"] / 2 - WIDTH / 2) <= 1 and got["box"]["y"] == 18, "it sits at the top middle", got["box"])
         shell.shot("field-1-words")
         desk(shell, "Open the sound settings and turn the microphone down a little", persona="milim")
         shell.wait(400)
-        check(field(shell)["words"].startswith("Open the sound") and field(shell)["dot"] == "#f07fae", "a correction rewrites the whole line, and Milim has her colour", field(shell))
+        check(field(shell)["dot"] == "#f07fae" and none_of(shell, ["sound settings", "microphone"]), "Milim has her colour, and his words stay off the field", field(shell))
         shell.shot("field-2-corrected")
         desk(shell, "設定を開いて、サウンドのページに行ってください", persona="milim")
         shell.wait(400)
@@ -70,17 +92,17 @@ def main():
         desk(shell, " ".join(["then scroll down until you see the part about the keyboard layout and click the second one from the top"] * 3))
         shell.wait(400)
         long = field(shell)["box"]
-        check(long["h"] == 88 and long["w"] <= 720, "a long line takes three lines and no more", long)
+        check(long["h"] == 44 and long["w"] <= 300, "a long line he says leaves the field one short row", long)
         shell.shot("field-4-long")
 
         shell.ears("thinking")
         desk(shell, "Open the sound settings", state="said")
         shell.wait(400)
-        check(not faces(shell) and field(shell)["words"], "no working label, his line stays while it is worked on", field(shell))
+        check(not faces(shell) and field(shell)["said"] == "Working on it" and none_of(shell, ["sound settings"]), "while it is worked on the field says so, without his line", field(shell))
         shell.shot("field-5-working")
         desk(shell, "Open the sound settings", state="done")
         shell.wait(2000)
-        check(field(shell)["words"] == "" and field(shell)["shown"], "done, the words go and the field waits", field(shell))
+        check(field(shell)["shown"], "done, the field waits", field(shell))
         shell.ears("listening")
         shell.wait(300)
         shell.shot("field-6-waiting")

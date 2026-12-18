@@ -314,11 +314,13 @@ Opus or Jev has then picked it.
 
 | When | What |
 |---|---|
-| 0.4 s after a word | the word, in the input field, with a dot in Diablo's or Milim's colour |
+| 0.4 s after a word | the input field shows he is heard, in Diablo's or Milim's colour. His words are not shown |
 | 0.6 s | a thin ring on the likely target. It slides when the guess changes |
 | 0.6 to 1.1 s | the ring fills and the control is pressed |
 | the result shows | the ring fades. The next target already has its thin ring |
 | an app that does not say where its controls are (GTK 4) | no ring; the name of the target stands in the field instead |
+| a press that may send, delete or buy | a yellow ring with a "Say yes" chip; the field says it waits for a yes |
+| it fails | a short line in red in the field, no sound |
 
 - Presses use the app's own press action where there is one, so his pointer stays his. Only windows
   read as pixels need the real pointer.

@@ -302,22 +302,40 @@ ShellRoot {
         shown: root.faceless
         liveMode: root.liveMode
         muted: !!root.desk?.muted
-        liveStatus: Desk.liveLabel(root.desk, root.live, root.deskNow)
+        status: Desk.status(root.desk, root.living ? root.live : null, {
+            busy: !root.liveMode && (root.ears.state === "thinking" || root.busy),
+            hearing: root.liveMode && !!root.desk?.hearing
+        })
         screen: root.screenNamed(Hyprland.focusedMonitor?.name ?? "") ?? root.cursorScreen
-        words: root.liveMode ? "" : Desk.words(root.desk, root.deskNow, root.ears.state === "thinking")
         persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
         target: root.living ? Desk.target(root.live.ring) : null
-        hint: root.liveMode ? "" : (root.living ? Desk.hint(root.live.intro) : "")
-        hearing: root.liveMode ? (!!root.desk?.hearing && !root.desk?.muted) : (root.ears.state === "listening")
-        working: root.liveMode ? false : (root.ears.state === "thinking" || root.busy)
+        intro: root.living ? Desk.intro(root.live.intro) : null
+        answer: Desk.answer(root.desk, root.deskNow)
         taken: Desk.islandTakes(island.showing)
         still: root.still
         onToggleMute: root.toggleLiveMute()
     }
 
-    // A live session (voice/live.py): the ring on what his words are taken to mean, and the introduction's line.
     property var live: ({})
-    readonly property bool living: root.live?.on === true && root.desk?.held === true
+    readonly property bool living: root.live?.on === true && root.liveAlive && (root.desk?.held === true || root.controlling)
+    property bool liveAlive: true
+
+    FileView {
+        id: livePid
+
+        path: root.live?.on === true && root.live?.pid ? `/proc/${root.live.pid}/stat` : ""
+        printErrors: false
+        onPathChanged: root.liveAlive = true
+        onLoaded: root.liveAlive = true
+        onLoadFailed: root.liveAlive = false
+    }
+
+    Timer {
+        interval: 2000
+        repeat: true
+        running: !root.testRun && livePid.path !== ""
+        onTriggered: livePid.reload()
+    }
 
     FileView {
         id: liveFile
@@ -393,8 +411,8 @@ ShellRoot {
     function drawn(): var {
         const out = [];
         const put = (screen, x, y, w, h) => out.push([Math.round((screen?.x ?? 0) + x), Math.round((screen?.y ?? 0) + y), Math.round(w), Math.round(h)]);
-        if (field.box)
-            put(field.screen, field.box.x, field.box.y, field.box.w, field.box.h);
+        for (const area of field.areas())
+            put(field.screen, area.x, area.y, area.w, area.h);
         for (const area of ring.areas())
             put(ring.screen, area.x, area.y, area.w, area.h);
         if (follow.visible) {

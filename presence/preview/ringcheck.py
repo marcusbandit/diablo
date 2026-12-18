@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Runs the real shell.qml offscreen (shellcheck.py's rig) through a live session: the ring on an invented settings
-window, and the introduction in the field. `python3 presence/preview/ringcheck.py [OUT_DIR]` saves pictures."""
+window, the introduction, the status, answers and failures in the field. `python3 presence/preview/ringcheck.py [OUT_DIR]` saves pictures."""
 
 import json
 import sys
 import tempfile
 from pathlib import Path
 
-from fieldcheck import desk, field
+import time
+
+from fieldcheck import desk, field, none_of, shown_text
 from shellcheck import FAILED, WIDTH, Shell, build, check
 
 ROWS = ["Network", "Sound", "Displays", "Keyboard", "Notifications"]
@@ -34,8 +36,16 @@ Rectangle {
 SOUND, INPUT, DELETE = [436, 236, 210, 40], [835, 254, 130, 38], [1120, 670, 140, 40]
 
 
-def live(shell, box=None, state="guess", intro=None, on=True):
-    shell.js("root.live = " + json.dumps({"on": on, "ring": {"box": box, "state": state} if box else None, "intro": intro}))
+def live(shell, box=None, state="guess", intro=None, on=True, **more):
+    shell.js("root.live = " + json.dumps({"on": on, "ring": {"box": box, "state": state} if box else None, "intro": intro, **more}))
+
+
+def ring(shell, state, name="", ties=None, **more):
+    shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": name, "state": state, **({"ties": ties} if ties else {})}, "intro": None, **more}))
+
+
+def areas(shell):
+    return json.loads(shell.js("JSON.stringify(field.areas())"))
 
 
 def area(shell):
@@ -43,7 +53,7 @@ def area(shell):
 
 
 def around(got, box):
-    return got and got["x"] < box[0] and got["y"] < box[1] and got["x"] + got["w"] > box[0] + box[2] and got["y"] + got["h"] > box[1] + box[3] and got["w"] < box[2] + 30
+    return got and got["x"] < box[0] and got["y"] < box[1] and got["x"] + got["w"] > box[0] + box[2] and got["y"] + got["h"] > box[1] + box[3] and got["w"] < box[2] + 34
 
 
 def main():
@@ -56,68 +66,117 @@ def main():
         shell = Shell(rig, out)
         shell.js(f"Qt.createQmlObject({json.dumps(APP % json.dumps(ROWS))}, root).z = -1")
         shell.ears("listening")
-        desk(shell, held=True)
-        for step in ("press", "scroll", "type", "back", "stop"):
-            live(shell, intro=step)
-            shell.wait(700)
-            got = json.loads(shell.js("JSON.stringify({ hint: field.hint, box: field.box })"))
-            check(got["hint"] and got["box"]["h"] == 40, f"the introduction's {step} line stands in the empty field, on one row", got)
-            shell.shot(f"ring-0-intro-{step}")
+        said = "Open the sound settings and go to input"
+        for persona in ("diablo", "milim"):
+            desk(shell, said, held=True, live_mode=True, persona=persona)
+            for step in ("press", "scroll", "type", "back", "stop"):
+                live(shell, intro=step)
+                shell.wait(500)
+                got = json.loads(shell.js("JSON.stringify({ intro: field.intro, said: field.said })"))
+                check(got["intro"] and got["intro"]["step"] == step and len(areas(shell)) == 2, f"live mode shows the introduction's {step} step in a card of its own ({persona})", got)
+                check(none_of(shell, [said]), "and none of his words", shown_text(shell))
+                if persona == "diablo" or step == "press":
+                    shell.shot(f"live-0-intro-{step}-{persona}")
+        live(shell)
+        shell.wait(400)
+        check(len(areas(shell)) == 1, "the introduction goes when it is done", areas(shell))
         check(area(shell) is None, "no ring before he says something", area(shell))
 
-        desk(shell, "Open the", held=True)
+        desk(shell, held=True, live_mode=True)
+        shell.wait(300)
+        check(field(shell)["said"] == "Listening" and field(shell)["tone"] == "listen", "live mode at rest listens", field(shell))
+        shell.shot("live-1-listening")
+        desk(shell, said, held=True, live_mode=True, hearing=True)
+        shell.wait(300)
+        check(field(shell)["tone"] == "hear" and none_of(shell, [said]), "hearing him shows it, never his words", shown_text(shell))
+        shell.shot("live-2-hearing")
+        desk(shell, held=True, live_mode=True, muted=True)
+        shell.wait(300)
+        check(field(shell)["said"] == "Muted", "muted says so", field(shell))
+        shell.shot("live-3-muted")
+
+        desk(shell, said, held=True, live_mode=True)
         live(shell, SOUND)
         shell.wait(300)
         check(around(area(shell), SOUND), "the ring is around the control, not over the app", area(shell))
-        shell.shot("ring-1-guess")
-        desk(shell, "Open the sound settings and go to input", held=True)
+        check(field(shell)["said"] == "Working on it", "the field says it works on it", field(shell))
+        shell.shot("live-4-guess")
         live(shell, INPUT)
         shell.wait(50)
         passing = area(shell)
         check(SOUND[0] < passing["x"] < INPUT[0], "it slides to the next guess", passing)
         shell.wait(300)
         check(around(area(shell), INPUT), "and lands on it", area(shell))
-        live(shell, INPUT, "pressed")
+        live(shell, INPUT, "pressed", queued=2)
         shell.wait(130)
-        shell.shot("ring-2-pressed")
+        check(field(shell)["said"] == "Done", "a press says done", field(shell))
+        shell.shot("live-5-pressed")
         boxes = json.loads(json.loads(shell.js("JSON.stringify(boxes.answer('{\"ask\": \"boxes\"}'))")))["boxes"]
         check(len(boxes) == 2, "the field and the ring are told to whoever takes a screenshot", boxes)
-        desk(shell, "Delete this profile", held=True)
+        desk(shell, "Delete this profile", held=True, live_mode=True)
         live(shell, DELETE, "hold")
-        shell.wait(160)
+        shell.wait(300)
         check(around(area(shell), DELETE), "one he has to press himself keeps its ring", area(shell))
-        shell.shot("ring-3-hold")
+        yes = json.loads(shell.js("JSON.stringify(ring.areas())"))
+        check(len(yes) == 2 and shell.js("field.said") == "Waiting for a yes", "and a yes chip on it, and the field waits for a yes", yes)
+        shell.shot("live-6-hold")
         check(not shell.js("root.asked"), "the ring lets the pointer through")
-        for state, name in (("guess", "Bluetooth"), ("pressed", "Bluetooth"), ("hold", "Delete everything on this disk and start over")):
-            shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": name, "state": state}, "intro": None}))
-            shell.wait(350)
-            shell.shot(f"ring-4-name-{state}")
-        got = json.loads(shell.js("JSON.stringify({ box: field.box, target: field.target })"))
-        check(area(shell) is None and got["target"]["name"] == name and got["box"]["w"] < 720, "with no place for a ring the field names the target", got)
-        shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": "", "state": "stuck"}, "intro": None}))
-        shell.wait(350)
-        check("undo" in shell.js("field.target.name"), "what cannot be taken back is said in the field")
-        shell.shot("ring-5-stuck")
-        for state, name in (("seek", "Norwegian"), ("lost", ""), ("shut", "")):
-            desk(shell, "Scroll down to Norwegian", held=True)
-            shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": name, "state": state}, "intro": None}))
-            shell.wait(350)
-            check(shell.js("field.target.name"), f"the field says what it scrolls to, and when it is not there ({state})")
-            shell.shot(f"ring-5-{state}")
-        desk(shell, "Open more", held=True)
-        shell.js("root.live = " + json.dumps({"on": True, "ring": {"box": None, "name": "", "state": "tie", "ties": [SOUND, INPUT, DELETE]}, "intro": None}))
+        desk(shell, "Open more", held=True, live_mode=True)
+        ring(shell, "tie", ties=[SOUND, INPUT, DELETE])
         shell.wait(300)
         tied = json.loads(shell.js("JSON.stringify(ring.areas())"))
-        check(len(tied) == 3 and all(around({**a, "w": a["w"] - 5}, b) for a, b in zip(tied, (SOUND, INPUT, DELETE))), "three that fit get three numbers", tied)
-        check(shell.js("field.target") is None, "and the field says nothing beside them")
-        shell.shot("ring-6-ties")
+        check(len(tied) == 3 and all(around({**a, "w": a["w"] - 8}, b) for a, b in zip(tied, (SOUND, INPUT, DELETE))), "three that fit get three numbers", tied)
+        check(shell.js("field.target") is None and shell.js("field.said") == "Say a number", "and the field asks for one", shell.js("field.said"))
+        shell.shot("live-7-ties")
+
+        for state, name in (("guess", "Bluetooth"), ("pressed", "Bluetooth"), ("hold", "Send message")):
+            ring(shell, state, name)
+            shell.wait(350)
+            shell.shot(f"live-8-name-{state}")
+        got = json.loads(shell.js("JSON.stringify({ box: field.box, target: field.target })"))
+        check(area(shell) is None and got["target"]["name"] == "Send message", "with no place for a ring the field names the control on screen", got)
+        desk(shell, "Scroll down to the Norwegian keyboard layout", held=True, live_mode=True)
+        for state, name in (("seek", "Norwegian keyboard layout"), ("notice", "Rule: when I clap go fullscreen"), ("failed", "the page did not change after pressing Norwegian"), ("stuck", ""), ("lost", ""), ("shut", "")):
+            ring(shell, state, name)
+            shell.wait(350)
+            check(shell.js("field.target") is None and none_of(shell, ["Norwegian", "clap", "fullscreen", "did not change"]), f"{state} is a short status that quotes nobody", shown_text(shell))
+            shell.shot(f"live-9-{state}")
+        check(field(shell)["tone"] == "fail", "a failure looks like one", field(shell))
+
         live(shell)
+        for persona in ("diablo", "milim"):
+            desk(shell, "What is the weather like?", held=True, live_mode=True, persona=persona,
+                 message={"text": "Fourteen degrees and dry until the evening, then light rain from about eight.", "at": time.time()})
+            shell.wait(400)
+            check(len(areas(shell)) == 2 and "Fourteen degrees" in shown_text(shell) and shell.js("field.said") == "Listening", f"an answer is a card under the field, not in it ({persona})", shown_text(shell))
+            shell.shot(f"live-10-answer-{persona}")
+        desk(shell, held=True, live_mode=True, message={"text": "Fourteen degrees and dry.", "at": time.time() - 30})
         shell.wait(500)
-        check(area(shell) is None and shell.js("ring.areas().length") == 0, "the ring goes", area(shell))
+        check(len(areas(shell)) == 1, "and it goes once read", areas(shell))
+
+        desk(shell, "Open the sound settings", held=False, persona="milim")
+        live(shell, SOUND)
+        shell.wait(400)
+        check(around(area(shell), SOUND) and none_of(shell, ["sound settings"]), "a session for a woken turn gets its ring too, without his words", area(shell))
+        shell.shot("live-11-woken-guess")
+        live(shell, DELETE, "hold")
+        shell.wait(300)
+        shell.shot("live-11-woken-hold")
+        ring(shell, "failed", "no such button")
+        shell.wait(300)
+        check(shell.js("field.said") == "Couldn't do that", "and its failures show", shell.js("field.said"))
+        shell.shot("live-11-woken-failed")
+        live(shell, SOUND, pid=4242)
+        shell.wait(300)
+        shell.js("root.liveAlive = false")
+        shell.wait(400)
+        check(area(shell) is None and shell.js("field.said") != "Working on it", "a session whose process is gone leaves no ring", area(shell))
+        shell.js("root.liveAlive = true")
         live(shell, SOUND)
         shell.wait(300)
-        desk(shell, "", held=False)
-        shell.wait(500)
+        shell.ears("asleep")
+        desk(shell, "", held=False, until=time.time() - 1)
+        shell.wait(800)
         check(area(shell) is None, "a session that broke off leaves no ring", area(shell))
         check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))
     sys.exit(1 if FAILED else 0)
