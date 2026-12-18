@@ -71,6 +71,7 @@ import time
 import uuid
 
 from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, jev, models, personas, pitch, practice_lines as lines, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from .lang import ja
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -213,13 +214,13 @@ def ready():
     else:
         _model("judge", JUDGE).prepare()
     fill_soon()
-    pitch.learn(_lines_to_say, db.japanese_mark())
+    pitch.learn(_lines_to_say, db.japanese_mark(ja.PROFILE.code))
 
 
 def _lines_to_say():
     """Every (line, reading) practice may show, for its pitch accent."""
     lines_ = [(item["line"], item["reading"]) for item in (*coach.bank(), *practice_words.PROMPTS)]
-    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in db.japanese_words()]
+    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in db.japanese_words(ja.PROFILE.code)]
 
 
 def starts(text):
@@ -506,8 +507,14 @@ def choose(state, now, rng=random, held=None):
         found = make()
         if found:
             return found
-    source = rng.choice([item for item in practice_words.BANK if item["level"] == 0 and item["line"] not in used])
+    source = _easiest(used, rng)
     return _item(source, answers.MEAN, source["words"][0]["word"], colour=coach.colour_of(source["words"][0]["word"], held))
+
+
+def _easiest(used, rng):
+    """A first-level line of the shipped bank, one not asked lately while there is one."""
+    easiest = [item for item in practice_words.BANK if item["level"] == 0]
+    return rng.choice([item for item in easiest if item["line"] not in used] or easiest)
 
 
 def _praise(state, phrases, rng, kept=False):
@@ -1949,8 +1956,8 @@ def _heard_him(job, contour, found, now=None, rng=random):
 def _weighed(job, contour, found, wrong, before, tone, now, rng):
     """Keeps what is to be said of a clip for the next gap, when there is anything."""
     right = not wrong
-    _, state = _open()
-    if state is None or job["session"] != db.coach_session()["id"]:
+    session, state = _open()
+    if state is None or job["session"] != session:
         return
     wanted = wrong and not job["again"] and accent_lesson.due(state, wrong, before, now, len(contour) > 1)
     if wanted:
@@ -1965,7 +1972,7 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
             came = accent_lesson.compared(job["problem"], found)
             if not came:
                 return
-            first = next((one["detail"] for one in db.japanese_said(job["word"], detail=True) if one["id"] == job["again"]), {})
+            first = next((one["detail"] for one in db.japanese_said(job["word"], detail=True, lang=ja.PROFILE.code) if one["id"] == job["again"]), {})
             state["tone_say"] = accent_lesson.line(came, state["phrases"], rng, line=job["reading"])
             state["tone_result"] = {**tone, "result": came, "before": first.get("phrases")}
         elif wanted and not state.get("tone_next"):

@@ -23,6 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import localenv
+from .lang import ja
 
 ENGLISH_PATH = Path(__file__).resolve().parent / "romaji_english.txt"
 NAMES_PATH = Path(__file__).resolve().parent / "romaji_names.txt"
@@ -63,7 +64,7 @@ PARTICLES = frozenset("""wa ga no wo o ni de to mo ka yo ne na he e ya kara made
 deshita desho deshou masu mashita masen janai ja sa zo ze kun chan san sama sensei senpai dono""".split())
 HONORIFICS = frozenset("san chan sama dono kun sensei senpai".split())
 
-_KANA = "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f\u3005"
+_KANA = ja.CHARS
 _SCRIPT = re.compile(f"[{_KANA}]+")
 WORD = re.compile(f"[A-Za-zāīūēōâîûêôĀĪŪĒŌÂÎÛÊÔ]+|[{_KANA}]+")
 _JOIN = re.compile(r"[ \t]+|[ \t]*-[ \t]*")

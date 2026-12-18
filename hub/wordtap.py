@@ -14,6 +14,7 @@ here writes to the database or counts as a try at a word. The pitch cache is the
 import logging
 
 from . import coach, db, furigana, pitch, standby
+from .lang import ja
 
 logger = logging.getLogger("diablo.hub.wordtap")
 
@@ -48,7 +49,7 @@ def _plain(meaning):
 def meaning(surface, lemma=""):
     """What a word means as his words or the shipped practice words have it, by the word as written and then by its
     dictionary form, or None."""
-    rows = [*db.japanese_words(), *coach.BANK_WORDS]
+    rows = [*db.japanese_words(ja.PROFILE.code), *coach.BANK_WORDS]
     for written in dict.fromkeys(filter(None, (surface, lemma))):
         for row in rows:
             if row["word"] == written and _plain(row.get("meaning")):

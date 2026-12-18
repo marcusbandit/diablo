@@ -25,13 +25,14 @@ import tomllib
 from pathlib import Path
 
 from . import cues, romaji, saying
+from .lang import ja
 
 log = logging.getLogger("diablo.pronunciation")
 
 PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "diablo" / "pronunciation.toml"
 
 _LETTER = re.compile(r"[^\W_]")
-_KANA = "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f\u3005"
+_KANA = ja.CHARS
 _DIGITS = "0-9\uff10-\uff19"
 _JAPANESE = re.compile(f"[{_DIGITS}]*[{_KANA}](?:[\\s\u3000-\u303f\u30fb\uff01-\uff1f{_DIGITS}]*[{_KANA}])*"
                        f"[\u3001-\u303f\uff01\uff1f]*")

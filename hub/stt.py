@@ -194,7 +194,8 @@ def _served(b):
 
 
 LANGUAGES = {"eng": "en", "dan": "da", "swe": "sv", "nor": "no", "nob": "no", "deu": "de", "ger": "de",
-             "fra": "fr", "fre": "fr", "spa": "es", "ita": "it", "nld": "nl", "dut": "nl", "por": "pt"}
+             "fra": "fr", "fre": "fr", "spa": "es", "ita": "it", "nld": "nl", "dut": "nl", "por": "pt",
+             "jpn": "ja", "kor": "ko", "zho": "zh", "chi": "zh", "cmn": "zh"}
 
 
 def _language(value):
