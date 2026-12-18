@@ -16,8 +16,10 @@ the last JSON line it prints. Standard library only, so it runs on the system py
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
 DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers ok and says nothing.
 
-probe prints {"cursor", "window", "fullscreen", "sound", "call", "dictating", "ears"}: the pointer
-and the focused window, which the hub compares between polls to tell he is at the desk; the apps
+probe prints {"cursor", "window", "fullscreen", "title", "visible", "sound", "call", "dictating", "ears"}:
+the pointer and the focused window, which the hub compares between polls to tell he is at the desk; the
+focused window's title and the windows on the workspaces in view, which word a due reminder for what he
+is doing (hub/reminderfit.py) and never count as moving; the apps
 playing sound right now; the app holding a microphone for a call; whether gvoice is recording;
 and the ears' own state. A part that could not be read is null, never a guess.
 """
@@ -37,6 +39,8 @@ EARS_STATE = STATE / "ears.json"
 EARS_URL = "http://127.0.0.1:8758"
 EARS_STALE_S = 15 * 60
 GVOICE_STALE_S = 600
+TITLE_MOST = 120
+VISIBLE_MOST = 6
 OWN = ("diablo", "pw-play", "pw-cat", "paplay", "speech-dispatcher")
 CALL_APPS = ("discord", "vesktop", "legcord", "armcord", "webcord", "equibop", "dissent", "zoom", "teams", "slack",
              "signal", "telegram", "skype", "whatsapp", "element", "jitsi", "mumble", "zen", "firefox", "chrom",
@@ -156,6 +160,26 @@ def window():
     return key, fullscreen(found)
 
 
+def in_view():
+    """(focused window title, [{"class", "title"}] of the windows on the workspaces in view), each None when
+    Hyprland did not answer."""
+    def read(*args):
+        try:
+            return json.loads(hypr("-j", *args) or "null")
+        except ValueError:
+            return None
+
+    active, clients, monitors = read("activewindow"), read("clients"), read("monitors")
+    title = " ".join(str(active.get("title") or "").split())[:TITLE_MOST] if isinstance(active, dict) else None
+    if not isinstance(clients, list) or not isinstance(monitors, list):
+        return title, None
+    shown = {(m.get("activeWorkspace") or {}).get("id") for m in monitors if isinstance(m, dict)}
+    visible = [{"class": str(c.get("class") or ""), "title": " ".join(str(c.get("title") or "").split())[:TITLE_MOST]}
+               for c in clients
+               if isinstance(c, dict) and c.get("mapped", True) and (c.get("workspace") or {}).get("id") in shown]
+    return title, visible[:VISIBLE_MOST]
+
+
 def fullscreen(found):
     """Real fullscreen, never maximized: Hyprland's fullscreen is a mode number where 1 is maximized
     and 2 or more is fullscreen; older versions give a bool with fullscreenMode 1 for maximized."""
@@ -208,13 +232,15 @@ def ears(now=None, path=EARS_STATE):
 
 def probe():
     key, full = window()
+    title, visible = in_view()
     nodes = streams()
     playing = sound(nodes)
     status = players()
     if playing is not None and status:
         known = {name.lower() for name in playing}
         playing += [name for name, state in status.items() if state == "Playing" and name.lower() not in known]
-    return {"cursor": hypr("cursorpos"), "window": key, "fullscreen": full, "sound": playing,
+    return {"cursor": hypr("cursorpos"), "window": key, "fullscreen": full, "title": title, "visible": visible,
+            "sound": playing,
             "call": call(nodes), "dictating": dictating(), "ears": ears()}
 
 
