@@ -525,6 +525,8 @@ Rectangle {
                         width: parent.width - x - (shownLine.marked ? 14 : 0)
                         text: shownLine.modelData
                         readings: panel.readings
+                        practised: !!panel.card?.persona
+                        style: panel.style
                         color: panel.style.text
                         family: panel.style.family
                         size: 22

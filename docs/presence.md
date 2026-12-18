@@ -607,19 +607,48 @@ came back) shows its whole text at once, and so does a voiced card with no line 
 
 ### The practice card
 
-Japanese practice keeps one card up (presence/PracticeCard.qml, kind `practice`) that changes with each
-question. On top stands the question as it was asked, the line large with its reading, the colour of
-its word by dot and name (presence/WordColour.qml), its pitch accent as a staircase of kana beside it, or below
-when it does not fit (presence/PitchSteps.qml), and how many were right and missed. Under it come his words
-(presence/Said.qml): live while he talks, then as they were heard, with what they were understood as when that is something
-else and how it went. They stay there through the thinking and the reply, until he says the next thing. Under a rule stands
-the line he answered last: his words, right or not, the line with reading and meaning, its new colour, the
-word it was for, and the small words in it he is still learning. Nothing above the rule tells the answer. The card goes when
-practice ends or pauses.
+Language practice keeps one card up (presence/PracticeCard.qml, kind `practice`) that changes with each question.
+Its title is the language practised, from its profile (`language.name` in `GET /v1/coach`), and stays in neutral
+grey: the one colour along the card's top is a band in the colour of the word it asks about, green, yellow or red,
+or the dim neutral of a word he has not met (`Style.fresh`, #868b92). On top stands the question as it was asked,
+the line large, the colour of its word by dot and name (presence/WordColour.qml), and a pip for each question of
+the session (`session.results`, `session.size`): green right, yellow with help, red missed, a ring for the one asked
+now and faint rings for the ones still to come; hovering a pip names it ("Question 4: With help"). A long session
+shows its newest pips and counts the rest (+12). Until the hub sends the results the card shows how many were right
+out of how many were asked, as before.
+
+The line keeps its full size (`Style.display`) when it fits on one row and steps down once otherwise, and it breaks
+only between its words: voice/presence.py cuts it the way the read-along captions are cut (`cut_words`, voice/morae.py)
+and sends them as `parts`. With readings over it the laid out text holds each word together (`furigana.js`,
+`layout` with `whole`); without, a word joiner (U+2060) between the characters of a word keeps Qt's own wrapping
+from breaking inside it (`joined`). Its pitch accent stands beside it as a staircase of kana, or below when it does
+not fit (presence/PitchSteps.qml), and since the staircase spells the reading the line then has no furigana.
+
+Under it come his words (presence/Said.qml): live while he talks, kept to their last two lines so the card does not
+swell, then whole as they were heard, with what they were understood as when that is something else and how it went.
+They stay there through the thinking and the reply, until he says the next thing. Under a rule stands the line he
+answered last: his words, right or not, a chip with the colour the word had (`was.before`) and the one it has now
+(Yellow → Green) when it moved, else its colour, the line with reading and meaning, the word it was for, and the
+small words in it he is still learning. Nothing above the rule tells the answer. The card goes when practice ends
+or pauses.
 
 When he is asked to say a line again, presence/ToneGraph.qml takes the place of the staircase: his voice over the steps, kana by
 kana, the ones that went wrong marked, and a bar under each for how long he held it when that was what was off. What came of the
-second try stands under the rule, over the first one in grey. docs/pronunciation.md, The drawing.
+second try stands under the rule, over the first one in grey. docs/pronunciation.md, The drawing. Its key is two buttons:
+his voice plays his try (`GET /v1/coach/take/{tone.take}`) and the target plays the model line (`GET
+/v1/coach/model/{tone.model}`), named for the language's pitch standard ("Tokyo target") or plain Target when it has
+none. A click on a kana plays that one mora (`?mora=i`, counted across the phrases), the target's and then his.
+presence/Coach.qml holds the hub's view of the session for the card and hands what to play to the shell, which
+fetches the wavs with `curl` (the token in the environment, never the command line) and plays them with `pw-play`.
+
+Everything the card says is in `presence/practice.js` (`WORDS`), with its logic (`node --test
+tests/presence/practice.test.mjs`). The fields from the hub are all optional: without `results`, `size`, `language`,
+`was.before` or `tone.take` the card is the one it was. The ears may send them with the question; what they do not
+send the card reads from `GET /v1/coach` once the hub's open question is the card's.
+
+`python3 presence/preview/render.py OUT card-ruby-practice-wrap card-ruby-practice-wrap-pitch card-ruby-practice-moved-hover
+card-ruby-practice-pip-hover card-ruby-practice-talking-long card-ruby-practice-tone-play card-ruby-practice-kana-hover`
+draws the new states against `preview/rubyhub.py`; a scene's `hover: [x, y]` moves the pointer there before the shot.
 
 Outside practice his words have a card of their own beside the orb. It stays for as long as his turn runs and the reply
 to it is up, and 8 s more, also when nothing came of them.
@@ -648,6 +677,13 @@ lit text. The lining up and the wrapping are pure (`presence/furigana.js`,
 `node --test tests/presence/furigana.test.mjs`). `scripts/presence-shots.sh card-ruby
 card-ruby-captions panel-now-ruby panel-history-ruby` draws them against `preview/rubyhub.py`,
 a stand-in hub that reads kanji from a fixed word list.
+
+His practice words in a reply carry a thin line under them in their learned colour, green, yellow or red (a new
+word has none), and hovering one shows its meaning: on a reply card, in its read-along captions, in the central
+card's Now view and in History's replies. `Furigana.qml` reads them from `GET /v1/coach/words` when a text first
+wants them, again at most every two minutes, and at once after an answer moved a colour; `practice.js`, `known`,
+keeps the ones with a colour, longest first, and leaves out a lone kana. The match is by how a word is written, so
+a verb in another form than his list has it is not marked. `card-ruby-words` draws it.
 
 Cards and the central card read at desk distance on the 5120 by 1440 monitor: body text is
 `Style.body` (18 px), captions `Style.caption` (15 px), a card's big figure `Style.display`

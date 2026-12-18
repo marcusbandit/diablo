@@ -1,15 +1,22 @@
 import QtQuick
 import QtQuick.Shapes
 import "tone.js" as Tone
+import "practice.js" as Practice
 
 // How he said a line (hub/accent_lesson.py): his voice over the steps it should take, mora by mora, with the morae
-// that went wrong marked. A second try has the first one behind it.
+// that went wrong marked. A second try has the first one behind it. The key under it plays his try and the target
+// (Coach.qml), and a click on a kana plays that one, the target's and then his.
 Column {
     id: graph
 
     required property var style
     property var tone: ({})
     property color ink: graph.style.quiet
+    property var coach: null
+    property var language: null
+    readonly property string take: graph.tone?.take ?? ""
+    readonly property string model: graph.tone?.model ?? ""
+    readonly property bool playable: !!graph.coach && (graph.take !== "" || graph.model !== "")
     readonly property var phrases: graph.tone?.phrases ?? []
     readonly property bool good: ["better", "right"].includes(graph.tone?.result ?? "")
     readonly property color mark: graph.good ? graph.style.ok : graph.style.fail
@@ -31,8 +38,14 @@ Column {
     }
 
     Flow {
+        // Above the key row while a kana is pointed at, so the kana's tip is not drawn under the buttons.
+        z: flowHover.hovered ? 2 : 0
         width: graph.width
         spacing: graph.gap
+
+        HoverHandler {
+            id: flowHover
+        }
 
         Repeater {
             model: graph.phrases
@@ -52,6 +65,11 @@ Column {
 
                 width: (phrase.modelData.moras.length + (phrase.modelData.drop ? 0.5 : 0)) * graph.each
                 height: phrase.plot + 30 + (phrase.beats.length ? 14 : 0)
+                z: phraseHover.hovered ? 1 : 0
+
+                HoverHandler {
+                    id: phraseHover
+                }
 
                 Repeater {
                     model: phrase.modelData.moras
@@ -62,18 +80,39 @@ Column {
                         required property var modelData
                         required property int index
                         readonly property bool off: phrase.off.includes(mora.index)
+                        readonly property int counted: Practice.moraIndex(graph.phrases, phrase.index, mora.index)
 
                         x: mora.index * graph.each
+                        z: kanaArea.containsMouse ? 2 : 0
                         width: graph.each
                         height: phrase.height
 
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: 1
-                            visible: mora.off
+                            visible: mora.off || kanaArea.containsMouse
                             radius: 6
-                            color: graph.style.fail
-                            opacity: 0.16
+                            color: mora.off ? graph.style.fail : graph.style.strong
+                            opacity: mora.off ? (kanaArea.containsMouse ? 0.28 : 0.16) : 0.08
+                        }
+
+                        MouseArea {
+                            id: kanaArea
+
+                            anchors.fill: parent
+                            enabled: graph.playable
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: graph.coach.play(Practice.moraPaths(graph.tone, mora.counted))
+                        }
+
+                        Tip {
+                            z: 10
+                            visible: kanaArea.containsMouse
+                            style: graph.style
+                            x: Math.min(0, graph.width - (phrase.x + mora.x) - width)
+                            y: phrase.plot + 32
+                            text: Practice.moraTip(graph.tone, mora.modelData[0])
                         }
 
                         Text {
@@ -143,32 +182,91 @@ Column {
         }
     }
 
+    // The key: his voice and the target, each a button that plays it when the hub has it.
     Row {
-        spacing: 18
+        spacing: 10
 
         Repeater {
-            model: [["Your voice", graph.style.strong], ["Tokyo target", graph.ink]]
+            model: [
+                { name: Practice.WORDS.yourVoice, ink: graph.style.strong, path: graph.take ? `/v1/coach/take/${encodeURIComponent(graph.take)}` : "", tip: Practice.WORDS.playYours },
+                { name: Practice.targetName(graph.language), ink: graph.ink, path: graph.model ? `/v1/coach/model/${encodeURIComponent(graph.model)}` : "", tip: Practice.WORDS.playTarget }
+            ]
 
-            Row {
+            Rectangle {
                 id: key
 
                 required property var modelData
+                readonly property bool plays: !!graph.coach && key.modelData.path !== ""
 
-                spacing: 7
+                width: keyRow.implicitWidth + (key.plays ? 22 : 4)
+                height: keyRow.implicitHeight + 10
+                radius: height / 2
+                color: key.plays && keyArea.containsMouse ? graph.style.line : "transparent"
+                border.width: key.plays ? 1 : 0
+                border.color: keyArea.containsMouse ? graph.style.faint : graph.style.line
 
-                Rectangle {
+                Row {
+                    id: keyRow
+
+                    x: key.plays ? 11 : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: 3
-                    radius: 1.5
-                    color: key.modelData[1]
+                    spacing: 7
+
+                    Canvas {
+                        id: triangle
+
+                        property color fill: keyArea.containsMouse ? graph.style.strong : graph.style.text
+
+                        visible: key.plays
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 9
+                        height: 10
+                        onFillChanged: requestPaint()
+                        onPaint: {
+                            const ctx = getContext("2d");
+                            ctx.reset();
+                            ctx.fillStyle = triangle.fill;
+                            ctx.beginPath();
+                            ctx.moveTo(0, 0);
+                            ctx.lineTo(9, 5);
+                            ctx.lineTo(0, 10);
+                            ctx.closePath();
+                            ctx.fill();
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 3
+                        radius: 1.5
+                        color: key.modelData.ink
+                    }
+
+                    Text {
+                        text: key.modelData.name
+                        color: keyArea.containsMouse ? graph.style.strong : graph.style.text
+                        font.family: graph.style.family
+                        font.pixelSize: graph.style.caption
+                    }
                 }
 
-                Text {
-                    text: key.modelData[0]
-                    color: graph.style.text
-                    font.family: graph.style.family
-                    font.pixelSize: graph.style.caption
+                MouseArea {
+                    id: keyArea
+
+                    anchors.fill: parent
+                    enabled: key.plays
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: graph.coach.play([key.modelData.path])
+                }
+
+                Tip {
+                    z: 10
+                    visible: keyArea.containsMouse
+                    style: graph.style
+                    y: -height - 4
+                    text: key.modelData.tip
                 }
             }
         }

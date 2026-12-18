@@ -1,4 +1,5 @@
 import QtQuick
+import "practice.js" as Practice
 
 // How well he has a practice word: the dot and the name of its colour, and the word itself when the
 // line beside it holds more than that word.
@@ -8,7 +9,11 @@ Row {
     required property var style
     property string colour: ""
     property string word: ""
-    readonly property color ink: ({ green: standing.style.ok, yellow: standing.style.warn, red: standing.style.fail })[standing.colour] ?? standing.style.text
+    readonly property color ink: standing.inkOf(standing.colour)
+
+    function inkOf(colour: string): color {
+        return ({ green: standing.style.ok, yellow: standing.style.warn, red: standing.style.fail, new: standing.style.fresh })[colour] ?? standing.style.text;
+    }
 
     visible: standing.colour !== ""
     spacing: 8
@@ -22,7 +27,7 @@ Row {
     }
 
     Text {
-        text: standing.colour.charAt(0).toUpperCase() + standing.colour.slice(1)
+        text: Practice.colourName(standing.colour)
         color: standing.ink
         font.family: standing.style.family
         font.pixelSize: standing.style.caption

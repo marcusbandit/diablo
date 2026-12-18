@@ -541,6 +541,34 @@ class CardCase(unittest.TestCase):
             presence.show_practice(None)
             self.assertEqual(presence._read(), [])
 
+    def test_the_big_line_carries_its_words_and_what_the_hub_adds(self):
+        """#825: the card breaks the line only between its words, and shows the session's pips and the language when
+        the hub sends them; without them it is the card it was."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(presence, "STATE_DIR", Path(folder)), \
+                mock.patch.object(presence, "FILE", Path(folder) / "presence.json"), \
+                mock.patch("voice.morae.cut", return_value=[("天", 0), ("気", 0)]):
+            presence.show_practice(question())
+            card = presence._read()[0]
+            self.assertEqual((card["title"], card["practice"]["parts"]), ("Japanese", ["天", "気"]))
+            self.assertFalse({"results", "size", "language"} & set(card["practice"]))
+            language = {"code": "ja", "name": "Nihongo", "pitch_standard": "Tokyo", "reading_aid": "furigana"}
+            presence.show_practice(question(results=["right", "missed"], size=10, language=language))
+            card = presence._read()[0]
+            self.assertEqual(card["title"], "Nihongo")
+            self.assertEqual({key: card["practice"][key] for key in ("results", "size", "language")},
+                             {"results": ["right", "missed"], "size": 10, "language": language})
+            presence.show_practice(question("駅", answers.SAY))
+            self.assertNotIn("parts", presence._read()[0]["practice"])
+
+    def test_words_are_cut_with_their_spaces_and_a_line_that_cannot_be_cut_is_left_whole(self):
+        with mock.patch("voice.morae.cut", return_value=[("I", 0), ("am", 1), ("here.", 2)]):
+            self.assertEqual(presence.cut_words("I am  here."), ["I ", "am  ", "here."])
+        with mock.patch("voice.morae.cut", return_value=[("明日は", 0), ("雪", 0)]):
+            self.assertEqual(presence.cut_words("明日は雨"), [])
+        with mock.patch("voice.morae.cut", side_effect=RuntimeError("no reader")):
+            self.assertEqual(presence.cut_words("明日は雨"), [])
+        self.assertEqual(presence.cut_words("  "), [])
+
 
 if __name__ == "__main__":
     unittest.main()

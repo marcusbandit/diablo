@@ -27,6 +27,7 @@ Item {
     property var spoken: null
     property var commands: null
     property var readings: null
+    property var coach: null              // Coach.qml, for the practice card
     signal expressiveToggled(bool on)
     signal act(string verb)
     signal close(string id)
@@ -431,6 +432,7 @@ Item {
                 spoken: roll.spoken
                 commands: roll.commands
                 readings: roll.readings
+                coach: roll.coach
                 onExpressiveToggled: on => roll.expressiveToggled(on)
                 onAct: verb => roll.act(verb)
                 onPick: (id, index) => roll.pick(id, index)

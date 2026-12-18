@@ -68,6 +68,8 @@ QtObject {
     readonly property color ok: "#63c7a4"
     readonly property color warn: "#e9b44c"
     readonly property color fail: "#f4708f"
+    // A practice word he has not met yet: the dim neutral beside the learned green, yellow and red (app/src/tokens.ts, dim).
+    readonly property color fresh: "#868b92"
     readonly property color overlay: "#262122"
     readonly property color halo: Qt.rgba(0.075, 0.067, 0.071, 0.5)
     readonly property color scrim: Qt.rgba(0.024, 0.016, 0.02, 0.6)

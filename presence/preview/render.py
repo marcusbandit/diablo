@@ -21,7 +21,7 @@ SCENES = ["orb-listening", "orb-thinking", "orb-speaking", "orb-milim-listening"
           "live-working", "live-thinking", "live-long", "live-receipt", "words-short", "words-milim", "words-long", "words-japanese", "words-japanese-final-ruby", "words-reply", "words-above", "words-tight", "panel-words", "panel-history-words", "needs-count", "needs-awake", "needs-hover", "needs-hover-flip", "card-below", "card-mail", "call-incoming", "call-incoming-number", "call-dialing", "call-active", "call-muted", "card-above", "card-right-edge",
           "two-cards", "card-diablo", "card-reminder", "card-reminder-unsent", "card-milim", "cards-switch", "card-long-reply", "card-code", "card-code-plain", "card-run", "panel-run", "panel-code", "card-captions", "card-cues", "card-cues-off", "card-cues-dropped", "card-captions-link", "panel-captions", "panel-captions-link", "panel-settings", "panel-settings-desk", "panel-own", "panel-own-desk", "panel-screen", "panel-screen-desk", "panel-voice-failed", "panel-hub-desk", "panel-training-desk", "panel-hub", "panel-hub-away", "panel-voice", "panel-voice-recordings", "panel-voice-training", "panel-voice-waiting", "panel-training", "panel-learning", "panel-now", "panel-visuals", "panel-tasks", "panel-tasks-calm", "panel-tasks-empty", "panel-list", "panel-list-desk", "panel-list-wide", "panel-list-long", "panel-history", "panel-history-cues", "panel-history-search",
           "panel-said", "panel-said-milim", "panel-said-left", "panel-said-right", "panel-said-top", "panel-said-bottom", "panel-said-small", "panel-tile-narrow", "panel-tile-half", "panel-tile-wide", "panel-tile-short", "panel-tile-figure", "panel-tile-code", "panel-tile-tasks", "panel-tile-tasks-wide", "panel-tile-history", "panel-tile-history-wide", "panel-tile-voice", "panel-tile-own", "panel-tile-screen", "panel-tile-hub", "panel-tile-settings-wide",
-          "card-ruby", "card-ruby-captions", "card-ruby-practice", "card-ruby-practice-new", "card-ruby-practice-talking", "card-ruby-practice-unheard", "card-ruby-practice-long", "card-ruby-practice-say", "card-ruby-practice-tone", "card-ruby-practice-tone-again", "card-ruby-practice-tone-long", "card-ruby-practice-tone-sentence", "panel-now-ruby", "panel-history-ruby",
+          "card-ruby", "card-ruby-captions", "card-ruby-practice", "card-ruby-practice-new", "card-ruby-practice-talking", "card-ruby-practice-unheard", "card-ruby-practice-long", "card-ruby-practice-say", "card-ruby-practice-tone", "card-ruby-practice-tone-again", "card-ruby-practice-tone-long", "card-ruby-practice-tone-sentence", "card-ruby-practice-wrap", "card-ruby-practice-wrap-pitch", "card-ruby-practice-moved-hover", "card-ruby-practice-pip-hover", "card-ruby-practice-talking-long", "card-ruby-practice-tone-play", "card-ruby-practice-kana-hover", "card-ruby-words", "card-ruby-words-milim", "panel-now-ruby", "panel-history-ruby",
           "marks-all", "marks-spotlight", "marks-steps", "diagram-early", "diagram-last", "diagram-labelled", "choices-early", "choices-all", "choices-four", "choices-hover", "choices-clicked",
           "timeline-early", "timeline-mid", "timeline-all"]
 EARS = {"panel-tile-voice": "trained", "panel-tile-own": "trained", "panel-tile-screen": "trained", "panel-tile-hub": "trained", "panel-tile-settings-wide": "trained",
@@ -117,9 +117,16 @@ def render(scene, out):
         "app = QGuiApplication(sys.argv)\n"
         "engine = QQmlApplicationEngine()\n"
         "bad = []\n"
+        f"stage_hover = {stage == 'Preview.qml'!r}\n"
         "engine.warnings.connect(lambda ws: [bad.append(w.toString()) or print('QML', w.toString(), file=sys.stderr) for w in ws])\n"
         f"engine.load({str(ROOT / 'presence/preview' / stage)!r})\n"
         "if not engine.rootObjects(): sys.exit(2)\n"
+        "win = engine.rootObjects()[0]\n"
+        "if stage_hover and win.property('hoverX') is not None and win.property('hoverX') >= 0:\n"
+        "    from PySide6.QtCore import QPoint, QTimer\n"
+        "    from PySide6.QtTest import QTest\n"
+        "    at = QPoint(int(win.property('hoverX')), int(win.property('hoverY')))\n"
+        "    QTimer.singleShot(max(100, int(win.property('grabAt')) - 500), lambda: (QTest.mouseMove(win, QPoint(at.x() - 4, at.y())), QTest.mouseMove(win, at)))\n"
         "code = app.exec()\n"
         "sys.exit(3 if bad else code)\n"
     )

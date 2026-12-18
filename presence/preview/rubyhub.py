@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""A stand-in for the hub's POST /v1/furigana and GET /v1/history, for the furigana scenes.
+"""A stand-in for the hub's POST /v1/furigana, GET /v1/history, GET /v1/coach and GET /v1/coach/words, for the
+furigana and practice scenes.
 
     rubyhub.py PORT
 
 Readings come from a small fixed word list instead of a real reader, in the shape hub/server.py
-answers: per text, [base, reading] pairs in the order the bases occur. Only to "preview-token".
+answers: per text, [base, reading] pairs in the order the bases occur. The practice session is made up: question q2
+of fifteen, with how the ones before it went, and a few practice words in each colour. Only to "preview-token".
 """
 
 import json
@@ -39,6 +41,18 @@ def readings(text):
     return out
 
 
+# GET /v1/coach while question q2 is open: the language from its profile, and how each question before it went.
+COACH = {"on": True, "last": None, "language": {"code": "ja", "name": "Japanese", "pitch_standard": "Tokyo", "reading_aid": "furigana"},
+         "session": {"id": "s1", "persona": "diablo", "status": "asking", "item": {"id": "q2"}, "size": 15,
+                     "results": ["right", "right", "missed", "right", "help", "right", "right", "right", "missed", "right", "right", "help", "right"]}}
+# GET /v1/coach/words, the colours of a few made-up practice words.
+WORDS_BY_COLOUR = {"green": [{"word": "天気", "reading": "てんき", "meaning": "weather"}, {"word": "日本語", "reading": "にほんご", "meaning": "Japanese"}],
+                   "yellow": [{"word": "雨", "reading": "あめ", "meaning": "rain"}, {"word": "傘", "reading": "かさ", "meaning": "umbrella"},
+                              {"word": "勉強", "reading": "べんきょう", "meaning": "study"}],
+                   "red": [{"word": "電気", "reading": "でんき", "meaning": "the lights"}, {"word": "上手", "reading": "じょうず", "meaning": "good at"}],
+                   "new": [{"word": "犬", "reading": "いぬ", "meaning": "dog"}]}
+
+
 def history():
     rows, now, mid = [], time.time(), 0
     for n, (channel, said, reply) in enumerate(LINES):
@@ -59,7 +73,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("X-Diablo-Token") != TOKEN:
             return self.reply(403, {"detail": "forbidden"})
-        if urlparse(self.path).path != "/v1/history":
+        path = urlparse(self.path).path
+        if path == "/v1/coach":
+            return self.reply(200, COACH)
+        if path == "/v1/coach/words":
+            return self.reply(200, {"words": WORDS_BY_COLOUR, "green_days": 3, "said": {}})
+        if path != "/v1/history":
             return self.reply(404, {"detail": "not here"})
         query = urlparse(self.path).query
         self.reply(200, history() if "after=" not in query else {"messages": [], "more": False, "channels": {}, "now": time.time()})

@@ -1,7 +1,8 @@
 import QtQuick
 
 // What he said in practice, in his own words, with what it was understood as when that is something else, and
-// how it went. The words grow and correct themselves in place while he talks.
+// how it went. The words grow and correct themselves in place while he talks, kept to their last two lines until
+// they are heard whole.
 Item {
     id: said
 
@@ -34,14 +35,32 @@ Item {
         width: parent.width - 15
         spacing: 6
 
-        Ruby {
+        Item {
+            readonly property real most: Math.ceil(lines.lineSpacing * 2)
+
             width: parent.width
-            height: implicitHeight
-            text: said.text
-            readings: said.growing ? null : said.readings
-            color: said.style.strong
-            family: said.style.family
-            size: said.style.body
+            height: said.growing ? Math.min(words.implicitHeight, most) : words.implicitHeight
+            clip: said.growing
+
+            Ruby {
+                id: words
+
+                width: parent.width
+                y: parent.height - implicitHeight
+                height: implicitHeight
+                text: said.text
+                readings: said.growing ? null : said.readings
+                color: said.style.strong
+                family: said.style.family
+                size: said.style.body
+            }
+
+            FontMetrics {
+                id: lines
+
+                font.family: said.style.family
+                font.pixelSize: said.style.body
+            }
         }
 
         Text {
