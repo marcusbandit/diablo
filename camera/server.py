@@ -180,8 +180,11 @@ class Camera:
         self.vision_seq = 0
         self.vision_at = 0.0
         self.off = self._read_power()
-        threading.Thread(target=self._supervise, name="camera", daemon=True).start()
-        threading.Thread(target=self._reap, name="camera-reaper", daemon=True).start()
+        self.stopped = threading.Event()
+        self.loops = [threading.Thread(target=self._supervise, name="camera", daemon=True),
+                      threading.Thread(target=self._reap, name="camera-reaper", daemon=True)]
+        for loop in self.loops:
+            loop.start()
 
     def present(self):
         return Path(self.s.device).exists()
@@ -325,16 +328,27 @@ class Camera:
                 self.jpeg = None
             self.cond.notify_all()
 
+    def close(self):
+        """Stops both loops and lets the device go: the service never needs it, a test that made one does."""
+        self.stopped.set()
+        with self.cond:
+            self.cond.notify_all()
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+
     def _supervise(self):
-        while True:
+        while not self.stopped.is_set():
             with self.cond:
-                while self._idle():
+                while self._idle() and not self.stopped.is_set():
                     self.failures = 0
                     self.cond.wait(1.0)
+            if self.stopped.is_set():
+                return
             try:
                 if not self.present():
                     self._set("no_camera", f"{self.s.device} is not there")
-                    time.sleep(2)
+                    self.stopped.wait(2)
                     continue
                 self._capture()
             except Exception as error:
@@ -344,7 +358,7 @@ class Camera:
                     proc.kill()
                 self._set("failed", f"capture broke: {error}"[:200])
             if not self._idle():
-                time.sleep(1)
+                self.stopped.wait(1)
 
     def _capture(self):
         self._set("starting", self.detail if self.failures else "")
@@ -402,8 +416,7 @@ class Camera:
                 log.warning("ffmpeg: %s", text)
 
     def _reap(self):
-        while True:
-            time.sleep(1)
+        while not self.stopped.wait(1):
             proc = self.proc
             if proc is None or proc.poll() is not None:
                 continue

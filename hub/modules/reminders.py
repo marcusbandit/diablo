@@ -138,6 +138,9 @@ def call(name, arguments):
     reply = run(argv)
     if name in WRITES:
         _cache.clear()
+        from .. import upcoming
+
+        upcoming.forget()
     if not reply.get("ok"):
         return f"not set: {reply.get('error')}"
     message = reply.get("message") or "done"

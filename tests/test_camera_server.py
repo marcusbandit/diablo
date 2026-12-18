@@ -84,6 +84,20 @@ class TestPieces(unittest.TestCase):
             self.assertFalse(server.allowed(no), no)
 
 
+class TestClose(unittest.TestCase):
+    def test_a_closed_camera_ends_its_loops_even_with_sleep_patched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = server.Settings({"DIABLO_CAMERA_DEVICE": str(Path(tmp) / "video0"),
+                                        "DIABLO_CAMERA_POWER_FILE": str(Path(tmp) / "power.json")})
+            with mock.patch("time.sleep") as sleep:
+                camera = server.Camera(settings)
+                camera.close()
+                for loop in camera.loops:
+                    loop.join(5)
+            self.assertFalse(any(loop.is_alive() for loop in camera.loops))
+            self.assertLess(sleep.call_count, 5)
+
+
 class TestService(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -102,6 +116,7 @@ class TestService(unittest.TestCase):
         })
         self.settings = settings
         self.camera = server.Camera(settings)
+        self.addCleanup(self.camera.close)
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.handler_for(self.camera))
         httpd.daemon_threads = True
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -210,6 +225,7 @@ class TestService(unittest.TestCase):
         self.assertIsNone(self.camera.proc)
         self.assertEqual(json.loads((self.dir / "power.json").read_text())["on"], False)
         again = server.Camera(self.settings)
+        self.addCleanup(again.close)
         self.assertEqual(again.status()["state"], "off")
         status, out = self.post("/power", b'{"on": true}')
         self.assertEqual((out["state"], out["on"]), ("idle", True))

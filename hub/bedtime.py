@@ -19,6 +19,9 @@ most one more comes bedtime.again_min minutes later while he still reads; then n
 The night's nudges are kept in STATE, so a restart never sends a third. A nudge the phone claimed counts even
 when its answer comes late; one the phone refuses (notifications off) stops the nudges for that night.
 
+When something is planned for the morning (hub/upcoming.py), a nudge ends on it and on how much sleep it
+leaves, and the line that promises a late morning is picked only when the morning is known to be free.
+
 Each answer is kept in STATE as front with when it came, so a due reminder at that hour is worded for the app
 in front (hub/reminderfit.py).
 
@@ -38,7 +41,7 @@ import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import personas, proactive, settings
+from . import personas, proactive, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +76,8 @@ BROWSER_RE = re.compile(r"\bbrowser\b", re.I)
 
 LINES = {
     "first": ("Good chapter? Finish this one, then get some sleep.",
-              "Past lights out. Wrap up the chapter you're on and go to sleep.",
-              "Finish this chapter and sleep. You'll wake up fresh at eleven."),
+              "Past lights out. Wrap up the chapter you're on and go to sleep."),
+    "free": ("Finish this chapter and sleep. You'll wake up fresh at eleven.",),
     "again": ("That was more than one chapter. Phone down now and get some sleep.",
               "The next chapter can wait. Put the phone down now and go to sleep."),
 }
@@ -225,9 +228,10 @@ def save(state, path=None):
 class Loop:
     """One look at a time; send runs a phone command spec and returns the queue's answer."""
 
-    def __init__(self, send, path=None, rows=None, store=None, rng=random):
+    def __init__(self, send, path=None, rows=None, store=None, rng=random, plan=None):
         self.send = send
         self.path = path
+        self.plan = plan or upcoming.sleep_words
         self.rows = rows or _reminder_rows
         self.store = store or _store
         self.rng = rng
@@ -277,7 +281,7 @@ class Loop:
         which, why = decide(front, nudges, night[0].timestamp(), now, cfg)
         self.last = why
         if which:
-            line = self.rng.choice(LINES[which])
+            line = await asyncio.to_thread(nudge_line, which, now, self.plan, self.rng)
             answer = await self.send({"op": "notify", "title": TITLE, "text": line, "label": "bedtime nudge"})
             answer = answer if isinstance(answer, dict) else {}
             if answer.get("state") == "failed":
@@ -294,6 +298,18 @@ class Loop:
                 self.last = f"the nudge did not reach the phone: {answer.get('detail') or 'no answer'}"
         save(state, self.path)
         return self.last
+
+
+def nudge_line(which, now, plan, rng=random):
+    """The nudge, ending on the morning's first plan when there is one. A late morning is promised only when
+    the morning is known to be free: plan() gives "" for that and None when it could not tell."""
+    try:
+        morning = plan(now)
+    except Exception:
+        logger.exception("bedtime: reading the morning's plan failed")
+        morning = None
+    choices = LINES[which] + (LINES["free"] if morning == "" and which == "first" else ())
+    return " ".join(part for part in (rng.choice(choices), morning) if part)
 
 
 def _reminder_rows():

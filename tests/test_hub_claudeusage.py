@@ -154,7 +154,8 @@ class TestAsking(Case):
 
 class TestReport(Case):
     def test_the_short_window_is_watched_and_not_shown(self):
-        claudeusage.keep(report(five_hour={"utilization": 41, "resets_at": RESET}, seven_day=weekly()))
+        soon = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=2)).isoformat()
+        claudeusage.keep(report(five_hour={"utilization": 41, "resets_at": soon}, seven_day=weekly()))
         found = usage.report(days=1)["services"][0]
         self.assertNotIn("5 hour window", [limit["label"] for limit in found["limits"] + found["shown"]["limits"]])
         self.assertEqual([(limit["label"], limit["used"]) for limit in found["watch"]], [("5 hour window", 41)])

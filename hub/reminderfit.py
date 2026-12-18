@@ -26,6 +26,10 @@ Fast and cheap, in three steps:
 The stored reminder text never changes: only the delivered words do. A line is fitted once per moment and
 kept for CACHE_S, so the card, the spoken line and the ping agree. reminders.fit off sends every reminder as
 written.
+
+A reminder about going to bed also ends on the first thing planned for the morning and how much sleep that
+leaves (hub/upcoming.py, sleep_words), so lights out at 03:15 with a call at 09:45 says so. That part needs
+no moment and no model, and holds with reminders.fit off too.
 """
 
 import asyncio
@@ -35,7 +39,7 @@ import re
 import threading
 import time
 
-from . import proactive, settings
+from . import proactive, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -334,10 +338,23 @@ def keep(key, words, now):
 
 
 async def fit(text, look, now=None, model=None):
+    """The reminder's words for this moment, and for a bedtime one the morning's first plan after them."""
+    text = str(text or "").strip()
+    return await asyncio.to_thread(ahead, await fit_moment(text, look, now, model), text, now)
+
+
+def ahead(words, text, now=None):
+    """A bedtime reminder's words with the sentence on the morning's first plan added; any other as it is."""
+    if not words or not upcoming.about_sleep(text):
+        return words
+    extra = upcoming.sleep_words(now)
+    return f"{words} {extra}" if extra and extra not in words else words
+
+
+async def fit_moment(text, look, now=None, model=None):
     """The reminder's words for this moment. look() gives the moment (scene()), and is only called when the
     words assume one; text comes back unchanged when they assume nothing, nothing is known, nothing clashes,
     reminders.fit is off, or every rewrite failed outside bedtime."""
-    text = str(text or "").strip()
     if not text or not cues(text) or not on():
         return text
     now = time.time() if now is None else now
