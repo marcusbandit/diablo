@@ -154,6 +154,12 @@ def options_for(action, window_class="", window_title="", url="", mouse_target=N
     return options, info
 
 
+def known_first(action, options, info):
+    """The app's own shortcut whenever it has one for the action, else the control: no question to anybody."""
+    methods = [o["method"] for o in options]
+    return "keyboard" if "keyboard" in methods else (methods[0] if methods else None)
+
+
 def jev_choose(action, options, info, timeout=1.0):
     """Asks Jev (when configured) to pick keyboard vs mouse given the app's known shortcuts.
     Falls back to keyboard first whenever the focused app has a known shortcut for the action."""

@@ -36,6 +36,10 @@ ACT_CONTROLS = 60
 ACT_TEXT_CHARS = 800
 OCR_MATCH = 0.8
 EXIT_CONFIRM = 3
+NEW_TAB_S = 0.05
+POLL_S = 0.04
+PLAYS_S = 2.5
+TURNS_S = 0.6
 
 KINDS = ("focus", "click_text", "click", "click_at", "type", "key", "fill", "scroll", "open", "wait")
 BUTTONS = ("left", "right", "middle")
@@ -1170,10 +1174,8 @@ def open_url_in_browser(url, new_tab=True):
             return False, why
     if new_tab:
         press("ctrl+t")
-        time.sleep(0.15)
+        time.sleep(NEW_TAB_S)
     press("ctrl+l")
-    time.sleep(0.08)
-    press("ctrl+a")
     type_text(url)
     press("Return")
     return True, ""
@@ -1212,8 +1214,13 @@ _SKIP_VIDEO_LABELS = frozenset((
 ))
 
 
-def search_in_browser(query):
-    """Finds a creator or query from what is on screen (subscriptions/search box) using real user input, never guessing a URL."""
+def _same_window(tree, client):
+    return tree is not None and bool(client) and str((getattr(tree, "client", None) or {}).get("address") or "") == str(client.get("address") or "")
+
+
+def search_in_browser(query, tree=None):
+    """Finds a creator or query from what is on screen (subscriptions/search box) using real user input, never guessing a URL.
+    tree is a fresh look at the window already taken, which saves walking it again."""
     browser = _find_browser()
     if browser is not None:
         ok, why = window.bring(browser["address"])
@@ -1223,7 +1230,8 @@ def search_in_browser(query):
     monitors = hypr("monitors") or []
     clicked = False
     try:
-        tree = Tree(client, monitors, seconds=1.2)
+        if not _same_window(tree, client):
+            tree = Tree(client, monitors, seconds=1.2)
         _dismiss_address_bar(client, monitors, tree=tree)
         search_box = next(
             (n for n in tree.controls if n.kind in EDITABLE_ROLES and n.box and "search" in norm(n.name) and not address_field(n.name)),
@@ -1235,11 +1243,9 @@ def search_in_browser(query):
     except Exception:
         pass
     if not clicked:
-        ensure_page_focus(client, monitors)
+        ensure_page_focus(client, monitors, tree=tree if _same_window(tree, client) else None)
         press("slash")
-    time.sleep(0.08)
     press("ctrl+a")
-    press("BackSpace")
     type_text(str(query).strip())
     press("Return")
     return True, ""
@@ -1304,8 +1310,25 @@ def _pick_video_candidate(controls, creator="", skip_title="", title=""):
     return best if best_score >= 3 else None
 
 
-def play_matching_video(creator="", wait_s=2.5, skip_title="", title=""):
-    """Clicks a fitting video in the active browser using real visible mouse movement and checks real playback."""
+def _playing(state):
+    return any(str(p.get("status") or "").lower() == "playing" for p in state.get("players") or ())
+
+
+def _until(check, seconds):
+    """Reads again every POLL_S until check is true of the end state or the time is up. The last state read."""
+    from . import liveaudit
+
+    until = time.monotonic() + seconds
+    while True:
+        state = liveaudit.read_end_state()
+        if check(state) or time.monotonic() >= until:
+            return state
+        time.sleep(POLL_S)
+
+
+def play_matching_video(creator="", wait_s=2.5, skip_title="", title="", tree=None):
+    """Clicks a fitting video in the active browser using real visible mouse movement and checks real playback.
+    The video plays by itself once clicked; it is only started with a key when its page shows it paused."""
     from . import liveaudit
 
     goal = {"kind": "watch_video", "creator": creator, "title": title, "site": "youtube"}
@@ -1317,18 +1340,20 @@ def play_matching_video(creator="", wait_s=2.5, skip_title="", title=""):
         window.bring(browser["address"])
     monitors = hypr("monitors") or []
     deadline = time.monotonic() + wait_s
-    for attempt in range(3):
+    for attempt in range(2):
         client = _find_browser() or (hypr("activewindow") or {})
         picked = None
-        while time.monotonic() < deadline or attempt >= 1:
+        while True:
             try:
-                tree = Tree(client, monitors, seconds=1.5)
+                if attempt or not _same_window(tree, client):
+                    tree = Tree(client, monitors, seconds=1.5)
                 _dismiss_address_bar(client, monitors, tree=tree)
                 picked = _pick_video_candidate(tree.controls, creator=creator, skip_title=skip_title, title=title)
             except Exception:
                 picked = None
-            if picked is not None or attempt >= 1:
+            if picked is not None or attempt or time.monotonic() >= deadline:
                 break
+            tree = None
             time.sleep(0.25)
         click_xy = None
         picked_name = ""
@@ -1336,29 +1361,34 @@ def play_matching_video(creator="", wait_s=2.5, skip_title="", title=""):
             click_xy = centre(picked.box)
             picked_name = picked.name[:60]
         elif title or creator:
-            phrase = title or creator
             try:
-                ocr_hits = ocr_matches(phrase, client, monitors)
+                ocr_hits = ocr_matches(title or creator, client, monitors)
                 if ocr_hits:
                     hit = ocr_hits[0]
                     click_xy = (hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2)
                     picked_name = hit["text"][:60]
             except Exception:
                 click_xy = None
-        if click_xy is not None:
-            click_point(*click_xy)
-            time.sleep(0.9)
-            state = liveaudit.read_end_state()
-            if liveaudit.evaluate(goal, state)[0] == "done":
+        if click_xy is None:
+            continue
+        was = {p.get("title") for p in liveaudit.read_end_state().get("players") or () if str(p.get("status") or "").lower() == "playing"}
+        if skip_title:
+            was.add(skip_title)
+
+        def started(st):
+            return any(str(p.get("status") or "").lower() == "playing" and p.get("title") not in was for p in st.get("players") or ())
+        def done(st):
+            return started(st) or not skip_title and liveaudit.evaluate(goal, st)[0] == "done"
+        click_point(*click_xy)
+        state = _until(started, PLAYS_S)
+        if done(state):
+            return True, f'playing "{picked_name}"'
+        if "/watch" in str(state.get("url") or "").lower() and state.get("players"):
+            ensure_page_focus(client, monitors)
+            press("k")
+            if done(_until(started, TURNS_S)):
                 return True, f'playing "{picked_name}"'
-            if "/watch" in str(state.get("url") or "").lower():
-                ensure_page_focus(client, monitors)
-                press("k")
-                time.sleep(0.5)
-                state = liveaudit.read_end_state()
-                if liveaudit.evaluate(goal, state)[0] == "done":
-                    return True, f'playing "{picked_name}"'
-        deadline = time.monotonic() + 1.0
+        tree = None
     state = liveaudit.read_end_state()
     verdict, reason = liveaudit.evaluate(goal, state)
     return (verdict == "done"), reason
@@ -1416,9 +1446,28 @@ def _is_video_context(client, state, tree=None):
     return False, info
 
 
-def fullscreen_target(target="auto", chooser=None):
-    """Fullscreens the video player on video pages (real shortcut 'f' or player button via Jev choice + fallback + verification),
-    or Hyprland window fullscreen only when window/browser/app was named or no video is present."""
+class _Look:
+    """The window's tree, walked only when something needs it, and at most once until it is let go."""
+
+    def __init__(self, client, monitors, tree=None, seconds=1.0):
+        self.client, self.monitors, self.seconds = client, monitors, seconds
+        self.tree = tree if _same_window(tree, client) else None
+
+    def get(self):
+        if self.tree is None and self.client:
+            try:
+                self.tree = Tree(self.client, self.monitors, seconds=self.seconds)
+            except Exception:
+                self.tree = None
+        return self.tree
+
+    def drop(self):
+        self.tree = None
+
+
+def fullscreen_target(target="auto", chooser=None, tree=None):
+    """Fullscreens the video player on video pages (its own key, f on most sites, else its button), or the window with
+    his window key only when the window was named or no video is there. Checked on the window's own fullscreen state."""
     from . import liveaudit, shortcuts
 
     try:
@@ -1427,71 +1476,74 @@ def fullscreen_target(target="auto", chooser=None):
     except HandsError:
         client, monitors = {}, []
     state = liveaudit.read_end_state()
-    try:
-        tree = Tree(client, monitors, seconds=1.0) if client else None
-    except Exception:
-        tree = None
-    video_here, info = _is_video_context(client, state, tree=tree)
+    look = _Look(client, monitors, tree)
+    video_here, info = _is_video_context(client, state)
+    if not video_here and target != "window" and is_browser(client):
+        video_here = _is_video_context(client, state, tree=look.get())[0]
     want_video = target == "video" or (target != "window" and video_here)
     if not want_video:
         before = bool(client.get("fullscreen"))
         press("super+a")
-        time.sleep(0.15)
-        after_win = hypr("activewindow") or {}
+        after_win = _until_window(lambda w: bool(w.get("fullscreen")) != before, TURNS_S)
         if bool(after_win.get("fullscreen")) != before:
             return True, "toggled window fullscreen"
         return False, "window fullscreen did not change"
 
-    if _video_is_fullscreen(client, monitors, tree=tree):
+    if int(client.get("fullscreenClient") or 0) >= 2 or _video_is_fullscreen(client, monitors, tree=look.get()):
         return True, "video is already fullscreen"
 
-    fs_btn = _find_button(tree, ("full screen", "fullscreen"), exclude=("exit",))
-    if fs_btn is None and client.get("at") and client.get("size"):
-        x, y = client["at"]
-        w, h = client["size"]
-        move(int(x + w * 0.45), int(y + min(max(180, h * 0.4), h - 60)))
-        time.sleep(0.15)
-        try:
-            tree = Tree(client, monitors, seconds=1.0)
-            fs_btn = _find_button(tree, ("full screen", "fullscreen"), exclude=("exit",))
-        except Exception:
-            pass
-
-    mouse_opt = fs_btn if fs_btn is not None else {"name": "video fullscreen button"}
     cls = str(client.get("class") or "")
     title = str(client.get("title") or "")
     url = str(state.get("url") or "")
-    order, _ = shortcuts.choose_order("fullscreen", cls, title, url, mouse_target=mouse_opt, chooser=chooser)
+    order, _ = shortcuts.choose_order("fullscreen", cls, title, url, mouse_target={"name": "video fullscreen button"}, chooser=chooser or shortcuts.known_first)
     if not order:
-        order = [{"method": "keyboard", "combo": "f", "needs_page_focus": True}, {"method": "mouse", "target": mouse_opt}]
+        order = [{"method": "keyboard", "combo": "f", "needs_page_focus": True}, {"method": "mouse", "target": {"name": "video fullscreen button"}}]
 
     for opt in order:
         if opt["method"] == "keyboard":
-            ensure_page_focus(client, monitors, tree=tree)
+            ensure_page_focus(client, monitors, tree=look.get())
             press(opt.get("combo") or "f")
         else:
-            btn = opt.get("target")
-            if not (hasattr(btn, "box") and btn.box):
-                try:
-                    tree = Tree(client, monitors, seconds=1.0)
-                    btn = _find_button(tree, ("full screen", "fullscreen"), exclude=("exit",))
-                except Exception:
-                    btn = None
-            if btn is not None and hasattr(btn, "box") and btn.box:
-                _dismiss_address_bar(client, monitors, tree=tree)
-                click_point(*centre(btn.box))
-            else:
+            btn = _find_button(look.get(), ("full screen", "fullscreen"), exclude=("exit",))
+            if btn is None and client.get("at") and client.get("size"):
+                x, y = client["at"]
+                w, h = client["size"]
+                move(int(x + w * 0.45), int(y + min(max(180, h * 0.4), h - 60)))
+                time.sleep(0.15)
+                look.drop()
+                btn = _find_button(look.get(), ("full screen", "fullscreen"), exclude=("exit",))
+            if btn is None or not btn.box:
                 continue
-        time.sleep(0.25)
-        fresh_client = hypr("activewindow") or client
-        if _video_is_fullscreen(fresh_client, monitors):
+            _dismiss_address_bar(client, monitors, tree=look.get())
+            click_point(*centre(btn.box))
+        fresh = _until_window(lambda w: int(w.get("fullscreenClient") or 0) >= 2, TURNS_S)
+        if int(fresh.get("fullscreenClient") or 0) >= 2 or _video_is_fullscreen(fresh, monitors):
             return True, f"fullscreened video via {opt['method']}"
+        look.drop()
     return False, "video did not enter fullscreen"
 
 
-def media_action(action, chooser=None):
-    """Runs a video/player shortcut action (pause, resume, seek_back, seek_forward, frame_back, frame_forward, mute)
-    using Jev's keyboard-vs-mouse choice, page focus protection, and real user input only."""
+def _until_window(check, seconds):
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            win = hypr("activewindow") or {}
+        except HandsError:
+            win = {}
+        if check(win) or time.monotonic() >= until:
+            return win
+        time.sleep(POLL_S)
+
+
+def _players_after(action, seconds):
+    want = action == "resume"
+    return _playing(_until(lambda st: _playing(st) == want, seconds)) == want
+
+
+def media_action(action, chooser=None, tree=None):
+    """Runs a video/player shortcut action (pause, resume, seek_back, seek_forward, frame_back, frame_forward, mute) with
+    real user input only. With one player and play or pause, his own media key does it wherever the focus is; otherwise
+    the app's own shortcut, and its button only when there is none."""
     from . import liveaudit, shortcuts
 
     try:
@@ -1503,45 +1555,45 @@ def media_action(action, chooser=None):
     cls = str(client.get("class") or "")
     title = str(client.get("title") or "")
     url = str(state.get("url") or "")
+    players = list(state.get("players") or ())
+    before_playing = _playing(state)
+    if action in ("pause", "resume"):
+        if action == "pause":
+            from . import speakers
+
+            speakers.drop_pause()
+        if action == "pause" and not before_playing and players:
+            return True, "already paused"
+        if action == "resume" and before_playing:
+            return True, "already playing"
+        if len(players) == 1:
+            press("playpause")
+            if _players_after(action, PLAYS_S):
+                return True, f"{'paused' if action == 'pause' else 'resumed'} via media key"
     spec, info = shortcuts.shortcut_for(action, cls, title, url)
     if not spec or not info["is_video"]:
         return None
-    try:
-        tree = Tree(client, monitors, seconds=0.8) if client else None
-    except Exception:
-        tree = None
+    look = _Look(client, monitors, tree, seconds=0.8)
     btn_names = spec.get("button_names") or ()
-    btn = _find_button(tree, btn_names) if btn_names else None
-    order, _ = shortcuts.choose_order(action, cls, title, url, mouse_target=btn, chooser=chooser)
+    order, _ = shortcuts.choose_order(action, cls, title, url, mouse_target={"name": btn_names[0]} if btn_names else None,
+                                      chooser=chooser or shortcuts.known_first)
     if not order:
         return None
-    if action == "pause":
-        from . import speakers
-
-        speakers.drop_pause()
-    before_playing = any(str(p.get("status") or "").lower() == "playing" for p in state.get("players") or ())
-    if action == "pause" and not before_playing and state.get("players"):
-        return True, "already paused"
-    if action == "resume" and before_playing:
-        return True, "already playing"
     for opt in order:
         if opt["method"] == "keyboard":
             if info.get("needs_page_focus"):
-                ensure_page_focus(client, monitors, tree=tree)
+                ensure_page_focus(client, monitors, tree=look.get())
             press(opt["combo"])
-        elif opt["method"] == "mouse" and hasattr(opt["target"], "box") and opt["target"].box:
-            _dismiss_address_bar(client, monitors, tree=tree)
-            click_point(*centre(opt["target"].box))
         else:
-            continue
+            btn = _find_button(look.get(), btn_names) if btn_names else None
+            if btn is None or not btn.box:
+                continue
+            _dismiss_address_bar(client, monitors, tree=look.get())
+            click_point(*centre(btn.box))
         if action in ("pause", "resume"):
-            time.sleep(0.2)
-            after_state = liveaudit.read_end_state()
-            after_playing = any(str(p.get("status") or "").lower() == "playing" for p in after_state.get("players") or ())
-            if action == "pause" and not after_playing:
-                return True, f"paused via {opt['method']}"
-            if action == "resume" and after_playing:
-                return True, f"resumed via {opt['method']}"
+            if _players_after(action, TURNS_S):
+                return True, f"{'paused' if action == 'pause' else 'resumed'} via {opt['method']}"
+            look.drop()
         else:
             return True, f"{action} via {opt['method']}"
     return False, f"{action} did not take effect"

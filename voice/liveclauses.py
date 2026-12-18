@@ -90,6 +90,19 @@ _FILLER_QUERY = frozenset((
     "me", "us", "you", "him", "her", "them", "this", "here", "there", "out", "what", "where", "who", "how", "why",
     "one", "some", "more", "all", "up", "down", "back", "now", "please", "just", "his", "their",
 ))
+_DESCRIPTORS = frozenset((
+    "newest", "latest", "new", "last", "recent", "most", "version", "episode", "episodes", "video", "videos", "one", "first", "top",
+    "best", "popular", "the", "a", "an", "of", "his", "her", "their", "its", "from", "by",
+))
+_VAGUE = frozenset((
+    "newest", "latest", "recent", "version", "episode", "episodes", "video", "videos", "me", "the", "a", "an", "of", "from", "by",
+    "something", "anything", "else", "another", "some", "more", "this", "that", "it", "one", "please", "just",
+))
+_RECENT = frozenset(("newest", "latest", "recent", "version", "episode", "episodes", "video", "videos"))
+_JOINS = frozenset(("the", "a", "an", "of", "from", "by", "his", "her", "their", "its", "most", "new", "last"))
+_STILL_TALKING = re.compile(r"^\s*(?:\.\.\.|\u2026)")
+_TRAILING = re.compile(r"(?:\s+(?:and|then|please|also|so|but|while|og|så))+\s*$", re.I)
+_LEADING = re.compile(r"^(?:(?:me|for me|for us)\s+)+")
 _WATCH_TRIGGER = re.compile(
     r"\b(?:see|watch|(?:start\s+)?play(?:ing)?|put on)\s+(?:something|a video|videos?|anything|a clip|one|the latest(?: video)?|the newest(?: video)?)\s+(?:from|by|of)\b",
     re.I,
@@ -116,8 +129,42 @@ def already_acted(key, acted_keys):
     return False
 
 
+def is_filler(query):
+    """Nothing in it but words like "the newest version": it names no one and nothing to look for yet."""
+    words = norm_key(query).split()
+    return not words or norm_key(query) in _FILLER_QUERY or all(w in _VAGUE for w in words)
+
+
+def subject(query):
+    """Who or what a search is about, without "newest episode": "Example Show newest episode" is Example Show. Only a run of
+    such words with a word like newest or episode in it goes, so "Top Gear" and "Formula One" keep their names."""
+    words = str(query or "").split()
+    keys = [norm_key(w) for w in words]
+    head = 0
+    while head < len(words) and keys[head] in _DESCRIPTORS:
+        head += 1
+    recent = [at for at in range(head) if keys[at] in _RECENT]
+    if recent:
+        cut = recent[-1] + 1
+        while cut < head and keys[cut] in _JOINS:
+            cut += 1
+        words, keys = words[cut:], keys[cut:]
+    tail = len(words)
+    while tail and keys[tail - 1] in _DESCRIPTORS:
+        tail -= 1
+    recent = [at for at in range(tail, len(words)) if keys[at] in _RECENT]
+    if recent:
+        cut = recent[0]
+        while cut > tail and keys[cut - 1] in _JOINS:
+            cut -= 1
+        words = words[:cut]
+    out = " ".join(words).strip(" ,.;")
+    return out or str(query or "").strip()
+
+
 def _clean_query(raw):
-    q = str(raw or "").strip()
+    q = _TRAILING.sub("", str(raw or "").strip()).strip()
+    q = _LEADING.sub("", q).strip()
     q = re.sub(r"^(?:the\s+|a\s+|an\s+|something\s+from\s+|a\s+video\s+from\s+|videos?\s+from\s+)", "", q, flags=re.I).strip()
     q = re.sub(r"\s+(?:channel|page|videos?)\s*$", "", q, flags=re.I).strip()
     q = re.sub(r"[.?!,;]+$", "", q).strip()
@@ -130,7 +177,8 @@ def _query_ready(raw_after_start, full_fresh, match_end, over):
         return raw_after_start[:boundary.start()], boundary.start(), True
     if over:
         return raw_after_start, len(raw_after_start), True
-    if match_end < len(full_fresh) and full_fresh[match_end] in ".?!,;" and full_fresh[match_end + 1:].strip():
+    talking = bool(_STILL_TALKING.match(full_fresh[match_end:]))
+    if not talking and match_end < len(full_fresh) and full_fresh[match_end] in ".?!,;" and full_fresh[match_end + 1:].strip():
         return raw_after_start, len(raw_after_start), True
     words = raw_after_start.split()
     if len(words) >= 2 and words[-1].lower() in ("and", "then", "please"):
@@ -230,11 +278,18 @@ def extract(fresh, over=False, acted_keys=(), last_creator=""):
         raw_q = m.group("query")
         trimmed, rel_end, ready = _query_ready(raw_q, text, m.end(), over)
         query = _clean_query(trimmed)
-        if not ready or not query or norm_key(query) in _FILLER_QUERY:
+        query_at = m.start("query")
+        if ready and is_filler(query) and text[m.end():m.end() + 1] == ",":
+            query_at = m.end() + 1
+            after = re.match(r"(?:[^.?!,;]|,(?=\s*(?:episode|ep\.?|part|pt\.?|season|chapter|#?\d+)\b))+", text[query_at:])
+            raw_q = after.group(0) if after else ""
+            trimmed, rel_end, ready = _query_ready(raw_q, text, query_at + len(raw_q), over)
+            query = _clean_query(trimmed)
+        if not ready or not query or is_filler(query):
             continue
         if norm_key(query) in KNOWN_SITES:
             continue
-        end_char = m.start("query") + rel_end
+        end_char = query_at + rel_end
         if end_char < len(text) and text[end_char] in ".?!,;":
             end_char += 1
         key = ("search", norm_key(query))
@@ -401,14 +456,14 @@ def extract_all(text, over=True, acted_keys=(), last_creator=""):
             if item.get("key"):
                 seen.append(item["key"])
             if item.get("do") == "search":
-                creator = item.get("creator") or item.get("query") or creator
+                creator = item.get("creator") or subject(item.get("query")) or creator
                 if item.get("watch"):
                     play_key = ("play_video", norm_key(item.get("title") or creator) or "any")
                     if not already_acted(play_key, seen):
                         seen.append(play_key)
                         out.append({
                             "do": "play_video",
-                            "creator": item.get("creator") or item.get("query") or "",
+                            "creator": item.get("creator") or subject(item.get("query")),
                             "title": item.get("title") or "",
                             "clause": f"play {item.get('title') or item.get('query')}",
                             "key": play_key,
