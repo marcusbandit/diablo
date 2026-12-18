@@ -18,8 +18,9 @@ import { useChosenPersona } from "../src/persona";
 import { effective, toSay } from "../src/practiceIO";
 import { ears } from "../src/practiceVoice";
 import type { Spoken } from "../src/practiceVoice.types";
-import { bigSize, changed, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Last, pips, type Practice, readPractice, readWords, type Result, type Session, shares, type Standing, stepsSpell, verdictOf, type Was, withLive, type Word, type Words } from "../src/practice";
+import { bigSize, changed, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Last, pips, type Practice, readPractice, readWords, type Result, type Session, shares, sideKeyOf, type Standing, stepsSpell, verdictOf, type Was, withLive, type Word, type Words } from "../src/practice";
 import { askAbout, askLabel, roomTitle, targetLabel } from "../src/practiceLabels";
+import { keyDown, spaceUp, targetOf } from "../src/practiceKeys";
 import { practiceSide } from "../src/practiceSide";
 import { clock, dayLabel } from "../src/days";
 import { S } from "../src/strings";
@@ -36,6 +37,7 @@ import { useAppActive, useAutoMic } from "../src/useAutoMic";
 import { useAgent } from "../src/useAgent";
 import { engine, useEngine } from "../src/useEngine";
 import { flipPracticeIo, usePracticeIo } from "../src/usePracticeIo";
+import { practiceLanguage } from "../src/usePracticeWords";
 import { Composer } from "../src/ui/Composer";
 import { MenuLayer, useDock } from "../src/ui/Dock";
 import { AnswerBar, DotButton, IoSwitches, ReplayButton } from "../src/ui/PracticeBar";
@@ -101,7 +103,7 @@ function Pips({ session }: { session: Session }) {
   return (
     <View accessible accessibilityLabel={T.progress(at, session.size)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1) }}>
       {all.map((pip, i) => (
-        <Tip key={i} tip={`${T.progress(i + 1, session.size)}: ${T.result[pip]}`} tint={false} below style={{ paddingVertical: space(1) }}>
+        <Tip key={i} tip={T.pip[pip]?.(i + 1) ?? `${T.progress(i + 1, session.size)}: ${T.result[pip]}`} tint={false} below style={{ paddingVertical: space(1) }}>
           <View
             style={{
               width: 14,
@@ -143,9 +145,10 @@ function ColourMark({ of: { colour, word } }: { of: Standing }) {
 function ChangeChip({ from, to, big }: { from: Colour; to: Colour; big?: boolean }) {
   const id = `move-${from}-${to}`;
   const tall = big ? 36 : 28;
+  const said = to === "green" ? T.movedGreen : T.moved(T.colour[from], T.colour[to]);
   return (
-    <Tip tip={T.moved(T.colour[from], T.colour[to])} tint={false} style={{ alignSelf: "flex-start" }}>
-      <View accessible accessibilityLabel={T.moved(T.colour[from], T.colour[to])} style={{ height: tall, flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), borderRadius: tall / 2, overflow: "hidden" }}>
+    <Tip tip={said} tint={false} style={{ alignSelf: "flex-start" }}>
+      <View accessible accessibilityLabel={said} style={{ height: tall, flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), borderRadius: tall / 2, overflow: "hidden" }}>
         <Svg style={{ position: "absolute", left: 0, top: 0 }} width="100%" height="100%">
           <Defs>
             <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
@@ -242,7 +245,7 @@ function Recap({ last }: { last: Last }) {
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: space(4), rowGap: space(2) }}>
         <View style={{ gap: space(0.5) }}>
           <Text style={{ color: color.text, fontFamily: font.medium, ...type.body }}>{T.last}</Text>
-          {when || long ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{[when, long].filter(Boolean).join(S.glance.practice.sep)}</Text> : null}
+          {when || long ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.recap.line(when, long)}</Text> : null}
         </View>
         <View style={{ flexDirection: "row", gap: space(4) }}>
           <Score n={last.right} label={T.right} ink={learned.green} />
@@ -362,6 +365,7 @@ export default function PracticeRoom() {
     asking.current = now?.session?.asking ? (now.session.open?.id ?? null) : null;
     if (now) {
       setP(now);
+      practiceLanguage.set(now.language);
       engine.heardLive(now.session?.lines.map((l) => l.clientId ?? null) ?? null);
     }
     setFailed(!now);
@@ -373,6 +377,14 @@ export default function PracticeRoom() {
   }, []);
   const load = useCallback(() => (loading.current = read(++newest.current)), [read]);
   useEffect(() => void load(), [load, s.practiceTick, s.link]);
+  // Back from its settings, or from anywhere else, the room reads the practice again: a change made there names a new language.
+  const seen = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (seen.current) void load();
+      seen.current = true;
+    }, [load]),
+  );
 
   const run = async <T,>(call: () => Promise<T>) => {
     setBusy(true);
@@ -528,7 +540,7 @@ export default function PracticeRoom() {
   // he asks about the language is answered in the chat, so asking hands the right half back to it.
   const wide = split && on != null && focused && !ask;
   const sideShown = wide && on ? (transcript ?? <Transcript said={[]} right={on.right} missed={on.missed} replay={() => null} />) : null;
-  const sideKey = wide ? `${said.length}:${said[0]?.key}:${said[0]?.his.length}:${on?.right}:${on?.missed}:${replay.key}:${replay.failed}` : "";
+  const sideKey = wide ? sideKeyOf(said, on, replay) : "";
   useEffect(() => {
     practiceSide.set(sideShown ? <SidePane>{sideShown}</SidePane> : null);
   }, [sideKey]);
@@ -536,41 +548,42 @@ export default function PracticeRoom() {
 
   // The browser's keys: Enter answers, H asks for a hint, Space held down holds the microphone open.
   const keysOn = WEB && focused && open != null && !ask && on?.asking === true;
-  const keyed = useRef({ submit, hint: () => void answer(HINT), mic: () => (auto.used(), replay.drop(), voice.press()), phase: voice.mic.phase, draft });
-  keyed.current = { submit, hint: () => void answer(HINT), mic: () => (auto.used(), replay.drop(), voice.press()), phase: voice.mic.phase, draft };
+  const keyed = useRef({ submit, hint: () => void answer(HINT), mic: () => (auto.used(), replay.drop(), voice.press()), finish: voice.press, cancel: voice.cancel, phase: voice.mic.phase, draft });
+  keyed.current = { submit, hint: () => void answer(HINT), mic: () => (auto.used(), replay.drop(), voice.press()), finish: voice.press, cancel: voice.cancel, phase: voice.mic.phase, draft };
+  // Set while Space that opened the microphone is still down. Its release is heard even after the keys switch off, so a short
+  // tap, or a hold the question closed under, never leaves the microphone open.
+  const spaceHeld = useRef(false);
   useEffect(() => {
     if (!keysOn) return;
-    const typingIn = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-    };
     const down = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typingIn(e)) return;
+      const act = keyDown({ key: e.key, repeat: e.repeat, mod: e.ctrlKey || e.metaKey || e.altKey, target: targetOf(e.target) }, keyed.current);
+      if (!act) return;
+      e.preventDefault();
       const k = keyed.current;
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (k.draft.trim()) k.submit();
-        else field.current?.focus();
-      } else if (e.key === "h" || e.key === "H") {
-        e.preventDefault();
-        k.hint();
-      } else if (e.key === " " && !e.repeat) {
-        e.preventDefault();
-        if (k.phase === "ready" || k.phase === "refused") k.mic();
+      if (act === "submit") k.submit();
+      else if (act === "field") field.current?.focus();
+      else if (act === "hint") k.hint();
+      else if (act === "open") {
+        spaceHeld.current = true;
+        k.mic();
       }
     };
-    const up = (e: KeyboardEvent) => {
-      if (e.key !== " " || typingIn(e)) return;
-      e.preventDefault();
-      if (keyed.current.phase === "listening") keyed.current.mic();
-    };
     window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-    };
+    return () => window.removeEventListener("keydown", down);
   }, [keysOn]);
+  useEffect(() => {
+    if (!WEB) return;
+    const up = (e: KeyboardEvent) => {
+      if (e.key !== " " || !spaceHeld.current) return;
+      spaceHeld.current = false;
+      e.preventDefault();
+      const act = spaceUp(keyed.current.phase);
+      if (act === "finish") keyed.current.finish();
+      else if (act === "cancel") keyed.current.cancel();
+    };
+    window.addEventListener("keyup", up);
+    return () => window.removeEventListener("keyup", up);
+  }, []);
 
   return (
     <MarkWords.Provider value={false}>

@@ -10,10 +10,13 @@ import { color, font, radius, space, type } from "../src/tokens";
 import { Group, Line, SettingsPage } from "../src/ui/SettingsRows";
 import { Tip } from "../src/ui/Tip";
 import { engine, useEngine } from "../src/useEngine";
+import { practiceLanguage } from "../src/usePracticeWords";
 
 const T = S.practiceSettings;
 // Only the browser's switch knows this one; without it the thumb is teal there.
 const WEB_THUMB = Platform.OS === "web" ? { activeThumbColor: color.text } : null;
+// The desk coach's own setting, the one switch kept working on a hub without the practice settings yet.
+const COACH = "japanese.coach";
 const back = () => (router.canGoBack() ? router.back() : router.replace("/practice"));
 
 /** One choice among a few, as a pill: filled when it is the one picked. */
@@ -66,7 +69,19 @@ export default function PracticeSettingsPage() {
   const [now, setNow] = useState<PracticeSettings | null>(null);
   const [language, setLanguage] = useState("");
   const [failed, setFailed] = useState<"load" | "save" | null>(null);
+  const [coachOnly, setCoachOnly] = useState<boolean | null>(null);
   const turn = useRef(0);
+
+  const readLanguage = useCallback(
+    (live: () => boolean) =>
+      void engine.practice().then((raw) => {
+        if (!live()) return;
+        const language = readPractice(raw)?.language ?? null;
+        setLanguage(roomTitle(language));
+        if (raw) practiceLanguage.set(language);
+      }),
+    [],
+  );
 
   useEffect(() => {
     let live = true;
@@ -75,8 +90,10 @@ export default function PracticeSettingsPage() {
       const got = readPracticeSettings(raw);
       setNow(got);
       setFailed(got ? null : "load");
+      // A hub without the practice settings still has the desk coach's switch.
+      if (!got) void engine.setting(COACH).then((v) => live && v !== undefined && setCoachOnly(v === "on"));
     });
-    void engine.practice().then((raw) => live && setLanguage(roomTitle(readPractice(raw)?.language ?? null)));
+    readLanguage(() => live);
     return () => {
       live = false;
     };
@@ -92,21 +109,30 @@ export default function PracticeSettingsPage() {
       void engine.setPracticeSettings(what).then((raw) => {
         if (mine !== turn.current) return;
         const got = readPracticeSettings(raw);
-        if (got) setNow(got);
-        else {
+        if (got) {
+          setNow(got);
+          if (what.language !== undefined) readLanguage(() => mine === turn.current);
+        } else {
           setNow(before);
           setFailed("save");
         }
       });
     },
-    [now],
+    [now, readLanguage],
   );
+
+  const flipCoach = useCallback(() => {
+    if (coachOnly == null) return;
+    const next = !coachOnly;
+    setCoachOnly(next);
+    void engine.setSetting(COACH, next ? "on" : "off").then((ok) => !ok && setCoachOnly(!next));
+  }, [coachOnly]);
 
   const name = now?.language.options.find((o) => o.value === now.language.value)?.name || language || S.rooms.practice;
   const sample = now ? now.level.samples[now.level.value] : "";
   return (
     <SettingsPage title={T.title} label={name} onBack={back}>
-      {failed ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body, paddingHorizontal: space(4) }}>{failed === "load" ? T.offline : T.saveFailed}</Text> : null}
+      {failed && !(failed === "load" && coachOnly != null) ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body, paddingHorizontal: space(4) }}>{failed === "load" ? T.offline : T.saveFailed}</Text> : null}
       {now ? (
         <>
           {now.language.options.length > 1 ? (
@@ -166,6 +192,14 @@ export default function PracticeSettingsPage() {
             />
           </Group>
         </>
+      ) : coachOnly != null ? (
+        <Group>
+          <Line
+            label={T.coach}
+            right={<Switch value={coachOnly} onValueChange={flipCoach} trackColor={{ false: color.press, true: color.dim }} thumbColor={coachOnly ? color.text : color.sub} {...WEB_THUMB} accessibilityLabel={T.coach} />}
+            onPress={flipCoach}
+          />
+        </Group>
       ) : null}
     </SettingsPage>
   );

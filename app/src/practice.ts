@@ -189,6 +189,12 @@ export function exchanges(said: Said[]): Exchange[] {
   return out.reverse();
 }
 
+/** Everything the wide screen's side pane draws from, as one key: it changes whenever an answer grows, gets its verdict or its
+ * reply, the reply's voice changes, the score moves or a replay starts, stops or fails. */
+export function sideKeyOf(said: Exchange[], score: { right: number; missed: number } | null, replay: { key: string | null; failed: boolean }): string {
+  return JSON.stringify([said.map((x) => [x.key, x.mine, x.verdict, x.his, x.persona ?? ""]), score?.right ?? 0, score?.missed ?? 0, replay.key, replay.failed]);
+}
+
 /** The size the open line stands in: a word large, a sentence small enough to stay on two lines. */
 export const bigSize = (text: string) => (text.length <= 5 ? 52 : text.length <= 9 ? 38 : 28);
 

@@ -63,6 +63,9 @@ export function Tip({
       disabled={disabled}
       onHoverIn={() => setOver(true)}
       onHoverOut={() => setOver(false)}
+      // Plain data is not a stop of its own for a screen reader or the Tab key, so what is inside it stays reachable.
+      accessible={!!onPress}
+      focusable={!!onPress}
       accessibilityRole={onPress ? (role ?? "button") : undefined}
       accessibilityLabel={label ?? (onPress ? (tip ?? undefined) : undefined)}
       accessibilityState={selected === undefined ? undefined : role === "switch" ? { checked: selected, disabled } : { selected, disabled }}

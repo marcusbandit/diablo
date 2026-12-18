@@ -6,10 +6,10 @@ import { type Cut, place, splitPieces, type Standing } from "../lookup";
 import { useChosenPersona } from "../persona";
 import type { Colour } from "../practice";
 import { ears } from "../practiceVoice";
-import { colourOfCut } from "../practiceWords";
+import { colourOfCut, standingOf } from "../practiceWords";
 import { S } from "../strings";
 import { color, font, learned, radius, space, type } from "../tokens";
-import { reloadPracticeWords, useWordColours } from "../usePracticeWords";
+import { reloadPracticeWords, usePracticeWords, useWordColours } from "../usePracticeWords";
 import { engine } from "../useEngine";
 import { popup, remember, useDetail, useOpened } from "../useWords";
 import { Speaker, Stop } from "./Icon";
@@ -99,6 +99,9 @@ function Card({ cut }: { cut: Cut }) {
   const [adding, setAdding] = useState<"no" | "busy" | "failed">("no");
   const persona = useChosenPersona();
   const d = got.detail;
+  // His list as it is now outranks what the hub said when the word was first opened: the card keeps no colour from back then.
+  const live = standingOf(usePracticeWords(), cut);
+  const standing = live ?? d.practice;
   const reading = d.reading && d.reading !== cut.surface ? d.reading : "";
   const say = () => {
     if (playing) return ears.hush();
@@ -140,7 +143,7 @@ function Card({ cut }: { cut: Cut }) {
         ) : null}
       </View>
       {got.status === "failed" ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{T.wordLookupFailed}</Text> : null}
-      {d.practice ? <Standing of={d.practice} /> : null}
+      {standing ? <Standing of={standing} /> : null}
       {got.status === "ready" ? (
         d.pitch ? (
           <PitchSteps phrases={d.pitch} ink={color.sub} label={T.wordPitch} room={WIDTH - space(10)} size={16} />
@@ -166,7 +169,7 @@ function Card({ cut }: { cut: Cut }) {
           </Tip>
         )
       ) : null}
-      {got.status === "ready" && d.practice === null ? (
+      {got.status === "ready" && standing === null ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) }}>
           <Tip onPress={() => void add()} disabled={adding === "busy"} label={T.wordAdd} tint={false} style={pillStyle}>
             <View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: color.dim }} />

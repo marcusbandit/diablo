@@ -44,6 +44,15 @@ describe("a question about Japanese", () => {
       if (practising) expect(hub.coach.lines.filter((l) => l.role === "user")).toEqual([]);
     });
 
+  test("a practice settings change makes every room read practice again, since the hub says nothing of it", async () => {
+    const { engine } = pair();
+    await engine.start();
+    await until(() => engine.state.link === "online");
+    const before = engine.state.practiceTick;
+    expect(await engine.setPracticeSettings({ language: "ja" })).toBeTruthy();
+    expect(engine.state.practiceTick).toBe(before + 1);
+  });
+
   test("never takes him off the practice page, where its answer shows", async () => {
     const page = await Bun.file(new URL("../app/practice.tsx", import.meta.url)).text();
     expect(page).not.toContain("openTalk");

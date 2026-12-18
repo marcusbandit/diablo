@@ -1097,7 +1097,11 @@ export class Engine {
   /** Changes practice settings; all of them as the hub now has them, or null when no hub took it. */
   async setPracticeSettings(change: Record<string, unknown>): Promise<unknown> {
     if (!this.hub || !this.token) return null;
-    return this.hub.setPracticeSettings(change).catch(() => null);
+    const out = await this.hub.setPracticeSettings(change).catch(() => null);
+    // The hub says nothing of a settings change unless it starts or ends a session, so every room that shows practice reads it
+    // again from here: a new language changes the room's title, its questions and its words.
+    if (out) this.set({ practiceTick: this.state.practiceTick + 1 });
+    return out;
   }
 
   /** Whether the hub put the word into practice. */

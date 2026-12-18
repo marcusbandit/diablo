@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { readWords, type Words } from "./practice";
-import { colourMap } from "./practiceWords";
+import type { Language, Words } from "./practice";
+import { colourMap, wordsLoader } from "./practiceWords";
 import { engine, useEngine } from "./useEngine";
 
 /** His words as the hub has them, loaded once and again each time practice moves, for every screen that marks them. */
 let words: Words | null = null;
-let loadedAt: string | null = null;
 const listeners = new Set<() => void>();
 const set = (next: Words | null) => {
   words = next;
@@ -17,24 +16,17 @@ const subscribe = (fn: () => void) => {
   return () => void listeners.delete(fn);
 };
 const get = () => words;
-
-function load(at: string) {
-  if (loadedAt === at) return;
-  loadedAt = at;
-  void engine.practiceWords().then((raw) => {
-    const got = readWords(raw);
-    if (got && loadedAt === at) set(got);
-  });
-}
+const loader = wordsLoader(() => engine.practiceWords(), set);
 
 /** Loads his words again, after one was added. */
-export const reloadPracticeWords = () => load(`${loadedAt ?? ""}+`);
+export const reloadPracticeWords = () => loader.again();
 
 export function usePracticeWords(): Words | null {
   const tick = useEngine((s) => s.practiceTick);
   const online = useEngine((s) => s.link === "online");
   useEffect(() => {
-    if (online) load(String(tick));
+    if (online) loader.load(String(tick));
+    else loader.forget();
   }, [tick, online]);
   return useSyncExternalStore(subscribe, get, get);
 }
@@ -43,3 +35,20 @@ export function useWordColours() {
   const now = usePracticeWords();
   return useMemo(() => colourMap(now), [now]);
 }
+
+/** The language being practised, as the practice room or its settings last read it, for the rooms that name it elsewhere. */
+let language: Language | null = null;
+const tongues = new Set<() => void>();
+export const practiceLanguage = {
+  set(next: Language | null) {
+    if (next?.name === language?.name && next?.code === language?.code) return;
+    language = next;
+    tongues.forEach((fn) => fn());
+  },
+  get: () => language,
+  subscribe(fn: () => void) {
+    tongues.add(fn);
+    return () => void tongues.delete(fn);
+  },
+};
+export const usePracticeLanguage = () => useSyncExternalStore(practiceLanguage.subscribe, practiceLanguage.get, practiceLanguage.get);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { bigSize, changed, exchanges, firstColour, pips, readPractice, readWords, shares, stepsSpell, verdictOf, withLive } from "../src/practice";
+import { bigSize, changed, exchanges, firstColour, pips, readPractice, readWords, shares, sideKeyOf, stepsSpell, verdictOf, withLive } from "../src/practice";
 import { segments } from "../src/furigana";
 import { beats, fit, runs, steps } from "../src/tone";
 import { FakeCoach } from "./fakehub";
@@ -97,6 +97,22 @@ test("the answer he is saying is a row until the hub has it, and then the same r
   const stored = [...said, { id: 2, mine: true, text: "水をください", verdict: "right", clientId: "ears-1" }];
   expect(withLive(stored, live)).toBe(stored);
   expect(exchanges(stored)[0].key).toBe("ears-1");
+});
+
+test("the wide side pane redraws as the answer grows, gets its verdict and its reply, and when the voice changes", () => {
+  const ask = { id: 1, mine: false, text: "How do you say water, please?", verdict: "" };
+  const score = { right: 0, missed: 0 };
+  const idle = { key: null, failed: false };
+  const keyOf = (said: Parameters<typeof exchanges>[0], live: { id: string; text: string } | null) => sideKeyOf(exchanges(withLive(said, live)), score, idle);
+  const first = keyOf([ask], { id: "ears-1", text: "水" });
+  const grown = keyOf([ask], { id: "ears-1", text: "水を" });
+  const judged = keyOf([ask, { id: 2, mine: true, text: "水を", verdict: "right", clientId: "ears-1" }], null);
+  const answered = keyOf([ask, { id: 2, mine: true, text: "水を", verdict: "right", clientId: "ears-1" }, { id: 3, mine: false, text: "Good.", verdict: "" }], null);
+  const voiced = keyOf([ask, { id: 2, mine: true, text: "水を", verdict: "right", clientId: "ears-1" }, { id: 3, mine: false, text: "Good.", verdict: "", persona: "milim" }], null);
+  expect(new Set([first, grown, judged, answered, voiced]).size).toBe(5);
+  expect(keyOf([ask], { id: "ears-1", text: "水" })).toBe(first);
+  expect(sideKeyOf([], { right: 1, missed: 0 }, idle)).not.toBe(sideKeyOf([], score, idle));
+  expect(sideKeyOf([], score, { key: "x", failed: false })).not.toBe(sideKeyOf([], score, idle));
 });
 
 test("a word is drawn with nothing over its kana", () => {

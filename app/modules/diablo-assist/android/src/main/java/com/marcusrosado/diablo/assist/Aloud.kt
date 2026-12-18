@@ -208,8 +208,8 @@ object Aloud {
         reply.made = made
         if (current !== reply) return@post
         if (made != null) return@post begin(app, reply, made)
-        // The low note says the reply is there to read.
-        if (Spoken.words(reply.text).isNotEmpty()) {
+        // The low note says the reply is there to read. A recording has nothing to read, so it fails quietly.
+        if (reply.clip == null && Spoken.words(reply.text).isNotEmpty()) {
           if (!talking() && !calling(app)) Chime.play(Chime.Sound.NEVER)
           tell(app, reply, "none")
         }

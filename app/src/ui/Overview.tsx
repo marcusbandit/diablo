@@ -21,7 +21,7 @@ import { engine, useEngine } from "../useEngine";
 import { costText, stillToday } from "../usage";
 import { useGlance } from "../useGlance";
 import { glanceOf } from "../practiceWords";
-import { usePracticeWords } from "../usePracticeWords";
+import { usePracticeLanguage, usePracticeWords } from "../usePracticeWords";
 import { useNow } from "../useNow";
 import { useUpdate } from "../useUpdate";
 import { useWhatChanged } from "../useWhatChanged";
@@ -105,6 +105,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const asks = useAsks();
   const glance = useGlance();
   const learning = glanceOf(usePracticeWords());
+  const practiceName = usePracticeLanguage()?.name || S.rooms.practice;
   const practiceInks = learning
     ? [...(learning.red ? [{ text: S.glance.practice.red(learning.red), ink: learned.red }] : []), ...(learning.yellow ? [{ text: S.glance.practice.yellow(learning.yellow), ink: learned.yellow }] : [])]
     : undefined;
@@ -175,7 +176,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
       )}
       <Row icon={Cutlery} label={S.rooms.meals} onPress={() => go("/meals")} />
       <Row icon={Dumbbell} label={S.rooms.workout} onPress={() => go("/workout")} />
-      <Row icon={Torii} label={S.rooms.practice} inks={practiceInks} onPress={() => go("/practice")} />
+      <Row icon={Torii} label={practiceName} inks={practiceInks} onPress={() => go("/practice")} />
       <Row icon={Calendar} label={S.rooms.calendar} onPress={() => go("/calendar")} />
     </View>
   );
