@@ -197,5 +197,25 @@ class TestWords(unittest.TestCase):
         self.assertEqual(words, 'He said "yes" (twice) to me.'.split())
 
 
+class TestKokoroIdle(unittest.TestCase):
+    def test_reaper_skips_unloaded_and_inflight_then_exits_when_idle(self):
+        from voice import kokoro_server
+
+        clock = Clock()
+        eng = SimpleNamespace(ready=False)
+        activity = kokoro_server.Activity(engine=eng, idle=300.0, clock=clock)
+        exited = []
+        self.assertFalse(activity.reap(then=lambda: exited.append(True)))
+        activity.enter()
+        eng.ready = True
+        clock.now += 500.0
+        self.assertFalse(activity.reap(then=lambda: exited.append(True)))
+        activity.leave()
+        self.assertFalse(activity.reap(then=lambda: exited.append(True)))
+        clock.now += 300.0
+        self.assertTrue(activity.reap(then=lambda: exited.append(True)))
+        self.assertEqual(exited, [True])
+
+
 if __name__ == "__main__":
     unittest.main()

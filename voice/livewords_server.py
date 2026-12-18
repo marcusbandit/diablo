@@ -48,6 +48,8 @@ from voice import config, livewords, whole
 
 log = logging.getLogger("livewords")
 THREADS = int(os.environ.get("DIABLO_LIVEWORDS_THREADS", "2"))
+IDLE = float(os.environ.get("DIABLO_LIVEWORDS_IDLE", "300"))
+REAP_EVERY = 10.0
 LANGUAGES = ("en", "ja", "auto")
 READ_BYTES = 2560
 MAX_OPEN = 4
@@ -355,31 +357,77 @@ class Rereader:
         return self.began and (self.waits is None or self.clock() - self.waits < STALE_S)
 
 
+class Lazy:
+    """Loads a model factory once on first call, caching the result (including None on failure)."""
+
+    def __init__(self, loader):
+        self._loader = loader
+        self._loaded = False
+        self._value = None
+
+    @property
+    def loaded(self):
+        return self._loaded and self._value is not None
+
+    def get(self):
+        if not self._loaded:
+            self._value = self._loader()
+            self._loaded = True
+        return self._value
+
+
 class Server:
-    def __init__(self, recognizer, coach=None, japanese=None, rereader=None):
+    def __init__(self, recognizer, coach=None, japanese=None, rereader=None, idle=IDLE, clock=time.monotonic):
         self.recognizer = recognizer
         self.rereader = rereader
         self.coach = coach
         self.japanese = japanese
+        self.idle = idle
+        self.clock = clock
         self.worker = ThreadPoolExecutor(1)
         self.open = 0
+        self.used = 0.0
+
+    @property
+    def has_models(self):
+        return any(isinstance(slot, Lazy) and slot.loaded
+                   for slot in (self.recognizer, self.coach, self.japanese, self.rereader))
+
+    def _get(self, slot):
+        return slot.get() if isinstance(slot, Lazy) else slot
+
+    def _recognizer(self):
+        return self._get(self.recognizer)
+
+    def _warm(self, asked):
+        language = str(asked.get("language") or "auto")
+        if language == livewords.JAPANESE:
+            self._get(self.japanese)
+        elif language == livewords.COACH:
+            self._get(self.coach)
+        else:
+            self._recognizer()
+        self.used = self.clock()
 
     async def run(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self.worker, fn, *args)
 
     def utterance(self, asked):
+        self.used = self.clock()
         language = str(asked.get("language") or "auto")
         if language == livewords.JAPANESE:
-            if self.japanese:
-                return self.japanese(bool(asked.get("whole")), [str(one) for one in asked.get("expect") or ()])
+            japanese = self._get(self.japanese)
+            if japanese:
+                return japanese(bool(asked.get("whole")), [str(one) for one in asked.get("expect") or ()])
             if asked.get("whole"):
                 return None
             language = str(asked.get("without_coach") or "ja")
         if language == livewords.COACH:
-            if self.coach:
-                return self.coach()
+            coach = self._get(self.coach)
+            if coach:
+                return coach()
             language = str(asked.get("without_coach") or "auto")
-        return Utterance(self.recognizer, language)
+        return Utterance(self._recognizer(), language)
 
     async def tell(self, writer, text, revise):
         writer.write(json.dumps({"text": text, "revise": True} if revise else {"text": text}).encode() + b"\n")
@@ -401,14 +449,20 @@ class Server:
             writer.close()
             return
         self.open += 1
+        self.used = self.clock()
         try:
             asked = json.loads(await asyncio.wait_for(reader.readline(), 5))
+            if asked.get("warm"):
+                await self.run(self._warm, asked)
+                return
             utterance = await self.run(self.utterance, asked)
             if utterance is None:
                 return
-            again = None if self.rereader is None or isinstance(utterance, Whole) else await self.run(self.rereader, asked)
+            rereader = None if self.rereader is None or isinstance(utterance, Whole) else self._get(self.rereader)
+            again = None if rereader is None else await self.run(rereader, asked)
             held, reading, began, fast = b"", None, time.monotonic(), None
             while data := await reader.read(READ_BYTES * 16):
+                self.used = self.clock()
                 held += data
                 even = len(held) // 2 * 2
                 audio = np.frombuffer(held[:even], dtype="<i2").astype(np.float32) / 32768.0
@@ -430,20 +484,34 @@ class Server:
         except (OSError, ValueError, AttributeError, asyncio.TimeoutError):
             pass
         finally:
+            self.used = self.clock()
             self.open -= 1
             writer.close()
 
+    def reap(self, now=None, then=None):
+        now = self.clock() if now is None else now
+        if self.idle > 0 and self.has_models and self.open == 0 and self.used > 0 and now - self.used >= self.idle:
+            log.info("idle for %.0f s; exiting so model RAM returns to the OS", now - self.used)
+            if then is not None:
+                then()
+            return True
+        return False
 
-def coach_phrases(folder, silero):
+
+def _load_silero(silero):
+    from voice import vad
+
+    return vad.SileroVAD(silero)
+
+
+def coach_phrases(folder, silero, detector=None):
     """A maker of Phrases, or None when coach mode has to do without its model."""
     try:
-        from voice import vad
-
         decode = load_coach(folder)
         if decode is None:
             log.warning("no coach model, coach mode is read like any other utterance")
             return None
-        detector = vad.SileroVAD(silero)
+        detector = _load_silero(silero) if detector is None else detector
         decode(np.zeros(livewords.RATE, dtype=np.float32))
     except Exception:
         log.exception("the coach model did not load")
@@ -456,16 +524,14 @@ def coach_phrases(folder, silero):
     return phrases
 
 
-def japanese_readers(folder, silero, second_folder=None):
+def japanese_readers(folder, silero, second_folder=None, detector=None):
     """A maker of readers for speech known to be Japanese, or None without the model. The reader in second_folder
     may be missing."""
     try:
-        from voice import vad
-
         decode = load_coach(folder, "ja")
         if decode is None:
             return None
-        detector = vad.SileroVAD(silero)
+        detector = _load_silero(silero) if detector is None else detector
         decode(np.zeros(livewords.RATE, dtype=np.float32))
     except Exception:
         log.exception("the Japanese reader did not load")
@@ -486,12 +552,10 @@ def japanese_readers(folder, silero, second_folder=None):
     return reader
 
 
-def rereaders(silero):
+def rereaders(silero, detector=None):
     """A maker of Rereaders, or None without a speech detector."""
     try:
-        from voice import vad
-
-        detector = vad.SileroVAD(silero)
+        detector = _load_silero(silero) if detector is None else detector
     except Exception:
         log.exception("nothing is read again while he talks")
         return None
@@ -505,24 +569,54 @@ def rereaders(silero):
     return rereader
 
 
+def _leave(path, leave=os._exit):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    logging.shutdown()
+    leave(0)
+
+
+async def _reap_loop(svc, path, every=REAP_EVERY, leave=os._exit):
+    while True:
+        await asyncio.sleep(every)
+        svc.reap(then=lambda: _leave(path, leave))
+
+
 async def main(folder):
     began = time.monotonic()
-    recognizer = load(folder)
-    Utterance(recognizer).hear(np.zeros(livewords.RATE * 2, dtype=np.float32))
     silero = config.load_config()["silero_path"]
-    coach = coach_phrases(livewords.coach_model_dir(), silero)
-    japanese = japanese_readers(livewords.coach_model_dir(), silero, livewords.japanese_model_dir())
+    vad_slot = Lazy(lambda: _load_silero(silero))
+
+    def load_primary():
+        started = time.monotonic()
+        rec = load(folder)
+        Utterance(rec).hear(np.zeros(livewords.RATE * 2, dtype=np.float32))
+        log.info("loaded primary model in %.1f s", time.monotonic() - started)
+        return rec
+
+    svc = Server(
+        Lazy(load_primary),
+        Lazy(lambda: coach_phrases(livewords.coach_model_dir(), silero, vad_slot.get())),
+        Lazy(lambda: japanese_readers(livewords.coach_model_dir(), silero, livewords.japanese_model_dir(), vad_slot.get())),
+        Lazy(lambda: rereaders(silero, vad_slot.get())),
+    )
     path = livewords.socket_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     was = os.umask(0o177)
     try:
-        server = await asyncio.start_unix_server(Server(recognizer, coach, japanese, rereaders(silero)).serve, path=str(path))
+        server = await asyncio.start_unix_server(svc.serve, path=str(path))
     finally:
         os.umask(was)
-    log.info("ready in %.1f s", time.monotonic() - began)
-    async with server:
-        await server.serve_forever()
+    reaper = asyncio.create_task(_reap_loop(svc, path))
+    log.info("ready in %.1f s (lazy models, idle %.0f s)", time.monotonic() - began, svc.idle)
+    try:
+        async with server:
+            await server.serve_forever()
+    finally:
+        reaper.cancel()
 
 
 if __name__ == "__main__":

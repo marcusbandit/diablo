@@ -17,6 +17,7 @@ The engine is built from the official `kokoro` package and misaki; its loguru lo
 phonemizer's word count warnings and torch's load warnings are kept out of the journal.
 """
 
+import importlib.util
 import logging
 import threading
 import time
@@ -58,6 +59,12 @@ def _file(name):
         return hf_hub_download(repo_id=REPO, filename=name, local_files_only=True)
     except Exception:
         return hf_hub_download(repo_id=REPO, filename=name)
+
+
+def has_japanese():
+    """Whether the optional Japanese misaki reader packages are installed, checked without loading torch."""
+    return (importlib.util.find_spec("fugashi") is not None
+            and importlib.util.find_spec("unidic_lite") is not None)
 
 
 class Unavailable(RuntimeError):
@@ -279,7 +286,7 @@ class Client:
     def say(self, text, voice, speed=1.0):
         import json
 
-        response = self._post("/say", {"text": text, "voice": voice, "speed": float(speed or 1.0)}, 15.0)
+        response = self._post("/say", {"text": text, "voice": voice, "speed": float(speed or 1.0)}, 25.0)
         self.ready = True
         words = [tuple(w) for w in json.loads(response.headers.get("x-words") or "[]")]
         return response.content, words

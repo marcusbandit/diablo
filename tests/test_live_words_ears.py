@@ -317,6 +317,35 @@ class TestCoach(unittest.TestCase):
             plain = livewords_server.Server(mock.Mock()).utterance({"language": livewords.COACH, **asked})
             plain.stream.set_option.assert_called_with("language", language)
 
+    def test_lazy_models_load_only_when_used_and_reap_when_idle(self):
+        from voice import livewords_server
+
+        loaded = []
+        now = [100.0]
+        rec = mock.Mock()
+        coached = object()
+        srv = livewords_server.Server(
+            livewords_server.Lazy(lambda: loaded.append("primary") or rec),
+            coach=livewords_server.Lazy(lambda: loaded.append("coach") or (lambda: coached)),
+            japanese=livewords_server.Lazy(lambda: loaded.append("ja") or None),
+            idle=300.0,
+            clock=lambda: now[0],
+        )
+        self.assertEqual(loaded, [])
+        self.assertFalse(srv.has_models)
+        self.assertFalse(srv.reap())
+        srv._warm({})
+        self.assertEqual(loaded, ["primary"])
+        self.assertTrue(srv.has_models)
+        srv.open = 1
+        now[0] += 500.0
+        self.assertFalse(srv.reap())
+        srv.open = 0
+        exited = []
+        self.assertTrue(srv.reap(then=lambda: exited.append(True)))
+        self.assertEqual(exited, [True])
+        self.assertEqual(loaded, ["primary"])
+
 
 if __name__ == "__main__":
     unittest.main()
