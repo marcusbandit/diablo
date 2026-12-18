@@ -152,6 +152,12 @@ class SourcesCase(Base):
         self.assertIsNone(first)
         self.assertEqual(fetch.call_count, 1)
 
+    def test_the_first_read_comes_right_after_boot(self):
+        with mock.patch.object(upcoming.time, "monotonic", return_value=5.0), \
+                mock.patch.object(upcoming, "_read_rows", return_value=ROWS[:1]) as read:
+            self.assertEqual(upcoming._reminder_rows(), ROWS[:1])
+        self.assertEqual(read.call_count, 1)
+
     def test_no_feed_is_no_google(self):
         with mock.patch.dict("os.environ", {upcoming.FEED_KEY: ""}):
             self.assertIsNone(upcoming.from_google())
@@ -195,7 +201,7 @@ class SourcesCase(Base):
 
         with mock.patch.object(upcoming, "_read_rows", return_value=ROWS[:1]):
             upcoming._reminder_rows()
-        upcoming._rows.at = 0.0
+        upcoming._rows.at = time.monotonic() - upcoming.ROWS_S - 1
         with mock.patch.object(upcoming, "_read_rows", side_effect=slow):
             self.assertEqual(upcoming._reminder_rows(), ROWS[:1])
             gate.set()
@@ -214,7 +220,7 @@ class SourcesCase(Base):
 
         with mock.patch.object(upcoming, "_read_rows", return_value=ROWS[:1]):
             upcoming._reminder_rows()
-        upcoming._rows.at = 0.0
+        upcoming._rows.at = time.monotonic() - upcoming.ROWS_S - 1
         with mock.patch.object(upcoming, "_read_rows", side_effect=slow):
             upcoming._reminder_rows()
         upcoming.forget()

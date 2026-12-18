@@ -306,7 +306,7 @@ class Behind:
         self.wait_first = wait_first
         self.lock = threading.Lock()
         self.value = None
-        self.at = 0.0
+        self.at = None
         self.busy = False
         self.round = 0
 
@@ -327,7 +327,7 @@ class Behind:
     def get(self):
         with self.lock:
             have = self.value is not None
-            stale = time.monotonic() - self.at > self.seconds
+            stale = self.at is None or time.monotonic() - self.at > self.seconds
             here = stale and not have and self.wait_first
             behind = stale and not here and not self.busy
             if behind:
@@ -342,7 +342,7 @@ class Behind:
 
     def forget(self):
         with self.lock:
-            self.value, self.at, self.busy, self.round = None, 0.0, False, self.round + 1
+            self.value, self.at, self.busy, self.round = None, None, False, self.round + 1
 
 
 def _read_feed():
