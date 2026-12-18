@@ -1088,6 +1088,34 @@ export class Engine {
     return this.hub.japaneseWord(surface, reading, lemma).catch(() => null);
   }
 
+  /** The practice settings, or null while no hub answers. */
+  async practiceSettings(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceSettings().catch(() => null);
+  }
+
+  /** Changes practice settings; all of them as the hub now has them, or null when no hub took it. */
+  async setPracticeSettings(change: Record<string, unknown>): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    const out = await this.hub.setPracticeSettings(change).catch(() => null);
+    // The hub says nothing of a settings change unless it starts or ends a session, so every room that shows practice reads it
+    // again from here: a new language changes the room's title, its questions and its words.
+    if (out) this.set({ practiceTick: this.state.practiceTick + 1 });
+    return out;
+  }
+
+  /** Whether the hub put the word into practice. */
+  async addPracticeWord(word: string, reading: string, meaning: string): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.addPracticeWord(word, reading, meaning).catch(() => false);
+  }
+
+  /** The model reading or his own try of a practice line as a wav, or null when the hub has none. */
+  async practiceClip(which: "model" | "take", key: string, mora?: number): Promise<ArrayBuffer | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceClip(which, key, mora).catch(() => null);
+  }
+
   /** A line said in a persona's voice as a wav, or null when no voice answers. */
   async speech(text: string, persona: string | null): Promise<ArrayBuffer | null> {
     if (!this.hub || !this.token) return null;

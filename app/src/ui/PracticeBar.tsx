@@ -6,18 +6,23 @@ import { type Io, type IoKey, type Mic } from "../practiceIO";
 import { S } from "../strings";
 import { color, font, radius, space, state, type } from "../tokens";
 import { ArrowUp, MicLine, Speaker, Stop } from "./Icon";
+import { Tip } from "./Tip";
 
 const T = S.practice.io;
 
-function Switch({ label, on, can, icon, onPress }: { label: string; on: boolean; can: boolean; icon: (ink: string) => React.ReactNode; onPress: () => void }) {
+/** A switch that wears its state's colour when on (listening blue, speaking green) and is a quiet outline when off. */
+function Switch({ label, on, can, ink, icon, onPress }: { label: string; on: boolean; can: boolean; ink: string; icon: (ink: string) => React.ReactNode; onPress: () => void }) {
   return (
-    <Pressable
+    <Tip
       onPress={onPress}
       disabled={!can}
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: on, disabled: !can }}
-      style={({ pressed }) => ({
+      role="switch"
+      selected={on}
+      label={label}
+      tip={`${label}: ${on ? T.on : T.off}`}
+      tint={false}
+      below
+      style={({ pressed, hovered }) => ({
         minHeight: 44,
         flexDirection: "row",
         alignItems: "center",
@@ -26,28 +31,53 @@ function Switch({ label, on, can, icon, onPress }: { label: string; on: boolean;
         paddingRight: space(3.5),
         borderRadius: radius.control,
         borderWidth: 1.5,
-        borderColor: on ? state.listening : color.line,
-        backgroundColor: on || pressed ? color.press : "transparent",
+        borderColor: on ? ink : hovered ? color.hisLine : color.line,
+        backgroundColor: on ? `${ink}26` : pressed || hovered ? color.press : "transparent",
         opacity: can ? 1 : 0.4,
       })}
     >
-      <View>
-        {icon(on ? state.listening : color.dim)}
-        {on ? null : <View style={{ position: "absolute", left: 10, top: -1, width: 2, height: 24, borderRadius: 1, backgroundColor: color.dim, borderColor: color.bg, transform: [{ rotate: "-45deg" }] }} />}
-      </View>
+      {icon(on ? ink : color.sub)}
       <Text numberOfLines={1} style={{ color: on ? color.text : color.sub, fontFamily: font.medium, ...type.body }}>
         {label}
       </Text>
-    </Pressable>
+    </Tip>
   );
 }
 
 export function IoSwitches({ io, can, flip }: { io: Io; can: { say: boolean; hear: boolean }; flip: (key: IoKey) => void }) {
   return (
     <View style={{ flexDirection: "row", gap: space(2) }}>
-      <Switch label={T.listening} on={io.listening && can.say} can={can.say} icon={(ink) => <Speaker ink={ink} />} onPress={() => flip("listening")} />
-      <Switch label={T.speaking} on={io.speaking && can.hear} can={can.hear} icon={(ink) => <MicLine ink={ink} />} onPress={() => flip("speaking")} />
+      <Switch label={T.listening} on={io.listening && can.say} can={can.say} ink={state.listening} icon={(ink) => <Speaker ink={ink} />} onPress={() => flip("listening")} />
+      <Switch label={T.speaking} on={io.speaking && can.hear} can={can.hear} ink={state.speaking} icon={(ink) => <MicLine ink={ink} />} onPress={() => flip("speaking")} />
     </View>
+  );
+}
+
+/** A small button beside the field, with a dot in the colour its answer leads to: Hint yellow, Don't know red. */
+export function DotButton({ label, dot, tip, onPress, disabled }: { label: string; dot: string; tip?: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Tip
+      onPress={onPress}
+      disabled={disabled}
+      label={label}
+      tip={tip}
+      tint={false}
+      style={({ pressed, hovered }) => ({
+        height: ROUND,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: space(1.5),
+        paddingHorizontal: space(3),
+        borderRadius: ROUND / 2,
+        backgroundColor: pressed || hovered ? color.hisLine : color.press,
+        opacity: disabled ? 0.4 : 1,
+      })}
+    >
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} />
+      <Text numberOfLines={1} style={{ color: color.text, fontFamily: font.medium, ...type.sub }}>
+        {label}
+      </Text>
+    </Tip>
   );
 }
 
@@ -127,9 +157,13 @@ export type AnswerBarProps = {
   onCancel: () => void;
   lead: boolean;
   onFocused?: (on: boolean) => void;
+  /** Buttons that answer for him, in the bar's one row while nothing is typed. */
+  aside?: React.ReactNode;
+  /** Takes the field, so a key can put him there. */
+  field?: React.Ref<React.ComponentRef<typeof TextInput>>;
 };
 
-export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCancel, lead, onFocused }: AnswerBarProps) {
+export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCancel, lead, onFocused, aside, field }: AnswerBarProps) {
   const [focused, setFocused] = useState(false);
   useEffect(() => onFocused?.(focused), [focused, onFocused]);
   useEffect(() => () => onFocused?.(false), [onFocused]);
@@ -170,6 +204,7 @@ export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCa
       ) : (
         <View style={{ ...pill, backgroundColor: color.raised, borderColor: focused ? color.hisLine : color.line }}>
           <TextInput
+            ref={field}
             value={draft}
             onChangeText={onDraft}
             onSubmitEditing={onSend}
@@ -184,6 +219,7 @@ export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCa
             accessibilityLabel={S.practice.placeholder}
             style={{ flex: 1, minWidth: 0, height: ROUND, paddingHorizontal: space(3), paddingVertical: 0, color: color.text, fontFamily: font.regular, ...type.chat, lineHeight: undefined }}
           />
+          {aside && !draft ? <View style={{ flexDirection: "row", gap: space(1.5) }}>{aside}</View> : null}
           {mic.phase !== "off" ? (
             <Round label={T.micStart} onPress={onMic} disabled={mic.phase === "unavailable"} fill={lead && !draft ? color.text : color.press}>
               <MicLine ink={mic.phase === "unavailable" ? color.dim : lead && !draft ? color.bg : color.sub} />
@@ -199,20 +235,3 @@ export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCa
     </View>
   );
 }
-
-/** Answer or Ask: where the one field sends what is typed in it. */
-export function ModeSwitch({ ask, onChange }: { ask: boolean; onChange: (ask: boolean) => void }) {
-  const one = (on: boolean, label: string, mode: boolean) => (
-    <Pressable
-      key={label}
-      onPress={() => onChange(mode)}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on }}
-      style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: space(3.5), borderRadius: radius.control, backgroundColor: on ? color.text : "transparent" }}
-    >
-      <Text style={{ color: on ? color.bg : color.sub, fontFamily: on ? font.heavy : font.medium, ...type.body }}>{label}</Text>
-    </Pressable>
-  );
-  return <View style={{ flexDirection: "row", borderRadius: radius.control, backgroundColor: color.raised, padding: 0 }}>{[one(!ask, T.modeAnswer, false), one(ask, T.modeAsk, true)]}</View>;
-}
-

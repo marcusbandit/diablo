@@ -1,13 +1,16 @@
 /** Words in Japanese text the app can open: where they are, and what the hub knows of one. */
 
 import type { Piece } from "./furigana";
-import { readPitch, type Phrase } from "./practice";
+import { type Colour, COLOURS, readPitch, type Phrase } from "./practice";
 
 export type CutKind = "word" | "particle" | "mark";
 /** One word of a text, at and end counted in the code units a JavaScript string counts. */
 export type Cut = { at: number; end: number; surface: string; lemma: string; reading: string; kind: CutKind };
-/** What is known of a word when it is opened. meaning and pitch are null when the hub does not know them. */
-export type Detail = { surface: string; reading: string; lemma: string; meaning: string | null; pitch: Phrase[] | null };
+/** Where a word stands in his practice: its colour and how many of the days to green it has. */
+export type Standing = { colour: Colour; days: number; need: number };
+/** What is known of a word when it is opened. meaning and pitch are null when the hub does not know them; practice is null
+ * when the word is not one of his, and left out by a hub too old to say. */
+export type Detail = { surface: string; reading: string; lemma: string; meaning: string | null; pitch: Phrase[] | null; practice?: Standing | null };
 
 const JAPANESE = /[぀-ヿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ々]/;
 export const hasJapanese = (text: string) => JAPANESE.test(text);
@@ -38,7 +41,17 @@ export function readCuts(v: unknown, text: string): Cut[] {
 export function readDetail(v: unknown, of: Cut): Detail {
   const x = obj(v);
   const meaning = str(x?.meaning).trim();
-  return { surface: of.surface, reading: str(x?.reading) || of.reading, lemma: of.lemma, meaning: meaning || null, pitch: readPitch(x?.pitch) };
+  const out: Detail = { surface: of.surface, reading: str(x?.reading) || of.reading, lemma: of.lemma, meaning: meaning || null, pitch: readPitch(x?.pitch) };
+  if (x && "practice" in x) out.practice = readStanding(x.practice);
+  return out;
+}
+
+function readStanding(v: unknown): Standing | null {
+  const x = obj(v);
+  const colour = COLOURS.find((c) => c === x?.colour);
+  if (!x || !colour) return null;
+  const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0);
+  return { colour, days: count(x.days), need: count(x.need) };
 }
 
 export type Group = { cut: Cut | null; pieces: Piece[] };

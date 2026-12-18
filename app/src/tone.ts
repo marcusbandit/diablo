@@ -6,8 +6,9 @@ import type { Colour, Phrase } from "./practice";
 export type Point = [number, number];
 /** his holds up to three points per mora, [place in it, height]; held is how long each was; off the morae that went wrong. */
 export type TonePhrase = Phrase & { his: Point[][]; held: number[]; off: number[] };
-/** kind is what went wrong, "" when nothing did; result what came of a second try, whose first one is before. */
-export type Tone = { line: string; meaning: string; colour: Colour | null; kind: string; result: string; model: string; phrases: TonePhrase[]; before: Point[][][] };
+/** kind is what went wrong, "" when nothing did; result what came of a second try, whose first one is before. model is the key of
+ * the model reading (GET /v1/coach/model/{key}) and take that of his own try (GET /v1/coach/take/{key}), each "" when there is none. */
+export type Tone = { line: string; meaning: string; colour: Colour | null; kind: string; result: string; model: string; take: string; phrases: TonePhrase[]; before: Point[][][] };
 
 /** The runs of his voice over a phrase, x in morae: a mora without voice in it breaks the line. */
 export function runs(his: Point[][]): Point[][] {

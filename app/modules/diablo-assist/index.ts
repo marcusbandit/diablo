@@ -45,6 +45,7 @@ type Native = {
   aloudWaiting?(on: boolean): Promise<void>;
   aloudSay?(id: number, text: string, persona: string | null, asked: number): Promise<void>;
   aloudReplay?(text: string, persona: string | null): Promise<"played" | "stopped" | "failed">;
+  aloudClip?(path: string): Promise<"played" | "stopped" | "failed">;
   aloudStop?(): Promise<void>;
   aloudOff?(): Promise<void>;
   configure(hubs: string[], token: string | null): void;
@@ -97,6 +98,8 @@ export const assist = {
     waiting: (on: boolean) => void native?.aloudWaiting?.(on).catch(() => undefined),
     say: (reply: { id: number; text: string; persona: string | null; asked: number }) => void native?.aloudSay?.(reply.id, reply.text, reply.persona, reply.asked).catch(() => undefined),
     replay: (text: string, persona: string | null): Promise<"played" | "stopped" | "failed"> => native?.aloudReplay?.(text, persona).catch(() => "failed" as const) ?? Promise.resolve("failed" as const),
+    /** Plays a wav the hub serves at path, such as a practice recording, in the place of what is read now. */
+    clip: (path: string): Promise<"played" | "stopped" | "failed"> => native?.aloudClip?.(path).catch(() => "failed" as const) ?? Promise.resolve("failed" as const),
     stop: () => void native?.aloudStop?.().catch(() => undefined),
     /** Stops, and reads nothing more until a line is on its way again. */
     off: () => void native?.aloudOff?.().catch(() => undefined),

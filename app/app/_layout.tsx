@@ -20,6 +20,7 @@ import { TalkPane } from "../src/ui/TalkPane";
 import { useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
 import { WordPopupHost } from "../src/ui/Words";
+import { usePracticeSide } from "../src/practiceSide";
 import { loadDrafts } from "../src/useDraft";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
@@ -52,6 +53,7 @@ function Shell() {
   const path = usePathname();
   const room = ROOMS[path];
   const japanese = useEngine((s) => practiceSection(s.sections));
+  const practising = usePracticeSide();
   useEffect(() => where.follow(path), [path]);
   const mealTick = useEngine((s) => s.panelTick.meals ?? 0);
   useEffect(() => {
@@ -71,12 +73,16 @@ function Shell() {
         </View>
         {split && !whole ? (
           <Animated.View entering={FadeIn.duration(motion.glide)} style={{ flex: 1, minWidth: 0, backgroundColor: color.bg }}>
-            <TalkPane
-              band={path !== "/" && path !== "/talk"}
-              composer={!ownsField(path)}
-              section={path === "/practice" ? japanese : (room?.section ?? MAIN)}
-              placeholder={room ? S.talkAbout(room.name) : undefined}
-            />
+            {path === "/practice" && practising ? (
+              practising
+            ) : (
+              <TalkPane
+                band={path !== "/" && path !== "/talk"}
+                composer={!ownsField(path)}
+                section={path === "/practice" ? japanese : (room?.section ?? MAIN)}
+                placeholder={room ? S.talkAbout(room.name) : undefined}
+              />
+            )}
           </Animated.View>
         ) : null}
         <WordPopupHost />

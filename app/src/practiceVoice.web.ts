@@ -121,14 +121,19 @@ const reached = (text: string) => {
 };
 
 function say(text: string, persona: string | null): Promise<Played> {
+  return play(() => clipOf(text, persona), text);
+}
+
+/** Plays a wav once it is loaded, in place of whatever plays now. text is the line it says, when it is one the coach is to say. */
+function play(load: () => Promise<ArrayBuffer | null>, text = ""): Promise<Played> {
   stopSound();
   const mine = turn;
   const played = new Promise<Played>((done) => (over = done));
   const ended = (how: Played) => () => void (mine === turn && end(how));
   set(true);
-  void clipOf(text, persona).then((wav) => {
+  void load().then((wav) => {
     if (mine !== turn) return;
-    reached(text);
+    if (text) reached(text);
     if (!wav) return end("failed");
     url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
     const next = new Audio(url);
@@ -153,6 +158,7 @@ export const ears: Ears = {
     void say(text, persona);
   },
   replay,
+  clip: (which, key, mora) => play(() => engine.practiceClip(which, key, mora)),
   hush,
   saying: {
     subscribe: (fn) => {

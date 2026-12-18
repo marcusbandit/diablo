@@ -68,9 +68,28 @@ export class FakeCoach {
   at = 0;
   right = 0;
   missed = 0;
-  last: { right: number; missed: number } | null = null;
+  last: { right: number; missed: number; at?: number; seconds?: number; moved?: { word: string; reading: string; meaning: string; from: string; to: string }[] } | null = null;
   lines: { id: number; ts: number; role: string; text: string; verdict: string }[] = [];
   was: object | null = null;
+  /** How each answered question went, in order. */
+  results: string[] = [];
+  /** The planned number of questions, null for open ended. */
+  size: number | null = 10;
+  started = 0;
+  hinted = false;
+  moved: { word: string; reading: string; meaning: string; from: string; to: string }[] = [];
+  /** The active language profile, as GET /v1/coach names it; null leaves it out, as an older hub does. */
+  language: object | null = { code: "ja", name: "Japanese", pitch_standard: "Tokyo", reading_aid: "furigana" };
+  /** Words added from elsewhere (POST /v1/coach/words/add). */
+  added: { word: string; reading: string; meaning: string }[] = [];
+  settings = {
+    language: { value: "ja", options: [{ code: "ja", name: "Japanese" }, { code: "es", name: "Spanish" }] },
+    level: { value: 2, max: 5, samples: ["Good morning, sir.", "Good morning, sir. おはよう.", "おはよう, sir. The weather is fine.", "おはようございます. 天気がいいですね, sir.", "おはようございます. 今日はいい天気ですね.", "おはようございます。今日はいい天気ですね。散歩しましょうか。"] },
+    length: { value: 10, options: [5, 10, 15, 20, 0] },
+    kinds: { value: ["mean", "repeat", "say", "reply"], options: [{ id: "mean", name: "What it means" }, { id: "repeat", name: "Repeat after me" }, { id: "say", name: "Say it in Japanese" }, { id: "reply", name: "Answer in Japanese" }] },
+    coach: false,
+    mix: true,
+  };
   readonly items = [
     { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "A red one. 天気. Do you know what that means?", accept: ["weather"], colour: "red", after: "yellow", word: "天気", pitch: [phrase("て1 ん0 き0")] },
     { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "A yellow one. How do you say water, please?", accept: ["水をください", "みずをください"], colour: "yellow", after: "yellow", word: "水", pitch: [phrase("み0 ず1 を1 く1 だ1 さ1 い0")] },
@@ -79,11 +98,11 @@ export class FakeCoach {
     { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A red one. Say 駅はどこですか.", accept: ["駅はどこですか"], colour: "red", after: "red", word: "駅", pitch: null },
     { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"], colour: "", after: "", word: "", pitch: null },
     { kind: "repeat", line: "友達", reading: "ともだち", meaning: "friend", ask: "Your voice fell after も, but ともだち stays up to the end. Keep the last three kana on one level. Here it is once. 友達。 Now you.", accept: ["友達"], colour: "green", after: "green", word: "友達", pitch: [phrase("と0 も1 だ1 ち1")],
-      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "fall", result: "", model: "m1", phrases: FELL, before: null } },
+      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "fall", result: "", model: "m1", take: "t1", phrases: FELL, before: null } },
     { kind: "mean", line: "本", reading: "ほん", meaning: "book", ask: "ともだち stays up now. A green one. 本. What is it?", accept: ["book"], colour: "green", after: "green", word: "本", pitch: [phrase("ほ1 ん0")],
-      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "", result: "better", model: "", phrases: FLAT, before: FELL } },
+      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "", result: "better", model: "m1", take: "t2", phrases: FLAT, before: FELL } },
     { kind: "repeat", line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", ask: "Your voice stayed low in あした. Let it rise on し. Now you.", accept: ["京都は明日雨が降ります"], colour: "yellow", after: "yellow", word: "", pitch: null,
-      tone: { line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", colour: "yellow", kind: "early", result: "", model: "", phrases: WHOLE, before: null } },
+      tone: { line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", colour: "yellow", kind: "early", result: "", model: "m3", take: "t3", phrases: WHOLE, before: null } },
   ];
 
   words() {
@@ -126,33 +145,86 @@ export class FakeCoach {
     this.lines.push({ id: this.lines.length + 1, ts: Date.now() / 1000, role, text, verdict });
   }
 
+  /** The practice the way GET /v1/coach shows it. */
   view() {
     const it = this.item;
     const hidden = it.kind === "say";
     const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch, tone: ("tone" in it && it.tone) || null };
+    const language = this.language ? { language: this.language } : {};
     return this.on
-      ? { on: true, last: null, session: { id: 1, persona: "diablo", status: this.paused ? "paused" : "asking", right: this.right, missed: this.missed, item, was: this.was, lines: this.lines } }
-      : { on: false, last: this.last, session: null };
+      ? { on: true, last: null, ...language, session: { id: 1, persona: "diablo", status: this.paused ? "paused" : "asking", right: this.right, missed: this.missed, size: this.size, results: this.results, item, was: this.was, lines: this.lines } }
+      : { on: false, last: this.last, ...language, session: null };
+  }
+
+  /** Opens question at as if the ones before it were answered: right, with help, right, missed, and so on. */
+  jump(at: number) {
+    const pattern = ["right", "help", "right", "missed"];
+    Object.assign(this, { on: at >= 0, paused: false, at: Math.max(0, at), lines: [] });
+    this.results = Array.from({ length: Math.max(0, at) }, (_, i) => pattern[i % pattern.length]);
+    this.right = this.results.filter((r) => r !== "missed").length;
+    this.missed = this.results.length - this.right;
+    const was = at > 0 ? this.items[(at - 1) % this.items.length] : null;
+    this.was = was ? { line: was.line, meaning: was.meaning, right: true, colour: was.after, before: was.colour || "new", pitch: was.kind === "say" ? was.pitch : null } : null;
+    if (at < 0) {
+      Object.assign(this, { right: 7, missed: 3 });
+      this.end();
+    }
+  }
+
+  private end() {
+    this.last = { right: this.right, missed: this.missed, at: Date.now() / 1000 - 600, seconds: 7 * 60 + 30, moved: this.moved.length ? this.moved : [
+      { word: "天気", reading: "てんき", meaning: "weather", from: "red", to: "yellow" },
+      { word: "友達", reading: "ともだち", meaning: "friend", from: "yellow", to: "green" },
+      { word: "犬", reading: "いぬ", meaning: "dog", from: "new", to: "red" },
+    ] };
+    this.on = false;
+  }
+
+  /** The practice settings the way GET /v1/coach/settings shows them, after any change PUT made. */
+  setSettings(change: Record<string, unknown>) {
+    const s = this.settings;
+    if (typeof change.language === "string") s.language.value = change.language;
+    if (typeof change.level === "number") s.level.value = change.level;
+    if (typeof change.length === "number") s.length.value = change.length;
+    if (Array.isArray(change.kinds)) s.kinds.value = change.kinds.filter((k): k is string => typeof k === "string");
+    if (typeof change.coach === "boolean") s.coach = change.coach;
+    if (typeof change.mix === "boolean") s.mix = change.mix;
+    return s;
+  }
+
+  /** A word's practice standing for the word popup, null when it is not one of his. */
+  standing(surface: string) {
+    const by = this.words().words as Record<string, { word: string; days: number }[]>;
+    for (const colour of ["green", "yellow", "red", "new"]) {
+      const hit = by[colour].find((w) => w.word === surface);
+      if (hit) return { colour, days: hit.days, need: 3 };
+    }
+    return this.added.some((w) => w.word === surface) ? { colour: "new", days: 0, need: 3 } : null;
   }
 
   take(what: string, text: string) {
     if (what === "start") {
       if (this.paused) this.paused = false;
-      else Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [] });
+      else Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [], results: [], moved: [], started: Date.now() / 1000 });
       this.say("assistant", `With pleasure. ${this.item.ask}`);
     } else if (what === "stop") {
-      if (this.on) this.last = { right: this.right, missed: this.missed };
+      if (this.on) this.last = { right: this.right, missed: this.missed, at: Date.now() / 1000, seconds: Math.round(Date.now() / 1000 - this.started), moved: this.moved };
       this.on = false;
     } else if (/tokyo/i.test(text)) {
       return { reply: "", coach: null, other: true };
     } else if (/hint/i.test(text)) {
       this.say("user", text, "hint");
+      this.hinted = true;
       this.say("assistant", "You look up to see it.");
     } else {
       const good = this.item.accept.some((a) => a === text.toLowerCase().trim());
       this.say("user", text, good ? "right" : "give_up");
       const was = this.item;
-      this.was = { line: was.line, meaning: was.meaning, right: good, colour: good ? was.after : was.colour && "red", pitch: was.kind === "say" ? was.pitch : null };
+      const colour = good ? was.after : was.colour && "red";
+      this.was = { line: was.line, meaning: was.meaning, right: good, colour, before: was.colour, pitch: was.kind === "say" ? was.pitch : null };
+      if (was.colour && colour && was.colour !== colour) this.moved.push({ word: was.word || was.line, reading: was.reading, meaning: was.meaning, from: was.colour, to: colour });
+      this.results.push(good ? (this.hinted ? "help" : "right") : "missed");
+      this.hinted = false;
       this.at += 1;
       if (good) this.right += 1;
       else this.missed += 1;
@@ -280,6 +352,8 @@ export class FakeHub {
   reads: Record<string, number> = {};
   readsMissing = false;
   coach = new FakeCoach();
+  /** Each practice recording asked for, "model m1" or "take t1 2" with its mora. */
+  clipsAsked: string[] = [];
   /** What each practice call said of who heard the line. */
   answeredBy: unknown[] = [];
   wordsAsked: string[][] = [];
@@ -737,7 +811,7 @@ export class FakeHub {
     if (path === "/v1/japanese/word" && req.method === "POST") {
       const { surface, reading, lemma } = (await req.json()) as { surface: string; reading: string; lemma: string };
       this.wordAsked.push(surface);
-      return this.json(fakeWord(surface, reading, lemma));
+      return this.json({ ...fakeWord(surface, reading, lemma), practice: this.coach.standing(surface) ?? this.coach.standing(lemma) });
     }
     if (path === "/v1/stt" && req.method === "POST") {
       this.sttHeard.push({ bytes: (await req.arrayBuffer()).byteLength, caller: req.headers.get("x-stt-for") ?? "" });
@@ -750,6 +824,20 @@ export class FakeHub {
     }
     if (path === "/v1/coach") return this.json(this.coach.view());
     if (path === "/v1/coach/words") return this.json(this.coach.words());
+    if (path === "/v1/coach/words/add" && req.method === "POST") {
+      const { word, reading, meaning } = (await req.json()) as { word: string; reading: string; meaning: string };
+      this.coach.added.push({ word, reading: reading ?? "", meaning: meaning ?? "" });
+      return this.json({ ok: true, colour: "new" });
+    }
+    if (path === "/v1/coach/settings") {
+      if (req.method === "PUT") return this.json(this.coach.setSettings((await req.json()) as Record<string, unknown>));
+      return this.json(this.coach.settings);
+    }
+    const clip = path.match(/^\/v1\/coach\/(model|take)\/([^/]+)$/);
+    if (clip) {
+      this.clipsAsked.push(`${clip[1]} ${decodeURIComponent(clip[2])}${url.searchParams.has("mora") ? ` ${url.searchParams.get("mora")}` : ""}`);
+      return new Response(new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } });
+    }
     const coach = path.match(/^\/v1\/coach\/(start|stop|answer)$/);
     if (coach && req.method === "POST") {
       const body = (await req.json().catch(() => ({}))) as { text?: string; spoken?: unknown };
