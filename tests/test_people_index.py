@@ -342,3 +342,58 @@ def test_the_command_says_what_went_wrong(tmp_path, monkeypatch, capsys):
     assert out["unknown"] == "Nobody Example" and out["close"] == []
     assert cli.main(["scan"]) == 1
     assert "not installed" in json.loads(capsys.readouterr().out.strip().splitlines()[-1])["error"]
+
+
+def test_a_picture_that_breaks_the_index_does_not_stop_the_scan(index, roots, monkeypatch):
+    write(roots, "a.jpg", [RED])
+    write(roots, "b.jpg", [BLUE])
+    real = index.add
+
+    def add(data, source, ref, **kwargs):
+        if ref.endswith("a.jpg"):
+            raise RuntimeError("the model fell over")
+        return real(data, source, ref, **kwargs)
+
+    monkeypatch.setattr(index, "add", add)
+    counts = sources.scan(index, ("pictures",), log=lambda line: None)
+    assert counts["failed"] == 1 and counts["new"] == 1
+    assert sources.scan(index, ("pictures",), log=lambda line: None)["failed"] == 0
+
+
+def test_a_named_group_is_never_named_over(index, roots):
+    groups = scanned(index, roots)
+    index.name(groups["red"], "Alex Example")
+    index.name(groups["blue"], "Sam Sample")
+    with pytest.raises(ValueError):
+        index.name(groups["red"], "Sam Sample")
+    assert index.person("Alex Example") == groups["red"]
+
+
+def test_a_group_forgotten_by_another_process_takes_no_new_faces(index, roots, tmp_path):
+    groups = scanned(index, roots)
+    index.name(groups["red"], "Alex Example")
+    index.centroids()
+    other = indexlib.Index(tmp_path / "people", models=FakeModels())
+    other.forget_person("Alex Example")
+    other.close()
+    write(roots, "later.jpg", [RED], extra=7)
+    sources.scan(index, ("pictures",), log=lambda line: None)
+    orphans = index.db.execute("SELECT COUNT(*) FROM faces WHERE cluster NOT IN (SELECT id FROM clusters)").fetchone()[0]
+    assert orphans == 0 and index.status()["faces"] == 3
+
+
+def test_close_groups_are_joined_in_one_go(index):
+    for colour in (RED, RED, BLUE, BLUE):
+        cluster = index.new_cluster()
+        index.db.execute("INSERT INTO faces (photo, score, px, vector, cluster) VALUES ('p', 0.9, 100, ?, ?)",
+                         (identity(colour).astype(np.float32).tobytes(), cluster))
+    index.db.commit()
+    index.changed()
+    assert index.merge_close(block=1) == 2
+    assert len(index.centroids()) == 2
+
+
+def test_a_sent_picture_keeps_the_time_it_was_sent(index, roots):
+    scanned(index, roots)
+    out = index.photo_is(picture([GOLD]), "Sam Sample", "chat", "chat:" + "e" * 24, taken=1_700_000_000.0)
+    assert index.photo_of(out["photo"])["taken"] == 1_700_000_000.0

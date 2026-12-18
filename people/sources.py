@@ -71,14 +71,6 @@ def pictures(roots, exclude=()):
                 yield path, info.st_mtime, info.st_size
 
 
-def heic_ready():
-    try:
-        from pillow_heif import register_heif_opener
-    except ImportError:
-        return
-    register_heif_opener()
-
-
 def _get(url, token, timeout=30):
     request = urllib.request.Request(url, headers={"X-Diablo-Token": token})
     with urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context()) as response:
@@ -94,7 +86,6 @@ def scan(index, sources=("pictures", "chat"), limit=0, budget_s=0, log=None, fet
     """Indexes what is new. limit stops after that many new pictures, budget_s after that many seconds;
     the next scan goes on from there. The counts."""
     log = log or (lambda line: print(line, file=sys.stderr, flush=True))
-    heic_ready()
     conf = settings()
     started = now()
     counts = {"looked": 0, "new": 0, "faces": 0, "failed": 0, "chat": "off"}
@@ -114,7 +105,13 @@ def scan(index, sources=("pictures", "chat"), limit=0, budget_s=0, log=None, fet
             except OSError:
                 counts["failed"] += 1
                 continue
-            _, new = index.add(data, "pictures", path, path=path, mtime=mtime)
+            try:
+                _, new = index.add(data, "pictures", path, path=path, mtime=mtime)
+            except Exception as error:
+                index.failed("pictures", path, mtime, size, error)
+                log(f"could not index {path}: {type(error).__name__}")
+                counts["failed"] += 1
+                continue
             counts["new"] += 1
             counts["faces"] += len(new)
             if counts["new"] % 100 == 0:
@@ -130,10 +127,16 @@ def scan(index, sources=("pictures", "chat"), limit=0, budget_s=0, log=None, fet
                     ref = f"chat:{item['id']}"
                     counts["looked"] += 1
                     if not index.seen("chat", ref):
-                        data = fetch(f"{url}/v1/files/{urllib.parse.quote(str(item['id']))}", token)
-                        _, new = index.add(data, "chat", ref, mtime=float(item.get("created") or 0), keep_copy=True)
-                        counts["new"] += 1
-                        counts["faces"] += len(new)
+                        try:
+                            data = fetch(f"{url}/v1/files/{urllib.parse.quote(str(item['id']))}", token)
+                            _, new = index.add(data, "chat", ref, mtime=float(item.get("created") or 0), keep_copy=True)
+                        except Exception as error:
+                            index.failed("chat", ref, item.get("created"), item.get("size"), error)
+                            counts["failed"] += 1
+                            new = None
+                        if new is not None:
+                            counts["new"] += 1
+                            counts["faces"] += len(new)
                     index.set_meta("chat_since", str(float(item.get("created") or 0)))
                 counts["chat"] = "read"
             except (OSError, ValueError, KeyError) as error:

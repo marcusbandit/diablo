@@ -56,7 +56,7 @@ def run(args, index):
         if not data:
             return {"error": "no picture came in"}
         source = "chat" if args.ref.startswith("chat:") else "pictures"
-        out = index.photo_is(data, args.name, source, args.ref or f"sent:{indexlib.photo_id(data)}", args.face, args.alias)
+        out = index.photo_is(data, args.name, source, args.ref or f"sent:{indexlib.photo_id(data)}", args.face, args.alias, args.taken)
         if out.get("ask"):
             out["sheet"] = b64(index.montage(index.faces_of_photo(out["photo"])))
         return out
@@ -103,6 +103,7 @@ def parser():
     photo.add_argument("--file", default="-", help="the picture, - for stdin")
     photo.add_argument("--base64", action="store_true", help="the picture comes as base64 text")
     photo.add_argument("--ref", default="", help="where it came from, like chat:<file id>")
+    photo.add_argument("--taken", type=float, default=0.0, help="when it was taken or sent, as unix time")
     photo.add_argument("--face", type=int, help="which face, numbered left to right from 1")
     photo.add_argument("--alias", action="append", default=[])
     forget = sub.add_parser("forget-person", help="drop a person, their name and every face of theirs")

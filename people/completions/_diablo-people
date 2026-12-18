@@ -59,7 +59,7 @@ _diablo-people() {
       _arguments '1:other name:_diablo-people_names' ;;
     photo-is)
       _arguments '1:name:_diablo-people_names' '--file[the picture, - for stdin]:picture:_files' \
-        '--base64[the picture comes as base64 text]' '--ref[where it came from]:ref:' '--face[which face, from 1]:face:(1 2 3 4)' '*--alias[another name]:alias:' ;;
+        '--base64[the picture comes as base64 text]' '--taken[when it was taken or sent, unix time]:time:' '--ref[where it came from]:ref:' '--face[which face, from 1]:face:(1 2 3 4)' '*--alias[another name]:alias:' ;;
     forget-person)
       _arguments '1:name:_diablo-people_names' ;;
     forget-photo)

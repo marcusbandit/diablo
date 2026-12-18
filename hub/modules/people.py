@@ -181,7 +181,8 @@ def claim(conv, since, turn=None, now=None):
 
 def stored(data, name):
     record = files.save(data, name, "image/jpeg", device="people")
-    return {"kind": "image", "file": record["id"], "name": record["name"], "media_type": record["media_type"], "size": record["size"]}
+    return {"kind": "image", "file": record["id"], "name": record["name"], "media_type": record["media_type"],
+            "size": record["size"], "shown": True, "private": True}
 
 
 def _count(value, default, most):
@@ -259,7 +260,7 @@ def _picture(file_id):
         raise LookupError(f"no attached file {str(file_id)[:40]}")
     if not str(record.get("media_type") or "").startswith("image/"):
         raise LookupError(f"{record['name']} is not a picture")
-    return Path(record["path"]).read_bytes()
+    return Path(record["path"]).read_bytes(), float(record.get("created") or 0)
 
 
 def name(arguments):
@@ -272,11 +273,11 @@ def name(arguments):
         out = ask(["rename", person, arguments["new_name"]])
     elif arguments.get("file"):
         try:
-            data = _picture(str(arguments["file"]))
+            data, taken = _picture(str(arguments["file"]))
         except LookupError as error:
             return str(error)
         face = ["--face", int(arguments["face"])] if arguments.get("face") else []
-        out = ask(["photo-is", person, "--base64", "--ref", CHAT + str(arguments["file"]), *face, *extra],
+        out = ask(["photo-is", person, "--base64", "--ref", CHAT + str(arguments["file"]), "--taken", f"{taken:.0f}", *face, *extra],
                   stdin=base64.b64encode(data).decode("ascii"))
         if out.get("ask"):
             visual = stored(base64.b64decode(out["sheet"]), "faces.jpg")

@@ -190,6 +190,18 @@ async def send_commands(message, objects):
         await message.reply_text(card, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
+async def send_pictures(message, objects):
+    """The pictures a tool showed in the turn (people_show), sent as photos: Telegram draws no image block."""
+    for block in objects or []:
+        if not (isinstance(block, dict) and block.get("kind") == "image" and block.get("shown")):
+            continue
+        record = files.get(block.get("file"))
+        if record is None:
+            continue
+        with open(record["path"], "rb") as handle:
+            await message.reply_photo(handle, caption=str(block.get("caption") or "")[:200] or None)
+
+
 async def take_answer(message, text):
     """(the question this message answers, already recorded, or None; the note for the brain when a
     question is open and this message leaves it open). A message that does not answer leaves the
@@ -260,6 +272,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     db.add_message("telegram", "assistant", reply, meta)
     await send_long(message, reply)
     await send_commands(message, turn.objects)
+    await send_pictures(message, turn.objects)
     for block in turn.objects or []:
         if isinstance(block, dict) and block.get("kind") == "question":
             await send_question(message.chat_id, questions.get(block["id"]))

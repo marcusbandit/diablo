@@ -22,7 +22,7 @@ _diablo_people() {
   case "$prev" in
     --source) COMPREPLY=($(compgen -W $'all\npictures\nchat' -- "$cur")); return ;;
     --file) COMPREPLY=($(compgen -f -- "$cur")); return ;;
-    --limit|--budget|--count|--side|--least|--face|--ref|--alias) return ;;
+    --limit|--budget|--count|--side|--least|--face|--ref|--alias|--taken) return ;;
   esac
   case "$cmd" in
     scan) COMPREPLY=($(compgen -W $'--source\n--limit\n--budget' -- "$cur")) ;;
@@ -36,7 +36,7 @@ _diablo_people() {
       if [[ $COMP_CWORD -eq 2 ]]; then
         COMPREPLY=($(compgen -W "$(_diablo_people_list names)" -- "$cur"))
       else
-        COMPREPLY=($(compgen -W $'--file\n--base64\n--ref\n--face\n--alias' -- "$cur"))
+        COMPREPLY=($(compgen -W $'--file\n--base64\n--taken\n--ref\n--face\n--alias' -- "$cur"))
       fi ;;
     group|name)
       if [[ $COMP_CWORD -eq 2 ]]; then

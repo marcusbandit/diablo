@@ -319,7 +319,7 @@ def restore(line, text):
 
 
 def keep_visual(visual):
-    return not (isinstance(visual, dict) and str(visual.get("kind") or "") in PRIVATE_OBJECTS)
+    return not (isinstance(visual, dict) and (str(visual.get("kind") or "") in PRIVATE_OBJECTS or visual.get("private")))
 
 
 def scrub_reply(out):

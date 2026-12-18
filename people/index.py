@@ -73,6 +73,15 @@ def tidy(name):
     return " ".join(str(name or "").split())[:80]
 
 
+def heic_ready():
+    """Lets Pillow open the iPhone's HEIC pictures, when pillow-heif is installed."""
+    try:
+        from pillow_heif import register_heif_opener
+    except ImportError:
+        return
+    register_heif_opener()
+
+
 def photo_id(data):
     return hashlib.sha1(data).hexdigest()[:20]
 
@@ -118,6 +127,8 @@ class Index:
         self.db.executescript(SCHEMA)
         self.models = models if models is not None else facelib.Models(self.folder / "models")
         self._centroids = None
+        self._version = None
+        heic_ready()
 
     def close(self):
         self.db.close()
@@ -137,7 +148,11 @@ class Index:
         return np.stack([np.frombuffer(row["vector"], dtype=np.float32) for row in rows]) if rows else np.zeros((0, 512), np.float32)
 
     def centroids(self):
-        """{cluster: unit average face}, kept while a scan runs and rebuilt after any change."""
+        """{cluster: unit average face}, kept while a scan runs and rebuilt after any change, its own or
+        one another process made, such as a name or a forget from the hub."""
+        version = self.db.execute("PRAGMA data_version").fetchone()[0]
+        if version != self._version:
+            self._version, self._centroids = version, None
         if self._centroids is None:
             sums = {}
             for row in self.db.execute("SELECT cluster, vector FROM faces WHERE cluster IS NOT NULL"):
@@ -199,6 +214,9 @@ class Index:
         new = []
         for face in found:
             cluster, sim = self.nearest(face.vector)
+            if cluster is not None and self.db.execute("SELECT 1 FROM clusters WHERE id = ?", (cluster,)).fetchone() is None:
+                self.changed()
+                cluster, sim = self.nearest(face.vector)
             if cluster is None or sim < JOIN:
                 cluster = self.new_cluster()
             x1, y1, x2, y2 = face.box
@@ -215,6 +233,14 @@ class Index:
         self.db.commit()
         return pid, new
 
+    def failed(self, source, ref, mtime, size, error):
+        """A picture that could not be indexed: kept as seen until it changes, so it never stops a scan."""
+        self.db.rollback()
+        self.db.execute("INSERT OR REPLACE INTO refs (source, ref, mtime, size, photo) VALUES (?, ?, ?, ?, ?)",
+                        (source, ref, float(mtime or 0), int(size or 0), ""))
+        self.db.commit()
+        self.changed()
+
     def save_crop(self, face_id, image, box):
         x1, y1, x2, y2 = box
         pad = 0.25 * max(x2 - x1, y2 - y1)
@@ -223,40 +249,49 @@ class Index:
         crop = image.crop((int(cx - side / 2), int(cy - side / 2), int(cx + side / 2), int(cy + side / 2)))
         crop.resize((CROP_PX, CROP_PX), Image.BILINEAR).save(self.crop_path(face_id), "JPEG", quality=85)
 
-    def merge_close(self):
+    def merge_close(self, block=1024, passes=20):
         """Joins every unnamed group into the group, named or not, whose average face is close enough.
-        Two named people are never joined. The number of groups joined."""
+        Two named people are never joined. Each pass compares every group once, in blocks so memory
+        stays small, and joins the closest pairs it found; a group joins once a pass. The number joined."""
         joined = 0
-        while True:
+        for _ in range(passes):
             cents = self.centroids()
             named = {row["id"] for row in self.db.execute("SELECT id FROM clusters WHERE name IS NOT NULL")}
             ids = list(cents)
             if len(ids) < 2:
-                return joined
-            matrix = np.stack([cents[i] for i in ids])
-            sims = matrix @ matrix.T
-            np.fill_diagonal(sims, -1)
-            best = None
-            for a in range(len(ids)):
-                for b in np.argsort(-sims[a])[:3]:
-                    if sims[a, b] < MERGE or (ids[a] in named and ids[int(b)] in named):
-                        continue
-                    if best is None or sims[a, b] > best[0]:
-                        best = (sims[a, b], ids[a], ids[int(b)])
-            if best is None:
-                return joined
-            _, a, b = best
-            keep, gone = (b, a) if a not in named else (a, b)
-            self.move(gone, keep)
-            joined += 1
+                break
+            matrix = np.stack([cents[i] for i in ids]).astype(np.float32)
+            pairs = []
+            for first in range(0, len(ids), block):
+                sims = matrix[first:first + block] @ matrix.T
+                rows, cols = np.nonzero(sims >= MERGE)
+                for r, c in zip(rows, cols):
+                    a, b = first + int(r), int(c)
+                    if a < b and not (ids[a] in named and ids[b] in named):
+                        pairs.append((float(sims[r, c]), ids[a], ids[b]))
+            touched, merged = set(), 0
+            for _, a, b in sorted(pairs, reverse=True):
+                if a in touched or b in touched:
+                    continue
+                keep, gone = (b, a) if a not in named else (a, b)
+                self.move(gone, keep, commit=False)
+                touched.update((a, b))
+                merged += 1
+            self.db.commit()
+            self.changed()
+            joined += merged
+            if not merged:
+                break
+        return joined
 
-    def move(self, gone, keep):
+    def move(self, gone, keep, commit=True):
         self.db.execute("UPDATE faces SET cluster = ? WHERE cluster = ?", (keep, gone))
         self.db.execute("UPDATE aliases SET cluster = ? WHERE cluster = ?", (keep, gone))
         self.db.execute("DELETE FROM clusters WHERE id = ?", (gone,))
         self.db.execute("UPDATE clusters SET updated = ? WHERE id = ?", (time.time(), keep))
-        self.db.commit()
-        self.changed()
+        if commit:
+            self.db.commit()
+            self.changed()
 
     def drop_empty(self):
         self.db.execute("DELETE FROM clusters WHERE id NOT IN (SELECT DISTINCT cluster FROM faces WHERE cluster IS NOT NULL)")
@@ -314,13 +349,13 @@ class Index:
             existing = self.person(name)
         except Unknown:
             existing = None
+        current = self.db.execute("SELECT name FROM clusters WHERE id = ?", (cluster,)).fetchone()["name"]
+        if current and existing != cluster:
+            raise ValueError(f"that group is {current} already; rename them with a new name instead")
         if existing is not None and existing != cluster:
             self.move(cluster, existing)
             cluster = existing
         elif existing is None:
-            current = self.db.execute("SELECT name FROM clusters WHERE id = ?", (cluster,)).fetchone()["name"]
-            if current:
-                self.db.execute("INSERT OR REPLACE INTO aliases (key, alias, cluster) VALUES (?, ?, ?)", (key(current), current, cluster))
             self.db.execute("UPDATE clusters SET name = ?, updated = ? WHERE id = ?", (name, time.time(), cluster))
             self.db.commit()
         self.add_aliases(cluster, aliases)
@@ -347,12 +382,12 @@ class Index:
         self.db.commit()
         return gone
 
-    def photo_is(self, data, name, source, ref, face=None, aliases=()):
+    def photo_is(self, data, name, source, ref, face=None, aliases=(), taken=0.0):
         """He says a picture shows this person. Indexes it if it is new, then gives the person the face:
         the only one, the numbered one he picked, or the one that already looks most like them.
         The unnamed group that face was in comes along. Returns {"person"} or, when it cannot tell which
         face he means, {"ask": faces}."""
-        pid, _ = self.add(data, source, ref, keep_copy=source != "pictures")
+        pid, _ = self.add(data, source, ref, mtime=taken, keep_copy=source != "pictures")
         rows = self.faces_of_photo(pid)
         if not rows:
             return {"photo": pid, "faces": 0}

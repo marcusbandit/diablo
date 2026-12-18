@@ -125,21 +125,20 @@ def get(file_id):
     return record
 
 
-def images_since(since=0.0, most=500):
-    """The pictures in the store kept after since, oldest first, for the people index (docs/people.md)."""
-    folder = root()
-    if not folder.is_dir():
-        return []
-    found = []
-    for entry in folder.iterdir():
-        try:
-            record = json.loads((entry / RECORD).read_text())
-        except (OSError, ValueError):
-            continue
-        if (str(record.get("media_type") or "") in IMAGE_TYPES and float(record.get("created") or 0) > float(since)
-                and record.get("device") != "people" and (entry / record.get("name", "")).is_file()):
-            found.append({key: record.get(key) for key in ("id", "name", "size", "media_type", "created")})
-    return sorted(found, key=lambda r: float(r["created"] or 0))[:most]
+def sent_images(lines):
+    """The pictures he attached to his own lines, [(ts, attachments)] from db.attached_since, that the
+    store still holds, each once, with the time of the line, for the people index (docs/people.md).
+    Pictures the brain showed or a machine uploaded are never his photos, so they are not listed."""
+    found, seen = [], set()
+    for ts, attached in lines:
+        for item in attached:
+            record = get(item.get("id"))
+            if record is None or record["id"] in seen or record["media_type"] not in IMAGE_TYPES:
+                continue
+            seen.add(record["id"])
+            found.append({"id": record["id"], "name": record["name"], "size": record["size"],
+                          "media_type": record["media_type"], "created": float(ts)})
+    return found
 
 
 def public(record):
