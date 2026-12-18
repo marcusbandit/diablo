@@ -20,7 +20,7 @@ The night's nudges are kept in STATE, so a restart never sends a third. A nudge 
 when its answer comes late; one the phone refuses (notifications off) stops the nudges for that night.
 
 When something is planned for the morning (hub/upcoming.py), a nudge ends on it and on how much sleep it
-leaves, and the line that promises a late morning is never picked.
+leaves, and the line that promises a late morning is picked only when the morning is known to be free.
 
 Each answer is kept in STATE as front with when it came, so a due reminder at that hour is worded for the app
 in front (hub/reminderfit.py).
@@ -301,13 +301,14 @@ class Loop:
 
 
 def nudge_line(which, now, plan, rng=random):
-    """The nudge, ending on the morning's first plan when there is one."""
+    """The nudge, ending on the morning's first plan when there is one. A late morning is promised only when
+    the morning is known to be free: plan() gives "" for that and None when it could not tell."""
     try:
         morning = plan(now)
     except Exception:
         logger.exception("bedtime: reading the morning's plan failed")
-        morning = ""
-    choices = LINES[which] + (() if morning or which != "first" else LINES["free"])
+        morning = None
+    choices = LINES[which] + (LINES["free"] if morning == "" and which == "first" else ())
     return " ".join(part for part in (rng.choice(choices), morning) if part)
 
 

@@ -166,9 +166,9 @@ class LoopCase(unittest.TestCase):
             asyncio.run(loop.tick(moment))
 
     def test_a_planned_morning_ends_the_nudge_and_never_promises_a_late_one(self):
-        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        self.plan = "You have under 6 hours of sleep left before 08:15 this morning: Call the bank."
         for seed in range(12):
-            line = bedtime.nudge_line("first", ts(12, 3, 44), lambda now: self.plan, random.Random(seed))
+            line = bedtime.nudge_line("first", ts(12, 3, 20), lambda now: self.plan, random.Random(seed))
             self.assertTrue(line.endswith(self.plan), line)
             self.assertNotIn("eleven", line)
         fake = Phone(front(since=ts(12, 3, 0)))
@@ -176,14 +176,14 @@ class LoopCase(unittest.TestCase):
         self.assertTrue(fake.nudges()[0]["text"].endswith(self.plan))
 
     def test_a_free_morning_may_promise_a_late_one(self):
-        lines = {bedtime.nudge_line("first", ts(12, 3, 44), lambda now: "", random.Random(seed)) for seed in range(40)}
+        lines = {bedtime.nudge_line("first", ts(12, 3, 20), lambda now: "", random.Random(seed)) for seed in range(40)}
         self.assertEqual(lines, set(bedtime.LINES["first"] + bedtime.LINES["free"]))
 
     def test_a_failed_plan_read_still_nudges(self):
         def broken(now):
             raise RuntimeError("no store")
 
-        self.assertIn(bedtime.nudge_line("again", ts(12, 3, 44), broken, random.Random(1)), bedtime.LINES["again"])
+        self.assertIn(bedtime.nudge_line("again", ts(12, 3, 20), broken, random.Random(1)), bedtime.LINES["again"])
 
     def test_two_nudges_in_milims_voice_then_quiet(self):
         fake = Phone(front(since=ts(12, 3, 0)))

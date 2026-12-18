@@ -302,7 +302,7 @@ class DeliveryCase(Base):
         self.assertEqual(self.ask.calls, [])
 
     def test_a_bedtime_ping_ends_on_the_mornings_plan(self):
-        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        self.plan = "You have under 6 hours of sleep left before 08:15 this morning: Call the bank."
         duereminders.arrive(CLIENT, LIGHTS, now=NOON)
         send = mock.AsyncMock(return_value={"state": "done", "claimed": True})
         moment = reminderfit.scene("desk", dict(self.desk_extra), NO_PHONE)
@@ -312,14 +312,14 @@ class DeliveryCase(Base):
         self.assertEqual(self.entry()["text"], LIGHTS)
 
     def test_the_plan_needs_no_moment_and_comes_once(self):
-        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        self.plan = "You have under 6 hours of sleep left before 08:15 this morning: Call the bank."
         found = {"text": "Bedtime soon.", "said": "Bedtime soon.\n\nI shall remind you again tomorrow."}
         out = duereminders.delivered(found, found["said"], time.time(), lambda: reminderfit.scene("away", None, NO_PHONE))
         self.assertEqual(out, f"Bedtime soon. {self.plan}\n\nI shall remind you again tomorrow.")
         self.assertEqual(reminderfit.ahead(out, "Bedtime soon."), out)
 
     def test_a_reminder_not_about_sleep_gets_no_plan(self):
-        self.plan = "You have under 6 hours of sleep left before 09:45 this morning: Call the bank."
+        self.plan = "You have under 6 hours of sleep left before 08:15 this morning: Call the bank."
         self.assertEqual(reminderfit.ahead("Change the bed sheets.", "Change the bed sheets."), "Change the bed sheets.")
         self.assertEqual(reminderfit.ahead("Take the creatine.", "Take the creatine."), "Take the creatine.")
 

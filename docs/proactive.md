@@ -294,21 +294,27 @@ for that moment (hub/reminderfit.py); the stored text never changes.
 
 ### The morning's plan
 
-At 03:44 Diablo said going to bed around five would be fine, with a one-off reminder for an important call due
-at 09:45. Planned things are now in front of both personas on every turn, and in every word about sleep
-(hub/upcoming.py):
+Late at night Diablo said going to bed in an hour or two would be fine, with a one-off reminder for an
+important call due early that morning. Planned things are now in front of both personas on every turn, and
+in every word about sleep (hub/upcoming.py):
 
 - Every turn he writes or says carries an `[upcoming]` line: the one-off reminders, his Diablo calendar and,
-  with `DIABLO_CALENDAR_ICS` in the hub's local.env, the one-off events of his Google Calendar, over the next
-  `upcoming.horizon_h` (24) hours, each with its time and the time left. A repeating reminder (bedtime, wake,
-  the daily routine) is listed only when it is the very next thing, and a task never. Without the feed the
-  line says Google is not read, and the charter tells him to check it with the connector before talking
-  about sleep.
+  with `DIABLO_CALENDAR_ICS` in the hub's local.env, his Google Calendar, over the next `upcoming.horizon_h`
+  (24) hours, each with its time and the time left. A repeating reminder (bedtime, wake, the daily routine)
+  is listed only when it is the very next thing, and a task never. Daily and weekly Google repeats are
+  expanded with their exceptions and moved occurrences. A source that could not be read is named on the
+  line ("His reminders could not be read.", "His Google Calendar is not read here.", "Not every Google
+  event is listed."), so a failure never reads as a free morning, and the charter tells him to check that
+  source himself.
 - The charter's rule: before talking about sleep, bedtime, how late he can stay up or how much free time he
   has, say how long is left until the first thing on that line.
-- A reminder about going to bed ends on the first timed one-off thing within `upcoming.sleep_h` (12) hours
-  and the sleep it leaves ("You have under 6 hours of sleep left before 09:45 this morning: Call the bank."), after the
-  wording for the moment above. The bedtime nudge does the same and then never promises a late morning.
+- A reminder about going to bed ends on the first timed thing within `upcoming.sleep_h` (12) hours that is
+  not a repeating reminder, and the sleep it leaves ("You have under 6 hours of sleep left before 08:15
+  this morning: Call the bank."), after the wording for the moment above. The bedtime nudge does the same,
+  and promises a late morning only when the morning is known to be free.
+- Reminders are read at the first turn, again in the background every two minutes, and before the next
+  turn once a reminder tool wrote. The feed is read in the background every 15 minutes, and a feed over
+  4 MB is not used.
 - `upcoming.enabled` off drops the line and those words.
 
 ### Only when he is home
