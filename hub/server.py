@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
 from . import cues
 from . import streamer
 from . import visuals
@@ -1540,13 +1540,69 @@ async def coach_voice(request: Request, _: dict = Depends(require_token)):
     return {"ok": True}
 
 
-@app.get("/v1/coach/model/{key}")
-def coach_model(key: str, _: dict = Depends(require_token)):
-    """The line of a tone said right, a wav."""
-    sound = accent.sound(key)
+def _wav_or_404(sound, what):
     if sound is None:
-        raise HTTPException(status_code=404, detail="no such recording")
+        raise HTTPException(status_code=404, detail=what)
     return Response(content=sound, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v1/coach/model/{key}")
+def coach_model(key: str, mora: Optional[int] = None, _: dict = Depends(require_token)):
+    """The line of a tone said right, a wav, or with mora only that mora of it."""
+    if mora is not None:
+        return _wav_or_404(accent.model_mora(key, mora), "no such recording, or its morae are not known")
+    return _wav_or_404(accent.sound(key), "no such recording")
+
+
+@app.get("/v1/coach/take/{key}")
+def coach_take(key: str, mora: Optional[int] = None, _: dict = Depends(require_token)):
+    """His own try at the line of a tone, a wav kept in memory only until the session ends, or with mora only that mora of it."""
+    if mora is not None:
+        return _wav_or_404(accent.take_mora(key, mora), "no such take, or its morae are not known")
+    return _wav_or_404(accent.take(key), "no such take")
+
+
+class PracticeWordIn(BaseModel):
+    word: str = ""
+    reading: str = ""
+    meaning: str = ""
+
+
+@app.post("/v1/coach/words/add")
+def coach_word_add(body: PracticeWordIn, _: dict = Depends(require_token)):
+    """Puts a word he met in the chat into practice as a new word."""
+    try:
+        colour = coach.add_word(body.word, body.reading, body.meaning)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return {"ok": True, "colour": colour}
+
+
+class PracticeSettingsIn(BaseModel):
+    language: Optional[str] = None
+    level: Optional[int] = None
+    length: Optional[int] = None
+    kinds: Optional[list[str]] = None
+    coach: Optional[bool] = None
+    mix: Optional[bool] = None
+
+
+@app.get("/v1/coach/settings")
+def coach_settings(_: dict = Depends(require_token)):
+    """The practice settings with what each may be (hub/practice_settings.py)."""
+    return practice_settings.read()
+
+
+@app.put("/v1/coach/settings")
+def coach_settings_put(body: PracticeSettingsIn, _: dict = Depends(require_token)):
+    """Changes any of the practice settings, and answers them all. Turning the coach on starts a session, off ends it."""
+    try:
+        changes = practice_settings.check(body.model_dump(exclude_none=True))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=f"not a valid {error}") from None
+    if practice_settings.write(changes):
+        practice.start() if coach.coaching() else practice.stop(say=False)
+    return practice_settings.read()
 
 
 @app.post("/v1/coach/start")

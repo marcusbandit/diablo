@@ -17,6 +17,10 @@ def _no(word):
     return False
 
 
+def _as_written(word):
+    return word
+
+
 @dataclass(frozen=True)
 class Profile:
     code: str
@@ -27,12 +31,15 @@ class Profile:
     romanized_ok: bool = True
     reading_aid: str = ""
     scores_pronunciation: bool = False
+    pitch_standard: str | None = None
     levels: Callable[[], tuple] = tuple
+    level_samples: Callable[[], tuple] = tuple
     grammar: Callable[[], tuple] = tuple
     tokenize: Callable[[str], list] = _nothing
     readings: Callable[[str], list] = _nothing
     romanize: Callable[[str], str | None] = _none
     romanized: Callable[[str], bool] = _no
+    read: Callable[[str], str | None] = _as_written
     script: re.Pattern = field(init=False, repr=False, compare=False)
     run: re.Pattern = field(init=False, repr=False, compare=False)
 

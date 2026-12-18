@@ -87,6 +87,8 @@ DEFAULTS = {
     "japanese.accent": "on",
     "japanese.tutor": "fireworks|accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast|medium",
     "practice.language": "ja",
+    "practice.length": "0",
+    "practice.kinds": "",
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",

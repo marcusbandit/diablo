@@ -5,12 +5,16 @@ ears right after his line; practice says what that line was. Once both are here 
 which asks the service (accent/service.py) on the box that is always on, as this one has no room for it. When the
 service is away, slow or busy the clip is dropped and practice goes on as if it had never been: nothing is tried twice.
 
-A clip is never written down. It is in memory until it has been looked at or is CLIP_S old, whichever comes first. What stays is what was measured,
+A clip is never written down. It is in memory until it has been looked at or is CLIP_S old, whichever comes first. A clip that
+practice puts beside a tone stays in memory as his take for as long as a tone shows it (keep_take(), keep_only()), so a screen
+can play his try beside the line said right (GET /v1/coach/take/{key}); practice drops them all when its session ends
+(drop_takes()), and a clip of that session still on its way is not kept. What stays is what was measured,
 in japanese_said: the word, whether it was said right, what was off, and the drawing. A clip that gave no verdict leaves
 nothing. This history is apart from the cards and the colours: knowing a word and saying it well are two things."""
 
 import json
 import logging
+import secrets
 import threading
 import time
 from collections import OrderedDict, deque
@@ -31,12 +35,15 @@ WAITING = 4
 ASK_S = 12.0
 AWAY_S = 60.0
 MODELS = 6
+TAKES = 4
 RIGHT, OFF = "right", "off"
 AGAIN_S = (300.0, 20 * 3600.0)
 KEPT_DAYS = 120
 
 _lock = threading.Lock()
-_clips, _lines, _models = OrderedDict(), OrderedDict(), OrderedDict()
+_clips, _lines, _models, _takes = OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict()
+_model_times = {}
+_ended = deque(maxlen=8)
 _queue = deque()
 _work = {"thread": None, "away": 0.0}
 listener = {"tell": None}
@@ -136,8 +143,9 @@ def _look(job):
         _work["away"] = time.monotonic() + AWAY_S
         logger.warning("diablo-accent did not answer: %s", type(error).__name__)
         return
-    del audio
     if found and listener["tell"]:
+        job["clip"] = {"audio": audio, "times": found.get("times")}
+        del audio
         listener["tell"](job, contour, found)
 
 
@@ -150,6 +158,112 @@ def judge(audio, line, contour):
     response.raise_for_status()
     found = response.json()
     return found if isinstance(found, dict) and found.get("verdict") else None
+
+
+def keep_take(clip, session):
+    """Keeps a clip that was looked at as his take, in memory only, once practice puts it beside a tone, and returns its
+    key. A clip from a session that is over is not kept: "" then."""
+    if not clip or not clip.get("audio") or not session:
+        return ""
+    key = secrets.token_hex(6)
+    with _lock:
+        if session in _ended:
+            return ""
+        _takes[key] = {"audio": clip["audio"], "times": _timed(clip.get("times")), "session": session}
+    return key
+
+
+def keep_only(keys):
+    """Forgets every take no tone shows any more, then the oldest past TAKES."""
+    keys = {str(key) for key in keys if key}
+    with _lock:
+        for key in [key for key in _takes if key not in keys]:
+            del _takes[key]
+        while len(_takes) > TAKES:
+            _takes.popitem(last=False)
+
+
+def take(key):
+    """The wav of one of his takes, or None once it is gone."""
+    with _lock:
+        found = _takes.get(str(key or ""))
+        return found["audio"] if found else None
+
+
+def drop_takes(session=None):
+    """Forgets every take: the session they were from is over, and a clip of it still being looked at is not kept."""
+    with _lock:
+        _takes.clear()
+        if session:
+            _ended.append(session)
+
+
+def _timed(times):
+    """[[start, end], ...] in seconds as the service gave them, None in place of a span that does not make sense, or None
+    when they are missing altogether."""
+    try:
+        spans = list(times)
+    except TypeError:
+        return None
+    out = []
+    for span in spans:
+        try:
+            start, end = (float(at) for at in span)
+        except (TypeError, ValueError):
+            out.append(None)
+            continue
+        out.append([start, end] if 0 <= start < end else None)
+    return out if any(out) else None
+
+
+def _riff(sound):
+    """(fmt chunk, data) of a wav, any sample format, or None when it is not one."""
+    if len(sound) < 12 or sound[:4] != b"RIFF" or sound[8:12] != b"WAVE":
+        return None
+    at, fmt, data = 12, None, None
+    while at + 8 <= len(sound):
+        name, size = sound[at:at + 4], int.from_bytes(sound[at + 4:at + 8], "little")
+        body = sound[at + 8:at + 8 + size]
+        if name == b"fmt ":
+            fmt = body
+        elif name == b"data":
+            data = body
+        at += 8 + size + (size & 1)
+    return (fmt, data) if fmt and len(fmt) >= 16 and data is not None else None
+
+
+def mora(sound, times, index):
+    """The wav of one mora of a recording, from its times, or None when the times are not known or the mora is not there.
+    Cut over the raw data, so a float wav is cut the same as an integer one."""
+    if sound is None or not times or not 0 <= index < len(times) or not times[index]:
+        return None
+    found = _riff(sound)
+    if not found:
+        return None
+    fmt, data = found
+    rate, block = int.from_bytes(fmt[4:8], "little"), int.from_bytes(fmt[12:14], "little")
+    if not rate or not block:
+        return None
+    frames = len(data) // block
+    start, end = (min(frames, max(0, round(at * rate))) for at in times[index])
+    if end <= start:
+        return None
+    samples = data[start * block:end * block]
+    body = b"WAVE" + b"fmt " + len(fmt).to_bytes(4, "little") + fmt + (b"\0" if len(fmt) & 1 else b"") + b"data" + len(samples).to_bytes(4, "little") + samples
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+def take_mora(key, index):
+    """One mora of a take, or None."""
+    with _lock:
+        found = _takes.get(str(key or ""))
+    return mora(found["audio"], found["times"], index) if found else None
+
+
+def model_mora(key, index):
+    """One mora of the line said right, or None."""
+    with _lock:
+        return mora(_models.get(str(key or "")), _model_times.get(str(key or "")), index)
 
 
 def correct(line, contour):
@@ -165,10 +279,15 @@ def correct(line, contour):
             return ""
     except httpx.HTTPError:
         return ""
+    try:
+        times = _timed(json.loads(response.headers.get("x-times") or "null"))
+    except ValueError:
+        times = None
     with _lock:
         _models[key] = response.content
+        _model_times[key] = times
         while len(_models) > MODELS:
-            _models.popitem(last=False)
+            _model_times.pop(_models.popitem(last=False)[0], None)
     return key
 
 

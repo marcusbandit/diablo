@@ -259,14 +259,15 @@ class WordEndpointCase(Base):
                                    headers=HEADERS)
         self.assertEqual(out.status_code, 200)
         self.assertEqual(out.json(), {"surface": "天気", "reading": "てんき", "lemma": "天気", "meaning": "weather, the sky",
-                                      "pitch": RISE})
+                                      "pitch": RISE, "practice": {"colour": "new", "days": 0, "need": 3}})
         work.assert_not_called()
 
     def test_an_unknown_word_has_no_meaning_and_no_pitch(self):
         with mock.patch.object(pitch, "of", return_value=None), mock.patch.object(pitch, "work", return_value=1):
             out = self.client.post("/v1/japanese/word", json={"surface": "ぴょこ", "reading": "ぴょこ", "lemma": "ぴょこ"},
                                    headers=HEADERS)
-        self.assertEqual(out.json(), {"surface": "ぴょこ", "reading": "ぴょこ", "lemma": "ぴょこ", "meaning": None, "pitch": None})
+        self.assertEqual(out.json(), {"surface": "ぴょこ", "reading": "ぴょこ", "lemma": "ぴょこ", "meaning": None, "pitch": None,
+                                      "practice": None})
 
     def test_each_part_is_cut(self):
         with mock.patch.object(pitch, "of", return_value=None), mock.patch.object(pitch, "work") as work:

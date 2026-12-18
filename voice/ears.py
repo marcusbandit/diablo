@@ -1239,6 +1239,7 @@ def say_read(mic, speaker, cfg, detector, tap):
             return False
         job["taken"] = True
     try:
+        mouth.warm()
         voice_of(tl)
         speaker.reading = "whole" if all(kept.has(line, speaker.persona) for line in job["lines"]) else "part"
         return say_answer(mic, speaker, iter(job["lines"]), cfg, detector, tap, tl)
@@ -1286,6 +1287,7 @@ def tell_covered(cfg):
 
 def say_ready(mic, speaker, cfg, detector, tap):
     """_say_ready, with the voice given back afterwards to whoever he is talking to now."""
+    mouth.warm()
     try:
         return _say_ready(mic, speaker, cfg, detector, tap)
     finally:
@@ -4046,19 +4048,10 @@ def run():
     speaker.on_feeling = show_feeling
     # The cached lines for the current voice, the beat among them; missing ones are fetched once.
     phrases.start(settings.get, speaker, log)
-    # Every model a wake or a reply uses is loaded and run once before the mic opens, so
-    # nothing loads on the wake path, the first wake after a start included.
+    # Only the wake-path voiceprint warms at start; the CUDA mouth aligner and fallback Kokoro
+    # stay unloaded while idle and warm asynchronously on wake / fallback so idle VRAM stays at 0.
     warming = time.monotonic()
-    aligner = mouth.warm()
     voice_s = voiceid.warm()
-    live = settings.get()
-    try:
-        if str((live or {}).get("kokoro") or "on").strip().lower() not in ("off", "0", "false", "no"):
-            kokoro.warm([personas.kokoro_voice(live or {}, p, japanese=ja)
-                         for p in personas.PERSONAS for ja in (False, True)])
-    except Exception:
-        log.exception("could not start warming kokoro")
-    aligner.join(timeout=WARM_WAIT_S)
     log.info("warm in %.1f s (voiceprint %s), listening", time.monotonic() - warming,
              f"{voice_s:.1f} s" if voice_s is not None else "off")
     # No gap before a reply. With one, a cut that lands in the gap is cleared when the
@@ -4067,6 +4060,7 @@ def run():
     LIVE = live = ears_api.Live()
     speakers.Hold.recover()
     duck.DUCK.start()
+    atexit.register(mouth.close)
     atexit.register(duck.DUCK.stop)
     atexit.register(speakers.shutdown)
     signal.signal(signal.SIGTERM, stopped)
@@ -4883,6 +4877,8 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             detector.reset()
             continue
         log.info("wake %s %.3f, voice %s", word, score, f"{voice:.3f}" if voice is not None else "unchecked")
+        mouth.warm()
+        livewords.warm()
         speaker.cut_clips()
         # The fire lands `run` blocks after the name ended; the clock starts at the name.
         tl = timeline.Timeline("wake", start=stamp - max(run - 1, 0) * len(block) / wake.RATE)

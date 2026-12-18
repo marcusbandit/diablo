@@ -219,7 +219,12 @@ def judge(audio, contour, tools, accepted=None, strict=False):
         problems.append({"kind": "stress", "phrase": phrase, "mora": mora, "sure": 0.9})
     known = [one for one in phrases if one["verdict"] != NONE]
     verdict = OFF if problems else RIGHT if known and not doubt and all(one["verdict"] == RIGHT for one in phrases if one["accent"] is not None and len(one["his"]) > 1) else NONE
-    return {"verdict": verdict, "why": "" if verdict != NONE else "unsure", "phrases": phrases, "problems": problems, **measured}
+    return {"verdict": verdict, "why": "" if verdict != NONE else "unsure", "phrases": phrases, "problems": problems, "times": times(said), **measured}
+
+
+def times(said):
+    """[start, end] in seconds of the recording of every mora, in the order of the kana, so a screen can play one alone."""
+    return [[round(max(0.0, float(spans[0][1])), 3), round(max(0.0, float(spans[-1][2])), 3)] for _, spans in said]
 
 
 def _size(high, accent):
