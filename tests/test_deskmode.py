@@ -148,3 +148,18 @@ def test_a_broken_file_is_just_off():
     (None, "Done.", False)])
 def test_only_a_plain_done_needs_no_card(said, reply, plain):
     assert deskmode.plain_done(said, reply) is plain
+
+
+@pytest.mark.parametrize("reply", ["Done, sir.", "Opened.", "There you go!", "Right away, sir.", "It's done.", "開きました。"])
+def test_a_reply_that_only_says_it_was_done_stays_off_the_screen_during_computer_control(reply):
+    deskmode.set_live_message("Fourteen degrees and dry.", now=100)
+    deskmode.set_live_message(reply, now=101)
+    assert deskmode.read()["message"] is None
+
+
+@pytest.mark.parametrize("reply", [
+    "Fourteen degrees and dry until the evening.", "I couldn't find a Bluetooth page, sir.", "Done, but the mail had no subject.",
+    "Your next meeting is at three."])
+def test_an_answer_he_asked_for_is_kept_for_its_card(reply):
+    deskmode.set_live_message(reply, now=100)
+    assert deskmode.read()["message"] == {"text": reply, "at": 100}

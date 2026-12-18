@@ -1,33 +1,26 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-
-// The ring of a live session (voice/live.py, live.json): on the control his words are taken to mean, over every app and
-// under the pointer's reach. It slides while the guess changes, fills when the control is pressed, and turns yellow on
-// one that he has to press himself. Several that fit equally well get a ring and a number each.
 PanelWindow {
     id: overlay
 
     required property var style
-    // {box: [x, y, w, h] in Hyprland's global coordinates, state: "guess" | "pressed" | "hold"}, or null.
     property var ring: null
-    // The boxes of several that fit equally well, in the order of their numbers.
     property var ties: []
     property string persona: "diablo"
     property bool still: false
-    // Up all through a session, so the first ring does not wait for a window.
     property bool on: false
 
     readonly property int gap: 4
     readonly property var box: overlay.ring?.box ?? null
     readonly property string step: overlay.ring?.state ?? ""
     readonly property bool here: !!overlay.box && !!overlay.screen
-    // Where it is drawn, for Boxes.qml, or null while nothing is. The pulse grows it a little.
-    readonly property var area: mark.opacity > 0.01 && overlay.visible ? { x: mark.x - 6, y: mark.y - 6, w: mark.width + 12, h: mark.height + 12 } : null
+    readonly property var area: mark.opacity > 0.01 && overlay.visible ? { x: mark.x - 8, y: mark.y - 8, w: mark.width + 16, h: mark.height + 16 } : null
 
     function areas(): var {
-        const tied = overlay.ties.map(box => ({ x: box[0] - overlay.originX - 18, y: box[1] - overlay.originY - 18, w: box[2] + 28, h: box[3] + 28 }));
-        return overlay.area ? [overlay.area, ...tied] : tied;
+        const tied = overlay.ties.map(box => ({ x: box[0] - overlay.originX - 20, y: box[1] - overlay.originY - 20, w: box[2] + 30, h: box[3] + 30 }));
+        const yes = sayYes.opacity > 0.01 && overlay.visible ? [{ x: sayYes.x, y: sayYes.y, w: sayYes.width, h: sayYes.height }] : [];
+        return (overlay.area ? [overlay.area, ...tied] : tied).concat(yes);
     }
 
     readonly property real originX: overlay.screen?.x ?? 0
@@ -48,21 +41,20 @@ PanelWindow {
         right: true
     }
 
+    onStepChanged: if (overlay.step === "pressed" && !overlay.still) pop.restart()
+
     onBoxChanged: {
         if (unsure.running)
             unsure.restart();
         unsure.passed = false;
         if (!overlay.box)
             return;
-        // It slides from one control to the next, and comes up where it belongs when there was none.
         mark.sliding = mark.opacity > 0.01 && !overlay.still;
         mark.x = overlay.box[0] - overlay.originX - overlay.gap;
         mark.y = overlay.box[1] - overlay.originY - overlay.gap;
         mark.width = overlay.box[2] + 2 * overlay.gap;
         mark.height = overlay.box[3] + 2 * overlay.gap;
     }
-
-    // A guess nothing came of yet: it breathes, so he sees it is still being made out.
     Timer {
         id: unsure
 
@@ -87,28 +79,41 @@ PanelWindow {
             y: one.modelData[1] - overlay.originY - overlay.gap
             width: one.modelData[2] + 2 * overlay.gap
             height: one.modelData[3] + 2 * overlay.gap
+            readonly property color hue: overlay.style.speakerColor(overlay.persona)
+
             radius: Math.min(10, height / 2)
-            color: "transparent"
-            border.width: 2
-            border.color: overlay.style.speakerColor(overlay.persona)
+            color: Qt.rgba(one.hue.r, one.hue.g, one.hue.b, 0.1)
+            border.width: 2.5
+            border.color: one.hue
+            antialiasing: true
 
             Rectangle {
-                x: -13
-                y: -13
-                width: 26
-                height: 26
-                radius: 13
-                color: overlay.style.speakerColor(overlay.persona)
+                anchors.fill: parent
+                anchors.margins: -1.5
+                radius: parent.radius + 1.5
+                color: "transparent"
                 border.width: 1
-                border.color: Qt.rgba(0, 0, 0, 0.45)
+                border.color: Qt.rgba(0, 0, 0, 0.4)
+                antialiasing: true
+            }
+
+            Rectangle {
+                x: -15
+                y: -15
+                width: 30
+                height: 30
+                radius: 15
+                color: one.hue
+                border.width: 2
+                border.color: overlay.style.base
 
                 Text {
                     anchors.centerIn: parent
                     text: one.index + 1
                     color: overlay.style.emberText
                     font.family: overlay.style.family
-                    font.pixelSize: 16
-                    font.weight: Font.DemiBold
+                    font.pixelSize: 17
+                    font.weight: Font.Bold
                 }
             }
         }
@@ -123,7 +128,7 @@ PanelWindow {
 
         radius: Math.min(10, height / 2)
         color: Qt.rgba(mark.hue.r, mark.hue.g, mark.hue.b, overlay.step === "pressed" ? 0.34 : overlay.step === "hold" ? 0.12 : 0)
-        border.width: overlay.step === "guess" ? 2 : 3
+        border.width: overlay.step === "guess" ? 2 : 3.5
         border.color: mark.hue
         opacity: overlay.here ? mark.breath : 0
         antialiasing: true
@@ -144,8 +149,39 @@ PanelWindow {
             NumberAnimation { to: 0.45; duration: 560; easing.type: Easing.InOutSine }
             NumberAnimation { to: 1; duration: 560; easing.type: Easing.InOutSine }
         }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -5
+            radius: mark.radius + 5
+            color: "transparent"
+            border.width: 4
+            border.color: Qt.rgba(mark.hue.r, mark.hue.g, mark.hue.b, overlay.step === "guess" ? 0.14 : 0.24)
+            antialiasing: true
+        }
 
-        // A dark line on each side, so it reads on a light window and on one of its own colour.
+        Rectangle {
+            id: ripple
+
+            property real grow: 0
+
+            anchors.centerIn: parent
+            width: mark.width + 2 * ripple.grow
+            height: mark.height + 2 * ripple.grow
+            radius: mark.radius + ripple.grow
+            color: "transparent"
+            border.width: 2
+            border.color: mark.hue
+            opacity: 0
+            antialiasing: true
+
+            ParallelAnimation {
+                id: pop
+
+                NumberAnimation { target: ripple; property: "grow"; from: 0; to: 16; duration: 420; easing.type: Easing.OutCubic }
+                NumberAnimation { target: ripple; property: "opacity"; from: 0.8; to: 0; duration: 420; easing.type: Easing.OutCubic }
+            }
+        }
+
         Rectangle {
             anchors.fill: parent
             anchors.margins: -1
@@ -164,6 +200,77 @@ PanelWindow {
             border.width: 1
             border.color: Qt.rgba(0, 0, 0, 0.3)
             antialiasing: true
+        }
+    }
+    Rectangle {
+        id: sayYes
+
+        readonly property bool shown: overlay.here && overlay.step === "hold"
+        readonly property bool below: mark.y - height - 10 < 8
+
+        x: Math.max(8, Math.min(overlay.width - width - 8, mark.x + mark.width - width))
+        y: sayYes.below ? mark.y + mark.height + 10 : mark.y - height - 10
+        width: yesRow.implicitWidth + 26
+        height: 32
+        radius: 16
+        color: overlay.style.warn
+        border.width: 1
+        border.color: Qt.rgba(0, 0, 0, 0.35)
+        opacity: sayYes.shown ? 1 : 0
+        scale: sayYes.shown ? 1 : 0.9
+
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+        Behavior on scale { enabled: !overlay.still; NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+
+        Row {
+            id: yesRow
+
+            anchors.centerIn: parent
+            spacing: 8
+
+            Item {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 12
+                height: 16
+
+                Rectangle {
+                    x: 3
+                    y: 0
+                    width: 6
+                    height: 9
+                    radius: 3
+                    color: overlay.style.emberText
+                }
+
+                Rectangle {
+                    x: 1
+                    y: 5
+                    width: 10
+                    height: 6
+                    radius: 5
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: overlay.style.emberText
+                }
+
+                Rectangle {
+                    x: 5.25
+                    y: 11
+                    width: 1.5
+                    height: 4
+                    color: overlay.style.emberText
+                }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Say yes"
+                textFormat: Text.PlainText
+                color: overlay.style.emberText
+                font.family: overlay.style.family
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+            }
         }
     }
 }

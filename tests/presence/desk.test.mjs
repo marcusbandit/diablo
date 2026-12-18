@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const load = (file, names) => new Function(readFileSync(new URL(`../../presence/${file}`, import.meta.url), "utf8").replace(/^\.pragma library$/m, "") + `\nreturn { ${names} };`)();
-const Desk = load("desk.js", "on, isLiveMode, liveLabel, islandTakes, controlling, words, waits, cards, moves, hint, target");
+const Desk = load("desk.js", "on, isLiveMode, status, answer, readMs, islandTakes, controlling, waits, cards, moves, intro, target");
 const Place = load("place.js", "answerSpot");
 
 test("the field is there while the mode is on, held or not yet run out", () => {
@@ -20,16 +20,6 @@ test("it stays past the end while he is answered, and an end written down counts
     assert.equal(Desk.controlling(ranOut, 100, true, false), false);
     assert.equal(Desk.controlling(ranOut, 100, false, true), false);
     assert.equal(Desk.controlling({ held: false, until: 90, at: 90, line: null }, 100, true, true), false);
-});
-
-test("the words stay while they are worked on and go once done", () => {
-    const desk = (state, ago) => ({ at: 100 - ago, line: { text: "open this", state, at: 100 - ago } });
-    assert.equal(Desk.words(desk("live", 1), 100000, false), "open this");
-    assert.equal(Desk.words(desk("said", 30), 100000, true), "open this");
-    assert.equal(Desk.words(desk("said", 30), 100000, false), "");
-    assert.equal(Desk.words(desk("done", 1), 100000, false), "open this");
-    assert.equal(Desk.words(desk("done", 2), 100000, true), "");
-    assert.equal(Desk.words({ line: null }, 100000, true), "");
 });
 
 test("only the newest answer since the mode began shows, and whatever waits on him", () => {
@@ -81,38 +71,68 @@ test("an answer opens beside the cursor, on the side and the height with room", 
     assert.ok(Place.answerSpot({ x: 300, y: 10 }, 500, { w: 600, h: 400 }, 12).x >= 12);
 });
 
-test("the introduction has a short line for every step of it, and nothing for anything else", () => {
+test("the introduction has a short step for every step of it, and nothing for anything else", () => {
     const live = readFileSync(new URL("../../voice/live.py", import.meta.url), "utf8");
     const steps = [...live.match(/STEPS = \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map(found => found[1]);
     assert.ok(steps.length >= 3);
-    for (const step of steps)
-        assert.ok(Desk.hint(step).length > 5 && Desk.hint(step).length <= 48, step);
-    assert.equal(Desk.hint(null), "");
-    assert.equal(Desk.hint("toString"), "");
+    steps.forEach((step, i) => {
+        const got = Desk.intro(step);
+        assert.ok(got && got.title.length > 2 && got.title.length <= 24, step);
+        assert.ok(got.say.length >= 1 && got.say.every(said => said.length <= 24), step);
+        assert.equal(got.index, i, step);
+        assert.equal(got.count, steps.length, step);
+    });
+    assert.match(Desk.intro("type").title, /type/i);
+    assert.equal(Desk.intro(null), null);
+    assert.equal(Desk.intro("toString"), null);
 });
 
-test("the field names a target only when there is no place for a ring", () => {
+test("the field names a control on screen only when there is no place for a ring, and never quotes his words", () => {
     assert.equal(Desk.target(null), null);
     assert.equal(Desk.target({ box: [1, 2, 3, 4], name: "Sound", state: "guess" }), null);
     assert.equal(Desk.target({ box: null, name: "", state: "tie", ties: [[1, 2, 3, 4]] }), null);
-    assert.equal(Desk.target({ box: null, name: "Sound", state: "pressed" }).name, "Sound");
-    assert.equal(Desk.target({ box: null, name: "", state: "stuck" }).state, "hold");
-    assert.match(Desk.target({ box: null, name: "", state: "lost" }).name, /find/);
-    assert.match(Desk.target({ box: null, name: "", state: "shut" }).name, /type/);
-    assert.match(Desk.hint("type"), /type/);
-    assert.deepEqual({ ...Desk.target({ box: null, name: "printers", state: "seek" }) }, { name: "printers", state: "guess" });
-    assert.deepEqual({ ...Desk.target({ box: null, name: "no video playing", state: "failed" }) }, { name: "no video playing", state: "hold" });
-    assert.match(Desk.target({ box: null, name: "", state: "failed" }).name, /finish/i);
-    assert.deepEqual({ ...Desk.target({ box: null, name: "Rule: clap -> fullscreen", state: "notice" }) }, { name: "Rule: clap -> fullscreen", state: "guess" });
+    assert.deepEqual({ ...Desk.target({ box: null, name: "Sound", state: "pressed" }) }, { name: "Sound", state: "pressed" });
+    assert.equal(Desk.target({ box: null, name: "Send", state: "hold" }).state, "hold");
+    for (const state of ["seek", "notice", "failed", "stuck", "lost", "shut"])
+        assert.equal(Desk.target({ box: null, name: "scroll down to the printers please", state }), null, state);
 });
 
-test("live mode hides Diablo cards and formats listening, muted, queued, and silent messages", () => {
+test("the field says a short status and nothing he or they said", () => {
+    const on = ring => ({ on: true, ring });
+    const st = (desk, live, opts) => { const got = Desk.status(desk, live, opts); return `${got.tone}:${got.text}`; };
+    const words = "Rule: when I clap go fullscreen";
+    assert.equal(st({ live_mode: true }, {}), "listen:Listening");
+    assert.equal(st({ live_mode: true, hearing: true }, {}, { hearing: true }), "hear:Listening");
+    assert.equal(st({ live_mode: true, muted: true }, on({ state: "hold" })), "mute:Muted");
+    assert.equal(st({}, on({ box: [1, 2, 3, 4], state: "guess" })), "work:Working on it");
+    assert.equal(st({}, on({ box: [1, 2, 3, 4], state: "pressed" })), "ok:Done");
+    assert.equal(st({}, on({ box: [1, 2, 3, 4], state: "hold" })), "hold:Waiting for a yes");
+    assert.equal(st({}, on({ state: "tie", ties: [[1, 2, 3, 4]] })), "pick:Say a number");
+    assert.equal(st({}, on({ name: "printers", state: "seek" })), "work:Scrolling");
+    assert.equal(st({}, on({ name: words, state: "notice" })), "ok:Rule saved");
+    assert.equal(st({}, on({ name: "no video playing in the browser", state: "failed" })), "fail:Couldn't do that");
+    assert.match(st({}, on({ state: "stuck" })), /^fail:.*undo/);
+    assert.match(st({}, on({ state: "lost" })), /^fail:.*find/);
+    assert.match(st({}, on({ state: "shut" })), /^fail:.*type/);
+    assert.equal(st({}, { on: true, queued: 2 }), "work:Working on it");
+    assert.equal(Desk.status({}, { on: true, queued: 2 }).queued, 2);
+    assert.equal(st({}, { on: false, ring: { state: "hold", box: [1, 2, 3, 4] } }), "listen:Listening");
+    assert.equal(st({}, null, { busy: true }), "work:Working on it");
+    assert.equal(st({ live_mode: true, message: { text: "It is 14 degrees", at: 99 } }, {}), "listen:Listening");
+});
+
+test("an answer in live mode is a card that goes once it has been read", () => {
+    const desk = (text, at) => ({ live_mode: true, message: { text, at } });
+    assert.equal(Desk.answer({}, 100000), null);
+    assert.equal(Desk.answer(desk("It is fourteen degrees and dry.", 99), 100000).text, "It is fourteen degrees and dry.");
+    assert.equal(Desk.answer(desk("It is fourteen degrees and dry.", 80), 100000), null);
+    const long = "word ".repeat(80);
+    assert.ok(Desk.readMs(long) > Desk.readMs("short"));
+    assert.ok(Desk.readMs(long) <= 20000 && Desk.readMs("") >= 5000);
+});
+
+test("live mode keeps the hub's cards away", () => {
     assert.equal(Desk.isLiveMode({ live_mode: true, held: true }), true);
     assert.equal(Desk.isLiveMode({ held: true }), false);
-    assert.equal(Desk.liveLabel({ live_mode: true, muted: false }, {}, 100000), "Listening");
-    assert.equal(Desk.liveLabel({ live_mode: true, muted: true }, {}, 100000), "Muted");
-    assert.equal(Desk.liveLabel({ live_mode: true, muted: false }, { queued: 3 }, 100000), "Listening · 3 queued");
-    assert.equal(Desk.liveLabel({ live_mode: true, muted: false, message: { text: "Background task done", at: 95 } }, {}, 100000), "Background task done");
-    assert.equal(Desk.liveLabel({ live_mode: true, muted: false, message: { text: "Old message", at: 80 } }, {}, 100000), "Listening");
     assert.deepEqual(Desk.cards([{ id: "a", kind: "reply", at: 101 }], [], 100, 110, true), []);
 });

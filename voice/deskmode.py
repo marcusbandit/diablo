@@ -267,9 +267,18 @@ def set_live_hearing(hearing, now=None):
     return _change(change, now)
 
 
+def chatter(text):
+    """Whether an answer only says that something was done: during computer control that stays off the screen."""
+    text = " ".join(str(text or "").split())
+    return bool(text) and len(text) <= PLAIN_CHARS and not _TROUBLE.search(text) and bool(_ACK.match(text) or _ACK_JA.search(text))
+
+
 def set_live_message(text, now=None):
-    """Shows a silent text message in the live pill (never spoken aloud)."""
-    clean_text = " ".join(str(text or "").split())[:240]
+    """An answer during computer control, shown silently in a card under the field (never spoken aloud). A reply that
+    only says it was done is not shown."""
+    clean_text = " ".join(str(text or "").split())[:600]
+    if chatter(clean_text):
+        clean_text = ""
 
     def change(state, now):
         if not clean_text:

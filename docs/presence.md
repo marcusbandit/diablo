@@ -149,9 +149,13 @@ preview can load them; what needs Quickshell lives in `shell.qml` or a file load
 
 Told to do things on the computer, Diablo and Milim get out of the way. The orb, the words, the replies
 beside it and the working line are all gone, and one input field stands in for them (`Field.qml`): a
-pill at the top middle of the screen, where dictation's own comes, with a dot in purple for Diablo or
-pink for Milim and his words as he says them, the whole sentence corrected as it goes. It takes no
-clicks and no keys. When banditshell's island shows something in that place, the field goes below it.
+pill at the top middle of the screen, where dictation's own comes. It shows a short status and never
+his words or theirs: Listening (a dot in purple for Diablo or pink for Milim, bars while he is heard),
+Working on it (an orange spinner, with how many steps wait), Done and Rule saved (green), Waiting for a
+yes (yellow), Say a number (beside numbered rings), Scrolling, Muted (grey), and a failure in red:
+Couldn't do that, Can't undo that, Can't find that, Can't type there. The pill takes the colour of that
+status (`Desk.status`). Only the mic button of live mode takes clicks. When banditshell's island shows
+something in that place, the field goes below it.
 
 **It comes and goes by itself** (`voice/deskmode.py`). It starts with the first words of a line that
 gives the desktop an order ("open", "go to", "click", "scroll", a code rule), or when something was done on the
@@ -165,20 +169,30 @@ the last word of it was heard, or when its time is up. Only the newest one shows
 question or an approval stays until he answers it, with its choices to click. An answer's card lets the pointer
 through; a question's takes it.
 
+In live mode the hub's cards stay away. An answer to something he asked comes as a card under the field instead,
+headed with who says it in their colour, and goes once it has been read (`Desk.answer`, from `message` in
+control.json). A reply that only says it was done is not shown (`deskmode.chatter`).
+
 Nothing hidden is lost: his lines and the answers are in History. A line the desktop did at once is kept there too.
 
-State is in `~/.local/state/diablo/control.json`: `{held, until, since, persona, line: {id, text, state}}`.
-The ears and `diablo-hands` write it, `desk.js` reads it. The words go there straight from the live transcription on
-this computer.
+State is in `~/.local/state/diablo/control.json`: `{held, until, since, persona, line: {id, text, state}, live_mode,
+muted, hearing, message: {text, at}}`. The ears and `diablo-hands` write it, `desk.js` reads it. The words go there
+straight from the live transcription on this computer.
 
 ### The ring of a live session
 
 While a live session is on (docs/live-session.md) a ring stands on the control his words are taken to mean
-(`Ring.qml`, from `~/.local/state/diablo/live.json`, written by `voice/live.py`). It is thin while it is a guess and slides
-to the next one, breathes after a second without an answer, fills when the control is pressed, and is yellow on a
-control he has to press himself. When two or three controls fit equally well each gets a numbered ring. When a press
-can't be taken back, what he scrolls to is not there, or a field is not one to type into, the field says so for a moment. It is in the colour of who he talks to, lets every click through, and is in no capture. The first
-session shows a few lines in the empty field, one at a time, with something to say; each later step adds its own. `diablo-live intro` brings them back.
+(`Ring.qml`, from `~/.local/state/diablo/live.json`, written by `voice/live.py`), in always-on live mode and in a
+session run for an ordinary "Diablo, <order>" turn alike. It is thin while it is a guess and slides to the next one,
+breathes after a second without an answer, and fills with a ripple when the control is pressed. On a control that
+may send, delete or buy it turns yellow, thicker, breathes, and carries a "Say yes" chip: the press waits for his
+spoken yes. When two or three controls fit equally well each gets a ring and a numbered badge. A control whose app
+does not say where it is gets no ring; its name stands in a chip in the field instead. It is in the colour of who he
+talks to, lets every click through, and is in no capture.
+
+The first session shows the introduction in a card under the field, one step at a time: what it does, the words to
+say in a chip, and how far along it is. Each later version's new steps show the same way. `diablo-live intro`
+brings them back.
 `presence/preview/ringcheck.py` runs it offscreen.
 
 ### Screenshots without him
