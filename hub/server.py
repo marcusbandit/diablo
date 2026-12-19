@@ -26,7 +26,7 @@ from . import voicebook
 from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
-from . import cues
+from . import confirmwords, cues
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -1626,7 +1626,8 @@ async def coach_answer(body: PracticeIn, _: dict = Depends(require_token)):
     if not body.text.strip():
         raise HTTPException(status_code=400, detail="empty text")
     begun = time.monotonic()
-    found = await practice.take(body.text.strip(), body.source, body.client_id, item_id=body.item, heard=body.heard)
+    said = confirmwords.strip(body.text.strip()) if body.spoken else body.text.strip()
+    found = await practice.take(said, body.source, body.client_id, item_id=body.item, heard=body.heard)
     if found:
         practice.timed(body.spoken, begun, found)
     practice.ready()

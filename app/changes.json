@@ -1,4 +1,10 @@
 {
+  "0.78.0": [
+    "New Hands free switch for Japanese practice, on by default",
+    "Spoken answers send by themselves, with a moment to cancel",
+    "Say confirming to send now, never part of the answer",
+    "The screen stays on while a hands free session runs"
+  ],
   "0.77.0": [
     "Practice cards wear the word's colour, a dot per question",
     "A word moving up a colour gets its own chip",

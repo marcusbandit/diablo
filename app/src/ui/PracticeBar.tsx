@@ -5,7 +5,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, 
 import { type Io, type IoKey, type Mic } from "../practiceIO";
 import { S } from "../strings";
 import { color, font, radius, space, state, type } from "../tokens";
-import { ArrowUp, MicLine, Speaker, Stop } from "./Icon";
+import { ArrowUp, MicLine, Speaker, Stop, Wave } from "./Icon";
 import { Tip } from "./Tip";
 
 const T = S.practice.io;
@@ -46,9 +46,10 @@ function Switch({ label, on, can, ink, icon, onPress }: { label: string; on: boo
 
 export function IoSwitches({ io, can, flip }: { io: Io; can: { say: boolean; hear: boolean }; flip: (key: IoKey) => void }) {
   return (
-    <View style={{ flexDirection: "row", gap: space(2) }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
       <Switch label={T.listening} on={io.listening && can.say} can={can.say} ink={state.listening} icon={(ink) => <Speaker ink={ink} />} onPress={() => flip("listening")} />
       <Switch label={T.speaking} on={io.speaking && can.hear} can={can.hear} ink={state.speaking} icon={(ink) => <MicLine ink={ink} />} onPress={() => flip("speaking")} />
+      <Switch label={T.handsFree} on={io.handsFree && can.hear} can={can.hear} ink={state.thinking} icon={(ink) => <Wave ink={ink} />} onPress={() => flip("handsFree")} />
     </View>
   );
 }
@@ -161,9 +162,11 @@ export type AnswerBarProps = {
   aside?: React.ReactNode;
   /** Takes the field, so a key can put him there. */
   field?: React.Ref<React.ComponentRef<typeof TextInput>>;
+  /** A spoken answer written out and about to be sent: Cancel puts it in the field, Send now sends it. */
+  held?: { text: string; cancel: () => void; send: () => void } | null;
 };
 
-export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCancel, lead, onFocused, aside, field }: AnswerBarProps) {
+export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCancel, lead, onFocused, aside, field, held }: AnswerBarProps) {
   const [focused, setFocused] = useState(false);
   useEffect(() => onFocused?.(focused), [focused, onFocused]);
   useEffect(() => () => onFocused?.(false), [onFocused]);
@@ -179,7 +182,19 @@ export function AnswerBar({ draft, onDraft, onSend, busy, mic, said, onMic, onCa
           {note}
         </Text>
       ) : null}
-      {recording ? (
+      {held ? (
+        <View style={{ ...pill, backgroundColor: state.thinking, borderColor: state.thinking }}>
+          <Text accessibilityLiveRegion="polite" numberOfLines={4} style={{ flex: 1, minWidth: 0, paddingLeft: space(3), color: color.bg, fontFamily: font.medium, ...type.body }}>
+            {tailOf(held.text)}
+          </Text>
+          <Pressable onPress={held.cancel} accessibilityRole="button" hitSlop={space(1)} style={({ pressed }) => ({ height: ROUND, justifyContent: "center", paddingHorizontal: space(3), opacity: pressed ? 0.6 : 1 })}>
+            <Text style={{ color: color.bg, fontFamily: font.heavy, ...type.body }}>{T.micCancel}</Text>
+          </Pressable>
+          <Round label={T.micDone} onPress={held.send} fill={color.bg}>
+            <ArrowUp ink={state.thinking} />
+          </Round>
+        </View>
+      ) : recording ? (
         <View style={{ ...pill, backgroundColor: state.listening, borderColor: state.listening }}>
           <Breath />
           <Text accessibilityLiveRegion="polite" numberOfLines={4} style={{ flex: 1, minWidth: 0, color: color.bg, fontFamily: font.medium, ...type.body }}>

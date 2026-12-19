@@ -171,4 +171,5 @@ export const ears: Ears = {
   may: () => granted,
   woken: () => navigator.userActivation?.hasBeenActive !== false,
   hear,
+  awake: () => undefined,
 };

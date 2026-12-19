@@ -78,7 +78,7 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, cues, db, events, furigana, grammar, green, hearing, jev, lang as languages, models, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, grammar, green, hearing, jev, lang as languages, models, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
 from .lang import ja
 
 logger = logging.getLogger("diablo.hub.practice")
@@ -1794,6 +1794,7 @@ def _next_question(state, found, moving, now, rng, told=False):
 
 async def take(text, source="voice", client_id=None, now=None, rng=random, ask=None, named=False, item_id="", heard=()):
     """_take(), with the clip of his line sent to be looked at once it is known what the line was."""
+    text = confirmwords.strip(text) if source == "voice" else text
     fresh = answered(client_id) is None
     session, state = _open()
     item = state["item"] if state else None

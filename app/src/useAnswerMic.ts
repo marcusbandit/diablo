@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
 import { AUTO_WAIT_MS } from "./autoMic";
+import { endsConfirmed } from "./confirm";
 import { hearing, MIC_OFF, mic as step, type Mic } from "./practiceIO";
 import { ears, type Listen } from "./practiceVoice";
 import type { Asked, Spoken } from "./practiceVoice.types";
@@ -28,10 +29,10 @@ export type Said = "unheard" | "failed" | null;
 
 /**
  * His voice as an answer: a tap opens the microphone, it stays open through his pauses, a second tap sends
- * what he said. The coach is hushed first. onText gets the words once they are written down, with what heard
+ * what he said, or, hands free, saying that he confirms does. The coach is hushed first. onText gets the words once they are written down, with what heard
  * them. asked is the question that is open.
  */
-export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (text: string, spoken: Spoken | null) => void) {
+export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (text: string, spoken: Spoken | null) => void, handsFree = false) {
   const [now, send] = useReducer(step, speaking ? ({ phase: "ready" } as Mic) : MIC_OFF);
   const [said, setSaid] = useState<Said>(null);
   const live = useRef<Listen | null>(null);
@@ -39,6 +40,8 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
   const gone = useRef(false);
   const text = useRef(onText);
   text.current = onText;
+  const free = useRef(handsFree);
+  free.current = handsFree;
   const question = useRef(asked);
   question.current = asked;
   const phase = useRef(now.phase);
@@ -84,8 +87,15 @@ export function useAnswerMic(speaking: boolean, asked: Asked | null, onText: (te
     await quiet();
     if (mine !== wanted.current) return;
     ears.hush();
+    let sentAloud = false;
     live.current = ears.hear({
-      heard: (phase, heard) => send({ kind: "heard", phase, text: heard }),
+      heard: (phase, heard) => {
+        send({ kind: "heard", phase, text: heard });
+        if (phase === "listening" && free.current && !sentAloud && endsConfirmed(heard)) {
+          sentAloud = true;
+          live.current?.finish();
+        }
+      },
       done: (words, why, spoken) => {
         live.current = null;
         send({ kind: "finished" });

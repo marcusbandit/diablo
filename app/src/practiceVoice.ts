@@ -63,4 +63,5 @@ export const ears: Ears = {
   may: () => assist.status().mic,
   woken: () => true,
   hear,
+  awake: (on) => assist.screen.keepOn(on),
 };
