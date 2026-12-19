@@ -370,3 +370,33 @@ look decided. The phone needs Usage access, and notification access, which keeps
 the app's Bedtime introduction asks for whichever is missing (Settings, Bedtime nudge). A nudge the phone
 claimed counts even when its answer comes late, and one it refuses (notifications off) ends that night's nudges.
 
+
+## Waking up and sleeping
+
+hub/wakeup.py wakes him only when he is asleep and has slept enough, holds reminders while he sleeps, and
+switches the lamps off once he has fallen asleep with them on. Only the main hub runs it.
+
+His watch's nights reach the hub hours after he wakes (Fitbit writes a night into Health Connect once it is
+over), so they cannot say he sleeps right now. A look reads the live signs instead, every `wake.look_min`
+(10) minutes from `wake.night_from` (21:00), every `wake.recheck_min` (5) from the wake time on:
+
+- Up: his phone's screen on (op `front`), a line he said or typed, the desk moving, steps, the end of a
+  night the watch recorded, a lamp switched on again after the routine switched it off.
+- Asleep: at home (hub/athome.py), the phone answered with its screen off, and no sign for
+  `wake.still_min` (45) minutes. He has slept since the last sign.
+- Unknown: the phone did not answer, home cannot be told, or no sign of him for a day. Unknown never
+  wakes him and never holds a reminder; it is logged.
+
+The morning starts at `wake.time`, or when it is empty at his daily reminder that tells him to get up,
+else 11:00. Up already: nothing is said, and the morning is kept as woken on his own. Asleep after
+`wake.min_sleep_h` (7.5) hours, or at `wake.latest` (14:00) whatever he slept: the lamps come on warm and
+low and grow brighter at each look. `wake.escalate_min` (15) minutes later, still asleep, the phone opens
+`wake.playlist` (a link or a phone recipe's name) and presses play; without one it sets an alarm a minute
+ahead, and when the phone cannot open screens, a notification.
+
+Reminders that reach `POST /v1/notify` go through it first. The reminder to get up is the routine's: up on
+his own, it is dropped; asleep or being woken, it waits until he is up. Any other reminder that comes due
+while he is asleep at home waits too (`wake.hold_reminders`) and goes out once he is not, with its own
+client id. From `wake.night_from` to the wake time, asleep at home with a lamp on, every lamp goes off
+(`wake.lights_off`). The night, the held reminders and the last 30 mornings are in
+`~/.local/state/diablo/wake.json`. `wake.routine` off stops all of it and lets the held ones out.
