@@ -36,13 +36,21 @@ class TestCaughtBeside(unittest.TestCase):
 
     def test_his_line_is_his_own_message_and_the_caught_one_rides_beside_it(self):
         said = "What was the last thing you heard?"
-        out, ask = self.chat(said, client_id="c1", cut_off=CAUGHT)
+        out, ask = self.chat(said, client_id="c1", caught=CAUGHT)
         self.assertEqual(ask.call_args.args[1], said)
         self.assertEqual(db.get_message(out["user_id"])["text"], said)
         note = next(n for n in ask.call_args.kwargs["notes"] if "crashed" in n)
         self.assertIn(CAUGHT, note)
         self.assertIn("answer it on its own", note)
         self.assertIn("tell him from this", note)
+
+    def test_no_quick_path_takes_it_so_the_caught_words_reach_the_brain(self):
+        quick = mock.AsyncMock(return_value={"reply": "Thread started.", "backend": "quick"})
+        with mock.patch.object(server, "new_thread_turn", quick), mock.patch.object(server, "reminder_turn", quick), \
+                mock.patch.object(server, "finish_turn", quick), mock.patch.object(server, "put_off_turn", quick):
+            _, ask = self.chat("Start a new thread in the diablo repo", client_id="c3", caught=CAUGHT)
+        quick.assert_not_called()
+        self.assertTrue(any(CAUGHT in n for n in ask.call_args.kwargs["notes"]))
 
     def test_without_a_crash_there_is_no_such_note(self):
         _, ask = self.chat("What time is it?", client_id="c2")
@@ -79,7 +87,7 @@ class TestOwnScope(unittest.TestCase):
 
     def test_a_helper_the_ears_start_gets_a_cap_of_its_own(self):
         inside = self.cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/diablo-ears.service\n")
-        with mock.patch.object(state.shutil, "which", return_value="/usr/bin/systemd-run"):
+        with mock.patch.object(state.shutil, "which", return_value="/usr/bin/systemd-run"), mock.patch.object(state, "scopes_work", return_value=True):
             command = state.own_scope(["python", "-m", "voice.mouth", "--worker"], "diablo-mouth", "1800M", cgroup=inside)
         self.assertEqual(command[:3], ["systemd-run", "--user", "--scope"])
         self.assertIn("MemoryMax=1800M", command)
@@ -95,3 +103,12 @@ class TestOwnScope(unittest.TestCase):
         inside = self.cgroup("0::/app.slice/diablo-ears.service\n")
         with mock.patch.object(state.shutil, "which", return_value=None):
             self.assertEqual(state.own_scope(["python", "x"], "diablo-live", "1500M", cgroup=inside), ["python", "x"])
+
+    def test_a_systemd_run_that_cannot_make_a_scope_starts_it_plainly(self):
+        inside = self.cgroup("0::/app.slice/diablo-ears.service\n")
+        refused = mock.Mock(returncode=1)
+        with mock.patch.object(state.shutil, "which", return_value="/usr/bin/systemd-run"), \
+                mock.patch.object(state.subprocess, "run", return_value=refused) as probe, mock.patch.dict(state._scopes, clear=True):
+            self.assertEqual(state.own_scope(["python", "x"], "diablo-live", "1500M", cgroup=inside), ["python", "x"])
+            self.assertEqual(state.own_scope(["python", "y"], "diablo-mouth", "1800M", cgroup=inside), ["python", "y"])
+        self.assertEqual(probe.call_count, 1)

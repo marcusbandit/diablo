@@ -153,7 +153,7 @@ readable by his user alone and gone when he logs out. Without it nothing is kept
   no answer.
 - Anything else he says is a message of its own and gets an answer of its own: a question ("what was the last thing you
   heard?"), a new request, or a new wake that ends in "go on with it". The caught words go to the hub beside it
-  (`cut_off` on `/v1/chat`) and the brain gets them in a note (`followup.caught_note`), so it can say what it caught,
+  (`caught` on `/v1/chat`, which no quick path takes) and the brain gets them in a note (`followup.caught_note`), so it can say what it caught,
   carry the line out when he says so, or ask. Nothing is ever glued onto the end of the cut off line (2026-12-19).
 - A dictation is typed instead, only on a yes. On a locked screen it is not typed and goes on waiting. Once he asks for
   something else a dictation is let go and only the card stays.
@@ -192,7 +192,7 @@ worker and then the ears. Every ears crash from 2026-12-11 to 2026-12-19 but one
 of their own (`state.own_scope`: `diablo-mouth-*` 1800M, `diablo-live-*` 1500M, no swap), so they no longer count against
 the ears. They also give way (`state.give_way`, oom_score_adj 1000), and the unit has `OOMPolicy=continue`, so a helper
 killed for memory never stops the ears. The mouth follows loudness until its worker is back, and a live session that dies
-ends on its own. Both end when the ears' pipe closes, so no scope outlives the ears.
+ends on its own. Both end once they read the end of the ears' pipe, which takes a live session a few seconds to wrap up.
 
 `MemoryPeak` is no measure of this. Loading the mouth model reads a 1.2 GB file, and the kernel counts that file's cache
 to the ears until something else wants the memory, so the peak after a start is anywhere from 1500 MB to the cap itself. Cache

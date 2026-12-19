@@ -853,7 +853,7 @@ def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), m
 
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
-        on_expect=None, on_intro=None, client_id=None, answering=None, practised="", heard=(), on_cover=None, continues=None, cut_off=""):
+        on_expect=None, on_intro=None, client_id=None, answering=None, practised="", heard=(), on_cover=None, continues=None, caught_line=""):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -866,7 +866,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the hub gives the intro line it is writing to arrive. on_cover gets the client ids of the answers not
     said yet that this one takes the place of. practised is the id of the practice question
     the line answers (voice/practice.py), and heard every way that line was written down. continues is the
-    client id of the line this one goes straight on from (voice/goeson.py), and cut_off what was caught of a line a crash
+    client id of the line this one goes straight on from (voice/goeson.py), and caught_line what was caught of a line a crash
     cut off, never answered, which the hub hands the brain beside this one."""
     import base64
 
@@ -882,8 +882,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         body["answering"] = answering_body(answering)
     if continues:
         body["continues"] = continues
-    if cut_off:
-        body["cut_off"] = cut_off
+    if caught_line:
+        body["caught"] = caught_line
     if practised:
         body["practice"] = practised
         if heard:
@@ -2125,7 +2125,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         found = ask(cfg, text, context, shot, desktop, client_id=client_id,
                     **({"answering": answering} if answering else {}),
                     **({"continues": continues} if continues else {}),
-                    **({"cut_off": beside} if beside else {}),
+                    **({"caught_line": beside} if beside else {}),
                     **({"practised": practised, "heard": readings} if practised else {}),
                     on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
@@ -2137,6 +2137,8 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     except (httpx.HTTPError, ValueError) as error:
         log.warning("hub chat failed: %s", error)
         caught.handled(client_id)
+        if beside:
+            hold_cut_again(beside)
         if on_cover is not None:
             on_cover([])
         if fits():
@@ -2996,7 +2998,10 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             set_state("asleep")
             return False
         if beside:
+            # Taken now: a quick path that handles his line lets the cut off one go, as any other request does, and on
+            # the way to the hub it goes along with his line.
             tl.note(cut_off_beside=beside)
+            tl.live.caught.also.extend(take_cut(card=False))
         else:
             tl.note(cut_off=True)
             if kind == "dictation":
@@ -3067,9 +3072,6 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     context, shot = seen.get()
     if not in_loop:
         listen_on(cfg, vad, heard, own, tl)
-    if beside:
-        # The cut off line goes to the hub with this one, so it is never lost and never answered twice.
-        tl.live.caught.also.extend(take_cut(card=False))
     silent = deskmode.is_action_order(text) and answer_to is None and not beside
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, seen.desktop, tl, say,
                                                           None if silent else beat_for(speaker, cfg, tl), say.working,
@@ -4376,6 +4378,8 @@ def cut_line(text, answer_to):
         let_go_cut()
         return None
     if typed:
+        if not request and asks_back(words):
+            return text, kind, held
         if not request and (doubtful(words) or SAYS_YES.match(words)):
             return "", kind, ""
         # He was asked whether to type it, not for the rest of it.
@@ -4396,6 +4400,20 @@ ASKS_BACK = re.compile(r"^\W*(?:(?:so|and|but|ok(?:ay)?|well|i mean|wait|sorry|h
 def asks_back(words):
     """Whether a line asks him something back: a question mark anywhere, or a question word to open it."""
     return "?" in words or bool(ASKS_BACK.match(words))
+
+
+def hold_cut_again(text):
+    """The hub never got the line that carried the cut off one: it waits for his word again, as it did before."""
+    with _cut_lock:
+        if CUT["text"]:
+            return
+        CUT["n"] += 1
+        CUT.update(text=text, kind="wake", question=_plain(CUT_SAY["ask"]), told=True, lines=[])
+        n = CUT["n"]
+    presence.show(CUT_SAY["title"], "", [text], kind=CUT_CARD, ttl=caught.KEEP_S)
+    timer = threading.Timer(caught.KEEP_S, let_go_cut, args=(n,))
+    timer.daemon = True
+    timer.start()
 
 
 def type_cut(cfg, text, tl):

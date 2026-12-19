@@ -527,6 +527,22 @@ class TestHisAnswer:
         assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
         assert files() == []
 
+    def test_a_quick_path_that_takes_his_line_lets_the_cut_off_one_go(self):
+        with mock.patch.object(ears, "card_line", return_value="Here it is."), mock.patch.object(ears, "say_answer", return_value=False):
+            assert self.answered("Diablo, show me the weather", asked=False) == []
+        assert ears.CUT["text"] == "" and files() == []
+
+    def test_a_hub_that_never_got_it_leaves_the_line_waiting(self):
+        ears.let_go_cut()
+        ears.hold_cut_again("make a list of the birds in the garden")
+        assert ears.CUT["text"] == "make a list of the birds in the garden" and ears.CUT["told"]
+        assert ears.cut_line("Yes.", {"question": ears.CUT_SAY["ask"]}) == ("make a list of the birds in the garden", "wake", "")
+
+    def test_a_question_about_a_cut_off_dictation_is_answered(self):
+        ears.CUT["kind"] = "dictation"
+        assert self.answered("What did you catch?") == ["What did you catch?"]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
+
     def test_a_line_that_only_settles_it_is_not_left_with_no_answer(self):
         self.answered("Wait.")
         assert self.tl.live.outcome == ears.CUT_DID["waiting"]

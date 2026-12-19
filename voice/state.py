@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -28,11 +29,25 @@ def in_ears(path=None):
         return False
 
 
+_scopes = {}
+
+
+def scopes_work():
+    """Whether systemd-run can make a scope from here, asked once: a refused bus or property starts helpers plainly."""
+    if "ok" not in _scopes:
+        try:
+            _scopes["ok"] = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", "true"],
+                                           capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _scopes["ok"] = False
+    return _scopes["ok"]
+
+
 def own_scope(command, name, memory, cgroup=None):
     """command, run in a scope of its own with its own memory cap when the ears start it, so a helper (the mouth worker,
     a live session) never counts against the ears' cap and can never take them down. Anywhere else it is unchanged.
     systemd-run --scope execs the command, so its pid and pipes are the command's own."""
-    if not in_ears(cgroup) or not shutil.which("systemd-run"):
+    if not in_ears(cgroup) or not shutil.which("systemd-run") or not scopes_work():
         return list(command)
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={name}-{os.getpid()}-{time.monotonic_ns()}",
             "-p", f"MemoryMax={memory}", "-p", "MemorySwapMax=0", "--", *command]
