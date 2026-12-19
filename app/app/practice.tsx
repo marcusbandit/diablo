@@ -444,9 +444,11 @@ export default function PracticeRoom() {
     heldTimer.current = null;
     setHeld(null);
   };
+  const answerNow = useRef(answer);
+  answerNow.current = answer;
   const sendHeld = (it: { text: string; spoken: Spoken | null }) => {
     unhold();
-    void answer(it.text, it.spoken);
+    void answerNow.current(it.text, it.spoken);
   };
   const cancelHeld = () => {
     if (!held) return;
@@ -473,7 +475,10 @@ export default function PracticeRoom() {
   };
   const voice = useAnswerMic(can.hear, p?.session?.open ?? null, heardAnswer, heard.handsFree);
   useEffect(() => unhold, []);
-  useEffect(unhold, [p?.session?.open?.id, focused]);
+  useEffect(() => {
+    spokenDraft.current = null;
+    unhold();
+  }, [p?.session?.open?.id, focused]);
   useEffect(() => ears.awake(heard.speaking && heard.handsFree && p?.session?.open != null && focused), [heard.speaking, heard.handsFree, p?.session?.open != null, focused]);
   useEffect(() => () => ears.awake(false), []);
   const replay = useReplay({

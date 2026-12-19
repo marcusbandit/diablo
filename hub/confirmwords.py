@@ -8,16 +8,17 @@ A word that is an answer in a quiz on its own (to confirm, to send, done, yes) i
 
 import re
 
-STRONG = "confirming|i confirm|i confirm that|submit it|send it|that's my answer|that is my answer|final answer|submitting"
-WEAK = "confirm|confirmed|submit|send|done|sending"
+STRONG = "confirming|that's my answer|that is my answer"
+WEAK = "confirm|confirmed|i confirm|submit|submit it|send|send it|final answer|done"
+SOLO = "i confirm|submit it|send it|final answer"
 LOOSE = "yes|yeah|yep|ok|okay"
 SEP = r"[\s,.;:!?-]"
 STOP = r"[,.;:!?]"
 
-BARE = re.compile(rf"^{SEP}*(?:(?:{LOOSE}){SEP}+)?(?:{STRONG}|(?:{LOOSE}){SEP}+(?:{WEAK})){SEP}*$", re.I)
-STRONG_TAIL = re.compile(rf"^(.*\S){SEP}+(?:(?:{LOOSE}){SEP}+)?(?:{STRONG}){SEP}*$", re.I | re.S)
-WEAK_TAIL = re.compile(rf"^(.*\S{STOP})\s*(?:(?:{LOOSE}){SEP}+)?(?:{WEAK}){SEP}*$", re.I | re.S)
-LOOSE_TAIL = re.compile(rf"^(.*[.!?])\s*(?:{LOOSE}){SEP}*$", re.I | re.S)
+BARE = re.compile(rf"^{SEP}*(?:(?:{LOOSE}){SEP}+)?(?:{STRONG}|{SOLO}|(?:{LOOSE}){SEP}+(?:{WEAK})){SEP}*$", re.I)
+STRONG_TAIL = re.compile(rf"^(.*\S){SEP}+(?:(?:{LOOSE}){SEP}+)?(?:{STRONG}){SEP}*$", re.I)
+WEAK_TAIL = re.compile(rf"^(.*\S{STOP})\s*(?:(?:{LOOSE}){SEP}+)?(?:{WEAK}){SEP}*$", re.I)
+LOOSE_TAIL = re.compile(rf"^(.*[.!?])\s*(?:{LOOSE}){SEP}*$", re.I)
 
 
 def confirmed(text):

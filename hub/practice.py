@@ -1794,7 +1794,7 @@ def _next_question(state, found, moving, now, rng, told=False):
 
 async def take(text, source="voice", client_id=None, now=None, rng=random, ask=None, named=False, item_id="", heard=()):
     """_take(), with the clip of his line sent to be looked at once it is known what the line was."""
-    text = confirmwords.strip(text)
+    text = confirmwords.strip(text) if source == "voice" else text
     fresh = answered(client_id) is None
     session, state = _open()
     item = state["item"] if state else None

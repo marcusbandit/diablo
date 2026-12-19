@@ -3,14 +3,16 @@
 export type Confirmed = { words: string; said: boolean };
 
 /** Said as they are, these can only be a confirmation: nothing a word is quizzed on reads like them. */
-const STRONG = "confirming|i confirm|i confirm that|submit it|send it|that's my answer|that is my answer|final answer|submitting";
+const STRONG = "confirming|that's my answer|that is my answer";
 /** Plain words that are also answers to a quiz (to confirm, to send, done), so only a closing sentence of their own counts. */
-const WEAK = "confirm|confirmed|submit|send|done|sending";
+const WEAK = "confirm|confirmed|i confirm|submit|submit it|send|send it|final answer|done";
+/** A line that is only one of these is a confirmation, since nothing else is said with them alone. */
+const SOLO = "i confirm|submit it|send it|final answer";
 const LOOSE = "yes|yeah|yep|ok|okay";
 const SEP = "[\\s,.;:!?-]";
 const STOP = "[,.;:!?]";
 
-const BARE = new RegExp(`^${SEP}*(?:(?:${LOOSE})${SEP}+)?(?:${STRONG}|(?:${LOOSE})${SEP}+(?:${WEAK}))${SEP}*$`, "i");
+const BARE = new RegExp(`^${SEP}*(?:(?:${LOOSE})${SEP}+)?(?:${STRONG}|${SOLO}|(?:${LOOSE})${SEP}+(?:${WEAK}))${SEP}*$`, "i");
 const STRONG_TAIL = new RegExp(`^(.*\\S)${SEP}+(?:(?:${LOOSE})${SEP}+)?(?:${STRONG})${SEP}*$`, "i");
 const WEAK_TAIL = new RegExp(`^(.*\\S${STOP})\\s*(?:(?:${LOOSE})${SEP}+)?(?:${WEAK})${SEP}*$`, "i");
 const LOOSE_TAIL = new RegExp(`^(.*[.!?])\\s*(?:${LOOSE})${SEP}*$`, "i");
