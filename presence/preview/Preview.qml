@@ -232,6 +232,8 @@ Window {
         "panel-hub-desk": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "hub", hub: "calm" } },
         "panel-training-desk": { mood: "listening", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
         "panel-screen": { mood: "asleep", panel: { view: "settings", page: "screen" } },
+        "panel-screen-docked": { mood: "asleep", panel: { view: "settings", page: "screen", dock: { x: 1, y: 1 } }, hover: [1050, 366] },
+        "panel-screen-dragged": { mood: "asleep", panel: { view: "settings", page: "screen", dock: { x: 0.3, y: 0.7 } } },
         "panel-hub": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "calm" } },
         "panel-hub-away": { mood: "asleep", panel: { view: "settings", page: "hub", hub: "away" } },
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
@@ -608,6 +610,8 @@ Window {
         width: win.panelSpot.w
         style: theme
         expressive: win.s.expressive === true
+        followCursor: !win.s.panel?.dock
+        dockPlace: win.s.panel?.dock ?? ({ x: 0, y: 1 })
         view: win.s.panel?.view ?? "settings"
         card: win.s.panel?.card ?? null
         page: win.s.panel?.page ?? ""

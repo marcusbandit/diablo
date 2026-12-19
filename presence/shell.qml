@@ -8,8 +8,9 @@
 // Asleep he is gone: no orb, nothing polls the cursor. Waking brings him up beside the cursor, and
 // he follows it from monitor to monitor while Marcus is talking to him (listening, thinking,
 // speaking, a voice loop, dictation) or a turn of his runs, then lingers there, sleepy, for
-// lingerMs after the last of those before he fades out. The setting "follow the cursor" off puts
-// him in the bottom right corner of the cursor's monitor instead.
+// lingerMs after the last of those before he fades out. The setting "follow the cursor" off docks
+// him instead: he, his words and his cards stay in one chosen spot (place.js dockSpot, dragged or picked in
+// Settings, kept in presence-settings.json) and open toward the middle of the screen.
 // He steps aside when the pointer rests (restMs): over a fullscreen window, a video whose player
 // hid the pointer, he fades away; over anything else he glides to the bottom right corner. The
 // pointer moving brings him back beside it. Never while Marcus needs him: talking to him, a card
@@ -60,6 +61,22 @@ ShellRoot {
     // The setting: false keeps the orb in the bottom right corner of the cursor's monitor.
     // Settings in the central card flip it; it is kept in presence-settings.json.
     property bool followCursor: true
+
+    // Docked is following off: the orb, his face, his words and his cards stay in one spot and never move with the
+    // cursor. dockPlace is {screen, x, y} (prefs.js dock; x and y 0 to 1 across the room his orb has, place.js
+    // dockSpot), null for the home corner. The assistants change it through the hub (on_screen place), which
+    // says so in onscreen.json; dockAt is the hub's stamp of the last change taken in or sent.
+    readonly property bool dockMode: !root.followCursor
+    property var dockPlace: null
+    property real dockAt: 0
+    property var hubDock: null
+    readonly property var dockHere: root.dockPlace ?? Place.dockHome()
+    readonly property var dockScreen: root.dockPlace?.screen ? root.screenNamed(root.dockPlace.screen) : null
+    // What other layers reserve on the monitor he is docked on, from Hyprland: [left, top, right, bottom].
+    readonly property var dockInset: {
+        const got = Hyprland.monitorFor(follow.screen)?.lastIpcObject?.reserved;
+        return Array.isArray(got) && got.length >= 4 ? { left: got[0], top: got[1], right: got[2], bottom: got[3] } : { left: 0, top: 0, right: 0, bottom: 0 };
+    }
 
     // Replies shown with the expression cues their voice was sent, on the cards and in History. Kept
     // in presence-settings.json too.
@@ -114,7 +131,8 @@ ShellRoot {
     }
 
     function keepPrefs() {
-        settingsFile.setText(Prefs.write({ follow: root.followCursor, expressive: root.expressive, window: root.panelWindow, place: root.panelPlace }));
+        settingsFile.setText(Prefs.write({ follow: root.followCursor, expressive: root.expressive, window: root.panelWindow, place: root.panelPlace,
+            dock: root.dockPlace, dockAt: root.dockAt }));
     }
 
     function setPanelWindow(on: bool) {
@@ -149,6 +167,70 @@ ShellRoot {
 
     function setFollow(on: bool) {
         root.followCursor = on;
+        if (!on)
+            root.dockPlace = root.dockOn(root.dockHere.x, root.dockHere.y);
+        root.keepPrefs();
+        root.tellHub();
+    }
+
+    // The dock place on a monitor: the one he is docked on, else the one the orb is on now.
+    function dockOn(x: real, y: real): var {
+        return { screen: root.dockPlace?.screen ?? follow.screen?.name ?? Quickshell.screens[0]?.name ?? null, x: x, y: y };
+    }
+
+    // A pick in Settings or a drop of his hand: docked there, remembered, told to the hub.
+    function setDock(x: real, y: real) {
+        root.followCursor = false;
+        root.dockPlace = root.dockOn(x, y);
+        root.keepPrefs();
+        root.tellHub();
+    }
+
+    // The hub keeps the mode and place too, for the assistants to read and change: its answer carries the stamp.
+    // While a send is out, the hub's own echoes of what he just chose are not taken in (they can arrive in any order),
+    // and one that failed is sent again at the next word from the hub, before anything of the hub's is taken in.
+    property int dockSending: 0
+    property bool dockUnsynced: false
+
+    function tellHub() {
+        if (root.hubUrl === "")
+            return;
+        const xhr = new XMLHttpRequest();
+        root.dockSending += 1;
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            root.dockSending -= 1;
+            root.dockUnsynced = xhr.status !== 200 && root.dockSending === 0;
+            if (xhr.status !== 200)
+                return;
+            const at = root.parse(xhr.responseText, {}).at;
+            if (typeof at === "number" && at > root.dockAt) {
+                root.dockAt = at;
+                root.keepPrefs();
+            }
+        };
+        xhr.open("POST", root.hubUrl.replace(/\/$/, "") + "/v1/screen/dock");
+        xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ mode: root.followCursor ? "follow" : "dock", x: root.dockHere.x, y: root.dockHere.y }));
+    }
+
+    // A change the assistants made, as onscreen.json carries it: newer than the last one taken in or sent.
+    function judgeHubDock() {
+        if (!root.prefsKnown || root.dockSending > 0)
+            return;
+        if (root.dockUnsynced) {
+            root.tellHub();
+            return;
+        }
+        const got = Prefs.hubDock(root.hubDock, root.dockAt, root.dockPlace);
+        if (!got)
+            return;
+        root.followCursor = got.follow;
+        root.dockAt = got.at;
+        if (got.dock)
+            root.dockPlace = root.dockOn(got.dock.x, got.dock.y);
         root.keepPrefs();
     }
 
@@ -537,7 +619,7 @@ ShellRoot {
     // Faded out over a fullscreen window until the pointer moves; his layer is unmapped meanwhile.
     readonly property bool tucked: root.up && root.rest === "away"
     // Where the orb is placed: the corner of the monitor, or beside the cursor.
-    readonly property bool cornered: !root.faceless && (!root.followCursor || root.rest === "corner")
+    readonly property bool cornered: !root.faceless && (root.dockMode || root.rest === "corner")
 
     function hubLine(line: string) {
         const got = root.parse(line, null);
@@ -1223,9 +1305,17 @@ ShellRoot {
             root.expressive = kept.expressive;
             root.panelWindow = kept.window;
             root.panelPlace = kept.place;
+            root.dockPlace = kept.dock;
+            root.dockAt = kept.dockAt;
+            if (!kept.follow && root.dockPlace && !root.dockPlace.screen)
+                root.dockPlace = root.dockOn(root.dockPlace.x, root.dockPlace.y);
             root.prefsKnown = true;
+            root.judgeHubDock();
         }
-        onLoadFailed: root.prefsKnown = true
+        onLoadFailed: {
+            root.prefsKnown = true;
+            root.judgeHubDock();
+        }
     }
 
     FileView {
@@ -1258,7 +1348,10 @@ ShellRoot {
         onFileChanged: onscreenFile.reload()
         onLoaded: {
             onscreenFile.seen = true;
-            root.labelled = root.parse(onscreenFile.text(), { indicator: false }).indicator === true;
+            const kept = root.parse(onscreenFile.text(), { indicator: false });
+            root.labelled = kept.indicator === true;
+            root.hubDock = kept.dock ?? null;
+            root.judgeHubDock();
         }
     }
 
@@ -1445,7 +1538,7 @@ ShellRoot {
 
         // Where he left the central card while it floats, else the monitor the cursor is on.
         readonly property var kept: root.floating && root.panelPlace ? (Quickshell.screens.find(s => s.name === root.panelPlace.screen) ?? null) : null
-        screen: follow.kept ?? root.screenAt(follow.anchor)
+        screen: follow.kept ?? (root.dockMode && !root.faceless ? root.dockScreen ?? root.screenAt(follow.anchor) : root.screenAt(follow.anchor))
         visible: group.shown || group.opacity > 0.01 || (root.faceless && root.cardsUp)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
@@ -1461,6 +1554,10 @@ ShellRoot {
 
             Region {
                 item: root.reachable && !boxes.passing ? needsHit : null
+            }
+
+            Region {
+                item: root.dockMode && !root.faceless && !root.floating && !boxes.passing && group.shown ? dockHit : null
             }
 
             Region {
@@ -1501,8 +1598,16 @@ ShellRoot {
         readonly property var spot: Place.orbSpot({ x: follow.localX, y: follow.localY }, { w: group.width, h: group.height },
             orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
         readonly property var answer: Place.answerSpot({ x: follow.localX, y: follow.localY }, cards.width, follow.size, follow.edge)
-        readonly property bool flipX: root.followCursor && follow.localX + follow.reachW > follow.width - follow.edge
-        readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
+        readonly property bool flipX: root.dockMode ? !root.faceless && follow.dockSide.x
+            : follow.localX + follow.reachW > follow.width - follow.edge
+        readonly property bool flipY: root.dockMode ? !root.faceless && follow.dockSide.y
+            : follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
+        // Docked: the place under his hand while he drags the orb, else the one kept. The cards open toward the
+        // middle of the screen, the half he is not in.
+        property var dockHeld: null
+        readonly property var dockNow: follow.dockHeld ?? root.dockHere
+        readonly property var dockSide: Place.dockSide(follow.dockNow)
+        readonly property var dockSpot: Place.dockSpot(follow.dockNow, { w: group.width, h: group.height }, follow.size, follow.edge, root.dockInset)
         readonly property var size: ({ w: follow.width, h: follow.height })
         // The central card, where he left it or in the middle, and under his hand while he drags it.
         property var held: null
@@ -1516,10 +1621,10 @@ ShellRoot {
         // He sits in the card's corner: once there he moves with it, in the same frame.
         property bool docked: false
         readonly property real targetX: root.floating ? panel.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
-            root.cornered ? follow.width - group.width - 22
+            root.dockMode ? follow.dockSpot.x : root.cornered ? follow.width - group.width - 22
             : follow.spot.x))
         readonly property real targetY: root.floating ? panel.y + follow.panelTop : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
-            root.cornered ? follow.height - group.height - 22
+            root.dockMode ? follow.dockSpot.y : root.cornered ? follow.height - group.height - 22
             : follow.spot.y))
 
         property bool ready: false
@@ -1582,6 +1687,18 @@ ShellRoot {
 
         // Beside the cursor there is no glide: the orb and the cards go straight to their spots.
         readonly property bool locked: !root.floating && !root.cornered
+
+        // Straight to the target, as while the orb is dragged: no glide.
+        function put() {
+            group.x = follow.targetX;
+            group.y = follow.targetY;
+            if (cards.up) {
+                cards.x = cards.spot.x;
+                cards.faceY = cards.spotY;
+            }
+            if (root.webUp)
+                root.sendWeb();
+        }
 
         function pin() {
             if (!(follow.locked || follow.docked) || !follow.visible)
@@ -1717,6 +1834,50 @@ ShellRoot {
                 }
             }
 
+            // Docked, the orb is dragged by his disc to any spot: the place under the hand is kept on drop.
+            Item {
+                id: dockGrip
+
+                x: orbBox.x + (orbBox.width - follow.disc) / 2
+                y: orbBox.y + (orbBox.height - follow.disc) / 2
+                width: follow.disc
+                height: follow.disc
+                z: 2
+                readonly property bool grabbable: root.dockMode && !root.faceless && !root.floating && group.shown
+
+                HoverHandler {
+                    enabled: dockGrip.grabbable
+                    cursorShape: dockDrag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                }
+
+                DragHandler {
+                    id: dockDrag
+
+                    property point from: Qt.point(0, 0)
+
+                    target: null
+                    enabled: dockGrip.grabbable
+                    onActiveChanged: {
+                        if (dockDrag.active) {
+                            dockDrag.from = Qt.point(group.x, group.y);
+                            follow.dockHeld = follow.dockNow;
+                        } else if (follow.dockHeld) {
+                            const at = follow.dockHeld;
+                            follow.dockHeld = null;
+                            if (Math.abs(at.x - root.dockHere.x) > 0.0005 || Math.abs(at.y - root.dockHere.y) > 0.0005)
+                                root.setDock(at.x, at.y);
+                        }
+                    }
+                    onTranslationChanged: {
+                        if (!dockDrag.active)
+                            return;
+                        follow.dockHeld = Place.dockPlace({ x: dockDrag.from.x + dockDrag.translation.x, y: dockDrag.from.y + dockDrag.translation.y },
+                            { w: group.width, h: group.height }, follow.size, follow.edge, root.dockInset);
+                        follow.put();
+                    }
+                }
+            }
+
             // The count of what waits on Marcus, on his disc; hovering it lists the asks.
             NeedsYou {
                 id: needsYou
@@ -1755,6 +1916,16 @@ ShellRoot {
             step: root.ears.step ?? ""
             hidden: root.floating || root.faceless
             most: Place.statusWidth(follow.disc, root.cardGap)
+        }
+
+        // Where the docked orb takes the pointer, so it can be dragged: his disc and nothing else of him.
+        Item {
+            id: dockHit
+
+            x: group.x + dockGrip.x
+            y: group.y + dockGrip.y
+            width: dockGrip.grabbable ? dockGrip.width : 0
+            height: dockGrip.grabbable ? dockGrip.height : 0
         }
 
         // Where the Needs you count and its list take the pointer, in the layer's own space: the
@@ -1873,6 +2044,8 @@ ShellRoot {
             page: root.panelState.page ?? ""
             pageAt: root.panelState.page_at ?? 0
             followCursor: root.followCursor
+            dockPlace: root.dockHere
+            onDockPicked: (x, y) => root.setDock(x, y)
             labelled: root.labelled
             onLabelToggled: on => root.setLabelled(on)
             earsUrl: Quickshell.env("DIABLO_EARS_URL") || "http://127.0.0.1:8758"

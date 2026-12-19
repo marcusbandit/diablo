@@ -568,6 +568,79 @@ def ageing(shell):
           "the stack knows when the pointer is over it, also over a page", box)
 
 
+def orb_at(shell):
+    return json.loads(shell.js("JSON.stringify({ x: Math.round(group.x), y: Math.round(group.y), w: group.width, h: group.height })"))
+
+
+def docked(shell):
+    shell.js('root.prefsKnown = true; root.followCursor = false; root.dockPlace = ({ screen: "A", x: 1, y: 0.5 }); cards.linger = [600000]')
+    shell.cards([])
+    shell.js("root.wordsDone = true")
+    shell.cursor(300, 300)
+    shell.ears("speaking")
+    shell.reply("D1", "diablo", "Done, sir. The lamp is at thirty percent.")
+    shell.reply("D2", "milim", "Okay! Basil at eight tonight.")
+    shell.wait(900)
+    home = orb_at(shell)
+    check(home["x"] == WIDTH - 22 - home["w"] and abs(home["y"] - (HEIGHT - home["h"]) / 2) <= 1,
+          "docked on the right edge: the orb stands in that spot", home)
+    for at in ((40, 40), (WIDTH - 60, HEIGHT - 40), (900, 480)):
+        shell.cursor(*at)
+        shell.wait(250)
+        check(orb_at(shell) == home, f"docked: the cursor at {at} does not move the orb", (orb_at(shell), home))
+    up = shell.bubbles()
+    check(len(up) == 2 and all(b["x"] + b["w"] <= home["x"] for b in up), "docked on the right: the cards open to its left, toward the middle", (up, home))
+    check(all(b["y"] >= 12 and b["y"] + b["h"] <= HEIGHT - 12 for b in up), "docked: the cards are on screen", up)
+    shell.shot("docked-right")
+
+    shell.js('root.dockPlace = ({ screen: "A", x: 0, y: 1 })')
+    shell.wait(900)
+    low = orb_at(shell)
+    up = shell.bubbles()
+    check(low["x"] == 22 and low["y"] == HEIGHT - 22 - low["h"], "docked at the bottom left: the orb is in the corner", low)
+    check(all(b["x"] >= low["x"] + low["w"] for b in up), "docked at the left: the cards open to its right", (up, low))
+    check(all(b["y"] + b["h"] <= low["y"] + low["h"] for b in up) and all(a["y"] + a["h"] < b["y"] for a, b in zip(up, up[1:])),
+          "docked at the bottom: the cards grow upward from it, not past the screen", (up, low))
+    shell.shot("docked-bottom-left")
+
+    inside = json.loads(shell.js("""JSON.stringify({ shown: group.shown, grab: [dockHit.x, dockHit.y, dockHit.width, dockHit.height],
+        mask: follow.mask.parts.some(r => r.item === dockHit), cards: [cardsHit.x, cardsHit.y, cardsHit.width, cardsHit.height] })"""))
+    gx, gy, gw, gh = inside["grab"]
+    check(inside["mask"] and inside["shown"], "docked: the layer's input region holds the orb to drag it", inside)
+    check(gw <= low["w"] and gh <= low["h"] and low["x"] <= gx and gx + gw <= low["x"] + low["w"] and low["y"] <= gy and gy + gh <= low["y"] + low["h"],
+          "docked: what takes the pointer is his disc and nothing wider", (inside, low))
+    cx, cy, cw, ch = inside["cards"]
+    check(cx >= low["x"] + low["w"] - 1 and cx + cw <= WIDTH and cy >= 0 and cy + ch <= HEIGHT,
+          "docked: the cards' input region is the cards' own column", inside)
+
+    shell.js("root.setDock(0.5, 0.2)")
+    shell.wait(900)
+    moved = orb_at(shell)
+    check(moved["x"] != low["x"] and abs(moved["x"] - (22 + 0.5 * (WIDTH - 44 - moved["w"]))) <= 1, "a new place moves the orb there", moved)
+    up = shell.bubbles()
+    check(all(b["y"] >= moved["y"] for b in up) or all(b["y"] >= 12 for b in up), "docked in the upper half: the cards open downward and stay on screen", (up, moved))
+
+    shell.js("root.dockAt = 5; root.hubDock = ({ mode: 'follow', x: 0, y: 0, at: 4 }); root.judgeHubDock()")
+    check(shell.js("root.dockMode") is True, "an older hub stamp does not undo his place", shell.js("root.dockAt"))
+    shell.js("root.hubDock = ({ mode: 'dock', x: 1, y: 1, at: 9 }); root.judgeHubDock()")
+    shell.wait(900)
+    corner = orb_at(shell)
+    check(corner["x"] == WIDTH - 22 - corner["w"] and corner["y"] == HEIGHT - 22 - corner["h"], "the assistants docking him at the bottom right puts the orb there", corner)
+    shell.js("root.hubDock = ({ mode: 'follow', at: 12 }); root.judgeHubDock()")
+    check(shell.js("root.followCursor") is True and shell.js("root.dockAt") == 12, "the assistants can send him back to the cursor", shell.js("root.followCursor"))
+    shell.cursor(700, 300)
+    shell.wait(300)
+    check(abs(orb_at(shell)["x"] - corner["x"]) > 100, "following again, the orb is beside the cursor", orb_at(shell))
+    shell.js('root.hubUrl = "http://127.0.0.1:1"; root.setDock(0.2, 0.2)')
+    shell.wait(600)
+    check(shell.js("root.dockSending") == 0 and shell.js("root.dockUnsynced") is True,
+          "a dock the hub could not take is marked to be sent again, and nothing stays pending", shell.js("root.dockSending"))
+    shell.js('root.hubUrl = ""; root.dockUnsynced = false; root.followCursor = true')
+    shell.cards([])
+    shell.js("root.wordsDone = true; cards.quietMs = 700")
+    shell.wait(1500)
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if out:
@@ -619,6 +692,8 @@ def main():
         shell.wait(1500)
         shell.shot("closed")
         check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
+
+        docked(shell)
 
         pictures(shell, rig)
         places_map(shell)

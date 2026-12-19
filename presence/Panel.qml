@@ -24,6 +24,7 @@ Rectangle {
     property string page: ""
     property real pageAt: 0
     property bool followCursor: true
+    property var dockPlace: ({ x: 0, y: 1 })
     property bool labelled: false
     property bool expressive: false        // replies with their expression cues (cues.js)
     property string earsUrl: "http://127.0.0.1:8758"
@@ -63,6 +64,7 @@ Rectangle {
     signal closeRequested
     signal viewRequested(string view)
     signal followChanged(bool on)
+    signal dockPicked(real x, real y)
     signal labelToggled(bool on)
     signal expressiveToggled(bool on)
     property int mouthDelayMs: 0
@@ -723,12 +725,14 @@ Rectangle {
         hubToken: panel.hubToken
         facesDir: panel.facesDir
         followCursor: panel.followCursor
+        dockPlace: panel.dockPlace
         labelled: panel.labelled
         mouthDelayMs: panel.mouthDelayMs
         hubLoad: panel.hubLoad
         page: panel.view === "settings" ? panel.page : ""
         pageAt: panel.pageAt
         onFollowChanged: on => panel.followChanged(on)
+        onDockPicked: (x, y) => panel.dockPicked(x, y)
         onLabelToggled: on => panel.labelToggled(on)
         onTuneMouthRequested: panel.tuneMouthRequested()
     }

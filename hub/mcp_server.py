@@ -1289,17 +1289,26 @@ ON_SCREEN_TOOL = {
         "take everything down. edit: change one and it redraws at once; source is the whole new input in the shape of "
         "the tool that made it (draw_diagram's arguments for a diagram, show_timeline's for a timeline, show_on_screen's "
         "for a card), so get it first and change what he asked. indicator: on true labels everything you drew with its "
-        "kind and number on his screen, the same switch as Label drawings and cards in your Settings. When he says take "
-        "that down or remove it, hide it; when you are done with something you put up, hide it."
+        "kind and number on his screen, the same switch as Label drawings and cards in your Settings. place: where your "
+        "orb, face, his words and your answer cards sit on his desktop. mode follow keeps them beside his cursor; mode dock "
+        "keeps them still in one spot and never moves them with the cursor, the cards growing toward the middle of the screen, "
+        "so they stop covering what he clicks while he works with his hands. anchor is one of top-left, top, top-right, left, "
+        "right, bottom-left, bottom, bottom-right; with no mode it docks you there. Without mode or anchor it says where you "
+        "are now. It is the same switch as Follow the cursor and Dock position in your Settings, and he can drag you to any "
+        "other spot himself. When he says take that down or remove it, hide it; when you are done with something you put up, "
+        "hide it."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator"]},
+            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator", "place"]},
             "id": {"type": "integer", "description": "the item's number, for get, show, hide and edit"},
             "seconds": {"type": "number", "description": "show and edit: how long it stays up, 1 to 600"},
             "source": {"type": "object", "description": "edit: the whole new input of the tool that made it"},
             "on": {"type": "boolean", "description": "indicator: labels on or off"},
+            "mode": {"type": "string", "enum": ["follow", "dock"], "description": "place: follow his cursor, or dock in one spot"},
+            "anchor": {"type": "string", "enum": ["top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right"],
+                       "description": "place: where to dock"},
         },
         "required": ["action"],
     },
@@ -1343,6 +1352,14 @@ def still_open(question_id):
             "otherwise it keeps counting as waiting on him")
 
 
+def place_line(dock):
+    """Where the orb is, in the words the tool answers with."""
+    if dock.get("mode") != "dock":
+        return "your orb follows his cursor"
+    anchor = dock.get("anchor")
+    return f"your orb is docked at {anchor}" if anchor else "your orb is docked where he dragged it"
+
+
 def on_screen(arguments, screen=None):
     action = str(arguments.get("action") or "list")
     if action in ("list", "history"):
@@ -1351,6 +1368,8 @@ def on_screen(arguments, screen=None):
             return failed
         rows = reply.get("items") or []
         labels = "labels on" if reply.get("indicator") else "labels off"
+        if reply.get("dock"):
+            labels += "; " + place_line(reply["dock"])
         if not rows:
             return f"nothing of yours is on his screen ({labels})" if action == "list" else "nothing drawn yet"
         return f"{labels}\n" + "\n".join(item_line(row) for row in rows)
@@ -1361,6 +1380,14 @@ def on_screen(arguments, screen=None):
         hidden = reply.get("hidden") or []
         took = "took down " + ", ".join(f"#{n}" for n in hidden) if hidden else "nothing was up"
         return "\n".join([took] + [still_open(q) for q in reply.get("open_questions") or []])
+    if action == "place":
+        body = {key: arguments[key] for key in ("mode", "anchor") if arguments.get(key)}
+        if body:
+            failed, reply = screen_call("/v1/screen/dock", body)
+        else:
+            failed, reply = screen_call("/v1/screen/items", method="GET")
+            reply = reply.get("dock") or {}
+        return failed or place_line(reply)
     if action == "indicator":
         failed, reply = screen_call("/v1/screen/indicator", {"on": bool(arguments.get("on"))})
         return failed or ("labels on: everything you drew shows its kind and number" if reply.get("indicator") else "labels off")
