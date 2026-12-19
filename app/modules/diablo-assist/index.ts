@@ -41,6 +41,7 @@ type Native = {
   addListener(event: "onDictated", fn: (out: Dictated) => void): { remove(): void };
   addListener(event: "onAloud", fn: (now: { phase: AloudPhase }) => void): { remove(): void };
   addListener(event: "onAloudTick", fn: () => void): { remove(): void };
+  screenKeepOn?(on: boolean): void;
   aloudNow?(): AloudPhase;
   aloudWaiting?(on: boolean): Promise<void>;
   aloudSay?(id: number, text: string, persona: string | null, asked: number): Promise<void>;
@@ -90,6 +91,11 @@ export const assist = {
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
     dictated: (fn: (text: string, why: string | null, spoken: SpokenBy | null) => void) =>
       native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null, out.by && out.ended != null ? { by: out.by, ended: out.ended, wordsMs: out.wordsMs ?? 0 } : null)) ?? { remove() {} },
+  },
+  /** The app's own screen. */
+  screen: {
+    /** Holds the screen on while the app is in front, for a session that runs by voice with the phone in a pocket. */
+    keepOn: (on: boolean) => native?.screenKeepOn?.(on),
   },
   /** Replies to lines sent from the app itself, read out loud through the phone's media output. */
   aloud: {

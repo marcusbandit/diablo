@@ -1,15 +1,16 @@
 /** How he takes part in a practice session from this device: whether the coach is heard and whether he answers aloud. */
 
-export type Io = { listening: boolean; speaking: boolean };
+export type Io = { listening: boolean; speaking: boolean; handsFree: boolean };
 export type IoKey = keyof Io;
 
-export const IO_OFF: Io = { listening: false, speaking: false };
+/** Listening and Speaking start off; Hands free starts on, since an answer said aloud should not wait for a tap. */
+export const IO_OFF: Io = { listening: false, speaking: false, handsFree: true };
 
 /** The toggles as they were kept, or both off when nothing usable was. */
 export function readIo(raw: string | null | undefined): Io {
   try {
     const x = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    return { listening: x?.listening === true, speaking: x?.speaking === true };
+    return { listening: x?.listening === true, speaking: x?.speaking === true, handsFree: x?.handsFree !== false };
   } catch {
     return IO_OFF;
   }
@@ -23,7 +24,10 @@ export const toggled = (io: Io, key: IoKey): Io => ({ ...io, [key]: !io[key] });
 export type Can = { hear: boolean; say: boolean };
 
 /** What the toggles amount to here: a toggle for a thing the device cannot do is off, whatever was kept. */
-export const effective = (io: Io, can: Can): Io => ({ listening: io.listening && can.say, speaking: io.speaking && can.hear });
+export const effective = (io: Io, can: Can): Io => ({ listening: io.listening && can.say, speaking: io.speaking && can.hear, handsFree: io.handsFree });
+
+/** How long a spoken answer waits, written out for him to see, before it is sent on its own. A tap on it takes it back. */
+export const GRACE_MS = 1500;
 
 /** The words the coach says for a reply, or null when nothing is to be said. */
 export function toSay(io: Io, can: Can, reply: string): string | null {

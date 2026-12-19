@@ -15,7 +15,8 @@ import { practiceSection } from "../src/pages";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
-import { effective, toSay } from "../src/practiceIO";
+import { confirmed } from "../src/confirm";
+import { effective, GRACE_MS, toSay } from "../src/practiceIO";
 import { ears } from "../src/practiceVoice";
 import type { Spoken } from "../src/practiceVoice.types";
 import { bigSize, changed, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Last, pips, type Practice, readPractice, readWords, type Result, type Session, shares, sideKeyOf, type Standing, stepsSpell, verdictOf, type Was, withLive, type Word, type Words } from "../src/practice";
@@ -348,6 +349,9 @@ export default function PracticeRoom() {
   const [talk, setTalk] = useState(false);
   const [focused, setFocused] = useState(false);
   const [inField, setInField] = useState(false);
+  const [held, setHeld] = useState<{ text: string; spoken: Spoken | null } | null>(null);
+  const heldTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spokenDraft = useRef<{ text: string; spoken: Spoken | null } | null>(null);
   const active = useAppActive();
   const typing = useKeyboardState((k) => k.isVisible);
   const newest = useRef(0);
@@ -435,7 +439,43 @@ export default function PracticeRoom() {
       asked();
     } else auto.begin(say(took.reply, took.persona), asking.current);
   };
-  const voice = useAnswerMic(can.hear, p?.session?.open ?? null, (text, spoken) => void answer(text, spoken));
+  const unhold = () => {
+    if (heldTimer.current) clearTimeout(heldTimer.current);
+    heldTimer.current = null;
+    setHeld(null);
+  };
+  const sendHeld = (it: { text: string; spoken: Spoken | null }) => {
+    unhold();
+    void answer(it.text, it.spoken);
+  };
+  const cancelHeld = () => {
+    if (!held) return;
+    spokenDraft.current = held;
+    setDraft(held.text);
+    unhold();
+  };
+  const heardAnswer = (raw: string, spoken: Spoken | null) => {
+    const { words } = confirmed(raw);
+    if (!words) {
+      if (held) sendHeld(held);
+      else auto.begin(false, asking.current);
+      return;
+    }
+    const it = { text: words, spoken };
+    if (!heard.handsFree) {
+      spokenDraft.current = it;
+      setDraft(words);
+      return;
+    }
+    setHeld(it);
+    if (heldTimer.current) clearTimeout(heldTimer.current);
+    heldTimer.current = setTimeout(() => sendHeld(it), GRACE_MS);
+  };
+  const voice = useAnswerMic(can.hear, p?.session?.open ?? null, heardAnswer, heard.handsFree);
+  useEffect(() => unhold, []);
+  useEffect(unhold, [p?.session?.open?.id, focused]);
+  useEffect(() => ears.awake(heard.speaking && heard.handsFree && p?.session?.open != null && focused), [heard.speaking, heard.handsFree, p?.session?.open != null, focused]);
+  useEffect(() => () => ears.awake(false), []);
   const replay = useReplay({
     pause: () => voice.pause() && !auto.hold(),
     reopen: () => {
@@ -445,7 +485,7 @@ export default function PracticeRoom() {
   });
   const replaying = replay.key != null && !replay.failed;
   const auto = useAutoMic(
-    { speaking: heard.speaking, asking: p?.session?.asking === true && p.session.open != null, ask, here: focused && active, coach: coachSaying, busy, replaying, writing: !!draft.trim() || typing || (Platform.OS === "web" && inField), phase: voice.mic.phase },
+    { speaking: heard.speaking, asking: p?.session?.asking === true && p.session.open != null, ask, here: focused && active, coach: coachSaying, busy, replaying, writing: !!draft.trim() || held != null || typing || (Platform.OS === "web" && inField), phase: voice.mic.phase },
     p?.session?.open?.id ?? null,
     { open: voice.auto, cancel: voice.cancel },
   );
@@ -454,8 +494,10 @@ export default function PracticeRoom() {
     can.say ? <ReplayButton plain={plain} playing={replaying && replay.key === key} failed={replay.failed && replay.key === key} onPress={() => replay.tap(key, text, persona ?? p?.session?.persona ?? who ?? null)} /> : null;
   const submit = () => {
     const text = draft;
+    const kept = spokenDraft.current;
+    spokenDraft.current = null;
     setDraft("");
-    void answer(text);
+    void answer(text, kept && kept.text === text.trim() ? kept.spoken : null);
   };
 
   const wasListening = useRef(heard.listening);
@@ -710,6 +752,7 @@ export default function PracticeRoom() {
             }
             draft={draft}
             onDraft={setDraft}
+            held={held ? { text: held.text, cancel: cancelHeld, send: () => sendHeld(held) } : null}
             onSend={submit}
             busy={busy}
             mic={voice.mic}

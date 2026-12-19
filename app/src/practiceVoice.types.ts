@@ -29,4 +29,6 @@ export type Ears = {
   may: () => boolean | null;
   woken: () => boolean;
   hear: (on: Hear, asked?: Asked | null, waitMs?: number) => Listen;
+  /** Keeps the screen on while a hands free session runs, so the microphone keeps opening with the phone in a pocket. */
+  awake: (on: boolean) => void;
 };

@@ -8,7 +8,7 @@ let touched = false;
 const listeners = new Set<() => void>();
 
 const set = (next: Io) => {
-  if (next.listening === now.listening && next.speaking === now.speaking) return;
+  if (next.listening === now.listening && next.speaking === now.speaking && next.handsFree === now.handsFree) return;
   now = next;
   listeners.forEach((fn) => fn());
 };
@@ -25,7 +25,7 @@ const subscribe = (fn: () => void) => {
   return () => void listeners.delete(fn);
 };
 
-/** The Listening and Speaking toggles of Japanese practice, kept on this device. */
+/** The Listening, Speaking and Hands free toggles of Japanese practice, kept on this device. */
 export function usePracticeIo(): Io {
   return useSyncExternalStore(subscribe, () => now, () => now);
 }

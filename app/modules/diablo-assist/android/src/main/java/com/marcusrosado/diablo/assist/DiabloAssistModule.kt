@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.view.WindowManager
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
@@ -61,6 +62,16 @@ class DiabloAssistModule : Module() {
       if (Talk.dictated === onDictated) Talk.dictated = null
       Aloud.unlisten(onAloud)
       if (Aloud.tick === onAloudTick) Aloud.tick = null
+    }
+
+    Function("screenKeepOn") { on: Boolean ->
+      val activity = appContext.currentActivity
+      if (activity != null) {
+        activity.runOnUiThread {
+          if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+      }
     }
 
     // Replies to the app's own lines, read aloud while that switch is on.

@@ -533,6 +533,7 @@ export const S = {
     io: {
       listening: "Listening",
       speaking: "Speaking",
+      handsFree: "Hands free",
       on: "On",
       off: "Off",
       micStart: "Speak",

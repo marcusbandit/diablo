@@ -6,39 +6,46 @@ import { encodeWav, resample, rms } from "../src/wav";
 
 const BOTH = { hear: true, say: true };
 
-describe("the Listening and Speaking toggles", () => {
-  test("they start off, and each one flips on its own", () => {
-    expect(IO_OFF).toEqual({ listening: false, speaking: false });
-    expect(toggled(IO_OFF, "listening")).toEqual({ listening: true, speaking: false });
-    expect(toggled(IO_OFF, "speaking")).toEqual({ listening: false, speaking: true });
+describe("the Listening, Speaking and Hands free toggles", () => {
+  test("Listening and Speaking start off and Hands free starts on, and each one flips on its own", () => {
+    expect(IO_OFF).toEqual({ listening: false, speaking: false, handsFree: true });
+    expect(toggled(IO_OFF, "listening")).toEqual({ listening: true, speaking: false, handsFree: true });
+    expect(toggled(IO_OFF, "speaking")).toEqual({ listening: false, speaking: true, handsFree: true });
+    expect(toggled(IO_OFF, "handsFree")).toEqual({ listening: false, speaking: false, handsFree: false });
   });
 
-  test("all four combinations are kept and read back", () => {
+  test("all eight combinations are kept and read back", () => {
     for (const listening of [false, true]) {
       for (const speaking of [false, true]) {
-        expect(readIo(writeIo({ listening, speaking }))).toEqual({ listening, speaking });
+        for (const handsFree of [false, true]) {
+          expect(readIo(writeIo({ listening, speaking, handsFree }))).toEqual({ listening, speaking, handsFree });
+        }
       }
     }
   });
 
-  test("a broken or empty keep reads as both off", () => {
+  test("a keep from before Hands free existed reads as Hands free on", () => {
+    expect(readIo('{"listening":true,"speaking":true}')).toEqual({ listening: true, speaking: true, handsFree: true });
+  });
+
+  test("a broken or empty keep reads as the defaults", () => {
     expect(readIo(null)).toEqual(IO_OFF);
     expect(readIo("{nope")).toEqual(IO_OFF);
     expect(readIo('{"listening":"yes"}')).toEqual(IO_OFF);
   });
 
   test("a toggle for what the device cannot do is off whatever was kept", () => {
-    const both = { listening: true, speaking: true };
+    const both = { listening: true, speaking: true, handsFree: true };
     expect(effective(both, BOTH)).toEqual(both);
-    expect(effective(both, { hear: false, say: true })).toEqual({ listening: true, speaking: false });
-    expect(effective(both, { hear: true, say: false })).toEqual({ listening: false, speaking: true });
+    expect(effective(both, { hear: false, say: true })).toEqual({ listening: true, speaking: false, handsFree: true });
+    expect(effective(both, { hear: true, say: false })).toEqual({ listening: false, speaking: true, handsFree: true });
   });
 
   test("the coach is only said when listening is on, and an empty reply is never said", () => {
-    const on = { listening: true, speaking: false };
+    const on = { listening: true, speaking: false, handsFree: true };
     expect(toSay(on, BOTH, "  Just so.\n  What is 水? ")).toBe("Just so. What is 水?");
     expect(toSay(on, BOTH, "   ")).toBeNull();
-    expect(toSay({ listening: false, speaking: true }, BOTH, "Just so.")).toBeNull();
+    expect(toSay({ listening: false, speaking: true, handsFree: true }, BOTH, "Just so.")).toBeNull();
     expect(toSay(on, { hear: true, say: false }, "Just so.")).toBeNull();
   });
 });
