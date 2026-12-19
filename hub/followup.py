@@ -28,6 +28,7 @@ from . import cutoffs, db, heard, personas
 
 HEARD_S = 300
 HEARD_CHARS = 1500
+CAUGHT_CHARS = 4000
 LINE_CHARS = 300
 COVER_WITHIN_S = 4.0
 REPLY_WAIT_S = 10.0
@@ -153,6 +154,16 @@ def join_note(line, carries_on=False):
     """Above a line that goes into the turn still working on the one before it."""
     return (f"(He said this while you were still working on \"{clip(line.said, LINE_CHARS)}\". {CARRIES_ON if carries_on else ''}No answer to that has been said aloud: "
             f"anything you wrote for it was held back, and he heard at most the quick line. {ONE_ANSWER})")
+
+
+def caught_note(words):
+    """For a line he said after the ears crashed in the middle of another: what they caught of that one, which never
+    reached the brain. His new line is a message of its own; the caught one is never glued onto it and never parked."""
+    return (f"(Just before this line the ears crashed while he was talking, and what he said then never reached you. What they "
+            f"caught of it: \"{clip(words, CAUGHT_CHARS)}\". The ears asked him whether to go on with it. His new line is a message "
+            "of its own: answer it on its own. If he asks what you caught or what you heard, tell him from this. If he says to go "
+            "on with it, or his line is plainly the rest of it, carry it out as one request. Otherwise do nothing it asks yet, and "
+            "end by asking in one short sentence whether to go on with it.)")
 
 
 def questions_in(reply):

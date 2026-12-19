@@ -317,9 +317,9 @@ class TestRecover:
             line._save()
         run = threading.Thread(target=ears.recover, args=(caught.left(), Settings()), daemon=True)
         run.start()
-        for kind, words, asks in (("dictation", "Dear Alex, see you", "ask_type"), ("wake", "what time is it", "ask")):
+        for n, (kind, words, asks) in enumerate((("dictation", "Dear Alex, see you", "ask_type"), ("wake", "what time is it", "ask"))):
             until = time.monotonic() + 5
-            while ears.CUT["text"] != words and time.monotonic() < until:
+            while (ears.CUT["text"] != words or len(offers) <= n) and time.monotonic() < until:
                 time.sleep(0.01)
             assert (ears.CUT["text"], ears.CUT["kind"]) == (words, kind)
             assert ears.CUT["question"] == ears._plain(ears.CUT_SAY[asks])
@@ -335,7 +335,7 @@ class TestRecover:
         cut_off()
         ears.recover(caught.left(), Settings())
         assert ears.cut_line("what time is it", None) is None
-        assert ears.cut_line("Diablo, go on", None) == (reads["text"], "wake")
+        assert ears.cut_line("Diablo, go on", None) == (reads["text"], "wake", "")
 
     def test_what_he_says_before_he_was_asked_is_not_about_it(self, cards, reads, monkeypatch):
         said = []
@@ -493,23 +493,61 @@ class TestHisAnswer:
         assert self.answered("Diablo, go on with it", asked=False) == ["make a list of the birds in the garden"]
 
     @pytest.mark.parametrize("said", ["Throw it away.", "Let it go.", "Ignore everything.", "Negative.", "I wouldn't.", "Give me five minutes.",
-                                      "Just a few minutes, please.", "What did you catch?", "What does it say?", "Read it to me.",
-                                      "Why did you crash?", "and don't send it", "I think you should just not do that",
-                                      "I think it's better if you don't", "you know what let's just forget about it",
+                                      "Just a few minutes, please.", "Read it to me.", "and don't send it",
                                       "in that case don't send it to anyone please"])
     def test_nothing_is_sent_for_an_answer_that_is_no_yes(self, said):
         assert self.answered(said) == []
         assert ears.CUT["text"].startswith("make a list of the birds in the garden") and files() != []
 
-    def test_what_may_be_the_rest_goes_on_the_card_and_he_is_asked_again(self, offers):
-        assert self.answered("hedge behind the house") == []
-        until = time.monotonic() + 5
-        while len(offers) < 2 and time.monotonic() < until:
-            time.sleep(0.01)
-        whole = "make a list of the birds in the garden hedge behind the house"
-        assert offers[-1] == (ears.CUT_SAY["ask_again"], True, "diablo")
-        assert self.cards.show.call_args.args[2] == [whole]
-        assert ears.cut_line("Yes.", {"question": ears.CUT_SAY["ask_again"]}) == (whole, "wake")
+    def test_anything_else_is_a_line_of_its_own_with_the_caught_one_beside(self, offers):
+        assert self.answered("hedge behind the house") == ["hedge behind the house"]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
+        assert files() == [] and ears.CUT["text"] == ""
+        assert len(offers) == 1
+
+    @pytest.mark.parametrize("said", ["What did you catch?", "What does it say?", "Why did you crash?", "Did you get all of it",
+                                      "I mean, what do you mean the rest? I did not see what you just said. That is what you saw. "
+                                      "So what the hell you mean? I only caught and then something. What was the last thing you heard?"])
+    def test_a_question_about_it_is_answered_from_it(self, said, offers):
+        assert self.answered(said) == [said]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
+        assert files() == [] and len(offers) == 1
+
+    @pytest.mark.parametrize("said", ["I think you should just not do that", "I think it's better if you don't",
+                                      "you know what let's just forget about it"])
+    def test_a_no_in_words_no_pattern_knows_reaches_the_brain_and_runs_nothing(self, said):
+        assert self.answered(said) == [said]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
+        assert "make a list" not in self.tl.info["text"]
+
+    def test_a_new_wake_that_says_go_on_at_the_end_keeps_the_line(self):
+        said = ("Milim, I hate this loop. If I say something to you, use your brain instead of just adding it to the end. "
+                "Now, go on with it.")
+        assert self.answered(said, asked=False) == [said]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
+        assert files() == []
+
+    def test_a_quick_path_that_takes_his_line_lets_the_cut_off_one_go(self):
+        with mock.patch.object(ears, "card_line", return_value="Here it is."), mock.patch.object(ears, "say_answer", return_value=False):
+            assert self.answered("Diablo, show me the weather", asked=False) == []
+        assert ears.CUT["text"] == "" and files() == []
+
+    def test_a_hub_that_never_got_it_leaves_the_line_waiting(self):
+        ears.let_go_cut()
+        ears.hold_cut_again("make a list of the birds in the garden")
+        assert ears.CUT["text"] == "make a list of the birds in the garden" and ears.CUT["told"]
+        assert ears.cut_line("Yes.", {"question": ears.CUT_SAY["ask"]}) == ("make a list of the birds in the garden", "wake", "")
+
+    def test_a_question_about_a_cut_off_dictation_is_answered(self):
+        ears.CUT["kind"] = "dictation"
+        assert self.answered("What did you catch?") == ["What did you catch?"]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
+
+    def test_a_line_that_only_settles_it_is_not_left_with_no_answer(self):
+        self.answered("Wait.")
+        assert self.tl.live.outcome == ears.CUT_DID["waiting"]
+        self.answered("No, forget it.")
+        assert self.tl.live.outcome == ears.CUT_DID["let_go"]
 
     @pytest.mark.parametrize("said", ["and the ones in the hedge", "with their names in Latin", "in the hedge"])
     def test_words_that_plainly_go_on_are_sent_along(self, said):
@@ -517,6 +555,7 @@ class TestHisAnswer:
 
     def test_a_request_by_name_is_never_taken_for_a_doubt(self):
         assert self.answered("Diablo, stop the music.") == ["Diablo, stop the music."]
+        assert self.tl.info["cut_off_beside"] == "make a list of the birds in the garden"
 
     def test_no_and_something_else_is_only_that(self):
         assert self.answered("No, what time is it?") == ["No, what time is it?"]

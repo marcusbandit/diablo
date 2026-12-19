@@ -45,6 +45,8 @@ logging.getLogger("phonemizer").setLevel(logging.ERROR)
 TRACK_FILE = vstate.STATE_DIR / "mouth.json"
 MODEL = "facebook/wav2vec2-lv-60-espeak-cv-ft"
 RETRY = 300            # seconds before a failed model load is tried again
+# The worker runs in a scope of its own beside the ears (voice/state.py, own_scope): about 900 MB with the aligner on the GPU.
+WORKER_MEMORY = "1800M"
 IDLE = float(os.environ.get("DIABLO_MOUTH_IDLE", "300"))
 LONGEST_SOUND = 0.22   # a sound with no next one closes after this, so pauses fall back to rest
 VOICE_GONE = {"open": 0.14, "ee": 0.14, "oo": 0.14, "rest": LONGEST_SOUND}  # how long its last sound is heard
@@ -402,7 +404,7 @@ class WorkerAligner:
             else:
                 env = {**os.environ, "DIABLO_MOUTH_IDLE": str(self._idle)}
                 self._proc = subprocess.Popen(
-                    [sys.executable, "-m", "voice.mouth", "--worker"],
+                    vstate.own_scope([sys.executable, "-m", "voice.mouth", "--worker"], "diablo-mouth", WORKER_MEMORY),
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
                 )
             reply = self._request({"op": "warm"})
@@ -604,4 +606,5 @@ def _worker_main(idle=None, stdin=None, stdout=None, aligner=None):
 
 if __name__ == "__main__":
     if "--worker" in sys.argv[1:]:
+        vstate.give_way()
         sys.exit(_worker_main())

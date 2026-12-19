@@ -137,6 +137,10 @@ class ChatIn(BaseModel):
     # The id of an earlier message in the same conversation that this line replies to. The hub keeps
     # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
     reply_to: Optional[int] = None
+    # From the ears: what they caught of a line of his that a crash cut off and nobody answered. This line is his own
+    # message and is answered on its own by the brain, with that one beside it (hub/followup.py, caught_note): no quick
+    # path takes it, so the caught words always reach the brain.
+    caught: Optional[str] = None
     # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
     # app's practice page; the reply then carries "coach", the next question.
     practice: str = ""
@@ -1194,7 +1198,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
-        and not body.continues
+        and not body.continues and not body.caught
     if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
@@ -1218,7 +1222,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             return offered
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
-    if picking is None and question is None and edited is None and not attached and replied is None and not body.continues:
+    if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
         quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window or picked, to=to)
         if quick is not None:
             return quick
@@ -1232,7 +1236,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                          always=bool(picking[3]) if len(picking) > 3 else False)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
-    elif question is None and edited is None and not attached and not body.continues:
+    elif question is None and edited is None and not attached and not body.continues and not body.caught:
         found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
@@ -1284,6 +1288,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = (list(notes or []) + questions.run_note(answering)) or None
     if aloud is not None and answering is None:
         notes = list(notes or []) + [answerwindow.note(aloud, text)]
+    if body.caught and str(body.caught).strip():
+        notes = list(notes or []) + [followup.caught_note(body.caught)]
     persona = personas.spoke(persona)
     TURN_MESSAGE.set(user_id)
     if on_persona is not None:
