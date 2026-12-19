@@ -10,9 +10,10 @@ Is he asleep (look, judge):
     once it is over, and the phone hands it on, so the night arrives in one batch, minutes to a day later.
     They cannot say that he sleeps now. What can is the absence of every sign of him being up, read live:
 
-    awake signs   his phone's screen on (a phone command of op front, the bedtime look's road), a line he
-                  said or typed to Diablo, the pointer or the window at his desk moving, steps, the end of a
-                  sleep the watch recorded, and lamps that came on again after this routine switched them off
+    awake signs   his phone's screen on (a phone command of op front, the bedtime look's road) unless a clock
+                  app is in front or the routine lit it itself, a line he said or typed to Diablo, the pointer
+                  or the window at his desk moving, steps, the end of a sleep the watch recorded, and lamps
+                  that came on again after this routine switched them off
     asleep        at home (hub/athome.py), his phone answered with its screen off, and no awake sign for
                   wake.still_min minutes. He fell asleep at the last sign, so slept is the time since it
     unknown       the phone did not answer, home cannot be told, or nothing of him was seen for a day.
@@ -21,7 +22,8 @@ Is he asleep (look, judge):
 
 Every look is kept in STATE with the newest awake sign, so a restart keeps the night. The looks run from
 wake.night_from until two hours after wake.latest, every wake.look_min minutes, every wake.recheck_min from
-the wake time on.
+the wake time on. Asleep only acts from an hour before lights out (bedtime's, from his reminders), so a
+quiet evening without the phone is never taken for the night.
 
 The morning (plan):
 
@@ -30,22 +32,25 @@ The morning (plan):
     asleep        once he has slept wake.min_sleep_h, or at wake.latest whatever he slept, the lamps come on
                   warm and low and grow brighter at each look. wake.escalate_min after that, still asleep,
                   his phone plays wake.playlist (a link such as a Spotify playlist, or a phone recipe's
-                  name) and presses play; without one it sets an alarm a minute ahead, and when the phone
-                  will not open either, it shows a notification
+                  name) and presses play; without one it sets an alarm a minute or two ahead, and when the
+                  phone will not open either, it shows a notification
     too short     not slept enough yet: looked at again until he has, or until wake.latest
 
 Reminders (intercept, from POST /v1/notify):
 
-    wake          his daily reminder to get up is the routine's. Up on his own, it is dropped. Asleep, or
-                  being woken, it is held and said once he is up, never before. Unknown, it goes as before
+    wake          his daily reminder to get up, known by its id, is the routine's. Up on his own, it is
+                  dropped. Asleep, or being woken, it is held and said once he is up, never before. Unknown,
+                  it goes as before
     asleep        any other reminder that comes due while he is asleep at home is held and delivered once
-                  he is not (wake.hold_reminders)
+                  he is not (wake.hold_reminders). One about going to bed is dropped: he is there already
 
 Held reminders sit in STATE and go out through the same road as any due reminder, with their own client id,
-so the reminder service's ledger and the hub's stay one.
+so the reminder service's ledger and the hub's stay one. One that is only for when he is home and finds him
+out is tried again later, and given up after GIVE_UP_S.
 
-Night (night_step): from wake.night_from until the wake time, asleep at home with a lamp on, every lamp goes
-off (wake.lights_off). A lamp on again after that is him, and counts as a sign he is up.
+Night (night_step): from an hour before lights out until the wake time, asleep at home with a lamp on, every
+lamp goes off (wake.lights_off). A lamp on again after they really went off is him, and counts as a sign he
+is up.
 
 wake.routine off stops all of it. Only the main hub runs it, never the standby.
 """
@@ -72,20 +77,25 @@ TICK_S = 60
 AFTER_CAP_S = 2 * 3600
 NO_SIGN_S = 20 * 3600
 LOOK_FRESH_S = 15 * 60
-OWN_GRACE_S = 180
+BED_EARLY_S = 3600
+RING_S = 60
 PLAY_AFTER_S = 5
 STEPS_MIN = 20
+GIVE_UP_S = 14 * 3600
+RETRY_S = 300
 DEFAULT_WAKE = dt.time(11, 0)
 LEVEL_START, LEVEL_STEP, LEVEL_MAX = 15, 15, 70
 KELVIN = 2200
 MORNINGS_KEPT = 30
 HELD_MOST = 50
 MESSAGE_SOURCES = ("desktop", "phone", "voice", "telegram", "fleet", "web", "watch", "app")
+MORNING_KEYS = ("on_own", "woke_at", "dropped")
 
 WAKE_RE = re.compile(r"\b(?:(?:get|getting)\s+(?:yourself\s+)?up|wake\s+up|waking\s+up|rise\s+and\s+shine|out\s+of\s+bed"
                      r"|good\s+morning|stå\s+op|vågn\s+op)\b", re.I)
-NOT_WAKE_RE = re.compile(r"\b(?:lights?[\s-]*(?:out|off)|bedtime|(?:go|going|get|head)\s+(?:ready\s+for\s+|to\s+)bed|to\s+sleep)\b",
-                         re.I)
+BED_RE = re.compile(r"\b(?:lights?[\s-]*(?:out|off)|bedtime|(?:go|going|get|getting|head)\s+(?:ready\s+for\s+|to\s+)bed"
+                    r"|to\s+sleep|winding\s+down|wind\s+down)\b", re.I)
+CLOCK_APP_RE = re.compile(r"clock|alarm", re.I)
 
 LINES = {
     "alarm": "Good morning",
@@ -128,26 +138,42 @@ def config():
 def is_wake_text(text):
     """Whether a reminder's text tells him to get up. One about going to bed that only mentions waking is not."""
     text = str(text or "")
-    return bool(WAKE_RE.search(text)) and not NOT_WAKE_RE.search(text)
+    return bool(WAKE_RE.search(text)) and not BED_RE.search(text)
+
+
+def is_bed_text(text):
+    return bool(BED_RE.search(str(text or "")))
 
 
 def wake_from(rows):
-    """The time of his daily reminder to get up, the earliest counted from 04:00, or None without one."""
+    """His daily reminder to get up as (time, reminder id), the earliest counted from 04:00, or None without one."""
     found = []
     for row in rows or []:
         if not isinstance(row, dict) or row.get("recurrence") != "daily" or not is_wake_text(row.get("text")):
             continue
         match = bedtime.CLOCK_RE.search(str(row.get("next_local") or ""))
         if match:
-            found.append(dt.time(int(match.group(1)), int(match.group(2))))
+            found.append((dt.time(int(match.group(1)), int(match.group(2))), row.get("id")))
     if not found:
         return None
-    return min(found, key=lambda t: ((t.hour - 4) % 24, t.minute))
+    return min(found, key=lambda item: ((item[0].hour - 4) % 24, item[0].minute))
 
 
-def span(moment, wake, cfg):
-    """The night this moment belongs to, as {key, night_from, wake, latest, end} with aware datetimes, or None in
-    the day between the end of one morning and the next evening."""
+def reminder_id(client_id):
+    found = re.match(r"^remind-task-(\d+)-", str(client_id or ""))
+    return int(found.group(1)) if found else None
+
+
+def is_wake(client_id, text, wake_id):
+    """Whether this due reminder is his daily one to get up: by its id when the reminders could be read."""
+    if wake_id is not None:
+        return reminder_id(client_id) == wake_id
+    return is_wake_text(text)
+
+
+def span(moment, wake, cfg, lights_out=None):
+    """The night this moment belongs to, as {key, night_from, bed, wake, latest, end} with aware datetimes, or None
+    in the day between the end of one morning and the next evening. Asleep only acts from bed on."""
     night_from = _clock(cfg["night_from"], dt.time(21, 0))
     latest = _clock(cfg["latest"], dt.time(14, 0))
     if (latest.hour, latest.minute) < (wake.hour, wake.minute):
@@ -160,6 +186,10 @@ def span(moment, wake, cfg):
     found = {"key": day.isoformat(), "night_from": at(day - dt.timedelta(days=1), night_from), "wake": at(day, wake),
              "latest": at(day, latest)}
     found["end"] = found["latest"] + dt.timedelta(seconds=AFTER_CAP_S)
+    found["bed"] = found["night_from"]
+    if lights_out is not None:
+        out = at(day - dt.timedelta(days=1) if lights_out.hour >= 12 else day, lights_out)
+        found["bed"] = min(max(found["night_from"], out - dt.timedelta(seconds=BED_EARLY_S)), found["wake"])
     if not found["night_from"] <= moment < found["end"]:
         return None
     return found
@@ -170,10 +200,11 @@ def judge(signals, now, cfg):
 
     home     athome's state, phone the op front answer (bedtime.parse_front) or None, signs the awake signs as
              epochs, quiet_until the end of the grace after the routine's own phone action, when a screen it
-             lit is no sign of him."""
+             lit is no sign of him. A clock app in front is an alarm ringing, not him."""
     signs = [s for s in signals.get("signs") or () if s <= now]
     phone = signals.get("phone")
-    if phone is not None and phone["screen_on"] and now >= float(signals.get("quiet_until") or 0):
+    ringing = phone is not None and bool(CLOCK_APP_RE.search(f"{phone.get('package') or ''} {phone.get('label') or ''}"))
+    if phone is not None and phone["screen_on"] and not ringing and now >= float(signals.get("quiet_until") or 0):
         signs.append(now)
     onset = max(signs) if signs else None
     found = {"onset": onset, "slept_s": None}
@@ -208,31 +239,34 @@ def plan(morning, look, now, night, cfg):
 
 
 def night_off(look, lamps_on, now, night, cfg):
-    """Whether to switch the lamps off: night, asleep at home, a lamp on."""
+    """Whether to switch the lamps off: from bed until the wake time, asleep at home, a lamp on."""
     if not cfg["lights_off"] or not lamps_on or look["state"] != ASLEEP:
         return False
-    return now < night["wake"].timestamp()
+    return night["bed"].timestamp() <= now < night["wake"].timestamp()
 
 
-def hold_decision(text, look, morning, now, cfg, in_night=True):
-    """What to do with a reminder that comes due: deliver, hold until he is up, or drop as he is already up."""
-    if not cfg["enabled"]:
+def hold_decision(wake, text, look, morning, now, cfg, night=None):
+    """What to do with a reminder that comes due: deliver, hold until he is up, or drop. wake says it is his daily
+    reminder to get up; night is the span now is in, or None."""
+    if not cfg["enabled"] or night is None:
         return "deliver"
-    fresh = look is not None and in_night and 0 <= now - look.get("at", 0) <= LOOK_FRESH_S
+    fresh = look is not None and 0 <= now - look.get("at", 0) <= LOOK_FRESH_S
     state = look["state"] if fresh else UNKNOWN
     morning = morning or {}
     acted = bool(morning.get("lights_at") or morning.get("soft_at"))
-    if is_wake_text(text):
+    if wake:
         if morning.get("on_own"):
             return "drop"
-        if state == ASLEEP or (acted and not morning.get("woke_at")):
+        if state == ASLEEP or (acted and not morning.get("woke_at") and state == AWAKE):
             return "hold"
         if state == AWAKE and not acted:
             return "drop"
         return "deliver"
-    if cfg["hold"] and state == ASLEEP:
-        return "hold"
-    return "deliver"
+    if state != ASLEEP or now < night["bed"].timestamp():
+        return "deliver"
+    if is_bed_text(text):
+        return "drop"
+    return "hold" if cfg["hold"] else "deliver"
 
 
 def level_for(morning, now, cfg):
@@ -240,6 +274,11 @@ def level_for(morning, now, cfg):
     lit = morning.get("lights_at") or now
     steps = int(max(0.0, now - lit) // (cfg["recheck_min"] * 60))
     return min(LEVEL_MAX, LEVEL_START + LEVEL_STEP * steps)
+
+
+def own_grace(now, cfg):
+    """Until when a screen the routine lit itself is no sign of him: past the next look, with the ring."""
+    return now + 2 * cfg["recheck_min"] * 60 + RING_S
 
 
 def load(path=None):
@@ -290,11 +329,14 @@ def lamps_on():
 
 
 def lights(action, level=None):
+    """(whether every lamp did it, what the bridge said)."""
     from . import hue
 
     if action == "off":
-        return str(hue.hue_light("off", "all"))
-    return str(hue.hue_light("on", "all", brightness=level, temperature=KELVIN))
+        done = hue.hue_light("off", "all")
+    else:
+        done = hue.hue_light("on", "all", brightness=level, temperature=KELVIN)
+    return not done.failed() and not done.missed, str(done)
 
 
 def playlist_spec(value):
@@ -320,10 +362,15 @@ def opened(answer):
     return "notification" not in str(answer.get("detail") or "")
 
 
+def alarm_moment(now):
+    """The minute the soft alarm rings: at least a minute ahead, so the phone never sets it for tomorrow."""
+    return dt.datetime.fromtimestamp(now + 120, COPENHAGEN).replace(second=0, microsecond=0)
+
+
 def alarm_spec(now):
     from .modules import phone
 
-    moment = dt.datetime.fromtimestamp(now + 60, COPENHAGEN)
+    moment = alarm_moment(now)
     return phone.expand("alarm", {"hour": moment.hour, "minute": moment.minute, "label": LINES["alarm"]})
 
 
@@ -334,7 +381,7 @@ def _reminder_rows():
 
 
 class Loop:
-    """One look at a time. send runs a phone command spec; release delivers a held reminder."""
+    """One look at a time. send runs a phone command spec; release delivers a held reminder and returns the answer."""
 
     def __init__(self, send, release=None, path=None, rows=None, signs=None, home=None, lamps=None, switch=None,
                  sleep=asyncio.sleep):
@@ -350,22 +397,30 @@ class Loop:
         self.switch = switch or lights
         self.sleep = sleep
         self.lock = threading.RLock()
-        self.wake = None
-        self.wake_read = 0.0
+        self.known = None
+        self.known_at = 0.0
         self.last = ""
 
-    def wake_time(self, cfg, now):
-        own = _clock(cfg["time"])
-        if own:
-            return own
-        if self.wake is None or now - self.wake_read > bedtime.LIGHTS_TTL_S:
+    def reminders(self, now):
+        """{wake, wake_id, lights_out} read from his reminders, kept for bedtime.LIGHTS_TTL_S."""
+        if self.known is None or now - self.known_at > bedtime.LIGHTS_TTL_S:
             try:
-                self.wake = wake_from(self.rows()) or DEFAULT_WAKE
+                rows = self.rows()
             except Exception:
                 logger.exception("wake: reading the reminders failed")
-                self.wake = self.wake or DEFAULT_WAKE
-            self.wake_read = now
-        return self.wake
+                rows = None
+            if rows is not None or self.known is None:
+                found = wake_from(rows)
+                self.known = {"wake": found[0] if found else None, "wake_id": found[1] if found else None,
+                              "lights_out": bedtime.lights_out_from(rows)}
+            self.known_at = now
+        return self.known
+
+    def night_of(self, cfg, now):
+        known = self.reminders(now)
+        wake = _clock(cfg["time"]) or known["wake"] or DEFAULT_WAKE
+        lights_out = known["lights_out"] or _clock(settings.get("bedtime.lights_out"))
+        return span(dt.datetime.fromtimestamp(now, COPENHAGEN), wake, cfg, lights_out), known["wake_id"]
 
     def state(self):
         with self.lock:
@@ -375,6 +430,19 @@ class Loop:
         with self.lock:
             save(state, self.path)
 
+    def keep_look(self, state):
+        """Saves a look's state without undoing what intercept or a release wrote while the look ran."""
+        with self.lock:
+            disk = load(self.path)
+            state["held"] = disk.get("held") or []
+            if disk.get("night") == state.get("night"):
+                theirs = disk.get("morning") or {}
+                mine = state.setdefault("morning", {})
+                for key in MORNING_KEYS:
+                    if key in theirs and key not in mine:
+                        mine[key] = theirs[key]
+            save(state, self.path)
+
     async def tick(self, now=None):
         now = time.time() if now is None else now
         cfg = config()
@@ -382,8 +450,7 @@ class Loop:
             self.last = "off"
             await self.release_all(now, "the routine is off")
             return self.last
-        wake = await asyncio.to_thread(self.wake_time, cfg, now)
-        night = span(dt.datetime.fromtimestamp(now, COPENHAGEN), wake, cfg)
+        night, _ = await asyncio.to_thread(self.night_of, cfg, now)
         if night is None:
             self.last = "day"
             await self.release_all(now, "the night is over")
@@ -391,14 +458,17 @@ class Loop:
         state = self.state()
         if state.get("night") != night["key"]:
             state = self.new_night(state, night["key"])
+            self.keep_look(state)
         gap = (cfg["recheck_min"] if now >= night["wake"].timestamp() else cfg["look_min"]) * 60
         if now - float((state.get("look") or {}).get("at") or 0) < gap:
+            if state.get("held") and (state.get("look") or {}).get("state") != ASLEEP:
+                await self.release_all(now, "he is not asleep")
             return self.last
         look = await self.look(state, now, cfg)
         morning = state.setdefault("morning", {})
         await self.night_step(state, look, now, night, cfg)
         await self.morning_step(state, morning, look, now, night, cfg)
-        self.keep(state)
+        self.keep_look(state)
         if look["state"] != ASLEEP:
             await self.release_all(now, look["why"])
         return self.last
@@ -454,9 +524,10 @@ class Loop:
             logger.info("wake: a lamp came on after the lamps went off: he is up")
             return
         if night_off(look, on, now, night, cfg):
-            done = await asyncio.to_thread(self.switch, "off")
-            state["off_at"] = now
-            logger.info("wake: asleep at home with a lamp on, lamps off: %s", done)
+            ok, said = await asyncio.to_thread(self.switch, "off")
+            if ok:
+                state["off_at"] = now
+            logger.info("wake: asleep at home with a lamp on, lamps off%s: %s", "" if ok else " failed", said)
 
     async def morning_step(self, state, morning, look, now, night, cfg):
         step = plan(morning, look, now, night, cfg)
@@ -478,13 +549,13 @@ class Loop:
         if step in ("lights", "brighten"):
             level = level_for(morning, now, cfg)
             if step == "lights" or level != morning.get("level"):
-                done = await asyncio.to_thread(self.switch, "on", level)
+                ok, said = await asyncio.to_thread(self.switch, "on", level)
                 morning["level"] = level
-                logger.info("wake: lamps on at %d%%: %s", level, done)
+                logger.info("wake: lamps on at %d%%%s: %s", level, "" if ok else " failed", said)
             self.last = f"waking him: lamps at {level}%"
             return
         morning["soft_at"] = now
-        state["quiet_until"] = now + OWN_GRACE_S
+        state["quiet_until"] = own_grace(now, cfg)
         how = await self.soft_wake(now, cfg)
         morning["soft"] = how
         self.last = f"waking him: {how}"
@@ -513,50 +584,69 @@ class Loop:
         """What POST /v1/notify does with a due reminder: deliver, hold or drop. A held one is kept for release."""
         now = time.time() if now is None else now
         cfg = config()
-        state = self.state()
-        wake = self.wake_time(cfg, now)
-        night = span(dt.datetime.fromtimestamp(now, COPENHAGEN), wake, cfg)
-        same = night is not None and state.get("night") == night["key"]
-        morning = state.get("morning") if same else {}
-        what = hold_decision(text, state.get("look") if same else None, morning, now, cfg, in_night=same)
-        if what == "drop":
-            morning = state.setdefault("morning", {})
-            if not morning.get("woke_at"):
-                morning.update(on_own=True, woke_at=(state.get("look") or {}).get("onset") or now)
-            morning["dropped"] = client_id
-            self.keep(state)
-            logger.info("wake: the reminder to get up stays quiet: he was already up")
-        elif what == "hold":
-            held = [h for h in state.get("held") or [] if h.get("client_id") != client_id]
-            held.append({"client_id": client_id, "text": text, "home_only": bool(home_only), "origin": origin or "",
-                         "at": now, "wake": is_wake_text(text)})
-            state["held"] = held[-HELD_MOST:]
-            self.keep(state)
-            logger.info("wake: a reminder is held while he sleeps")
+        night, wake_id = self.night_of(cfg, now)
+        wake = is_wake(client_id, text, wake_id)
+        with self.lock:
+            if any(h.get("client_id") == client_id for h in load(self.path).get("held") or []):
+                return "hold"
+            state = load(self.path)
+            same = night is not None and state.get("night") == night["key"]
+            morning = state.get("morning") if same else {}
+            what = hold_decision(wake, text, state.get("look") if same else None, morning, now, cfg,
+                                 night if same else None)
+            if what == "drop":
+                if wake:
+                    morning = state.setdefault("morning", {})
+                    if not morning.get("woke_at"):
+                        morning.update(on_own=True, woke_at=(state.get("look") or {}).get("onset") or now)
+                    morning["dropped"] = client_id
+                save(state, self.path)
+                logger.info("wake: a due reminder stays quiet: %s", "he was already up" if wake else "he is in bed already")
+            elif what == "hold":
+                held = list(state.get("held") or [])
+                held.append({"client_id": client_id, "text": text, "home_only": bool(home_only), "origin": origin or "",
+                             "at": now, "wake": wake})
+                state["held"] = held[-HELD_MOST:]
+                save(state, self.path)
+                logger.info("wake: a reminder is held while he sleeps")
         return what
 
-    def held(self, client_id):
-        return any(h.get("client_id") == client_id for h in self.state().get("held") or [])
-
     async def release_all(self, now, why):
-        state = self.state()
-        held = state.get("held") or []
-        if not held:
+        if self.release is None:
             return
-        state["held"] = []
-        self.keep(state)
+        with self.lock:
+            state = load(self.path)
+            held = state.get("held") or []
+            due = [h for h in held if float(h.get("retry_at") or 0) <= now]
+            if not due:
+                return
+            state["held"] = [h for h in held if h not in due]
+            save(state, self.path)
         on_own = bool((state.get("morning") or {}).get("on_own"))
-        for item in held:
+        back, sent = [], 0
+        for item in due:
             if item.get("wake") and on_own:
                 logger.info("wake: a held reminder to get up is dropped: he woke on his own")
                 continue
-            if self.release is None:
-                continue
             try:
-                await self.release(item)
+                answer = await self.release(item)
             except Exception:
-                logger.exception("wake: releasing a held reminder failed")
-        logger.info("wake: %d held reminder(s) released: %s", len(held), why)
+                logger.exception("wake: releasing a held reminder failed, kept for the next look")
+                back.append(dict(item, retry_at=now + RETRY_S))
+                continue
+            if isinstance(answer, dict) and answer.get("held"):
+                if now - float(item.get("at") or now) >= GIVE_UP_S:
+                    logger.info("wake: a held reminder for when he is home is given up: he was not home in time")
+                    continue
+                back.append(dict(item, retry_at=now + float(answer.get("retry_s") or RETRY_S)))
+                continue
+            sent += 1
+        if back:
+            with self.lock:
+                state = load(self.path)
+                state["held"] = (list(state.get("held") or []) + back)[-HELD_MOST:]
+                save(state, self.path)
+        logger.info("wake: %d held reminder(s) released, %d kept: %s", sent, len(back), why)
 
 
 _loop = None
@@ -575,8 +665,6 @@ def intercept(client_id, text, home_only=False, origin=""):
     """For POST /v1/notify: deliver when the routine does not run."""
     if _loop is None:
         return "deliver"
-    if _loop.held(client_id):
-        return "hold"
     return _loop.intercept(client_id, text, home_only, origin)
 
 

@@ -35,7 +35,7 @@ def front(screen_on=False):
 
 
 def night(day=20):
-    return wakeup.span(at(day, 10), dt.time(11, 0), CFG)
+    return wakeup.span(at(day, 10), dt.time(11, 0), CFG, dt.time(2, 0))
 
 
 class WakeTextCase(unittest.TestCase):
@@ -49,11 +49,16 @@ class WakeTextCase(unittest.TestCase):
         self.assertFalse(wakeup.is_wake_text("Pogo hop time, sir. Tell me when you're done."))
 
     def test_the_wake_time_follows_the_daily_reminder(self):
-        rows = [{"text": WAKE_TEXT, "recurrence": "daily", "next_local": "2026-12-20T10:30"},
-                {"text": LIGHTS_TEXT, "recurrence": "daily", "next_local": "2026-12-20T02:00"},
-                {"text": "Wake up", "recurrence": "none", "next_local": "2026-12-20T08:00"}]
-        self.assertEqual(wakeup.wake_from(rows), dt.time(10, 30))
+        rows = [{"id": 45, "text": WAKE_TEXT, "recurrence": "daily", "next_local": "2026-12-20T10:30"},
+                {"id": 39, "text": LIGHTS_TEXT, "recurrence": "daily", "next_local": "2026-12-20T02:00"},
+                {"id": 7, "text": "Wake up", "recurrence": "none", "next_local": "2026-12-20T08:00"}]
+        self.assertEqual(wakeup.wake_from(rows), (dt.time(10, 30), 45))
         self.assertIsNone(wakeup.wake_from(rows[1:]))
+
+    def test_the_wake_reminder_is_known_by_its_id(self):
+        self.assertTrue(wakeup.is_wake("remind-task-45-1-1", "anything", 45))
+        self.assertFalse(wakeup.is_wake("remind-task-12-1-1", "Get up and stretch", 45))
+        self.assertTrue(wakeup.is_wake("remind-task-12-1-1", "Get up and stretch", None))
 
 
 class SpanCase(unittest.TestCase):
@@ -63,6 +68,11 @@ class SpanCase(unittest.TestCase):
         self.assertEqual(found["wake"], at(20, 11))
         self.assertEqual(found["latest"], at(20, 14))
         self.assertEqual(found["end"], at(20, 16))
+
+    def test_bed_is_an_hour_before_lights_out(self):
+        self.assertEqual(wakeup.span(at(19, 23), dt.time(11, 0), CFG, dt.time(2, 0))["bed"], at(20, 1))
+        self.assertEqual(wakeup.span(at(19, 23), dt.time(11, 0), CFG, dt.time(23, 30))["bed"], at(19, 22, 30))
+        self.assertEqual(wakeup.span(at(19, 23), dt.time(11, 0), CFG)["bed"], at(19, 21))
 
     def test_the_afternoon_is_no_night(self):
         self.assertIsNone(wakeup.span(at(20, 17), dt.time(11, 0), CFG))
@@ -85,6 +95,10 @@ class JudgeCase(unittest.TestCase):
     def test_a_screen_the_routine_lit_itself_is_no_sign(self):
         found = self.judge(ts(20, 11), phone=front(True), signs=[ts(20, 2, 30)], quiet=ts(20, 11, 3))
         self.assertEqual(found["state"], wakeup.ASLEEP)
+
+    def test_a_ringing_alarm_is_no_sign(self):
+        clock = dict(front(True), package="com.google.android.deskclock", label="Clock")
+        self.assertEqual(self.judge(ts(20, 11), phone=clock, signs=[ts(20, 2, 30)])["state"], wakeup.ASLEEP)
 
     def test_a_recent_sign_is_awake(self):
         found = self.judge(ts(20, 11), phone=front(), signs=[ts(20, 10, 40)])
@@ -149,6 +163,16 @@ class PlanCase(unittest.TestCase):
         self.assertEqual(wakeup.level_for(morning, ts(20, 11, 10), CFG), wakeup.LEVEL_START + 2 * wakeup.LEVEL_STEP)
         self.assertEqual(wakeup.level_for(morning, ts(20, 13), CFG), wakeup.LEVEL_MAX)
 
+    def test_the_alarm_is_set_at_least_a_minute_ahead(self):
+        for second in (0, 30, 58):
+            now = ts(20, 11, 15) + second
+            ahead = wakeup.alarm_moment(now).timestamp() - now
+            self.assertGreaterEqual(ahead, 60)
+            self.assertLessEqual(ahead, 120)
+
+    def test_the_grace_outlasts_the_next_look(self):
+        self.assertGreater(wakeup.own_grace(ts(20, 11, 15), CFG), ts(20, 11, 20) + wakeup.RING_S)
+
 
 class NightOffCase(unittest.TestCase):
     def test_asleep_at_night_with_a_lamp_on(self):
@@ -158,6 +182,7 @@ class NightOffCase(unittest.TestCase):
         self.assertFalse(wakeup.night_off({"state": wakeup.AWAKE}, True, ts(20, 4), night(), CFG))
         self.assertFalse(wakeup.night_off({"state": wakeup.UNKNOWN}, True, ts(20, 4), night(), CFG))
         self.assertFalse(wakeup.night_off(look, True, ts(20, 11, 30), night(), CFG))
+        self.assertFalse(wakeup.night_off(look, True, ts(19, 22), night(), CFG))
         self.assertFalse(wakeup.night_off(look, True, ts(20, 4), night(), dict(CFG, lights_off=False)))
 
 
@@ -165,47 +190,59 @@ class HoldCase(unittest.TestCase):
     def look(self, state, now):
         return {"state": state, "at": now - 60}
 
+    def decide(self, text, state, now, morning=None, cfg=CFG, wake=None, span=True, look=True):
+        wake = wakeup.is_wake_text(text) if wake is None else wake
+        found = self.look(state, now) if look else None
+        return wakeup.hold_decision(wake, text, found, morning or {}, now, cfg, night() if span else None)
+
     def test_a_reminder_due_while_asleep_is_held(self):
-        now = ts(20, 10)
-        self.assertEqual(wakeup.hold_decision("Pogo hop time", self.look(wakeup.ASLEEP, now), {}, now, CFG), "hold")
+        self.assertEqual(self.decide("Pogo hop time", wakeup.ASLEEP, ts(20, 10)), "hold")
 
     def test_awake_or_unknown_delivers(self):
-        now = ts(20, 10)
         for state in (wakeup.AWAKE, wakeup.UNKNOWN, wakeup.AWAY):
-            self.assertEqual(wakeup.hold_decision("Pogo hop time", self.look(state, now), {}, now, CFG), "deliver")
+            self.assertEqual(self.decide("Pogo hop time", state, ts(20, 10)), "deliver")
 
     def test_an_old_look_does_not_hold(self):
         now = ts(20, 10)
         old = {"state": wakeup.ASLEEP, "at": now - 3600}
-        self.assertEqual(wakeup.hold_decision("Pogo hop time", old, {}, now, CFG), "deliver")
-        self.assertEqual(wakeup.hold_decision("Pogo hop time", None, {}, now, CFG), "deliver")
+        self.assertEqual(wakeup.hold_decision(False, "Pogo hop time", old, {}, now, CFG, night()), "deliver")
+        self.assertEqual(self.decide("Pogo hop time", wakeup.ASLEEP, now, look=False), "deliver")
+
+    def test_nothing_is_held_in_the_evening_before_bed(self):
+        self.assertEqual(self.decide("Pogo hop time", wakeup.ASLEEP, ts(19, 22)), "deliver")
+
+    def test_nothing_is_held_outside_the_night(self):
+        self.assertEqual(self.decide("Pogo hop time", wakeup.ASLEEP, ts(20, 10), span=False), "deliver")
+
+    def test_a_bedtime_reminder_while_asleep_is_dropped(self):
+        self.assertEqual(self.decide(LIGHTS_TEXT, wakeup.ASLEEP, ts(20, 2)), "drop")
 
     def test_holding_can_be_switched_off(self):
-        now = ts(20, 10)
-        cfg = dict(CFG, hold=False)
-        self.assertEqual(wakeup.hold_decision("Pogo hop time", self.look(wakeup.ASLEEP, now), {}, now, cfg), "deliver")
+        self.assertEqual(self.decide("Pogo hop time", wakeup.ASLEEP, ts(20, 10), cfg=dict(CFG, hold=False)), "deliver")
 
     def test_the_wake_reminder_is_dropped_when_he_is_up_on_his_own(self):
-        now = ts(20, 11)
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, self.look(wakeup.AWAKE, now), {}, now, CFG), "drop")
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, None, {"on_own": True}, now, CFG), "drop")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.AWAKE, ts(20, 11)), "drop")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.AWAKE, ts(20, 11), morning={"on_own": True}, look=False), "drop")
 
     def test_the_wake_reminder_waits_until_he_is_up(self):
         now = ts(20, 11)
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, self.look(wakeup.ASLEEP, now), {}, now, CFG), "hold")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.ASLEEP, now), "hold")
         morning = {"lights_at": now - 60}
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, self.look(wakeup.AWAKE, now), morning, now, CFG), "hold")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.AWAKE, now, morning=morning), "hold")
         morning["woke_at"] = now
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, self.look(wakeup.AWAKE, now), morning, now, CFG), "deliver")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.AWAKE, now, morning=morning), "deliver")
 
     def test_the_wake_reminder_goes_as_before_when_nothing_is_known(self):
         now = ts(20, 11)
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, None, {}, now, CFG), "deliver")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.ASLEEP, now, look=False), "deliver")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.UNKNOWN, now, morning={"lights_at": now - 60}), "deliver")
+
+    def test_another_get_up_reminder_is_an_ordinary_one(self):
+        self.assertEqual(self.decide("Get up and stretch", wakeup.AWAKE, ts(20, 13), wake=False), "deliver")
 
     def test_the_routine_off_delivers_everything(self):
-        now = ts(20, 11)
         cfg = dict(CFG, enabled=False)
-        self.assertEqual(wakeup.hold_decision(WAKE_TEXT, self.look(wakeup.ASLEEP, now), {}, now, cfg), "deliver")
+        self.assertEqual(self.decide(WAKE_TEXT, wakeup.ASLEEP, ts(20, 11), cfg=cfg), "deliver")
 
 
 class Fake:
@@ -219,6 +256,8 @@ class Fake:
         self.switched = []
         self.released = []
         self.opens = True
+        self.switch_ok = True
+        self.release_answer = {"ok": True}
 
     async def send(self, spec):
         self.sent.append(spec)
@@ -232,12 +271,15 @@ class Fake:
 
     async def release(self, item):
         self.released.append(item)
+        if isinstance(self.release_answer, Exception):
+            raise self.release_answer
+        return self.release_answer
 
     def switch(self, action, level=None):
         self.switched.append((action, level))
-        if action == "off":
+        if action == "off" and self.switch_ok:
             self.lamps = False
-        return "done"
+        return self.switch_ok, "done"
 
 
 class LoopCase(unittest.TestCase):
@@ -254,7 +296,10 @@ class LoopCase(unittest.TestCase):
             return None
 
         self.loop = wakeup.Loop(self.fake.send, self.fake.release, path=Path(self.tmp.name) / "wake.json",
-                                rows=lambda: [], signs=lambda now, since: [s for s in self.fake.signs if since <= s <= now],
+                                rows=lambda: [{"id": 45, "text": WAKE_TEXT, "recurrence": "daily",
+                                               "next_local": "2026-12-20T11:00"},
+                                              {"id": 39, "text": LIGHTS_TEXT, "recurrence": "daily",
+                                               "next_local": "2026-12-20T02:00"}], signs=lambda now, since: [s for s in self.fake.signs if since <= s <= now],
                                 home=lambda: self.fake.home, lamps=lambda: self.fake.lamps, switch=self.fake.switch,
                                 sleep=nap)
 
@@ -265,6 +310,20 @@ class LoopCase(unittest.TestCase):
         self.fake.lamps = True
         self.tick(ts(20, 4))
         self.assertEqual(self.fake.switched, [("off", None)])
+
+    def test_lamps_stay_on_in_the_evening_before_bed(self):
+        self.fake.lamps = True
+        self.fake.signs = [ts(19, 21)]
+        self.tick(ts(19, 23))
+        self.assertEqual(self.fake.switched, [])
+
+    def test_lamps_that_did_not_go_off_are_not_taken_for_him(self):
+        self.fake.lamps = True
+        self.fake.switch_ok = False
+        self.tick(ts(20, 4))
+        self.tick(ts(20, 4, 10))
+        self.assertEqual(self.fake.switched, [("off", None), ("off", None)])
+        self.assertEqual(self.loop.state()["look"]["state"], wakeup.ASLEEP)
 
     def test_lamps_stay_while_he_is_up(self):
         self.fake.lamps = True
@@ -347,6 +406,56 @@ class LoopCase(unittest.TestCase):
         self.fake.screen = True
         self.tick(ts(20, 9))
         self.assertEqual(self.loop.intercept("remind-task-16-1-1", "Pogo hop time", now=ts(20, 9, 5)), "deliver")
+
+    def test_a_failed_release_is_kept_for_later(self):
+        self.tick(ts(20, 9))
+        self.loop.intercept("remind-task-16-1-1", "Pogo hop time", now=ts(20, 9, 5))
+        self.fake.release_answer = RuntimeError("hub busy")
+        self.fake.screen = True
+        self.tick(ts(20, 9, 10))
+        self.assertEqual(len(self.loop.state()["held"]), 1)
+        self.fake.release_answer = {"ok": True}
+        self.tick(ts(20, 9, 20))
+        self.assertEqual(self.loop.state()["held"], [])
+        self.assertEqual(len(self.fake.released), 2)
+
+    def test_a_home_only_reminder_that_finds_him_out_waits(self):
+        self.tick(ts(20, 9))
+        self.loop.intercept("remind-task-16-1-1", "Pogo hop time", home_only=True, now=ts(20, 9, 5))
+        self.fake.release_answer = {"ok": True, "held": True, "retry_s": 300}
+        self.fake.home = "away"
+        self.tick(ts(20, 9, 10))
+        held = self.loop.state()["held"]
+        self.assertEqual(len(held), 1)
+        self.assertEqual(held[0]["retry_at"], ts(20, 9, 15))
+        self.assertTrue(held[0]["home_only"])
+
+    def test_a_reminder_held_while_a_look_runs_is_kept(self):
+        original = self.fake.send
+
+        async def send(spec):
+            if spec["op"] == "front":
+                self.loop.intercept("remind-task-16-1-1", "Pogo hop time", now=ts(20, 9, 10))
+            return await original(spec)
+
+        self.tick(ts(20, 9))
+        self.loop.send = send
+        self.tick(ts(20, 9, 10))
+        self.assertEqual([h["client_id"] for h in self.loop.state()["held"]], ["remind-task-16-1-1"])
+
+    def test_the_wake_reminder_dropped_during_a_look_stays_dropped(self):
+        original = self.fake.send
+        self.fake.signs.append(ts(20, 10, 40))
+
+        async def send(spec):
+            if spec["op"] == "front":
+                self.loop.intercept("remind-task-45-1-1", WAKE_TEXT, now=ts(20, 11))
+            return await original(spec)
+
+        self.tick(ts(20, 10, 45))
+        self.loop.send = send
+        self.tick(ts(20, 11))
+        self.assertEqual(self.loop.state()["morning"]["dropped"], "remind-task-45-1-1")
 
     def test_the_routine_off_releases_what_it_held(self):
         self.tick(ts(20, 9))

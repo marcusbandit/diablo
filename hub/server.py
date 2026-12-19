@@ -3086,9 +3086,6 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
-    if kind == "reminder" and checkins.creatine_reminder(text) and await asyncio.to_thread(checkins.creatine_done):
-        logger.info("a creatine reminder stayed quiet: he took it today")
-        return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
     if kind == "reminder" and duereminders.parse_client(body.client_id) and not standby.is_standby() \
             and duereminders.entry(body.client_id) is None:
         what = await asyncio.to_thread(wakeup.intercept, body.client_id, text, body.home_only, body.origin)
@@ -3100,13 +3097,17 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
 
 
 async def _release_held(item):
-    """A reminder the wake routine held while he slept goes out the way it would have when it came due. He was
-    asleep at home then, so one that is only for when he is home is not asked about again."""
-    body = NotifyIn(text=item["text"], kind="reminder", origin=item.get("origin") or "", client_id=item["client_id"])
+    """A reminder the wake routine held while he slept goes out the way it would have when it came due. An answer
+    of held (only for when he is home, and he is out) keeps it with the routine for later."""
+    body = NotifyIn(text=item["text"], kind="reminder", origin=item.get("origin") or "", client_id=item["client_id"],
+                    home_only=bool(item.get("home_only")))
     return await _notify(body, body.text.strip(), "reminder")
 
 
 async def _notify(body, text, kind):
+    if kind == "reminder" and checkins.creatine_reminder(text) and await asyncio.to_thread(checkins.creatine_done):
+        logger.info("a creatine reminder stayed quiet: he took it today")
+        return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
     due = None
     if kind == "reminder" and duereminders.parse_client(body.client_id):
         if body.home_only and duereminders.entry(body.client_id) is None:
