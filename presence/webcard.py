@@ -80,7 +80,7 @@ class Card:
         self.app = app
         self.window = Gtk.Window(application=app)
         Layer.init_for_window(self.window)
-        Layer.set_layer(self.window, Layer.Layer.OVERLAY)
+        Layer.set_layer(self.window, Layer.Layer.TOP)
         Layer.set_namespace(self.window, "diablo-web")
         Layer.set_anchor(self.window, Layer.Edge.TOP, True)
         Layer.set_anchor(self.window, Layer.Edge.LEFT, True)

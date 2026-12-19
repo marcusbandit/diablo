@@ -20,6 +20,16 @@ class TestWebcard(unittest.TestCase):
         self.assertIn("panel.pageArea", shell)
         self.assertIn("c.pageSlot", shell)
 
+    def test_the_view_sits_under_the_orb_and_the_card_leaves_it_a_hole(self):
+        view = (ROOT / "presence" / "webcard.py").read_text()
+        self.assertIn("Layer.set_layer(self.window, Layer.Layer.TOP)", view)
+        self.assertNotIn("Layer.Layer.OVERLAY", view)
+        shell = (ROOT / "presence" / "shell.qml").read_text()
+        self.assertIn("intersection: Intersection.Subtract", shell)
+        self.assertIn("web.cover(", shell)
+        self.assertIn("Place.holePath(card.hole)", (ROOT / "presence" / "Card.qml").read_text())
+        self.assertIn("Place.holePath(panel.hole)", (ROOT / "presence" / "Panel.qml").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

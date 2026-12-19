@@ -987,6 +987,19 @@ ShellRoot {
         id: web
 
         property string sent: ""
+        // The spot it is drawn over, which the card there cuts out of itself and leaves open to
+        // the pointer, since the view sits on the layer under the orb's.
+        property var covering: null
+
+        function cover(item: var) {
+            if (web.covering === item)
+                return;
+            if (web.covering)
+                web.covering.covered = false;
+            web.covering = item;
+            if (item)
+                item.covered = true;
+        }
 
         function put(t: var) {
             let msg = { page: "" };
@@ -1006,11 +1019,15 @@ ShellRoot {
             if (web.running)
                 web.write(line + "\n");
             web.sent = msg.page === "" ? "" : line;
+            web.cover(msg.page === "" ? null : t.item);
         }
 
         command: ["env", "LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so", "python3", Quickshell.shellPath("webcard.py")]
         stdinEnabled: true
-        onExited: web.sent = ""
+        onExited: {
+            web.sent = "";
+            web.cover(null);
+        }
     }
 
     WebPage {
@@ -1037,6 +1054,11 @@ ShellRoot {
     function smallTarget(): var {
         const c = follow.visible ? cards.pageCard() : null;
         return c ? { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
+    }
+
+    // A covered spot is cut out of the orb's input too, except the central card's own window.
+    function inLayer(item: var): var {
+        return item && root.panelWindow && item === panel.pageArea ? null : item;
     }
 
     function sendWeb() {
@@ -1433,6 +1455,16 @@ ShellRoot {
 
             Region {
                 item: root.reachable && !boxes.passing ? needsHit : null
+            }
+
+            Region {
+                item: root.inLayer(webview.covering)
+                intersection: Intersection.Subtract
+            }
+
+            Region {
+                item: root.inLayer(webBeside.covering)
+                intersection: Intersection.Subtract
             }
         }
 

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/place.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const place = new Function(`${source}; return { orbSpot, cardRect, statusSpot, statusWidth, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered };`)();
+const place = new Function(`${source}; return { orbSpot, cardRect, statusSpot, statusWidth, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered, holePath };`)();
 
 const screen = { w: 2560, h: 1440 };
 const card = { w: 300, h: 120 };
@@ -350,4 +350,10 @@ test("a page over the window hides under whatever covers the window", () => {
     const whole = { ...mine, fullscreen: 2 };
     assert.equal(place.covered(whole, [whole, row("b", { floating: true, at: [450, 450] })], true, ""), false);
     assert.equal(place.covered(whole, [whole, row("b", { floating: true, pinned: true, at: [450, 450] })], true, ""), true);
+});
+
+test("holePath cuts a rectangle out of a filled shape, and nothing for an empty one", () => {
+    assert.equal(place.holePath({ x: 10, y: 20, width: 100, height: 50 }), " M 10 20 L 110 20 L 110 70 L 10 70 Z");
+    assert.equal(place.holePath({ x: 0, y: 0, width: 0, height: 0 }), "");
+    assert.equal(place.holePath(null), "");
 });

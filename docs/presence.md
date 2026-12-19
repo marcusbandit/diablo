@@ -936,7 +936,13 @@ tests/presence/colour.test.mjs` checks the contrast of every accent on its own s
 A card or the central card can hold a whole HTML page (`page` on the card, a file under
 `pages/`). Quickshell cannot host Qt WebEngine (it crashes on start), so the page lives in its
 own small GTK process, `webcard.py`: a layer-shell window with WebKit in it, started with the
-first page and kept. A page in a small card beside one in the central card gets a second one. `shell.qml` keeps a spot free for the page (`Card.pageSlot`, 190 px under
+first page and kept. It sits on the top layer, one under the overlay layer that holds the orb, his
+cards and every other mark presence draws, so the orb is always above a page. Where a page shows,
+the card or the central card cuts that spot out of its own drawing (`covered` on `Card.pageSlot`
+and `Panel.pageArea`, set by `WebPage.cover` in `shell.qml`) so the page shows through, and the
+orb layer's input mask subtracts the same spot so clicks and scrolls reach the page. As a window
+the central card needs no cut-out, since the view is above any window anyway. A fullscreen window
+is above the top layer, so a page in a floating card is hidden by one. A page in a small card beside one in the central card gets a second one. `shell.qml` keeps a spot free for the page (`Card.pageSlot`, 190 px under
 the title; `Panel.pageArea`, below the text in Now) and, once the card has finished growing,
 writes one JSON line to the web view's stdin with the page and that spot in the monitor's
 coordinates. It moves with the orb and hides when the card goes.
