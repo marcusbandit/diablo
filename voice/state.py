@@ -11,6 +11,18 @@ DEAF_FILE = STATE_DIR / "deaf"
 
 
 _last = ["listening"]
+OOM_FILE = Path("/proc/self/oom_score_adj")
+GIVE_WAY = 1000
+
+
+def give_way(path=None):
+    """This process, and whatever it starts, is the first the kernel kills when the ears' memory runs out: a helper the
+    ears run (the mouth worker, a live session) dies before the ears and the line he is saying. True when it took."""
+    try:
+        (path or OOM_FILE).write_text(str(GIVE_WAY))
+        return True
+    except OSError:
+        return False
 
 
 def write_state(stage, detail=""):

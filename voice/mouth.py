@@ -604,4 +604,5 @@ def _worker_main(idle=None, stdin=None, stdout=None, aligner=None):
 
 if __name__ == "__main__":
     if "--worker" in sys.argv[1:]:
+        vstate.give_way()
         sys.exit(_worker_main())

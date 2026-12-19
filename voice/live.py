@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, livequeue, liverules, reading, reflex, rolling
+from . import state as vstate
 from hub import models
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
@@ -2631,6 +2632,7 @@ def main(argv=None):
     sub.add_parser("intro", help="show the introduction again in the next session")
     args = top.parse_args(argv)
     if args.command == "run":
+        vstate.give_way()
         return serve(open_mic=args.open_mic)
     if args.command == "audit":
         rows = liveaudit.AuditLog().recent(args.last)

@@ -149,11 +149,15 @@ readable by his user alone and gone when he logs out. Without it nothing is kept
   others may be in the room. Nothing runs on them by itself.
 - "Yes" or "go on" sends the line as the request it was, under the same locked screen and guest rules as any other. Words
   that plainly carry the sentence on ("and put it in my notes") are sent with it. "No", "stop" or "don't send it" lets it
-  go. Any other answer sends nothing: the line goes on waiting, and what may be the rest of it goes on the end of it, on
-  the card, and he is asked again.
-- A dictation is typed instead, only on a yes. On a locked screen it is not typed and goes on waiting.
-- Once he asks for something else the line is let go and only the card stays. A dictation and a request that were both cut
-  off are asked about one after the other.
+  go, and "wait" or a doubt keeps it waiting. Such a line is kept in the chat with what became of it, never as a line with
+  no answer.
+- Anything else he says is a message of its own and gets an answer of its own: a question ("what was the last thing you
+  heard?"), a new request, or a new wake that ends in "go on with it". The caught words go to the hub beside it
+  (`cut_off` on `/v1/chat`) and the brain gets them in a note (`followup.caught_note`), so it can say what it caught,
+  carry the line out when he says so, or ask. Nothing is ever glued onto the end of the cut off line (2026-12-19).
+- A dictation is typed instead, only on a yes. On a locked screen it is not typed and goes on waiting. Once he asks for
+  something else a dictation is let go and only the card stays.
+- A dictation and a request that were both cut off are asked about one after the other.
 - When nothing could be read of it he is told the line is lost. Speech control talk that was not to him by name is never
   shown, and a practice answer is shown and asked for again.
 - The line and its card go when he has answered, and after 10 minutes (`caught.KEEP_S`) whatever happens. The card is in
@@ -180,6 +184,13 @@ Measured at the desk on 2026-12-15 with every model loaded, in a copy of the uni
 1260 MB at the top of a 481 s line said at real speed, and 1140 MB once it was over. The line's own file is 15 MB of
 that. In the same decimal MB the cap of 2000M is 2097 MB, so the rest is headroom. 480 s is the longest line by default;
 `ears.turn_max_s` goes up to 600 s, which needs more than was measured here.
+
+The ears are not alone in their cgroup: the mouth worker (`voice.mouth --worker`, about 850 MB with its aligner on the
+GPU) and a live session (`voice.live run` and its claude processes, a few hundred MB more) count against the same cap. On
+2026-12-19 a live session that started in the middle of a long line took the ears over it, and the kernel killed the mouth
+worker and then the ears. Both helpers now give way (`state.give_way`, oom_score_adj 1000), so the kernel kills them first,
+and the unit has `OOMPolicy=continue`, so one of them killed does not stop the ears. The mouth follows loudness until its
+worker is back, and a live session that dies ends on its own.
 
 `MemoryPeak` is no measure of this. Loading the mouth model reads a 1.2 GB file, and the kernel counts that file's cache
 to the ears until something else wants the memory, so the peak after a start is anywhere from 1500 MB to the cap itself. Cache

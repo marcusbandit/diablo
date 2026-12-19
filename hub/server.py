@@ -137,6 +137,9 @@ class ChatIn(BaseModel):
     # The id of an earlier message in the same conversation that this line replies to. The hub keeps
     # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
     reply_to: Optional[int] = None
+    # From the ears: what they caught of a line of his that a crash cut off and nobody answered. This line is his own
+    # message and is answered on its own, with that one beside it (hub/followup.py, caught_note).
+    cut_off: Optional[str] = None
     # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
     # app's practice page; the reply then carries "coach", the next question.
     practice: str = ""
@@ -1277,6 +1280,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = (list(notes or []) + questions.run_note(answering)) or None
     if aloud is not None and answering is None:
         notes = list(notes or []) + [answerwindow.note(aloud, text)]
+    if body.cut_off and str(body.cut_off).strip():
+        notes = list(notes or []) + [followup.caught_note(body.cut_off)]
     persona = personas.spoke(persona)
     TURN_MESSAGE.set(user_id)
     if on_persona is not None:

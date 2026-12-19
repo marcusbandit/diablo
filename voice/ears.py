@@ -853,7 +853,7 @@ def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), m
 
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
-        on_expect=None, on_intro=None, client_id=None, answering=None, practised="", heard=(), on_cover=None, continues=None):
+        on_expect=None, on_intro=None, client_id=None, answering=None, practised="", heard=(), on_cover=None, continues=None, cut_off=""):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -866,7 +866,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the hub gives the intro line it is writing to arrive. on_cover gets the client ids of the answers not
     said yet that this one takes the place of. practised is the id of the practice question
     the line answers (voice/practice.py), and heard every way that line was written down. continues is the
-    client id of the line this one goes straight on from (voice/goeson.py)."""
+    client id of the line this one goes straight on from (voice/goeson.py), and cut_off what was caught of a line a crash
+    cut off, never answered, which the hub hands the brain beside this one."""
     import base64
 
     named = personas.named(text)
@@ -881,6 +882,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
         body["answering"] = answering_body(answering)
     if continues:
         body["continues"] = continues
+    if cut_off:
+        body["cut_off"] = cut_off
     if practised:
         body["practice"] = practised
         if heard:
@@ -2048,8 +2051,9 @@ def speaks_direct(cfg):
 
 
 def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_brain=None, on_work=None, on_expect=None,
-                 answering=None, practised="", readings=(), on_cover=None, on_fold=None, continues=None, silent=None):
-    """The words to say for one heard line, after running any desktop act. Empty: say nothing."""
+                 answering=None, practised="", readings=(), on_cover=None, on_fold=None, continues=None, silent=None, beside=""):
+    """The words to say for one heard line, after running any desktop act. Empty: say nothing. beside: what was caught of a
+    line a crash cut off, which goes to the hub with this one."""
     tl = tl or timeline.Timeline()
     if silent is None:
         silent = deskmode.is_action_order(text) and answering is None
@@ -2121,6 +2125,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
         found = ask(cfg, text, context, shot, desktop, client_id=client_id,
                     **({"answering": answering} if answering else {}),
                     **({"continues": continues} if continues else {}),
+                    **({"cut_off": beside} if beside else {}),
                     **({"practised": practised, "heard": readings} if practised else {}),
                     on_say=heard_first if on_say is not None else None,
                     **({"on_brain": heard_brain} if on_say is not None and on_brain is not None else {}),
@@ -2977,20 +2982,27 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     # path fires on it. Only a name that opens it makes it a request like any other.
     quiet = (answer_to is not None or went is not None) and not opens_request(text)
     cut_off = None if answering or went is not None else cut_line(text, answer_to)
+    beside = ""
     if cut_off is not None:
-        # He answered about the line a crash cut off: let go, typed, or said as the request it was.
-        text, kind = cut_off
+        # He answered about the line a crash cut off: let go, typed, said as the request it was, or a line of its own
+        # with the cut off one beside it.
+        text, kind, beside = cut_off
         if not text:
             waiting = bool(CUT["text"])
             tl.note(outcome="cut off line still waiting" if waiting else "cut off line let go")
+            if tl.live is not None:
+                tl.live.outcome = CUT_DID["waiting" if waiting else "let_go"]
             chime.play("never" if waiting else "done")
             set_state("asleep")
             return False
-        tl.note(cut_off=True)
-        if kind == "dictation":
-            return say_answer(mic, speaker, type_cut(cfg, text, tl), cfg, detector, tap, tl)
-        tl.live.caught.also.extend(take_cut())
-        tl.note(text=text)
+        if beside:
+            tl.note(cut_off_beside=beside)
+        else:
+            tl.note(cut_off=True)
+            if kind == "dictation":
+                return say_answer(mic, speaker, type_cut(cfg, text, tl), cfg, detector, tap, tl)
+            tl.live.caught.also.extend(take_cut())
+            tl.note(text=text)
         answer_to, quiet, heard.early = None, False, None
     if not answering and not window and not in_loop and "fired" in tl.points and misfired(text):
         # Only a turn the name started can be a misfire; nothing he works on is touched.
@@ -3055,14 +3067,17 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     context, shot = seen.get()
     if not in_loop:
         listen_on(cfg, vad, heard, own, tl)
-    silent = deskmode.is_action_order(text) and answer_to is None
+    if beside:
+        # The cut off line goes to the hub with this one, so it is never lost and never answered twice.
+        tl.live.caught.also.extend(take_cut(card=False))
+    silent = deskmode.is_action_order(text) and answer_to is None and not beside
     words = answer_or_background(lambda say: answer_words(cfg, text, context, shot, seen.desktop, tl, say,
                                                           None if silent else beat_for(speaker, cfg, tl), say.working,
                                                           None if silent else getattr(say, "expect", None), answering=answer_to,
                                                           **({"continues": continues} if continues and quiet else {}),
                                                           on_cover=getattr(say, "cover", None),
                                                           on_fold=getattr(say, "fold", None),
-                                                          silent=silent),
+                                                          silent=silent, **({"beside": beside} if beside else {})),
                                  tl, text, **({"talking": lambda: talking_on(mic, cfg)} if GOING.active else {}),
                                  **({"silent": True} if silent else {}))
     if silent or words is None:
@@ -4122,13 +4137,14 @@ _cut_lock = threading.Lock()
 CUT_SAY = {
     "ask": "I crashed while you were talking. What I caught is on your screen. You can say the rest, or should I go on with it?",
     "ask_type": "I crashed while you were dictating. What I caught is on your screen. Should I type it into the window you are in now?",
-    "ask_again": "I put that on the end. Should I go on with it now?",
     "practice": "I crashed and cut off your answer. Please answer again.",
     "lost": "I crashed and cut you off. What you said is lost, so you have to say it again.",
     "maybe_lost": "I crashed while listening. If you were saying something, it is lost.",
     "title": "What I caught",
 }
 CUT_CARD = "cut-off"
+# What became of a line that only answered about the cut off one: kept with it in the chat, so it never reads as unanswered.
+CUT_DID = {"waiting": "the ears kept the line a crash cut off waiting for his word", "let_go": "the ears let go of the line a crash cut off"}
 # The voice check of a recovered line hears this much of it, from its start, middle and end: the whole of a long one
 # would hold the voiceprint thread while a wake waits for it.
 CUT_CHECK_S = 8.0
@@ -4328,25 +4344,14 @@ def doubtful(words):
     return bool(DOUBT.search(" ".join(said[:DOUBT_OPENS])) or len(said) <= DOUBT_WORDS and DOUBT.search(words))
 
 
-def add_to_cut(words):
-    """What may be the rest of the cut off line goes on the end of it, on the card, and he is asked again."""
-    with _cut_lock:
-        if not CUT["text"]:
-            return
-        text, n, line = f"{CUT['text']} {words}", CUT["n"], CUT["lines"][-1]
-        CUT.update(text=text, question=_plain(CUT_SAY["ask_again"]))
-    presence.show(CUT_SAY["title"], "", [text], kind=CUT_CARD, ttl=caught.KEEP_S, persona=line.persona)
-    threading.Thread(target=tell_cut, args=(CUT_SAY["ask_again"], line.persona, n, f"{line.id}-{len(text)}"),
-                     name="cut-off-again", daemon=True).start()
-
-
 def cut_line(text, answer_to):
-    """What a line of his does with the one a crash cut off, as (text, kind): the whole request when he says to go on
-    with it or plainly says the rest of it, ("", kind) when that is all it does for now, and None when it is about
-    something else. ("", kind) lets the line go on a no. Any answer that is neither a yes nor a no leaves it waiting, with
-    the words on the end of it and the question asked again when they may be the rest.
-    Only an answer to that very question may be a bare yes, or the rest. Once he asks for something else, the cut off
-    line is let go and only its card stays, so a "go on" later on is never taken for it."""
+    """What a line of his does with the one a crash cut off, as (text, kind, beside), or None when it has nothing to do
+    with it. (the whole request, kind, "") when he says to go on with it or plainly says the rest of it, and ("", kind, "")
+    when that is all the line does for now: a no lets it go, a wait or a doubt keeps it waiting. Anything else he says once
+    he was asked is a message of its own, answered on its own: (his line, kind, the caught words), and the brain gets the
+    caught words beside it, so a question about them is answered from them and the brain, never a pattern, decides whether
+    he went on with it. Only an answer to that very question may be a bare yes, and nothing he says before he was asked is
+    about it."""
     with _cut_lock:
         held, kind, question, told = CUT["text"], CUT["kind"], CUT["question"], CUT["told"]
     if not held:
@@ -4358,30 +4363,39 @@ def cut_line(text, answer_to):
     words = personas.strip_name(text).strip().replace("\u2019", "'")
     typed, agreed = kind == "dictation", bool(YES.match(words) or AGREED.match(words))
     if GO_ON.match(words) or typed and TYPE_IT.match(words) or asked and agreed:
-        return held, kind
+        return held, kind, ""
     if asked and DROP.match(words):
         let_go_cut()
-        return "", kind
+        return "", kind, ""
     if asked and WAIT.match(words):
-        return "", kind
-    if not asked or opens_request(text):
-        # Nothing he says before he was asked is about it, and a yes by itself asks for nothing else.
-        if told and not agreed and not bare_name(text) and not misfired(text):
-            let_go_cut(card=False)
+        return "", kind, ""
+    if not told or agreed or bare_name(text) or misfired(text):
         return None
-    if NOT_THAT.match(words):
+    request = not asked or opens_request(text)
+    if not request and NOT_THAT.match(words):
         let_go_cut()
         return None
-    if doubtful(words) or typed and SAYS_YES.match(words):
-        return "", kind
     if typed:
+        if not request and (doubtful(words) or SAYS_YES.match(words)):
+            return "", kind, ""
         # He was asked whether to type it, not for the rest of it.
         let_go_cut(card=False)
         return None
-    if GOES_ON_WITH.match(words) and not DOUBT.search(words):
-        return f"{held} {words}", kind
-    add_to_cut(words)
-    return "", kind
+    if not request and not asks_back(words):
+        if doubtful(words):
+            return "", kind, ""
+        if GOES_ON_WITH.match(words) and not DOUBT.search(words):
+            return f"{held} {words}", kind, ""
+    return text, kind, held
+
+
+ASKS_BACK = re.compile(r"^\W*(?:(?:so|and|but|ok(?:ay)?|well|i mean|wait|sorry|hey)\W+)*(?:what|why|how|who|whom|whose|where|when|which|did|do|does|"
+                  r"is|are|was|were|can|could|would|will|should|have|has|had|am)\b", re.I)
+
+
+def asks_back(words):
+    """Whether a line asks him something back: a question mark anywhere, or a question word to open it."""
+    return "?" in words or bool(ASKS_BACK.match(words))
 
 
 def type_cut(cfg, text, tl):

@@ -361,6 +361,9 @@ answers are replaced by this turn's, unless it ends with `failed` true, which an
 `continues` is the client id of the line this one goes straight on from, when the ears heard him talk on after it closed
 (docs/ears.md, "Going on after the line closed"). While that line is worked on or its answer is unsaid, the new one always
 joins it, runs no quick path and answers no open question.
+`cut_off` is what the ears caught of a line of his that a crash cut off and nobody answered (docs/ears.md, "A line
+outlives a crash"). `text` stays his own message and is answered on its own; the brain gets the caught words beside it in a
+note, never glued onto it.
 
 A turn cannot be rewritten once answered, since the brain's session already holds it, so editing
 and answering again are new turns that say what they replace:
