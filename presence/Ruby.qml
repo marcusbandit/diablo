@@ -1,5 +1,6 @@
 import QtQuick
 import "furigana.js" as Furi
+import "typeover.js" as Over
 
 // A text with the reading of each kanji drawn small above it. Until the readings are in, and for
 // a text with no kanji, it is the plain Text it always was. With readings it is laid out by hand,
@@ -25,6 +26,14 @@ Item {
     property bool practised: false
     property var style: null
     property int format: Text.PlainText
+    // The text comes in instead of appearing: letters rise out of nothing in `accent` and settle into
+    // `color`, and a word the text changes later is written over where it stands (typeover.js). It
+    // starts when the text first shows. Only the plain path does it; readings wait until it is done.
+    property bool arrive: false
+    property color accent: ruby.color
+    property var typed: null
+    property string markup: ""
+    property bool arriving: false
 
     readonly property var pairs: ruby.readings ? ruby.readings.got(ruby.text, ruby.readings.version) : null
     readonly property bool lit: !!ruby.pairs && ruby.pairs.length > 0
@@ -53,9 +62,50 @@ Item {
     implicitWidth: fallback.implicitWidth
     implicitHeight: ruby.lit ? paragraphs.implicitHeight : ruby.plain ? fallback.implicitHeight : 0
 
+    readonly property string source: ruby.whole ? Furi.joined(ruby.text, ruby.parts) : ruby.text
+
+    function aim() {
+        if (!ruby.arrive || !ruby.visible)
+            return;
+        if (!ruby.typed)
+            ruby.typed = Over.make();
+        Over.retarget(ruby.typed, ruby.source);
+        ruby.refresh();
+        if (ruby.arriving)
+            glide.start();
+    }
+
+    function refresh() {
+        ruby.markup = Over.html(ruby.typed, String(ruby.color), String(ruby.accent), Math.random);
+        ruby.arriving = Over.busy(ruby.typed);
+    }
+
+    // Later, never from inside the change: the Text below reads these and would loop on itself.
+    onSourceChanged: Qt.callLater(ruby.aim)
+    onVisibleChanged: if (ruby.visible && !ruby.typed)
+        Qt.callLater(ruby.aim)
+    onColorChanged: if (ruby.typed)
+        ruby.refresh()
+    onArrivingChanged: if (!ruby.arriving)
+        settle.restart()
+
+    Timer {
+        id: glide
+
+        interval: 16
+        repeat: true
+        onTriggered: {
+            Over.step(ruby.typed);
+            ruby.refresh();
+            if (!ruby.arriving)
+                glide.stop();
+        }
+    }
+
     onTextChanged: settle.restart()
     onReadingsChanged: settle.restart()
     Component.onCompleted: {
+        Qt.callLater(ruby.aim);
         settle.restart();
         if (ruby.practised && ruby.readings?.wantWords)
             ruby.readings.wantWords();
@@ -65,7 +115,7 @@ Item {
         id: settle
 
         interval: 250
-        onTriggered: if (ruby.readings)
+        onTriggered: if (ruby.readings && !ruby.arriving)
             ruby.readings.want(ruby.text)
     }
 
@@ -88,12 +138,12 @@ Item {
 
         width: parent.width
         visible: !ruby.lit && ruby.plain
-        text: ruby.whole ? Furi.joined(ruby.text, ruby.parts) : ruby.text
+        text: ruby.arrive ? (ruby.typed ? ruby.markup : "") : ruby.source
         color: ruby.color
         font.family: ruby.family
         font.pixelSize: ruby.size
         wrapMode: Text.Wrap
-        textFormat: ruby.format
+        textFormat: ruby.arrive ? Text.StyledText : ruby.format
     }
 
     Column {

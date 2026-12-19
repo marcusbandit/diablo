@@ -545,7 +545,9 @@ What Marcus is saying shows word by word while he says it, in the same bubble a 
 (`Card.qml` and `Captions.qml`), headed "You" in the listening colour. It takes its place in the
 conversation in the order things were said (`captions.js`, `mine` and `among`), wraps, stops growing at the
 reply's height and then scrolls with the newest words in view. The full transcription takes its
-place in the same bubble, with readings over any kanji, and stands for 3.5 s. Words alone never raise
+place in the same bubble, with readings over any kanji, and stands for 3.5 s. The words are typed in, and when the
+ears fix an earlier word on a later pass only that word is typed over where it stands, one caret left to right, its last
+letters flickering before they settle; the words around it are not touched (`typeover.js`, `Captions.qml`). Words alone never raise
 him. With History floating open in the central card the words are its newest row instead, which
 becomes the stored line once it is in the history; on its other pages the bubble stands beside it.
 `busy.py` passes the hub's `live_words` on as its `words` line.

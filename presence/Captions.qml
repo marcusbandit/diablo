@@ -20,6 +20,7 @@ Item {
     property bool expressive: false   // the expression cues the voice was sent, between the words
     property var readings: null   // Furigana.qml: a line with kanji reads along with their readings over them
     property bool practised: true // his practice words underlined, in a reply (not in his own words)
+    property color arrival: style.listening   // the tint new letters come up in, before they settle
 
     readonly property int count: Cap.shownCount(root.lines, root.clock, root.lead)
     readonly property int current: root.count - 1
@@ -118,6 +119,7 @@ Item {
                     required property string cues
                     readonly property var info: ({ at: line.at, words: JSON.parse(line.words) })
                     readonly property bool shown: line.index < root.count
+                    readonly property real bornAt: Date.now()
                     readonly property bool inFocus: line.index === root.current
                     readonly property bool acted: root.expressive && line.cues !== "[]"
                     readonly property var tokens: Cap.acted(Cap.tokens(line.text, JSON.parse(line.split)), JSON.parse(line.cues), line.acted)
@@ -153,6 +155,8 @@ Item {
                         width: parent.width
                         visible: !line.acted
                         plain: line.whole
+                        arrive: !line.acted
+                        accent: root.arrival
                         text: line.text
                         readings: root.readings
                         practised: root.practised
@@ -185,6 +189,46 @@ Item {
 
                                 required property var modelData
                                 required property int index
+
+                                // A word comes up with its line: a little late for each word before it, rising
+                                // into place. A line that has been up a while and is only laid out again (a
+                                // resize) shows its words as they are.
+                                property real born: 0
+                                readonly property bool fresh: Date.now() - line.bornAt < 800
+
+                                function rise() {
+                                    if (part.born < 1)
+                                        entrance.restart();
+                                }
+
+                                opacity: part.born
+                                scale: 0.97 + 0.03 * part.born
+                                transformOrigin: Item.BottomLeft
+                                transform: Translate { y: (1 - part.born) * 7 }
+                                Component.onCompleted: {
+                                    if (!line.shown)
+                                        return;
+                                    if (part.fresh)
+                                        part.rise();
+                                    else
+                                        part.born = 1;
+                                }
+
+                                Connections {
+                                    target: line
+
+                                    function onShownChanged() {
+                                        if (line.shown)
+                                            part.rise();
+                                    }
+                                }
+
+                                SequentialAnimation {
+                                    id: entrance
+
+                                    PauseAnimation { duration: Math.min(part.index * 34, 520) }
+                                    NumberAnimation { target: part; property: "born"; from: 0; to: 1; duration: 440; easing.type: Easing.OutCubic }
+                                }
 
                                 text: part.modelData.text
                                 width: Math.min(part.implicitWidth, flow.width + part.rightPadding)
