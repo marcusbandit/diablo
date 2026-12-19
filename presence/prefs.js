@@ -10,12 +10,13 @@ function read(saved) {
     const whole = place && typeof place === "object" && typeof place.screen === "string" && isFinite(place.x) && isFinite(place.y)
         && typeof place.x === "number" && typeof place.y === "number";
     return { follow: s.follow !== false, expressive: s.expressive === true, window: panel.window === true, place: whole ? { screen: place.screen, x: place.x, y: place.y } : null,
-        dock: dock(s.dock), dockAt: typeof s.dockAt === "number" && isFinite(s.dockAt) ? s.dockAt : 0 };
+        dock: dock(s.dock) ?? (s.follow === false ? { screen: null, x: 1, y: 1 } : null), dockAt: typeof s.dockAt === "number" && isFinite(s.dockAt) ? s.dockAt : 0 };
 }
 
 // Where the orb sits while he does not follow the cursor: {screen, x, y}, x and y each 0 to 1 across the
 // room he has there (place.js dockSpot). The screen is null until the first drag or pick names one. Anything
-// else is no place, which means the home corner.
+// else is no place, which means the home corner, except in a file from before docking where following was
+// off: that sat in the bottom right corner, and stays there.
 function dock(saved) {
     if (!saved || typeof saved !== "object" || typeof saved.x !== "number" || typeof saved.y !== "number" || !isFinite(saved.x) || !isFinite(saved.y))
         return null;

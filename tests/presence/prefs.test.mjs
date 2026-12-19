@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../../presence/prefs.js", import.meta.url),
 const prefs = new Function(`${source}; return { read, write, mode, shownBig, news, hubDock };`)();
 
 test("a settings file from before the card could move reads as it was", () => {
-    assert.deepEqual(prefs.read({ follow: false }), { follow: false, expressive: false, window: false, place: null, dock: null, dockAt: 0 });
+    assert.deepEqual(prefs.read({ follow: false }), { follow: false, expressive: false, window: false, place: null, dock: { screen: null, x: 1, y: 1 }, dockAt: 0 });
     assert.deepEqual(prefs.read({}), { follow: true, expressive: false, window: false, place: null, dock: null, dockAt: 0 });
 });
 
@@ -84,4 +84,10 @@ test("a hub dock without a place keeps the place there is, and one with a place 
 test("a hub that says something else, or nothing, changes nothing", () => {
     for (const hub of [null, "dock", {}, { mode: "sideways", x: 0, y: 0, at: 9 }, { mode: "dock", x: 0, y: 0 }, { mode: "dock", x: 0, y: 0, at: "9" }])
         assert.equal(prefs.hubDock(hub, 0, null), null, JSON.stringify(hub));
+});
+
+test("following off from before docking stays in the bottom right corner it sat in", () => {
+    assert.deepEqual(prefs.read({ follow: false }).dock, { screen: null, x: 1, y: 1 });
+    assert.deepEqual(prefs.read({ follow: false, dock: { screen: "DP-1", x: 0, y: 0 } }).dock, { screen: "DP-1", x: 0, y: 0 });
+    assert.equal(prefs.read({ follow: true }).dock, null);
 });

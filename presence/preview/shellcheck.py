@@ -631,7 +631,11 @@ def docked(shell):
     shell.cursor(700, 300)
     shell.wait(300)
     check(abs(orb_at(shell)["x"] - corner["x"]) > 100, "following again, the orb is beside the cursor", orb_at(shell))
-    shell.js("root.followCursor = true")
+    shell.js('root.hubUrl = "http://127.0.0.1:1"; root.setDock(0.2, 0.2)')
+    shell.wait(600)
+    check(shell.js("root.dockSending") == 0 and shell.js("root.dockUnsynced") is True,
+          "a dock the hub could not take is marked to be sent again, and nothing stays pending", shell.js("root.dockSending"))
+    shell.js('root.hubUrl = ""; root.dockUnsynced = false; root.followCursor = true')
     shell.cards([])
     shell.js("root.wordsDone = true; cards.quietMs = 700")
     shell.wait(1500)

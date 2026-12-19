@@ -159,7 +159,7 @@ The spot is a share across the room the orb has: the monitor less what other lay
 `reserved`, so banditshell's bar is left alone) and a 22 px margin, so it means the same on any monitor size.
 The cards open toward the middle of the screen (`Place.dockSide`): to the left of an orb on the right half,
 upward from an orb on the lower half, and on screen either way. The home spot is the bottom left corner, away
-from the clock, limits and system desktop widgets, which sit on the right.
+from the clock, limits and system desktop widgets, which sit on the right. A settings file from before docking, with following off, keeps the bottom right corner he sat in.
 
 While he is up, his disc can be dragged to any spot: the cards come along under the hand, and the place is
 kept on drop. Nothing else takes the pointer: the layer's input region is the disc, the cards' column and the

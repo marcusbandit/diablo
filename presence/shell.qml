@@ -187,12 +187,22 @@ ShellRoot {
     }
 
     // The hub keeps the mode and place too, for the assistants to read and change: its answer carries the stamp.
+    // While a send is out, the hub's own echoes of what he just chose are not taken in (they can arrive in any order),
+    // and one that failed is sent again at the next word from the hub, before anything of the hub's is taken in.
+    property int dockSending: 0
+    property bool dockUnsynced: false
+
     function tellHub() {
         if (root.hubUrl === "")
             return;
         const xhr = new XMLHttpRequest();
+        root.dockSending += 1;
         xhr.onreadystatechange = () => {
-            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200)
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            root.dockSending -= 1;
+            root.dockUnsynced = xhr.status !== 200 && root.dockSending === 0;
+            if (xhr.status !== 200)
                 return;
             const at = root.parse(xhr.responseText, {}).at;
             if (typeof at === "number" && at > root.dockAt) {
@@ -208,8 +218,12 @@ ShellRoot {
 
     // A change the assistants made, as onscreen.json carries it: newer than the last one taken in or sent.
     function judgeHubDock() {
-        if (!root.prefsKnown)
+        if (!root.prefsKnown || root.dockSending > 0)
             return;
+        if (root.dockUnsynced) {
+            root.tellHub();
+            return;
+        }
         const got = Prefs.hubDock(root.hubDock, root.dockAt, root.dockPlace);
         if (!got)
             return;
@@ -1293,6 +1307,8 @@ ShellRoot {
             root.panelPlace = kept.place;
             root.dockPlace = kept.dock;
             root.dockAt = kept.dockAt;
+            if (!kept.follow && root.dockPlace && !root.dockPlace.screen)
+                root.dockPlace = root.dockOn(root.dockPlace.x, root.dockPlace.y);
             root.prefsKnown = true;
             root.judgeHubDock();
         }

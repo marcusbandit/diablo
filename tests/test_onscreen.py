@@ -194,7 +194,7 @@ class Store(unittest.TestCase):
         self.assertEqual(docked["anchor"], "")
         followed = onscreen.set_dock(mode="follow")
         self.assertEqual((followed["mode"], followed["x"], followed["y"]), ("follow", 0.25, 0.75))
-        with mock.patch.object(onscreen.time, "time", return_value=1.0):
+        with mock.patch.object(onscreen, "time", mock.Mock(time=lambda: 1.0)):
             again = onscreen.set_dock(mode="dock")
         self.assertGreater(again["at"], followed["at"])
         self.assertEqual((again["x"], again["y"]), (0.25, 0.75))

@@ -480,22 +480,24 @@ def set_dock(mode=None, anchor=None, x=None, y=None):
     """Follow the cursor or sit docked, and where: a named anchor, or x and y. A place alone docks him,
     since a place means nothing while he follows. Raises ValueError, saying what is allowed, on a mode or an
     anchor that does not exist, so a tool can pass the words on."""
-    now = dock()
-    mode = str(mode).lower() if mode else ""
-    if mode and mode not in ("follow", "dock"):
-        raise ValueError("mode is follow or dock")
-    if anchor:
-        if str(anchor).lower() not in ANCHORS:
-            raise ValueError("anchor is one of " + ", ".join(ANCHORS))
-        x, y = ANCHORS[str(anchor).lower()]
-    if x is not None or y is not None:
-        x, y = _share(x, now["x"]), _share(y, now["y"])
-        mode = mode or "dock"
-    stamp = max(time.time(), now["at"] + 0.001)
-    settings.set_setting(DOCK, json.dumps({"mode": mode or now["mode"], "x": now["x"] if x is None else x,
-                                           "y": now["y"] if y is None else y, "at": stamp}))
+    with _lock:
+        now = dock()
+        mode = str(mode).lower() if mode else ""
+        if mode and mode not in ("follow", "dock"):
+            raise ValueError("mode is follow or dock")
+        if anchor:
+            if str(anchor).lower() not in ANCHORS:
+                raise ValueError("anchor is one of " + ", ".join(ANCHORS))
+            x, y = ANCHORS[str(anchor).lower()]
+        if x is not None or y is not None:
+            x, y = _share(x, now["x"]), _share(y, now["y"])
+            mode = mode or "dock"
+        stamp = max(time.time(), now["at"] + 0.001)
+        settings.set_setting(DOCK, json.dumps({"mode": mode or now["mode"], "x": now["x"] if x is None else x,
+                                               "y": now["y"] if y is None else y, "at": stamp}))
+        kept = dock()
     announce()
-    return dock()
+    return kept
 
 
 def listing(now=None):
