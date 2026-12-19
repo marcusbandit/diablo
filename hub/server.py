@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import cues
 from . import streamer
 from . import visuals
@@ -3086,6 +3086,25 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
+    if kind == "reminder" and duereminders.parse_client(body.client_id) and not standby.is_standby() \
+            and duereminders.entry(body.client_id) is None:
+        what = await asyncio.to_thread(wakeup.intercept, body.client_id, text, body.home_only, body.origin)
+        if what == "drop":
+            return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": "he was already up"}
+        if what == "hold":
+            return {"ok": True, "id": None, "telegram": False, "repeat": False, "asleep": True}
+    return await _notify(body, text, kind)
+
+
+async def _release_held(item):
+    """A reminder the wake routine held while he slept goes out the way it would have when it came due. An answer
+    of held (only for when he is home, and he is out) keeps it with the routine for later."""
+    body = NotifyIn(text=item["text"], kind="reminder", origin=item.get("origin") or "", client_id=item["client_id"],
+                    home_only=bool(item.get("home_only")))
+    return await _notify(body, body.text.strip(), "reminder")
+
+
+async def _notify(body, text, kind):
     if kind == "reminder" and checkins.creatine_reminder(text) and await asyncio.to_thread(checkins.creatine_done):
         logger.info("a creatine reminder stayed quiet: he took it today")
         return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
@@ -4034,6 +4053,7 @@ async def on_startup():
     asyncio.create_task(modules.mealsync.run())
     asyncio.create_task(duereminders.run(phone_send))
     asyncio.create_task(bedtime.run(phone_send))
+    asyncio.create_task(wakeup.run(phone_send, _release_held))
     asyncio.create_task(interview.run())
     asyncio.create_task(practice.run())
     asyncio.create_task(purchase.run())
