@@ -1009,6 +1009,8 @@ ShellRoot {
                     monitor: t.monitor };
             }
             const line = JSON.stringify(msg);
+            if (line === web.sent && msg.page !== "")
+                web.cover(t.item);
             if (line === web.sent || (msg.page === "" && web.sent === ""))
                 return;
             // Started on this tick, written on the next one, once it reads its stdin.
@@ -1058,13 +1060,17 @@ ShellRoot {
 
     // A covered spot is cut out of the orb's input too, except the central card's own window.
     function inLayer(item: var): var {
-        return item && root.panelWindow && item === panel.pageArea ? null : item;
+        return item && panel.windowed && item === panel.pageArea ? null : item;
     }
 
+    // A fullscreen window is above the view's layer, so a floating card's page is not put up then.
     function sendWeb() {
-        webview.put(root.bigPage ? root.bigTarget() : root.smallTarget());
-        webBeside.put(root.bigPage ? root.smallTarget() : null);
+        const hidden = root.fullscreenHere && !root.windowOpen;
+        webview.put(hidden ? null : root.bigPage ? root.bigTarget() : root.smallTarget());
+        webBeside.put(hidden ? null : root.bigPage ? root.smallTarget() : null);
     }
+
+    onFullscreenHereChanged: root.sendWeb()
 
     // The name of the special workspace open on a monitor, "" for none.
     function specialOn(monitor: var): string {

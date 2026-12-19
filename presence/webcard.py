@@ -88,7 +88,7 @@ class Card:
         Layer.set_keyboard_mode(self.window, Layer.KeyboardMode.ON_DEMAND)
         self.view = WebKit.WebView(settings=settings(), user_content_manager=look())
         clear = Gdk.RGBA()
-        clear.parse("rgba(0,0,0,0)")
+        clear.parse("#0f1114")
         self.view.set_background_color(clear)
         self.view.set_overflow(Gtk.Overflow.HIDDEN)
         # Links open in the browser, never in the card.
