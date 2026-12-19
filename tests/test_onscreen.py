@@ -180,6 +180,37 @@ class Store(unittest.TestCase):
         self.assertTrue(onscreen.set_indicator(True))
         self.assertTrue([e for e in self.sent if e.get("kind") == "onscreen"][-1]["indicator"])
 
+    def test_he_follows_the_cursor_until_docked(self):
+        first = onscreen.dock()
+        self.assertEqual((first["mode"], first["anchor"], first["at"]), ("follow", "bottom-left", 0.0))
+        got = onscreen.set_dock(anchor="top-right")
+        self.assertEqual((got["mode"], got["x"], got["y"], got["anchor"]), ("dock", 1.0, 0.0, "top-right"))
+        self.assertGreater(got["at"], 0)
+        self.assertEqual([e for e in self.sent if e.get("kind") == "onscreen"][-1]["dock"], got)
+
+    def test_following_again_keeps_the_place_and_the_stamp_only_goes_up(self):
+        docked = onscreen.set_dock(x=0.25, y=0.75)
+        self.assertEqual(docked["mode"], "dock")
+        self.assertEqual(docked["anchor"], "")
+        followed = onscreen.set_dock(mode="follow")
+        self.assertEqual((followed["mode"], followed["x"], followed["y"]), ("follow", 0.25, 0.75))
+        with mock.patch.object(onscreen.time, "time", return_value=1.0):
+            again = onscreen.set_dock(mode="dock")
+        self.assertGreater(again["at"], followed["at"])
+        self.assertEqual((again["x"], again["y"]), (0.25, 0.75))
+
+    def test_a_place_outside_the_screen_is_held_on_it_and_nonsense_is_refused(self):
+        got = onscreen.set_dock(x=7, y=-3)
+        self.assertEqual((got["x"], got["y"]), (1.0, 0.0))
+        for bad in ({"mode": "float"}, {"anchor": "middle"}):
+            with self.assertRaises(ValueError):
+                onscreen.set_dock(**bad)
+        self.assertEqual(onscreen.dock()["x"], 1.0)
+
+    def test_the_desktop_listing_carries_the_dock(self):
+        onscreen.set_dock(anchor="bottom")
+        self.assertEqual(onscreen.listing()["dock"]["anchor"], "bottom")
+
     def test_an_event_with_no_database_still_goes_out(self):
         with mock.patch.object(db, "_conn", None):
             event = {"kind": "screen", "card": {"id": "x", "title": "T"}}
@@ -236,7 +267,55 @@ class Endpoints(ApiCase):
         self.assertTrue(self.client.get("/v1/screen/items", headers=HEADERS).json()["indicator"])
 
 
+    def test_the_dock_switch(self):
+        listed = self.client.get("/v1/screen/items", headers=HEADERS).json()
+        self.assertEqual(listed["dock"]["mode"], "follow")
+        reply = self.client.post("/v1/screen/dock", headers=HEADERS, json={"mode": "dock", "anchor": "top-left"})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual((reply.json()["mode"], reply.json()["anchor"]), ("dock", "top-left"))
+        self.assertEqual(self.client.get("/v1/screen/items?full=true", headers=HEADERS).json()["dock"]["anchor"], "top-left")
+        self.assertEqual(self.client.post("/v1/screen/dock", headers=HEADERS, json={"anchor": "nowhere"}).status_code, 400)
+        self.assertEqual(self.client.post("/v1/screen/dock", json={"mode": "follow"}).status_code, 403)
+
+
 class Tool(unittest.TestCase):
+    def test_place_docks_him_and_says_where(self):
+        calls = []
+
+        def call(path, body=None, method="POST"):
+            calls.append((path, body, method))
+            return None, {"mode": "dock", "anchor": "top-right", "x": 1, "y": 0}
+
+        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
+            text = mcp_server.on_screen({"action": "place", "anchor": "top-right"})
+        self.assertEqual(calls, [("/v1/screen/dock", {"anchor": "top-right"}, "POST")])
+        self.assertEqual(text, "your orb is docked at top-right")
+
+    def test_place_with_nothing_asked_reads_where_he_is(self):
+        calls = []
+
+        def call(path, body=None, method="POST"):
+            calls.append((path, method))
+            return None, {"dock": {"mode": "follow", "x": 0, "y": 1}}
+
+        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
+            self.assertEqual(mcp_server.on_screen({"action": "place"}), "your orb follows his cursor")
+        self.assertEqual(calls, [("/v1/screen/items", "GET")])
+
+    def test_place_passes_the_hubs_refusal_on(self):
+        with mock.patch.object(mcp_server, "screen_call", return_value=("anchor is one of top-left", {})):
+            self.assertEqual(mcp_server.on_screen({"action": "place", "mode": "dock", "anchor": "x"}), "anchor is one of top-left")
+
+    def test_a_dragged_dock_is_named_as_such(self):
+        reply = {"indicator": False, "dock": {"mode": "dock", "anchor": "", "x": 0.3, "y": 0.6}, "items": []}
+        with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
+            self.assertIn("docked where he dragged it", mcp_server.on_screen({"action": "list"}))
+
+    def test_the_tool_tells_both_assistants_it_exists(self):
+        self.assertIn("place", mcp_server.ON_SCREEN_TOOL["inputSchema"]["properties"]["action"]["enum"])
+        self.assertIn("dock", mcp_server.ON_SCREEN_TOOL["description"])
+        self.assertEqual(set(mcp_server.ON_SCREEN_TOOL["inputSchema"]["properties"]["anchor"]["enum"]), set(onscreen.ANCHORS))
+
     def test_list_reads_the_store(self):
         reply = {"indicator": True, "items": [{"id": 4, "kind": "diagram", "title": "Kernel", "visible": True, "left_s": 30, "editable": True}]}
         with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):

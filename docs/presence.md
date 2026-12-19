@@ -4,7 +4,7 @@ An orb beside the cursor shows what he is doing while Marcus talks to him or a t
 and cards show what he answers. Asleep he is gone and the cursor is not asked at all. Waking
 brings him up beside the cursor, and 25 seconds after Marcus last talked to him or his last turn
 ended (`lingerMs`) he fades out again; until then he follows the cursor with his sleepy face.
-With following off he sits in the corner and goes as soon as he is done. It is its own
+With following off he is docked in one spot (see Docked, below) and goes as soon as he is done. It is its own
 Quickshell instance (`presence/`, run by `diablo-presence.service`), so a crash here never
 touches banditshell, and Quickshell reloads the QML when a file changes, so Diablo can change
 his own look by editing those files.
@@ -145,6 +145,36 @@ orb following it. The components stay free of Quickshell imports so the offscree
 preview can load them; what needs Quickshell lives in `shell.qml` or a file loaded on demand
 (`CardActions.qml`).
 
+## Docked: one spot, never the cursor
+
+Following the cursor is for talking back and forth. While Marcus works with his hands the orb, his face, his
+words and the answer cards sit next to the pointer and cover what he clicks, so there is a second mode: docked.
+Turning off Follow the cursor under On screen in Settings docks him, and a Dock position row appears below it:
+the screen in miniature with a dot at each of the eight places (the four corners and the middle of each edge),
+and a ring where he is when he was dragged to somewhere between them. A click on a dot moves him there.
+
+Docked, the orb, his face, his words, the Needs you count and every card are laid out from one fixed spot
+(`Place.dockSpot`) and never from the cursor, which is only read for the pointing tools and for stepping aside.
+The spot is a share across the room the orb has: the monitor less what other layers reserve (Hyprland's
+`reserved`, so banditshell's bar is left alone) and a 22 px margin, so it means the same on any monitor size.
+The cards open toward the middle of the screen (`Place.dockSide`): to the left of an orb on the right half,
+upward from an orb on the lower half, and on screen either way. The home spot is the bottom left corner, away
+from the clock, limits and system desktop widgets, which sit on the right.
+
+While he is up, his disc can be dragged to any spot: the cards come along under the hand, and the place is
+kept on drop. Nothing else takes the pointer: the layer's input region is the disc, the cards' column and the
+Needs you count, as it already was in the corner, so a click anywhere else reaches the window below. The spot
+and the mode are kept in `presence-settings.json` (`dock: {screen, x, y}`, `dockAt`), so a restart brings him
+back to the same place on the same monitor. He still appears only while there is a reason, and goes at once
+afterwards, as with following off before.
+
+Diablo and Milim switch it by voice with the `on_screen` tool's `place` action (mode `follow` or `dock`,
+anchor one of the eight), which POSTs `/v1/screen/dock` (docs/api.md). The hub keeps the mode and place as
+the `screen.dock` setting with a stamp of its own clock and sends it with every `onscreen` event; busy.py
+writes it into onscreen.json, and `Prefs.hubDock` takes it in only when its stamp is newer than the last one
+this presence took in or sent. A change in Settings or a drag is sent to the hub the same way, so the
+assistants can read where he is, and a hub that is out of reach never undoes what he chose here.
+
 ## The field, while he works the computer by voice
 
 Told to do things on the computer, Diablo and Milim get out of the way. The orb, the words, the replies
@@ -241,7 +271,7 @@ workspace is out of sight brings it to the one in use, without taking the focus.
 drawn over the window's spot as Hyprland reports it and hides when something covers it
 (`Place.covered`). Closing the window closes the card.
 
-The mode and the place are kept in `presence-settings.json` (`prefs.js`; `{follow, panel: {window,
+The mode and the place are kept in `presence-settings.json` (`prefs.js`; `{follow, dock, dockAt, panel: {window,
 place: {screen, x, y}}}`). `node --test tests/presence/prefs.test.mjs tests/presence/place.test.mjs`
 checks them, the bubble's side and the drag's limits.
 
@@ -279,7 +309,7 @@ Three pages:
     panel on `127.0.0.1:8758` (`voice/ears_api.py`).
   - **Unprompted**: the proactive offers and how long the desk stays quiet before one, mail and the
     check-ins, read and written on the hub at `/v1/proactive` (docs/proactive.md).
-  - **On screen**: whether he follows the cursor (`presence-settings.json` too), whether
+  - **On screen**: whether he follows the cursor or sits docked, and where (`presence-settings.json` too), whether
     drawings and cards are labelled, and the mouth's timing with Tune the mouth.
   - **Hub status**: the hub's own line, its last contact, its load and recent outages.
 

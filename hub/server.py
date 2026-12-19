@@ -379,6 +379,13 @@ class IndicatorIn(BaseModel):
     on: bool = False
 
 
+class DockIn(BaseModel):
+    mode: str | None = None
+    anchor: str | None = None
+    x: float | None = None
+    y: float | None = None
+
+
 class EarsDuckIn(BaseModel):
     keep_up: bool = True
 
@@ -3498,7 +3505,7 @@ def screen_items(history: bool = False, limit: int = 20, full: bool = False, cal
     the `onscreen` event carries it. `indicator` is whether the desktop labels them."""
     if full:
         return for_desk(caller, onscreen.listing())
-    return for_desk(caller, {"indicator": onscreen.indicator(), "items": onscreen.items(history, max(1, min(limit, 100)))})
+    return for_desk(caller, {"indicator": onscreen.indicator(), "dock": onscreen.dock(), "items": onscreen.items(history, max(1, min(limit, 100)))})
 
 
 @app.get("/v1/screen/items/{item_id}")
@@ -3563,6 +3570,16 @@ def screen_clear(caller: dict = Depends(require_token)):
 def screen_indicator(body: IndicatorIn, _: dict = Depends(require_token)):
     """Turns on or off the labels the desktop puts on everything he drew."""
     return {"indicator": onscreen.set_indicator(body.on)}
+
+
+@app.post("/v1/screen/dock")
+def screen_dock(body: DockIn, _: dict = Depends(require_token)):
+    """Follows the cursor or docks the orb and its cards in one spot (mode follow or dock), at a named
+    anchor or at x and y across the room the desktop has. The desktop keeps which monitor."""
+    try:
+        return onscreen.set_dock(body.mode, body.anchor, body.x, body.y)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 def screen_card(body):

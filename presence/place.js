@@ -359,6 +359,64 @@ function answerSpot(p, w, screen, edge) {
     };
 }
 
+// The dock: where the orb sits while he does not follow the cursor. `place` is {x, y}, each 0 to 1 across
+// the room his orb has (the monitor less what other layers reserve, `inset` {left, top, right, bottom},
+// and a margin), so a place means the same on any monitor size. The eight anchors are the corners and
+// the middles of the edges.
+const DOCK_MARGIN = 22;
+const ANCHORS = [
+    { name: "top-left", x: 0, y: 0 }, { name: "top", x: 0.5, y: 0 }, { name: "top-right", x: 1, y: 0 },
+    { name: "left", x: 0, y: 0.5 }, { name: "right", x: 1, y: 0.5 },
+    { name: "bottom-left", x: 0, y: 1 }, { name: "bottom", x: 0.5, y: 1 }, { name: "bottom-right", x: 1, y: 1 },
+];
+const DOCK_HOME = { x: 0, y: 1 };
+
+function dockRoom(group, screen, edge, inset) {
+    inset = inset || {};
+    const m = Math.max(edge === undefined ? 12 : edge, DOCK_MARGIN);
+    const left = (inset.left || 0) + m, top = (inset.top || 0) + m;
+    return {
+        left: left, top: top,
+        right: Math.max(left, screen.w - (inset.right || 0) - m - group.w),
+        bottom: Math.max(top, screen.h - (inset.bottom || 0) - m - group.h),
+    };
+}
+
+// The orb's top left corner for a dock place.
+function dockSpot(place, group, screen, edge, inset) {
+    const room = dockRoom(group, screen, edge, inset);
+    return {
+        x: room.left + clamp(Number(place.x), 0, 1) * (room.right - room.left),
+        y: room.top + clamp(Number(place.y), 0, 1) * (room.bottom - room.top),
+    };
+}
+
+// The dock place of an orb whose top left corner is dropped at `at`, held inside the room.
+function dockPlace(at, group, screen, edge, inset) {
+    const room = dockRoom(group, screen, edge, inset);
+    const share = (v, lo, hi) => hi > lo ? clamp((v - lo) / (hi - lo), 0, 1) : 0;
+    return { x: share(at.x, room.left, room.right), y: share(at.y, room.top, room.bottom) };
+}
+
+// Which half of the screen a dock place is in: the cards grow toward the other one.
+function dockSide(place) {
+    return { x: Number(place.x) > 0.5, y: Number(place.y) > 0.5 };
+}
+
+function anchors() {
+    return ANCHORS;
+}
+
+function dockHome() {
+    return DOCK_HOME;
+}
+
+// The anchor's name a place is on, or "" for a place in between.
+function dockAnchor(place) {
+    const hit = ANCHORS.find(a => Math.abs(a.x - Number(place.x)) < 0.02 && Math.abs(a.y - Number(place.y)) < 0.02);
+    return hit ? hit.name : "";
+}
+
 // "x,y" as a point, or null for anything else.
 function parsePoint(text) {
     const parts = String(text).trim().split(",");

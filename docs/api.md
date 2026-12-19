@@ -959,7 +959,7 @@ Everything that goes out as a `screen` event is recorded in the hub's on-screen 
 card), numbered, kept as history (the newest 200), with the payload that draws it again and the
 arguments it was made from. Every beat and card goes out stamped `item: {id, kind, title}`.
 
-- `GET /v1/screen/items` lists what is up now, newest first: `{indicator, items: [{id, kind, title,
+- `GET /v1/screen/items` lists what is up now, newest first: `{indicator, dock, items: [{id, kind, title,
   visible, created, updated, shown, left_s?, pieces?, editable}]}`. `?history=true&limit=20` lists the
   newest items whether up or not; `?full=true` is what is up with every payload, as the `onscreen`
   event carries it.
@@ -974,6 +974,13 @@ arguments it was made from. Every beat and card goes out stamped `item: {id, kin
   [question ids]}`, the second for the due reminder cards among them that are still open.
 - `POST /v1/screen/indicator {"on": bool}` sets `screen.indicator`, whether the desktop labels what
   he drew with its kind and number.
+- `POST /v1/screen/dock {"mode"?: "follow" | "dock", "anchor"?, "x"?, "y"?}` sets `screen.dock`, where his
+  orb sits: beside the cursor (`follow`) or still in one spot (`dock`), at an anchor (`top-left`, `top`,
+  `top-right`, `left`, `right`, `bottom-left`, `bottom`, `bottom-right`) or at `x` and `y`, each 0 to 1
+  across the room the desktop gives the orb. A place alone docks him. It answers `{mode, x, y, anchor, at}`,
+  `anchor` empty for a place between the eight and `at` the stamp of the change; a mode or anchor that does not
+  exist is a 400. `GET /v1/screen/items` and the `onscreen` event carry the same object as `dock`. The monitor
+  is not the hub's to know: the desktop keeps it. The `on_screen` tool's `place` action is this route.
 
 ## Panels
 
@@ -1294,7 +1301,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.
   `{"kind": "screen", "drop": card_id}` takes one card down. presence/busy.py writes them into
   presence.json, panel.json and marks.json.
-- `onscreen`: what he has up changed. `{"kind": "onscreen", "indicator", "items"}`, as
+- `onscreen`: what he has up changed. `{"kind": "onscreen", "indicator", "dock", "items"}`, as
   `GET /v1/screen/items?full=true`; presence/busy.py keeps it in onscreen.json.
 - `task`: a task card was created or changed. `{"kind": "task", "change", "task"}`, where `change`
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client

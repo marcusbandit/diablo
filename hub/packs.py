@@ -36,7 +36,7 @@ INDEX = {
     "food": "what he eats and should eat, ordering food",
     "health": "training, workouts, sleep, steps and other health numbers",
     "study": "his courses, ECTS and exams, the Diablo calendar",
-    "screen": "showing, drawing or pointing on his desktop, working its windows, keeping other sound up while you talk",
+    "screen": "showing, drawing or pointing on his desktop, where your orb sits, working its windows, keeping other sound up while you talk",
     "japanese": "Japanese words, how much of it you use, his practice",
     "voice": "voices and how you sound, recordings of his wake words",
     "fleet": "his machines, shells, waking and shutting down, restarting yourself",

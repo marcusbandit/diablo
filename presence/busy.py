@@ -34,7 +34,8 @@ event (POST /v1/screen/open) opens the central card on Settings at its page. A `
 for the overlay. A `drop` event takes one card down, beside the orb or in the central card, when
 the hub's on-screen store hides it (hub/onscreen.py). Every beat and card carries its `item`
 ({id, kind, title}), and an `onscreen` event carries everything he has up with the labels setting;
-it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings.
+it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings and for
+where the hub says his orb is docked.
 
 A `duck` event (POST /v1/ears/duck, the brain's keep_sound_up) goes to the ears on this machine
 at 127.0.0.1:8758, which keep other sound up for the rest of the conversation or turn it down again.
@@ -706,8 +707,11 @@ def keep_onscreen(body, now=None):
     if not isinstance(body, dict):
         return False
     items = [item for item in body.get("items") or [] if isinstance(item, dict) and item.get("id")]
-    write_json(STATE / "onscreen.json", {"indicator": bool(body.get("indicator")), "items": items,
-                                         "at": time.time() if now is None else now})
+    kept = {"indicator": bool(body.get("indicator")), "items": items, "at": time.time() if now is None else now}
+    dock = body.get("dock")
+    if isinstance(dock, dict) and dock.get("mode") in ("follow", "dock"):
+        kept["dock"] = {key: dock.get(key) for key in ("mode", "x", "y", "at")}
+    write_json(STATE / "onscreen.json", kept)
     return True
 
 

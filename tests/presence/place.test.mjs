@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/place.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const place = new Function(`${source}; return { orbSpot, cardRect, statusSpot, statusWidth, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered, holePath };`)();
+const place = new Function(`${source}; return { orbSpot, cardRect, statusSpot, statusWidth, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered, holePath, dockSpot, dockPlace, dockSide, dockAnchor, anchors, dockHome };`)();
 
 const screen = { w: 2560, h: 1440 };
 const card = { w: 300, h: 120 };
@@ -356,4 +356,58 @@ test("holePath cuts a rectangle out of a filled shape, and nothing for an empty 
     assert.equal(place.holePath({ x: 10, y: 20, width: 100, height: 50 }), " M 10 20 L 110 20 L 110 70 L 10 70 Z");
     assert.equal(place.holePath({ x: 0, y: 0, width: 0, height: 0 }), "");
     assert.equal(place.holePath(null), "");
+});
+
+const group = { w: 100, h: 90 };
+
+test("the dock places are shares of the room the orb has, so a corner is a corner on any monitor", () => {
+    const corners = { "top-left": [22, 22], "top-right": [2560 - 22 - 100, 22], "bottom-left": [22, 1440 - 22 - 90], "bottom-right": [2560 - 22 - 100, 1440 - 22 - 90] };
+    for (const a of place.anchors()) {
+        const spot = place.dockSpot(a, group, screen, 12);
+        if (corners[a.name])
+            assert.deepEqual([spot.x, spot.y], corners[a.name], a.name);
+    }
+    const small = place.dockSpot({ x: 1, y: 1 }, group, { w: 800, h: 600 }, 12);
+    assert.deepEqual([small.x, small.y], [800 - 22 - 100, 600 - 22 - 90]);
+    const middle = place.dockSpot({ x: 0.5, y: 0 }, group, screen, 12);
+    assert.equal(middle.x, 22 + 0.5 * (2560 - 44 - 100));
+});
+
+test("a dock stays clear of what other layers reserve", () => {
+    const inset = { left: 32, top: 10, right: 10, bottom: 10 };
+    const home = place.dockSpot(place.dockHome(), group, screen, 12, inset);
+    assert.deepEqual([home.x, home.y], [32 + 22, 1440 - 10 - 22 - 90]);
+    const far = place.dockSpot({ x: 1, y: 0 }, group, screen, 12, inset);
+    assert.deepEqual([far.x, far.y], [2560 - 10 - 22 - 100, 10 + 22]);
+});
+
+test("a dragged orb is dropped as the share it stands for, held inside the room", () => {
+    const at = place.dockSpot({ x: 0.3, y: 0.7 }, group, screen, 12);
+    const back = place.dockPlace(at, group, screen, 12);
+    assert.ok(Math.abs(back.x - 0.3) < 1e-9 && Math.abs(back.y - 0.7) < 1e-9, JSON.stringify(back));
+    assert.deepEqual(place.dockPlace({ x: -500, y: 99999 }, group, screen, 12), { x: 0, y: 1 });
+    assert.deepEqual(place.dockPlace({ x: 5, y: 5 }, group, { w: 100, h: 90 }, 12), { x: 0, y: 0 });
+});
+
+test("the cards open toward the middle: the half he is not in", () => {
+    assert.deepEqual(place.dockSide({ x: 1, y: 1 }), { x: true, y: true });
+    assert.deepEqual(place.dockSide({ x: 0, y: 0 }), { x: false, y: false });
+    assert.deepEqual(place.dockSide({ x: 0.5, y: 0.5 }), { x: false, y: false });
+    const right = place.dockSpot({ x: 1, y: 0.5 }, group, screen, 12);
+    const face = { cx: right.x + 50, r: 38 };
+    const flip = place.dockSide({ x: 1, y: 0.5 });
+    const rect = place.cardRect(face, { w: 360 }, screen, 12, 12, { x: flip.x });
+    assert.equal(rect.right, false);
+    assert.ok(rect.x + 360 <= face.cx - face.r);
+    const left = place.dockSpot({ x: 0, y: 0.5 }, group, screen, 12);
+    const onLeft = place.cardRect({ cx: left.x + 50, r: 38 }, { w: 360 }, screen, 12, 12, { x: place.dockSide({ x: 0, y: 0.5 }).x });
+    assert.equal(onLeft.right, true);
+});
+
+test("an anchor is named only when the place is on it", () => {
+    assert.equal(place.dockAnchor({ x: 1, y: 0 }), "top-right");
+    assert.equal(place.dockAnchor({ x: 0.5, y: 1 }), "bottom");
+    assert.equal(place.dockAnchor({ x: 0.3, y: 0.7 }), "");
+    assert.equal(place.dockAnchor(place.dockHome()), "bottom-left");
+    assert.equal(place.anchors().length, 8);
 });

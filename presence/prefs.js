@@ -1,6 +1,6 @@
 .pragma library
-// What presence-settings.json keeps: whether the orb follows the cursor, whether replies show their
-// voice cues, whether the central card is a window, and where he left it when it floats.
+// What presence-settings.json keeps: whether the orb follows the cursor or sits docked and where, whether
+// replies show their voice cues, whether the central card is a window, and where he left it when it floats.
 // tests/presence/prefs.test.mjs runs this in node.
 
 function read(saved) {
@@ -9,11 +9,38 @@ function read(saved) {
     const place = panel.place;
     const whole = place && typeof place === "object" && typeof place.screen === "string" && isFinite(place.x) && isFinite(place.y)
         && typeof place.x === "number" && typeof place.y === "number";
-    return { follow: s.follow !== false, expressive: s.expressive === true, window: panel.window === true, place: whole ? { screen: place.screen, x: place.x, y: place.y } : null };
+    return { follow: s.follow !== false, expressive: s.expressive === true, window: panel.window === true, place: whole ? { screen: place.screen, x: place.x, y: place.y } : null,
+        dock: dock(s.dock), dockAt: typeof s.dockAt === "number" && isFinite(s.dockAt) ? s.dockAt : 0 };
+}
+
+// Where the orb sits while he does not follow the cursor: {screen, x, y}, x and y each 0 to 1 across the
+// room he has there (place.js dockSpot). The screen is null until the first drag or pick names one. Anything
+// else is no place, which means the home corner.
+function dock(saved) {
+    if (!saved || typeof saved !== "object" || typeof saved.x !== "number" || typeof saved.y !== "number" || !isFinite(saved.x) || !isFinite(saved.y))
+        return null;
+    return { screen: typeof saved.screen === "string" && saved.screen !== "" ? saved.screen : null, x: Math.max(0, Math.min(1, saved.x)), y: Math.max(0, Math.min(1, saved.y)) };
 }
 
 function write(prefs) {
-    return JSON.stringify({ follow: prefs.follow, expressive: prefs.expressive === true, panel: { window: prefs.window, place: prefs.place } });
+    return JSON.stringify({ follow: prefs.follow, expressive: prefs.expressive === true, dock: prefs.dock ?? null, dockAt: prefs.dockAt ?? 0,
+        panel: { window: prefs.window, place: prefs.place } });
+}
+
+// What the hub says about the dock (`dock` in onscreen.json: {mode, x, y, at}, the stamp its own clock
+// puts on every change) against the stamp of the last change of the hub's this presence took in or sent
+// on. A newer stamp is a change the assistants made, to apply; the same or older is one already known, so
+// the file written again at every recheck never undoes what he changed here while the hub was out of reach.
+// Answers {follow, dock, at} to apply, or null.
+function hubDock(hub, seenAt, kept) {
+    if (!hub || typeof hub !== "object" || typeof hub.at !== "number" || !(hub.at > (seenAt || 0)))
+        return null;
+    const mode = hub.mode === "dock" ? false : hub.mode === "follow" ? true : null;
+    if (mode === null)
+        return null;
+    const place = dock(hub);
+    const held = kept && typeof kept === "object" ? kept : null;
+    return { follow: mode, dock: place ? { screen: held?.screen ?? null, x: place.x, y: place.y } : held, at: hub.at };
 }
 
 // How the central card is up: floating over everything, as a window, or neither. Until the
