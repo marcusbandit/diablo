@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -13,6 +14,28 @@ DEAF_FILE = STATE_DIR / "deaf"
 _last = ["listening"]
 OOM_FILE = Path("/proc/self/oom_score_adj")
 GIVE_WAY = 1000
+
+
+EARS_UNIT = "diablo-ears.service"
+CGROUP_FILE = Path("/proc/self/cgroup")
+
+
+def in_ears(path=None):
+    """Whether this process runs inside the ears' own unit, under its memory cap."""
+    try:
+        return f"/{EARS_UNIT}" in (path or CGROUP_FILE).read_text()
+    except OSError:
+        return False
+
+
+def own_scope(command, name, memory, cgroup=None):
+    """command, run in a scope of its own with its own memory cap when the ears start it, so a helper (the mouth worker,
+    a live session) never counts against the ears' cap and can never take them down. Anywhere else it is unchanged.
+    systemd-run --scope execs the command, so its pid and pipes are the command's own."""
+    if not in_ears(cgroup) or not shutil.which("systemd-run"):
+        return list(command)
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={name}-{os.getpid()}-{time.monotonic_ns()}",
+            "-p", f"MemoryMax={memory}", "-p", "MemorySwapMax=0", "--", *command]
 
 
 def give_way(path=None):

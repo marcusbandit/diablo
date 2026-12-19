@@ -188,9 +188,11 @@ that. In the same decimal MB the cap of 2000M is 2097 MB, so the rest is headroo
 The ears are not alone in their cgroup: the mouth worker (`voice.mouth --worker`, about 850 MB with its aligner on the
 GPU) and a live session (`voice.live run` and its claude processes, a few hundred MB more) count against the same cap. On
 2026-12-19 a live session that started in the middle of a long line took the ears over it, and the kernel killed the mouth
-worker and then the ears. Both helpers now give way (`state.give_way`, oom_score_adj 1000), so the kernel kills them first,
-and the unit has `OOMPolicy=continue`, so one of them killed does not stop the ears. The mouth follows loudness until its
-worker is back, and a live session that dies ends on its own.
+worker and then the ears. Every ears crash from 2026-12-11 to 2026-12-19 but one was that cap. Now both helpers run in a scope of their own with a cap
+of their own (`state.own_scope`: `diablo-mouth-*` 1800M, `diablo-live-*` 1500M, no swap), so they no longer count against
+the ears. They also give way (`state.give_way`, oom_score_adj 1000), and the unit has `OOMPolicy=continue`, so a helper
+killed for memory never stops the ears. The mouth follows loudness until its worker is back, and a live session that dies
+ends on its own. Both end when the ears' pipe closes, so no scope outlives the ears.
 
 `MemoryPeak` is no measure of this. Loading the mouth model reads a 1.2 GB file, and the kernel counts that file's cache
 to the ears until something else wants the memory, so the peak after a start is anywhere from 1500 MB to the cap itself. Cache

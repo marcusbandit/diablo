@@ -20,11 +20,14 @@ import numpy as np
 from . import reflex
 
 from . import deskmode
+from . import state as vstate
 
 log = logging.getLogger("ears")
 
 REPO = Path(__file__).resolve().parent.parent
 READY_S = 12.0
+# A live session and its claude processes, measured at about 650 MB, in a scope of their own beside the ears.
+LIVE_MEMORY = "1500M"
 ANSWER_S = 5.2
 LAST_S = 8.0
 # The plain commands (voice/commands.py) a line may still run when nothing in the window was meant by it. Nothing in
@@ -123,7 +126,8 @@ class Desk:
         """Starts the program. It is ready a moment later; words that come before wait in its pipe."""
         env = {**os.environ, "PYTHONPATH": str(REPO), **(self.env or {})}
         try:
-            self.proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env, cwd=str(REPO), bufsize=1)
+            self.proc = subprocess.Popen(vstate.own_scope(self.command, "diablo-live", LIVE_MEMORY), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         text=True, env=env, cwd=str(REPO), bufsize=1)
         except OSError as error:
             log.warning("live: it did not start: %s", error)
             self.ended = "it did not start"

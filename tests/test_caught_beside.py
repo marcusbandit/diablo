@@ -67,3 +67,31 @@ class TestGiveWay(unittest.TestCase):
     def test_the_unit_keeps_the_ears_when_a_helper_is_killed(self):
         unit = (Path(__file__).resolve().parent.parent / "deploy" / "diablo-ears.service").read_text()
         self.assertIn("OOMPolicy=continue", unit)
+
+
+class TestOwnScope(unittest.TestCase):
+    def cgroup(self, text):
+        tmp = tempfile.NamedTemporaryFile("w", delete=False)
+        tmp.write(text)
+        tmp.close()
+        self.addCleanup(Path(tmp.name).unlink)
+        return Path(tmp.name)
+
+    def test_a_helper_the_ears_start_gets_a_cap_of_its_own(self):
+        inside = self.cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/diablo-ears.service\n")
+        with mock.patch.object(state.shutil, "which", return_value="/usr/bin/systemd-run"):
+            command = state.own_scope(["python", "-m", "voice.mouth", "--worker"], "diablo-mouth", "1800M", cgroup=inside)
+        self.assertEqual(command[:3], ["systemd-run", "--user", "--scope"])
+        self.assertIn("MemoryMax=1800M", command)
+        self.assertIn("MemorySwapMax=0", command)
+        self.assertEqual(command[-5:], ["--", "python", "-m", "voice.mouth", "--worker"])
+
+    def test_anywhere_else_the_command_is_unchanged(self):
+        outside = self.cgroup("0::/user.slice/user-1000.slice/session-2.scope\n")
+        self.assertEqual(state.own_scope(["python", "x"], "diablo-mouth", "1800M", cgroup=outside), ["python", "x"])
+        self.assertEqual(state.own_scope(["python", "x"], "diablo-mouth", "1800M", cgroup=Path("/nonexistent")), ["python", "x"])
+
+    def test_without_systemd_run_it_runs_as_before(self):
+        inside = self.cgroup("0::/app.slice/diablo-ears.service\n")
+        with mock.patch.object(state.shutil, "which", return_value=None):
+            self.assertEqual(state.own_scope(["python", "x"], "diablo-live", "1500M", cgroup=inside), ["python", "x"])
