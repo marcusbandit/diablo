@@ -56,7 +56,8 @@ QUICKSHELL = {
     visible: false
 }""",
         "Variants": "QtObject { property var model; default property Component delegate }",
-        "Region": "QtObject { property var item; default property list<QtObject> parts }",
+        "Region": "QtObject { property var item; property int intersection: 0; default property list<QtObject> parts }",
+        "Intersection": "QtObject { enum Mode { Combine, Intersect, Subtract, Xor } }",
         "ExclusionMode": "QtObject { enum Mode { Ignore } }",
         "Scope": "Item {}",
     },

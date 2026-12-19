@@ -59,6 +59,10 @@ Rectangle {
     // The rect draws nothing: the shape below is the card, so its corners can be G2 curves.
     color: "transparent"
 
+    // Where the web view's page shows through: the card is drawn on the overlay layer, the page
+    // on the layer under it, so the orb stays above both.
+    readonly property rect hole: card.pageSlot.covered ? Qt.rect(column.x + pageSlot.x, column.y + pageSlot.y, pageSlot.width, pageSlot.height) : Qt.rect(0, 0, 0, 0)
+
     Shape {
         z: -1
         anchors.fill: parent
@@ -66,6 +70,16 @@ Rectangle {
 
         ShapePath {
             fillColor: card.style.shade(Qt.rgba(0.06, 0.07, 0.08, 0.92), card.persona, 0.04)
+            fillRule: ShapePath.OddEvenFill
+            strokeWidth: -1
+
+            PathSvg {
+                path: Place.g2Path(card.width, card.height, card.style.radius, card.sharp, 0.5, undefined, undefined, card.round) + Place.holePath(card.hole)
+            }
+        }
+
+        ShapePath {
+            fillColor: "transparent"
             strokeWidth: 1
             strokeColor: card.tagged ? Qt.rgba(1, 0.302, 0.18, 0.7)
                 : card.style.shade(hover.containsMouse ? card.style.faint : card.style.line, card.persona, 0.3)
@@ -320,11 +334,13 @@ Rectangle {
         Rectangle {
             id: pageSlot
 
+            property bool covered: false
+
             width: parent.width
             height: card.page !== "" ? 250 : 0
             visible: card.page !== ""
             radius: 8
-            color: card.style.base
+            color: pageSlot.covered ? "transparent" : card.style.base
         }
 
         Captions {

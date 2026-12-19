@@ -80,7 +80,7 @@ class Card:
         self.app = app
         self.window = Gtk.Window(application=app)
         Layer.init_for_window(self.window)
-        Layer.set_layer(self.window, Layer.Layer.OVERLAY)
+        Layer.set_layer(self.window, Layer.Layer.TOP)
         Layer.set_namespace(self.window, "diablo-web")
         Layer.set_anchor(self.window, Layer.Edge.TOP, True)
         Layer.set_anchor(self.window, Layer.Edge.LEFT, True)
@@ -88,7 +88,7 @@ class Card:
         Layer.set_keyboard_mode(self.window, Layer.KeyboardMode.ON_DEMAND)
         self.view = WebKit.WebView(settings=settings(), user_content_manager=look())
         clear = Gdk.RGBA()
-        clear.parse("rgba(0,0,0,0)")
+        clear.parse("#0f1114")
         self.view.set_background_color(clear)
         self.view.set_overflow(Gtk.Overflow.HIDDEN)
         # Links open in the browser, never in the card.

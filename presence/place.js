@@ -85,6 +85,11 @@ function g2Path(w, h, radius, tail, inset, smoothing, tailShare, round, roundSha
     ].filter(part => part !== "").join(" ");
 }
 
+// A rectangle as one more sub-path of a filled shape, which with the odd-even rule cuts it out.
+function holePath(r) {
+    return !r || r.width < 1 || r.height < 1 ? "" : ` M ${r.x} ${r.y} L ${r.x + r.width} ${r.y} L ${r.x + r.width} ${r.y + r.height} L ${r.x} ${r.y + r.height} Z`;
+}
+
 // Where the orb goes once the pointer has rested a moment: "follow" stays beside it, "corner"
 // glides to the bottom right corner, out of the way of what is on screen, and "away" fades him
 // out over a fullscreen window, a video whose player has hidden the pointer. While Marcus needs

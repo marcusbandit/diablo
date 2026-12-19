@@ -87,11 +87,34 @@ Rectangle {
     }
     readonly property color accent: panel.card?.persona ? panel.style.speakerColor(panel.card.persona) : panel.style.accent("", panel.turn)
 
-    color: panel.windowed ? panel.style.base : Qt.rgba(0.06, 0.07, 0.08, 0.99)
+    // While its page is shown by the web view on the layer under this one, the card is drawn by
+    // the shape below, with the page's spot cut out of it; the orb stays above both.
+    readonly property bool holed: !panel.windowed && pageArea.covered
+    readonly property rect hole: panel.holed ? Qt.rect(nowPage.x, nowPage.y + pageArea.y, nowPage.width, pageArea.height) : Qt.rect(0, 0, 0, 0)
+    readonly property color fill: Qt.rgba(0.06, 0.07, 0.08, 0.99)
+
+    color: panel.windowed ? panel.style.base : panel.holed ? "transparent" : panel.fill
     radius: panel.windowed ? 0 : 20
     border.width: panel.windowed ? 0 : 1
     border.color: panel.style.line
     clip: true
+
+    Shape {
+        z: -2
+        anchors.fill: parent
+        visible: panel.holed
+
+        ShapePath {
+            fillColor: panel.fill
+            fillRule: ShapePath.OddEvenFill
+            strokeWidth: -1
+
+            PathSvg {
+                path: `M 20 0 L ${panel.width - 20} 0 A 20 20 0 0 1 ${panel.width} 20 L ${panel.width} ${panel.height - 20} A 20 20 0 0 1 ${panel.width - 20} ${panel.height} L 20 ${panel.height} A 20 20 0 0 1 0 ${panel.height - 20} L 0 20 A 20 20 0 0 1 20 0 Z`
+                    + Place.holePath(panel.hole)
+            }
+        }
+    }
 
     function historySearch(text: string) {
         historyPage.searchFor(text);
@@ -641,6 +664,7 @@ Rectangle {
         Rectangle {
             id: pageArea
 
+            property bool covered: false
             readonly property bool wanted: panel.view === "now" && (panel.card?.page ?? "") !== ""
 
             y: nowPage.below
@@ -648,7 +672,7 @@ Rectangle {
             height: parent.height - y
             visible: pageArea.wanted
             radius: 12
-            color: panel.style.base
+            color: pageArea.covered && !panel.windowed ? "transparent" : panel.style.base
         }
 
         Text {
