@@ -140,7 +140,7 @@ when it is a GitHub release with the APK attached. Make every release the same w
    way, and for a released version only builds and keeps the APK as an artifact. The fallback, from an up to date main checkout on the desktop box, is
    `app/scripts/release.sh`. It refuses a commit not on origin/main, a version or versionCode not higher than the last
    `app-v*` tag's, and an APK signed with another key than the phone's install (the desktop box's debug
-   key, `DIABLO_RELEASE_CERT` in local.env, else the last release's APK), then builds the release APK and publishes it as
+   key, `DIABLO_RELEASE_CERT` in local.env), then builds the release APK and publishes it as
    `app-vX.Y.Z` with `diablo-next-X.Y.Z.apk` attached. `--dry-run` checks without publishing.
 3. The phone picks it up on its next check; Settings, Check for updates, asks at once. Hand an
    APK to the phone yourself only to install the updater for the first time or when the app
