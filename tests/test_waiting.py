@@ -524,7 +524,7 @@ class NeedsCase(Base):
         tasks.save("task-done", {"title": "Index rebuilt", "state": "done", "step": "All files"})
         tasks.save("task-run", {"title": "Hub restarted", "state": "running"})
         self.assertEqual(waiting.needs(), [])
-        self.assertTrue(tasks.spoken_listing().startswith("nothing waiting on Marcus"))
+        self.assertTrue(tasks.spoken_listing().startswith("nothing waiting on Alex"))
 
     def test_each_open_decision_is_counted_and_carries_its_question(self):
         made = [questions.ask(f"{kind}-1", {"question": f"Decide the {kind}?", "options": ["Yes", "No"]},
@@ -584,7 +584,7 @@ class NeedsCase(Base):
         self.card()
         questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
         listing = tasks.spoken_listing()
-        self.assertTrue(listing.startswith(f"{len(waiting.needs())} waiting on Marcus"), listing)
+        self.assertTrue(listing.startswith(f"{len(waiting.needs())} waiting on Alex"), listing)
         for words in ("Where should the team demo happen?", "Water the plants", "Parser rewrite"):
             self.assertIn(words, listing)
 

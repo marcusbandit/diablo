@@ -1,6 +1,6 @@
-"""The words of Japanese text Marcus can tap, and the card one word opens: its reading, meaning and pitch accent.
+"""The words of Japanese text the owner can tap, and the card one word opens: its reading, meaning and pitch accent.
 
-Marcus asked on 2026-12-15 to tap a Japanese word anywhere the app shows one and see the word, how it is read, its
+The owner asked on 2026-12-15 to tap a Japanese word anywhere the app shows one and see the word, how it is read, its
 pitch accent and, hidden until he wants it, what it means. The app cuts every text it shows with
 POST /v1/japanese/words, which is only Sudachi (furigana.words()) and so stays cheap, and asks
 POST /v1/japanese/word for the one word he taps (docs/api.md, "Japanese words").

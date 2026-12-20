@@ -1,4 +1,4 @@
-"""Streamer mode: while Marcus streams or records his desktop, nothing personal is said or shown at it.
+"""Streamer mode: while the owner streams or records his desktop, nothing personal is said or shown at it.
 
 The audience sees his screen and hears his speakers, so every way Diablo reaches the desk goes through
 here while the mode is on: the lines the ears speak and the reply they put on the card (scrub), the cards

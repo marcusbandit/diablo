@@ -1,6 +1,6 @@
-"""Spend watch: Marcus hears that a paid service is running low before it runs out.
+"""Spend watch: the owner hears that a paid service is running low before it runs out.
 
-Marcus on 2026-12-11, after Cartesia's own mail was the first he heard of his voice credits being
+The owner on 2026-12-11, after Cartesia's own mail was the first he heard of his voice credits being
 gone: "we can audit it without having to receive a mail, you should have warned me that we are
 running low."
 

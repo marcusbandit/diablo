@@ -42,7 +42,7 @@ class TagTest(unittest.TestCase):
     def test_no_jev_means_neutral(self):
         from voice import jevfast
         with mock.patch.dict(jevfast._bound, {"settings": None}):
-            self.assertEqual(eyes.tag("Hello, Marcus."), ["neutral", "neutral"])
+            self.assertEqual(eyes.tag("Hello, Alex."), ["neutral", "neutral"])
 
     def test_jev_answers_become_looks_and_glance_picks_a_side(self):
         from voice import jevfast

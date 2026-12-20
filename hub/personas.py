@@ -16,7 +16,7 @@ her own rolling history and summary, and her own facts beside a shared layer bot
                 window is only her own turns; the other one's newest turns come as short
                 pointer lines (hub/rolling.py), never as turns of her own.
     facts       a fact tagged persona/<name> is that persona's own; every other fact is the
-                shared layer about Marcus that both read. A save is shared unless it says
+                shared layer about the owner that both read. A save is shared unless it says
                 shared false, so a forgotten flag never hides a fact about him from the other
                 one. save_tags() and merged_tags() keep that rule in one place.
 
@@ -49,7 +49,7 @@ KOKORO_DEFAULTS = {DIABLO: "bm_george", MILIM: "af_heart"}
 KOKORO_JA_KEYS = {DIABLO: "kokoro.ja_voice", MILIM: "milim.kokoro_ja_voice"}
 KOKORO_JA_DEFAULTS = {DIABLO: "jm_kumo", MILIM: "jf_alpha"}
 
-# How Whisper writes each name. Marcus's Danish accent gives Milim as Melim, Mellim, Milym
+# How Whisper writes each name. The owner's accent gives Milim as Melim, Mellim, Milym
 # and the like; the second vowel is never an e, so the Danish "mellem" stays a word.
 SAID = {
     DIABLO: re.compile(r"\b(?:dia+blo'?s?|diabolo|dia blo|diavolo)\b", re.I),
@@ -287,7 +287,7 @@ def sees(tags, persona):
 
 
 def save_tags(tags, persona, shared=None):
-    """The tags a fact a persona saves is stored with: shared, the way every fact about Marcus is,
+    """The tags a fact a persona saves is stored with: shared, the way every fact about the owner is,
     unless she says shared false, and then in her own store."""
     tags = [str(t) for t in tags or () if str(t).strip() and not str(t).startswith(OWN_PREFIX)]
     return tags + [own_tag(persona)] if shared is False else tags

@@ -35,7 +35,7 @@ every face, copies of chat pictures, the models and the venv. `DIABLO_PEOPLE_DIR
 
 ## Naming people
 
-Only Marcus names people; the assistant never guesses who a face is.
+Only the owner names people; the assistant never guesses who a face is.
 
 - `people_unnamed` shows the biggest groups with no name, each as one sheet of faces. "That's Toby"
   is `people_name` with the group.

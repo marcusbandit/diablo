@@ -1,4 +1,4 @@
-"""Marcus's mail for the brain: search all his accounts, read one mail, send or answer one, all through Himalaya.
+"""The owner's mail for the brain: search all his accounts, read one mail, send or answer one, all through Himalaya.
 
 The mail_search, mail_read and mail_send tools of hub/modules/mail.py, built on hub/mailbox.py. The
 claude.ai Gmail connector reaches only one of his accounts, so the hub's sessions leave it out

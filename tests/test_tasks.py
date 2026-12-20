@@ -589,8 +589,8 @@ class TestMcpTools(DbCase):
         tasks.save("q", {"title": "Book a table", "state": "waiting", "started_at": now - 30}, now)
         reply = agent._call_tool("list_tasks", {})
         lines = reply.splitlines()
-        self.assertEqual(lines[0], "1 waiting on Marcus")
-        self.assertTrue(lines[1].startswith("waiting: Book a table, waits on Marcus, for "), lines[1])
+        self.assertEqual(lines[0], "1 waiting on Alex")
+        self.assertTrue(lines[1].startswith("waiting: Book a table, waits on Alex, for "), lines[1])
         self.assertIn("working: Ship the card, Running tests, for 2 min, on desk [w]", lines[2])
         self.assertEqual(agent._call_tool("list_tasks", {"state": "failed"}), "no failed tasks")
         self.assertIn("state is one of", agent._call_tool("list_tasks", {"state": "nope"}))
@@ -784,7 +784,7 @@ class TestSettle(DbCase):
         self.run_loop(spy)
         self.assertEqual((calls, self.state("s3")), ([], "asking"))
 
-    def test_partner_work_waits_so_marcus_can_read_it(self):
+    def test_partner_work_waits_so_owner_can_read_it(self):
         db.add_watch("s6", "box-a", "Research", "main")
         calls, spy = self.settle_calls(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.run_loop(spy)
@@ -802,7 +802,7 @@ class TestSettle(DbCase):
             t3settle.recheck(read, now=time.time() + t3settle.RECHECK_S + 1)
         read.assert_not_called()
 
-    def test_a_thread_marcus_took_up_again_is_left_to_him(self):
+    def test_a_thread_owner_took_up_again_is_left_to_him(self):
         db.add_watch("s8", "box-a", "Mine now", "main")
         pr = [{"number": 10, "url": "https://github.com/example/diablo/pull/10", "state": "open"}]
         self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))

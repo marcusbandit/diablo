@@ -120,7 +120,7 @@ class TestPromptAssembly(unittest.TestCase):
     def test_worker_continuation_prompt(self):
         prompt = build_continuation_prompt("sweep", "also mind the bats")
         self.assertIn("The task 'sweep' is already underway.", prompt)
-        self.assertIn("more information arrived from Marcus: also mind the bats", prompt)
+        self.assertIn("more information arrived from Alex: also mind the bats", prompt)
         self.assertIn("Fold the new information in", prompt)
         self.assertNotIn("opencode", prompt)
 

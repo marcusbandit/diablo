@@ -254,7 +254,7 @@ def host_line():
 
 
 def mail_note(conv, machine, guard):
-    """Important mail Marcus has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
+    """Important mail the owner has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
     may hear it, never on the standby, and never in a turn of its own that a mail started. Each mail is named once,
     ever (hub/mailack.py)."""
     if machine or guard.restricted or str(conv).startswith("mail-") or standby.is_standby():
@@ -624,7 +624,7 @@ class ClaudeSession:
         """Switches the idle process to model and straight back. A fresh claude CLI takes most of a
         second over its first switch to another model and a few ms over every one after (0.7 s and
         3 ms, measured 2026-11-23), so a spare primed for the spoken model pays that while it waits,
-        not while Marcus does. It is left on its own model."""
+        not while the owner does. It is left on its own model."""
         if not model or model == self.model or not self.alive() or self.busy:
             return False
         keep = self.model
@@ -1994,7 +1994,7 @@ _booting = []
 
 
 async def confirm_boot(conv, origin, said=""):
-    """Waits for the desktop to answer on the tailnet, then tells Marcus in the app whether it came up."""
+    """Waits for the desktop to answer on the tailnet, then tells the owner in the app whether it came up."""
     from . import deliver
 
     try:
@@ -2007,7 +2007,7 @@ async def confirm_boot(conv, origin, said=""):
     try:
         await deliver.deliver(line, kind="report", origin=origin)
     except Exception:
-        logger.exception("could not tell Marcus how the boot went: %s", line)
+        logger.exception("could not tell the owner how the boot went: %s", line)
 
 
 BOOT_REPLIES = {

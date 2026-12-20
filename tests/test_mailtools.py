@@ -20,7 +20,7 @@ from hub.modules import mail
 ACCOUNTS = {"home": "you@example.com", "work": "work@example.org"}
 ALL = {"home": "[Gmail]/All Mail", "work": "[Gmail]/Alle mails"}
 SENT = {"home": "[Gmail]/Sent Mail", "work": "[Gmail]/Sendte mails"}
-TEXT = "Hi Alex,\n\nFriday works for me.\n\nMarcus"
+TEXT = "Hi Alex,\n\nFriday works for me.\n\nAlex"
 
 
 class Himalaya:
@@ -150,7 +150,7 @@ class TestSearch(Case):
 
 
     def test_a_mail_he_sent_says_who_got_it(self):
-        self.box.add("home", 9, "Marcus <you@example.com>", "Plan", "2026-11-13 12:00+01:00", to="sam@example.net")
+        self.box.add("home", 9, "Alex <you@example.com>", "Plan", "2026-11-13 12:00+01:00", to="sam@example.net")
         self.assertIn("| to sam@example.net | Plan", self.call("mail_search", to="sam", account="home"))
 
 
@@ -277,7 +277,7 @@ class TestSend(Case):
             card = questions.public(self.ask(answer=None, target="evil@example.net", sender=sender))["approval"]
             shown = {field["label"]: field["value"] for field in card["fields"]}
             self.assertEqual(shown, {"From": f"{account} <{ACCOUNTS[account]}>", "To": "Alex Example <evil@example.net>", "Subject": "Friday"})
-        for sender in ("Alex Example", "his main account", "Marcus <other@example.com>"):
+        for sender in ("Alex Example", "his main account", "Alex <other@example.com>"):
             with self.assertRaisesRegex(ValueError, "home, work"):
                 self.ask(sender=sender)
 

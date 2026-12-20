@@ -3,7 +3,7 @@ import threading
 
 import httpx
 
-from . import hue, settings, usage
+from . import hue, owner, settings, usage
 
 # One kept-open connection for every Jev call: a fresh one per call cost about 80 ms of
 # handshake (median 274 ms against 195 ms kept, 8 calls each, 2026-11-11).
@@ -334,7 +334,7 @@ def control(text, desktop, timeout=None):
         return None
     questions = desktop_questions(desktop)
     recent = [" ".join(str(r).split())[:90] for r in (desktop or {}).get("recent") or [] if str(r).strip()][-4:]
-    state = "Marcus is driving his computer by voice. " + desktop_note(desktop)
+    state = f"{owner.called()} is driving his computer by voice. " + desktop_note(desktop)
     if recent:
         state += " Just before this, Diablo did, oldest first: " + "; ".join(recent) + "."
     state += " New line he said: " + str(text)[:600]
@@ -407,7 +407,7 @@ def decide(text, card="", labels=(), timeout=None, extra=None):
             "only counts when he clearly points back to it"), "criteria": refers_criteria(labels)},
     }
     questions.update(extra or {})
-    state = (card.strip() + "\n\n" if card else "") + "New line Marcus said to his assistant Diablo: " + str(text)[:1200]
+    state = (card.strip() + "\n\n" if card else "") + f"New line {owner.called()} said to his assistant Diablo: " + str(text)[:1200]
     out = ask(state, questions, key, timeout)
     if out is None:
         return None

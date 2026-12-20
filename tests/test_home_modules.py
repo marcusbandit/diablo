@@ -69,7 +69,7 @@ class TestNetwork(HomeCase):
     def test_a_phone_on_the_home_subnet_means_home(self):
         stats, devices = self.panel()
         self.assertEqual(stats["kind"], "stats")
-        self.assertEqual(stats["items"], [{"label": "Marcus", "value": "Home", "icon": "home"}])
+        self.assertEqual(stats["items"], [{"label": "Alex", "value": "Home", "icon": "home"}])
         self.assertEqual(stats["caption"], "Phone is on the home network")
         self.assertEqual(devices["kind"], "devices")
 

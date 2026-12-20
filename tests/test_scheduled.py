@@ -88,7 +88,7 @@ class TestScheduledEndpoint(Case):
         self.assertEqual(reply, {"ok": True, "queued": True})
         self.assertEqual(len(started), 1)
 
-    def test_the_task_runs_as_a_brain_turn_and_marcus_hears_the_result(self):
+    def test_the_task_runs_as_a_brain_turn_and_owner_hears_the_result(self):
         turn = mock.Mock(text="Mailed Robin.", error="", did="used mail_agent: Robin")
         pushed = []
 

@@ -1,9 +1,9 @@
-"""Mail Marcus already heard about: the store that keeps Diablo from naming the same mail twice.
+"""Mail the owner already heard about: the store that keeps Diablo from naming the same mail twice.
 
 One sqlite file beside mail.db, shared by the hub and the diablo MCP server and kept across restarts. A mail
 counts as known by its Message-ID and by a fingerprint of its sender and subject, so a service sending the
 same notice again is known too. A mail gets in when Diablo names it in a turn, when it was said aloud as it
-arrived (hub/mailnews.py), when a reminder ping went out for it, or when Marcus says he has seen it (the mail_acknowledge tool). Nothing ever takes it out again.
+arrived (hub/mailnews.py), when a reminder ping went out for it, or when the owner says he has seen it (the mail_acknowledge tool). Nothing ever takes it out again.
 """
 
 import os
@@ -133,7 +133,7 @@ def words(text):
 
 
 def matching(rows, description):
-    """The rows a few words from Marcus point at: those sharing the most words with the description, at least half."""
+    """The rows a few words from the owner point at: those sharing the most words with the description, at least half."""
     wanted = words(description)
     if not wanted:
         return []

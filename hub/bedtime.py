@@ -1,6 +1,6 @@
 """Bedtime reading: Milim tells him to finish the chapter and sleep when he reads in bed past lights out.
 
-Marcus asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
+The owner asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
 time ... I enjoy your presence everywhere, so why not just use that presence."
 
 Lights out is read from his reminders: the daily one whose text says lights out (reminder text such as

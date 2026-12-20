@@ -1,6 +1,6 @@
-"""Proactive goals: Diablo acts on a goal Marcus saved without being asked, by offering, never nagging.
+"""Proactive goals: Diablo acts on a goal the owner saved without being asked, by offering, never nagging.
 
-Marcus asked on 2026-12-07: "If I say I would like to listen to music more, you are supposed to just
+The owner asked on 2026-12-07: "If I say I would like to listen to music more, you are supposed to just
 start." A goal here is three parts:
 
     trigger     when the desk shows the moment for it, read from a desk snapshot

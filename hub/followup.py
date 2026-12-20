@@ -1,6 +1,6 @@
 """He never hears the same thing twice: what is said later only adds to what he heard before.
 
-Marcus often says a second line while the first is still being worked on, or right after its answer.
+The owner often says a second line while the first is still being worked on, or right after its answer.
 Each spoken line is registered here while its turn runs (begin, end), so the next one to the same
 persona finds it (earlier). What happens then depends on how far the first one got:
 

@@ -104,7 +104,7 @@ def build_worker_prompt(prompt):
 def build_continuation_prompt(name, notes):
     return (
         f"{WORKER_PERSONA} The task '{name}' is already underway. While it ran, more "
-        f"information arrived from Marcus: {notes} Fold the new information in, "
+        f"information arrived from {os.environ.get('DIABLO_OWNER_NAME') or 'the owner'}: {notes} Fold the new information in, "
         f"continue the work, and report concisely."
     )
 

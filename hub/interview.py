@@ -1,6 +1,6 @@
-"""Questions another agent wants Marcus to answer aloud, asked by Diablo one at a time at his desk.
+"""Questions another agent wants the owner to answer aloud, asked by Diablo one at a time at his desk.
 
-Marcus asked on 2026-12-09, after a T3 thread sent its questions to /v1/chat and nothing reached him:
+The owner asked on 2026-12-09, after a T3 thread sent its questions to /v1/chat and nothing reached him:
 "make Diablo ask me the questions so I can respond in natural language", and "that should be a
 skill, that any bot should be able to use".
 

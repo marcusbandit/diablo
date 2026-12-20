@@ -105,14 +105,14 @@ class TestDeliver(Case):
     def test_mail_text_that_looks_like_markdown_stays_text(self):
         row = {"sender_name": "[Reset your password](https://evil.example)", "sender": PEER,
                "summary": "Click ![x](https://evil.example/p.png) *now* `code`"}
-        text = mailbox.ping_text(row, "marcus@example.com", "https://mail.example.com/m?a=1&b=2")
+        text = mailbox.ping_text(row, "alex@example.com", "https://mail.example.com/m?a=1&b=2")
         asyncio.run(deliver.deliver(text, "mail", markup="html"))
         shown = self.last()["text"]
         self.assertIn(r"**\[Reset your password\](https://evil.example)**", shown)
         self.assertIn(r"Click !\[x\](https://evil.example/p.png) \*now\* \`code\`", shown)
         self.assertEqual(shown.count("]("), 3)
         self.assertEqual(shown.count("\\]("), 2)
-        self.assertTrue(shown.endswith("[Open in Gmail](https://mail.example.com/m?a=1&b=2), marcus@example.com"))
+        self.assertTrue(shown.endswith("[Open in Gmail](https://mail.example.com/m?a=1&b=2), alex@example.com"))
         self.assertEqual(deliver.plain("<b>a</b> [b](c)", markdown=False), "a [b](c)")
 
     def test_a_mail_ping_is_a_mail_card_under_one_plain_line(self):

@@ -226,7 +226,7 @@ class TestMcpTools(PairCase):
 
 
 class TestTailnetDoor(PairCase):
-    OWNER = "marcus@example.com"
+    OWNER = "alex@example.com"
 
     def door(self, proxies=("testclient",), owners=(OWNER,)):
         config = {"hub_token": TOKEN, "door": {"proxies": list(proxies), "owners": list(owners)}}
@@ -250,7 +250,7 @@ class TestTailnetDoor(PairCase):
 
     def test_login_is_matched_without_case(self):
         self.door()
-        self.assertEqual(self.knock(login="Marcus@Example.com").status_code, 200)
+        self.assertEqual(self.knock(login="Alex@Example.com").status_code, 200)
 
     def test_someone_else_on_the_tailnet_is_refused(self):
         self.door()

@@ -33,7 +33,7 @@ import re
 import time
 from pathlib import Path
 
-from . import answerwindow, coach, cues, db, japanese, jev, personas, sentences, settings
+from . import answerwindow, coach, cues, db, japanese, jev, owner, personas, sentences, settings
 
 logger = logging.getLogger("diablo.hub.intro")
 
@@ -173,7 +173,7 @@ def ask(text, persona, asked=None, before=None):
 
 def state(text, persona, told=""):
     """What Jev reads when he is asked about the line alone."""
-    return (told + "\n\n" if told else "") + f"New line Marcus said to his assistant {personas.name(persona)}: {str(text)[:1200]}"
+    return (told + "\n\n" if told else "") + f"New line {owner.called()} said to his assistant {personas.name(persona)}: {str(text)[:1200]}"
 
 
 def _sure(answer, name):

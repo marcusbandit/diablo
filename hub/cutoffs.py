@@ -1,4 +1,4 @@
-"""Spoken replies Marcus cut off before they were said to the end.
+"""Spoken replies the owner cut off before they were said to the end.
 
 At his desk he can stop Diablo or Milim mid reply by saying the name. The ears then tell the hub
 (POST /v1/voice/cut) which lines he heard to the end and which one he stopped, by the client id

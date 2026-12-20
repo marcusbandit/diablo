@@ -1,6 +1,6 @@
 """Which Claude model the hub uses for its own small work, and the one it never uses.
 
-Marcus asked on 2026-12-16 that Haiku is used nowhere. A small decision (pick one, yes or no, which of these) is
+The owner asked on 2026-12-16 that Haiku is used nowhere. A small decision (pick one, yes or no, which of these) is
 code plus Jev (hub/jev.py). What has to read or write text runs on Opus, at medium effort. A setting that still
 names Haiku is read as Opus here (hub/settings.py), is stored as Opus from then on, and what was stored before is
 moved once when the hub starts (moved()). Nothing else about a setting changes.

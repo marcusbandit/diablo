@@ -379,7 +379,7 @@ def _turn_line(turn, full, limits=None, me=None):
 
 
 def cut_words(cut, limit=CUT_CLIP):
-    """What a bracket says about a spoken reply Marcus stopped mid way (hub/cutoffs.py)."""
+    """What a bracket says about a spoken reply the owner stopped mid way (hub/cutoffs.py)."""
     heard = " ".join(cut.get("heard") or [])
     stopped = str(cut.get("cut_in") or "")
     said = f"he heard only \"{_clip(heard, limit)}\"" if heard else "he heard almost none of it"

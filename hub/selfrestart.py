@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, closing, db, devices, events, settings, t3link
+from . import brains, closing, db, devices, events, owner, settings, t3link
 
 logger = logging.getLogger(__name__)
 
@@ -268,13 +268,13 @@ async def perform(conv, reason, handover=True):
 def announce_text(note):
     return (
         f"[restart event] You restarted yourself a moment ago because: {note['reason']}. The session resumed and the "
-        "watched T3 threads are still registered. Tell Marcus in one short line that you restarted and why. "
+        f"watched T3 threads are still registered. Tell {owner.called()} in one short line that you restarted and why. "
         "Do not restart again."
     )
 
 
 async def announce(deliver):
-    """After a self restart, tell Marcus in one line, once."""
+    """After a self restart, tell the owner in one line, once."""
     try:
         note = json.loads(settings.get(ANNOUNCE_KEY) or "null")
     except ValueError:

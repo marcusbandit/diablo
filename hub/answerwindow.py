@@ -1,6 +1,6 @@
 """A spoken line heard in the window the ears reopen after a question is his answer to it.
 
-When Diablo or Milim asks Marcus something aloud, the desk ears reopen the mic for a short while
+When Diablo or Milim asks the owner something aloud, the desk ears reopen the mic for a short while
 (voice/ears.py, ears.question_follow_s). A line heard there reaches /v1/chat with `answering`: the
 question, the reply it was said in, who asked and how long ago. Every layer before the brain then
 reads the line as the answer (2026-12-11: "I like Ado better", heard as "I like the auto better",
@@ -23,7 +23,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
-from . import personas
+from . import owner, personas
 
 WINDOW_S = 120.0
 QUESTION_CHARS = 400
@@ -42,8 +42,8 @@ will with would you your yours yourself shall may might must ok okay yes yeah ye
 sir please thanks thank right very certainly course indeed alright fine good great better best like
 likes liked prefer rather want first second third last next other another option options choice
 pick choose here's that's it's what's which's i'm i'll i'd you're you'll
-diablo milim marcus monday tuesday wednesday thursday friday saturday sunday today tomorrow tonight
-""".split())
+diablo milim monday tuesday wednesday thursday friday saturday sunday today tomorrow tonight
+""".split()) | set(owner.called().lower().split())
 
 QUOTED = re.compile(r"[\"“”「『]([^\"“”「」『』]{2,40})[\"“”」』]")
 CJK = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ]{2,}")

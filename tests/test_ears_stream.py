@@ -1011,7 +1011,7 @@ class FollowUp(unittest.TestCase):
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
             self.assertEqual(ears.follow_up({}), 0.0)
 
-    def test_marcus_speaking_spends_an_earlier_question(self):
+    def test_owner_speaking_spends_an_earlier_question(self):
         self.said("Shall I order it?")
         ears.new_reply()
         self.said("Ordered.")
@@ -1119,7 +1119,7 @@ class FollowUp(unittest.TestCase):
         ears.spoke(tl, "Your parcel came? No, it was the post.")
         self.assertFalse(ears.asked_back())
 
-    def test_a_line_fetched_after_marcus_spoke_belongs_to_the_old_reply(self):
+    def test_a_line_fetched_after_owner_spoke_belongs_to_the_old_reply(self):
         gen = ears.REPLY_GEN["n"]
         ears.new_reply()
         ears.spoke(None, "Shall I go on?", gen)

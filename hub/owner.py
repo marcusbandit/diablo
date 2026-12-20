@@ -1,10 +1,9 @@
-"""Who Diablo serves, from this box's local.env (deploy/local.env.example): his name, how the butler
-addresses him, his time zone and the peer agent he trusts. `diablo setup` writes them.
+"""Who Diablo serves, from this box's local.env (deploy/local.env.example): his name, his time zone
+and the peer agent he trusts. `diablo setup` writes them.
 
 Texts that reach a brain or a screen are written with tokens that fill() replaces: {owner} for his
-name, {owner_full} for his full name, {title} for how he is addressed, {peer} for the peer agent's
-name and {peer_owner} for the person it works for. With no name set they say "your owner", "the
-peer agent" and "its owner". The time zone is DIABLO_TIMEZONE, else this box's own.
+name, {owner_full} for his full name, {peer} for the peer agent's name and {peer_owner} for the
+person it works for. With no name set they say "your owner", "the peer agent" and "its owner". The time zone is DIABLO_TIMEZONE, else this box's own.
 """
 
 import os
@@ -15,7 +14,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import localenv
 
 UNNAMED = "your owner"
-DEFAULT_TITLE = "sir"
 
 
 def name():
@@ -28,10 +26,6 @@ def called():
 
 def full_name():
     return localenv.get("DIABLO_OWNER_FULL_NAME").strip() or name()
-
-
-def title():
-    return localenv.get("DIABLO_OWNER_TITLE").strip() or DEFAULT_TITLE
 
 
 def _valid(wanted):
@@ -83,7 +77,7 @@ def peer_owner():
 
 
 def tokens():
-    return {"{owner}": called(), "{owner_full}": full_name() or called(), "{title}": title(), "{peer}": peer(),
+    return {"{owner}": called(), "{owner_full}": full_name() or called(), "{peer}": peer(),
             "{peer_owner}": peer_owner()}
 
 

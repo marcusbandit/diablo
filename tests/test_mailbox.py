@@ -26,7 +26,7 @@ BULK = "List-Unsubscribe: <https://example.com/unsubscribe>\n"
 
 def raw(sender, subject, body="Hello", auth=None, msgid=None, extra=""):
     msgid = msgid or f"<{subject.replace(' ', '')}@example.com>"
-    head = (f"From: {sender}\nTo: marcus@example.com\nSubject: {subject}\nDate: Sun, 8 Nov 2026 23:00 +0100\n"
+    head = (f"From: {sender}\nTo: alex@example.com\nSubject: {subject}\nDate: Sun, 8 Nov 2026 23:00 +0100\n"
             f"Message-ID: {msgid}\n" + extra)
     if auth:
         head += f"Authentication-Results: {auth}\n"
@@ -645,8 +645,8 @@ class TestTelling(MailCase):
 
     def test_peer_mail_never_nudges(self):
         self.baseline()
-        self.inbox.add("home", 2, PEER, "[For Marcus] hello")
-        self.verdicts["[For Marcus] hello"] = {"category": "peer", "important": True, "kind": "for_marcus"}
+        self.inbox.add("home", 2, PEER, "[For Alex] hello")
+        self.verdicts["[For Alex] hello"] = {"category": "peer", "important": True, "kind": "for_owner"}
         self.poll()
         self.assertEqual(mailbox.open_nudges(), [])
 
@@ -768,7 +768,7 @@ class TestAcknowledged(MailCase):
         self.poll()
         self.assertIn("Invoice 124", mailbox.unread_note())
 
-    def test_marcus_acknowledges_by_number_by_words_or_all(self):
+    def test_owner_acknowledges_by_number_by_words_or_all(self):
         self.baseline()
         self.important(2, "Recruiter wants to talk", sender="messages@jobs.example")
         self.important(3, "Sign-in from a new device", sender="alerts@accounts.example")
@@ -906,7 +906,7 @@ class TestTrust(MailCase):
 
     def test_the_peer_owner_himself_gets_opus_but_no_automatic_action(self):
         self.baseline()
-        self.inbox.add("home", 2, PEER, "Dinner", body="Hey Marcus, dinner Friday?\n\nSam")
+        self.inbox.add("home", 2, PEER, "Dinner", body="Hey Alex, dinner Friday?\n\nSam")
         self.verdicts["Dinner"] = {"category": "peer", "important": True, "summary": "Sam asks about dinner Friday",
                                    "kind": "question"}
         self.poll()
@@ -922,7 +922,7 @@ class TestTrust(MailCase):
         self.verdicts["[Agent] which tag"] = {"kind": "question"}
         self.replies["[Agent] which tag"] = "Use [Agent].\n\nDiablo"
         self.go(mailbox.handle_account("work", "alex@work.example"))
-        self.go(mailbox.handle_account("home", "marcus@example.com"))
+        self.go(mailbox.handle_account("home", "alex@example.com"))
         self.assertEqual([account for account, _ in self.inbox.sent], ["home"])
 
 
@@ -940,7 +940,7 @@ class TestAnswers(MailCase):
         self.assertIn("Subject: Re: [Agent] which tag", sent)
         self.assertEqual(self.pings, [])
 
-    def test_a_fourth_answer_in_half_an_hour_waits_for_marcus(self):
+    def test_a_fourth_answer_in_half_an_hour_waits_for_owner(self):
         self.baseline()
         for uid in (2, 3, 4, 5):
             subject = f"[Agent] q{uid}"
@@ -963,7 +963,7 @@ class TestAnswers(MailCase):
         self.assertEqual(len(self.inbox.sent), 3)
         self.assertEqual(len(mailbox.pending()), 6)
 
-    def test_a_reply_that_fails_the_self_check_waits_for_marcus(self):
+    def test_a_reply_that_fails_the_self_check_waits_for_owner(self):
         self.baseline()
         self.inbox.add("home", 2, PEER, "[Agent] where is he")
         self.verdicts["[Agent] where is he"] = {"kind": "question"}
@@ -994,7 +994,7 @@ class TestApprovals(MailCase):
         self.assertEqual(self.pings[0][1], mailbox.choice(row["id"], ("Approve", "approve"), ("Deny", "deny")))
         self.assertEqual(mailbox.buttons(self.pings[0][1]),
                          [[("Approve", f"mail:approve:{row['id']}"), ("Deny", f"mail:deny:{row['id']}")]])
-        self.assertIn("passed your request on to Marcus", self.inbox.sent[0][1])
+        self.assertIn("passed your request on to Alex", self.inbox.sent[0][1])
 
     def test_an_approved_task_runs_and_its_answer_is_mailed_back(self):
         self.baseline()
@@ -1093,7 +1093,7 @@ class TestApprovals(MailCase):
         with self.assertRaises(mail.ActFailed):
             mail.act("approve", {"id": row["id"]})
 
-    def test_a_task_running_when_the_hub_stopped_waits_for_marcus(self):
+    def test_a_task_running_when_the_hub_stopped_waits_for_owner(self):
         self.baseline()
         row = self.request(2)
         mailbox.write("UPDATE approvals SET status = 'running' WHERE id = ?", (row["id"],))
@@ -1341,7 +1341,7 @@ class TestPeerPanel(MailCase):
         thread = blocks[1]
         self.assertEqual(thread["kind"], "thread")
         self.assertEqual([i["side"] for i in thread["items"]], ["them", "us"])
-        self.assertIn("passed your request on to Marcus", thread["items"][1]["text"])
+        self.assertIn("passed your request on to Alex", thread["items"][1]["text"])
         self.assertEqual(thread["items"][0]["subject"], "send the kit")
         self.assertNotIn("[Agent]", repr(blocks))
         self.assertNotIn("#", repr(blocks[0]))

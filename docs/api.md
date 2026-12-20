@@ -11,7 +11,7 @@ API when the main hub is down; see docs/standby.md.
 
 Send `X-Diablo-Token: <token>` on every call. A client gets its own token by pairing:
 
-1. Someone with a token calls `POST /v1/pair/code`, or Marcus sends `/pair` on Telegram.
+1. Someone with a token calls `POST /v1/pair/code`, or the owner sends `/pair` on Telegram.
 2. The new client sends `POST /v1/pair {"code": "...", "name": "<device name>"}` and gets
    `{"token": "...", "device": {...}, "hub": "<box name>", "hubs": [...]}` back. Store the token
    in the platform's keystore.
@@ -30,10 +30,10 @@ A watch pairs with no typing, by one of two paths:
   `{"link": "diablo://pair?host=..&code=.."}` from the first hub that gives one,
   `{"error": "unpaired"}` when the phone is not paired or a hub refused its token (401 or 403),
   `{"error": "away"}` when no hub answered.
-- Through Marcus: `POST /v1/pair/ask {"name"?: "Pixel Watch"}` needs no token. It answers
+- Through the owner: `POST /v1/pair/ask {"name"?: "Pixel Watch"}` needs no token. It answers
   `{"id", "match", "expires_at", "ttl"}`: `id` is a secret only the watch holds, `match` a four
   digit number the watch shows, and both run out after the pairing code's ten minutes. The hub
-  asks Marcus in the apps, header "Pair a watch", "Pair the Pixel Watch showing 4729?" with Pair it
+  asks the owner in the apps, header "Pair a watch", "Pair the Pixel Watch showing 4729?" with Pair it
   and Decline, as an action question (`action.kind` `pair_ask`) in a conversation of its own
   (`pair-ask-<12 hex>`), so it never supersedes a question he has open in main. His tap runs
   without a brain turn. `GET /v1/pair/ask/{id}`, also with no token, answers `{"state"}`:
@@ -95,7 +95,7 @@ header `X-Face-Feelings` carries what the one who speaks feels through the line,
 with where in the clip each feeling starts from 0 to 1 (hub/feelings.py), for the drawn face. It is left out when
 it is not known by the time the voice is.
 
-`POST /v1/feeling {"text", "persona"}` with a token answers `{"feeling"}`: what a line Marcus said stirs in
+`POST /v1/feeling {"text", "persona"}` with a token answers `{"feeling"}`: what a line the owner said stirs in
 the one he said it to, for the face while the answer is worked on, or an empty string when it stirs nothing.
 Without `persona` it is Milim, as the apps from before Diablo had a drawn head mean it. The desk's ears
 ask the same question themselves.
@@ -134,7 +134,7 @@ CLI (hub/sumup.py): a varied line that it ran long, the gist, and a question off
 thing or open the chat. With `"place": "phone"`, for a reply the phone app reads aloud, it ends by saying
 the whole answer is in the chat instead. Nothing is stored; an empty `say` means it failed. docs/ears.md.
 
-`POST /v1/voice/cut` says Marcus stopped a spoken reply mid way at his desk: `{"client_id", "heard",
+`POST /v1/voice/cut` says the owner stopped a spoken reply mid way at his desk: `{"client_id", "heard",
 "cut_in"}` with the client id the ears sent the line with, the lines he heard to the end and the one he
 stopped; the hub token only. The reply to that client id gets `meta.cut_off` (`{"heard", "cut_in",
 "at"}`), at once or, while the turn still runs, the moment it is stored (hub/cutoffs.py, up to 15
@@ -212,7 +212,7 @@ said no, or `{"error", "from"}` when she could not answer. Only the hub token ma
 calls it as `talk_to_milim` (Diablo) and `talk_to_diablo` (Milim) from inside its own turn
 (hub/talk.py). The reply comes from a fork of the other one's own claude session, with her own
 charter and memory, under an origin that says the message is from the other persona and not from
-Marcus: nothing is spoken at the desk or pushed to the phone, unless she calls a tool such as
+the owner: nothing is spoken at the desk or pushed to the phone, unless she calls a tool such as
 `notify` herself. Guards: one exchange at a time per conversation, the persona answering cannot ask
 back, her answer is waited for at most 150 s, one turn (`turn`, the caller's turn file and its time) sends at most 3 messages, and a
 conversation holds at most 8 exchanges in 10 minutes. The newest 60 exchanges are kept in the
@@ -254,7 +254,7 @@ mark each message with its threads, filter to one thread and correct the filing.
 
 - `GET /v1/threads?state=open`: `{"threads": [...], "now", "migration": {"done", "upto", "left"}}`,
   most recently active first. Each thread has `id`, `title`, `descriptor`, `created`, `last_active`,
-  `state` (`open`, `archived` or `merged`), `merged_into`, `named` (true once Marcus renamed it, so
+  `state` (`open`, `archived` or `merged`), `merged_into`, `named` (true once the owner renamed it, so
   the hub stops retitling it) and `count`, its number of messages. `state` takes a comma list.
   `migration` says how far the one-time filing of the old history has come.
 - `GET /v1/threads/{id}/messages?before=<id>&limit=40`: one page of a thread, oldest first, plus
@@ -272,7 +272,7 @@ mark each message with its threads, filter to one thread and correct the filing.
   word of `q`, in any case, newest first, as `{"messages": [...], "now"}` with `threads` on each.
   `thread` keeps one thread's. Clients rank and mark the hits themselves.
 - `GET /v1/history?before=<id>&after=<id>&limit=60&q=<words>&channel=<sources>&persona=<name>`: everything on every channel,
-  every section, Marcus's lines and every reply, for History in the central card. One page oldest
+  every section, the owner's lines and every reply, for History in the central card. One page oldest
   first, as `{"messages", "more", "channels", "personas", "now"}`; `persona` (`diablo` or `milim`)
   keeps one persona's turns, every message says whose it is in `persona`, and `personas` counts each; pass the first message's id as `before` for
   the page above it. Each message has `id`, `ts`, `role`, `text`, `channel` (its source: `voice`,
@@ -522,7 +522,7 @@ presence draw them natively.
 ## Japanese words
 
 `POST /v1/japanese/words {"texts": ["食べました。天気はいい", "Lights off"]}` cuts each text into the words
-Marcus can tap and answers `{"ok": true, "words": [[Word, ...], []]}`, one list per text in the order
+the owner can tap and answers `{"ok": true, "words": [[Word, ...], []]}`, one list per text in the order
 asked. A Word is `{"at", "end", "surface", "lemma", "reading", "kind"}`. `at` and `end` are places in
 UTF-16 code units, as a JavaScript string counts them, so `text.slice(at, end)` is `surface` even after
 an emoji. The words run left to right without overlap; spaces and stretches with no Japanese in them get
@@ -631,10 +631,10 @@ that he is asked to say again, and `sentence` a sentence he asked for; neither i
 
 ## Questions
 
-Diablo asks Marcus a question with choices through the `ask_user` tool, the way a form does:
+Diablo asks the owner a question with choices through the `ask_user` tool, the way a form does:
 a `header` of a few words, the `question`, two to four `options` (`label`, `description`), the
 option he `recommended` (an index from 0, or null), whether more than one may be picked (`multi`),
-whether Marcus may answer in his own words (`allow_text`), and whether it is `harmless` enough to
+whether the owner may answer in his own words (`allow_text`), and whether it is `harmless` enough to
 answer from a locked desktop. The hub keeps it with an `id` (`q` and eight hex digits).
 
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
@@ -771,8 +771,8 @@ after a revoke.
 
 `POST /v1/chat` answers the caller and nobody else: a turn another agent sends there is stored in
 the chat and its reply goes back to that agent, but nothing says it aloud or pushes it. An agent
-that needs Marcus to answer something in his own words posts an interview instead, and Diablo asks
-it at his desk (hub/interview.py, the `ask-marcus` skill wraps it).
+that needs the owner to answer something in his own words posts an interview instead, and Diablo asks
+it at his desk (hub/interview.py; an agent skill wraps it).
 
     POST /v1/interviews {"from": "the Vi ses thread", "title": "Vi ses", "context": "...",
                          "questions": ["...", "..."], "client_id": "...",
@@ -905,7 +905,7 @@ watched T3 thread with its `status`, `running` or `waiting on an approval or que
 ones do not block, the brain asks them. With `dry_run` nothing is scheduled. Otherwise a safe answer
 has `restarting: true`: the hub waits for the reply to finish and for the same checks to pass again
 (quiet for 5 s in a row, so the reply has reached him; up to 3 minutes, else it cancels and leaves the brain a note), then ends its process and systemd
-brings it back. The next turn tells Marcus in one line. The brain calls it as the `restart_self` tool.
+brings it back. The next turn tells the owner in one line. The brain calls it as the `restart_self` tool.
 Right before it ends, a `restarting` event (`{"kind": "restarting", "reason", "at", "back_s"}`) goes to
 every event stream and the streams are closed, so the restart does not wait out uvicorn's graceful
 timeout on them and the clients can say he is restarting rather than unreachable. Any stop does the
@@ -922,7 +922,7 @@ installs a changed requirements.txt with uv or pip, checks that the new hub impo
 packages back when it does not), keeps the live
 `hub/` and `web/` as `*.bak-<stamp>` (newest 5) and swaps the new ones in. Then it asks for a restart
 with the reason `merged on main: <commit title>`, so the turn after the restart names the PR. A
-failure leaves the running code alone and tells Marcus once per commit; a failed download is tried
+failure leaves the running code alone and tells the owner once per commit; a failed download is tried
 again next time. On a hub whose venv has neither uv nor pip, a requirements change is refused:
 install the packages into ~/diablo-hub/venv by hand, then run `deploy/ship-hub.sh`. A restart that
 gets cancelled after the swap (he started speaking) is asked for again until it happens. The standby follows the
@@ -1459,7 +1459,7 @@ count. Both answer 409 while the figure is live, 404 for a service it cannot be 
 for a bad value, and need the same token as other settings writes.
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
-Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
+the owner once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
 90%), when it is used up, and when the pace so far runs it out before it renews (credits that never
 renew: within a week), with the projected run-out day. One app message per pass, and one spoken line
 at the desk when he is there. `usage.watch` `off` stops it.
@@ -1470,14 +1470,14 @@ The Usage section's panel (module `usage`) shows the same numbers with the block
 
 `GET /v1/t3/threads` lists the T3 Code threads Diablo runs: every thread he watches
 (`watch_t3_thread`) that is still open or was started in the last 12 hours, newest first, the
-ones waiting on Marcus at the top. `{"threads": [...], "now": <hub time>}`, each with:
+ones waiting on the owner at the top. `{"threads": [...], "now": <hub time>}`, each with:
 
 | field | what |
 | --- | --- |
 | `id`, `env` | the thread id, and the machine it runs on (`sparebox`, `deskbox`, `hubbox`, `lapbox`) |
 | `title` | the thread's title in T3 |
-| `state` | `working`, `waiting` (an approval or a question for Marcus), `finished`, `failed`, `stopped`, or `unknown` when it has never been read. A thread T3 calls waiting while it waits on a background job it awaits or on a child thread, with no request for Marcus, is `working` |
-| `pending` | how many requests wait on Marcus |
+| `state` | `working`, `waiting` (an approval or a question for the owner), `finished`, `failed`, `stopped`, or `unknown` when it has never been read. A thread T3 calls waiting while it waits on a background job it awaits or on a child thread, with no request for the owner, is `working` |
+| `pending` | how many requests wait on the owner |
 | `started`, `finished` | unix times of the latest run; `finished` is null while it runs |
 | `pr` | `{number, url, state}` of the newest pull request, or null |
 | `open` | a `t3code://threads/<environment>/<thread>` link that opens it in the T3 Code app, or empty |
@@ -1547,9 +1547,9 @@ deleted.
 | --- | --- |
 | `id` | the T3 thread id, or `task-<hex>` for a card made with `update_task`. It can hold colons |
 | `title` | a few words naming the work |
-| `kind` | `self_improvement` (work on Diablo himself, the diablo repo) or `partner` (Marcus's other projects, or anything he asked for) |
+| `kind` | `self_improvement` (work on Diablo himself, the diablo repo) or `partner` (the owner's other projects, or anything he asked for) |
 | `machine` | where it runs: `deskbox`, `sparebox`, `hubbox`, `lapbox`, or empty |
-| `state` | `queued`, `working`, `waiting` (an approval or a question for Marcus), `done` or `failed`. A stopped T3 run is `done` with the step `Stopped` |
+| `state` | `queued`, `working`, `waiting` (an approval or a question for the owner), `done` or `failed`. A stopped T3 run is `done` with the step `Stopped` |
 | `step` | the current step in one line of at most 120 characters, or empty |
 | `started_at`, `finished_at` | unix times; `finished_at` is null until `done` or `failed` |
 | `seen_at` | when a client marked it seen, null until then and again after the next state change |
@@ -1557,7 +1557,7 @@ deleted.
 | `links` | `{pr, pr_number, pr_state, issue, thread}`, every key present: empty strings or null when there is none. `thread` is a `t3code://` link that opens the thread in the T3 Code app |
 | `result` | the outcome in one line, mostly for partner work, or empty |
 | `source` | `t3:<thread id>` for a watched thread, `tool` for an `update_task` card |
-| `ask` | on a `waiting` card, what it waits on Marcus for, else null: `{kind, id, header, question, options, multi, more}`. `kind` is `question` or `approval`; `id` is the T3 request id, or empty; `options` holds up to four `{label, description, recommended}`, at most one recommended; `more` counts the questions waiting behind this one, so a client shows them one at a time. An approval has no options: it is answered in T3 |
+| `ask` | on a `waiting` card, what it waits on the owner for, else null: `{kind, id, header, question, options, multi, more}`. `kind` is `question` or `approval`; `id` is the T3 request id, or empty; `options` holds up to four `{label, description, recommended}`, at most one recommended; `more` counts the questions waiting behind this one, so a client shows them one at a time. An approval has no options: it is answered in T3 |
 
 `POST /v1/tasks/{id}/dismiss` lets a waiting card go with a tap, with no message and no turn, and answers
 `{"task": ...}`. A held thread is settled in T3 the way Let it go does, any other card is done. 404 for an
@@ -1570,13 +1570,13 @@ is how the MCP server's `update_task` and `watch_t3_thread` reach the hub so the
 once.
 
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
-message, only when a watched thread waits on Marcus, fails, or is partner work that finished.
+message, only when a watched thread waits on the owner, fails, or is partner work that finished.
 
 The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). It asks
 GitHub about an open pull request itself, so a thread that stopped, or waits on a pull request watch
 that never fires, is messaged once the checks have failed, the branch conflicts, or it is green and
 unmerged: three times at most, then it asks. When only
-Marcus can say how it ends, the thread's card goes back to `waiting` with the hub's own question in
+the owner can say how it ends, the thread's card goes back to `waiting` with the hub's own question in
 `ask`: merge the pull request, try a red or conflicting one again, resume a failed or stopped run, finish work that stayed undone for a
 week, or keep checking a machine that stopped answering, each with `Let it go` beside it. Its `id`
 starts with `finish-`, and a new id means it is asked anew. The apps answer it as they answer any
@@ -1637,7 +1637,7 @@ confirmed unless the memory pass tagged them `learned`.
   a client can open the line (the main conversation is `diablo`), null for a line in an old web
   chat. `replacement` is `{id, text}` of the fact that replaced it, and `replaces` lists the ones
   it replaced.
-- `PATCH /v1/facts/{id} {text, tags?}` rewrites it; Marcus wrote it, so it is confirmed.
+- `PATCH /v1/facts/{id} {text, tags?}` rewrites it; the owner wrote it, so it is confirmed.
 - `POST /v1/facts/{id}/forget {reason}` lets it go, `POST /v1/facts/{id}/restore` brings it back,
   `POST /v1/facts/{id}/confirm` marks it confirmed (and back from let go). Each answers `{fact}`,
   404 for an unknown id, 400 for an empty text or another reason.
@@ -1652,7 +1652,7 @@ of the change at once, and straight to the database only when the hub does not a
 `GET /v1/offline?persona=&chars=24000&host=` answers the machine token only (a paired device gets
 403): what a box needs to be him while the hub cannot be reached (hub/offline.py). The answer is
 `{version, made, persona, name, facts, skills, chars, prompt, local}`. `prompt` is the whole of him
-for a chat while the hub is away: the opening and his character from the charter, Marcus's words
+for a chat while the hub is away: the opening and his character from the charter, the owner's words
 from the Character page, PERSONA.md, an offline note naming `host`, the facts the persona reads
 (confirmed first, then the newest), the rolling conversation and his skills by name, held to
 `chars` by dropping the oldest facts, then the skills, then the conversation. `facts` counts the

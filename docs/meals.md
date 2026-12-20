@@ -1,6 +1,6 @@
 # Meals: calories, nutrients and photos
 
-hub/modules/meals.py keeps what Marcus ate. Every meal carries an estimate of its calories and
+hub/modules/meals.py keeps what the owner ate. Every meal carries an estimate of its calories and
 nutrients, per food and summed; the app's Meals room (app/app/meals.tsx) shows a day, a week
 or a month and logs by text or photo. API: docs/api.md, Panels.
 

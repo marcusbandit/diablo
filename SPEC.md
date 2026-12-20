@@ -78,7 +78,7 @@ Barge-in: during TTS playback with echo cancellation on, the capture keeps watch
 
 TTS scrubber: every spoken text passes interrupt.scrub before synthesis: laughter tokens (kufufu and friends), asterisk stage directions and tildes are removed so no model output can reach the voice as gibberish. The hub message history is scrubbed of the same tokens.
 
-Language: the gate detects the transcript language on every utterance. Replies are spoken in the language Marcus used; Cartesia speed is the configured speech_rate (1.2) for English and 1.0 for every other language. The same rule applies to telegram voice notes via the transcription language.
+Language: the gate detects the transcript language on every utterance. Replies are spoken in the language the owner used; Cartesia speed is the configured speech_rate (1.2) for English and 1.0 for every other language. The same rule applies to telegram voice notes via the transcription language.
 
 Gates:
 1. Engagement gate, always: the wake word, nothing else, as described under Engagement above. Without his name in the words nothing is ever transcribed into action; with no llm_api_key configured, drop everything and log: the room stays silent until setup pushes a key.
@@ -100,13 +100,13 @@ Logging: ~/.local/state/diablo/voice.log rotating INFO, each gate decision with 
 
 `diablo setup` (deploy/setup/, docs/setup.md) is the one setup command and the first-run onboarding: Python standard library only, so it runs before any venv exists. It asks which roles the machine plays (hub, standby, desktop) and walks the steps in turn: welcome, network, hub, brain, talk, voice, phone, then the add-ons (orb, hue, mail, reminders, camera, t3, standby) and every other key of deploy/local.env.example. Each step shows what it gives before it asks, checks its result at once, and can be skipped and picked up later with `diablo setup <step>`; ~/.config/diablo/setup-state.json remembers what ran. Settings that live on the hub (brain, voice, telegram, hue) are written through the settings API with the hub token. On a rerun, existing values are the defaults and secrets are kept unless replaced.
 
-Phase 2, deferred until Marcus bothers: speaker enrollment recording plus an ECAPA onnx embedding via PUT /v1/profile, the voice_match gate. Not urgent: the echo cancellation already keeps speaker audio (video, media) from opening the gate.
+Phase 2, deferred until the owner bothers: speaker enrollment recording plus an ECAPA onnx embedding via PUT /v1/profile, the voice_match gate. Not urgent: the echo cancellation already keeps speaker audio (video, media) from opening the gate.
 
-Desktop control (built): voice/desktop.py wraps ydotool against the pre-existing user daemon, socket from YDOTOOL_SOCKET or XDG_RUNTIME_DIR/.ydotool_socket. Tools on the voice agent: mouse_move (absolute), mouse_click, mouse_scroll, type_text, press_key (combo parser with a common-keycode map), list_windows and focus_window via hyprctl. All of it drives real input on Marcus's desktop.
+Desktop control (built): voice/desktop.py wraps ydotool against the pre-existing user daemon, socket from YDOTOOL_SOCKET or XDG_RUNTIME_DIR/.ydotool_socket. Tools on the voice agent: mouse_move (absolute), mouse_click, mouse_scroll, type_text, press_key (combo parser with a common-keycode map), list_windows and focus_window via hyprctl. All of it drives real input on the owner's desktop.
 
 Fleet ssh (built): voice/fleet.py and hub/fleet.py wrap ssh and scp with ConnectTimeout 8, BatchMode, and hard subprocess timeouts. Fleet hosts: the boxes DIABLO_FLEET lists, plus any this box lists in DIABLO_FLEET_EXTRA (with notes in DIABLO_FLEET_NOTES); the host running the agent is refused with a hint to use run_shell. Both agents have fleet_run, fleet_fetch, fleet_put.
 
-Hue lights (built): voice/hue.py reads ~/.config/hue-hands/config.json (bridge ip, app key, lamp ids from Marcus's gesture project, single source of truth); hub/hue.py reads the same values from hub settings (hue_bridge_ip, hue_app_key, hue_lamps). Tool hue_light(action on|off|toggle, target a lamp DIABLO_HUE_NAMES names, or all) on both agents, Hue v1 API over the home LAN.
+Hue lights (built): voice/hue.py reads ~/.config/hue-hands/config.json (bridge ip, app key, lamp ids from the owner's gesture project, single source of truth); hub/hue.py reads the same values from hub settings (hue_bridge_ip, hue_app_key, hue_lamps). Tool hue_light(action on|off|toggle, target a lamp DIABLO_HUE_NAMES names, or all) on both agents, Hue v1 API over the home LAN.
 
 ## Pool and panel
 

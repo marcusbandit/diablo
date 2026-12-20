@@ -13,7 +13,7 @@ import logging
 import re
 import time
 
-from . import personas, threads
+from . import owner, personas, threads
 
 logger = logging.getLogger("diablo.hub.sumup")
 
@@ -23,11 +23,11 @@ SAID_CHARS = 3000
 
 DESK, PHONE = "desk", "phone"
 
-ASKED = {
-    DESK: "Marcus asked something out loud and the written answer came out too long to read aloud. ",
-    PHONE: "Marcus wrote something on his phone, where answers are read aloud to him, and the written answer came out "
+ASKED = owner.fill_all({
+    DESK: "{owner} asked something out loud and the written answer came out too long to read aloud. ",
+    PHONE: "{owner} wrote something on his phone, where answers are read aloud to him, and the written answer came out "
            "too long for that. ",
-}
+})
 
 RULES = (
     "You get that answer, and sometimes the part already said aloud. Write what is said to him instead, "

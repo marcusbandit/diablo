@@ -18,7 +18,7 @@ facts only when the line needs them, marked as retrieved data.
 
 Off the hot path: one Opus pass for every thread that moved on (tidy_up), at most every half hour and a few minutes
 after a new thread, refreshes titles and descriptors and refiles the lines nobody was sure of. The old history is
-filed once in batches (migrate). Corrections come from Marcus through the API (tag, merge, split, rename, archive) and are stored as they are;
+filed once in batches (migrate). Corrections come from the owner through the API (tag, merge, split, rename, archive) and are stored as they are;
 nothing is learned from them beyond the assignment itself.
 """
 
@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, models, personas, settings, standby
+from . import brain, claudeauth, context, db, events, models, owner, personas, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -79,14 +79,14 @@ DESCRIBE_NEW_S = 300
 DESCRIBE_THREADS = 12
 DESCRIBE_TURNS = 4
 
-DESCRIBE_SYSTEM = """You keep the index of the threads in the conversation between Marcus and his assistants Diablo and Milim. A thread is one strand of subject. You get the threads that moved on, each with its title, its descriptor and its latest turns, then the titles of the other threads. Reply at once with one JSON object and nothing else:
+DESCRIBE_SYSTEM = owner.fill("""You keep the index of the threads in the conversation between {owner} and his assistants Diablo and Milim. A thread is one strand of subject. You get the threads that moved on, each with its title, its descriptor and its latest turns, then the titles of the other threads. Reply at once with one JSON object and nothing else:
 {"threads":{"<thread id>":["title","descriptor"],...},"moves":{"<turn number>":"<thread id>" or ["title","descriptor"],...}}
 threads: every thread you were given. title: two to five plain words naming the thread's subject; keep the current one unless it is wrong or only repeats his words. descriptor: one line, at most 25 words, saying what has happened in the thread so far and where it stands now. Plain words, no dashes, no quotes from him.
-moves: only turns marked (unsure), and only those that plainly belong in another thread: its id, or a title and a descriptor when none fits. Leave a turn out when it is fine where it is. Usually moves is empty."""
+moves: only turns marked (unsure), and only those that plainly belong in another thread: its id, or a title and a descriptor when none fits. Leave a turn out when it is fine where it is. Usually moves is empty.""")
 
-MIGRATE_SYSTEM = """You file old turns of the conversation between Marcus and his assistant Diablo into threads, one strand of subject each. Reply at once with one line of JSON and nothing else:
+MIGRATE_SYSTEM = owner.fill("""You file old turns of the conversation between {owner} and his assistant Diablo into threads, one strand of subject each. Reply at once with one line of JSON and nothing else:
 {"turns":[[ids for turn 1],[ids for turn 2],...],"new":{"n1":["title","one line saying what happened in it"],...}}
-Give every turn one or more ids: an id from the index, or a key like n1 for a new thread you define in "new". Reuse a new key for later turns on the same subject. Short follow-ups belong to the thread of the turn before. Titles are two to five plain words; descriptors at most 25 words, plain, no dashes."""
+Give every turn one or more ids: an id from the index, or a key like n1 for a new thread you define in "new". Reuse a new key for later turns on the same subject. Short follow-ups belong to the thread of the turn before. Titles are two to five plain words; descriptors at most 25 words, plain, no dashes.""")
 
 
 busy = lambda: False

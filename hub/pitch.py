@@ -1,6 +1,6 @@
 """The pitch accent of a Japanese line, as steps a screen can draw beside it.
 
-Marcus asked on 2026-12-13 to see the intonation of the word he practises, one step per kana. Standard
+The owner asked on 2026-12-13 to see the intonation of the word he practises, one step per kana. Standard
 Japanese has two heights, so a step is high or low and nothing in between. Where the voice falls comes
 from Open JTalk with its NAIST dictionary (pyopenjtalk-plus, MIT, the dictionary BSD), which knows the accent
 of each word and the rules that join words into accent phrases, so おはようございます is worked out as a
