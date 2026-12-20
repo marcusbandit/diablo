@@ -24,11 +24,11 @@ function fakeHub(): FakeHub {
   return hub;
 }
 
-function engine(bases: string[], opts: { disk?: Disk; secrets?: Secrets; learn?: boolean } = {}): Engine {
+function engine(bases: string[], opts: { disk?: Disk; secrets?: Secrets; learn?: boolean; fetch?: typeof fetch } = {}): Engine {
   const e = new Engine({
     disk: opts.disk ?? memoryDisk(),
     secrets: opts.secrets ?? memorySecrets("tok-known"),
-    fetch: (input, init) => fetch(input, init),
+    fetch: (input, init) => (opts.fetch ?? fetch)(input, init),
     hubs: bases,
     learnHubs: opts.learn ?? false,
     deviceName: "Test phone",
@@ -108,6 +108,42 @@ describe("hubs learned from pairing", () => {
     e.kick();
     await until(() => e.state.hubs.length === 2);
     expect(e.state.hubs).toEqual([pi.base, standby.base]);
+  });
+
+  test("a whoami that answers after pairing with another hub adds nothing", async () => {
+    const a = fakeHub();
+    const aStandby = "http://198.51.100.9:8755";
+    a.hubs = [a.base, aStandby];
+    a.whoamiMs = 400;
+    const b = fakeHub();
+    b.hubs = [b.base];
+    const slowB = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith(`${b.base}/v1/health`)) await Bun.sleep(800);
+      return fetch(input, init);
+    };
+    const e = engine([], { disk: paired(a.base), learn: true, fetch: slowB as typeof fetch });
+    await e.start();
+    await until(() => e.state.link === "online" && a.whoamiAsked === 1);
+    await e.pairFrom(`diablo-next://pair?host=${encodeURIComponent(b.base)}&code=${CODE}`);
+    await e.confirmHost(true);
+    await until(() => e.state.link === "online" && e.state.hub === b.base);
+    expect(e.state.hubs).toEqual([b.base]);
+  });
+
+  test("a standby's primary is followed only from the hub the phone paired with", async () => {
+    const stray = fakeHub();
+    stray.role = "standby";
+    stray.mirroring = true;
+    const elsewhere = fakeHub();
+    stray.primary = elsewhere.base;
+    const pi = fakeHub();
+    pi.down = true;
+    const disk = memoryDisk({ meta: JSON.stringify({ device: { id: 1, name: "Test phone", hub: pi.base }, hubs: [stray.base] }) });
+    const e = engine([], { disk, learn: true });
+    await e.start();
+    await until(() => e.state.link === "offline");
+    expect(elsewhere.whoamiAsked).toBe(0);
+    expect(e.state.hub).toBeNull();
   });
 
   test("a hub that names fewer hubs adds to what the phone knows and drops none", async () => {

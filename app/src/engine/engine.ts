@@ -244,6 +244,8 @@ export class Engine {
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
   private hubsFrom: string | null = null;
+  /** Bumped by every pairing and unpairing, so a whoami from before it names no hubs. */
+  private pairings = 0;
   private flushTries = 0;
   /** The device was told a reply is on its way that will be read aloud. */
   private awaited = false;
@@ -1288,6 +1290,7 @@ export class Engine {
       }
       this.store.setHubs(this.o.learnHubs ? hubList(paired.hubs) : this.o.hubs.includes(base) ? [] : [base]);
       this.hubsFrom = null;
+      this.pairings += 1;
       await this.o.secrets.set(paired.token);
       this.token = paired.token;
       const device: Device = { id: paired.device.id, name: paired.device.name, hub: base };
@@ -1322,6 +1325,7 @@ export class Engine {
     this.dropInflight();
     this.hub = null;
     if (device && this.o.learnHubs) this.store.setHubs(unique([...this.store.hubs, device.hub]));
+    this.pairings += 1;
     this.stopStream();
     await this.store.forgetAll();
     await this.forget(true);
@@ -1396,7 +1400,7 @@ export class Engine {
         await hub.ping();
         return hub;
       } catch (error) {
-        if (!this.o.learnHubs || !(error instanceof HubError) || error.status !== 503) continue;
+        if (!this.o.learnHubs || !(error instanceof HubError) || error.status !== 503 || bases[i] !== this.store.device?.hub) continue;
         const primary = hubUrl((await hub.standbyStatus().catch(() => null))?.primary);
         if (primary && !bases.includes(primary)) bases.push(primary);
       }
@@ -1518,7 +1522,9 @@ export class Engine {
   private async learnHubs(hub: Hub) {
     if (!this.o.learnHubs || this.hubsFrom === hub.base) return;
     this.hubsFrom = hub.base;
+    const pairing = this.pairings;
     const named = await hub.whoami().then((me) => hubList(me.hubs), () => null);
+    if (pairing !== this.pairings) return;
     if (named === null || this.hub?.base !== hub.base) {
       if (this.hubsFrom === hub.base) this.hubsFrom = null;
       return;
