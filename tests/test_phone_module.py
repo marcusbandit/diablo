@@ -146,7 +146,7 @@ class TestTrip(PhoneCase):
 
     def test_tools_are_wired(self):
         self.assertIs(modules.owner("phone_trip"), phone)
-        self.assertIn("phone_trip", mcp_server.ALWAYS_LOADED)
+        self.assertIn("phone_trip", [tool["name"] for tool in mcp_server.tools()])
         self.assertIn("phone_trip", lockguard.SAFE_HOUSE)
         self.assertIn("phone_hooks", lockguard.SAFE_HOUSE)
         self.assertNotIn("phone_command", lockguard.SAFE_HOUSE)
@@ -230,6 +230,19 @@ class TestSpecs(PhoneCase):
         line = phone.command_line(queue.answer(call, now=1001))
         self.assertTrue(line.startswith("Not called yet (call Sam)"))
         self.assertIn("do not send it again", line)
+
+    def test_a_notification_may_carry_answer_buttons(self):
+        spec = {"op": "notify", "title": "Reminder due", "text": "Stretch.", "question": "q0123abcd",
+                "choices": ["Done", "In 10 minutes", "Dismiss"]}
+        out = phone.validate_spec(spec)
+        self.assertEqual((out["question"], out["choices"]), ("q0123abcd", spec["choices"]))
+        self.assertNotIn("question", phone.validate_spec({"op": "notify", "title": "Built", "text": "Green."}))
+        bad = (dict(spec, question="../chat"), dict(spec, choices=[]), dict(spec, choices=["a"] * 4),
+               {"op": "notify", "title": "x", "text": "y", "choices": ["Done"]},
+               {"op": "activity", "action": "a.b", "question": "q0123abcd", "choices": ["Done"]})
+        for wrong in bad:
+            with self.assertRaises(phone.CommandError, msg=str(wrong)):
+                phone.validate_spec(wrong)
 
     def test_a_call_spec_is_checked(self):
         for spec in ({"op": "call"}, {"op": "call", "name": "x" * 101}, {"op": "call", "name": "Alex", "number": "soon"},

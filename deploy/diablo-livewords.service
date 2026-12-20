@@ -1,0 +1,22 @@
+[Unit]
+Description=Diablo writes down what he says while he says it, for the chat
+After=default.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/Projects/diablo
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
+ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.livewords_server
+Restart=always
+RestartSec=1
+# With the second Japanese reader the three models hold 2 GB over practice answers; a long line in coach mode comes on
+# top of that.
+# Its own cap, apart from the ears: an OOM here costs the live words of one line, never the ears.
+MemoryMax=3G
+MemorySwapMax=0
+# Two cores at most, and a build on the same box does not make the words late.
+CPUQuota=200%
+CPUWeight=1000
+
+[Install]
+WantedBy=default.target

@@ -10,9 +10,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, duereminders, events, proactive, questions, server, settings, standby
+from hub import brains, db, devices, duereminders, events, mcp_server, onscreen, proactive, questions, server, settings, standby
 from hub.modules import reminders
 
 TOKEN = "test-token"
@@ -35,7 +36,8 @@ class Base(unittest.TestCase):
         self.keys = []
         for patch in (mock.patch.object(duereminders, "STATE", self.state),
                       mock.patch.object(events, "publish", side_effect=self.published.append),
-                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row)):
+                      mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row),
+                      mock.patch.object(duereminders, "own_rows", side_effect=lambda: {31: self.row})):
             patch.start()
             self.addCleanup(patch.stop)
         settings.set_setting("proactive.night", "off")
@@ -115,6 +117,45 @@ class ParseCase(unittest.TestCase):
         self.assertEqual(duereminders.parse_client(CLIENT), (31, int(NOON)))
         for other in ("remind-7", "task-31-1-1", "notify-abc", None, ""):
             self.assertIsNone(duereminders.parse_client(other))
+
+
+class NextTimeCase(Base):
+    EVENING = dt.datetime(2026, 12, 14, 23, 30, tzinfo=duereminders.COPENHAGEN).timestamp()
+    CLOSED = SAID + "\n\nI shall remind you again tomorrow."
+
+    def words(self, later, said=CLOSED):
+        return duereminders.words({"reminder": 31, "at": self.EVENING, "said": said}, self.EVENING + later)
+
+    def test_the_same_day_keeps_the_line_as_it_came(self):
+        self.row["next_words"] = "later today"
+        self.assertEqual(self.words(20 * 60), self.CLOSED)
+
+    def test_after_midnight_the_line_is_worded_again(self):
+        self.row["next_words"] = "tonight"
+        self.assertEqual(self.words(40 * 60), SAID + "\n\nI shall remind you again tonight.")
+
+    def test_after_midnight_with_no_known_next_time_the_line_goes(self):
+        self.assertEqual(self.words(40 * 60), SAID)
+
+    def test_a_single_reminder_is_never_touched(self):
+        self.row["next_words"] = "tonight"
+        self.assertEqual(self.words(40 * 60, SAID), SAID)
+
+    def test_the_desk_and_the_phone_get_the_line_of_the_day_they_hear_it(self):
+        self.row["next_words"] = "tonight"
+        sent = []
+
+        async def send(command):
+            sent.append(command["text"])
+            return {"state": "done"}
+
+        duereminders.arrive(CLIENT, self.CLOSED, now=self.EVENING)
+        found = self.entry()
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertTrue(duereminders.Loop(path=self.state).speak(found, self.EVENING + 3600))
+        asyncio.run(duereminders.ping(found, send, self.state, self.EVENING + 3600))
+        self.assertEqual(self.said[0][1], SAID + "\n\nI shall remind you again tonight.")
+        self.assertEqual(sent, [SAID + " I shall remind you again tonight."])
 
 
 class DeskCase(Base):
@@ -369,6 +410,140 @@ class PushCase(Base):
         self.assertEqual(self.entry()["pushed"], {"state": "failed", "at": mock.ANY, "tries": 1, "detail": "notifications are off for the app"})
 
 
+class ClearedCase(Base):
+    def test_a_cancelled_reminder_takes_its_card(self):
+        made = self.arrive()
+        _, loop = self.ticks([NOON + 10])
+        self.row = dict(self.row, status="cancelled")
+        self.ticks([NOON + 10 + duereminders.CANCELLED_LOOK_S + 1], loop)
+        self.assertEqual(self.entry()["answer"], "cancelled")
+        self.assertEqual(questions.get(made["question"])["state"], "cancelled")
+
+    def test_a_withdrawn_card_is_recorded_as_cleared(self):
+        made = self.arrive()
+        duereminders.on_question(questions.cancel("main", made["question"]), self.state)
+        found = self.entry()
+        self.assertEqual((found["answer"], found["state"]), ("cleared", "settled"))
+
+
+MORNING = dt.datetime(2030, 1, 7, 9, 0, tzinfo=duereminders.COPENHAGEN).timestamp()
+
+
+class SettledCase(Base):
+    def stored(self, text, at=NOON):
+        self.row = {"text": text, "kind": "remind"}
+        return self.arrive(f"remind-task-31-{int(at)}-{int(at)}", at)
+
+    def woke(self, at=MORNING):
+        return duereminders.entry(f"remind-task-31-{int(at)}-{int(at)}", self.state)
+
+    def he_says(self, at, text="morning, what is the weather", source="telegram"):
+        with mock.patch.object(db.time, "time", return_value=at):
+            db.add_message(source, "user", text, {})
+
+    def test_the_note_lists_what_is_open_with_its_id(self):
+        self.assertEqual(duereminders.open_note(NOON), "")
+        made = self.stored("Do ten squats and say when you are done.")
+        told = duereminders.open_note(NOON + 3600)
+        self.assertIn(f"{made['question']} (came due ", told)
+        self.assertIn('"Do ten squats and say when you are done."', told)
+        self.assertIn("cancel_question", told)
+
+    def test_done_long_after_is_settled_by_withdrawing_it(self):
+        made = self.stored("Do ten squats and say when you are done.")
+        self.ticks([NOON + i * 10 for i in range(3)])
+        self.assertIsNone(duereminders.awaiting_reply(NOON + 600, self.state, "done"))
+        duereminders.on_question(questions.cancel("main", made["question"]), self.state)
+        self.assertEqual(self.entry()["answer"], "cleared")
+        self.assertEqual(duereminders.open_note(NOON + 600), "")
+        self.assertTrue([e for e in self.published if e.get("drop") == f"reminder-{made['question']}"])
+
+    def test_every_turn_that_is_his_carries_the_note(self):
+        made = self.stored("Do ten squats and say when you are done.")
+        db.set_setting("brain.backend", "api")
+        seen = []
+
+        async def run_api(conv, text, origin, **kwargs):
+            seen.append(text)
+            return brains.Turn(backend="api", text="Noted.")
+
+        with mock.patch.object(brains, "run_api", new=run_api), \
+                mock.patch("hub.lockguard.screen", return_value="unlocked"):
+            asyncio.run(brains.ask(brains.MAIN, "the squats are done", origin="telegram"))
+            asyncio.run(brains.ask(brains.MAIN, "a job finished", origin="t3 watcher", machine=True))
+            asyncio.run(brains.ask(brains.MAIN, "the squats are done", origin="approved mail task"))
+            asyncio.run(brains.ask(brains.MAIN, "say the squats are done", origin="scheduled task"))
+            with mock.patch("hub.character.guests", return_value=True):
+                asyncio.run(brains.ask(brains.MAIN, "that is done", origin="desk, spoken aloud"))
+        self.assertIn(made["question"], seen[0])
+        for text in seen[1:]:
+            self.assertNotIn(made["question"], text)
+
+    def test_a_wake_up_clears_itself_once_he_is_clearly_up(self):
+        made = self.stored("Time to get up.", MORNING)
+        self.he_says(MORNING + 120)
+        _, loop = self.ticks([MORNING + duereminders.AWAKE_S + 10])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.he_says(MORNING + duereminders.AWAKE_S + 15, "not yet, ten more minutes")
+        self.ticks([MORNING + duereminders.AWAKE_S + 20], loop)
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.he_says(MORNING + duereminders.AWAKE_S + 30)
+        self.ticks([MORNING + duereminders.AWAKE_S + 40], loop)
+        self.assertEqual(self.woke()["answer"], "up")
+        self.assertEqual(questions.get(made["question"])["state"], "cancelled")
+        self.assertIn("cleared, he was already up", duereminders.outcome(self.woke()))
+
+    def test_a_wake_up_is_never_read_to_him_at_the_desk(self):
+        self.stored("Time to get up.", MORNING)
+        duereminders.note(self.woke()["client_id"], self.state, state="away")
+        self.assertEqual(duereminders.bring_back(MORNING + 60), [])
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertIsNone(duereminders.say_again(self.woke()["client_id"], MORNING + 3600))
+        self.assertEqual((self.said, self.woke()["answer"]), ([], "up"))
+
+    def test_a_get_up_break_in_the_afternoon_stays(self):
+        afternoon = MORNING + 6 * 3600
+        made = self.stored("Get up!", afternoon)
+        self.he_says(afternoon + duereminders.AWAKE_S + 30)
+        self.ticks([afternoon + duereminders.AWAKE_S + 40])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+
+    def test_a_wake_up_with_an_errand_is_kept(self):
+        made = self.stored("Time to get up, and ring Alex Example about the boat.", MORNING)
+        self.he_says(MORNING + duereminders.AWAKE_S + 20)
+        self.ticks([MORNING + duereminders.AWAKE_S + 30])
+        self.assertEqual(questions.get(made["question"])["state"], "pending")
+        self.assertIn("ring Alex Example about the boat", duereminders.open_note(MORNING + 3600))
+
+    def test_what_counts_as_only_getting_up(self):
+        for text in ("Time to get up.", "Wake up, sir!", "Good morning, time to get out of bed now.",
+                     "Time to get up, it’s morning."):
+            self.assertTrue(duereminders.only_up(text), text)
+        for text in ("Get up and stretch.", "Wake up Alex Example.", "Time to get up, the plumber comes at nine.",
+                     "Water the plants."):
+            self.assertFalse(duereminders.only_up(text), text)
+
+    def test_only_a_late_or_missed_one_is_brought_back_and_once(self):
+        self.stored("Water the plants.")
+        self.ticks([NOON + i * 10 for i in range(3)])
+        spoken = self.entry()["spoken_at"]
+        self.assertEqual(duereminders.bring_back(spoken + duereminders.LATE_S - 1), [])
+        later = spoken + duereminders.LATE_S
+        self.assertEqual([f["client_id"] for f in duereminders.bring_back(later)], [CLIENT])
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            self.assertTrue(duereminders.say_again(CLIENT, later))
+            self.assertIsNone(duereminders.say_again(CLIENT, later + 10))
+        self.assertEqual(self.said[-1], ("say", "Still open from earlier: Water the plants.", "diablo"))
+        self.assertEqual(self.keys[-1], f"{CLIENT}-again")
+        self.assertEqual(duereminders.bring_back(later + 9 * 3600), [])
+        self.assertTrue(duereminders.awaiting_reply(later + 30, self.state, "done"))
+
+    def test_a_creatine_one_is_left_to_its_own_check_in(self):
+        self.stored("Take your creatine.")
+        duereminders.note(CLIENT, self.state, state="away")
+        self.assertEqual(duereminders.bring_back(NOON + 3600), [])
+
+
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
@@ -377,6 +552,9 @@ class ServerCase(Base):
             config.start()
             self.addCleanup(config.stop)
         self.client = TestClient(server.app)
+        portal = start_blocking_portal()
+        self.client.portal = portal.__enter__()
+        self.addCleanup(portal.__exit__, None, None, None)
         self.sends = []
 
         async def phone_send(spec, wait=0, checked=False):
@@ -387,10 +565,23 @@ class ServerCase(Base):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def notify(self):
+    def notify(self, client=CLIENT):
         with mock.patch.object(server, "publish"):
-            return self.client.post("/v1/notify", headers=HEADERS,
-                                    json={"text": SAID, "kind": "reminder", "client_id": CLIENT}).json()
+            found = self.client.post("/v1/notify", headers=HEADERS,
+                                     json={"text": SAID, "kind": "reminder", "client_id": client}).json()
+            self.client.portal.call(self.pushed)
+        return found
+
+    async def pushed(self):
+        """The phone ping goes out beside the answer, so a slow box may still be at it."""
+        await asyncio.gather(*(task for task in server._pushes if task.get_loop() is asyncio.get_running_loop()))
+
+    def lines(self):
+        return [(m["role"], m["text"]) for m in db.messages_since(0)]
+
+    def tap(self, client, choice, source, client_id=None):
+        body = {"choices": [choice], "source": source, **({"client_id": client_id} if client_id else {})}
+        return self.client.post(f"/v1/questions/{self.entry(client)['question']}/answer", headers=HEADERS, json=body)
 
     def test_notify_stores_the_card_and_pings_the_phone_once(self):
         first = self.notify()
@@ -400,7 +591,27 @@ class ServerCase(Base):
         block = stored["meta"]["objects"][0]
         self.assertEqual((block["kind"], [o["label"] for o in block["options"]]), ("question", list(duereminders.LABELS)))
         self.assertEqual(len(self.sends), 1)
+        self.assertEqual((self.sends[0]["question"], self.sends[0]["choices"]),
+                         (self.entry()["question"], list(duereminders.LABELS)))
         self.assertEqual(self.entry()["pushed"]["state"], "shown")
+
+    def test_hiding_its_card_says_the_reminder_is_still_open(self):
+        self.notify()
+        question_id = self.entry()["question"]
+        onscreen.observe({"kind": "screen", "card": duereminders.card(self.entry())})
+        item_id = onscreen.items()[0]["id"]
+        hidden = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "hide"}).json()
+        self.assertEqual((hidden["visible"], hidden["open_question"]), (False, question_id))
+        onscreen.show(item_id, publish=onscreen.observe)
+        cleared = self.client.post("/v1/screen/clear", headers=HEADERS, json={}).json()
+        self.assertEqual(cleared["open_questions"], [question_id])
+        questions.cancel(question_id=question_id)
+        gone = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "hide"}).json()
+        self.assertNotIn("open_question", gone)
+        for reply in (hidden, cleared):
+            with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
+                told = mcp_server.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
+            self.assertIn(f"still open as question {question_id}", told)
 
     def test_a_plain_notify_is_untouched(self):
         with mock.patch.object(server, "publish"):
@@ -458,6 +669,7 @@ class ServerCase(Base):
         self.assertIn("the store is down", reply.json()["detail"])
         self.assertFalse(self.entry().get("answer"))
         self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
+        self.assertNotIn("user", [role for role, _ in self.lines()])
 
     def test_words_that_are_no_answer_keep_the_card(self):
         self.spoken()
@@ -532,15 +744,38 @@ class ServerCase(Base):
         ask.assert_called_once()
         self.assertEqual(questions.get(self.entry()["question"])["state"], "pending")
 
-    def test_a_tap_in_the_app_snoozes_too(self):
+    def test_a_tap_from_any_client_is_carried_out_and_stays_out_of_the_chat(self):
+        brain = mock.AsyncMock()
+        number = 100
+        for source in ("phone", "desktop", "fleet"):
+            for choice, kept in ((0, "done"), (1, "snoozed"), (2, "dismissed")):
+                with self.subTest(source=source, kept=kept):
+                    number += 1
+                    client = f"remind-task-{number}-{int(NOON)}-{int(NOON)}"
+                    self.notify(client)
+                    before = self.lines()
+                    with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}) as run, \
+                            mock.patch.object(server, "publish") as publish, mock.patch.object(server.brains, "ask", brain):
+                        reply = self.tap(client, choice, source)
+                    self.assertEqual((reply.status_code, reply.json()["reply"], reply.json()["quiet"]), (200, "", True))
+                    self.assertEqual(self.lines(), before)
+                    publish.assert_not_called()
+                    found = self.entry(client)
+                    self.assertEqual((found["answer"], found["state"]), (kept, "settled"))
+                    self.assertEqual(questions.get(found["question"])["state"], "answered")
+                    if kept == "snoozed":
+                        self.assertEqual(run.call_args.args[0][-2:], ["+10m", "Stretch your legs."])
+                        self.assertEqual(found["snoozed_to"], 42)
+                    else:
+                        run.assert_not_called()
+        brain.assert_not_called()
+
+    def test_a_retried_tap_snoozes_once(self):
         self.notify()
-        found = self.entry()
-        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}), \
-                mock.patch.object(server, "publish"):
-            reply = self.client.post(f"/v1/questions/{found['question']}/answer", headers=HEADERS,
-                                     json={"choices": [1], "source": "phone"}).json()
-        self.assertEqual(reply["reply"], "I will remind you again in 10 minutes.")
-        self.assertEqual(self.entry()["state"], "settled")
+        with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #42 set"}) as run:
+            first, again = self.tap(CLIENT, 1, "phone", "tap-1"), self.tap(CLIENT, 1, "phone", "tap-1")
+        self.assertEqual((first.json()["quiet"], again.json()["quiet"]), (True, True))
+        run.assert_called_once()
 
     def test_list_reminders_shows_what_happened(self):
         self.spoken()

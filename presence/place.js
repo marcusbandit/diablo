@@ -6,7 +6,7 @@
 // The orb's spot beside the cursor: his disc's left edge on the pointer's left edge, so he sits
 // under the pointer's slanted side, `gap` below the tip. `flip` (x, y) says the cursor is too
 // near the right or bottom edge: then the disc's right edge lines up with the pointer and he goes
-// above it. `group` is the orb with its pill, `orbW` the box the disc is centred in, at the
+// above it. `group` is the orb, `orbW` the box the disc is centred in, at the
 // group's left (its right when flipped), and `disc` the disc's drawn width.
 function orbSpot(cursor, group, orbW, disc, gap, flip) {
     flip = flip || {};
@@ -17,53 +17,37 @@ function orbSpot(cursor, group, orbW, disc, gap, flip) {
     };
 }
 
-// The card stack beside the orb's face, like a speech bubble: its top level with the middle of
-// the face and its square corner the one nearest him. It goes on his right, or his left when
-// that side runs out of screen; below his middle, or above it when there is no room below.
-// `face` is the disc: centre cx, cy and radius r, plus `side`, half the height of the pill beside
-// him, which the stack then clears. `flip` says the orb sits above (y) or left (x) of the
-// cursor: then the stack goes above him, clamped to the top when too tall, and prefers his left,
-// so it never goes over the pointer.
-// `corner` names the square corner ("tl", "tr", "bl", "br") and originX/originY is that corner,
-// so a card scaled up from there grows out of him.
 function cardRect(face, card, screen, edge, gap, flip) {
     edge = edge === undefined ? 12 : edge;
     gap = gap === undefined ? 12 : gap;
     flip = flip || {};
-    const clear = face.side > 0 ? face.side + gap : 0;
-    const fitsBelow = face.cy + clear + card.h <= screen.h - edge;
-    const fitsAbove = face.cy - clear - card.h >= edge;
-    const below = flip.y ? false : fitsBelow || !fitsAbove;
-    const wantY = below ? face.cy + clear : face.cy - clear - card.h;
-    const y = clamp(wantY, edge, screen.h - card.h - edge);
     const fitsRight = face.cx + face.r + gap + card.w <= screen.w - edge;
     const fitsLeft = face.cx - face.r - gap - card.w >= edge;
     const right = flip.x ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
-    let x = right ? face.cx + face.r + gap : face.cx - face.r - gap - card.w;
-    x = clamp(x, edge, screen.w - card.w - edge);
-    // A stack the screen pushed away from his middle has no corner beside him: all round, and
-    // it grows from the point of it nearest his face.
-    const moved = Math.abs(y - wantY) > 0.5;
+    const x = clamp(right ? face.cx + face.r + gap : face.cx - face.r - gap - card.w, edge, screen.w - card.w - edge);
+    return { x: x, right: right };
+}
+
+function statusSpot(face, size, screen, edge, gap, over) {
+    edge = edge === undefined ? 12 : edge;
+    const under = face.cy + face.r + gap;
+    const above = !!over || under + size.h > screen.h - edge;
     return {
-        x: x,
-        y: y,
-        below: below,
-        right: right,
-        corner: moved ? "" : (below ? "t" : "b") + (right ? "l" : "r"),
-        originX: right ? 0 : card.w,
-        originY: moved ? clamp(face.cy - y, 0, card.h) : below ? 0 : card.h,
+        x: clamp(face.cx - size.w / 2, edge, screen.w - size.w - edge),
+        y: above ? Math.max(edge, face.cy - face.r - gap - size.h) : under,
+        above: above,
     };
 }
 
-// A rounded rect's outline as an SVG path, with G2 corners: each corner eases into its arc
-// along a curve whose bend grows steadily (Figma's corner smoothing), instead of a circle that
-// meets the straight edge with a kink. `tail` names one corner ("tl", "tr", "bl", "br") drawn
-// with a much smaller radius, like a speech bubble's tail, or "" for none. The path is inset by
-// `inset` on every side, half a stroke for a crisp line.
-function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
+function statusWidth(disc, gap) {
+    return Math.floor(disc + 2 * gap) - 4;
+}
+
+function g2Path(w, h, radius, tail, inset, smoothing, tailShare, round, roundShare) {
     inset = inset || 0;
     smoothing = smoothing === undefined ? 1 : smoothing;
     tailShare = tailShare === undefined ? 0.3 : tailShare;
+    roundShare = roundShare === undefined ? 1.7 : roundShare;
     const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
     const room = Math.max(0, Math.min(x1 - x0, y1 - y0) / 2);
     const rad = d => d * Math.PI / 180;
@@ -82,8 +66,8 @@ function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
         const b = (p - arc - c - d) / 3;
         return { R, k: R > 0 ? p : 0, a: 2 * b, b, c, d, arc };
     };
-    const full = corner(radius), small = corner(radius * tailShare);
-    const of = name => tail === name ? small : full;
+    const full = corner(radius), small = corner(radius * tailShare), large = corner(radius * roundShare);
+    const of = name => tail === name ? small : round === name ? large : full;
     // Each corner as relative steps, from where it leaves one edge to where it joins the next.
     const turn = (g, ux, uy, vx, vy) => !(g.R > 0) ? "" : [
         `c ${n(g.a * ux)} ${n(g.a * uy)} ${n((g.a + g.b) * ux)} ${n((g.a + g.b) * uy)} ${n((g.a + g.b + g.c) * ux + g.d * vx)} ${n((g.a + g.b + g.c) * uy + g.d * vy)}`,
@@ -101,6 +85,11 @@ function g2Path(w, h, radius, tail, inset, smoothing, tailShare) {
     ].filter(part => part !== "").join(" ");
 }
 
+// A rectangle as one more sub-path of a filled shape, which with the odd-even rule cuts it out.
+function holePath(r) {
+    return !r || r.width < 1 || r.height < 1 ? "" : ` M ${r.x} ${r.y} L ${r.x + r.width} ${r.y} L ${r.x + r.width} ${r.y + r.height} L ${r.x} ${r.y + r.height} Z`;
+}
+
 // Where the orb goes once the pointer has rested a moment: "follow" stays beside it, "corner"
 // glides to the bottom right corner, out of the way of what is on screen, and "away" fades him
 // out over a fullscreen window, a video whose player has hidden the pointer. While Marcus needs
@@ -111,10 +100,13 @@ function restSpot(resting, needed, fullscreen) {
     return fullscreen ? "away" : "corner";
 }
 
-// The central card: the middle of the monitor, a share of it, never past a sensible size. `want`
-// is the size its content asks for, a long list: it grows to that, up to panelRoom, and no
-// smaller than its usual size.
-function panelRect(screen, edge, want) {
+// The narrowest his bubble gets beside the central card.
+const BUBBLE_LEAST = 260;
+
+// The central card: a share of the monitor, never past a sensible size. `want` is the size its
+// content asks for, a long list: it grows to that, up to panelRoom, and no smaller than its usual
+// size. `place` is where Marcus left it (panelPlace), the middle without one.
+function panelRect(screen, edge, want, place) {
     edge = edge === undefined ? 12 : edge;
     let w = Math.min(1240, Math.max(320, screen.w * 0.62), screen.w - 2 * edge);
     let h = Math.min(900, Math.max(240, screen.h * 0.72), screen.h - 2 * edge);
@@ -123,16 +115,76 @@ function panelRect(screen, edge, want) {
         w = Math.max(w, Math.min(want.w || 0, room.w));
         h = Math.max(h, Math.min(want.h || 0, room.h));
     }
-    return { x: Math.round((screen.w - w) / 2), y: Math.round((screen.h - h) / 2), w: Math.round(w), h: Math.round(h) };
+    const at = place || {};
+    return {
+        x: Math.round(edge + (screen.w - 2 * edge - w) * share(at.x)),
+        y: Math.round(edge + (screen.h - 2 * edge - h) * share(at.y)),
+        w: Math.round(w), h: Math.round(h),
+    };
 }
 
-// The most of the monitor the central card may take when its content asks for more.
+// Where a card let go at `rect` stays: its share of the room left over on each axis, 0 against the
+// left or top edge and 1 against the right or bottom. A share keeps it on screen whatever its size
+// or the monitor's, and a card against an edge stays there when it grows.
+function panelPlace(rect, screen, edge) {
+    edge = edge === undefined ? 12 : edge;
+    const along = (at, size, room) => {
+        const free = room - 2 * edge - size;
+        return free > 0 ? share((at - edge) / free) : 0.5;
+    };
+    return { x: along(rect.x, rect.w, screen.w), y: along(rect.y, rect.h, screen.h) };
+}
+
+function share(v) {
+    return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5;
+}
+
+// The most of the monitor the central card may take when its content asks for more. It leaves a
+// lane as wide as the narrowest bubble, so his words always fit beside it.
 function panelRoom(screen, edge) {
     edge = edge === undefined ? 12 : edge;
     return {
-        w: Math.round(Math.min(2100, Math.max(320, screen.w * 0.86), screen.w - 2 * edge)),
+        w: Math.round(Math.max(Math.min(320, screen.w - 2 * edge), Math.min(2100, screen.w * 0.86, screen.w - 3 * edge - BUBBLE_LEAST))),
         h: Math.round(Math.min(1240, Math.max(240, screen.h * 0.86), screen.h - 2 * edge)),
     };
+}
+
+// The side of the central card his words stand on and how wide they are there: the left, or the
+// right when the left has no room, up to `most` wide. Never over the card.
+function bubbleSide(panel, screen, edge, gap, most) {
+    const left = panel.x - edge - gap, right = screen.w - edge - gap - panel.x - panel.w;
+    const onRight = left < BUBBLE_LEAST && right > left;
+    const w = Math.round(Math.max(BUBBLE_LEAST, Math.min(most, onRight ? right : left)));
+    return { right: onRight, w: w };
+}
+
+function bubbleRect(panel, side, gap) {
+    return { x: side.right ? panel.x + panel.w + gap : panel.x - gap - side.w, right: side.right };
+}
+
+// The central card moved aside just enough for his words when neither side has room for them, to
+// whichever side is the shorter way, the left bubble when they tie.
+function makeRoom(panel, screen, edge, gap) {
+    const lane = edge + BUBBLE_LEAST + gap;
+    if (panel.x >= lane || screen.w - panel.x - panel.w >= lane || panel.w + lane + edge > screen.w)
+        return panel;
+    const toRight = lane - panel.x, toLeft = panel.x + panel.w - (screen.w - lane);
+    return Object.assign({}, panel, { x: toRight <= toLeft ? lane : screen.w - lane - panel.w });
+}
+
+// Whether something covers the central card's window, so the page drawn over it must hide: it is
+// on a workspace nobody sees, under another fullscreen window or a special workspace, or under a
+// floating window. Fullscreen itself, only a pinned one is over it. `mine` and `clients` are
+// Hyprland's own rows; `special` names the special workspace open on its monitor, "" for none.
+// Workspaces are told apart by name: Hyprland gives a special one no id.
+function covered(mine, clients, seen, special) {
+    const inSpecial = special !== "" && special === mine.workspace.name;
+    if (!inSpecial && (!seen || special))
+        return true;
+    const hit = c => c.at[0] < mine.at[0] + mine.size[0] && mine.at[0] < c.at[0] + c.size[0]
+        && c.at[1] < mine.at[1] + mine.size[1] && mine.at[1] < c.at[1] + c.size[1];
+    return clients.some(c => c.address !== mine.address && c.mapped !== false && !c.hidden && (c.pinned || c.workspace?.name === mine.workspace.name)
+        && (c.fullscreen > 0 || ((!(mine.fullscreen > 0) || c.pinned) && c.floating && hit(c) && (!mine.floating || c.focusHistoryID < mine.focusHistoryID))));
 }
 
 // How many columns of `width` fit side by side in `room`, `gap` apart; at least one.
@@ -144,8 +196,9 @@ function columnsIn(room, width, gap) {
 // block: `pad` above and below, its heading heads[s] high, then its items rows[s]; blocks in a
 // column sit `block` apart. Whole sections go into the columns when that keeps the tallest one
 // within maxH; past that a section breaks between items and its heading starts the rest in the
-// next column. `whole` true or false asks for one of the two only. Returns
-// {columns: [[{section, from, to}]], h}, `to` exclusive, h the tallest column.
+// next column, unless the list scrolls either way and breaking saves little. `whole` true or
+// false asks for one of the two only. Returns {columns: [[{section, from, to}]], h}, `to`
+// exclusive, h the tallest column.
 function listColumns(heads, rows, count, maxH, gaps, whole) {
     const g = Object.assign({ pad: 14, block: 14 }, gaps || {});
     count = Math.max(1, Math.floor(count));
@@ -165,7 +218,7 @@ function listColumns(heads, rows, count, maxH, gaps, whole) {
     if (kept.h <= maxH)
         return kept;
     const broken = brokenSections(sections, count, g);
-    return broken.h < kept.h ? broken : kept;
+    return broken.h <= maxH || broken.h < kept.h * 0.8 ? broken : kept;
 }
 
 // listColumns with whole sections only: the split of the blocks into at most `count` runs whose
@@ -218,7 +271,9 @@ function brokenSections(sections, count, g) {
                     used += x.items[to];
                     to++;
                 }
-                if (to === from) {
+                // No heading at the foot of a column with one item of many under it.
+                const lonely = to === from + 1 && x.items.length - from > 2;
+                if (to === from || (lonely && column.length)) {
                     if (column.length) {
                         columns.push([]);
                         h = 0;
@@ -290,6 +345,76 @@ function sum(values, from, to) {
     for (let i = from; i < to; i++)
         total += values[i] || 0;
     return total;
+}
+
+// Where an answer card opens while he works by voice: beside the cursor, clear of it, on the side with room, and
+// above it low on the screen. p is the cursor on its own monitor; y is where the newest card starts, or ends when over.
+function answerSpot(p, w, screen, edge) {
+    const right = p.x + 20 + w <= screen.w - edge;
+    const over = p.y > screen.h * 0.62;
+    return {
+        x: clamp(right ? p.x + 20 : p.x - 20 - w, edge, screen.w - edge - w),
+        y: clamp(over ? p.y - 8 : p.y + 8, edge, screen.h - edge),
+        right: right, over: over,
+    };
+}
+
+// The dock: where the orb sits while he does not follow the cursor. `place` is {x, y}, each 0 to 1 across
+// the room his orb has (the monitor less what other layers reserve, `inset` {left, top, right, bottom},
+// and a margin), so a place means the same on any monitor size. The eight anchors are the corners and
+// the middles of the edges.
+const DOCK_MARGIN = 22;
+const ANCHORS = [
+    { name: "top-left", x: 0, y: 0 }, { name: "top", x: 0.5, y: 0 }, { name: "top-right", x: 1, y: 0 },
+    { name: "left", x: 0, y: 0.5 }, { name: "right", x: 1, y: 0.5 },
+    { name: "bottom-left", x: 0, y: 1 }, { name: "bottom", x: 0.5, y: 1 }, { name: "bottom-right", x: 1, y: 1 },
+];
+const DOCK_HOME = { x: 0, y: 1 };
+
+function dockRoom(group, screen, edge, inset) {
+    inset = inset || {};
+    const m = Math.max(edge === undefined ? 12 : edge, DOCK_MARGIN);
+    const left = (inset.left || 0) + m, top = (inset.top || 0) + m;
+    return {
+        left: left, top: top,
+        right: Math.max(left, screen.w - (inset.right || 0) - m - group.w),
+        bottom: Math.max(top, screen.h - (inset.bottom || 0) - m - group.h),
+    };
+}
+
+// The orb's top left corner for a dock place.
+function dockSpot(place, group, screen, edge, inset) {
+    const room = dockRoom(group, screen, edge, inset);
+    return {
+        x: room.left + clamp(Number(place.x), 0, 1) * (room.right - room.left),
+        y: room.top + clamp(Number(place.y), 0, 1) * (room.bottom - room.top),
+    };
+}
+
+// The dock place of an orb whose top left corner is dropped at `at`, held inside the room.
+function dockPlace(at, group, screen, edge, inset) {
+    const room = dockRoom(group, screen, edge, inset);
+    const share = (v, lo, hi) => hi > lo ? clamp((v - lo) / (hi - lo), 0, 1) : 0;
+    return { x: share(at.x, room.left, room.right), y: share(at.y, room.top, room.bottom) };
+}
+
+// Which half of the screen a dock place is in: the cards grow toward the other one.
+function dockSide(place) {
+    return { x: Number(place.x) > 0.5, y: Number(place.y) > 0.5 };
+}
+
+function anchors() {
+    return ANCHORS;
+}
+
+function dockHome() {
+    return DOCK_HOME;
+}
+
+// The anchor's name a place is on, or "" for a place in between.
+function dockAnchor(place) {
+    const hit = ANCHORS.find(a => Math.abs(a.x - Number(place.x)) < 0.02 && Math.abs(a.y - Number(place.y)) < 0.02);
+    return hit ? hit.name : "";
 }
 
 // "x,y" as a point, or null for anything else.

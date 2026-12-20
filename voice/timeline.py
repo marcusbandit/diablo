@@ -12,6 +12,8 @@ import statistics
 import time
 from pathlib import Path
 
+import numpy as np
+
 LOG = Path.home() / ".local" / "state" / "diablo" / "turns.jsonl"
 KEEP = 2000
 ON_SAVE = []
@@ -50,6 +52,17 @@ class Timeline:
         self.t0 = clock() if start is None else start
         self.points = {}
         self.info = {"kind": kind, "at": time.time()}
+        self.live = None
+        self.asks = None
+        self.asks_end = ""
+        self.long = None
+        self.topic = ""
+        self.lead = ""
+
+    def drop_live(self, noise=False):
+        """No chat request takes his live words over: the hub keeps them, unless they were noise (voice/livewords.py)."""
+        if self.live is not None:
+            self.live.drop(self.info.get("text") or "", noise)
 
     def mark(self, name, at=None):
         """A point, once: the first mark of a name wins."""
@@ -80,7 +93,7 @@ class Timeline:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a") as handle:
-                handle.write(json.dumps(row) + "\n")
+                handle.write(json.dumps(row, default=_plain) + "\n")
             lines = path.read_text().splitlines()
             if len(lines) > KEEP + 200:
                 path.write_text("\n".join(lines[-KEEP:]) + "\n")
@@ -91,6 +104,11 @@ class Timeline:
                 hook(row)
             except Exception:
                 pass
+
+
+def _plain(value):
+    """What json cannot write, as a number when numpy made it and as text otherwise, so no note costs a turn."""
+    return value.item() if isinstance(value, np.generic) else str(value)
 
 
 def hub_report(row):

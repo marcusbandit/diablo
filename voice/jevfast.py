@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 
-from . import hubclient
+from . import hubclient, tls
 
 log = logging.getLogger("diablo.jevfast")
 
@@ -34,7 +34,7 @@ def refresh_threads():
 
             cfg = settings.get()
             response = httpx.get(f"{cfg['hub_url'].rstrip('/')}/v1/voice/threads",
-                                 headers={"X-Diablo-Token": cfg.get("hub_token", "")}, timeout=10)
+                                 headers={"X-Diablo-Token": cfg.get("hub_token", "")}, timeout=10, verify=tls.context())
             response.raise_for_status()
             rows = response.json().get("threads")
             if isinstance(rows, list):
@@ -59,10 +59,11 @@ def bind(settings):
         value = live.get(key)
         return hub_settings.DEFAULTS.get(key, "") if value in (None, "") else value
 
-    def record(service, model="", unit="calls", units=1, *args, origin="hub", ok=True, **kwargs):
+    def record(service, model="", unit="calls", units=1, tokens_in=0, tokens_out=0, cost=None, origin="hub", ok=True):
         cfg = settings.get() if settings is not None else {}
         threading.Thread(target=hubclient.report_usage,
-                         args=(cfg, service, model, unit, units, f"ears {origin}", ok), daemon=True).start()
+                         args=(cfg, service, model, unit, units, f"ears {origin}", ok),
+                         kwargs={"tokens_in": tokens_in, "tokens_out": tokens_out, "cost": cost}, daemon=True).start()
 
     hub_settings.get = get
     usage.record = record

@@ -29,6 +29,11 @@
                                      new mail); interview true keeps Jev's desktop commands out of his
                                      answers; a key already taken answers ok and says nothing; 409
                                      with why when he is busy
+    POST /v1/ears/read               {"text", "persona", "message"} reads a chat message aloud, from
+                                     the audio he kept of it where there is any (voice/spoken.py);
+                                     the card it puts up carries the message's id and the orb
+                                     leaves it out; 409 with why when he cannot
+    POST /v1/ears/read/stop          ends it
     POST /v1/ears/clip               {"paths": [...]} plays audio files on this box in order, through
                                      his own speaker queue, so a reply waits until the last clip is
                                      over (voice/clips.py); answers at once with their seconds
@@ -147,7 +152,8 @@ class Controller:
     """Glue between the HTTP handlers and the service loop."""
 
     def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
-                 on_offer=None, busy=None, on_clip=None):
+                 on_offer=None, busy=None, on_clip=None, on_read=None, on_read_stop=None,
+                 live_state=None, on_live_mute=None, on_live_mode=None):
         self.live = live
         self.loop_busy = busy or (lambda: "")
         self.start_session = start_session
@@ -156,12 +162,15 @@ class Controller:
         self.mic_level = mic_level
         self.speaker_level = speaker_level
         self.session = None
-        # A start asked for during a turn: {"fresh", "retrain"} until the loop hands over the mic.
         self.waiting = None
         self.on_wait = on_wait
         self.on_offer = on_offer
         self.on_clip = on_clip
-        # Why a setup asked for during a turn could not start, until the next press.
+        self.on_read = on_read
+        self.on_read_stop = on_read_stop
+        self.live_state = live_state or (lambda: {"active": False, "muted": False})
+        self.on_live_mute = on_live_mute
+        self.on_live_mode = on_live_mode
         self.failed = ""
         self.lock = threading.Lock()
         self.player = None
@@ -183,10 +192,13 @@ class Controller:
     def levels(self):
         """The cheap part, for the meters: no files read."""
         live = self.live.snapshot()
+        mode = self.live_state() or {}
         return {
             "busy": self.busy(),
             "state": live["state"],
             "holding": live["holding"],
+            "live_mode": bool(mode.get("active")),
+            "live_muted": bool(mode.get("muted")),
             "mic": self.mic_level(),
             "speakers": self.speaker_level(),
             "score": live["score"],
@@ -324,6 +336,20 @@ class Controller:
         self.set_listening(bool(body.get("on", True)))
         return 200, {"ok": True, "listening": self.listening()}
 
+    def live_mute(self, body):
+        if self.on_live_mute is None:
+            return 503, {"error": "live mute not available"}
+        muted = None if body.get("toggle") or "muted" not in body else bool(body.get("muted"))
+        state = self.on_live_mute(muted)
+        return 200, {"ok": True, "muted": bool(state)}
+
+    def live_mode(self, body):
+        if self.on_live_mode is None:
+            return 503, {"error": "live mode toggle not available"}
+        want = None if body.get("toggle") or "on" not in body else bool(body.get("on"))
+        state = self.on_live_mode(want)
+        return 200, {"ok": True, "on": bool(state)}
+
     def duck(self, body):
         if "keep_up" in body:
             duck.DUCK.suspend(bool(body.get("keep_up")))
@@ -356,6 +382,23 @@ class Controller:
                  **({"key": str(body["key"])[:120]} if body.get("key") else {})}
         ok, why = self.on_offer(text, **extra)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
+
+    def read(self, body):
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return 400, {"error": "read what"}
+        if self.on_read is None:
+            return 503, {"error": "the ears read no messages"}
+        with self.lock:
+            setup = self.waiting is not None or (self.session is not None and self.session.active)
+        if setup:
+            return 409, {"ok": False, "why": "a voice setup is running"}
+        ok, why = self.on_read(text, persona=str(body.get("persona") or "").strip().lower() or None,
+                               message=str(body.get("message") or "").strip() or None)
+        return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
+
+    def read_stop(self):
+        return 200, {"ok": True, "stopped": bool(self.on_read_stop and self.on_read_stop())}
 
     def clip(self, body):
         paths = body.get("paths")
@@ -586,6 +629,10 @@ def handler_for(controller):
                     return self._send(*controller.stop())
                 if path == "/v1/ears/listen":
                     return self._send(*controller.listen(body))
+                if path == "/v1/ears/live/mute":
+                    return self._send(*controller.live_mute(body))
+                if path == "/v1/ears/live/mode":
+                    return self._send(*controller.live_mode(body))
                 if path == "/v1/ears/play":
                     return self._send(*controller.play(body))
                 if path == "/v1/ears/clips/delete":
@@ -594,6 +641,10 @@ def handler_for(controller):
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":
                     return self._send(*controller.say(body))
+                if path == "/v1/ears/read":
+                    return self._send(*controller.read(body))
+                if path == "/v1/ears/read/stop":
+                    return self._send(*controller.read_stop())
                 if path == "/v1/ears/review":
                     return self._send(*controller.review(body))
                 if path == "/v1/ears/clip":

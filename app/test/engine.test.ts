@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { doing, needsYou } from "../src/engine/derive";
+import { asks, doing, needsYou } from "../src/engine/derive";
 import { memoryDisk, memorySecrets, type Disk, type Secrets } from "../src/engine/disk";
 import { Engine, MAIN } from "../src/engine/engine";
 import { sse } from "../src/engine/hub";
@@ -98,7 +98,7 @@ describe("the outbox", () => {
     await e.start();
     await until(() => e.state.link === "online");
     const out = await e.resolve("exercise", "that one where I bounce on my toes");
-    expect(out?.match).toMatchObject({ name: "Pogo hops", known: false, group: "legs" });
+    expect(out?.match).toMatchObject({ name: "Toe bounces", known: false, group: "legs" });
     expect(out?.also.map((a) => a.id)).toEqual(["calf raises", "jump rope"]);
   });
 
@@ -434,6 +434,38 @@ describe("the event stream", () => {
     await until(() => !e.state.speaking);
   });
 
+  test("the voice that said a reply arrives after the reply", async () => {
+    const hub = fakeHub();
+    const m = hub.say("The lamp is off.");
+    m.expressive = "[calm] The lamp is off.";
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => hub.streaming === 1 && texts(e).length === 1);
+    expect(e.state.conversations[MAIN][0].expressive).toBe("[calm] The lamp is off.");
+    expect(e.state.conversations[MAIN][0].voice).toBeNull();
+    const voice = { engine: "fish", model: "s3-pro", cues: true, text: "[calm] The lamp is off." };
+    hub.push({ kind: "voiced", section: MAIN, id: 999, voice });
+    hub.push({ kind: "voiced", section: MAIN, id: m.id, voice });
+    await until(() => e.state.conversations[MAIN][0].voice != null);
+    expect(e.state.conversations[MAIN][0].voice).toEqual(voice);
+    expect(texts(e)).toEqual(["sent:The lamp is off."]);
+  });
+
+  test("a reply spoken while the app was away gets its voice on return", async () => {
+    const hub = fakeHub();
+    const m = hub.say("The lamp is off.");
+    m.expressive = "[calm] The lamp is off.";
+    hub.say("Anything else?");
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => hub.streaming === 1 && texts(e).length === 2);
+    e.setForeground(false);
+    m.voice = { engine: "fish", model: "s3-pro", cues: true, text: m.expressive };
+    e.setForeground(true);
+    await until(() => e.state.conversations[MAIN][0].voice != null);
+    expect(texts(e).length).toBe(2);
+  });
+
   test("a turn anywhere shows as thinking", async () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
@@ -478,11 +510,104 @@ describe("the event stream", () => {
     await e.start();
     await until(() => hub.streaming === 1);
     expect(needsYou(e.state)).toBe(1);
-    hub.push({ kind: "task", change: "updated", task: task("task-1", "waiting") });
+    hub.tasks = [task("task-1", "waiting")];
+    hub.push({ kind: "task", change: "updated", task: hub.tasks[0] });
     await until(() => needsYou(e.state) === 2);
     expect(mood("resting", needsYou(e.state)).headline).toBe("Two things need you, sir.");
-    hub.push({ kind: "question", question: question("q00000001", { state: "answered" }) });
+    hub.push({ kind: "question", question: Object.assign(hub.questions[0], { state: "answered" }) });
     await until(() => needsYou(e.state) === 1);
+  });
+
+  test("finished work, running work and offers are news, never something that needs him", async () => {
+    const hub = fakeHub();
+    hub.questions = [question("q00000011")];
+    hub.news.add("q00000011");
+    hub.tasks = [task("task-done", "done"), task("task-run", "working")];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    expect(needsYou(e.state)).toBe(0);
+  });
+
+  test("a hub from before the list still counts its questions and waiting cards", async () => {
+    const hub = fakeHub();
+    hub.needsMissing = true;
+    hub.questions = [question("q00000012")];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    expect(e.state.needs).toBeNull();
+    expect(needsYou(e.state)).toBe(1);
+  });
+
+  test("something dealt with elsewhere leaves by itself, also across a restart", async () => {
+    const hub = fakeHub();
+    hub.questions = [question("q00000013")];
+    hub.tasks = [task("task-1", "waiting")];
+    const disk = memoryDisk();
+    const first = engine([hub.base], { disk });
+    await first.start();
+    await until(() => hub.streaming === 1);
+    expect(needsYou(first.state)).toBe(2);
+    hub.push({ kind: "task", change: "done", task: Object.assign(hub.tasks[0], { state: "done" }) });
+    await until(() => needsYou(first.state) === 1);
+    await first.stop();
+
+    hub.questions[0].state = "cancelled";
+    const again = engine([hub.base], { disk });
+    await again.start();
+    await until(() => needsYou(again.state) === 0);
+  });
+
+  test("a card with nothing to pick is let go by its tap, with no line in Talk", async () => {
+    const hub = fakeHub();
+    hub.tasks = [task("task-1", "waiting", { ask: null, step: "needs the licence text" })];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const [ask] = asks(e.state);
+    expect([ask.question, ask.options.map((o) => o.label)]).toEqual(["needs the licence text", ["Let it go"]]);
+    expect(await e.dismissTask("task-1")).toBeNull();
+    expect([needsYou(e.state), hub.dismissed, hub.received, texts(e)]).toEqual([0, ["task-1"], [], []]);
+  });
+
+  test("a tap the hub could not carry out brings the card back with why", async () => {
+    const hub = fakeHub();
+    hub.tasks = [task("task-1", "waiting", { ask: null })];
+    hub.dismissFails = "This can only be answered in T3.";
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    expect(await e.dismissTask("task-1")).toBe("This can only be answered in T3.");
+    expect(needsYou(e.state)).toBe(1);
+  });
+
+  test("Done, Snooze and Dismiss take the card away with no chat line and nothing thinking", async () => {
+    const labels = ["Done", "In 10 minutes", "Dismiss"];
+    const hub = fakeHub();
+    hub.questions = labels.map((_, i) => question(`q0000002${i}`, { options: labels.map((label) => ({ label })), quiet: [0, 1, 2] }));
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    let thought = false;
+    e.subscribe(() => (thought ||= Object.keys(e.state.turns).length > 0));
+    for (const [i] of labels.entries()) {
+      const q = e.state.questions.find((x) => x.id === `q0000002${i}`)!;
+      expect(await e.answer(q, { choices: [i] })).toBeNull();
+    }
+    await until(() => e.state.questions.length === 0);
+    expect([needsYou(e.state), texts(e), hub.received, thought]).toEqual([0, [], [], false]);
+  });
+
+  test("a tap that cannot reach the hub keeps the card", async () => {
+    const hub = fakeHub();
+    hub.questions = [question("q00000031", { options: [{ label: "Done" }], quiet: [0] })];
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.down = true;
+    expect(await e.answer(e.state.questions[0], { choices: [0] })).not.toBeNull();
+    expect(needsYou(e.state)).toBe(1);
   });
 
   test("a question from the old web chat is not one he can answer here", async () => {
@@ -604,6 +729,8 @@ describe("asks answered through Talk", () => {
     await until(() => first.state.link === "offline");
     await first.send('About "Fix the example": Merge', MAIN, "t:task-1:r1");
     expect(first.state.answered).toEqual(["t:task-1:r1"]);
+    expect(first.answerLine("t:task-1:r1")).toMatchObject({ state: "queued", error: null });
+    expect(first.answerLine("t:task-1:r2")).toBeNull();
     await first.stop();
 
     const again = engine([hub.base], { disk });
@@ -612,6 +739,19 @@ describe("asks answered through Talk", () => {
     const line = again.state.conversations[MAIN].find((l) => l.state === "queued")!;
     await again.discard(line.clientId!);
     expect(again.state.answered).toEqual([]);
+  });
+
+  test("an answer the hub refused says so until it is sent again", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    hub.chatFails.push(400);
+    await e.send('About "Fix the example": Merge', MAIN, "t:task-1:r1");
+    await until(() => e.answerLine("t:task-1:r1")?.state === "failed");
+    await e.retry(e.answerLine("t:task-1:r1")!.clientId);
+    await until(() => e.answerLine("t:task-1:r1") === null);
+    expect(e.state.answered).toEqual(["t:task-1:r1"]);
   });
 });
 
@@ -674,3 +814,79 @@ describe("the room camera", () => {
   });
 });
 
+describe("his words while he says them", () => {
+  const say = (hub: FakeHub, text: string, more: Record<string, unknown> = {}) =>
+    hub.push({ kind: "live_words", id: "ears-1", text, persona: "diablo", section: MAIN, state: "live", ttl_s: 6, since: 100, ...more });
+  const keys = (e: Engine) => (e.state.conversations[MAIN] ?? []).map((l) => l.key);
+
+  async function online() {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming > 0);
+    return { hub, e };
+  }
+
+  test("one bubble grows, takes the final text, and stays the same bubble once stored", async () => {
+    const { hub, e } = await online();
+    say(hub, "tern on");
+    await until(() => texts(e).length === 1);
+    expect(texts(e)).toEqual(["live:tern on"]);
+    const key = keys(e)[0];
+    say(hub, "tern on the lamb");
+    await until(() => texts(e)[0] === "live:tern on the lamb");
+    say(hub, "Turn on the lamp.", { state: "final", ttl_s: 20 });
+    await until(() => texts(e)[0] === "live:Turn on the lamp.");
+    const seen: number[] = [];
+    const stop = e.subscribe(() => seen.push(texts(e).length));
+    const m = hub.say("Turn on the lamp.", MAIN, "user", { client_id: "ears-1" });
+    hub.push({ kind: "message", section: MAIN, id: m.id });
+    await until(() => texts(e)[0] === "sent:Turn on the lamp.");
+    stop();
+    expect(keys(e)).toEqual([key]);
+    expect(new Set(seen)).toEqual(new Set([1]));
+  });
+
+  test("a cancelled one goes away", async () => {
+    const { hub, e } = await online();
+    say(hub, "never");
+    await until(() => texts(e).length === 1);
+    say(hub, "never", { state: "gone" });
+    await until(() => texts(e).length === 0);
+  });
+
+  test("words nobody follows up go away on their own", async () => {
+    const { hub, e } = await online();
+    say(hub, "turn on", { ttl_s: 0.05 });
+    await until(() => texts(e).length === 1);
+    await until(() => texts(e).length === 0);
+  });
+
+  test("a lost hub leaves no bubble behind", async () => {
+    const { hub, e } = await online();
+    say(hub, "turn on");
+    await until(() => texts(e).length === 1);
+    hub.down = true;
+    hub.closeStreams();
+    await until(() => texts(e).length === 0);
+  });
+
+  test("an answer to the practice question is not a line of the chat", async () => {
+    const { hub, e } = await online();
+    say(hub, "水を", { section: "practice" });
+    await until(() => e.state.practiceLive?.text === "水を");
+    expect(texts(e)).toEqual([]);
+    say(hub, "水を", { section: "practice", state: "gone" });
+    await until(() => e.state.practiceLive === null);
+  });
+
+  test("an answer the practice has kept is no longer a live one", async () => {
+    const { hub, e } = await online();
+    say(hub, "水を", { section: "practice", state: "final" });
+    await until(() => e.state.practiceLive?.text === "水を");
+    e.heardLive(["another"]);
+    expect(e.state.practiceLive?.text).toBe("水を");
+    e.heardLive([e.state.practiceLive?.id ?? null]);
+    expect(e.state.practiceLive).toBeNull();
+  });
+});

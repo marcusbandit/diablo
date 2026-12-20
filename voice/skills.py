@@ -214,26 +214,24 @@ _PERCENT = re.compile(r"(\d{1,3})")
 
 
 def set_volume(args, ctx):
+    from . import commands
+
     level = str(args.get("level") or "").lower().strip()
     if level in ("up", "louder"):
-        arg = "5%+"
-    elif level in ("down", "quieter", "lower"):
-        arg = "5%-"
-    elif level in ("mute", "off"):
-        arg = None
-    else:
-        match = _PERCENT.search(level)
-        if not match:
-            return False, "say a percentage, up, or down"
-        arg = f"{min(100, int(match.group(1)))}%"
-    cmd = ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"] if arg is None else ["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", arg]
-    try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return False, f"volume control failed: {error}"
-    if done.returncode != 0:
-        return False, f"volume control failed: {done.stderr.strip()[:120]}"
-    return True, f"volume {arg or 'muted'}"
+        ok, why = commands._run_act({"action": "volume_up"})
+        return (True, "volume 5%+") if ok else (False, why)
+    if level in ("down", "quieter", "lower"):
+        ok, why = commands._run_act({"action": "volume_down"})
+        return (True, "volume 5%-") if ok else (False, why)
+    if level in ("mute", "off"):
+        ok, why = commands._run_act({"action": "mute"})
+        return (True, "volume muted") if ok else (False, why)
+    match = _PERCENT.search(level)
+    if not match:
+        return False, "say a percentage, up, or down"
+    pct = min(100, int(match.group(1)))
+    ok, why = commands.set_volume(pct)
+    return (True, f"volume {pct}%") if ok else (False, why)
 
 
 # ---- weather ----------------------------------------------------------------

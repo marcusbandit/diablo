@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import sqlite3
 import sys
 import tempfile
 import time
@@ -52,6 +53,61 @@ def activity(**over):
     }
     out.update(over)
     return out
+
+
+class KeptTotalsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "a.db"))
+
+    def total(self, day=DAY):
+        rows = db.health_totals("total_calories", "kcal", at(4, day=day), at(4, day=day + dt.timedelta(days=1)))
+        return round(sum(row["total"] for row in rows))
+
+    def put(self, *records, deleted=()):
+        db.put_health_records(records, deleted, received=at(12))
+
+    def test_a_finished_day_is_read_once(self):
+        self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
+        self.assertEqual(self.total(), 100)
+        asked = []
+        db._conn.set_trace_callback(asked.append)
+        self.assertEqual(self.total(), 100)
+        db._conn.set_trace_callback(None)
+        self.assertEqual([sql for sql in asked if "health_records" in sql], [])
+
+    def test_a_late_changed_moved_or_deleted_record_counts_at_once(self):
+        day = DAY - dt.timedelta(days=1)
+        self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
+        self.assertEqual((self.total(), self.total(day)), (100, 0))
+        self.put(rec("total_calories", "b", at(10), at(11), data={"kcal": 50}))
+        self.assertEqual(self.total(), 150)
+        self.put(rec("total_calories", "b", at(10, day=day), at(11, day=day), data={"kcal": 70}))
+        self.assertEqual((self.total(), self.total(day)), (100, 70))
+        self.put(deleted=["a"])
+        self.assertEqual((self.total(), self.total(day)), (0, 70))
+
+    def test_another_database_starts_clean(self):
+        self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
+        self.assertEqual(self.total(), 100)
+        db.init(str(Path(self.tmp.name) / "b.db"))
+        self.assertEqual(self.total(), 0)
+
+    def test_what_another_process_wrote_counts_at_once(self):
+        self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
+        self.assertEqual(self.total(), 100)
+        other = sqlite3.connect(db.path())
+        other.execute("UPDATE health_records SET data = ? WHERE id = 'a'", (json.dumps({"kcal": 140}),))
+        other.commit()
+        other.close()
+        self.assertEqual(self.total(), 140)
+
+    def test_what_is_handed_out_is_a_copy(self):
+        self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
+        span = ("total_calories", "kcal", at(4), at(4) + 86400)
+        db.health_totals(*span)[0]["total"] = 0
+        self.assertEqual(db.health_totals(*span)[0]["total"], 100)
 
 
 class RecordsCase(unittest.TestCase):

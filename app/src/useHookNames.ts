@@ -15,7 +15,7 @@ function put(pkg: string, got: Record<string, string>) {
 }
 
 /**
- * Plain names of hooks. The hub makes each one once, with Haiku, and keeps it; the app reads them
+ * Plain names of hooks. The hub makes each one once and keeps it; the app reads them
  * all once per visit and asks for an app's missing ones when its page opens.
  */
 export const hookNames = {

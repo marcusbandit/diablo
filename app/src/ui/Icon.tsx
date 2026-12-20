@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { View } from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
 
 const bar = (w: number, h: number, ink: string, turn = 0, extra: object = {}) => (
   <View style={{ position: "absolute", width: w, height: h, borderRadius: Math.min(w, h) / 2, backgroundColor: ink, transform: [{ rotate: `${turn}deg` }], ...extra }} />
@@ -43,13 +45,13 @@ export function Menu({ ink }: { ink: string }) {
   );
 }
 
-/** A camera body with its lens, for the room camera. */
-export function Camera({ ink }: { ink: string }) {
+/** A camera body with its lens. */
+export function Camera({ ink, line = 2.2 }: { ink: string; line?: number }) {
   return (
     <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
       <View style={{ position: "absolute", top: 3.5, left: 7, width: 8, height: 4, borderTopLeftRadius: 1.5, borderTopRightRadius: 1.5, backgroundColor: ink }} />
-      <View style={{ position: "absolute", top: 6, width: 20, height: 14, borderRadius: 3.5, borderWidth: 2.2, borderColor: ink, alignItems: "center", justifyContent: "center" }}>
-        <View style={{ width: 7.5, height: 7.5, borderRadius: 3.75, borderWidth: 2.2, borderColor: ink }} />
+      <View style={{ position: "absolute", top: 6, width: 20, height: 14, borderRadius: 3.5, borderWidth: line, borderColor: ink, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 7.5, height: 7.5, borderRadius: 3.75, borderWidth: line, borderColor: ink }} />
       </View>
     </View>
   );
@@ -112,6 +114,14 @@ export function Mic({ ink }: { ink: string }) {
   );
 }
 
+export const MicLine = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M12 2.500a3.200 3.200 0 0 1 3.200 3.200v5.600a3.200 3.200 0 0 1-6.400 0V5.700A3.200 3.200 0 0 1 12 2.500Z" />
+      <Path d="M5.200 11.200a6.800 6.800 0 0 0 13.600 0" />
+      <Path d="M12 18v3.500" />
+  </Glyph>
+);
+
 /** Four short bars of different heights: his voice, for opening voice mode. */
 export function Wave({ ink }: { ink: string }) {
   return (
@@ -163,3 +173,151 @@ export function Folder({ ink }: { ink: string }) {
     </View>
   );
 }
+
+/** The frame the sidebar's icons share: one size, one line weight. */
+function Glyph({ ink, children }: { ink: string; children: ReactNode }) {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {children}
+    </Svg>
+  );
+}
+
+/** A loudspeaker, for replies read aloud. */
+export const Speaker = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4Z" />
+      <Path d="M15.500 9a4.200 4.200 0 0 1 0 6" />
+      <Path d="M18 6.500a7.800 7.800 0 0 1 0 11" />
+  </Glyph>
+);
+
+/** A ring with an exclamation mark, for what needs you. */
+export const Alert = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M12 7.5v5" />
+      <Path d="M12 16.4v.1" />
+      <Circle cx={12} cy={12} r={9} />
+  </Glyph>
+);
+
+/** A bell, for reminders. */
+export const Bell = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M6 10a6 6 0 0 1 12 0c0 4.500 2 5.500 2 7H4c0-1.500 2-2.500 2-7Z" />
+      <Path d="M10 20.500a2.300 2.300 0 0 0 4 0" />
+  </Glyph>
+);
+
+/** A briefcase, for his work. */
+export const Briefcase = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" />
+      <Path d="M8.500 8V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2" />
+      <Path d="M3 13h18" />
+  </Glyph>
+);
+
+/** A paper plane, for the next trip. */
+export const Plane = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M21 3 10.500 13.500" />
+      <Path d="M21 3l-6.500 18-4-7.500L3 9.500Z" />
+  </Glyph>
+);
+
+/** A shopping basket, for groceries. */
+export const Basket = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M3 9.500h18l-1.700 8.900a2 2 0 0 1-2 1.600H6.700a2 2 0 0 1-2-1.600Z" />
+      <Path d="M7.500 9.500 11 4" />
+      <Path d="M16.500 9.500 13 4" />
+      <Path d="M9.500 13.500v2.500" />
+      <Path d="M14.500 13.500v2.500" />
+  </Glyph>
+);
+
+/** A fork and a knife, for meals. */
+export const Cutlery = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M7 3v18" />
+      <Path d="M4 3v4.500a3 3 0 0 0 6 0V3" />
+      <Path d="M17 21v-7" />
+      <Path d="M17 14h-2.500V8c0-3 1-5 2.500-5Z" />
+  </Glyph>
+);
+
+/** A dumbbell, for workouts. */
+export const Dumbbell = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M7 12h10" />
+      <Path d="M7 6.500v11" />
+      <Path d="M17 6.500v11" />
+      <Path d="M3 9.500v5" />
+      <Path d="M21 9.500v5" />
+  </Glyph>
+);
+
+/** A torii gate, for Japanese. */
+export const Torii = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M3 4.500c6 1.500 12 1.500 18 0" />
+      <Path d="M5 10h14" />
+      <Path d="M7.500 5.500V20.500" />
+      <Path d="M16.500 5.500V20.500" />
+  </Glyph>
+);
+
+/** A calendar page, for his plans over time. */
+export const Calendar = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M5 5.500h14a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.500a2 2 0 0 1 2-2Z" />
+      <Path d="M3 10.500h18" />
+      <Path d="M8 3v4.500" />
+      <Path d="M16 3v4.500" />
+  </Glyph>
+);
+
+export const Meter = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4.600 18.500a9 9 0 1 1 14.800 0" />
+      <Path d="M12 14l4-5" />
+      <Circle cx={12} cy={14} r={1} />
+  </Glyph>
+);
+
+/** An open book, for what he knows. */
+export const Book = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M12 6.500c-2-1.500-5-2-8.500-2V18c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500c-3.500 0-6.500.5-8.500 2Z" />
+      <Path d="M12 6.500V20" />
+  </Glyph>
+);
+
+/** Two sliders, for settings. */
+export const Sliders = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4 7.500h8" />
+      <Path d="M17 7.500h3" />
+      <Path d="M4 16.500h3" />
+      <Path d="M12 16.500h8" />
+      <Circle cx={14.5} cy={7.5} r={2.5} />
+      <Circle cx={9.5} cy={16.5} r={2.5} />
+  </Glyph>
+);
+
+/** A question mark in a ring, for asking about the open question. */
+export const Question = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M9.500 9.500a2.600 2.600 0 1 1 3.600 2.400c-.700.300-1.100.900-1.100 1.600v.500" />
+      <Path d="M12 16.900v.1" />
+  </Glyph>
+);
+
+/** A triangle pointing right, for playing a recording. */
+export const Play = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M8 5.500v13l10.500-6.500Z" fill={ink} />
+  </Glyph>
+);

@@ -396,7 +396,9 @@ def speak(runs, base, fetch, voice=None, cache=None):
         except Refused:
             log.warning("the voice refused %s for %r", code, transcript)
             return None
-        except Exception:
+        except Exception as error:
+            if getattr(error, "credits", False):
+                raise
             log.exception("the %s clip for %r failed, saying it in %s", code, transcript, base)
             return None
         pcm, cut = trimmed(pcm)

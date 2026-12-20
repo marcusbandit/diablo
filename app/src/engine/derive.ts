@@ -1,6 +1,6 @@
+import { type Ask, collect } from "../asks";
 import type { State } from "../tokens";
 import type { EngineState } from "./engine";
-import type { Question, Task } from "./wire";
 
 /**
  * What he is doing, for his face and the working line. A hub that refused this device is
@@ -15,12 +15,11 @@ export function doing(s: EngineState, typing = false): State {
   return "resting";
 }
 
-/** What waits on him: questions to answer, then work that stopped for him. */
-export function asks(s: EngineState): { questions: Question[]; waiting: Task[] } {
-  return { questions: s.questions, waiting: s.tasks.filter((t) => t.state === "waiting") };
+/** What waits on him, the same on every screen: the list, the pill and the dots. */
+export function asks(s: EngineState): Ask[] {
+  return collect(s.needs, s.questions, s.tasks, new Set(s.answered));
 }
 
 export function needsYou(s: EngineState): number {
-  const a = asks(s);
-  return a.questions.length + a.waiting.length;
+  return asks(s).length;
 }

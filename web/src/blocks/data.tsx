@@ -107,8 +107,8 @@ export function Bars({ block }: BlockProps) {
   }
   const colour = (i: number) => {
     const s = series[i];
-    if (s.tone) return `var(--${s.tone === "accent" ? "accent" : s.tone})`;
-    return s.color ?? ["var(--accent)", "var(--ok)", "var(--warn)", "var(--t-code)"][i % 4];
+    if (s.tone) return `var(--chart-${s.tone}, var(--${s.tone}))`;
+    return s.color ?? ["var(--chart-accent)", "var(--chart-ok)", "var(--chart-warn)", "var(--chart-ink)"][i % 4];
   };
   return (
     <Card

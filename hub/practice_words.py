@@ -3,7 +3,7 @@ the English answers that count as right.
 
 A row is (level, line, reading, meaning, accepted). accepted holds the other answers, comma separated;
 the meaning counts too. Lines of more than one word name their words in WORDS, so each is marked.
-Haiku writes more of them once these run out (hub/practice.py) and they are kept in the database.
+Opus writes more of them once these run out (hub/practice.py) and they are kept in the database.
 """
 
 ROWS = (

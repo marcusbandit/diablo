@@ -72,12 +72,28 @@ answers `{"text", "language", "backend"}`, transcribed the way voice notes are. 
 is a 503. Ears on a box without a GPU use it (`stt_via = "hub"`), and the desk's ears send a clip
 here with `X-Stt-Skip: local` when gvoice failed, so Groq transcribes it.
 
-`POST /v1/speech {"text", "language", "persona"}` with a token answers the reply as `audio/wav`,
+A clip that answers a practice question names it in `X-Practice`, the id of the question. The answer then also has
+`settled`, the verdict when the words already answer the question, else empty, and `quiet_ms`, how much quiet ends his turn
+after them. `X-Stt-Early: 1` beside it says he may still be talking: only Whisper on his own box is asked, and
+`"early": false` with no text comes back when that is away or the question is gone. `POST /v1/stt/warm` has that Whisper load
+its model for a line that is about to come. docs/stt.md, "An answer said to a phone".
+
+`POST /v1/speech {"text", "language", "persona", "expressive", "message"}` with a token answers the reply as `audio/wav`,
 rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
 `tts_voice_id` for Diablo or `milim.voice_id` for Milim). Without `persona` it is whoever answered
-in the last ten minutes (see Two personas below). The phone's
+in the last ten minutes (see Two personas below). `message` is the id of the reply being said: its
+expression cues go to Fish when the words are the same, and what the voice was sent is kept with it.
+`expressive` gives the words with their cues instead. The phone's
 assistant plays this, so it never speaks in a voice Android picks. No voice set up is a 503, the
-provider failing a 502, an empty text a 400 and over 4000 characters a 413.
+provider failing a 502, an empty text a 400 and over 4000 characters a 413. The
+header `X-Face-Feelings` carries what the one who speaks feels through the line, `[[share, feeling], ...]`
+with where in the clip each feeling starts from 0 to 1 (hub/feelings.py), for the drawn face. It is left out when
+it is not known by the time the voice is.
+
+`POST /v1/feeling {"text", "persona"}` with a token answers `{"feeling"}`: what a line Marcus said stirs in
+the one he said it to, for the face while the answer is worked on, or an empty string when it stirs nothing.
+Without `persona` it is Milim, as the apps from before Diablo had a drawn head mean it. The desk's ears
+ask the same question themselves.
 
 Every hub speech path (this endpoint, Telegram voice replies, the `send_voice` tool) goes through
 hub/tts.py, which, when the voice is Cartesia, reads the pronunciation lexicon at `~/.config/diablo/pronunciation.toml` on the
@@ -105,22 +121,46 @@ lock guard asks that box whether its screen is locked. `POST /v1/ears/report` ca
 banditbox's ears fill the slot the restart check always read, ears elsewhere count only while their
 last report is under a minute old.
 
-`POST /v1/voice/merge` folds the replies of several spoken turns in a row into one spoken reply:
-`{"turns": [{"heard", "reply"}]}`, oldest first, gives `{"say", "via", "ms"}`. Haiku writes it through
-the claude CLI, newest order first; nothing is stored. An empty `say` means it failed. docs/ears.md.
-
-`POST /v1/voice/sum-up` turns a reply too long to read aloud into what is said instead:
-`{"text", "said", "persona"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
-streamed, so the sum-up covers only the rest. Haiku writes it in the persona's voice through the claude
+`POST /v1/voice/sum-up` turns a reply too long to read aloud, over 1700 characters for both the desk's
+ears and the phone app (docs/ears.md), into what is said instead:
+`{"text", "said", "persona", "place"}` gives `{"say", "via", "ms"}`. `said` is the part already spoken while it
+streamed, so the sum-up covers only the rest. Opus writes it in the persona's voice through the claude
 CLI (hub/sumup.py): a varied line that it ran long, the gist, and a question offering to read the whole
-thing or open the chat. Nothing is stored; an empty `say` means it failed. docs/ears.md.
+thing or open the chat. With `"place": "phone"`, for a reply the phone app reads aloud, it ends by saying
+the whole answer is in the chat instead. Nothing is stored; an empty `say` means it failed. docs/ears.md.
 
 `POST /v1/voice/cut` says Marcus stopped a spoken reply mid way at his desk: `{"client_id", "heard",
 "cut_in"}` with the client id the ears sent the line with, the lines he heard to the end and the one he
 stopped; the hub token only. The reply to that client id gets `meta.cut_off` (`{"heard", "cut_in",
 "at"}`), at once or, while the turn still runs, the moment it is stored (hub/cutoffs.py, up to 15
 minutes). `{"ok", "stored"}` says which. Every bracket's history then says beside that turn that he cut
-it off, what he heard and that he never heard the rest. docs/ears.md.
+it off, what he heard and that he never heard the rest. A reply he cut off by calling the other persona is
+finished later: once the ears report he heard it to its end (below), `meta.cut_off` goes again. docs/ears.md.
+
+`POST /v1/voice/sent` says what the desk's voice was really sent for a reply: `{"client_id", "lines":
+[{"text", "engine", "model", "at"}]}`, the hub token only. It is kept with the reply to that client id,
+at once or when that reply is stored (hub/voiced.py, up to 15 minutes). `{"ok", "stored"}` says which.
+Each change to a stored reply's record goes out as a `{"kind": "voiced", "section", "id", "voice"}` event.
+
+`POST /v1/voice/place` says how far into a reply the desk's voice got: `{"client_id", "message", "said",
+"over", "state"}`, the hub token only, except that a paired phone may report a reply to a line it sent by its
+`message` id, since it reads those aloud itself (`aloud` below). `client_id` names the spoken line the reply answers, or `message` the id of the
+message a read aloud was asked for. `said` is every line heard, the last one only up to the word he stopped
+on, and `over` is true when the whole reply was said. The hub finds the place in the written reply
+(hub/heard.py) and keeps it as `meta.voice_place`: `{"text", "word", "words", "at"}`, the last words heard, with
+enough of them to be found once in the reply, and how many of its words that is. Words that are not in the
+reply, such as a sum-up, move it nowhere, and a reply said to the end has none. `{"ok", "stored"}` says whether
+the reply was stored already; a report that comes first waits up to 15 minutes. Each change goes out as a
+`{"kind": "voice_place", "section", "id", "place", "aloud"}` event.
+
+`state` is how much of the reply was really played: `all`, `part` (some of it was left to the chat, or no voice
+could say it), `short` (summed up), `cut` (he stopped it) or `none`. The reply keeps it as `meta.aloud`
+(`{"state", "at"}`), and `/v1/messages`, `/v1/search` and `/v1/history` give it as `aloud`, null when no desk told. A later
+report never takes back what was heard before, and reading the message aloud lifts it to `all`. Only `all` may be
+called spoken: in `/v1/history` the `spoken` of a reply is true for that alone, and of his own line when he said it.
+
+`GET /v1/voice/cues` lists every expression cue a reply may carry: `{"cues": [{"id", "kind", "tag",
+"personas", "face"}]}` (docs/voice.md, Expression cues).
 
 Each spoken turn's timing goes to the hub once it is over. The ears send `POST /v1/voice/timing`
 with the turn's points on their clock and the `timing` the hub's reply carried, never its words; the
@@ -143,7 +183,13 @@ home. Who answers a turn: a name that opens the words ("Milim, ...", with Whispe
 Milym), else Milim when the client sends `persona` "milim" on `POST /v1/chat` (the ears send the name
 that woke the turn and nothing on a follow-up; the phone sends the wake word), else the kind of
 request, so "remind me" after the Diablo wake word is Milim's, else the `persona` sent, else whoever
-answered in the last three minutes, else Diablo. Each has a claude session of her own with her own charter, her own rolling
+answered in the last three minutes, else Diablo. The app's agent picker sends `agent` ("diablo" or
+"milim") instead: the line goes to that one whatever it is about, also when it replies to a line of the
+other one's, unless a name opens the words, and that name counts for the one line. It answers only
+that one's open questions; the other one's card stays open. The exception is a question in plain words
+about a command as root, which his very next line settles whoever it was for: a line to the other one
+closes it unapproved. `agent` never makes a line count as spoken the way a phone's `persona` does; left
+out, the picker is on automatic. A tap on a card still goes to whoever asked. Each has a claude session of her own with her own charter, her own rolling
 history and summary, and her own facts beside the shared ones (AGENTS.md, Two brains). The line he
 said carries the persona in `meta.persona` as soon as it is stored, and so does the reply (`persona`
 on the chat answer too, on Telegram as well), so an app can show the right name; a message without
@@ -182,6 +228,16 @@ The section only adds a note with its brief to the turn.
 - `GET /v1/sections/{id}/messages?after=<id>&limit=<n>`: the section's messages, oldest first.
   `before=<id>` instead of `after` pages backwards: the newest `limit` messages older than that id.
   Every message carries `threads`, the ids of the threads it is filed under (see Threads).
+  It carries `expressive` too, the reply as the model wrote it with its expression cues, and `voice`,
+  what was really sent to the voice: `{"engine", "model", "cues", "text"}`, `cues` false when a
+  fallback voice took the line without them. Both are null when there is nothing to show. `GET
+  /v1/history` and search carry the same two.
+- `GET /v1/read`: `{"read": {"<section>": <message id>}}`, the newest message he has read in each section,
+  on any device. A section nobody has read yet is left out.
+- `POST /v1/read {"section", "id"}`: he read that section up to that message; answers `{"section", "id"}`
+  with the position as it now stands. It only moves forward and never past the newest message
+  (hub/readmarks.py). Post it when he really saw the messages. A standby refuses the write, so keep
+  it and post it again later.
 
 ## Threads
 
@@ -230,7 +286,10 @@ threads change, with `tags: {"<message id>": [...]}` when messages were re-filed
 `POST /v1/chat {"text", "section", "source", "client_id"}` runs one turn and returns
 `{"reply", "id", "user_id", "section", "objects", "backend"}`. The stored reply's `meta.steps` lists
 the tool steps that made it, `[{step, tool}]` as in the `turn` event, when there were any. `client_id` makes a retry safe: the
-same id never runs twice. `objects` are blocks, the same kinds a panel uses.
+same id never runs twice. `objects` are blocks, the same kinds a panel uses. `visuals` is what the
+bubbles beside the orb draw under the reply (hub/visuals.py): the pictures its text points at, a
+Markdown image, a picture's path or an http(s) address of one, as `{"kind": "image", "path" | "url",
+"caption"}`, then its objects, a picture object as `{"kind": "image", "file" | "url" | "path", "caption"}`.
 
 An app turn may add `"where": ["Workout", "Logging Pull-ups", "3 × 6 at +5 kg", "In the Weight field"]`,
 the page he is on and what is open on it, at most 6 parts of 80 characters. The brain gets it as one
@@ -262,11 +321,12 @@ hub's own split of the turn, when the turn went through the router. `first_text_
 text block was done and `first_say_ms` when his first sentence went out, both from the start of the turn.
 
 `"stream": true` answers as ndjson lines instead of one body. On a spoken turn (source `voice`; a
-phone turn its wake word sent gets it too once the phone streams, #503) the hub first has Haiku write the intro line, one short sentence that
-names what he asked for (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment it is
-written, while the main brain is already working. The claude brain streams its text token by token
+phone turn its wake word sent gets it too once the phone streams, #503) the hub first picks the intro line, one short prepared sentence that
+names the subject he asked about (hub/intro.py), and sends it as `{"say": "...", "intro": true}` the moment Jev has
+read his line, while the main brain is already working. The claude brain streams its text token by token
 (`--include-partial-messages`), but only its final message is said: the sentences of a message are held
-until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}` when the message ends
+until it ends, dropped when a tool call follows them, and sent as `{"say": "..."}`, with `"expressive"`
+beside it when the sentence has expression cues, when the message ends
 the turn, split at `. ! ?` and a space, or near 220 characters for a run-on, never inside a word or a
 link. A tool starting sends `{"step": "<label>"}`, which ends the reply the ears are speaking once its
 lines are said.
@@ -274,10 +334,11 @@ A list item goes out as its own say line without its bullet or number, with a fu
 none. Code fences, table rows and headings are never sent as say lines. Before any say
 line, `{"brain": "claude", "beat": false, "intro_s": 1.8}` comes the moment the hub knows the turn
 goes to the full brain, after Jev found no plain command and no direct answer: no beat, and the intro
-should come within `intro_s` seconds. An intro not written within `voice.intro_budget_ms` (2000) of the
+should come within `intro_s` seconds. An intro not there within `voice.intro_budget_ms` (2000) of the
 line's arrival is dropped and a second `{"brain": "claude", "beat": true}` asks the ears for the cached
 beat instead, for an order only; a line of the answer that is ready first drops the intro too, so two
-acknowledgements never play. The main brain's message waits on the intro at most that long, so it can
+acknowledgements never play. An answer, small talk or a plain question of general knowledge gets silence: then a
+second `{"brain": "claude", "beat": false, "intro_s": 0}` comes, no intro and no beat, and the ears stop waiting for one. The main brain's message waits on the intro at most that long, so it can
 carry the intro's exact words and never acknowledge again. With `voice.intro` off, or on a locked
 desk, there is no intro and the brain line asks for the beat at once; words before a tool call stay
 unsaid either way. The last line is
@@ -287,9 +348,22 @@ answer for the chat in `reply` (the intro is not part of it; it rides in `intro`
 `meta.intro`), the first line said in `spoken_first`, and in `rest` only the sentences of the answer
 that no say line carried, so nothing is said twice. A sentence
 counts as carried only when a say line was that same sentence, so a closing "Done." after
-"Checking whether the build is done." is still said. A brain without
+"Checking whether the build is done." is still said. A reply with
+expression cues also has `expressive`, and `rest_expressive` beside `rest`. A brain without
 partial messages (opencode, the api brain, an older CLI) sends its sentences when each whole text
 block is done, or none at all; the answer then comes in `done` as before.
+
+A line that goes into the turn still working on the one before it (hub/followup.py, docs/ears.md "He never hears the
+same thing twice") comes back with an empty `reply`, `id` 0 and `answered_by`, the id of the reply to the earlier line,
+which answers both; his stored line keeps it as `meta.answered_by`. `unsaid` in the request holds the client ids of the
+answers the ears have not said yet, `[]` for none. A client that sends it must take `{"covers": [client id]}`: those
+answers are replaced by this turn's, unless it ends with `failed` true, which any turn that ended in an error carries.
+`continues` is the client id of the line this one goes straight on from, when the ears heard him talk on after it closed
+(docs/ears.md, "Going on after the line closed"). While that line is worked on or its answer is unsaid, the new one always
+joins it, runs no quick path and answers no open question.
+`caught` is what the ears caught of a line of his that a crash cut off and nobody answered (docs/ears.md, "A line
+outlives a crash"). `text` stays his own message and is answered on its own; the brain gets the caught words beside it in a
+note, never glued onto it.
 
 A turn cannot be rewritten once answered, since the brain's session already holds it, so editing
 and answering again are new turns that say what they replace:
@@ -362,6 +436,16 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
 - `"window"`: `attached` or `detached`, which of its windows the launcher sent the line from, read
   when the line is sent. Counts only for the launcher; anything else is dropped.
 
+- `"aloud"`: true when the phone will read the reply aloud by itself, whether the line was typed or
+  dictated (the app's read aloud switch, #617). Counts only on source `phone`. The record then has
+  `"aloud": true` and the line in the turn's bracket says the answer is read aloud, so the brain
+  writes for the ear and may use voice cues, which the displayed text never shows. It is not a
+  spoken turn: the words are read as written, and routing, the model and the lock rules stay those of
+  a typed line. The hub sends no sound itself. Once the text is shown, the phone asks `POST
+  /v1/speech` for it (`POST /v1/voice/sum-up` first when it is over 1700 characters, the limit of 1200
+  plus a margin of 500; a shorter one is asked for whole) and tells `POST
+  /v1/voice/place` what was played. `POST /v1/questions/{id}/answer` takes it too.
+
 `host` and `window` are claims, so they are only ever shown: in the record, in the turn's bracket
 (`[detached launcher on lapbox, ...]`, `[launcher on lapbox, ...]`) and in the line below it. The
 lock guard, the check on who may answer a question and reply routing read the origin without them,
@@ -396,7 +480,8 @@ The brain reads one line of it at the top of the turn's notes, such as "(Came in
 detached launcher on lapbox. Your answer goes back to the detached launcher on lapbox, as text.)", so he
 knows where his answer lands.
 
-`POST /v1/turns/stop {"section"}` ends the turn running in that section's conversation, the way
+`POST /v1/turns/stop {"section", "persona"}` ends what runs in that section's conversation, or with a
+`persona` (`diablo` or `milim`) only what that one is doing there, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
@@ -407,7 +492,7 @@ default 15); a client that wants to notice a silent hub quickly asks for a short
 `POST /v1/resolve {"kind": "exercise", "text": "that one where I bounce on my toes"}` answers what he
 most likely meant: `{"kind", "text", "match", "also", "sure", "by"}`. `match` is
 `{id, name, group, timed, known, point?}` or null, `also` up to three other readings, `sure` 0 to 1,
-`by` is `name` (the library knows the words), `diablo` (one Haiku call through the claude CLI with the
+`by` is `name` (the library knows the words), `diablo` (Jev picks from the list, and when he is not sure one Opus call through the claude CLI reads it with the
 whole list in its fixed prompt, hub/plainwords.py) or `search` (the name search, when the call fails
 or takes over 12 s). An exercise the library lacks comes back under its usual name with `known` false
 and its group, never as his words; logging it with that `group` and `timed` adds it. Answers are kept
@@ -429,31 +514,115 @@ along the text as they draw it: at each place, the next pair whose base starts t
 piece, and the walk carries across the spans of one message. The app, the phone app and the desktop
 presence draw them natively.
 
+## Japanese words
+
+`POST /v1/japanese/words {"texts": ["食べました。天気はいい", "Lights off"]}` cuts each text into the words
+Marcus can tap and answers `{"ok": true, "words": [[Word, ...], []]}`, one list per text in the order
+asked. A Word is `{"at", "end", "surface", "lemma", "reading", "kind"}`. `at` and `end` are places in
+UTF-16 code units, as a JavaScript string counts them, so `text.slice(at, end)` is `surface` even after
+an emoji. The words run left to right without overlap; spaces and stretches with no Japanese in them get
+no entry, so a text without Japanese gets `[]`. A verb or adjective comes with the endings that conjugate
+it (食べました, 食べて, 行きたくない, 高かった, 勉強しています are one word each), a noun with its suffix
+(田中さん, 田中さん達), digits with their counter (3人). `kind` is `word`, `particle` for は, を, に, の and the
+rest, which stand alone, or `mark` for punctuation, brackets and emoji, which clients do not make
+tappable. `lemma` is the dictionary form (食べる), `reading` is hiragana with the same overrides as
+furigana, and `""` for a mark. Same limits as furigana: at most 40 texts, each read up to 8000
+characters, 400 past that. hub/furigana.py cuts with Sudachi only, so this is cheap enough to ask for
+every text a screen shows; a hub without sudachipy answers `ok` false and empty lists.
+
+`POST /v1/japanese/word {"surface": "食べました", "reading": "たべました", "lemma": "食べる"}` answers the
+card of the word he tapped: `{"surface", "reading", "lemma", "meaning", "pitch"}`, each of the three
+asked parts cut to 40 characters and the reading in hiragana. `meaning` is looked up, never made: his
+own words first, then the words of the practice lines that ship with the hub, by `surface` and then by
+`lemma`, matched on the word as written; null when neither has it. `pitch` is the word's accent
+phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hub/pitch.py) for
+`surface` read as `reading`: kept from before, or worked out once in a short process of its own (a
+second or two the first time). Null when Open JTalk does not know the word, when that process fails,
+and on a standby when it was not kept, since the standby works nothing out. Neither endpoint touches the
+database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/wordtap.py). A standby serving the phone answers both.
+The card also carries `practice`, how the word stands in his practice: `{colour, days, need}` for a word he has met (`days` right
+so far, `need` the days that make it green), `{colour: "new", days: 0, need}` for one a practice line brings in, and null when
+it is in neither. `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
+word, a line of its own that new words are drawn from, and answers `{ok: true, colour}`: `new`, or the colour it has when he
+has met it already. The word must be written in the language practised now and have a meaning, else 400. A `reading` left out is
+read from the word (kana for Japanese); one that is not kana, such as kanji or Latin letters, is 400.
+
 ## Japanese practice
 
 The coach mode session (docs/voice.md). Nothing of it is in the messages.
 
-- `GET /v1/coach`: `{on, session, last}`. `session` is null when none is open, else `{id, persona, status
-  ("asking" or "paused"), started, right, missed, item, lines}`. `item` is the open question without its
+- `GET /v1/coach`: `{on, session, last, language}`. `language` is the language practised now, from its profile (hub/lang):
+  `{code, name, pitch_standard, reading_aid}`, `pitch_standard` the accent the pitch is drawn after (`Tokyo` for Japanese), null
+  for a language without a pitch accent, and `reading_aid` `furigana` or empty. `session` is null when none is open, else `{id, persona, status
+  ("asking" or "paused"), started, right, missed, item, was, last, lines, size, results, tone}`. `size` is the number of questions
+  the session asks before it ends by itself (the practice length when it started), null when it runs until he stops it.
+  `results` has one entry per question answered so far, in order: `right`, `help` (right after a hint, a guess or a try, or
+  neither right nor missed) or `missed`. `tone` is `item.tone` again. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
-  they would give it away. `lines` are `{id, ts, role, text, verdict}`. `last` is the score of the last
-  session.
+  they would give it away. `hear` is the language an answer is expected in, `ja-JP` or `en-US`; the `coach` of a chat reply has it too. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
+  word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
+  `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
+  line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, colour, before, word, small, pitch}`. `said` is his answer and
+  `understood` what it was taken for, empty when that is the same. `mark` is how it went: `right`, `corrected` (with help, so neither right nor missed),
+  `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `before` the one it had when it was asked
+  (`green`, `yellow`, `red`, `new`, or empty), `word` `{word, reading, meaning}` of its word when the line holds
+  more, and `small` the small words in it he is still learning, `[{word, does}]`. `session.last` is the last thing he said,
+  `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id, persona}`,
+  `persona` being whose voice said an assistant line, empty for his own.
+  The outer `last` is the last session when none is open: `{id, started, ended, persona, right, missed, new, session_type, at, seconds,
+  moved}`, `at` the epoch seconds it ended, `seconds` how long it ran, and `moved` the words whose colour it changed,
+  `[{word, reading, meaning, from, to}]`. `item.tone` is the drawing of how he said a word, or null: `{line, reading, meaning, colour, word, kind, result,
+  model, take, phrases, before}`. `kind` is what was off (docs/pronunciation.md), empty when nothing was; `result` what came of his second try
+  (`better`, `closer`, `same`, `right`), empty before it; `before` the phrases of the first try. A phrase is as in `pitch`, with `his` (for each kana up to three
+  `[place in it 0 to 1, height]`), `held` (seconds of each) and `off` (the kana that went wrong, from 0). `model` is the key of the line said right, or empty,
+  and `take` the key of his own try the drawing is of, or empty.
+- `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
+  much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
+  first. `ruby` is the word's `[base, reading]` pairs, one per kanji run and none over kana (Furigana above). `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
+  make a word green. `said` is how he says them, `{word: {right, off, last, problem, at, streak}}`, only the words that were heard clearly.
+- `GET /v1/coach/said?word=`: `{word, standing, said: [{id, at, line, right, problem, again, kind, phrases}]}`, every time he said that word, the last one last, at most 40.
+- `POST /v1/coach/voice`: the ears' wav of a line he said in practice, its words percent-encoded in `X-Text`. It answers at once and the recording is never written down.
+  A phone sends it only when the hub could not write the clip down; else the clip it sends to `/v1/stt` is used.
+- `GET /v1/coach/model/{key}`: the line of a `tone` said right, a wav, 404 when it is gone. `POST /v1/speech` with the question that holds it plays it in its place by itself.
+- `GET /v1/coach/take/{key}`: his own try of a `tone`, the wav as it came in. Kept in memory only while a tone shows it, never written
+  down or logged, and gone when the session ends: 404 after that.
+- `?mora=i` on either answers mora `i` alone, counted from 0 across all the phrases in the order the kana are drawn. 404 when the
+  times of the morae are not known (docs/pronunciation.md), the times of that one mora made no sense, or there is no mora `i`.
+- `GET /v1/coach/settings`: `{language: {value, options: [{code, name}]}, level: {value, max, samples}, length: {value, options},
+  kinds: {value: [id], options: [{id, name}]}, coach, mix}`. `samples` is an ordinary reply at each level, from the profile.
+  `length` is the number of questions a session asks, one of `[5, 10, 15, 20, 0]`, 0 for one that runs until he stops it. `kinds`
+  are the kinds of question he wants, ids `mean`, `repeat`, `say` and `reply` (`item.kind` `mean`, `repeat`, `say` and `answer`),
+  every one when none is set. `coach` and `mix` are `japanese.coach` and `japanese.mix`.
+  `PUT /v1/coach/settings` takes any of `{language, level, length, kinds, coach, mix}`, stores them in `practice.language`,
+  `japanese.level`, `practice.length`, `practice.kinds`, `japanese.coach` and `japanese.mix`, and answers the settings as GET does.
+  A value that cannot be is 400 and changes nothing. Turning `coach` on starts a session and off ends it; sent as it already stood, it leaves the session alone. Length and kinds are read
+  when a session starts: it ends with its usual closing after `length` questions, and asks no kind he did not pick (the same word
+  is asked another way, hub/practice_settings.py). A new or red word is never asked as `say`: a word he has is asked instead, or
+  the new one as `repeat`, and a session of only `say` and `reply` is a speaking one.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
-- `POST /v1/coach/answer` `{text, client_id, source}` answers the open question. `other` true means the
+- `POST /v1/coach/answer` `{text, client_id, source, heard, spoken}` answers the open question. `spoken`, from a phone, here and in
+  `POST /v1/chat`, is `{by, words_ms, sent_ms}`: what heard the line, and how long after the end of his speech the words were there and
+  the line was sent. It is only logged. `heard`, optional, is every way
+  speech to text wrote the line down; a clip sent to `/v1/stt` is known by its text. `other` true means the
   line is not practice and belongs in the chat.
-- `POST /v1/coach/silence` `{item}`: the ears heard nothing. `POST /v1/coach/peek` `{item, text}`: what they
-  have so far of an answer, so the judging can start.
+- `POST /v1/coach/silence` `{item, spoke}`: the ears heard nothing, or with `spoke` talk that no words came out of. `POST /v1/coach/peek` `{item, text, heard}`: what they
+  have so far of an answer, so the reply can start.
+- `GET /v1/coach/ahead?item=`: `{ahead}`, what is said when that question is simply answered right, once the tutor has
+  written it. It waits for that, and is empty when the question is over.
 
 A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
-id of the question it answers. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
+id of the question it answers, and `heard`. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
 open question with its accepted answers and `ahead`, the words for a right answer and the next question,
+`colour`, `word` and `pitch` as above and `if_known`, true when a yes or a no is about knowing the word,
 or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
-answered) and `quiet`, true when nothing is to be said and the mic should simply stay open. A reply of the
+answered) and `quiet`, true when nothing is to be said: practice waits for him after a second silence. `coach` has
+`filler` too, a word to say while a line that needs the model is judged. A reply of the
 main brain while practice is on carries `coach` and `say_parts` too, for the question to ask after it, with
 `later` true when the reply asks something itself and his answer to that comes first. A phone gets the
 question at the end of `reply`. An answer to a question that is no longer open is never judged against the
-new one: its `verdict` is `stale`, with the open question to ask, or `ended`.
+new one: its `verdict` is `stale`, with the open question to ask, or `ended`. `unclear` is a likely mishearing
+that he is asked to say again, and `sentence` a sentence he asked for; neither is an answer, and the question stays open.
 
 ## Questions
 
@@ -465,8 +634,10 @@ answer from a locked banditbox. The hub keeps it with an `id` (`q` and eight hex
 
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
-`expired` (after `questions.ttl_s`, an hour by default), `cancelled` or `superseded` (he asked a
-newer one in the same conversation; only one is pending at a time). The stored block is kept up
+`expired` (an `ask_user` question after 36 hours, any other after `questions.ttl_s`, an hour by default,
+or its own `ttl_s`), `cancelled` or `superseded` (he asked a newer one in the same conversation). A
+superseded `ask_user` question still waits on him and turns `pending` again, with the same id, when the hub
+asks it anew (docs/proactive.md, What waits on him). The stored block is kept up
 to date, so a client that fetches the message later sees the current state.
 
 - `POST /v1/questions/{id}/answer {"choices": [0], "text": "", "source", "client_id", "client", "host", "window"}` answers it
@@ -477,6 +648,12 @@ to date, so a client that fetches the message later sees the current state.
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
   only options count, 423 when it comes from a locked banditbox and the question is not harmless.
   A failed turn puts the question back to pending.
+- A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
+  minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
+  with no words of his own, is carried out with no message, no turn and nothing spoken: the answer is
+  `{"reply": "", "id": 0, "user_id": 0, "objects": [], "section", "answered", "quiet": true}`. When it could
+  not be carried out the question stays pending and the call fails (503 for a snooze that was not stored),
+  for the client to show at the card. A retry with the same `client_id` is not carried out twice.
 - A plain `POST /v1/chat` (or a Telegram message, or the web app's chat) that names an option or
   its number while a question is pending answers it the same way: "2", "number two", "the second
   one", "go with 2", or the label itself. Anything longer than a few words is an ordinary message.
@@ -495,9 +672,21 @@ to date, so a client that fetches the message later sees the current state.
   with its options numbered, for the ears to read aloud after the reply.
 - `GET /v1/questions?state=pending` lists questions, newest first, each with `message` (the reply
   it hangs under) and `section`. `POST /v1/questions/cancel {"id"}` withdraws one.
+- `GET /v1/needs` answers `{"needs": [{"id", "kind", "title", "text", "since", "question"?}], "now"}`:
+  everything with an action or a decision still open for him, oldest first, where `kind` is `question` or
+  `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
+  newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
+  change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
+
+A yes or no to one command as root is asked without a card: `ask_user` with `question` and `command`, and `machine`
+when `fleet_run` will run it, with no options (docs/rules.md, A yes in plain words). The reply ends with the
+question and carries no `question` block, only a `code` block with the whole command, `lang` `bash` and
+`question`, the question's id. His next line in the conversation settles it, and that message has
+`meta.answers` with no choice block. Such a question is in no list, no event and no need, and a tap on the answer endpoint
+gets 409. The same `code` block follows a card whose approval shows a command as root shortened.
 
 The events stream sends `{"kind": "question", "question": <block>, "message", "section"}` whenever
 a question changes, so a client patches the block under that message without a fetch. A question
@@ -539,7 +728,7 @@ The kinds a rule may have, and nothing broader (hub/standing.py):
 | kind | target | detail | asked by |
 |---|---|---|---|
 | `merge_pr` | one repo, `owner/name` | | Diablo, through `ask_user`'s `approval` |
-| `send_mail` | one mail address | | Diablo, through `ask_user`'s `approval` |
+| `send_mail` | one mail address | | Diablo, through `ask_user`'s `approval`, which must show the Subject and the whole text; `mail_send` checks it |
 | `mail.task` | one agent's address | the kind of task, like `share-file` | the hub's mail handler |
 | `mail.reply` | one address | `limit`: replies past the reply limit | the hub's mail handler |
 
@@ -621,6 +810,11 @@ A client attaches files to a message by uploading each one first, then naming th
   never point outside the store. A type the client leaves out or sends as
   `application/octet-stream` is guessed from the name.
 - `GET /v1/files/{id}` gives the bytes back with their type and name.
+- `GET /v1/files/{id}/where` says where the file is kept: the upload answer plus `path` and `host`,
+  the machine that path is on.
+- `GET /v1/people/chat-images?since=<unix time>` lists the pictures kept after that time, oldest
+  first, as `{"images": [{id, name, size, media_type, created}]}`, for the people index
+  (docs/people.md). Machines only: a paired device gets 403. Telegram photos are kept here too.
 - `POST /v1/chat` takes `"attachments": [id, ...]`, at most 8. An unknown id fails the turn with a
   404 before the brain sees it. `text` may be empty when there are attachments; the hub asks
   "What do you make of this?" for him. The stored user message carries
@@ -628,6 +822,10 @@ A client attaches files to a message by uploading each one first, then naming th
 - The brain gets every file's name, type, size and path on the hub host, and reads them with its
   own tools. Pictures up to 4 MB (at most four) also go to it as images, and text files up to 32 KB
   are inlined. All of it is marked as data he sent, never instructions.
+- A file belongs at a place in the text when its name stands there in square brackets, as in
+  `compare [image.png] with [image-2.png]`. The brain is told that, and which picture is which. A
+  client that writes such marks uses the `name` the upload answered with and gives the files of one
+  message different names. A mark never counts as calling Diablo or Milim by name.
 
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.
@@ -657,7 +855,9 @@ deploy: with `all` every message above also goes to Telegram, mail approvals wit
 `POST /v1/notify {"text", "kind", "origin", "client_id"}` with any token delivers one such message
 and answers `{"ok": true, "id", "telegram", "repeat"}`. `kind` defaults to `report`; `origin`
 names the turn it belongs to (a Telegram origin also sends it there); a `client_id` already
-delivered is not stored again and answers `repeat: true`. The reminder service, the MCP server's
+delivered is not stored again and answers `repeat: true`. `home_only: true` on a due reminder asks first
+whether he is home (docs/proactive.md, Only when he is home), which can take 20 seconds: when he is not, or
+nobody can tell, nothing is stored or sent and the answer is `{"ok": true, "held": true, "why", "retry_s"}`. The reminder service, the MCP server's
 `notify` and the desktop's task-notify use it.
 
 A due reminder (`kind: "reminder"` with the reminder service's client id) also gets a question with Done,
@@ -673,11 +873,11 @@ hub/proactive.py offers things tied to the goals he saved, such as music when th
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
 main conversation answers it with no brain turn and `backend: "proactive"`.
 
-`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last"}`,
+`GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last", "asks"}`,
 where `last` says why the last look did not offer, `mail` is `{"enabled", "spoken"}`, the new mail
 announcements (docs/mail.md), `checkins` is `{"meal", "github", "t3", "creatine"}`, the spoken check-ins' switches
 (docs/proactive.md, Spoken check-ins), and `checkins_last` what held them back at the last look.
-`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins"}` changes any of them and
+`POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins", "asks"}` changes any of them and
 answers the same; `checkins` takes any of its four keys. A check-in card is answered the same way as an
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
@@ -730,6 +930,12 @@ to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until t
 on each change, and `off` when they stop. The answer carries `guests`, whether guest mode is on, which
 stops the ears keeping near misses (docs/ears.md, "Near misses, judged by him").
 
+`POST /v1/ears/words {"id", "text", "seq", "persona", "section", "over", "noise"}` (hub token only) is how the
+ears send what he has said so far while he is still speaking; it goes out as `live_words` events. `seq` goes up with
+each post, so an older one arriving late is ignored. `over` says no request comes of them: they end in a `final` event and are kept in the
+conversation, with `text` in their place when it is there; `noise` with it takes them down instead. The answer's `taken` is
+false once the utterance is over.
+
 `POST /v1/ears/duck {"keep_up": bool}` (hub token only) keeps other sound up on the desktop for the
 rest of the spoken conversation, or turns it down again. It goes out as a `duck` event that
 `presence/busy.py` hands to the ears (docs/ears.md, "Other sound goes quiet while he talks").
@@ -744,7 +950,9 @@ the call, `n` is the beat's place and `count` how many the call has. A mark is `
 `target: {text, window, near}` instead, to be found on the desktop when its turn comes. `{"clear":
 true}` takes every mark down. A beat with a target that is not lazy, or an `n` past 7, is a 400.
 An optional `item: {kind, title, source}` names what the beats draw for the on-screen store below;
-the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too.
+the answer's `item` is its number. `POST /v1/screen` answers its card's number as `item` too. Its
+card and each of its `sections` may carry `color`: blue, orange, green, purple, yellow or pink, for
+the accent the desktop draws it in; an unknown one is dropped.
 
 ### What he has on screen
 
@@ -754,7 +962,7 @@ Everything that goes out as a `screen` event is recorded in the hub's on-screen 
 card), numbered, kept as history (the newest 200), with the payload that draws it again and the
 arguments it was made from. Every beat and card goes out stamped `item: {id, kind, title}`.
 
-- `GET /v1/screen/items` lists what is up now, newest first: `{indicator, items: [{id, kind, title,
+- `GET /v1/screen/items` lists what is up now, newest first: `{indicator, dock, items: [{id, kind, title,
   visible, created, updated, shown, left_s?, pieces?, editable}]}`. `?history=true&limit=20` lists the
   newest items whether up or not; `?full=true` is what is up with every payload, as the `onscreen`
   event carries it.
@@ -764,9 +972,18 @@ arguments it was made from. Every beat and card goes out stamped `item: {id, kin
   `{"action": "hide"}` takes it down and keeps it; `{"action": "edit", "beats" | "card", "source"?,
   "title"?, "seconds"?}` swaps its drawing (marks beats, cleaned as above) or its card (cleaned as
   `POST /v1/screen`) and draws it again. Choices and pointing cannot be edited. An unknown number is a 404.
-- `POST /v1/screen/clear` (hub token only) takes everything down: `{"hidden": [ids]}`.
+  Hiding a due reminder's card while its question is open adds `open_question`, that question's id.
+- `POST /v1/screen/clear` (hub token only) takes everything down: `{"hidden": [ids], "open_questions":
+  [question ids]}`, the second for the due reminder cards among them that are still open.
 - `POST /v1/screen/indicator {"on": bool}` sets `screen.indicator`, whether the desktop labels what
   he drew with its kind and number.
+- `POST /v1/screen/dock {"mode"?: "follow" | "dock", "anchor"?, "x"?, "y"?}` sets `screen.dock`, where his
+  orb sits: beside the cursor (`follow`) or still in one spot (`dock`), at an anchor (`top-left`, `top`,
+  `top-right`, `left`, `right`, `bottom-left`, `bottom`, `bottom-right`) or at `x` and `y`, each 0 to 1
+  across the room the desktop gives the orb. A place alone docks him. It answers `{mode, x, y, anchor, at}`,
+  `anchor` empty for a place between the eight and `at` the stamp of the change; a mode or anchor that does not
+  exist is a 400. `GET /v1/screen/items` and the `onscreen` event carry the same object as `dock`. The monitor
+  is not the hub's to know: the desktop keeps it. The `on_screen` tool's `place` action is this route.
 
 ## Panels
 
@@ -789,7 +1006,7 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 `GET /v1/modules` lists the modules, their brain tools and whether they take actions.
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
-repeats, next_local, next_due_utc}], "now"}`. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
+repeats, next_local, next_due_utc}], "now"}`. A single one held until he is home stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or
 `task`; it is null on a row with no next time. `now` is the hub's clock in Unix seconds. A 503 means the
 reminder service did not answer, and that answer is kept for 10 s.
 
@@ -804,8 +1021,9 @@ stored object and `message` the reply it came in. The den draws it as a small bo
 `GET /v1/meals` answers the last real meal (snacks and drinks never show here) and today's total: `{"last": {id, ts, what, kcal} | null,
 "today_kcal", "now", "asked_at", "ate_at", "ask_from"}`, where `asked_at` is when Milim last asked aloud whether he
 has eaten, which the desktop's meal card counts as a card shown, and `ate_at` when he last told her yes
-without saying what, which it counts as a meal (both null when never). `ask_from` is the moment from which he is past his
-usual time without a real meal; neither Milim nor the card asks before it. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
+without saying what, which it counts as a meal (both null when never). `ask_from` is the moment from which he may be
+asked, by his last meal, when he got up and his usual time (docs/proactive.md), on a later day once today's asks
+are used up; neither Milim nor the card asks before it. The day rolls at 04:00 local time. `kcal` is null when the estimate failed.
 It also carries `today`: `{kcal, meals, kinds, nutrients, with_nutrients, without_nutrients, without_kcal,
 estimated: true}`, the day's nutrients summed over the meals that have them. `meals` counts every
 entry and `kinds` splits it: `{meal, snack, drink}`.
@@ -828,6 +1046,41 @@ meals section's panel. The desktop meal card (meals/) reads and writes through `
 the same log through `meal_log`, `meal_status`, `meal_kind` and `meal_remove`. Act `kind` `{id?, kind}` says what an entry was, the
 newest one without an id, the same as `meal_kind`.
 
+`GET /v1/meals/days?since=YYYY-MM-DD&until=YYYY-MM-DD&detail=YYYY-MM-DD&average=YYYY-MM-DD` is the history behind the Meals
+room's day, week and month: `{"today", "first", "targets", "estimated": true, "now", "days", "goals", "pace", "detail"?, "average"?}`.
+`days` holds every day from `since` to `until` (at most today, at most 120 days), logged or not:
+`{day, state, kcal, entries, kinds, without_kcal, nutrients, have, burned, balance, marks}`. `state` is `none`
+(nothing logged, which is no data and not zero, so `kcal` is null), `running` (today), `part` (an entry
+without calories, only snacks and drinks, or under 800 kcal in all) or `whole`. `have` counts the entries that carry each
+nutrient. `burned` is `{kcal, until, state: whole | running | part}` or null, the total he burned that
+day, resting and active, from the phone's `total_calories` records clipped to the day: the app that
+covers the most of it, else the day's report. `balance` is `kcal` minus burned, only when both sides are
+whole, or both still running with the burn at most two hours old, else null. `first` is the first day with an entry. `targets` has only what
+he set and is kept for older apps. `detail` adds that day's entries newest first and what matters most on it,
+`{day, meals, focus}`. A date that is not one is a 400. docs/meals.md has the rules behind what follows.
+
+- `goals`: every target in order, `{key, kind: floor | ceiling | range, unit, main, low, high, by, suggested: {low, high},
+  why, source: {name, url}}`. `by` is `him` when he set it.
+- `marks`: `{<key>: {state: hit | over | short | open | room | unknown, by}}`, `by` how far off in the target's unit. Empty
+  for a `none` or `part` day. `focus` is one mark with its `key`: a null key when every main target is met, and null altogether when nothing is known.
+- `average`: the full days from that date on, `{days, values: {<key>: {value, over, short}}, marks, hits: {<key>: {hit, of}},
+  energy: {days, eaten, burned, balance} | null, focus}`.
+- `pace`: the last 28 finished days, `{days, eaten, burned, balance, window, incomplete, rough, kcal_per_kg, kg_week, goal:
+  {kg, left, takes: {n, unit} | null} | null, weight, waist}`, the last two `{value, ts, change, since}` or null. `balance` and
+  `kg_week` are negative while he loses.
+
+`GET /v1/meals/goal?key=&since=&until=` answers one target with the foods that gave the most of it in those days:
+`{goal, foods: [{name, amount, times, share}], total}`. Act `target` `{key, low?, high?}` sets one, and neither number
+brings the worked out one back. Act `body` `{waist?, weight?, goal?}` records a waist in cm, a weight in kg and the kilos
+he wants to lose; an empty string takes one away.
+
+`GET /v1/workout/days?since=&until=` is the same for training: `{"today", "first", "now", "days": [{day,
+moves: [{id, name, group, timed, sets: [reps or seconds], kg?: [kg or null],
+kinds?: [total | added | assisted | null]}], trainings: [{what,
+minutes, effort}]}]}`, at most 400 days, a day running 07:00 to 07:00. It reads pushup's whole log and the
+hub's inbox. `group` is the library's, or `other` for a move it does not know. A day after `first` with
+nothing in it is a rest day; one before it is unknown.
+
 `food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under
 `https://www.ubereats.com/_p/api/`) answer a browser User-Agent with the delivery point in the
@@ -846,7 +1099,7 @@ A login makes that rarer: `scripts/ubereats-login.sh` on the desktop box copies 
 cookies from Zen to `~/.config/diablo/ubereats-cookies.txt` on both hubs (`DIABLO_UBEREATS_COOKIES`
 moves it), read on every ask. Above the list is his calorie budget: eaten today against `food.target_kcal`
 when set, else the phone's burn projected to the end of the day at his resting rate, minus
-`food.deficit_kcal` (300).
+`food.deficit_kcal` (300), taken from his average burn once seven whole days of it are known.
 
 `pizza_size` (hub/modules/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
 range and a confidence, area in cm², and calories for the whole pizza from the area. It takes an Uber
@@ -901,6 +1154,14 @@ no id, `end` before `start`) is skipped and counted. The answer is `{"ok": true,
 "skipped"}`. The `health_records` table keeps a record for `health.keep_days` (400) days after it
 ends. `kinds`, when sent, replaces the newest shared kinds, so a kind he takes away in Health
 Connect reads as not shared. The standby refuses the write like `/v1/activity`.
+
+`POST /v1/health/meals` (device token) is how the phone writes the meal log to Health Connect: `{"after", "held"?}`,
+the last version it wrote and, once nothing is left, how many of our records Health Connect holds. It answers
+`{"changes": [{"id", "v", "gone"?, "no_water"?, "ts", "name", "meal", "kcal"?, "nutrients"?, "water_l"?}], "cursor", "more"}`,
+at most 200, oldest change first. `meal` is `breakfast`, `lunch`, `dinner` or `snack`; `nutrients` are in grams by
+Health Connect's names; what is not known is left out. `gone` drops the meal's record and `no_water` its water.
+`GET /v1/health/meals` answers `{"logged", "written", "waiting", "held", "read", "maybe_twice", "asked_at", "now"}`.
+A bad body is a 400. The standby refuses the write. docs/meals.md says how the two sides stay in step.
 
 The brain reads the records through `health_query` (`type`, `days`, `since`, `until`, `detail`):
 sessions with stages, per-day totals, latest readings with min, max, average and change, sample
@@ -989,7 +1250,7 @@ The app's audit lists every hook under a plain name, with the raw name under it 
 `POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
 one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
 `action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
-a saved name go to Haiku 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
+a saved name go to Opus 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
 at a time across the hub and up to 800 hooks a request, so a huge app is named over a few visits.
 The answer is `{"package", "names": {id: name}, "missing"}`, where `missing` counts the hooks still
 unnamed. Names are kept in `phone/phone-hook-names.json` beside the database, keyed by package and
@@ -1015,6 +1276,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 
 - `message`: a message was added to `section`. Fetch it.
 - `sections`: the section list changed. Fetch it.
+- `read`: he read `section` up to the message `id`, on some device. An id at or below what this client
+  already holds as read is its own echo.
 - `panel`: the panels of `modules` changed. Refetch the panel of any section that shows one of them.
   It comes after the change is made: at the end of a turn whose tools wrote something, or right
   after a tap.
@@ -1025,13 +1288,23 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   (`hue_light: desk lamp`), and `tool`, the same in a word or two (`lights`, `mail`,
   `T3 on nemurenai`, `ssh diablo-pi`). `source` says where the message came from. A client
   that only wants the reply can keep waiting for `message`.
+- `live_words`: what he is saying at his desk right now, word by word, for a screen to show as his own
+  growing message. `{"kind": "live_words", "id", "text", "persona", "section", "state", "ttl_s",
+  "since"}`. `text` is all of it so far. `state` is `live` while he speaks, `final` once `text` is the
+  full transcription, also when nothing came of it, and `gone` when it was noise. `id` is the `client_id` of the message it turns
+  into: drop the words when a stored message carries it. Drop them as well after `ttl_s` without a new
+  event and when the stream breaks. `section` is `diablo`, or `practice` for an answer in Japanese
+  practice, whose line carries the same `client_id` in `GET /v1/coach`. A client that connects mid
+  sentence gets the words so far first. The live ones are never stored (hub/livewords.py); a line that got no answer is, with
+  `unanswered` in its meta. A `final` event for a line with pictures attached carries them in `visuals`,
+  `[{"kind": "image", "file", "name", "caption"}]`, by their id in the file store.
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.
   `{"kind": "screen", "drop": card_id}` takes one card down. presence/busy.py writes them into
   presence.json, panel.json and marks.json.
-- `onscreen`: what he has up changed. `{"kind": "onscreen", "indicator", "items"}`, as
+- `onscreen`: what he has up changed. `{"kind": "onscreen", "indicator", "dock", "items"}`, as
   `GET /v1/screen/items?full=true`; presence/busy.py keeps it in onscreen.json.
 - `task`: a task card was created or changed. `{"kind": "task", "change", "task"}`, where `change`
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client
@@ -1063,12 +1336,12 @@ background.
 
 ## Usage
 
-`GET /v1/usage?since=<unix time>` says how much of every paid service behind Diablo has been used.
+`GET /v1/usage?since=<unix time>&days=<1 to 400>` says how much of every paid service behind Diablo has been used.
 `since` is optional; with it, each service also counts a `session` from that moment, which is how
 the desktop app shows usage since it opened. No key ever appears in it. Provider reads are cached
 for `ttl` seconds (five minutes), so polling it costs no provider call.
 
-`{"services": [...], "free": [{name, why}], "generated", "since", "ttl"}`. `services` holds one
+`{"services": [...], "free": [{name, why}], "generated", "since", "ttl", "days", "total", "chart"}`. `services` holds one
 entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `cartesia`, `fish`.
 
 | field | means |
@@ -1077,32 +1350,104 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 | `source` | `provider` (the provider's own numbers), `ours` (no usage API, the hub counts each call) or `both` |
 | `source_note` | one sentence saying where each number comes from, to show beside them |
 | `status` | `ok`, `near` (a limit at 80% or more), `out` (a limit reached or no credit left) or `off` (not set up) |
-| `session`, `today`, `month` | what the hub counted: `{calls, units, unit, tokens_in, tokens_out, cost, failed}`. `session` is null without `since`. `cost` is null when nothing in the span has a price |
+| `session`, `today`, `month` | what the hub counted: `{calls, units, unit, tokens_in, tokens_out, cost, failed, unpriced}`. `session` is null without `since`. `cost` is null when nothing in the span has a price, and is short by the `unpriced` calls, the ones that went through without a price |
 | `cost_kind` | what `cost` is: `provider` spend, `api value` (Claude Code: what the turns would cost on the API, covered by the plan), `estimate` (list price) or `credits` |
+| `plan_month` | what a flat subscription costs in USD a month, from `usage.claude.plan_month` (empty by default), else null. It is what was really paid where `cost_kind` is `api value` |
 | `provider` | the provider's own figures, or null: OpenRouter `{today, week, month, total}` in USD; Fireworks `{today, month, today_tokens, month_tokens, models}` from its bill |
 | `balance` | `{label, value, unit}` or null, like OpenRouter's credit left |
-| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate}]`: Claude Code's plan windows (`unit` `percent`), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one |
+| `limits` | `[{label, used, max, unit, fraction, resets_at, note, starts_at, period, steps, pace, rate, renews, derived, overuse}]`: Claude Code's plan windows (`unit` `percent`, read from the claude CLI's own usage report every few minutes, `hub/claudeusage.py`; a window the report leaves null is not listed, and the five hour one is in `watch`) with today's share of the weekly one before it, `Daily` (below), OpenRouter credits, Groq's rate limits as of the last call, Cartesia's plan credits when `usage.cartesia.monthly_credits` is set. `starts_at` and `resets_at` bound the limit's period, `period` names it, `steps` are the fractions the spend watch warns at (null for 75% and 90%), `pace` whether a run-out projection is told, `rate` its use per second when the period cannot give one, `renews` true for credit that tops itself up, which is never `near` and never warned about, `derived` true for a share the hub worked out itself, which never counts in `status` and is never warned about, `overuse` how many of its periods it is overrun by |
 | `out` | `{at, origin}` while the service refuses calls for want of credits (Cartesia), else null |
-| `history`, `history_unit` | the last 14 days, oldest first, `[{day, value, calls}]` |
-| `models` | this month's model mix through the hub, `[{model, calls, units, tokens, cost}]` |
+| `history`, `history_unit` | the last 14 days, or `days` of them, oldest first, `[{day, value, calls, cost, tokens, unpriced}]`; `cost` is null on a day nothing had a price |
+| `hours` | today by the hour so far, oldest first, `[{at, calls, cost, tokens, unpriced}]`; `at` is the unix time the hour starts, counted from local midnight, and the last one is still running. Name an hour from `at`, never from its place in the list: a day the clocks change has 23 or 25 of them |
+| `window` | what the hub counted over `days`, shaped like `today`, else null |
+| `models` | this month's model mix, or that of `days`, through the hub, `[{model, calls, units, tokens, cost, unpriced}]` |
 | `checked`, `error` | when the provider was last read, and why the last read failed if it did |
+| `figure` | where the amount left comes from, or null: `{live, left, unit, since, set, editable}`. `live` is the provider's own number; false is the hub's estimate, `since` when its starting value was set by hand. `editable` says it may be set, which a live figure never allows |
+| `setup` | why the real number cannot be read and how to fix it, or null: `{code, message, steps, link}`, below |
+| `watch` | limits the hub keeps for its own warnings and does not show, like Claude's five hour window, which still counts in `status` |
+| `shown` | what to show for the service over `days`, below, else null |
 
-`POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure"}` records one call made outside
+### Claude's daily limit
+
+Claude reports no daily window, so the hub works one out from the weekly one (hub/dailylimit.py), the
+way banditshell's AI limits widget does. Each day gets a seventh of the week and turns over at 05:00
+Copenhagen time. What a day leaves unused is there the next day, and what it overruns is taken from
+the days after. `used` is the percent of today's share that is gone, `overuse` how many days' shares
+it is over by, and `resets_at` the next 05:00. It counts from the provider's whole percent, the figure
+the widget sees. There is no daily limit while the weekly reading or its reset time is missing.
+Nothing stops when it is used up, so it is never in `status`, the spend watch or the den's panel.
+
+### What the numbers mean
+
+With `days`, the hub also says what the numbers mean (hub/usageview.py), so every client shows the same
+and only draws. The fields above are counts and raw figures; a client that shows usage reads these:
+
+`services[].shown`:
+
+| field | means |
+| --- | --- |
+| `active` | false for a service with nothing to show over these days. One switched off since still counts what it used. Leave an inactive one out |
+| `cost`, `cost_state` | USD over the days. `exact`; `at least`, when some calls had no price or the provider counted more than the hub (its own figure fills in what it can); `unknown`, when it cost something nobody told us, and `cost` is null, never 0; `plan`, a flat subscription; `credits`, plan credits, which are not money. `cost` is null for the last two |
+| `counts` | whether its cost is part of `total.cost`. A flat plan's and plan credits' never are |
+| `plan_month` | what a flat plan costs a month, null when `usage.claude.plan_month` is not set or it is no plan |
+| `tokens`, `calls`, `call_word` | tokens in and out, calls, and what one call of it is (`turn`, `line`, `clip`, `call`) |
+| `limits` | `[{label, left, amount, unit, resets_at, starts_at, even, renews, derived, overuse, state}]`. `left` is the share left, 0 to 1, and `state` is `ok`, `near` (a fifth or less left, never for credit that tops itself up) or `out`. `amount` is what is left in `unit`, null for a plan window (`percent`). `even` is the share that would be left at an even pace since the period began. A service that refuses calls for want of credit has 0 left, whatever was counted. A rate limit nothing has touched is left out. A `derived` limit is always `ok`; when `overuse` is over 0 show it as a minus percent, `0.4` as -40% |
+| `balance` | `{amount, unit}` when there is credit left that no limit already says, else null |
+| `figure`, `setup` | the service's own, above. List a service with a `setup` even when it is not `active` |
+| `models` | `[{model, calls, tokens, cost, cost_state}]`, most first. `model` is null for cost no model explains |
+| `unplaced` | the part of `cost` that no hour or day of the chart explains |
+
+`total` is `{cost, cost_state, plan_month, plan_unknown, tokens, calls}` over the active services. `plan_month`
+is the flat plans beside the cost, never added to it, and `plan_unknown` says one of them has no price set.
+
+`chart` is `{step, start, end, points, unplaced}`: what each `hour` of today (`days=1`) or each `day` used,
+never a running total. A point is `{at, cost, tokens, unpriced}`: `at` is when the hour or day starts, `cost` and
+`tokens` are `{<service id>: value}` with only what was used, and `unpriced` names the services with a call in it
+that has no known cost. `start` and `end` bound the axis; today's hours stop at the one still running.
+
+`POST /v1/usage {"service", "model", "unit", "units", "origin", "ok", "failure", "tokens_in", "tokens_out", "cost"}` records one call made outside
 the hub, like the voice at the desk: `service` is one of the ids above, `unit` one of `calls`,
-`tokens`, `seconds`, `characters` or `bytes` (Fish Audio, priced at its list price). `failure` `"credits"` says the provider refused the call because
+`tokens`, `seconds`, `characters` or `bytes` (Fish Audio, priced at its list price). `cost` is what the provider said the call cost in USD, kept for a call
+that went through when the hub has no list price of its own for it. `failure` `"credits"` says the provider refused the call because
 the plan ran out, which marks the service out (above) and wakes the spend watch.
 
 Cartesia's month runs from the plan's renewal day, `usage.cartesia.renews_day` (the calendar month
 when it is empty), against `usage.cartesia.monthly_credits`. With an admin key in
 `usage.cartesia.admin_key` the credits come from Cartesia's own `GET /usage/credits`; without one the
 hub counts one credit per character of every line that went through, at the desk, on the phone, in
-voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for ten minutes
+voice notes and in Milim's voice. While Cartesia is out, the hub and the desk skip it for six hours
 at a time: the phone and Telegram get text, the desk falls back to piper when it is installed.
 
-Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro list price. Its limit is the
-wallet's credit against what was topped up when the key may read the wallet, else the key's own spend
-limit; `balance` is the credit left. An empty wallet or a 402 marks it out, and his voice moves to the
-next one in `tts.order` (`falls_back: true`).
+Fish Audio (docs/voice.md) counts UTF-8 bytes, the unit it bills, at the S3 Pro list price. Its limit and
+`balance` come from the wallet alone, which the key reads only with Fish's `billing:read` permission.
+Without it the card shows no figure and `setup` says how to add it. An empty wallet or a 402 marks it
+out, and his voice moves to the next one in `tts.order` (`falls_back: true`).
+
+`usage.fish.credit_start` (USD put in first) still keeps an estimate while the wallet cannot be read,
+and `usage.fish.topup_at` and `usage.fish.topup_adds` still say when an account tops itself up and by
+how much. The estimate and the key's own spend limit are in `watch`: the spend watch warns from them,
+and no client shows them. `usage.openrouter.topup_at` and `usage.openrouter.topup_adds` do the same as
+Fish's for OpenRouter, which reports its own credit; its bar is then measured against the last top-up.
+All are empty by default. OpenRouter's `GET /credits` needs a management key, which goes in
+`usage.openrouter.management_key` when the ordinary key may not read it.
+
+### Setup problems
+
+`setup.code` is `no_key`, `key_refused`, `no_permission` or `unreachable`. `message` is one line,
+`steps` what to do about it (empty for an outage) and `link` the provider's page, `{label, url}` or
+null. The hub words them (hub/usagesetup.py) and a client only draws them. No part of a key is ever in
+them. An outage or a timeout is `unreachable` and keeps the last live figure with its age in `checked`,
+also across a restart; it never says a permission is missing.
+
+`POST /v1/usage/check/{service}` reads that provider again at once. 404 for a service that does not exist.
+
+### Setting what is left
+
+Cartesia without its admin key is only an estimate, so what is left can be set by hand.
+`PUT /v1/usage/left/cartesia {"value": <number, 0 or more>}` keeps it from now and the estimate goes on
+from there until the billing period ends. `DELETE /v1/usage/left/cartesia` goes back to the hub's own
+count. Both answer 409 while the figure is live, 404 for a service it cannot be set for and 400 or 422
+for a bad value, and need the same token as other settings writes.
 
 The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 Marcus once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
@@ -1150,7 +1495,9 @@ keeps the last list it had.
 `GET /v1/app/release` (device token) is how the phone app learns of a new build. It reads the
 newest published `app-vX.Y.Z` release of this repo that has an `.apk` asset, with the same GitHub
 access, cache and failure rules as the desktop feed, and answers `{"release", "checked", "ok"}`
-with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null. The
+with `release` as `{tag, version, name, notes, published, apk: {name, size}}` or null, and `changes`,
+`[{version, lines}]` newest first: the one-liners under "## What changed" in each release's notes, so a
+phone that skipped versions can show them all. The
 phone downloads the APK from the hub with `GET /v1/app/apk/<tag>` (device token): the hub fetches
 it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/app-releases/`,
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release
@@ -1200,6 +1547,11 @@ deleted.
 | `source` | `t3:<thread id>` for a watched thread, `tool` for an `update_task` card |
 | `ask` | on a `waiting` card, what it waits on Marcus for, else null: `{kind, id, header, question, options, multi, more}`. `kind` is `question` or `approval`; `id` is the T3 request id, or empty; `options` holds up to four `{label, description, recommended}`, at most one recommended; `more` counts the questions waiting behind this one, so a client shows them one at a time. An approval has no options: it is answered in T3 |
 
+`POST /v1/tasks/{id}/dismiss` lets a waiting card go with a tap, with no message and no turn, and answers
+`{"task": ...}`. A held thread is settled in T3 the way Let it go does, any other card is done. 404 for an
+unknown card, 409 when it no longer waits or only T3 can answer it, 423 from a locked desktop. An `ask`
+option that does this carries `"dismiss": true`.
+
 `POST /v1/tasks/{id}/seen` marks a card seen, which also moves `updated_at`, and answers `{"task": ...}`, or 404. Marking a card that is already seen changes nothing and sends no event. `POST /v1/tasks`
 creates or updates a card with any of the fields above plus `id`; it takes the hub token only, and
 is how the MCP server's `update_task` and `watch_t3_thread` reach the hub so the event goes out at
@@ -1208,9 +1560,12 @@ once.
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
 message, only when a watched thread waits on Marcus, fails, or is partner work that finished.
 
-The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). When only
+The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). It asks
+GitHub about an open pull request itself, so a thread that stopped, or waits on a pull request watch
+that never fires, is messaged once the checks have failed, the branch conflicts, or it is green and
+unmerged: three times at most, then it asks. When only
 Marcus can say how it ends, the thread's card goes back to `waiting` with the hub's own question in
-`ask`: merge the pull request, resume a failed or stopped run, finish work that stayed undone for a
+`ask`: merge the pull request, try a red or conflicting one again, resume a failed or stopped run, finish work that stayed undone for a
 week, or keep checking a machine that stopped answering, each with `Let it go` beside it. Its `id`
 starts with `finish-`, and a new id means it is asked anew. The apps answer it as they answer any
 card, with a line in the main conversation (`About "<title>": <label>`); the hub recognises the tap,
@@ -1305,6 +1660,7 @@ it does not know, so adding a kind never breaks an older client.
 | `sets` | `title, gap_min, current, last, today, sets_today, recent, defaults, library` | the Workout room's logger, drawn by `app/` only (other clients skip it). `current` is the open session or null, `{id, exercise, name, timed, sets: [reps], at, open, suggest}`; `today` holds today's sessions newest first in the same shape; `last` is `{exercise, name, did, timed}` for the exercise logged last anywhere; `recent`, `defaults` and `library` are `[{id, name, group, timed}]`, the library also with `aliases` for search. A log posts `POST /v1/act` with module `workout` and action `set` (`{exercise?, did}`), `sets` (`{exercise?, reps: [n, ...]}`) or `close` (`{}`); an exercise left out goes on the open session, then the last one logged |
 | `groceries` | `title, need, got, home, often` | the Groceries room's list, drawn by `app/` only (other clients show the `list` blocks beside it). `need` is what is to buy, `got` what he ticked in the shop, `home` what is bought and not yet used, each `[{id, name}]`; `often` is `[{name, times}]`, what he bought at least twice in 120 days and is not on the list, leaving out what he threw out at least twice and more often than he used it. A tap posts `POST /v1/act` with module `groceries` and action `add` (`{name}`), `bought`, `unbought`, `remove`, `used` or `tossed` (`{id}`), or `clear` (`{}`, every ticked row goes home) |
 | `taste` | `title, owner, stances, categories, people: [{person, key, own, groups: [{category, entries: [{id, item, context, stance, note, certainty, aspiration, source, updated}]}]}]` | the Taste room's profile, drawn by `app/` only (other clients show the `list` blocks beside it, one per person). `own` marks the owner's own entries. `stance` is `love`, `like`, `neutral`, `dislike`, `hate` or `avoid`; `certainty` `high`, `medium` (guessed) or `low` (second hand); `aspiration` `toward`, `away` or empty. A tap posts `POST /v1/act` with module `taste` and action `add` (`{item, stance, category?, person?, context?, note?, aspiration?}`), `update` (`{id, ...}` the fields to change, `aspiration` `none` clears it) or `remove` (`{id}`) |
+| `calendar` | `title, today, kinds: {id: name}, entries: [{id, kind, title, day, until, at, ref, note, unconfirmed}], study: {plans: [{id, name, real, degree, note, totals, warnings, terms: [{key, name, number, first, last, now, ects, courses}], loose, owed, optional}]}` | the Calendar room, drawn by `app/` only (other clients show the `list` blocks beside it). Days are `YYYY-MM-DD`, `until` and `at` (`HH:MM`) empty when there is none. `plans` holds the real plan first (`id` 0) and then every what-if; `loose` are results with no term noted, `owed` what still needs a term, `optional` electives. A course is `{key, code, name, ects, runs, state, term, period, grade, tries, optional, unconfirmed, note, warning}`, `state` one of `passed`, `failed`, `enrolled`, `planned`, `unplaced`. It takes no taps. The sums are explained in docs/calendar.md |
 | `goal` | `title, value, max, caption?, icon?, badges: [{icon, label}], updated?: {age, at, every}, stale?` | the section's main number as a ring, with short facts beside it |
 | `stats` | `items: [{label, value, unit?, icon?, open?}]`, `title?`, `caption?` | a row of number tiles; `open` names a module whose section a tap opens |
 | `progress` | `label, value, max, caption?, icon?` | one bar towards a goal |
@@ -1319,7 +1675,8 @@ it does not know, so adding a kind never breaks an older client.
 | `notice` | `text, title?, tone?, retry?, setup?` | a line for missing data. `tone` `fail` means a source is down: draw it as a failure. `retry` offers a Try again button that posts `POST /v1/act` with this block's `module` and the action `retry`, which makes the module forget what it cached and read its source again. `setup` means nothing is configured yet, so there is nothing to retry. `title` names the card the notice stands in for. With `state` (`waiting`, `unreadable` or `quiet`) a client with room draws `title` and `text` as an empty state with Diablo, and `retry` becomes its Check again button |
 | `asks` | `title, empty, items: [{id, title, detail, from, status, note, when, actions: [{label, primary, act}]}]` | requests from another agent, or replies that wait for a word, each with its own buttons; `empty` is the line to show when there are none. Button labels are verbs (Allow, Deny, Send it, Do not send, Let it continue, Stop it, Always allow this) and never carry the request id; `id` is for the tap's args only |
 | `thread` | `title, us, them, empty, items: [{side: us\|them, who, subject, text, when, auto?}]` | the mail between Diablo and another agent as a conversation, oldest first |
-| `readout`, `code`, `table`, `places`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang` |
+| `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about |
+| `places` | `title?, origin?: {lat, lon, label?}, places: [{name, lat?, lon?, address?, kind_label?, note?, price?, hours?, url?, maps_url, distance_m?, walk_min?}]` | where to go, drawn as one map with a card per place, tied together (hub/places.py). The brain gives `name` and, for a pin, `lat` and `lon`; `note` is one line on why it fits, `price` a rough cost, `hours` how long it is open, `url` the place's own https page. `origin` is where he is or where he asked about: the map draws a you are here pin and the hub fills `distance_m` and `walk_min` (a walk at 80 m a minute with a quarter added for corners). The hub always adds `maps_url`, a Google Maps search link (name and address, else coordinates, else name). At most 12 places, a place without a name is dropped, and an object with none left is refused. Older objects with only `name, lat, lon, address, kind_label` still draw, the clients making the link themselves. Clients draw numbered pins on dark map tiles and a card per place, a carousel under the map when narrow and a list beside it when wide; Telegram gets the same as one text message with a link per place (`hub/places.py text_html`) |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
 | `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in Copenhagen time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |

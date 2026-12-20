@@ -1,0 +1,49 @@
+{
+ "fits": {
+  "long with": {
+   "base": 0.1768,
+   "last": 0.3712,
+   "spread": 0.2446
+  },
+  "long with few": {
+   "base": 0.278,
+   "last": 0.278,
+   "spread": 0.2829
+  },
+  "long without": {
+   "base": -0.5145,
+   "last": 0.3518,
+   "spread": 0.4146
+  },
+  "long without few": {
+   "base": 0.0172,
+   "last": 0.0172,
+   "spread": 0.2428
+  },
+  "nasal with": {
+   "base": 0.3471,
+   "last": 0.1562,
+   "spread": 0.2314
+  },
+  "nasal with few": {
+   "base": 0.2638,
+   "last": 0.2638,
+   "spread": 0.2315
+  },
+  "stop with": {
+   "base": 0.3068,
+   "last": -0.0328,
+   "spread": 0.3075
+  },
+  "stop without": {
+   "base": -0.3496,
+   "last": 0.1414,
+   "spread": 0.3308
+  },
+  "stop without few": {
+   "base": -0.025,
+   "last": -0.025,
+   "spread": 0.2767
+  }
+ }
+}

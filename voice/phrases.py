@@ -6,6 +6,7 @@ fetched once per voice and kept on disk. A new voice id on the hub gets its own
 folder, so switching voices regenerates the set instead of playing the old one.
 """
 
+import contextlib
 import json
 import os
 import random
@@ -262,8 +263,9 @@ def watch(live_settings_fn, speaker, log, sleep=time.sleep, stop=None):
     while True:
         try:
             live = live_settings_fn()
-            for persona in personas.PERSONAS:
-                ensure(personas.voiced(live, persona), speaker, log)
+            with getattr(speaker, "in_advance", contextlib.nullcontext)():
+                for persona in personas.PERSONAS:
+                    ensure(personas.voiced(live, persona), speaker, log)
         except Exception:
             log.exception("phrase bank refresh failed")
         if stop is not None and stop.is_set():

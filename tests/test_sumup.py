@@ -8,7 +8,7 @@ from hub import personas, sumup
 
 
 class TestSumUp(unittest.TestCase):
-    def test_haiku_gets_the_answer_and_what_was_said(self):
+    def test_opus_gets_the_answer_and_what_was_said(self):
         seen = []
 
         async def ask(text):
@@ -18,7 +18,7 @@ class TestSumUp(unittest.TestCase):
         with mock.patch.object(sumup.quick(personas.DIABLO), "ask", side_effect=ask):
             found = asyncio.run(sumup.sum_up("The long answer.", "The first line."))
         self.assertEqual(found["say"], "That ran long, sir. Two things. Shall I read it all, or open the chat?")
-        self.assertEqual(found["via"], "haiku")
+        self.assertEqual(found["via"], "opus")
         self.assertIn("The long answer.", seen[0])
         self.assertIn("Already said aloud:\nThe first line.", seen[0])
 

@@ -10,6 +10,7 @@ sets of one session, and a close line ends a session early. The formats are in p
 import datetime as dt
 import json
 import os
+import re
 import socket
 import statistics
 import time
@@ -42,8 +43,10 @@ SESSION_SETS = 3
 DAY_END_H = 3
 SET_SPACING_S = 90
 LOG_TAIL = 256 * 1024
+LOG_WHOLE = 8 * 1024 * 1024
+MAX_DAYS = 400
 PLAN_GROUPS = ("push", "legs", "pull", "core")
-PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "lying leg raises"}
+PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "dip bar knee raises"}
 PLAN_TASK = "Plan Marcus's next"
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_TYPES = ("push", "pull", "legs", "core", "planche", "lever", "full", "climbing", "gym", "rest")
@@ -95,7 +98,7 @@ TOOLS = [
             "kind session logs training like climbing, bouldering, gym, or running with minutes and effort. "
             "kind hurt / healed records a sore muscle or tendon (pass where like 'left finger pulley' or 'right medial elbow', "
             "or spots as [[name, side, kind]]) so pushup protects it automatically. "
-            "kind rest / resume_day marks today as a guilt-free rest day or clears it. "
+            "kind rest / resume_day marks today as a guilt-free rest day or clears it. pushup on his desktop keeps the log: never edit its files, log through this tool. "
             "Say what you logged in one short line."
         ),
         "inputSchema": {
@@ -128,7 +131,8 @@ TOOLS = [
         "description": (
             "Run the workout card on his desktop while it is up, for when he is on the floor away from the keyboard: "
             "start (the hold timer now), countdown (10 seconds to get into position, then the hold), pause, resume, "
-            "stop (ends the hold and logs it), snooze (puts the card away for minutes, default 5, and brings it back). "
+            "stop (ends the hold and logs it), snooze (puts the card away for minutes, default 5, and brings it back), "
+            "remove (takes the exercise on the card off his list), undo (puts the last removed one back). "
             "Short spoken commands like 'start the timer' or 'snooze this' usually run before a turn; use this for the rest. "
             "Say the result in a few words."
         ),
@@ -145,7 +149,7 @@ TOOLS = [
         "name": "workout_stats",
         "description": (
             "Marcus's training right now: today's scheduled day focus and why, active goals, home gear, "
-            "muscle and tendon recovery status, active muscle/tendon pain spots, the open session, today's sets "
+            "the muscles and tendons he said hurt, the open session, today's sets "
             "with weights, streak, and last seven days. Answer with the short facts he asked about."
         ),
         "inputSchema": {"type": "object", "properties": {}},
@@ -161,16 +165,26 @@ TOOLS = [
     {
         "name": "workout_config",
         "description": (
-            "View or update Marcus's weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
+            "View or change the exercises on his list, and his other training settings. The list rotates: each day takes one exercise "
+            "from each family on it. Push-ups, dips, rows, legs and core come every day and which exercise of the family it is changes from day "
+            "to day, the one done least recently next and the plain one more often than the odd ones. Calves, planche, lever, arms and cardio "
+            "come about every other day. A weekday his split narrows to one area only takes that area's families. An exercise he adds joins its family's turns; removing one takes it out of them. add and "
+            "remove take exercise names; remove ['this'] takes off the one on the card that is up now. Call it with nothing to read the "
+            "list by family and the settings. "
+            "Also his weekly day split (mon..sun -> push, pull, legs, core, planche, lever, full, climbing, gym, rest), "
             "his training goals (planche, front_lever, core, climbing, physique, legs, flexibility), "
-            "and his home gear (chair, table, bar, chairs, parallettes, gym). Synced to pushup through the inbox."
+            "his home gear (chair, table, bar, chairs, parallettes, gym), and the earliest time of day a workout card "
+            "comes up by itself. Synced to pushup through the inbox."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "add": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to put on his list"},
+                "remove": {"type": "array", "items": {"type": "string"}, "description": "exercises or stretches to take off it; 'this' is the one on the card"},
                 "split": {"type": "object", "description": "partial or full map of weekday (mon..sun) to focus (push, pull, legs, core, planche, lever, full, climbing, gym, rest)"},
                 "goals": {"type": "array", "items": {"type": "string"}, "description": "list of active goals"},
                 "gear": {"type": "array", "items": {"type": "string"}, "description": "list of gear available at home"},
+                "earliest": {"type": "string", "description": "no card by itself before this time of day, 24 hour HH:MM"},
             },
         },
     },
@@ -178,8 +192,8 @@ TOOLS = [
         "name": "workout_plan",
         "description": (
             "Show or schedule his workout plan ('show me the workout plan'): short sessions spread through the day "
-            "inside his training window, taking the moves pushup planned from his weekly split, gear and sore spots "
-            "(a full body split means every day draws from the whole list), sized from his recent sets. Rest days "
+            "inside his training window, taking the moves pushup planned from his weekly split, gear and what he said hurts, "
+            "one from each family that day and the ones not done yet today first, sized from his recent sets. Rest days "
             "come from the split. Without schedule it only proposes the plan; tell him in a line or two. With schedule true, "
             "after he agrees, each slot is set as a reminder through add_reminder, plus one task at the end that "
             "plans the next stretch, so they survive restarts. Never use session cron jobs for this."
@@ -217,12 +231,11 @@ def custom_file():
 
 
 def _sync_custom():
-    exercises.CUSTOM_BY_ID.clear()
     try:
         path = custom_file()
     except Exception:
-        return
-    exercises.load_custom(path)
+        path = None
+    exercises.swap_custom(path)
 
 
 def _number(key, default, low, high):
@@ -293,33 +306,45 @@ def pending(since, lines=None):
 _tail_cache = {"key": None, "lines": []}
 
 
+_whole_cache = {"key": None, "lines": []}
+
+
 def log_tail():
     """The newest part of pushup's own log, for recent exercises, set sizes and the desktop's
     sessions. Read only, and read again only when the file changed."""
+    return _read_log(_tail_cache, LOG_TAIL)
+
+
+def whole_log():
+    """pushup's log far enough back for the history, years of it."""
+    return _read_log(_whole_cache, LOG_WHOLE)
+
+
+def _read_log(cache, limit):
     path = state_dir() / "log.jsonl"
     try:
         stat = path.stat()
     except OSError:
         return []
     key = (str(path), stat.st_mtime_ns, stat.st_size)
-    if _tail_cache["key"] == key:
-        return list(_tail_cache["lines"])
-    lines = _read_tail(path)
-    _tail_cache.update(key=key, lines=lines)
+    if cache["key"] == key:
+        return list(cache["lines"])
+    lines = _read_tail(path, limit)
+    cache.update(key=key, lines=lines)
     return list(lines)
 
 
-def _read_tail(path):
+def _read_tail(path, limit=LOG_TAIL):
     try:
         with open(path, "rb") as handle:
             handle.seek(0, os.SEEK_END)
             size = handle.tell()
-            handle.seek(max(0, size - LOG_TAIL))
+            handle.seek(max(0, size - limit))
             raw = handle.read().decode("utf-8", "replace")
     except OSError:
         return []
     lines = raw.splitlines()
-    if size > LOG_TAIL and lines:
+    if size > limit and lines:
         lines = lines[1:]
     out = []
     for line in lines:
@@ -393,6 +418,11 @@ def current(lines, now):
     if session["closed"] or now - max(session["end"], session.get("rest_until", 0)) > gap_s():
         return None
     return session
+
+
+def training(now=None):
+    """Whether a session is open right now, for hub/packs.py."""
+    return current(inbox_lines(), time.time() if now is None else now) is not None
 
 
 def last_exercise(lines, data, tail=None):
@@ -545,9 +575,13 @@ def pick_exercise(raw, lines, data, now, arguments=None):
     text = " ".join(str(raw or "").split())
     if text and not exercises.is_deictic(text):
         ident = exercises.resolve(text)
-        if ident:
-            return ident, False
         args = arguments or {}
+        if ident:
+            told = {key: args[key] for key in ("group", "timed", "muscles", "tendons", "point") if args.get(key) is not None}
+            known = exercises.entry(ident) or {}
+            if told and known.get("custom"):
+                exercises.register_custom(known["name"], path=custom_file(), **{**{k: known.get(k) for k in ("group", "timed", "muscles", "tendons", "point")}, **told})
+            return ident, False
         created = exercises.register_custom(
             text,
             path=custom_file(),
@@ -654,6 +688,8 @@ def entries_for(arguments, now, lines=None, data=None, source="diablo"):
                 entry["tendons"] = meta["tendons"]
             if meta.get("point"):
                 entry["point"] = meta["point"]
+            if meta.get("group"):
+                entry["group"] = meta["group"]
             entry["timed"] = bool(meta.get("timed"))
             if created and index == 0:
                 entry["added_custom"] = True
@@ -706,6 +742,9 @@ def logged_text(entries, lines_after, now):
     w = format_weight(first.get("weight_kg"), first.get("weight_kind"))
     w_part = f" @ {w}" if w else ""
     added = " (added to your exercise library)" if first.get("added_custom") else ""
+    if added and not first.get("muscles") and not first.get("group"):
+        added = (" (added to your exercise library, but its name does not say what it works, so it counts for no muscle: "
+                 "ask him, or pass group and muscles on the next set)")
     if len(entries) == 1:
         said = f"logged set {first['set_no']} of {name.lower()}: {first['did']}{' s' if session and session['timed'] else ''}{w_part}{added}"
     else:
@@ -725,6 +764,12 @@ def night(ts, data=None):
     if end_h < DAY_ROLL_H:
         return end_h <= hour < DAY_ROLL_H
     return hour >= end_h or hour < DAY_ROLL_H
+
+
+def clock_text(value):
+    """A time of day as HH:MM, or None when it isn't one."""
+    m = re.fullmatch(r"(\d{1,2})(?::([0-5]\d))?", str(value).strip())
+    return f"{int(m[1]):02d}:{m[2] or '00'}" if m and int(m[1]) < 24 else None
 
 
 def _rest_minutes(arguments):
@@ -815,12 +860,18 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
     span = (end.hour * 60 + end.minute) - (begin.hour * 60 + begin.minute)
     if span < 60:
         begin, span = dt.time(10), 600
+    count = per_day
+    earliest = dt.time.fromisoformat(clock_text((overview() or {}).get("earliest")) or "00:00")
+    if earliest > begin:
+        first = earliest.hour * 60 + earliest.minute
+        span = min(max(60, begin.hour * 60 + begin.minute + span - first), max(0, 1425 - first))
+        begin, count = earliest, max(1, min(per_day, span // 60))
     week = (overview() or {}).get("plan", {}).get("week")
     week = week if isinstance(week, dict) else {}
     have = recent(lines, tail, limit=20)
     choices = {group: [e["id"] for e in have if e["group"] == group][:2] or [PLAN_DEFAULT[group]] for group in PLAN_GROUPS}
     turns = {group: 0 for group in PLAN_GROUPS}
-    slots, order = [], 0
+    slots, order, planned_times, last = [], 0, {}, None
     for offset in range(days):
         day = now_dt.date() + dt.timedelta(days=offset)
         planned = week.get(day.isoformat())
@@ -831,15 +882,15 @@ def plan_slots(now=None, days=7, per_day=None, lines=None, tail=None):
         timed_moves = set((planned or {}).get("timed") or [])
         if not planned and WEEKDAYS[day.weekday()] == rest:
             continue
-        turn = offset * per_day
-        for index in range(per_day):
-            minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / per_day / 15) * 15
+        for index in range(count):
+            minute = begin.hour * 60 + begin.minute + round(span * (index + 0.5) / count / 15) * 15
             at = dt.datetime.combine(day, dt.time(minute // 60 % 24, minute % 60))
             if at < now_dt + dt.timedelta(minutes=30):
                 continue
             if moves:
-                move = moves[turn % len(moves)]
-                turn += 1
+                move = min(moves, key=lambda m: (m == last, planned_times.get(m, 0)))
+                planned_times[move] = planned_times.get(move, 0) + 1
+                last = move
                 ident = exercises.resolve(move) or move
                 info = dict(exercises.entry(ident) or {"name": exercises.name_of(move), "group": "full"})
                 info["timed"] = move in timed_moves
@@ -919,10 +970,94 @@ def exercises_text(query):
     return "recent: " + (", ".join(e["name"] for e in have) or "none yet") + "\ndefaults: " + ", ".join(e["name"] for e in defaults)
 
 
-def config_update(arguments, now=None):
+def listed_names(names):
+    return ", ".join(exercises.name_of(name) for name in names)
+
+
+def by_family(plan_data):
+    """His list by the family each exercise takes turns in, as pushup sorted it: {family: [names]}."""
+    out = {}
+    for row in plan_data.get("list") or []:
+        out.setdefault(row.get("family") or row.get("group") or "other", []).append(row.get("id"))
+    return out
+
+
+def how_often(family, plan_data):
+    if set((plan_data.get("split") or {}).values()) - {"full", "rest", "climbing", "gym"}:
+        return "on the days his split has it"
+    return "every day" if family in (plan_data.get("daily_families") or []) else "about every other day"
+
+
+def family_turns(name, plan_data, gone=(), new=()):
+    """Where an added exercise lands, in words. None for a stretch, or before pushup synced its families."""
+    known = plan_data.get("families") or {}
+    family = known.get(name)
+    if not family:
+        return None
+    with_it = [*by_family(plan_data).get(family, []), *(n for n in new if known.get(n) == family)]
+    others = [n for n in dict.fromkeys(with_it) if n != name and n not in gone]
+    often = how_often(family, plan_data)
+    return (f"{exercises.name_of(name)} takes turns with {listed_names(others)}, one of them {often}" if others
+            else f"{exercises.name_of(name)} comes up {often}")
+
+
+def wanted_moves(args, key, stretches=()):
+    """The moves and stretches named under add or remove, as pushup calls them."""
+    out, known = [], {exercises.squash(name): name for name in stretches}
+    for raw in args.get(key) or []:
+        stretch = known.get(exercises.squash(raw)) or known.get(exercises.squash(re.sub(r"\s+stretch$", "", str(raw), flags=re.I)))
+        if stretch:
+            out.append(stretch)
+            continue
+        ident = exercises.resolve(raw)
+        if not ident:
+            near = exercises.closest(raw)
+            raise ValueError(f"no exercise called {raw!r}" + (f"; closest: {', '.join(near)}" if near else ""))
+        out.append(exercises.stored(ident))
+    return list(dict.fromkeys(out))
+
+
+def list_change(args, plan_data, run=None):
+    """What add and remove come to: (the moves to write down for pushup, the lines to say). A move on the card that is
+    up is taken off there, so the card moves on and can undo it. The synced list can be minutes old, so it only words
+    the answer: every named move is written down, and pushup ignores what changes nothing."""
+    if any(not isinstance(args.get(key) or [], list) for key in ("add", "remove")):
+        raise ValueError("add and remove take lists of exercise names")
+    said, remove = [], [name for name in args.get("remove") or [] if not exercises.is_deictic(name)]
+    this = len(remove) < len(args.get("remove") or [])
+    stretches = plan_data.get("stretch_names") or plan_data.get("stretches") or []
+    payload = {"add": wanted_moves(args, "add", stretches), "remove": wanted_moves({"remove": remove}, "remove", stretches)}
+    up = desk_card(run) if this or payload["remove"] else None
+    showing = (up or {}).get("exercise")
+    if this and not showing:
+        raise ValueError("no card is up, so name the exercise to remove")
+    if showing and (this or showing in payload["remove"]):
+        answer = card_command("remove", run=run)
+        if answer.get("said") in ("removed", "last_one", "no_move"):
+            said.append(answer["say"])
+            payload["remove"] = [name for name in payload["remove"] if name != showing]
+        elif showing not in payload["remove"]:
+            payload["remove"].append(showing)
+    mine = [e.get("id") for e in plan_data.get("list") or []]
+    both = [*mine, *(plan_data.get("stretches") or [])]
+    if mine:
+        absent = [name for name in payload["remove"] if name not in both]
+        there = [name for name in payload["add"] if name in both]
+        said += [f"not on the list at the last sync: {listed_names(absent)}"] if absent else []
+        said += [f"already on the list at the last sync: {listed_names(there)}"] if there else []
+        if payload["remove"] and not payload["add"] and not set(mine) - set(payload["remove"]):
+            raise ValueError("at least one exercise has to stay on the list")
+    said += [joins for name in payload["add"] if name not in both and (joins := family_turns(name, plan_data, payload["remove"], payload["add"]))]
+    needs = plan_data.get("needs") or {}
+    said += [f"{exercises.name_of(name)} needs {needs[name]} before it comes up" for name in payload["add"] if name in needs]
+    return {key: names for key, names in payload.items() if names}, said
+
+
+def config_update(arguments, now=None, run=None):
     now = time.time() if now is None else now
     args = arguments or {}
-    payload = {}
+    payload, said = {}, []
+    changing = bool(args.get("add") or args.get("remove"))
     if isinstance(args.get("split"), dict) and args["split"]:
         clean = {}
         for k, v in args["split"].items():
@@ -944,17 +1079,35 @@ def config_update(arguments, now=None):
         if bad:
             raise ValueError(f"unknown gear {bad}; pick from {', '.join(VALID_GEAR)}")
         payload["gear"] = [str(g).strip().lower() for g in args["gear"]]
+    if args.get("earliest") not in (None, ""):
+        payload["earliest"] = clock_text(args["earliest"])
+        if not payload["earliest"]:
+            raise ValueError(f"earliest must be a time like 12:00, not {args['earliest']!r}")
+    if changing:
+        moves, said = list_change(args, (overview() or {}).get("plan") or {}, run)
+        payload.update(moves)
+        if not payload:
+            return "; ".join(said)
     if not payload:
         plan_data = (overview() or {}).get("plan") or {}
         if not plan_data:
-            return "no workout config synced yet; pass split, goals, or gear to set them"
+            return "no workout config synced yet; pass add, remove, split, goals, gear, or earliest to set them"
         lines = []
+        if plan_data.get("list"):
+            blocked = [f"{exercises.name_of(e.get('id'))} ({e['needs']})" for e in plan_data["list"] if e.get("needs")]
+            lines.append(f"{len(plan_data['list'])} exercises on the list, one from each family on its day:")
+            lines += [f"{family}, {how_often(family, plan_data)}: {listed_names(names)}" for family, names in by_family(plan_data).items()]
+            lines += ["missing gear: " + ", ".join(blocked)] if blocked else []
+        if plan_data.get("stretches"):
+            lines.append("stretches: " + listed_names(plan_data["stretches"]))
         if plan_data.get("split"):
             lines.append("split: " + ", ".join(f"{d}={plan_data['split'].get(d, '?')}" for d in WEEKDAYS))
         if plan_data.get("goals"):
             lines.append("goals: " + ", ".join(plan_data["goals"]))
         if "gear" in plan_data:
             lines.append("gear: " + (", ".join(plan_data["gear"]) or "floor and wall only"))
+        if (overview() or {}).get("earliest"):
+            lines.append("no card by itself before: " + overview()["earliest"])
         return "\n".join(lines) or "no workout config set yet"
     entry = _base(now, now, "diablo")
     entry.update(result="config", **payload)
@@ -963,13 +1116,19 @@ def config_update(arguments, now=None):
     with open(path, "a") as handle:
         handle.write(json.dumps(entry) + "\n")
     summary_parts = []
+    if "add" in payload:
+        summary_parts.append("added " + listed_names(payload["add"]))
+    if "remove" in payload:
+        summary_parts.append("removed " + listed_names(payload["remove"]))
     if "split" in payload:
         summary_parts.append("split " + ", ".join(f"{k}={v}" for k, v in payload["split"].items()))
     if "goals" in payload:
         summary_parts.append("goals " + ", ".join(payload["goals"]))
     if "gear" in payload:
         summary_parts.append("gear " + (", ".join(payload["gear"]) or "none"))
-    return "updated workout config (" + "; ".join(summary_parts) + "); pushup applies it on next sync"
+    if "earliest" in payload:
+        summary_parts.append("no card by itself before " + payload["earliest"])
+    return "; ".join(["updated workout config (" + "; ".join(summary_parts) + "); pushup applies it on next sync", *said])
 
 
 def day_of(ts):
@@ -992,6 +1151,79 @@ def day_name(date, today):
     if gap == 1:
         return "Yesterday"
     return f"{day.strftime('%a')} {day.day} {day.strftime('%b')}"
+
+
+def day_moves(sets):
+    """One day's sets by exercise, in the order he first did them."""
+    moves = {}
+    for entry in sets:
+        ident = exercises.resolve(entry["exercise"])
+        known = exercises.entry(ident) if ident else None
+        key = ident or exercises.clean_id(entry["exercise"])
+        move = moves.setdefault(key, {
+            "id": key, "name": exercises.name_of(entry["exercise"]), "group": (known or {}).get("group") or "other",
+            "timed": bool(known and known.get("timed")), "sets": [], "kg": [], "kinds": []})
+        weight = entry.get("weight_kg")
+        heavy = isinstance(weight, (int, float)) and not isinstance(weight, bool) and weight > 0
+        move["sets"].append(entry["did"])
+        move["kg"].append(round(float(weight), 2) if heavy else None)
+        move["kinds"].append((entry.get("weight_kind") or "total") if heavy else None)
+    return [move if any(move["kg"]) else {k: v for k, v in move.items() if k not in ("kg", "kinds")} for move in moves.values()]
+
+
+def trainings(lines, log, now):
+    """Every training logged as a whole (climbing, a run), oldest first. A day's activity that pushup's own
+    log has is not read from the inbox too, as pushup counts it; two runs in the inbox are two runs."""
+    out, had, seen = [], set(), set()
+    for mine, entry in [*((True, e) for e in log), *((False, e) for e in lines)]:
+        minutes = entry.get("minutes")
+        if entry.get("result") != "session" or entry["ts"] > now or isinstance(minutes, bool) or not isinstance(minutes, (int, float)):
+            continue
+        day = day_of(entry["ts"])
+        what = entry.get("label") or entry.get("activity") or "training"
+        key = (day, entry.get("activity"))
+        if entry.get("id") and entry["id"] in seen or not mine and key in had:
+            continue
+        seen.add(entry.get("id"))
+        if mine:
+            had.add(key)
+        out.append({"day": day, "ts": entry["ts"], "what": str(what)[:60], "minutes": int(minutes),
+                    "effort": entry.get("effort") if entry.get("effort") in EFFORTS else None})
+    return sorted(out, key=lambda one: one.pop("ts"))
+
+
+def wanted_days(since, until, today):
+    try:
+        first, last = dt.date.fromisoformat(str(since)), min(dt.date.fromisoformat(str(until)), today)
+    except ValueError:
+        raise ValueError("since and until are dates like 2026-03-10")
+    if (last - first).days >= MAX_DAYS:
+        raise ValueError(f"at most {MAX_DAYS} days at a time")
+    return [(first + dt.timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
+
+
+def days(since, until, now=None):
+    """The history the app draws: a row per training day (07:00 to 07:00) from since to until, rest days
+    included, each with its exercises and their sets and the trainings logged as a whole. first is the first
+    day anything was logged; a day before it is unknown, not a rest day."""
+    now = time.time() if now is None else now
+    _sync_custom()
+    today = day_of(now)
+    asked = wanted_days(since, until, dt.date.fromisoformat(today))
+    lines, log_lines = inbox_lines(), whole_log()
+    by_day, seen = {}, set()
+    for entry in done_sets(lines, log_lines):
+        if entry["ts"] > now or (entry.get("id") and entry["id"] in seen):
+            continue
+        seen.add(entry.get("id"))
+        by_day.setdefault(day_of(entry["ts"]), []).append(entry)
+    whole = {}
+    for one in trainings(lines, log_lines, now):
+        whole.setdefault(one.pop("day"), []).append(one)
+    return {
+        "today": today, "first": min([*by_day, *whole], default=None), "now": now,
+        "days": [{"day": day, "moves": day_moves(by_day.get(day, [])), "trainings": whole.get(day, [])} for day in asked],
+    }
 
 
 def push_ups_today(data, waiting):
@@ -1027,12 +1259,19 @@ def stats_text(data, waiting, lines=(), now=None):
             out.append(line + ".")
             moves = day_plan.get("moves") or [e.get("id") for e in day_plan.get("next_exercises") or []]
             if moves and not day_plan.get("rest") and data.get("day") == day_of(now):
-                out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
+                today_round = day_plan.get("round") or {}
+                if today_round:
+                    whole = len(today_round.get("done") or []) + len(today_round.get("left") or [])
+                    out.append(f"Today's exercises done: {len(today_round.get('done') or [])} of {whole}"
+                               + (f", still to come: {listed_names(today_round['left'])}" if today_round.get("left") else "") + ".")
+                else:
+                    out.append("Moves today: " + ", ".join(exercises.name_of(m) for m in moves[:6] if isinstance(m, str)) + ".")
             if day_plan.get("goals"):
                 out.append("Goals: " + ", ".join(day_plan["goals"]) + ".")
-            if day_plan.get("sore_parts"):
+            guessed = day_plan.get("recovery") != "reported"
+            if guessed and day_plan.get("sore_parts"):
                 out.append("Recovering muscles: " + ", ".join(day_plan["sore_parts"]) + ".")
-            if day_plan.get("sore_tendons"):
+            if guessed and day_plan.get("sore_tendons"):
                 out.append("Recovering tendons: " + ", ".join(day_plan["sore_tendons"]) + ".")
             if day_plan.get("hurting_tendons"):
                 out.append("Protected tendons: " + ", ".join(f"{h['side']} {h['label'].lower()}" for h in day_plan["hurting_tendons"]) + ".")
@@ -1089,7 +1328,7 @@ def desk_card(run=None):
 
 
 def card_command(cmd, minutes=None, run=None):
-    """Send start, countdown, pause, resume, stop or snooze to the desk's card; the answer, with the line to say."""
+    """Send one of cardwords.COMMANDS to the desk's card; the answer, with the line to say."""
     if cmd not in cardwords.COMMANDS:
         raise ValueError(f"no card command {cmd}")
     argv = [cmd]
@@ -1106,7 +1345,7 @@ def card_turn(text, run=None):
     if found is None:
         return None
     answer = card_command(*found, run=run)
-    return None if answer.get("said") in ("no_card", "unreachable") else answer["say"]
+    return None if answer.get("said") in ("no_card", "unreachable", "nothing_undo") else answer["say"]
 
 
 def call(name, arguments):
@@ -1196,7 +1435,7 @@ def _bars(data):
 
 BODY = (
     ("Upper body", ("chest", "shoulders", "triceps", "biceps", "forearms", "traps", "lats")),
-    ("Core", ("abs", "obliques", "lower back", "hip flexors")),
+    ("Core", ("upper abs", "lower abs", "obliques", "lower back", "hip flexors")),
     ("Legs", ("glutes", "quads", "hamstrings", "adductors", "calves")),
 )
 
@@ -1208,7 +1447,7 @@ def day_start(day):
         return None
 
 
-def pace(challenge, extra, now=None, day=None):
+def pace(challenge, extra, now=None, day=None, earliest=None):
     now = time.time() if now is None else now
     done = int(challenge.get("done") or 0) + extra
     target = int(challenge.get("target") or 0)
@@ -1216,6 +1455,11 @@ def pace(challenge, extra, now=None, day=None):
         return "Done for today. Anything more is a bonus."
     deadline = float(challenge.get("deadline") or 0)
     begin = day_start(day) or deadline - 20 * 3600
+    opens = clock_text(earliest)
+    if opens and day_start(day):
+        begin = max(begin, dt.datetime.fromisoformat(f"{day}T{opens}").timestamp())
+    if begin >= deadline:
+        begin = day_start(day) or deadline - 20 * 3600
     if not deadline or now <= begin:
         return f"{max(0, target - done)} to go"
     share = min(1.0, (now - begin) / (deadline - begin))
@@ -1232,6 +1476,8 @@ def muscles(data):
     stretch = week.get("stretch") or {}
     if not work:
         return None
+    # An overview written before the abs were split has one number for both halves.
+    work, stretch = ({**{m: row["abs"] for m in ("upper abs", "lower abs") if "abs" in row}, **row} for row in (work, stretch))
     groups = []
     for name, parts in BODY:
         items = [{"label": part.capitalize(), "work": round(float(work.get(part, 0) or 0), 3),
@@ -1437,7 +1683,7 @@ def panel(section):
         blocks.append({
             "kind": "goal", "title": "Push-ups today", "icon": "dumbbell",
             "value": int(challenge.get("done") or 0) + extra, "max": int(challenge.get("target") or 1),
-            "caption": stale or pace(challenge, extra, day=data.get("day")),
+            "caption": stale or pace(challenge, extra, day=data.get("day"), earliest=data.get("earliest")),
             "updated": updated(data, now), "stale": bool(stale),
             "badges": [
                 {"icon": "flame", "label": f"{streak} day streak"},

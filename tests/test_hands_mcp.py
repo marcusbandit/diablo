@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import db, desktop, devices, lockguard, mcp_server
 
-NAMES = ("desktop_front", "read_window", "find_on_screen", "act_on_desktop")
+NAMES = ("desktop_front", "read_window", "find_on_screen", "act_on_desktop", "computer_audit")
 
 
 class Case(unittest.TestCase):
@@ -61,9 +61,9 @@ class Listing(Case):
         for name in NAMES:
             self.assertIn(name, tools)
         act = tools["act_on_desktop"]
-        self.assertIn("one call", act["description"])
+        self.assertIn("real user input only", act["description"])
         self.assertIn("click_text", act["description"])
-        self.assertIn("never read the window again", act["description"])
+        self.assertIn("recorded input events", act["description"])
         self.assertEqual(act["inputSchema"]["required"], ["steps"])
         kinds = act["inputSchema"]["properties"]["steps"]["items"]["properties"]["do"]["enum"]
         self.assertEqual(set(kinds), {"focus", "click_text", "click", "click_at", "fill", "type", "key", "scroll", "open", "wait"})

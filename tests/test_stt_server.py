@@ -2,7 +2,10 @@ import sys
 import unittest
 import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import quote
 
+import numpy as np
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -48,6 +51,79 @@ def client(made, token="secret"):
 AUTH = {"Authorization": "Bearer secret"}
 
 
+class Said:
+    def __init__(self, text, words=(), avg_logprob=-0.3):
+        self.text, self.words, self.avg_logprob = text, [SimpleNamespace(word=word, start=start, end=end) for word, start, end in words], avg_logprob
+
+
+class TestSkipped(unittest.TestCase):
+    LONG = Said(" And that means the bird.", [(" And", 2.6, 3.0), (" that", 3.0, 3.3), (" means", 3.3, 3.6), (" the", 3.6, 3.7), (" bird.", 3.7, 4.2)])
+
+    def read(self, first, again, pieces=((1.0, 4.2),), english=0.1):
+        calls = []
+
+        class Model:
+            def transcribe(self, audio, **kwargs):
+                calls.append((len(audio) / stt_server.RATE, kwargs["language"]))
+                if len(calls) > 1 and again is None:
+                    raise RuntimeError("out of memory")
+                return iter([first] if len(calls) == 1 else [again]), None
+
+            def detect_language(self, audio):
+                return "", 0.0, [("en", english), ("ja", 1 - english)]
+
+        made = stt_server.Engine(loader=Model, free=lambda: 20000, idle=600, min_free=2500)
+        vad = SimpleNamespace(VadOptions=lambda **_: None, get_speech_timestamps=lambda *_: [
+            {"start": int(start * stt_server.RATE), "end": int(end * stt_server.RATE)} for start, end in pieces])
+        with unittest.mock.patch.dict(sys.modules, {"faster_whisper": SimpleNamespace(vad=vad), "faster_whisper.vad": vad}):
+            return made.read(np.zeros(5 * stt_server.RATE, dtype=np.float32), "What is 鳥?")["text"], calls
+
+    def test_an_opening_the_model_left_out_is_read_again_and_put_back(self):
+        text, calls = self.read(self.LONG, Said("鳥をください。"))
+        self.assertEqual(text, "鳥をください。 And that means the bird.")
+        self.assertEqual([language for _, language in calls], ["en", "ja"])
+        self.assertAlmostEqual(calls[1][0], 2.0, places=1)
+
+    def test_a_phrase_left_out_in_the_middle_goes_in_its_place(self):
+        first = Said(" I see a and it sings.", [(" I", 1.0, 1.2), (" see", 1.2, 1.5), (" a", 1.5, 1.7), (" and", 2.6, 2.8), (" it", 2.8, 3.0), (" sings.", 3.0, 3.5)])
+        self.assertEqual(self.read(first, Said("大きい鳥"), ((1.0, 3.5),))[0], "I see a 大きい鳥 and it sings.")
+
+    def test_a_gap_that_holds_a_word_already_there_adds_nothing(self):
+        self.assertEqual(self.read(self.LONG, Said("and that"))[0], "And that means the bird.")
+
+    def test_a_reading_the_model_is_not_sure_of_adds_nothing(self):
+        self.assertEqual(self.read(self.LONG, Said("鳥をください。", avg_logprob=-1.1))[0], "And that means the bird.")
+
+    def test_a_reading_that_goes_in_circles_adds_nothing(self):
+        self.assertEqual(self.read(self.LONG, Said("鳥?鳥?鳥?鳥?鳥?"))[0], "And that means the bird.")
+
+    def test_a_short_word_that_lasts_far_too_long_hides_a_gap(self):
+        first = Said(" I see a and it sings.", [(" I", 1.0, 1.2), (" see", 1.2, 1.5), (" a", 1.5, 1.7), (" and", 1.7, 2.9), (" it", 2.9, 3.0), (" sings.", 3.0, 3.5)])
+        self.assertEqual(self.read(first, Said("大きい鳥"), ((1.0, 3.5),))[0], "I see a 大きい鳥 and it sings.")
+
+    def test_english_the_model_left_out_comes_back_as_english(self):
+        text, calls = self.read(self.LONG, Said("Let me see."), english=0.9)
+        self.assertEqual((text, calls[1][1]), ("Let me see. And that means the bird.", "en"))
+
+    def test_the_line_stands_when_the_gap_cannot_be_read(self):
+        self.assertEqual(self.read(self.LONG, None)[0], "And that means the bird.")
+
+    def test_what_the_model_says_over_noise_adds_nothing(self):
+        self.assertEqual(self.read(self.LONG, Said("ご視聴ありがとうございました"))[0], "And that means the bird.")
+
+    def test_a_word_of_one_letter_is_not_written_twice(self):
+        self.assertTrue(stt_server.has("The word 木 is", "木"))
+
+    def test_the_longest_gaps_are_the_ones_read(self):
+        self.assertEqual(stt_server.skipped([(0.0, 0.7), (1.0, 1.7), (5.0, 8.0)], []), [(0.0, 0.7), (5.0, 8.0)])
+
+    def test_a_covered_line_is_read_once(self):
+        self.assertEqual(len(self.read(self.LONG, Said("鳥"), ((2.5, 4.2),))[1]), 1)
+
+    def test_a_pause_is_no_gap(self):
+        self.assertEqual(stt_server.skipped([(0.0, 1.0), (3.0, 4.0)], [(0.0, 1.0), (2.9, 4.0)]), [])
+
+
 class TestServer(unittest.TestCase):
     def test_transcribes_an_upload(self):
         made, loads = engine()
@@ -65,6 +141,14 @@ class TestServer(unittest.TestCase):
         client(made).post("/v1/audio/transcriptions", headers=AUTH,
                           files={"file": ("a.wav", b"RIFF", "audio/wav")}, data={"language": "da"})
         self.assertEqual(loads[0].calls[0][1]["language"], "da")
+
+    def test_a_reading_takes_bare_samples_and_a_prompt(self):
+        made, _ = engine()
+        seen = []
+        made.read = lambda audio, prompt=None: seen.append((len(audio), prompt)) or {"text": "It is 水"}
+        response = client(made).post("/v1/read", headers={**AUTH, "X-Prompt": quote("What is 水?")}, content=b"\x00\x01" * 160 + b"\x00")
+        self.assertEqual((response.json(), seen), ({"text": "It is 水"}, [(160, "What is 水?")]))
+        self.assertEqual(client(made).post("/v1/read", content=b"").status_code, 401)
 
     def test_needs_the_token(self):
         made, _ = engine()

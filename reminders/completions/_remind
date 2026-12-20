@@ -13,19 +13,22 @@ _remind() {
     '--db[reminders database]:database:_files' \
     '--json[print JSON instead of text]' \
     '(-h --help)'{-h,--help}'[show help]' \
-    '1:command:((add\:"set a reminder" list\:"show reminders" cancel\:"cancel a reminder by id" run\:"run the scheduler loop"))' \
+    '1:command:((add\:"set a reminder" list\:"show reminders" cancel\:"cancel a reminder by id" home\:"only when he is home, on or off" run\:"run the scheduler loop"))' \
     '*::arg:->args' && return
   case $line[1] in
     add)
       _arguments \
         '(-r --repeat)'{-r,--repeat}'[recurrence]:recurrence:(none daily weekly weekdays)' \
         '(-t --task)'{-t,--task}'[Diablo does it himself instead of reminding]' \
+        '(-H --home-only)'{-H,--home-only}'[only when he is home]' \
         '1:due (2026-11-08T13\:00, 13\:00 or +20m):(+10m +20m +30m +1h +2h +1d)' \
         '*:text:' ;;
     list)
       _arguments '(-a --all)'{-a,--all}'[include done and cancelled ones]' ;;
     cancel)
       _arguments '1:reminder:_remind_ids' ;;
+    home)
+      _arguments '1:reminder:_remind_ids' '2:only when he is home:(on off)' ;;
   esac
 }
 

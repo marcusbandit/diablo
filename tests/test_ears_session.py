@@ -1,6 +1,7 @@
 """The ears find the desktop session on their own, and a paste that fails never loses the words."""
 
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -140,6 +141,15 @@ class TestUnit(unittest.TestCase):
         self.assertIn("PartOf=graphical-session.target", unit)
         self.assertIn("WantedBy=graphical-session.target", unit)
         self.assertNotIn("default.target", unit)
+
+    def test_the_ears_keep_a_memory_cap_with_room_for_the_longest_line(self):
+        unit = (Path(__file__).resolve().parent.parent / "deploy" / "diablo-ears.service").read_text()
+        cap = re.search(r"^MemoryMax=(\d+)M$", unit, re.M)
+        self.assertIsNotNone(cap)
+        self.assertGreater(int(cap[1]), 1496 * 1.2)
+        self.assertLessEqual(int(cap[1]), 2500)
+        self.assertIn("\nMemorySwapMax=0\n", unit)
+        self.assertIn("MALLOC_ARENA_MAX=2", unit)
 
 
 if __name__ == "__main__":

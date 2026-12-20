@@ -14,7 +14,7 @@ the hub's memory and died with every restart.
 ```
 Diablo (claude session in diablo-hub)
   └ MCP server hub/mcp_server.py
-      └ add_reminder / list_reminders / cancel_reminder
+      └ add_reminder / list_reminders / update_reminder / cancel_reminder
           └ hub/modules/reminders.py runs `remind --json ...`
               └ ~/.local/state/diablo/reminders.db   (sqlite, WAL)
                     ▲
@@ -58,6 +58,16 @@ Tasks keep every guarantee below. The delivery id is the request's `client_id`, 
 each `client_id` once, so a retry after a lost answer never runs a task twice. A hub that is down is
 an ordinary failed send and is retried with the same backoff.
 
+## Only when he is home
+
+`remind add --home-only`, or `remind home <id> on` and `off` for one that is already set, marks a reminder that
+is only for when Marcus is home. The hub gets it with `home_only` and checks his phone before anything is
+delivered. While he is out it answers `held` with when to ask again, and the delivery stays pending: a restart
+keeps it, and cancelling the reminder ends it. It is dropped at 21:00 on the day it came due, or at midnight
+when it was due at 21:00 or later, also when the hub could not be reached until then. Telegram never gets one,
+because nothing there knows where he is. A repeating reminder moves to its next time when it comes due, as
+always, so a held one never shifts the series. Tasks cannot have it.
+
 ## Times, recurrence and DST
 
 All times are wall clock times in Europe/Copenhagen. A reminder keeps its wall
@@ -73,6 +83,13 @@ time, and the UTC instant is worked out per occurrence, so a daily reminder at
 - Due strings: `2026-11-08T13:00`, `2026-11-08 13:00`, ISO with an offset or
   `Z`, a clock time `13:00` (the next time it comes round), or relative `+20m`,
   `+1h30m`, `+2d`. Without an offset it is Copenhagen time.
+
+What Marcus hears or reads about the next turn is plain words, all from `schedule.coming`: "later today" or
+"tonight", "tomorrow", "on Thursday" within the week, "next Monday" a week on, and a short date such as
+"on 4 January" further off. Days are Copenhagen calendar days. A delivered reminder that repeats closes with
+them and no clock time, and `--json` rows carry them as `next_words`. The exact date and time stay in `next`,
+`next_local`, `remind list` and the confirmation of `remind add`. The hub words the closing line again when it
+says or pings a reminder on a later day than it came due.
 
 ## Firing exactly once
 
@@ -123,6 +140,7 @@ remind add 08:30 "Stand up" --repeat weekdays
 remind add +20m "Check the oven"
 remind list            # active ones
 remind list --all      # with done, cancelled and how their last delivery went
+remind home 3 on       # only when he is home, off to undo
 remind cancel 3
 remind run             # the scheduler loop, what the unit runs
 ```
@@ -130,7 +148,7 @@ remind run             # the scheduler loop, what the unit runs
 `--json` before the command prints JSON, which the hub shim uses. zsh
 completion is `_remind` in `~/.local/share/zsh/site-functions`, bash completion
 in `~/.local/share/bash-completion/completions/remind`; both complete
-subcommands, `--repeat` values and, for `cancel`, the live reminder ids.
+subcommands, `--repeat` values and, for `cancel` and `home`, the live reminder ids.
 
 ## Install on diablo-pi
 
@@ -160,7 +178,8 @@ through `deploy/ship-hub.sh`.
 
 | tool | arguments |
 | --- | --- |
-| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`) |
+| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only` |
+| `update_reminder` | `id`, `home_only` |
 | `list_reminders` | `include_past` (optional) |
 | `cancel_reminder` | `id` |
 

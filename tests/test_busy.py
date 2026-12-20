@@ -240,5 +240,31 @@ class TestTaskFeed(unittest.TestCase):
         self.assertEqual(said.call_count, 1)
 
 
+class TestSpokenWords(unittest.TestCase):
+    """His words while he says them, from the hub's live_words event to shell.qml."""
+
+    def setUp(self):
+        feed.WORDS_ID[0] = ""
+        self.addCleanup(feed.WORDS_ID.__setitem__, 0, "")
+
+    def event(self, client_id="a", text="turn on", state="live"):
+        return {"kind": "live_words", "id": client_id, "text": text, "persona": "milim", "section": "diablo",
+                "state": state, "since": 10, "ttl_s": 6}
+
+    def test_words_reach_the_shell(self):
+        self.assertEqual(feed.words_line(self.event())["words"],
+                         {"id": "a", "text": "turn on", "persona": "milim", "section": "diablo",
+                          "state": "live", "since": 10, "ttl_s": 6})
+
+    def test_gone_takes_them_down(self):
+        feed.words_line(self.event())
+        self.assertEqual(feed.words_line(self.event(state="gone")), {"words": None})
+
+    def test_another_one_going_leaves_those_on_screen(self):
+        feed.words_line(self.event("a"))
+        feed.words_line(self.event("b"))
+        self.assertIsNone(feed.words_line(self.event("a", state="gone")))
+
+
 if __name__ == "__main__":
     unittest.main()

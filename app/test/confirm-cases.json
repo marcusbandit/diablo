@@ -1,0 +1,102 @@
+[
+ [
+  "Quite fun. Confirming.",
+  "Quite fun.",
+  true
+ ],
+ [
+  "Quite fun, confirming",
+  "Quite fun",
+  true
+ ],
+ [
+  "tanoshii desu. Yes, confirm.",
+  "tanoshii desu.",
+  true
+ ],
+ [
+  "It is fun. I confirm",
+  "It is fun.",
+  true
+ ],
+ [
+  "Quite fun. Submit it.",
+  "Quite fun.",
+  true
+ ],
+ [
+  "Quite fun. Yes.",
+  "Quite fun.",
+  true
+ ],
+ [
+  "I are happy. That's my answer.",
+  "I are happy.",
+  true
+ ],
+ [
+  "Confirming.",
+  "",
+  true
+ ],
+ [
+  "yes, confirming",
+  "",
+  true
+ ],
+ [
+  "I confirm",
+  "",
+  true
+ ],
+ [
+  "Send it.",
+  "",
+  true
+ ],
+ [
+  "yes",
+  "yes",
+  false
+ ],
+ [
+  "Confirm.",
+  "Confirm.",
+  false
+ ],
+ [
+  "to confirm",
+  "to confirm",
+  false
+ ],
+ [
+  "to send",
+  "to send",
+  false
+ ],
+ [
+  "I will send it",
+  "I will send it",
+  false
+ ],
+ [
+  "How do I say send it?",
+  "How do I say send it?",
+  false
+ ],
+ [
+  "I am submitting",
+  "I am submitting",
+  false
+ ],
+ [
+  "done",
+  "done",
+  false
+ ],
+ [
+  "it was confirmed",
+  "it was confirmed",
+  false
+ ]
+]

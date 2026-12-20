@@ -49,9 +49,9 @@ class TestResolve(unittest.TestCase):
         self.assertIn("Their words: that one where I bounce on my toes", calls[0])
 
     def test_an_exercise_outside_the_library_keeps_its_usual_name_not_his_words(self):
-        ask, _ = model('Sure: {"id": "", "name": "pogo hops", "group": "legs", "also": ["calf raises"], "sure": 0.7}')
+        ask, _ = model('Sure: {"id": "", "name": "toe bounces", "group": "legs", "also": ["calf raises"], "sure": 0.7}')
         out = run(plainwords.resolve("exercise", "the bouncy thing on my toes", ask=ask))
-        self.assertEqual(out["match"]["name"], "Pogo hops")
+        self.assertEqual(out["match"]["name"], "Toe bounces")
         self.assertFalse(out["match"]["known"])
         self.assertEqual(out["match"]["group"], "legs")
         self.assertEqual(out["also"][0]["id"], "calf raises")

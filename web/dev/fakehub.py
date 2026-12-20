@@ -358,6 +358,22 @@ def seed():
             {"kind": "html", "title": "Week at a glance", "html": PAGE, "height": 150},
             {"kind": "mystery", "note": "an unknown kind, skipped"},
         ]})
+    add("diablo", "user", "Somewhere for coffee near the station?", now - 1760)
+    add("diablo", "assistant", "Five close by, the roastery first.", now - 1750, {"objects": [{
+        "kind": "places", "title": "Coffee and a short walk", "origin": {"lat": 50.0875, "lon": 14.4213, "label": "Example Station"},
+        "places": [
+            {"name": "Example Roasters", "lat": 50.0881, "lon": 14.423, "address": "Sample Street 4, Sometown", "kind_label": "Cafe",
+             "note": "Quiet in the morning, good flat white", "price": "about 60 kr", "hours": "Open until 22:00",
+             "url": "https://example.com/roasters", "distance_m": 140, "walk_min": 2,
+             "maps_url": "https://www.google.com/maps/search/?api=1&query=Example%20Roasters%20Sample%20Street%204%2C%20Sometown"},
+            {"name": "Sample Pottery Studio", "lat": 50.0902, "lon": 14.4181, "kind_label": "Workshop",
+             "note": "Drop in and throw a bowl, no booking", "price": "about 250 kr", "distance_m": 380, "walk_min": 6},
+            {"name": "Riverside Garden", "lat": 50.0838, "lon": 14.413, "kind_label": "Park", "note": "A long flat loop by the water",
+             "price": "Free", "distance_m": 720, "walk_min": 11},
+            {"name": "Fictional Book Barn", "address": "Example Square 2, Sometown", "kind_label": "Bookshop",
+             "note": "Second hand, with a tea corner", "hours": "Open until 19:00"},
+            {"name": "Imaginary Night Market", "lat": 50.0795, "lon": 14.4295, "kind_label": "Market",
+             "note": "Street food stalls, busiest after eight", "distance_m": 3460, "walk_min": 52}]}]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",
         "options": [{"label": "Morning", "description": "09:12, back by 18:00"}, {"label": "Afternoon", "description": "13:40, back late"}],
@@ -392,6 +408,15 @@ def seed():
     tasks.save("thread-fake-2", {"title": "Tidy the build cache", "kind": "self_improvement", "machine": "box-two",
                                  "state": "working", "step": "Running the tests"})
 
+    # How he said two words and a sentence in practice: one that came right after two tries, and one held too short.
+    flat = json.loads("""[{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}]""")
+    fell = json.loads("""[{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}]""")
+    held = [{"moras": [["お", 1], ["お", 0], ["き", 0], ["い", 0]], "drop": False, "held": [0.14, 0.05, 0.15, 0.16], "off": [1],
+             "his": [[[0.2, 0.9], [0.8, 1.0]], [[0.4, 0.5]], [[0.5, 0.1]], [[0.2, 0.0], [0.8, -0.1]]]}]
+    whole = json.loads("""[{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}]""")
+    for word, kind, drawn, before in (("京都は明日雨が降ります", "early", whole, 900), ("友達", "fall", fell, 2 * day), ("友達", "fall", fell, day), ("友達", "", flat, 3600), ("大きい", "short", held, 1800)):
+        db.japanese_said_add({"word": word, "line": word, "reading": "", "at": now - before, "right": int(not kind), "problem": kind,
+                              "detail": {"phrases": drawn, "kind": kind}})
     # Claude's plan windows, so Usage shows when they start over.
     settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
         "five_hour": {"utilization": 0.41, "resetsAt": now + 3 * 3600 + 20 * 60},

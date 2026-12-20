@@ -39,6 +39,40 @@ Scope {
     property int chosen: 0
     property string chosenFor: ""
 
+    // Layers stack in the order they come up, so after the central card opens over his marks they
+    // come up once more, on top of it, where a question's cards can be read and clicked.
+    property bool lowered: false
+
+    property bool passing: false
+
+    // Where its marks are drawn, in Hyprland's global coordinates.
+    function areas(): var {
+        const out = [];
+        for (let i = 0; i < beatModel.count && !pointing.lowered; i++) {
+            for (const mark of JSON.parse(beatModel.get(i).json)) {
+                const box = Mk.bounds([mark], 60);
+                if (box)
+                    out.push([box.x, box.y, box.w, box.h]);
+            }
+        }
+        return out;
+    }
+
+    function raise() {
+        if (pointing.drawing)
+            raiseSoon.restart();
+    }
+
+    Timer {
+        id: raiseSoon
+
+        interval: 80
+        onTriggered: {
+            pointing.lowered = true;
+            Qt.callLater(() => pointing.lowered = false);
+        }
+    }
+
     function pick(num: int) {
         const id = pointing.question;
         if (!id || num < 1 || pointing.chosenFor === id || pointing.hubUrl === "")
@@ -278,7 +312,7 @@ Scope {
             readonly property var area: ({ x: overlay.modelData.x, y: overlay.modelData.y, w: overlay.modelData.width, h: overlay.modelData.height })
 
             screen: overlay.modelData
-            visible: pointing.drawing
+            visible: pointing.drawing && !pointing.lowered
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay
@@ -287,16 +321,16 @@ Scope {
             // Only the option cards on this monitor take the pointer; everywhere else it passes through.
             mask: Region {
                 Region {
-                    item: hits.model && hits.count > 0 ? hits.itemAt(0) : null
+                    item: !pointing.passing && hits.model && hits.count > 0 ? hits.itemAt(0) : null
                 }
                 Region {
-                    item: hits.model && hits.count > 1 ? hits.itemAt(1) : null
+                    item: !pointing.passing && hits.model && hits.count > 1 ? hits.itemAt(1) : null
                 }
                 Region {
-                    item: hits.model && hits.count > 2 ? hits.itemAt(2) : null
+                    item: !pointing.passing && hits.model && hits.count > 2 ? hits.itemAt(2) : null
                 }
                 Region {
-                    item: hits.model && hits.count > 3 ? hits.itemAt(3) : null
+                    item: !pointing.passing && hits.model && hits.count > 3 ? hits.itemAt(3) : null
                 }
             }
 

@@ -1,15 +1,20 @@
 """Sentences out of text as it streams, so each one can be spoken the moment it ends.
 
 A sentence ends at . ! or ? followed by a space, or near LIMIT characters for a run-on, at a
-comma or a space but never inside a word or a link. A list item is said without its bullet or
+comma or a space but never inside a word, a link or a Markdown picture. A list item is said without its bullet or
 number, as a sentence of its own, with a full stop when it has no stop of its own. Code fences,
 table rows and headings are for reading, not for the ear: their text never comes out.
 """
 
 import re
 
+from . import cues
+
 LIMIT = 220
-END = re.compile(r"[.!?]+[\"')\]”’]*(?=\s)")
+CLOSED = r"(?:</(?:" + "|".join(cue.tag for cue in cues.CATALOGUE if cue.kind == cues.SCOPED) + r")>)*"
+END = re.compile(r"[.!?]+[\"')\]”’]*" + CLOSED + r"(?=\s)", re.I)
+CUE_CHARS = 30
+OPENING = re.compile(r"\[[^\]\n]{0,%d}|</?[a-z]{0,10}" % CUE_CHARS, re.I)
 ABBREVIATIONS = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "st", "approx", "cf"}
 FENCES = ("```", "~~~")
 LIST = re.compile(r"(?:[-*+•]|\d{1,3}[.)])\s")
@@ -19,15 +24,22 @@ HEADING_START = re.compile(r"#{1,6}")
 BREAKS = (", ", "; ", ": ")
 STOPS = ".!?…:;,"
 CLOSERS = "\"')]”’"
+PICTURE = re.compile(r"!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
+PICTURE_OPEN = re.compile(r"!\[[^\]\n]{0,300}(?:\](?:\([^\n]{0,1000})?)?")
 LINK = re.compile(r"(?:[a-z][a-z0-9+.-]*://|www\.)", re.I)
 
 
 def _kind(line, ended):
-    """What a line is from its start: prose, item (a list item), fence, skip (a table row or a
-    heading), or None while too little of it has arrived to tell."""
+    """What a line is from its start, behind any cues it opens with: prose, item (a list item), fence,
+    skip (a table row or a heading), or None while too little of it has arrived to tell."""
     head = line.lstrip()
     if not head:
         return "blank" if ended else None
+    head = head[cues.lead(head):]
+    if not head:
+        return "prose" if ended else None
+    if not ended and OPENING.fullmatch(head):
+        return None
     if head.startswith(FENCES):
         return "fence"
     if LIST.match(head):
@@ -42,7 +54,8 @@ def _kind(line, ended):
 
 def _unbullet(line):
     head = line.lstrip()
-    return head[LIST.match(head).end():]
+    at = cues.lead(head)
+    return head[:at] + head[at + LIST.match(head[at:]).end():]
 
 
 def _speakable(text):
@@ -120,20 +133,42 @@ class Splitter:
         out = self._sentences()
         rest = _speakable(self.prose)
         self.prose = ""
-        if rest and closed and rest.rstrip(CLOSERS)[-1:] not in STOPS:
+        if rest and closed and re.sub(CLOSED + r"\Z", "", rest).rstrip(CLOSERS)[-1:] not in STOPS:
             rest += "."
         return out + ([rest] if rest else [])
 
+    def _picture(self, at):
+        """The Markdown picture a cut at `at` would fall inside, as (start, end), end None while it is still coming."""
+        start = self.prose.rfind("![", 0, at)
+        if start < 0:
+            return None
+        whole = PICTURE.match(self.prose, start)
+        if whole:
+            return (start, whole.end()) if whole.end() > at else None
+        return (start, None) if PICTURE_OPEN.fullmatch(self.prose, start) else None
+
     def _boundary(self):
         for found in END.finditer(self.prose):
+            if self._picture(found.end()):
+                continue
             before = self.prose[:found.start()]
-            word = re.split(r"[\s(\[]", before)[-1].lower() if before else ""
+            word = re.split(r"[\s(\[\]>]", before)[-1].lower() if before else ""
             if word in ABBREVIATIONS or before.count("`") % 2:
                 continue
             return found.end()
         return None
 
     def _runon(self):
+        end = self._runon_end()
+        picture = self._picture(end) if end else None
+        if picture:
+            return picture[0] or picture[1]
+        opened = self.prose.rfind("[", 0, end or 0)
+        if opened > 0 and end - opened <= CUE_CHARS and "]" not in self.prose[opened:end]:
+            return opened
+        return end
+
+    def _runon_end(self):
         window = self.prose[:self.limit]
         best = max(window.rfind(mark) for mark in BREAKS)
         if best >= self.limit // 2:
@@ -162,9 +197,14 @@ class Splitter:
 
 
 def split(text):
-    """The spoken sentences of a whole text, the same ones a stream of it would give."""
+    """The spoken sentences of a whole text, the same ones a stream of it would give. A reply with its
+    expression cues (cues.Line) is split as it was written, and each sentence keeps its own."""
     splitter = Splitter()
-    return splitter.feed(text or "") + splitter.flush()
+    lines = splitter.feed(cues.expressive(text)) + splitter.flush()
+    if not isinstance(text, cues.Line):
+        return lines
+    reader = cues.Reader()
+    return [line for line in map(reader.line, lines) if line]
 
 
 def key(sentence):
@@ -175,4 +215,4 @@ def unsaid(text, said):
     """The sentences of text not among those already said, joined for speaking. A sentence counts
     as said only when a said line is the same sentence, by key, never when it is part of one."""
     gone = {key(line) for line in said or []}
-    return " ".join(line for line in split(text) if key(line) and key(line) not in gone)
+    return cues.join(line for line in split(text) if key(line) and key(line) not in gone)

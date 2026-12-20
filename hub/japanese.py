@@ -1,7 +1,10 @@
 """Marcus's Japanese level: how much Japanese Diablo and Milim mix into what they say.
 
 Marcus asked on 2026-12-11 for Japanese he can follow. Full sentences at the end of a reply lost
-him, so the Japanese starts at close to nothing, single words he knows, and grows with him.
+him, so the Japanese starts at close to nothing and grows with him. On 2026-12-12 he asked that no word
+goes into ordinary talk before it is green, confirmed over and over again as learned (hub/green.py).
+So the level says how much Japanese a reply may hold and in what shape, and his green words say which.
+With no green word that fits, the reply is English.
 
 The level runs from 0 to 5 and is one number for both personas, kept in the setting japanese.level
 as "<level>@<epoch the level was set>". It rises by itself one level every japanese.days_per_level
@@ -13,9 +16,10 @@ His own Japanese is Japanese script, a romaji phrase of two words or more, or on
 the everyday words in SAID_ALONE. A lone romaji noun inside English, like a machine named in a
 Japanese word, a lamp scene or a name with -sama, is not him speaking Japanese.
 
-Not every reply carries Japanese. A turn gets a [japanese] note in its bracket by chance, with a
-place for it, or always when he used Japanese himself; without the note the reply stays English.
-The intro line (hub/intro.py) gets the same chance of opening with one simple word.
+Not every reply carries Japanese. A turn gets a [japanese] note in its bracket by chance, with the
+green words and a place for one, or always when he used Japanese himself, and then the words he just
+used may be said back too; without the note the reply stays English. The intro line (hub/intro.py)
+now and then opens with a green word that says yes (ASSENTS) in place of its English one.
 japanese.mix off stops both.
 """
 
@@ -25,7 +29,8 @@ import re
 import threading
 import time
 
-from . import localenv, personas, romaji, settings
+from . import furigana, localenv, personas, romaji, settings
+from .lang import ja
 
 MAX = 5
 TIME_CAP = 2
@@ -36,22 +41,6 @@ INTRO_CHANCES = (0.2, 0.25, 0.3, 0.3, 0.35, 0.4)
 PLACES = ("at the start", "in the middle", "at the end")
 
 LEVELS = (
-    "single words only, from the easiest he already knows: はい, ありがとう, 大丈夫, いいね, おはよう, "
-    "おやすみ, すごい, よし. One word in the whole reply, never a phrase or a sentence, and the English "
-    "around it carries the meaning.",
-    "one word or a tiny set phrase: the easiest words plus すぐに, もちろん, 了解, お疲れ様, 頑張って, "
-    "ちょっと待って, かしこまりました. One in the reply, and a word he may not know yet gets its English "
-    "right after it.",
-    "a short phrase of two or three words, such as 大丈夫です, いい天気ですね or 行きましょう. One in the "
-    "reply, and a new word gets its English right after it.",
-    "one short, simple sentence in polite form, such as 今日は寒いですね, with its English after it.",
-    "a sentence or two of simple Japanese where the moment makes the meaning clear, and English for "
-    "anything new.",
-    "whole short replies in simple Japanese when he talks Japanese with you, and English for anything "
-    "hard or important.",
-)
-
-SHAPES = (
     "One word in the whole reply, never a phrase or a sentence, and the English around it carries the meaning.",
     "One word or tiny set phrase in the reply, and the English around it carries the meaning.",
     "One word or short phrase of two or three words in the reply, and the English around it carries the meaning.",
@@ -59,25 +48,33 @@ SHAPES = (
     "A sentence or two of simple Japanese where the moment makes the meaning clear, and English for the rest.",
     "Whole short replies in simple Japanese when he talks Japanese with you, and English for anything hard or important.",
 )
-LEVEL_WORDS = (
-    ("はい", "ありがとう", "大丈夫", "いいね", "おはよう", "おやすみ", "すごい", "よし"),
-    ("すぐに", "もちろん", "了解", "お疲れ様", "頑張って", "ちょっと待って", "かしこまりました"),
-    ("大丈夫です", "いい天気ですね", "行きましょう"),
+# What an ordinary reply sounds like at each level, for the level picker in the practice settings. Invented lines.
+SAMPLES = (
+    "The rain stops around noon, so take your 傘 just in case.",
+    "おはよう. The rain stops around noon, so the walk can wait.",
+    "The rain stops around noon. 傘を持って, just in case.",
+    "雨は昼に止みます。The rain stops around noon.",
+    "雨は昼に止みます。傘を持って行ってください。After that it stays dry all afternoon.",
+    "雨は昼に止みますよ。午後はずっと晴れです。散歩はその後にしましょう。",
 )
-KNOWN_SHOWN = 10
+GREEN_SHOWN = 40
+JOINED = 2
 
-INTRO_WORDS = (
-    ("はい", "大丈夫", "いいね", "よし"),
-    ("すぐに", "もちろん", "了解", "大丈夫", "よし"),
-    ("すぐに", "もちろん", "かしこまりました", "大丈夫です"),
-    ("すぐに", "もちろん", "かしこまりました", "大丈夫です"),
-    ("すぐに", "もちろん", "かしこまりました", "大丈夫です"),
-    ("すぐに", "もちろん", "かしこまりました", "大丈夫です"),
-)
+ASSENTS = frozenset({
+    "はい", "だいじょうぶ", "だいじょうぶです", "よし", "すぐに", "もちろん", "もちろんです", "りょうかい", "りょうかいです",
+    "かしこまりました", "わかりました", "わかった", "おまかせください",
+})
+_ENGLISH = re.compile(r"(?:Certainly|Of course|Very good|As you wish|Gladly|Sure|Okay|Got it|On it), ")
 
-_SCRIPT = re.compile("[぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]+")
+_SCRIPT = ja.PROFILE.run
 _KANA_RUN = re.compile("[぀-ゟ]+(?:[ \t]+[぀-ゟ]+)*")
 _HONORIFIC = re.compile(r"\b[A-Za-z]+-(?:sama|san|kun|chan|sensei|senpai|dono)\b", re.IGNORECASE)
+_ASKS = re.compile(
+    r"\b(?:say|call|write|read|mean|means|meaning|translate|word|phrase|teach)\b.*\b(?:japanese|nihongo)\b"
+    r"|\b(?:japanese|nihongo)\b.*\b(?:say|word|phrase|mean|means|translate)\b"
+    r"|日本語で|にほんごで|\bnihongo de\b", re.IGNORECASE)
+_MEANS = re.compile(r"\bwhat(?:'s| is| does| do| did)?\b(.*\bmean(?:s\b|\b|ing of\b.*|ing\b))", re.IGNORECASE)
+USED_SHOWN = 4
 _OFF = ("0", "off", "false", "no")
 _lock = threading.Lock()
 
@@ -172,6 +169,20 @@ def words_in(text):
     return found
 
 
+def has_japanese(text):
+    return bool(_SCRIPT.search(str(text or "")))
+
+
+def asks(text):
+    """Whether he asks about Japanese itself: how to say something, or what a Japanese word means."""
+    text = str(text or "")
+    if _ASKS.search(text):
+        return True
+    found = _MEANS.search(text)
+    words = re.findall("[A-Za-z]+", found.group(1)) if found else []
+    return bool(found) and (has_japanese(found.group(1)) or any(word.lower() not in romaji.english() and romaji.is_japanese(word) for word in words))
+
+
 def his_turn(origin):
     """Whether he wrote or said the line himself, not a mail or a scheduled task run for him."""
     return str(origin or "").strip().lower() not in NOT_HIS
@@ -179,7 +190,8 @@ def his_turn(origin):
 
 def describe(value):
     whole = int(_clamp(value))
-    return f"Japanese level {whole} of {MAX}: {LEVELS[whole]}"
+    return (f"Japanese level {whole} of {MAX}: {LEVELS[whole]} The level is how much; which words is only ever his green "
+            "ones, which japanese_coach lists.")
 
 
 def track(text, get=settings.get, put=settings.set_setting, now=None):
@@ -198,52 +210,50 @@ def track(text, get=settings.get, put=settings.set_setting, now=None):
     return current, used
 
 
-def allowance(level, known, rng=random, missed=()):
-    """How much Japanese a reply may hold at a level and which: some of the words he has completed
-    (hub/coach.py known), or the easiest words of all while he has completed none. "" when he has missed
-    even those."""
-    words = list(known)
-    which = " Use only words he has completed in practice, such as " if words else " Use only the easiest words: "
-    words = words or [word for word in LEVEL_WORDS[0] if word not in missed]
+def _named(word):
+    return f"{word['word']} ({word['meaning']})" if word.get("meaning") else word["word"]
+
+
+def allowance(level, green, rng=random, used=()):
+    """How much Japanese a reply may hold at a level and which: his green words (hub/coach.py green_words)
+    and the words he just used. "" when there are none."""
+    words = [_named(word) for word in (green if len(green) <= GREEN_SHOWN else rng.sample(list(green), GREEN_SHOWN))]
+    words = list(used) + [word for word in words if word not in used]
     if not words:
         return ""
-    words = words if len(words) <= KNOWN_SHOWN else rng.sample(words, KNOWN_SHOWN)
-    return SHAPES[level][0].lower() + SHAPES[level][1:] + which + ", ".join(words) + "."
+    joined = ", with only particles and です between them" if level >= JOINED else ""
+    return (LEVELS[level][0].lower() + LEVELS[level][1:] + " The only Japanese words you may use are: " + ", ".join(words)
+            + f"{joined}. He has not learned any other yet, so when none of these fits, the whole reply is English.")
 
 
-def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None, known=(), missed=()):
+def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None, green=()):
     """The [japanese] note for a turn of his, or "". His own Japanese raises the level and always
-    gets a note; otherwise one comes by chance, with a place in the reply for it. known is the words he
-    has completed, missed the ones he has not got again. put None reads without writing, as the standby does."""
+    gets a note; otherwise one comes by chance, with a place in the reply for it, when he has a green word.
+    put None reads without writing, as the standby does."""
     if not mixing(get):
         return ""
     current, used = track(text, get, put, now)
-    allowed = allowance(int(current), known, rng, missed)
+    if asks(text):
+        return (f"[japanese, level {int(current)} of {MAX}: he asks about Japanese itself, so say the words he asks for, with "
+                "their meaning, and use no other Japanese.]")
+    allowed = allowance(int(current), green, rng, used[:USED_SHOWN])
     if used:
         return (f"[japanese, level {int(current)} of {MAX}: he used some Japanese himself ("
-                + ", ".join(used[:4]) + "). " + (f"Answer in kind at his level, {allowed} The rest stays English.]" if allowed else "Answer in English.]"))
+                + ", ".join(used[:USED_SHOWN]) + f"). Answer in kind at his level, {allowed}]")
     if not allowed or rng.random() >= CHANCES[int(current)]:
         return ""
     return (f"[japanese, level {int(current)} of {MAX}: this reply may carry a little Japanese, best "
             f"{rng.choice(PLACES)} if it fits, " + allowed + "]")
 
 
-def intro_line(text, get=settings.get, rng=random, now=None, missed=()):
-    """The note for the intro line, or "": now and then it may open with one simple word, never one of
-    the words he has missed."""
-    if not mixing(get):
-        return ""
-    current = level(get, now)
-    words = [word for word in INTRO_WORDS[current] if word not in missed]
-    if len(words) < 2:
-        return "(No Japanese in this line.)"
-    if words_in(text):
-        return ("(He used some Japanese. You may answer in kind with one simple Japanese word, such as "
-                + " or ".join(rng.sample(words, 2)) + ", in kana or kanji, then English.)")
-    if rng.random() >= INTRO_CHANCES[current]:
-        return "(No Japanese in this line.)"
-    return ("(You may open this line with one simple Japanese word, such as " + " or ".join(rng.sample(words, 2))
-            + ", in kana or kanji, then carry on in English.)")
+def opened(line, text, get=settings.get, rng=random, now=None, green=()):
+    """The prepared intro line, now and then opening with one of his green words in place of its English one:
+    "Sure, I will see to it." to "もちろん, I will see to it." """
+    english = _ENGLISH.match(line)
+    words = [word["word"] for word in green if furigana.hiragana(word.get("reading") or word["word"]) in ASSENTS]
+    if not english or not words or not mixing(get) or asks(text) or rng.random() >= INTRO_CHANCES[level(get, now)]:
+        return line
+    return f"{rng.choice(words)}, {line[english.end():]}"
 
 
 def tool(arguments, get=settings.get, put=settings.set_setting, now=None):

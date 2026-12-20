@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events
+from . import db, events, questions
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +101,7 @@ def clean_ask(ask):
         return None
     wanted = ask.get("recommended")
     wanted_name = RECOMMENDED.sub("", wanted).strip().lower() if isinstance(wanted, str) else None
+    held = str(ask.get("id") or "").startswith("finish-")
     options, pick = [], None
     for raw in ask.get("options") or ask.get("choices") or []:
         if len(options) == OPTIONS_MAX:
@@ -117,7 +118,8 @@ def clean_ask(ask):
             continue
         if pick is None and (marked or (wanted_name and wanted_name == full.lower())):
             pick = len(options)
-        options.append({"label": label, "description": line(raw.get("description") or "", DESCRIPTION_CHARS)})
+        options.append({"label": label, "description": line(raw.get("description") or "", DESCRIPTION_CHARS),
+                        **({"dismiss": True} if held and label == questions.LET_GO else {})})
     if pick is None and isinstance(wanted, int) and not isinstance(wanted, bool) and 0 <= wanted < len(options):
         pick = wanted
     for index, option in enumerate(options):
@@ -236,6 +238,10 @@ def _save(task_id, fields, now=None):
     db.put_task(task)
     shown = public(task)
     events.publish({"kind": "task", "change": "updated" if before else "created", "task": shown})
+    if "waiting" in (task["state"], (before or {}).get("state")):
+        from . import waiting
+
+        waiting.announce()
     return shown
 
 
@@ -299,15 +305,23 @@ def taken(task, now):
 
 def spoken_listing(state=None, now=None):
     """The task cards as the list_tasks tool answers them: one line each, waiting ones first."""
+    from . import waiting
+
     now = time.time() if now is None else now
     if state and state not in STATES:
         return f"state is one of {', '.join(STATES)}"
     shown = listing([state] if state else None, now=now)
-    if not shown:
+    needs = waiting.needs(now)
+    his = {need["id"] for need in needs} | {card for need in needs for card in need.get("cards", ())}
+    asks = [] if state and state != "waiting" else [
+        f"waiting: {need['title'] or 'Question'}: {line(need['text'], QUESTION_CHARS)} [{need['id']}]"
+        for need in needs if need["kind"] == "question"]
+    if not shown and not asks:
         return f"no {state} tasks" if state else "no tasks"
     rows = []
     for task in shown:
-        parts = [f"{task['state']}: {task['title']}"]
+        idle = task["state"] == "waiting" and task["id"] not in his
+        parts = [f"{'paused, nothing for him' if idle else task['state']}: {task['title']}"]
         if task["ask"]:
             parts.append("asks: " + ask_line(task["ask"]))
         elif task["step"]:
@@ -318,9 +332,8 @@ def spoken_listing(state=None, now=None):
         if task["machine"]:
             parts.append(f"on {task['machine']}")
         rows.append(f"{', '.join(parts)} [{task['id']}]")
-    waiting = sum(1 for task in shown if task["state"] == "waiting")
-    head = f"{waiting} waiting on Marcus" if waiting else "nothing waiting on Marcus"
-    return head + "\n" + "\n".join(rows)
+    head = f"{len(needs)} waiting on Marcus" if needs else "nothing waiting on Marcus"
+    return "\n".join([head, *asks, *rows])
 
 
 def prune(now=None):
@@ -347,12 +360,13 @@ def sweep(now=None):
     a T3 thread's card whose watch is closed (one that asks him what to do with the thread stays until
     he answers, hub/t3settle.py), a card made with update_task that has had no update
     for UNTRACKED_S, a card that has waited on Marcus with no question on it for bare_wait_s, and
-    an update_task card whose question has gone unanswered for ASKED_KEPT_S.
+    an update_task card whose question has gone unanswered for ASKED_KEPT_S. One hub/waiting.py has still to
+    ask him stays until then.
     Each card is read again under the write lock, so one rewritten meanwhile (a new watch, a fresh
     update) stays. A running card's finish time is its last update, so an old card does not show
     as just finished; a waiting card that expires finishes now, so list_tasks reports it.
     Returns the finished cards; the waiting ones that expired carry expired=True."""
-    from . import t3settle
+    from . import t3settle, waiting
 
     now = time.time() if now is None else now
     bare = bare_wait_s()
@@ -368,6 +382,8 @@ def sweep(now=None):
             if task["state"] == "waiting":
                 waited = taken({"started_at": last}, now)
                 if from_t3 and not watched and t3settle.holds(task["id"]):
+                    continue
+                if not from_t3 and waiting.keeps(task, now):
                     continue
                 if from_t3 and not watched:
                     fields, expired = {"step": UNWATCHED_STEP, "result": "It waited on you when its watch closed"}, False

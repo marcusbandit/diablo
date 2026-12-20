@@ -20,7 +20,9 @@ def render(delivery, now):
     """The Telegram text for one delivery row joined with its reminder."""
     text = str(delivery["text"]).strip()
     due = schedule.parse_wall(delivery["due_local"])
-    if is_late(delivery["due_at"], now):
+    if delivery.get("held") and delivery.get("home_only"):
+        lines = [f"I kept this one until you were home. {text}"]
+    elif not delivery.get("held") and is_late(delivery["due_at"], now):
         when = schedule.describe(due, now)
         lines = [f"My apologies, this reminder arrives late. It was due {when}, and I was not able to deliver it then.", text]
         missed = int(delivery.get("missed") or 0)
@@ -32,8 +34,9 @@ def render(delivery, now):
         lines = [template.format(text=text)]
     recurrence = delivery.get("recurrence") or "none"
     if recurrence != "none" and delivery.get("reminder_status") == "active" and delivery.get("next_local"):
-        following = schedule.parse_wall(delivery["next_local"])
-        lines.append(f"I shall remind you again {schedule.describe(following, now)}.")
+        following = schedule.coming(schedule.parse_wall(delivery["next_local"]), now)
+        if following:
+            lines.append(f"I shall remind you again {following}.")
     return clean("\n\n".join(lines))
 
 

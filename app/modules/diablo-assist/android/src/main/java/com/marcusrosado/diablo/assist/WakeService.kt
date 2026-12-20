@@ -40,10 +40,15 @@ class WakeService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
   private val resume = Runnable { setPaused(false) }
 
-  private val watch: (Talk.Now) -> Unit = { now ->
-    val busy = now.phase == Talk.Phase.LISTENING || now.phase == Talk.Phase.THINKING || now.phase == Talk.Phase.SPEAKING
+  private val watch: (Talk.Now) -> Unit = { giveWay() }
+  private val watchAloud: (Aloud.Phase) -> Unit = { giveWay() }
+
+  private val talking get() = Talk.busy || Talk.now.phase == Talk.Phase.LISTENING || Aloud.speaking
+
+  /** Hears nothing while Talk has the microphone or his own voice is out, then listens again. */
+  private fun giveWay() {
     ui.removeCallbacks(resume)
-    if (busy) setPaused(true) else if (paused) ui.postDelayed(resume, RESUME_MS)
+    if (talking) setPaused(true) else if (paused) ui.postDelayed(resume, RESUME_MS)
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -71,6 +76,7 @@ class WakeService : Service() {
     if (!running) {
       running = true
       Talk.listen(watch)
+      Aloud.listen(watchAloud)
       thread = Thread { loop() }.apply {
         name = "diablo-wake"
         start()
@@ -82,6 +88,7 @@ class WakeService : Service() {
   override fun onDestroy() {
     running = false
     Talk.unlisten(watch)
+    Aloud.unlisten(watchAloud)
     ui.removeCallbacks(resume)
     synchronized(lock) { lock.notifyAll() }
     thread = null
@@ -149,7 +156,7 @@ class WakeService : Service() {
         while (running && paused) {
           lock.wait(1000)
           // A wake that never turned into a listen must not leave him deaf.
-          if (!Talk.busy && Talk.now.phase != Talk.Phase.LISTENING && System.currentTimeMillis() - since > STUCK_MS) paused = false
+          if (!talking && System.currentTimeMillis() - since > STUCK_MS) paused = false
         }
       }
       return

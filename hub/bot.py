@@ -5,11 +5,14 @@ import os
 import tempfile
 import time
 
+import httpx
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
 from telegram.constants import ChatAction, ParseMode
+from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.request import HTTPXRequest
 
-from . import agent, brains, db, devices, events, personas, questions, settings, stt, t3link, tts
+from . import agent, brains, cues, db, devices, events, files, personas, places, questions, settings, stt, t3link, tts
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -25,7 +28,7 @@ HELP_TEXT = (
     "/new starts a fresh conversation\n"
     "/stop stops what I am doing\n"
     "/brain shows or switches the brain: /brain claude, /brain opencode, /brain api, /brain claude opus high\n"
-    "/model <name> pins one model for every message, /model auto lets me pick haiku, sonnet or opus per message\n"
+    "/model <name> pins one model for every message, /model auto lets me pick the model per message\n"
     "/t3 shows the T3 Code links, /t3 refresh renews them\n"
     "/pair makes a one-time code that pairs a phone or a browser, /devices lists them and revokes one\n"
     "/status shows all of it"
@@ -41,7 +44,8 @@ NOTHING_RUNNING = "Nothing is running."
 FRESH_TEXT = "A fresh page, then."
 CHUNK = 3900
 EDIT_EVERY = 2.5
-MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-1"}
+POLL_DOWN_S = 300
+MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 COMMANDS = [
@@ -153,6 +157,51 @@ def replied_question(message):
     return None
 
 
+def replied_text(message):
+    """The text of the message a Telegram line replies to, or ""."""
+    replied = getattr(message, "reply_to_message", None)
+    found = getattr(replied, "text", None) or getattr(replied, "caption", None)
+    return found if isinstance(found, str) else ""
+
+
+def command_cards(objects):
+    """The whole of each command he is asked about, in as many messages as it takes."""
+    out = []
+    for block in objects or []:
+        if not questions.asks(block) or block.get("kind") != "code":
+            continue
+        part = ""
+        for char in map(escape, block["code"]):
+            if len(part) + len(char) > CHUNK:
+                out.append(f"<pre>{part}</pre>")
+                part = ""
+            part += char
+        out.append(f"<pre>{part}</pre>")
+    return out
+
+
+def place_cards(objects):
+    """Each places object as text messages with a Google Maps link per place, since Telegram draws no map."""
+    return [card for b in objects or [] if isinstance(b, dict) and b.get("kind") == "places" for card in places.text_parts(b)]
+
+
+async def send_commands(message, objects):
+    for card in command_cards(objects) + place_cards(objects):
+        await message.reply_text(card, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+
+
+async def send_pictures(message, objects):
+    """The pictures a tool showed in the turn (people_show), sent as photos: Telegram draws no image block."""
+    for block in objects or []:
+        if not (isinstance(block, dict) and block.get("kind") == "image" and block.get("shown")):
+            continue
+        record = files.get(block.get("file"))
+        if record is None:
+            continue
+        with open(record["path"], "rb") as handle:
+            await message.reply_photo(handle, caption=str(block.get("caption") or "")[:200] or None)
+
+
 async def take_answer(message, text):
     """(the question this message answers, already recorded, or None; the note for the brain when a
     question is open and this message leaves it open). A message that does not answer leaves the
@@ -165,7 +214,7 @@ async def take_answer(message, text):
             return questions.choose(found, [], text, "telegram"), None
         except questions.Problem:
             return None, None
-    found, verdict = await answerjudge.match(brains.MAIN, text)
+    found, verdict = await answerjudge.match(brains.MAIN, text, about=replied_text(message))
     if found is None:
         return None, None
     if verdict.answers:
@@ -181,7 +230,7 @@ def steps_meta(turn):
     return {"steps": [{"step": step, "tool": events.plain_step(step)} for step in steps]} if steps else {}
 
 
-async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None):
+async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None, notes=None):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
     if answering is None and left_open is None and not images:
@@ -197,7 +246,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     progress.start()
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []), persona=persona,
+                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering) + list(notes or []), persona=persona,
                                 message_id=said_id, **hint)
     except BaseException:
         if answering is not None:
@@ -222,6 +271,8 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
         meta["objects"] = turn.objects
     db.add_message("telegram", "assistant", reply, meta)
     await send_long(message, reply)
+    await send_commands(message, turn.objects)
+    await send_pictures(message, turn.objects)
     for block in turn.objects or []:
         if isinstance(block, dict) and block.get("kind") == "question":
             await send_question(message.chat_id, questions.get(block["id"]))
@@ -531,7 +582,13 @@ async def _on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         tg_file = await photo.get_file()
         data = bytes(await tg_file.download_as_bytearray())
         text = (message.caption or "").strip() or "What do you make of this?"
-        await answer(update, context, text, images=[(data, "image/jpeg")], meta={"photo": True})
+        try:
+            record = files.save(data, f"telegram-{message.message_id}.jpg", "image/jpeg", device="telegram")
+        except files.FileProblem:
+            record = None
+        kept = {"attachments": [files.public(record)]} if record else {}
+        note = [f"(The photo is kept on the hub as attached file {record['id']}.)"] if record else []
+        await answer(update, context, text, images=[(data, "image/jpeg")], meta={"photo": True, **kept}, notes=note)
     except Exception:
         logger.exception("photo handler failed")
         await message.reply_text(ERROR_TEXT)
@@ -575,7 +632,7 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
         try:
             turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
-                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])] + ([left_open] if left_open else []),
+                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])] + ([left_open] if left_open else []) + questions.run_note(answering),
                                     persona=persona, message_id=said_id, **hint)
         except BaseException:
             if answering:
@@ -589,14 +646,17 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 **({"objects": turn.objects} if turn.objects else {})}
         asked = [questions.get(o["id"]) for o in turn.objects or [] if isinstance(o, dict) and o.get("kind") == "question"]
         try:
-            audio = await asyncio.to_thread(tts.speak, " ".join([reply] + [questions.spoken_text(q) for q in asked if q]), True,
-                                            language, "voice note", persona)
-            db.add_message("telegram", "assistant", reply, dict(kept, voice_reply=True))
+            sent = []
+            audio = await asyncio.to_thread(tts.speak, cues.join([reply] + [questions.spoken_text(q) for q in asked if q]), True,
+                                            language, "voice note", persona, sent)
+            reply_id = db.add_message("telegram", "assistant", reply, dict(kept, voice_reply=True))
+            db.add_voiced(reply_id, [dict(row, where="telegram") for row in sent])
             await message.reply_voice(InputFile(io.BytesIO(audio), filename="reply.ogg"))
         except Exception:
             logger.exception("tts failed, falling back to text")
             db.add_message("telegram", "assistant", reply, kept)
             await send_long(message, reply)
+        await send_commands(message, turn.objects)
         for question in asked:
             await send_question(message.chat_id, question)
     except Exception:
@@ -670,10 +730,50 @@ async def _on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.exception("could not update the mail card")
 
 
+class PollRequest(HTTPXRequest):
+    """The long poll's connection. It remembers when Telegram last answered, since the library reports
+    only failed polls, and leaves out the ones that timed out."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.answered = time.monotonic()
+        self.told = self.answered
+
+    async def do_request(self, *args, **kwargs):
+        try:
+            code, payload = await super().do_request(*args, **kwargs)
+        except TimedOut as error:
+            self.down(error)
+            raise
+        if code < 500:
+            self.answered = time.monotonic()
+        return code, payload
+
+    def down(self, error):
+        """Logs an error once Telegram has not answered for POLL_DOWN_S, and again every POLL_DOWN_S. The
+        line stays the same whatever failed, so the self-test counts one outage as one fault."""
+        now = time.monotonic()
+        if now - max(self.answered, self.told) < POLL_DOWN_S:
+            return False
+        self.told = now
+        logger.error("telegram has not answered for %d s, still retrying", now - self.answered, exc_info=error)
+        return True
+
+    def on_error(self, error):
+        """A dropped poll is retried by the library and loses no update, so it is a warning until Telegram
+        is down. Anything else, such as a second bot on the token or a bug in the request, is an error."""
+        dropped = isinstance(error, NetworkError) and not isinstance(error, BadRequest)
+        if not dropped or not isinstance(error.__cause__, (httpx.HTTPError, type(None))):
+            logger.error("telegram poll for updates failed", exc_info=error)
+        elif not self.down(error):
+            logger.warning("telegram poll dropped, retrying: %s", error)
+
+
 async def start_bot(cfg, token):
     global _app, _cfg, _loop
     _cfg = cfg
-    app = Application.builder().token(token).concurrent_updates(True).build()
+    poll = PollRequest()
+    app = Application.builder().token(token).get_updates_request(poll).concurrent_updates(True).build()
     _app = app
     _loop = asyncio.get_running_loop()
     if on_question not in questions.listeners:
@@ -699,4 +799,4 @@ async def start_bot(cfg, token):
     except Exception:
         logger.warning("could not set the telegram command menu")
     await app.start()
-    await app.updater.start_polling(drop_pending_updates=True)
+    await app.updater.start_polling(drop_pending_updates=True, error_callback=poll.on_error)

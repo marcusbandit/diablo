@@ -1,9 +1,10 @@
 import type { UsageReport, UsageService } from "@diablo/hub";
 import { useCallback, useEffect, useState } from "react";
-import { ago, fullDate, resetsIn } from "../lib/format";
+import { fullDate, resetsIn } from "../lib/format";
 import { errorText, useHub } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
+import { LeftControl, SetupNotice } from "./UsageExtras";
 
 function money(value: number): string {
   return value >= 0.01 || value === 0 ? `$${value.toFixed(2)}` : `$${value.toFixed(4)}`;
@@ -98,7 +99,7 @@ export function Usage() {
                   <div className="usage-figure">{headlineFor(s)}</div>
                   <div className="usage-today">
                     Today: {s.today.calls} calls
-                    {s.balance ? ` · ${money(s.balance.value)} left` : ""}
+                    {s.balance ? ` · ${s.balance.unit === "usd" ? money(s.balance.value) : `${Math.round(s.balance.value).toLocaleString("en-GB")} ${s.balance.unit}`} left` : ""}
                   </div>
                 </div>
 
@@ -106,7 +107,8 @@ export function Usage() {
                   <div className="limit-list">
                     {s.limits.map((lim, i) => {
                       const pct = Math.min(100, Math.max(0, Math.round((lim.fraction ?? 0) * 100)));
-                      const tone = pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
+                      const over = lim.overuse ?? 0;
+                      const tone = over > 0 ? "fail" : lim.renews || lim.derived ? "good" : pct >= 90 ? "fail" : pct >= 75 ? "warn" : "good";
                       const resets = resetsIn(lim.resets_at, now);
                       return (
                         <div key={i} className="limit-row" title={lim.note || undefined}>
@@ -118,7 +120,7 @@ export function Usage() {
                                   {resets}
                                 </span>
                               ) : null}
-                              <span className="mono">{pct}%</span>
+                              <span className={over > 0 ? "mono limit-over" : "mono"}>{over > 0 ? `${Math.round(over * -100) || 0}%` : `${pct}%`}</span>
                             </span>
                           </div>
                           <div className="limit-track">
@@ -129,6 +131,16 @@ export function Usage() {
                     })}
                   </div>
                 ) : null}
+
+                {s.figure ? (
+                  <LeftControl
+                    figure={s.figure}
+                    name={s.name}
+                    onSave={(value) => hub.setUsageLeft(s.id, value).then(() => (load(), true), () => false)}
+                  />
+                ) : null}
+
+                {s.setup ? <SetupNotice problem={s.setup} onCheck={() => hub.checkUsage(s.id).then(() => (load(), true), () => false)} /> : null}
 
                 <Sparkline history={s.history} />
 
@@ -144,11 +156,6 @@ export function Usage() {
                     ))}
                   </div>
                 ) : null}
-
-                <footer className="usage-note">
-                  {s.source_note}
-                  {s.checked ? ` Checked ${ago(s.checked, now)}.` : ""}
-                </footer>
               </article>
             ))}
           </div>

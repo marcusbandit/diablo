@@ -19,6 +19,8 @@ TZ_NAME = "Europe/Copenhagen"
 TZ = ZoneInfo(TZ_NAME)
 RECURRENCES = ("none", "daily", "weekly", "weekdays")
 WALL_FORMAT = "%Y-%m-%dT%H:%M"
+EVENING = 18
+HOME_UNTIL = 21
 
 _RELATIVE = re.compile(r"^\+\s*((?:\d+\s*[mhd]\s*)+)$")
 _RELATIVE_PART = re.compile(r"(\d+)\s*([mhd])")
@@ -56,6 +58,13 @@ def format_wall(wall):
 
 def parse_wall(text):
     return datetime.strptime(text, WALL_FORMAT)
+
+
+def held_until(wall):
+    """When an occurrence that is only for when Marcus is home is given up: 21:00 on the day it came due, or
+    the end of that day for one due at 21:00 or later."""
+    day = datetime(wall.year, wall.month, wall.day)
+    return to_utc(day + (timedelta(hours=HOME_UNTIL) if wall.hour < HOME_UNTIL else timedelta(days=1)))
 
 
 def normalize_recurrence(value):
@@ -183,6 +192,30 @@ def describe(wall, now=None, with_year=None):
     if with_year:
         day += f" {wall.year}"
     return f"{day} at {wall.strftime('%H:%M')}"
+
+
+def coming(wall, now):
+    """Plain words for the day a reminder comes next: "tomorrow", "tonight", "on Thursday", "next Monday".
+
+    The one helper for every line Marcus hears or reads about it. Days are counted on the Copenhagen calendar,
+    so 23:59 and 00:01 are a day apart and a clock change never moves one. It never says the clock time;
+    describe() is for where the exact date and time are needed. None once the time has been reached. now is an
+    aware datetime.
+    """
+    if to_utc(wall) <= now:
+        return None
+    wall = effective(wall)
+    days = (wall.date() - to_wall(now).date()).days
+    if days == 0:
+        return "tonight" if wall.hour >= EVENING else "later today"
+    if days == 1:
+        return "tomorrow"
+    if days < 7:
+        return f"on {_WEEKDAYS[wall.weekday()]}"
+    if days == 7:
+        return f"next {_WEEKDAYS[wall.weekday()]}"
+    year = f" {wall.year}" if days >= 365 else ""
+    return f"on {wall.day} {_MONTHS[wall.month - 1]}{year}"
 
 
 def describe_recurrence(recurrence, anchor):

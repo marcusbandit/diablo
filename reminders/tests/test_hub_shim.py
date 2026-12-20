@@ -43,6 +43,14 @@ class Shim(unittest.TestCase):
         self.assertEqual(self.shim.call("list_reminders", {}), "No reminders are set.")
         self.assertIn("#1 cancelled", self.shim.call("list_reminders", {"include_past": True}))
 
+    def test_the_panel_says_when_in_plain_words(self):
+        self.shim.call("add_reminder", {"text": "stretch", "due": "2099-11-07T09:00", "recurrence": "daily"})
+        self.shim.call("add_reminder", {"text": "dinner", "due": "2099-11-08T13:00"})
+        items = self.shim.panel({})[0]["items"]
+        self.assertEqual([(i["title"], i["detail"]) for i in items],
+                         [("stretch", "On 7 November 2099"), ("dinner", "On 8 November 2099 at 13:00")])
+        self.assertEqual(self.shim.summary(), {"label": "Next reminder", "value": "On 7 November 2099", "icon": "alarm"})
+
     def test_bad_input_comes_back_as_a_sentence(self):
         self.assertTrue(self.shim.call("add_reminder", {"text": "x", "due": "whenever"}).startswith("not set: cannot read a time"))
         self.assertTrue(self.shim.call("cancel_reminder", {"id": 9}).startswith("not set: there is no reminder #9"))

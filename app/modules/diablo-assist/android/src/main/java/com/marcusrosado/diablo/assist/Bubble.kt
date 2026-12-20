@@ -197,13 +197,24 @@ object Bubble {
   private val safe
     get() = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
 
+  /** A drawn head is wider than the disc it stands for, so it keeps further off the edge. */
+  private fun reach() = ORB * (app?.let { Heads.reach(it) } ?: OrbLook.DISC_AWAKE) / OrbLook.DISC_AWAKE
+
+  /** The other one came on: the orb glides to where that head fits. */
+  private var fitted = 0f
+  private fun fit() {
+    if (headParams == null || fitted == reach()) return
+    fitted = reach()
+    if (!dragging && spring?.running != true) settle(side, (cy - topY()) / (bottomY() - topY()).coerceAtLeast(1f), true)
+  }
+
   private fun edgeX(s: Int): Float {
-    val r = dp(ORB) / 2f
+    val r = dp(reach()) / 2f
     return if (s < 0) dp(GAP) + r else width - dp(GAP) - r
   }
 
-  private fun topY() = safe.top + dp(ORB) / 2f + dp(12f)
-  private fun bottomY() = height - safe.bottom - dp(ORB) / 2f - dp(12f)
+  private fun topY() = safe.top + dp(reach()) / 2f + dp(12f)
+  private fun bottomY() = height - safe.bottom - dp(reach()) / 2f - dp(12f)
 
   private fun place(s: Int, fraction: Float) {
     cx = edgeX(s)
@@ -232,7 +243,7 @@ object Bubble {
 
   private fun placeType() {
     val tp = typeParams ?: return
-    val gap = dp(ORB) / 2f + dp(8f) + dp(TYPE) / 2f
+    val gap = dp(reach()) / 2f + dp(8f) + dp(TYPE) / 2f
     val x = cx - side * gap
     tp.x = (x - dp(TYPE) / 2f).roundToInt()
     tp.y = (cy - dp(TYPE) / 2f).roundToInt()
@@ -252,6 +263,11 @@ object Bubble {
   }
 
   private fun landed() {
+    // The other one came on while he was gliding, so he lands where the bigger or smaller head fits.
+    if (abs(cx - edgeX(side)) > 1f) {
+      settle(side, (cy - topY()) / (bottomY() - topY()).coerceAtLeast(1f), true)
+      return
+    }
     save()
     showType(true)
     lastShown?.let {
@@ -540,6 +556,7 @@ object Bubble {
   }
 
   private fun show(now: Talk.Now) {
+    fit()
     val before = lastShown
     lastShown = now
     head?.state(now.phase)
@@ -561,7 +578,9 @@ object Bubble {
     val (his, said) = cardText(now)
     val c = card ?: Card(ctx).also { card = it }
     c.set(his, said, now.queued)
-    val fresh = !c.isAttachedToWindow
+    // Its parent is there the moment it is added, while it only counts as attached after its first frame:
+    // two updates in between would add it twice, which ends the app.
+    val fresh = c.parent == null
     if (fresh) {
       cardParams = params(cardWidth(), WindowManager.LayoutParams.WRAP_CONTENT)
     }
@@ -605,8 +624,8 @@ object Bubble {
     // The window is as tall as the capped card, so a long reply scrolls inside it instead of spilling over him.
     cp.height = h
     cp.x = if (side > 0) width - dp(12f) - w else dp(12f)
-    val above = cy - dp(ORB) / 2f - dp(10f) - h
-    cp.y = if (above >= safe.top + dp(8f)) above.roundToInt() else (cy + dp(ORB) / 2f + dp(10f)).roundToInt()
+    val above = cy - dp(reach()) / 2f - dp(10f) - h
+    cp.y = if (above >= safe.top + dp(8f)) above.roundToInt() else (cy + dp(reach()) / 2f + dp(10f)).roundToInt()
   }
 
   private fun foldCard(quick: Boolean = false) {
@@ -615,7 +634,7 @@ object Bubble {
     c.animate().cancel()
     c.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(if (quick) 90L else 220L).setListener(object : AnimatorListenerAdapter() {
       override fun onAnimationEnd(animation: Animator) {
-        if (c.isAttachedToWindow) wm?.removeViewImmediate(c)
+        if (c.parent != null) wm?.removeViewImmediate(c)
       }
     }).start()
   }
@@ -715,7 +734,9 @@ object Bubble {
     override fun onDraw(canvas: Canvas) {
       val now = SystemClock.uptimeMillis()
       val mood = phase.mood()
-      val moving = motion.step(now, mood)
+      val own = Heads.of(context)
+      val level = voiceFor(phase)
+      val moving = motion.step(now, mood, OrbLook.awake(mood) || own?.lingering == true)
       val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !moving && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
       val still = settled && now - stirred >= IDLE_MS
       val live = (now - born) / 1000f
@@ -729,8 +750,8 @@ object Bubble {
       val y = height / 2f + bob
       canvas.save()
       canvas.scale(s, s, x, y)
-      val next = rig.step(now, mood, voiceFor(phase), slow = still)
-      art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit)
+      val next = rig.step(now, mood, level, slow = still).let { mine -> own?.let { minOf(mine, it.step(now, Talk.signal(), rig, level)) } ?: mine }
+      art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit, own)
       canvas.restore()
       if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
     }
@@ -893,7 +914,7 @@ object Bubble {
   }
 
   private const val PREFS = "diablo-bubble"
-  private const val HEAD = 104f
+  private const val HEAD = 136f
   private const val ORB = 60f
   private const val TYPE = 38f
   private const val GAP = 8f

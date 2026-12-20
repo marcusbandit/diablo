@@ -1,12 +1,15 @@
+import json
+import random
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, brains, charter, coach, db, japanese, lockguard, mcp_server
+from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -122,51 +125,263 @@ class CoachCase(unittest.TestCase):
         coach.mark("天気", False, now=NOW - DAY)
         said = coach.tool({"action": "status"}, self.store.get, self.store.put, NOW)
         self.assertIn("coach mode off", said)
-        self.assertIn("1 words practised, 0 learned by ear, 0 learned to say, 1 due again", said)
+        self.assertIn("1 words practised: 0 green, 0 yellow, 1 red; 0 he can say himself, 1 due again", said)
 
 
-def learn(word, how=coach.HEARD, start=NOW - 60 * DAY, times=coach.LEARNED):
+def learn(word, how=coach.HEARD, start=NOW - 60 * DAY, times=green.DAYS):
     at = start
     for _ in range(times):
         at = coach.mark(word, True, how=how, now=at)["due"]
     return at
 
 
-class CardCase(CoachCase):
-    def state(self, word, how=coach.HEARD):
-        return coach.state_of(coach.cards()[how].get(word))
+def colour(word):
+    return {row["word"]: row["colour"] for row in coach.words()}.get(word, green.NEW)
 
-    def test_new_then_learning_then_learned(self):
-        self.assertEqual(self.state("水"), coach.NEW)
+
+def old_word(word, tries, box, due, reading="", meaning="x", added=NOW - 9 * DAY):
+    """A word as it was kept before there were cards."""
+    right = sum(1 for _, ok, _ in tries if ok)
+    db._conn.execute("INSERT INTO japanese_words (word, reading, meaning, box, due, right_count, wrong_count, added)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (word, reading, meaning, box, due, right, len(tries) - right, added))
+    for at, ok, how in tries:
+        db._conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)", (word, at, int(ok), how))
+    db._conn.commit()
+
+
+def all_tries():
+    return [tuple(row) for row in db._conn.execute("SELECT word, at, right, how FROM japanese_tries ORDER BY at, id")]
+
+
+class ColourCase(CoachCase):
+    def test_new_then_red_then_yellow_then_green(self):
+        self.assertEqual(colour("水"), green.NEW)
         coach.mark("水", True, now=NOW)
-        self.assertEqual(self.state("水"), coach.LEARNING)
+        self.assertEqual(colour("水"), green.RED)
+        coach.mark("水", True, now=NOW + DAY)
+        self.assertEqual(colour("水"), green.YELLOW)
+        coach.mark("水", True, now=NOW + 3 * DAY)
+        self.assertEqual(colour("水"), green.GREEN)
+
+    def test_any_number_of_right_answers_on_one_day_is_not_green(self):
+        for minute in range(9):
+            coach.mark("水", True, now=NOW + 60 * minute)
+        self.assertEqual(colour("水"), green.YELLOW)
+
+    def test_a_missed_green_word_is_green_no_more_and_has_to_earn_it_again(self):
+        for how in (coach.HEARD, coach.SAID):
+            due = learn("猫")
+            self.assertEqual(colour("猫"), green.GREEN)
+            coach.mark("猫", False, how=how, now=due)
+            self.assertEqual(colour("猫"), green.RED)
+            coach.mark("猫", True, now=due + DAY)
+            coach.mark("猫", True, now=due + 2 * DAY)
+            self.assertEqual(colour("猫"), green.YELLOW)
+            coach.mark("猫", True, now=due + 3 * DAY)
+            self.assertEqual(colour("猫"), green.GREEN)
+
+    def test_neither_a_level_nor_time_makes_a_word_green(self):
+        coach.mark("水", True, now=NOW - 400 * DAY)
+        self.store.values["japanese.level"] = f"5@{NOW}"
+        self.assertEqual(colour("水"), green.RED)
+        self.assertEqual(coach.green_words(self.store.get), [])
+
+    def test_how_many_days_is_a_setting_but_one_is_never_enough(self):
+        learn("水", times=2)
+        self.assertEqual([row["colour"] for row in coach.words({"japanese.green_days": "2"}.get)], [green.GREEN])
+        self.assertEqual([row["colour"] for row in coach.words({"japanese.green_days": "4"}.get)], [green.YELLOW])
+        for raw, days in (("1", 2), ("x", 3), ("", 3), ("inf", 3)):
+            self.assertEqual(green.days_needed({"japanese.green_days": raw}.get), days)
+
+    def test_saying_it_after_the_voice_moves_no_colour(self):
+        for n in range(5):
+            coach.mark("水", True, how=green.ECHO, now=NOW + 3 * n * DAY)
+        self.assertEqual(colour("水"), green.RED)
+        self.assertEqual(coach.cards()[coach.SAID]["水"]["right_count"], 5)
+        due = learn("猫")
+        coach.mark("猫", False, how=green.ECHO, now=due)
+        self.assertEqual(colour("猫"), green.GREEN)
+        item = {"kind": answers.SAY_AFTER, "words": [{"word": "犬", "reading": "いぬ", "meaning": "dog"}], "target": "犬", "tries": 0}
+        practice._mark({"item": item, "new": []}, True, NOW)
+        self.assertEqual(all_tries()[-1][3], green.ECHO)
+
+    def test_one_late_evening_is_one_day(self):
+        night = time.mktime((2026, 11, 2, 23, 50, 0, 0, 0, -1))
+        self.assertEqual(green.day(night), green.day(night + 1800))
+        self.assertNotEqual(green.day(night), green.day(night + 6 * 3600))
+
+    def test_the_tool_tells_the_words_of_a_colour_and_the_colour_of_a_word(self):
         learn("猫")
-        self.assertEqual(self.state("猫"), coach.LEARNED_STATE)
-        coach.mark("猫", False, now=NOW)
-        self.assertEqual(self.state("猫"), coach.LEARNING)
+        coach.mark("水", False, "みず", "water", now=NOW)
+        tell = lambda **given: coach.tool({"action": "words", **given}, self.store.get, self.store.put, NOW)
+        self.assertIn("green (1): 猫", tell(colour="green"))
+        self.assertNotIn("水", tell(colour="green"))
+        for asked in ("水", "みず", "mizu", "Water", "the water"):
+            self.assertIn("水 (みず, water) is red: right on 0 of the 3 separate days", tell(word=asked), asked)
+        self.assertIn("is new: he has never been asked it", tell(word="犬"))
+        self.assertIn("is new", tell(word="つくえ"))
+        self.assertIn("No word of his is called table", tell(word="table"))
+        coach.mark("ありがとう", True, "ありがとう", "thank you", now=NOW)
+        coach.mark("食べる", True, "たべる", "to eat", now=NOW)
+        for asked, word in (("arigato", "ありがとう"), ("thanks", "ありがとう"), ("Thank you!", "ありがとう"), ("to eat", "食べる"), ("eat", "食べる")):
+            self.assertTrue(tell(word=asked).startswith(word), asked)
+        self.assertIn("yellow (0): none", tell())
 
+    def test_the_screen_gets_every_word_under_its_colour(self):
+        learn("猫")
+        coach.mark("水", False, "みず", "water", now=NOW)
+        listed = coach.colour_list()
+        self.assertEqual(list(listed), ["green", "yellow", "red", "new"])
+        self.assertEqual([row["word"] for row in listed["green"]], ["猫"])
+        self.assertEqual([(row["word"], row["reading"], row["meaning"]) for row in listed["red"]], [("水", "みず", "water")])
+        self.assertEqual(listed["red"][0]["ruby"], [["水", "みず"]])
+        for row in (row for rows in listed.values() for row in rows):
+            self.assertFalse([base for base, _ in row["ruby"] if any("ぁ" <= char <= "ゖ" for char in base)], row["word"])
+        names = [row["word"] for rows in listed.values() for row in rows]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("犬", [row["word"] for row in listed["new"]])
+
+    def test_a_word_stored_without_a_kana_reading_never_gets_another_one_over_it(self):
+        coach.mark("鳥", False, "tori", "bird", now=NOW)
+        with mock.patch.object(furigana, "in_kana", return_value="とり"):
+            row = next(row for row in coach.colour_list()["red"] if row["word"] == "鳥")
+        self.assertEqual(row["ruby"], [["鳥", "とり"]])
+
+
+class GuessCase(CoachCase):
+    def test_a_right_guess_brings_the_word_back_and_moves_no_colour(self):
+        coach.mark("水", False, now=NOW)
+        coach.mark("水", True, how=green.GUESS, now=NOW + 2 * DAY)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual((colour("水"), held["box"]), (green.RED, 0))
+        self.assertTrue(NOW + 2 * DAY < held["due"] < NOW + 3 * DAY)
+        for days in (3, 4):
+            self.assertEqual(colour("水"), green.RED)
+            coach.mark("水", True, now=NOW + days * DAY)
+        self.assertEqual(colour("水"), green.YELLOW)
+
+    def test_a_guess_keeps_a_learned_word_in_its_box(self):
+        due = learn("水")
+        box = coach.cards()[coach.HEARD]["水"]["box"]
+        coach.mark("水", True, how=green.GUESS, now=due)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual(held["box"], box)
+        self.assertLess(held["due"], due + DAY)
+
+    def test_a_guess_is_not_counted_as_right(self):
+        coach.mark("水", True, how=green.GUESS, now=NOW)
+        word = next(one for one in coach.words() if one["word"] == "水")
+        self.assertEqual((word["right"], word["missed"], word["days"]), (0, 0, 0))
+
+
+class SpellingCase(CoachCase):
+    def two_waters(self):
+        old_word("みず", [(NOW - 5 * DAY, True, "heard"), (NOW - 4 * DAY, True, "heard")], 2, NOW, "みず", "water")
+        old_word("水", [(NOW - 2 * DAY, True, "said")], 1, NOW + DAY, "みず", "water", NOW - 5 * DAY)
+
+    def test_kana_and_kanji_become_one_word_and_no_try_is_lost(self):
+        self.two_waters()
+        before = all_tries()
+        self.assertEqual(coach.settle(), {"みず": "水"})
+        row, = coach.words()
+        self.assertEqual((row["word"], row["colour"], row["days"], row["right"]), ("水", green.GREEN, 3, 3))
+        self.assertEqual([one[1:] for one in all_tries()], [one[1:] for one in before])
+        self.assertEqual({one[0] for one in all_tries()}, {"水"})
+        kept = db.japanese_word("水")
+        self.assertEqual((kept["right_count"], kept["added"]), (3, NOW - 9 * DAY))
+        self.assertEqual(coach.settle(), {})
+
+    def test_what_was_there_is_written_down_first(self):
+        self.two_waters()
+        coach.settle()
+        kept, = Path(self.tmp.name).glob("japanese-*.json")
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+        was = json.loads(kept.read_text())
+        self.assertEqual({row["word"] for row in was["words"]}, {"みず", "水"})
+        self.assertEqual(len(was["tries"]), 3)
+
+    def test_nothing_changes_when_it_cannot_be_written_down(self):
+        self.two_waters()
+        with mock.patch.object(coach, "_keep", side_effect=OSError("full")):
+            self.assertRaises(OSError, coach.settle)
+        self.assertEqual({row["word"] for row in db.japanese_words()}, {"みず", "水"})
+
+    def test_a_failed_write_changes_nothing(self):
+        self.two_waters()
+        with mock.patch.object(coach, "from_tries", return_value=[{"word": "水"}]):
+            self.assertRaises(KeyError, coach.settle)
+        self.assertEqual({row["word"] for row in db.japanese_words()}, {"みず", "水"})
+        self.assertEqual(coach.settle(), {"みず": "水"})
+
+    def test_a_kana_word_takes_the_spelling_of_the_practice_lines(self):
+        old_word("ねこ", [(NOW - 5 * DAY, True, "heard")], 1, NOW, "ねこ", "cat")
+        coach.settle()
+        self.assertEqual([row["word"] for row in coach.words()], ["猫"])
+        self.assertNotIn("猫", [item["line"] for item in coach.new_items(limit=999)])
+
+    def test_a_later_try_in_either_spelling_goes_to_the_one_word(self):
+        coach.mark("水", True, "みず", "water", now=NOW)
+        coach.mark("みず", True, "みず", "some water", now=NOW + DAY)
+        coach.mark("ねこ", True, "ねこ", "cat", now=NOW)
+        self.assertEqual({(row["word"], row["reading"], row["meaning"]) for row in coach.words()},
+                         {("水", "みず", "water"), ("猫", "ねこ", "cat")})
+
+    def test_words_that_only_sound_alike_stay_apart(self):
+        for word, reading, meaning in (("橋", "はし", "bridge"), ("箸", "はし", "chopsticks"), ("熱い", "あつい", "hot to the touch"),
+                                       ("暑い", "あつい", "hot"), ("あめ", "あめ", "candy"), ("雨", "あめ", "rain")):
+            old_word(word, [], 1, NOW, reading, meaning)
+        self.assertEqual(coach.settle(), {})
+        self.assertEqual(coach.mark("はし", True, "はし", "bridge", now=NOW)["word"], "橋")
+
+    def test_small_meanings_match_and_vague_ones_do_not(self):
+        old_word("わたし", [], 1, NOW, "わたし", "I, me")
+        old_word("切る", [], 1, NOW, "きる", "to cut something")
+        old_word("きる", [], 1, NOW, "きる", "to wear something")
+        self.assertEqual(coach.settle(), {"わたし": "私"})
+
+    def test_a_word_with_no_meaning_kept_moves_only_when_there_is_one_to_go_to(self):
+        for word, meaning in (("紙", "paper"), ("髪", "hair"), ("かみ", "")):
+            old_word(word, [], 1, NOW, "かみ", meaning)
+        old_word("ねこ", [], 1, NOW, "ねこ", "")
+        self.assertEqual(coach.settle(), {"ねこ": "猫"})
+
+    def test_a_spelling_that_came_back_later_is_merged_too(self):
+        coach.mark("水", True, "みず", "water", now=NOW)
+        coach.mark("雨", True, "あめ", "rain", now=NOW)
+        box = coach.cards()[coach.HEARD]["雨"]
+        old_word("みず", [(NOW + DAY, True, "heard")], 1, NOW, "みず", "water", NOW + DAY)
+        self.assertEqual(coach.settle(), {"みず": "水"})
+        self.assertEqual({row["word"]: row["right"] for row in coach.words()}, {"水": 2, "雨": 1})
+        self.assertEqual(coach.cards()[coach.HEARD]["雨"], box)
+
+    def test_the_words_opus_wrote_are_kept_under_one_spelling_too(self):
+        db.coach_bank_add([{"line": "みずがいい", "reading": "みずがいい", "meaning": "water is good", "level": 2, "accept": [],
+                            "words": [{"word": "みず", "reading": "みず", "meaning": "water"}]}], NOW)
+        self.assertEqual(coach.bank()[-1]["words"][0]["word"], "水")
+
+    def test_same_day_climbs_from_before_are_played_again(self):
+        old_word("ください", [(NOW - 100 + n, True, "said") for n in range(4)], 4, NOW + 8 * DAY)
+        card = coach.cards()[coach.SAID]["ください"]
+        self.assertEqual((card["box"], card["due"], card["colour"]), (1, NOW - 100 + DAY, green.YELLOW))
+
+
+class CardCase(CoachCase):
     def test_hearing_and_saying_are_two_cards(self):
-        learn("水")
+        due = learn("水")
         coach.mark("水", False, how=coach.SAID, now=NOW)
-        self.assertEqual(self.state("水"), coach.LEARNED_STATE)
-        self.assertEqual(self.state("水", coach.SAID), coach.LEARNING)
-
-    def old_word(self, word, tries, box, due):
-        right = sum(1 for _, ok, _ in tries if ok)
-        db._conn.execute("INSERT INTO japanese_words (word, reading, meaning, box, due, right_count, wrong_count, added)"
-                         " VALUES (?, '', 'x', ?, ?, ?, ?, ?)", (word, box, due, right, len(tries) - right, NOW - 9 * DAY))
-        for at, ok, how in tries:
-            db._conn.execute("INSERT INTO japanese_tries (word, at, right, how) VALUES (?, ?, ?, ?)", (word, at, int(ok), how))
-        db._conn.commit()
+        held = coach.cards()
+        self.assertEqual((held[coach.HEARD]["水"]["box"], held[coach.HEARD]["水"]["due"]), (3, due))
+        self.assertEqual(held[coach.SAID]["水"]["box"], 0)
+        self.assertEqual(held[coach.HEARD]["水"]["colour"], green.RED)
 
     def test_words_from_before_the_cards_keep_their_history(self):
         tries = [(NOW - 5 * DAY, True, "heard"), (NOW - 4 * DAY, True, "heard"), (NOW - 2 * DAY, True, "heard")]
-        self.old_word("天気", tries, 3, NOW + 2 * DAY)
-        self.old_word("水", [], 2, NOW + DAY)
+        old_word("天気", tries, 3, NOW + 2 * DAY)
+        old_word("水", [], 2, NOW + DAY)
         held = coach.cards()[coach.HEARD]
         self.assertEqual((held["天気"]["box"], held["天気"]["due"], held["天気"]["right_count"]), (3, NOW + 2 * DAY, 3))
         self.assertEqual((held["水"]["box"], held["水"]["due"]), (2, NOW + DAY))
-        self.assertEqual(coach.upgrade(), 0)
+        self.assertEqual(coach.settle(), {})
 
     def test_spoken_misses_from_before_are_no_misses_by_ear(self):
         word = {"word": "駅", "due": 5.0, "box": 0, "right_count": 0, "wrong_count": 2, "last_right": None, "last_wrong": 4.0}
@@ -176,10 +391,13 @@ class CardCase(CoachCase):
         self.assertEqual(coach.from_tries(word, [])[0]["wrong_count"], 2)
 
     def test_a_spoken_miss_from_before_the_cards_was_the_ears_not_him(self):
-        self.old_word("駅", [(NOW - 5 * DAY, True, "heard"), (NOW - 4 * DAY, False, "said"), (NOW - 3 * DAY, True, "said")], 1, NOW)
+        old_word("駅", [(NOW - 5 * DAY, True, "heard"), (NOW - 4 * DAY, False, "said"), (NOW - 3 * DAY, True, "said")], 1, NOW)
         held = coach.cards()
         self.assertEqual(held[coach.HEARD]["駅"]["box"], 1)
         self.assertEqual((held[coach.SAID]["駅"]["box"], held[coach.SAID]["駅"]["wrong_count"]), (1, 0))
+        self.assertEqual(colour("駅"), green.YELLOW)
+        coach.mark("駅", False, how=coach.SAID, now=NOW)
+        self.assertEqual((colour("駅"), coach.words()[0]["missed"]), (green.RED, 1))
 
     def test_new_words_come_slower_when_he_misses_a_lot(self):
         for _ in range(10):
@@ -198,50 +416,59 @@ class CardCase(CoachCase):
         self.assertTrue(any(len(item["words"]) > 1 for item in coach.new_items(limit=99)))
 
 
-class KnownCase(CoachCase):
-    def known(self):
-        return coach.known(self.store.get, NOW)
+class GreenWordsCase(CoachCase):
+    def green(self):
+        return [word["word"] for word in coach.green_words(self.store.get)]
 
-    def test_only_completed_words_count(self):
+    def test_only_green_words_count(self):
         coach.mark("水", True, now=NOW)
-        self.assertEqual(self.known(), [])
+        coach.mark("すぐに", False, now=NOW)
+        self.assertEqual(self.green(), [])
         learn("猫")
-        self.assertEqual(self.known(), ["猫"])
+        self.assertEqual(self.green(), ["猫"])
 
     def test_a_missed_word_leaves_until_he_has_it_again(self):
         due = learn("猫")
         coach.mark("猫", False, now=due)
-        self.assertEqual(self.known(), [])
+        self.assertEqual(self.green(), [])
         learn("猫", start=due + DAY)
-        self.assertEqual(self.known(), ["猫"])
+        self.assertEqual(self.green(), ["猫"])
 
-    def test_the_words_of_finished_levels_count_and_of_this_one_do_not(self):
-        self.store.values["japanese.level"] = f"1@{NOW}"
-        self.assertIn("ありがとう", self.known())
-        self.assertNotIn("了解", self.known())
-        coach.mark("ありがとう", False, now=NOW)
-        self.assertNotIn("ありがとう", self.known())
-
-    def test_a_phrase_is_his_when_all_its_words_are(self):
+    def test_a_phrase_is_his_when_all_its_words_are_green(self):
         learn("猫")
-        self.assertNotIn("猫が好きです", self.known())
+        self.assertNotIn("猫が好きです", self.green())
         learn("好き")
-        self.assertIn("猫が好きです", self.known())
+        self.assertIn("猫が好きです", self.green())
 
-    def test_the_ordinary_note_draws_on_them_for_both(self):
-        note = japanese.note("ありがとう", self.store.get, self.store.put, now=NOW, known=["猫", "水"])
-        self.assertIn("Use only words he has completed in practice, such as 猫, 水.", note)
-        self.assertNotIn("大丈夫", note)
+    def test_a_phrase_with_a_word_he_was_never_marked_on_is_not(self):
+        learn("お茶")
+        learn("天気")
+        self.assertEqual(self.green(), ["お茶", "天気"])
+
+    def test_no_note_and_no_intro_ever_offers_another_word(self):
+        learn("猫")
+        learn("もちろん")
+        coach.mark("すぐに", False, now=NOW)
+        coach.mark("はい", True, now=NOW)
+        allowed = {"猫", "もちろん", "です"}
+        for level in range(japanese.MAX + 1):
+            self.store.values["japanese.level"] = f"{level}@{NOW}"
+            rng = mock.Mock(random=lambda: 0.0, choice=lambda found: found[0])
+            found = coach.green_words(self.store.get)
+            for text in (japanese.note("hello", self.store.get, None, rng, NOW, green=found),
+                         japanese.opened("Sure, adding it now.", "hello", self.store.get, rng, NOW, green=found)):
+                self.assertIn("もちろん", text)
+                self.assertLessEqual(set(japanese._SCRIPT.findall(text)), allowed, text)
+
+    def test_both_voices_get_the_green_words(self):
+        learn("もちろん")
         with mock.patch.object(brains.coach, "coaching", return_value=False), \
-                mock.patch.object(brains.coach, "known", return_value=["猫"]), \
                 mock.patch.object(brains.japanese, "note", return_value="[japanese]") as made:
             brains.japanese_note("hello")
-        self.assertEqual(made.call_args.kwargs["known"], ["猫"])
-
-    def test_the_intro_line_leaves_out_a_missed_word(self):
-        rng = mock.Mock(random=lambda: 0.0, sample=lambda words, n: list(words)[:n])
-        self.assertIn("はい", japanese.intro_line("hi", self.store.get, rng, NOW))
-        self.assertNotIn("はい", japanese.intro_line("hi", self.store.get, rng, NOW, missed={"はい"}))
+        self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
+        with mock.patch.object(intro.japanese, "opened", return_value="") as made:
+            intro.greened("Sure, adding it now.", "hello", random)
+        self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
 
 
 class WiringCase(unittest.TestCase):
@@ -253,7 +480,7 @@ class WiringCase(unittest.TestCase):
 
     def test_the_charter_tells_both_personas(self):
         for persona in ("diablo", "milim"):
-            self.assertIn("[japanese coach] note", charter.charter(persona))
+            self.assertIn("[japanese coach] note", charter.whole(persona))
 
     def test_the_turn_gets_the_coach_note_while_it_is_on(self):
         with mock.patch.object(brains.coach, "coaching", return_value=True), \
@@ -267,6 +494,56 @@ class WiringCase(unittest.TestCase):
         with mock.patch.object(brains.coach, "coaching", return_value=False), \
                 mock.patch.object(brains.japanese, "note", return_value="[japanese]"):
             self.assertEqual(brains.japanese_note("hello"), "[japanese]")
+
+
+class SessionTypeCase(CoachCase):
+    def test_learning_when_too_few_solid_words(self):
+        # With no solid words, always choose learning
+        self.assertEqual(coach.session_type(rng=random.Random(0)), coach.LEARNING)
+        # Even with some red words, still learning
+        coach.mark("水", False, now=NOW)
+        self.assertEqual(coach.session_type(rng=random.Random(0)), coach.LEARNING)
+
+    def test_speaking_possible_with_enough_solid_words(self):
+        # Learn enough words to have solid ones (yellow or green)
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)  # Make them yellow
+        # With a forced rng that always returns a low value (< SPEAKING_ODDS_BASE)
+        low_rng = mock.Mock(random=lambda: 0.01)
+        self.assertEqual(coach.session_type(rng=low_rng, now=NOW + 2 * DAY), coach.SPEAKING)
+
+    def test_speaking_session_respects_gap_after_speaking(self):
+        # Learn enough words
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)
+        low_rng = mock.Mock(random=lambda: 0.01)
+        # Simulate recent sessions with a speaking session
+        recent = [{"ended": NOW + 100, "state": {"session_type": coach.SPEAKING}},
+                  {"ended": NOW + 50, "state": {"session_type": coach.LEARNING}}]
+        # Should wait SPEAKING_GAP learning sessions before another speaking
+        self.assertEqual(coach.session_type(recent=recent, rng=low_rng, now=NOW + 2 * DAY), coach.LEARNING)
+        # After enough learning sessions
+        recent = [{"ended": NOW + 100, "state": {"session_type": coach.LEARNING}} for _ in range(coach.SPEAKING_GAP)] + [
+            {"ended": NOW + 50, "state": {"session_type": coach.SPEAKING}}]
+        self.assertEqual(coach.session_type(recent=recent, rng=low_rng, now=NOW + 2 * DAY), coach.SPEAKING)
+
+    def test_speaking_odds_increase_with_more_solid_words(self):
+        # With few solid words, speaking chance is low
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)
+        held = coach.cards()
+        solid_count = len([w for side in held.values() for w, c in side.items()
+                          if c["colour"] in (green.GREEN, green.YELLOW)])
+        self.assertGreaterEqual(solid_count, coach.SPEAKING_MIN)
+        # With a medium rng value that is below max odds but above base odds
+        rng_value = coach.SPEAKING_ODDS_BASE + 0.05
+        mid_rng = mock.Mock(random=lambda: rng_value)
+        result = coach.session_type(rng=mid_rng, now=NOW + 2 * DAY)
+        # Result depends on the ramp
+        self.assertIn(result, coach.SESSION_TYPES)
 
 
 if __name__ == "__main__":

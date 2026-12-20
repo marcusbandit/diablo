@@ -11,6 +11,11 @@ exponential backoff, 30 s doubling to at most 30 min, honouring Telegram's
 retry_after. After 24 h of failures the delivery is marked failed and stays
 visible in `remind list --all`. A crash between the two marks leaves the
 delivery in sending; recovery on the next start retries it, see the README.
+
+A reminder that is only for when Marcus is home goes to the hub like any other,
+and the hub answers that it is held while his phone says he is out. It stays
+pending and is tried again until schedule.held_until, then it is dropped
+without a word.
 """
 
 import fcntl
@@ -19,8 +24,10 @@ import os
 import signal
 import threading
 import time
+from . import schedule
 from . import store as store_mod
 from . import voice
+from .telegram import Held
 
 log = logging.getLogger("diablo.reminders")
 
@@ -29,6 +36,8 @@ BACKOFF_MAX = 1800
 GIVE_UP_AFTER = 24 * 3600
 MAX_SLEEP = 15
 TASK_STALE_AFTER = 2 * 3600
+HOME_RETRY_MAX = 300
+LAST_LOOK_S = 60
 
 
 def backoff(attempts, retry_after=None):
@@ -38,17 +47,31 @@ def backoff(attempts, retry_after=None):
     return delay
 
 
+def before_limit(delay, until, now):
+    """The wait until the next try, cut short so that the last one comes just before the limit."""
+    last = (until - now).total_seconds() - LAST_LOOK_S
+    return min(delay, last) if last > 0 else delay
+
+
 def deliver_ready(store, sender, now):
-    """Try every delivery whose attempt is due. Returns how many were sent."""
+    """Try every delivery whose attempt is due. Returns how many were sent. The ones that are only for when he
+    is home go last, since the hub waits for his phone before it answers."""
     sent = 0
-    for row in store.ready(now):
+    for row in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
+        home_only = bool(row["home_only"])
+        until = schedule.held_until(schedule.parse_wall(row["due_local"])) if home_only else None
+        if home_only and now >= until:
+            store.mark_dropped(row["id"])
+            log.info("reminder %s dropped: he was not home in time", row["reminder_id"])
+            continue
         if not store.begin_attempt(row["id"], now):
             continue
         attempts = row["attempts"] + 1
         try:
             kind = row.get("kind") or "remind"
             meta = {"reminder": row["reminder_id"], "delivery": row["id"], "kind": kind,
-                    "client_id": f"task-{row['reminder_id']}-{int(row['due_at'])}-{int(row['claimed_at'])}"}
+                    "client_id": f"task-{row['reminder_id']}-{int(row['due_at'])}-{int(row['claimed_at'])}",
+                    **({"home_only": True} if home_only else {})}
             if kind == "task" and now.timestamp() - row["due_at"] > TASK_STALE_AFTER:
                 message = voice.stale_task(row, now)
                 meta["kind"] = "remind"
@@ -56,12 +79,19 @@ def deliver_ready(store, sender, now):
                 message = voice.task(row, now) if kind == "task" else voice.render(row, now)
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
+        except Held as held:
+            store.mark_held(row["id"], held, now.timestamp() + before_limit(held.retry_after, until, now), now)
+            if str(held) != row["last_error"]:
+                log.info("reminder %s held: %s", row["reminder_id"], held)
+            continue
         except Exception as error:
             if now.timestamp() - row["claimed_at"] >= GIVE_UP_AFTER:
                 store.mark_failed(row["id"], error)
                 log.error("reminder %s delivery %s failed for good: %s", row["reminder_id"], row["id"], error)
             else:
                 delay = backoff(attempts, getattr(error, "retry_after", None))
+                if home_only:
+                    delay = before_limit(min(delay, HOME_RETRY_MAX), until, now)
                 store.mark_retry(row["id"], error, now.timestamp() + delay)
                 log.warning("reminder %s send failed (attempt %s), retry in %ss: %s", row["reminder_id"], attempts, int(delay), error)
             continue

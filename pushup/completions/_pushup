@@ -4,8 +4,8 @@ _pushup() {
     local -a cmds exercises activities
     cmds=(
         'now:show a set right now'
-        'card:the card on screen: start, countdown, pause, resume, stop, snooze'
-        'status:next set, recovery, and today'\''s count'
+        'card:the card on screen: start, countdown, pause, resume, stop, snooze, remove, undo'
+        'status:next set, goals, and today'\''s count'
         'challenge:the push-up challenge: start, off, feet-up on|off, rows on|off'
         'stretches:stretch cards on or off, in both modes'
         'sync:write the overview for nemurenai now, and show what came in'
@@ -20,9 +20,11 @@ _pushup() {
         'pause:no sets for a while'
         'resume:end a pause'
         'level:reps per set'
+        'earliest:the earliest time of day a card comes up by itself'
         'spice:how mean it talks'
         'intro:show the first-run walkthrough again'
-        'check:what it sees right now: calls, lock, players'
+        'check:what it sees right now: calls, lock, the game in front, players'
+        'thaw:wake a game a card left paused'
         'daemon:run the timer (systemd starts this)'
     )
     exercises=(${(f)"$(pushup names exercises 2>/dev/null)"})
@@ -45,18 +47,19 @@ _pushup() {
             case $CURRENT in
                 3) _values 'action' 'start[the hold now]' 'countdown[the get-ready countdown, then the hold]' \
                        'pause[pause the hold or the countdown]' 'resume[go on]' 'stop[end the hold and log it]' \
-                       'snooze[put the card away for a few minutes]' '--json[the answer as JSON]' ;;
+                       'snooze[put the card away for a few minutes]' 'remove[take its exercise off the list]' 'undo[put the last removed one back]' '--json[the answer as JSON]' ;;
                 4) [[ $words[3] == snooze ]] && _values 'minutes' 5 10 15 30 ;;
             esac ;;
         challenge)
             case $CURRENT in
                 3) _values 'action' 'start[day 1 today, or carry on where it was]' 'off[back to the mixed cards]' \
-                       'feet-up[decline push-ups, your call]' 'rows[inverted rows at the table edge]' ;;
+                       'feet-up[decline push-ups, your call]' 'rows[inverted rows between the dip bars]' ;;
                 4) [[ $words[3] == feet-up ]] && _values 'feet up' 'on[decline push-ups first]' 'off[plain push-ups]'
                    [[ $words[3] == rows ]] && _values 'rows' 'on[a few sets a day]' 'off[push-ups and Bulgarians only]'
                    [[ $words[3] == start ]] && _values 'option' '--over[begin again from day 1]' ;;
             esac ;;
         level) (( CURRENT == 3 )) && _values 'level' 'easy[5 to 12]' 'normal[10 to 20]' 'hard[15 to 30]' ;;
+        earliest) (( CURRENT == 3 )) && compadd 09:00 10:00 11:00 12:00 13:00 14:00 ;;
         stats) (( CURRENT == 3 )) && _values 'days' 7 14 30 ;;
         spice) (( CURRENT == 3 )) && _values 'spice' 'mild[clean language]' 'spicy[swearing]' ;;
         stretches) (( CURRENT == 3 )) && _values 'stretches' 'on[stretch cards come round]' 'off[no stretch cards]' ;;

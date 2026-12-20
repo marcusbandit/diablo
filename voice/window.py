@@ -20,14 +20,20 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-STAGE_MODULE = "lua.stage"
-OFF = "stage layout off"
-HOLDER = 'local s = require("{module}") local w = hl.get_window("address:{address}") ' \
-         'error("holder=" .. tostring(w and w.workspace and s.stage_of[w.workspace.id or w.workspace.name]))'
-PUT = 'local s = require("{module}") if not s.window() then error("{off}") end s.put_on_stage()'
+from . import desktop
+
 FOCUSED = ("", "it", "this", "that", "this window", "that window", "the window", "this one")
+SPECIAL_BINDS = {
+    "special:communication": "super+grave",
+    "special:music": "super+tab",
+    "special:torrents": "super+t",
+}
+STAGE_KEY = "super+shift+enter"
+FULLSCREEN_KEY = "super+a"
+FOCUS_WAIT_S = 0.08
 
 
 def _newest(paths):
@@ -74,15 +80,6 @@ def _env():
     return session_env()
 
 
-def _hyprctl(*args):
-    try:
-        done = subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=10, env=_env())
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return False, f"hyprctl failed: {error}"
-    out = (done.stdout or done.stderr).strip()
-    return done.returncode == 0 and out == "ok", out
-
-
 def _json(*args):
     try:
         done = subprocess.run(["hyprctl", "-j", *args], capture_output=True, text=True, timeout=10, env=_env())
@@ -114,49 +111,140 @@ def find(target):
     return None, f"no window matching {target}; open: " + ", ".join(sorted({str(c.get('class') or '?') for c in rows}))
 
 
+def _client_by_address(address):
+    return next((c for c in clients() or [] if c.get("address") == address), None)
+
+
+def _move_to_client(client):
+    if not client:
+        return False, "window not found"
+    (x, y), (w, h) = client.get("at") or (0, 0), client.get("size") or (0, 0)
+    if w <= 0 or h <= 0:
+        return False, "window has no box"
+    said = desktop.mouse_move_smooth(int(x + w / 2), int(y + h / 2))
+    return (True, "") if said == "ok" else (False, said)
+
+
 def _warp(address):
-    """Puts the cursor in the middle of the window as it lies now. Best effort: the verb is done either way."""
-    c = next((c for c in clients() or [] if c.get("address") == address), None)
-    if c:
-        (x, y), (w, h) = c.get("at") or (0, 0), c.get("size") or (0, 0)
-        _hyprctl("dispatch", f"hl.dsp.cursor.move({{ x = {int(x + w / 2)}, y = {int(y + h / 2)} }})")
+    """Smoothly moves the cursor to the middle of the window via real input events."""
+    _move_to_client(_client_by_address(address))
     return True, ""
+
+
+def _workspace_key(ws_id):
+    return f"super+{ws_id % 10}" if isinstance(ws_id, int) and 1 <= ws_id <= 10 else ""
+
+
+def _step_toward(active, target):
+    (ax, ay), (aw, ah) = active.get("at") or (0, 0), active.get("size") or (0, 0)
+    (tx, ty), (tw, th) = target.get("at") or (0, 0), target.get("size") or (0, 0)
+    dx = (tx + tw / 2) - (ax + aw / 2)
+    dy = (ty + th / 2) - (ay + ah / 2)
+    if abs(dx) >= abs(dy):
+        return "super+right" if dx >= 0 else "super+left"
+    return "super+down" if dy >= 0 else "super+up"
 
 
 def bring(address):
-    """(ok, why): focus the window and check it really is the active one. No cursor, no stage."""
-    ok, out = _hyprctl("dispatch", f'hl.dsp.focus({{ window = "address:{address}" }})')
-    if not ok:
-        return False, out[:120]
-    if ((_json("activewindow") or {}).get("address")) != address:
-        return False, "that window would not come forward"
-    return True, ""
+    """(ok, why): focus the window using only real user input (workspace keybind, un-fullscreening covering window, smooth pointer move, directional keys)."""
+    active = _json("activewindow") or {}
+    if active.get("address") == address:
+        return True, ""
+    target = _client_by_address(address)
+    if target is None:
+        return False, "that window is not open"
+    ws = target.get("workspace") or {}
+    ws_id = ws.get("id")
+    ws_name = str(ws.get("name") or "")
+    active_ws = active.get("workspace") or {}
+    active_ws_name = str(active_ws.get("name") or "")
+    if active_ws_name.startswith("special:") and active_ws_name != ws_name:
+        dismiss = SPECIAL_BINDS.get(active_ws_name)
+        if dismiss:
+            desktop.press_key(dismiss)
+            time.sleep(FOCUS_WAIT_S)
+    if ws_name.startswith("special:"):
+        combo = SPECIAL_BINDS.get(ws_name)
+        if not combo:
+            return False, f"no keybind for {ws_name}"
+        said = desktop.press_key(combo)
+        if said != "ok":
+            return False, said
+        time.sleep(FOCUS_WAIT_S)
+    elif isinstance(ws_id, int) and 1 <= ws_id <= 10:
+        cur_ws = (_json("activeworkspace") or {}).get("id")
+        if cur_ws != ws_id:
+            said = desktop.press_key(_workspace_key(ws_id))
+            if said != "ok":
+                return False, said
+            time.sleep(FOCUS_WAIT_S)
+    active = _json("activewindow") or {}
+    if active.get("address") == address:
+        return True, ""
+    if active.get("fullscreen") and active.get("address") != address:
+        active_ws_id = (active.get("workspace") or {}).get("id")
+        if active_ws_id == ws_id or active_ws_id is None:
+            desktop.press_key(FULLSCREEN_KEY)
+            time.sleep(FOCUS_WAIT_S)
+            if ((_json("activewindow") or {}).get("address")) == address:
+                return True, ""
+    target = _client_by_address(address) or target
+    ok, why = _move_to_client(target)
+    if ok:
+        time.sleep(FOCUS_WAIT_S)
+        if ((_json("activewindow") or {}).get("address")) == address:
+            return True, ""
+    for _ in range(4):
+        active = _json("activewindow") or {}
+        if active.get("address") == address:
+            return True, ""
+        if not active.get("size"):
+            break
+        said = desktop.press_key(_step_toward(active, target))
+        if said != "ok":
+            break
+        time.sleep(FOCUS_WAIT_S)
+    if ((_json("activewindow") or {}).get("address")) == address:
+        return True, ""
+    return False, "that window would not come forward"
 
 
 def focus(address):
-    """(ok, why): focus only, then the cursor to the window's middle."""
+    """(ok, why): focus using real user input, then move the cursor smoothly into the window."""
     ok, why = bring(address)
     return _warp(address) if ok else (ok, why)
 
 
 def holder(address):
-    """The address on the stage of this window's workspace, or "" when none or not the stage layout."""
-    _, out = _hyprctl("eval", HOLDER.format(module=STAGE_MODULE, address=address))
-    found = re.search(r"holder=(0x[0-9a-fA-F]+)", out)
-    return found.group(1) if found else ""
+    """The address holding the widest central slot on this window's workspace, read-only from clients."""
+    rows = clients() or []
+    target = next((c for c in rows if c.get("address") == address), None)
+    if target is None:
+        return ""
+    ws_id = (target.get("workspace") or {}).get("id")
+    same = [c for c in rows if (c.get("workspace") or {}).get("id") == ws_id and not c.get("floating")]
+    if len(same) < 2:
+        return target.get("address") or ""
+    widest = max(same, key=lambda c: ((c.get("size") or [0, 0])[0], (c.get("size") or [0, 0])[1]))
+    widths = sorted(((c.get("size") or [0, 0])[0] for c in same), reverse=True)
+    return widest.get("address") or "" if widths[0] > widths[1] else ""
 
 
 def stage(address):
-    """(ok, why): focus, Super+Shift+Enter's own put_on_stage, then the cursor to the window's middle."""
+    """(ok, why): focus, press Super+Shift+Enter to put on stage, then move the cursor smoothly to the window."""
     ok, why = bring(address)
     if not ok:
         return ok, why
+    before = _client_by_address(address)
     if holder(address) != address:
-        ok, out = _hyprctl("eval", PUT.format(module=STAGE_MODULE, off=OFF))
-        if not ok:
-            return False, ("the stage layout is not on here" if OFF in out else f"staging failed: {out[:120]}")
-        if holder(address) != address:
-            return False, "it would not take the stage"
+        said = desktop.press_key(STAGE_KEY)
+        if said != "ok":
+            return False, f"staging failed: {said}"
+        time.sleep(FOCUS_WAIT_S)
+        after = _client_by_address(address)
+        same_box = before and after and before.get("at") == after.get("at") and before.get("size") == after.get("size")
+        if holder(address) != address and same_box:
+            return False, "the stage layout is not on here"
     return _warp(address)
 
 
