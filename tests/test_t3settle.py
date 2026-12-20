@@ -15,7 +15,7 @@ import httpx
 from hub import brains, db, devices, events, lockguard, mcp_server, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
 
 REPO = "example/app"
-HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/marcusbandit/diablo"}}
+HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/you/diablo"}}
 APP = {"id": "p2", "title": "App", "repositoryIdentity": {"canonicalKey": "github.com/example/app"}}
 W = t3settle.WORDS
 HOUR = 3600
@@ -131,6 +131,7 @@ class Case(unittest.TestCase):
         clock = mock.Mock(wraps=time)
         clock.time.side_effect = lambda: self.world.now
         for patch in (
+            mock.patch.dict("os.environ", {"DIABLO_REPO": "you/diablo"}),
             mock.patch("hub.t3link.call_tool", side_effect=lambda *a, **k: self.world.call(*a, **k)),
             mock.patch("hub.t3link.is_up", side_effect=lambda env, *a, **k: self.world.up),
             mock.patch.object(pulls, "fetch", side_effect=lambda *a: self.world.fetch(*a)),

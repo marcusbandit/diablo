@@ -767,8 +767,9 @@ def own_ci(event):
     instead of telling him. It goes by the line, since one queued by an older hub carries nothing else that names the repo."""
     from . import autoship
 
-    return (str(event.get("key") or "").startswith("ci:")
-            and str(event.get("line") or "").endswith(f" in {repo_name(autoship.REPO)}."))
+    own = repo_name(autoship.repo())
+    return (bool(own) and str(event.get("key") or "").startswith("ci:")
+            and str(event.get("line") or "").endswith(f" in {own}."))
 
 
 def github_events(me, get, now, own=()):
@@ -778,6 +779,7 @@ def github_events(me, get, now, own=()):
     Pull requests otherwise, bots and his own doing never count."""
     from . import autoship
 
+    own_repo = autoship.repo().lower()
     mine = {me.lower(), *(login.lower() for login in own)}
     out = []
     found = get("/search/issues", {"q": f"is:pr is:open archived:false review-requested:{me}", "per_page": 20})
@@ -799,7 +801,7 @@ def github_events(me, get, now, own=()):
     recent = [repo for repo in repos if isinstance(repo, dict) and not repo.get("fork") and not repo.get("archived")
               and now - watch_time(repo.get("pushed_at")) <= REPOS_PUSHED_S][:REPOS_MAX]
     for repo in recent:
-        if repo["full_name"].lower() == autoship.REPO.lower():
+        if own_repo and repo["full_name"].lower() == own_repo:
             continue
         branch = repo.get("default_branch") or "main"
         runs = (get(f"/repos/{repo['full_name']}/actions/runs", {"branch": branch, "per_page": 20}) or {}).get("workflow_runs") or []
