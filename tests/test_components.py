@@ -13,7 +13,9 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, charter, components, db, devices, fleet, mcp_server, modules, packs, server, settings, skillbook
+import asyncio
+
+from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, server, settings, skillbook, watch
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -156,6 +158,16 @@ class TestStates(Case):
             for pack in comp.packs:
                 self.assertTrue(any(name == pack or name.startswith(pack.rstrip("*")) for name in packs.INDEX), pack)
 
+    def test_a_tool_its_module_brings_follows_the_component(self):
+        self.assertFalse(components.tool_on("add_reminder", lambda cid: cid != "reminders"))
+        self.assertTrue(components.tool_on("add_reminder", lambda cid: True))
+
+    def test_mail_follows_the_accounts_its_code_reads(self):
+        with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": ""}):
+            self.assertFalse(components._mail_accounts())
+            settings.set_setting("mail.accounts", "home=you@example.com")
+            self.assertTrue(components._mail_accounts())
+
     def test_the_report_says_what_is_missing(self):
         text = components.report()
         self.assertIn("hue", text)
@@ -215,10 +227,19 @@ class TestCharter(unittest.TestCase):
         self.assertEqual(charter.keep(body, lambda name: False), "a\nc\nd")
 
     def test_every_block_names_a_component(self):
-        names = re.findall(r"^@if !?([\w-]+)$", charter.BODY, re.M)
+        names = [part for found in re.findall(r"^@if !?([\w|-]+)$", charter.BODY, re.M) for part in found.split("|")]
         self.assertTrue(names)
         for name in names:
             self.assertIn(name, components.BY_ID)
+
+    def test_a_block_can_stand_for_any_of_several(self):
+        body = "@if workout|meals\na\n@endif\nb"
+        self.assertEqual(charter.keep(body, lambda name: name == "meals"), "a\nb")
+        self.assertEqual(charter.keep(body, lambda name: False), "b")
+
+    def test_quick_tools_follow_their_modules(self):
+        self.assertNotIn("add_reminder", charter.loaded(lambda name: name != "reminders"))
+        self.assertIn("add_reminder", charter.loaded(lambda name: True))
 
     def test_blocks_nest(self):
         body = "@if desktop\na\n@if wake\nb\n@endif\n@endif\nc"
@@ -247,6 +268,36 @@ class TestCharter(unittest.TestCase):
 
     def test_the_same_components_give_the_same_bytes(self):
         self.assertEqual(charter._built(frozenset({"brain", "t3"})), charter._built(frozenset({"t3", "brain"})))
+
+
+class TestWorkHost(Case):
+    def test_new_work_never_goes_to_a_desktop_or_a_laptop(self):
+        settings.set_setting("t3.environments", "deskbox,lapbox")
+        with mock.patch.dict(os.environ, {"DIABLO_FLEET": "deskbox desktop t3; lapbox laptop t3"}):
+            self.assertEqual(charter.work_host(), "")
+            self.assertIn("the always-on server", charter.where_work_runs(lambda name: True))
+
+
+class TestLockAndLoops(Case):
+    def test_a_spoken_turn_with_no_desk_host_counts_as_locked(self):
+        with mock.patch.object(lockguard, "host", return_value=""):
+            guard = lockguard.for_turn(devices.KINDS["voice"], look=lambda: self.fail("nothing to look at"))
+        self.assertTrue(guard.restricted)
+        self.assertEqual(guard.screen, "unknown")
+
+    def test_no_host_is_never_probed(self):
+        with mock.patch.object(lockguard, "host", return_value=""):
+            self.assertEqual(lockguard.probe(run=lambda *a, **k: self.fail("ran a probe")), "unknown")
+
+    def test_task_cards_are_swept_without_t3(self):
+        with mock.patch.object(components, "on", lambda cid: cid != "t3"), \
+                mock.patch.object(watch.tasks, "prune") as prune, \
+                mock.patch.object(watch.tasks, "sweep", return_value=[]) as sweep, \
+                mock.patch.object(watch, "_check_watches") as watches:
+            asyncio.run(watch.check_once(lambda *a, **k: None))
+        prune.assert_called_once()
+        sweep.assert_called_once()
+        watches.assert_not_called()
 
 
 class TestRoute(Case):

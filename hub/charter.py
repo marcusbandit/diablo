@@ -135,6 +135,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 @if reminders
 - Every remind me order goes to add_reminder, never a session cron job, which dies with the hub.
 @endif
+@if workout|meals|groceries|practice
 - Some things never wait for a pack.
 @if workout
   "I did 10 of these" is workout_log kind set with did 10 and no exercise.
@@ -147,6 +148,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 @endif
 @if practice
   When he says so, japanese_coach turns his practice on or off. With no [japanese] note in the bracket your reply has no Japanese, unless he asks for it.
+@endif
 @endif
 @if taste
 - His taste: before recommending food, places, clothes, sites, music or gifts, read the taste profile with taste_list. Whenever he states a like or dislike, his own or someone else's, log it with taste_add. Now and then you may ask him one short question to fill it out.
@@ -261,12 +263,13 @@ WORK = 'New projects, "No project" work, small changes and app updates run here'
 
 def keep(body, on):
     """The body without the lines of components that are off: a block between `@if <component>` and
-    `@endif` stays only while that component is on, and `@if !<component>` only while it is off."""
+    `@endif` stays only while that component is on, `@if a|b` while either is, and `@if !<component>`
+    only while it is off."""
     out, shown = [], [True]
     for line in body.split("\n"):
         if line.startswith("@if "):
             name = line.split()[1]
-            want = not on(name[1:]) if name.startswith("!") else on(name)
+            want = not on(name[1:]) if name.startswith("!") else any(on(part) for part in name.split("|"))
             shown.append(shown[-1] and want)
         elif line == "@endif":
             shown.pop()
@@ -290,7 +293,7 @@ def work_host():
 
     boxes = t3_boxes()
     found = fleet.work_host()
-    return found if found in boxes else next((box for box in boxes if box != fleet.by_role("desktop")), boxes[0] if boxes else "")
+    return found if found in boxes else next((box for box in boxes if not {"desktop", "laptop"} & set(fleet.roles(box))), "")
 
 
 def machine_lines(on):

@@ -125,6 +125,8 @@ def probe(run=subprocess.run, target=None):
     import socket
 
     target = target or host()
+    if not target:
+        return "unknown"
     if socket.gethostname() == target:
         argv = ["bash", "-c", PROBE]
     else:
@@ -218,7 +220,7 @@ def for_turn(origin, look=None):
             return Guard(origin=origin)
         where = host_of(origin) if kind == "voice" else host()
         if not where:
-            return Guard(origin=origin)
+            return Guard(kind=kind, screen="unknown", restricted=True, origin=origin) if kind == "voice" else Guard(origin=origin)
         try:
             found = look() if look else screen(target=where)
         except Exception:

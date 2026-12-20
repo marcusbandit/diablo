@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import brains, checkins, db, fleet, settings, t3link, t3settle, tasks
+from . import brains, checkins, components, db, fleet, settings, t3link, t3settle, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -130,9 +130,10 @@ def read_thread(watch):
 async def check_once(deliver):
     tasks.prune()
     try:
-        await _check_watches(deliver)
-        for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
-            await tell_held(deliver, watch, step)
+        if components.on("t3"):
+            await _check_watches(deliver)
+            for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
+                await tell_held(deliver, watch, step)
     finally:
         try:
             for card in await asyncio.to_thread(tasks.sweep):
@@ -270,7 +271,8 @@ async def check_wakes(deliver):
 async def run(deliver):
     while True:
         try:
-            await check_wakes(deliver)
+            if components.on("t3"):
+                await check_wakes(deliver)
         except Exception:
             logger.exception("wake check failed")
         try:

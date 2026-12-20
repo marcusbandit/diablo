@@ -143,6 +143,18 @@ def _brain():
     return bool(shutil.which(backend) or shutil.which(backend, path=str(Path.home() / ".local" / "bin")))
 
 
+def _mail_accounts():
+    from . import mailbox
+
+    return bool(mailbox.accounts())
+
+
+def _peer_address():
+    from . import mailbox
+
+    return bool(mailbox.addresses("mail.autoreply"))
+
+
 def _standby_table():
     from . import standby
 
@@ -171,7 +183,7 @@ COMPONENTS = (
               tools=("send_voice",), loops=("telegram bot",), doc="docs/setup.md"),
     Component("fleet", "Machines over ssh", (check("fleet", _remote_box, "another machine in DIABLO_FLEET"), program("ssh")),
               tools=("fleet_run", "fleet_fetch", "fleet_put"), packs=("fleet",), doc="docs/components.md"),
-    Component("fleetview", "Fleet viewer", (env("DIABLO_FLEET_URL", "DIABLO_FLEET_URL, the fleet viewer's address"),),
+    Component("fleetview", "Fleet viewer", (setting("fleet.url", "DIABLO_FLEET_URL or the fleet.url setting, the fleet viewer's address"),),
               modules=("machines",), tools=("fleet_where", "fleet_power"), packs=("fleet",)),
     Component("desktop", "His desk", (role("desktop"),),
               tools=DESK_TOOLS, packs=("screen", "voice"), loops=("proactive offers", "interviews", "spoken check-ins"),
@@ -184,9 +196,11 @@ COMPONENTS = (
               loops=("T3 links", "T3 watches", "T3 threads"), doc="docs/components.md"),
     Component("hue", "Hue lights", (setting("hue_bridge_ip"), setting("hue_app_key")),
               modules=("lights",), tools=("hue_light",), doc="docs/setup.md"),
-    Component("mail", "Mail", (program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"), env("DIABLO_MAIL_ACCOUNTS")),
+    Component("mail", "Mail", (program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"),
+                               check("mail accounts", _mail_accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting")),
               modules=("mail",), packs=("mail",), loops=("mailbox", "mail news"), switch="DIABLO_MAIL", doc="docs/mail.md"),
-    Component("peer", "Mail with a peer agent", (env("DIABLO_MAIL_AGENT"), component("mail")),
+    Component("peer", "Mail with a peer agent", (check("peer address", _peer_address, "DIABLO_MAIL_AGENT or the mail.autoreply setting"),
+                                                 component("mail")),
               modules=("jorbis",), tools=("mail_agent",), doc="docs/mail.md"),
     Component("parcels", "Parcels", (component("mail"),), modules=("parcels",), doc="docs/parcels.md"),
     Component("standby", "Standby hub", (any_of(env("DIABLO_STANDBY_URL"), check("standby", _standby_table, "a [standby] table in config.toml"),
@@ -347,9 +361,9 @@ def _owners(kind, name):
 
 
 def tool_on(name, is_on=None):
-    """False only for a tool that belongs to components that are all off."""
+    """False only for a tool that belongs to components that are all off, itself or through its module."""
     short = str(name or "").rsplit("__", 1)[-1]
-    owners = _owners("tools", short)
+    owners = _owners("tools", short) or _owners("modules", _module_of(short))
     return not owners or any((is_on or on)(comp.id) for comp in owners)
 
 
@@ -366,7 +380,7 @@ def pack_on(name, is_on=None):
 def why_off(tool):
     """One line for a tool that is off: which component, and what it lacks."""
     short = str(tool or "").rsplit("__", 1)[-1]
-    owners = _owners("tools", short) or [comp for comp in COMPONENTS if _module_of(short) in comp.modules]
+    owners = _owners("tools", short) or _owners("modules", _module_of(short))
     if not owners or any(on(comp.id) for comp in owners):
         return ""
     found = states()[owners[0].id]
@@ -376,6 +390,7 @@ def why_off(tool):
     return f"{short} is off: {found['title']} is not set up on this hub. It needs {missing}."
 
 
+@lru_cache(maxsize=1024)
 def _module_of(tool):
     from . import modules
 

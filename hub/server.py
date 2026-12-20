@@ -4061,6 +4061,8 @@ async def on_startup():
         logger.warning("hub_token is shorter than 32 characters; replace it with a long random value")
     on = components.on
     logger.info("components on: %s", ", ".join(components.active()))
+    if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
+        logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
     if selfrestart.under_systemd() and on("autoship"):
         asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
@@ -4076,9 +4078,9 @@ async def on_startup():
         questions.listeners.append(duereminders.on_question)
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
+    asyncio.create_task(watch.run(deliver))
     if on("t3"):
         asyncio.create_task(watch.keep_links())
-        asyncio.create_task(watch.run(deliver))
         asyncio.create_task(t3threads.run())
     asyncio.create_task(selfrestart.announce(deliver))
     asyncio.create_task(sweep_questions())
