@@ -66,8 +66,8 @@ SEEDS = [
     {
         "id": "meals", "name": "Meals", "icon": "clock", "accent": "#f2a516",
         "brief": (
-            "What he ate and when, with calorie estimates: log with meal_log whenever he says he ate,"
-            " read with meal_status, take a wrong one out with meal_remove. When he asks what to eat or order,"
+            "What he ate and when, with calorie and nutrient estimates: log with meal_log whenever he says he ate,"
+            " read with meal_status, take a wrong one out with meal_remove, and say with meal_kind whether one was a meal, a snack or a drink. When he asks what to eat or order,"
             " food_delivery_options gives what delivers from Uber Eats now and his calories left. pizza_size says how big a pizza is in cm, with its area and calories. What he burned today comes from"
             " health_status; sleep, weight, heart rate and the rest of his health history from health_query."
         ),
@@ -80,6 +80,24 @@ SEEDS = [
             " taste_list, change with taste_update and taste_remove. Ask him a short question now and then to fill gaps."
         ),
         "position": 9, "panels": ["taste"],
+    },
+    {
+        "id": "calendar", "name": "Calendar", "icon": "calendar", "accent": "#7fb3d4",
+        "brief": (
+            "His own plans over time, first of all his study plan: read it with study_plan, change it with study_course,"
+            " study_term and study_degree, keep every what if in a what-if of its own with study_variant, and put exams"
+            " and deadlines in with calendar_add. Never his Google Calendar."
+        ),
+        "position": 10, "panels": ["calendar"],
+    },
+    {
+        "id": "japanese", "name": "Japanese questions", "icon": "japanese", "accent": "#d8737f",
+        "brief": (
+            "His questions about Japanese, asked on the practice page: what a word or a sentence means, grammar, kanji,"
+            " how to say something. Answer in English with the Japanese written out. A lamp or a song inside such a question"
+            " is a word he asks about. A plain order, like turn off the lights, is still an order here: carry it out."
+        ),
+        "position": 11, "panels": [],
     },
 ]
 PANEL_RE = re.compile(r"^[a-z0-9-]{1,32}$")

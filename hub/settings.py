@@ -1,4 +1,8 @@
-from . import db, localenv
+import logging
+
+from . import db, fishaudio, localenv, models
+
+logger = logging.getLogger(__name__)
 
 DEFAULTS = {
     "llm_base_url": "https://api.fireworks.ai/inference/v1",
@@ -27,6 +31,19 @@ DEFAULTS = {
     "tts_model": "sonic-latest",
     "tts_voice_id": "",
     "milim.voice_id": "62ae83ad-4f6a-430b-af41-a9bede9286ca",
+    "kokoro.voice": "bm_george",
+    "kokoro.ja_voice": "jm_kumo",
+    "milim.kokoro_voice": "af_heart",
+    "milim.kokoro_ja_voice": "jf_alpha",
+    "tts.order": "fish,cartesia,openai,kokoro,piper",
+    "fish.api_key": "",
+    "fish.model": fishaudio.MODEL,
+    "fish.voice_id": fishaudio.VOICE,
+    "milim.fish_voice_id": fishaudio.MILIM_VOICE,
+    "fish.latency": "balanced",
+    "fish.speed": str(fishaudio.SPEED),
+    "milim.fish_speed": str(fishaudio.MILIM_SPEED),
+    "fish.volume": "0",
     "speech_rate": "1.0",
     "ack_base_url": "",
     "ack_api_key": "",
@@ -57,9 +74,26 @@ DEFAULTS = {
     "lock.enabled": "on",
     "lock.host": "banditbox",
     "origin.laptops": localenv.get("DIABLO_LAPTOPS") or "",
+    "voice.intro": "on",
+    "voice.vibes": "on",
+    "voice.vibes_chance": "0.15",
+    "voice.intro_budget_ms": "2000",
+    "japanese.mix": "on",
+    "japanese.level": "0",
+    "japanese.days_per_level": "21",
+    "japanese.green_days": "3",
+    "japanese.coach": "off",
+    "japanese.grammar": "on",
+    "japanese.accent": "on",
+    "japanese.tutor": "fireworks|accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast|medium",
+    "practice.language": "ja",
+    "practice.length": "0",
+    "practice.kinds": "",
     "ears.silence_s": "2.0",
     "ears.silence_open_s": "4.5",
     "ears.silence_long_s": "4.5",
+    "ears.silence_think_s": "7.0",
+    "ears.go_on_s": "5",
     "ears.silence_short_s": "1.0",
     "ears.turn_max_s": "480",
     "ears.loop_turn_max_s": "90",
@@ -67,6 +101,9 @@ DEFAULTS = {
     "ears.own_voice_end": "1",
     "ears.own_speech_gate": "1",
     "ears.own_speech_tail_s": "0.35",
+    "ears.barge": "1",
+    "ears.barge_floor_db": "-42",
+    "ears.barge_floor_named_db": "-34",
     "learn.skills": "on",
     "learn.facts": "on",
     "workout.session_gap_min": "20",
@@ -83,6 +120,19 @@ DEFAULTS = {
     "proactive.night": "23:00-09:00",
     "proactive.poll_s": "60",
     "proactive.after_turn_min": "5",
+    "usage.watch": "on",
+    "usage.watch_min": "15",
+    "usage.claude.plan_month": "",
+    "usage.fish.credit_start": "",
+    "usage.fish.topup_at": "",
+    "usage.fish.topup_adds": "",
+    "usage.fish.spent_before": "",
+    "usage.openrouter.topup_at": "",
+    "usage.openrouter.topup_adds": "",
+    "usage.openrouter.management_key": "",
+    "usage.cartesia.monthly_credits": "",
+    "usage.cartesia.renews_day": "",
+    "usage.cartesia.admin_key": "",
     "selftest.enabled": "on",
     "selftest.every_min": "45",
     "selftest.units": localenv.get("DIABLO_SELFTEST_UNITS") or (
@@ -104,18 +154,33 @@ DEFAULTS = {
     "selftest.speak": "on",
     "mail.announce": "on",
     "mail.announce_spoken": "on",
+    "asks.desk": "on",
     "checkins.meal": "on",
     "checkins.github": "on",
     "checkins.t3": "on",
     "checkins.creatine": "on",
     "checkins.creatine_buffer_min": "4",
     "checkins.creatine_remind_min": "30",
-    "checkins.meal_after_h": "4.5",
+    "checkins.meal_usual": "19:00",
+    "checkins.meal_grace_min": "60",
+    "checkins.meal_gap_h": "12",
+    "checkins.meal_long_h": "16",
+    "checkins.meal_wake": "12:00",
+    "checkins.meal_wake_h": "4",
+    "checkins.meal_settle_h": "2",
+    "checkins.meal_rest_h": "3",
+    "checkins.meal_two_by": "13:00",
+    "checkins.meal_second_h": "6",
     "checkins.meal_again_min": "120",
     "checkins.meal_daily_cap": "3",
     "checkins.meal_talk_min": "90",
     "checkins.github_poll_min": "5",
     "checkins.github_self": "",
+    "reminders.speak": "on",
+    "reminders.fit": "on",
+    "upcoming.enabled": "on",
+    "upcoming.horizon_h": "24",
+    "upcoming.sleep_h": "12",
     "bedtime.reading": "on",
     "bedtime.browsers": "on",
     "bedtime.after_min": "15",
@@ -124,6 +189,18 @@ DEFAULTS = {
     "bedtime.idle_min": "10",
     "bedtime.never": "11:00-02:00",
     "bedtime.lights_out": "03:15",
+    "wake.routine": "on",
+    "wake.time": "",
+    "wake.min_sleep_h": "7.5",
+    "wake.latest": "14:00",
+    "wake.escalate_min": "15",
+    "wake.recheck_min": "5",
+    "wake.look_min": "10",
+    "wake.still_min": "45",
+    "wake.night_from": "21:00",
+    "wake.lights_off": "on",
+    "wake.hold_reminders": "on",
+    "wake.playlist": "",
     "health.keep_days": "400",
     "food.target_kcal": "",
     "food.deficit_kcal": "300",
@@ -142,15 +219,24 @@ def get(key):
     value = db.get_setting(key)
     if value is None or value == "":
         return DEFAULTS.get(key, "")
-    return value
+    return models.setting(key, value)
 
 
 def get_all():
     merged = dict(DEFAULTS)
     for row in db.get_all_settings():
-        merged[row["key"]] = row["value"]
+        merged[row["key"]] = models.setting(row["key"], row["value"])
     return merged
 
 
 def set_setting(key, value):
-    db.set_setting(key, value)
+    db.set_setting(key, models.setting(key, value))
+
+
+def retire_models():
+    """Moves the stored model settings that name Haiku to Opus, at start. Answers the keys it moved."""
+    moved = models.moved(db.get_all_settings())
+    for key, value in moved:
+        db.set_setting(key, value)
+        logger.info("the setting %s named a retired model, it is %s now", key, value)
+    return [key for key, _ in moved]

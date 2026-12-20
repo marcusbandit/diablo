@@ -11,12 +11,17 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { MAIN } from "../src/engine/engine";
+import { syncMeals } from "../src/healthSync";
 import { SplitContext, WIDE } from "../src/layout";
+import { ownsField, practiceSection } from "../src/pages";
 import { S } from "../src/strings";
 import { color, font, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
-import { useEngineLifecycle } from "../src/useEngine";
+import { useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
+import { WordPopupHost } from "../src/ui/Words";
+import { usePracticeSide } from "../src/practiceSide";
+import { loadDrafts } from "../src/useDraft";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
 
@@ -27,7 +32,11 @@ const ROOMS: Record<string, { section: string; name: string }> = {
   "/workout": { section: "workout", name: S.rooms.workout },
   "/groceries": { section: "groceries", name: S.rooms.groceries },
   "/taste": { section: "taste", name: S.rooms.taste },
+  "/meals": { section: "meals", name: S.rooms.meals },
+  "/calendar": { section: "calendar", name: S.rooms.calendar },
+  "/practice": { section: "home", name: S.rooms.practice },
   "/reminders": { section: "home", name: S.rooms.reminders },
+  "/usage": { section: "home", name: S.rooms.usage },
   "/camera": { section: "home", name: S.rooms.camera },
 };
 
@@ -43,7 +52,13 @@ function Shell() {
   const split = width >= WIDE;
   const path = usePathname();
   const room = ROOMS[path];
+  const japanese = useEngine((s) => practiceSection(s.sections));
+  const practising = usePracticeSide();
   useEffect(() => where.follow(path), [path]);
+  const mealTick = useEngine((s) => s.panelTick.meals ?? 0);
+  useEffect(() => {
+    if (mealTick) syncMeals();
+  }, [mealTick]);
   // Voice and the welcome take the whole screen, split or not.
   const whole = path === "/voice" || path === "/welcome";
   return (
@@ -58,13 +73,19 @@ function Shell() {
         </View>
         {split && !whole ? (
           <Animated.View entering={FadeIn.duration(motion.glide)} style={{ flex: 1, minWidth: 0, backgroundColor: color.bg }}>
-            <TalkPane
-              band={path !== "/" && path !== "/talk"}
-              section={room?.section ?? MAIN}
-              placeholder={room ? S.talkAbout(room.name) : S.talk}
-            />
+            {path === "/practice" && practising ? (
+              practising
+            ) : (
+              <TalkPane
+                band={path !== "/" && path !== "/talk"}
+                composer={!ownsField(path)}
+                section={path === "/practice" ? japanese : (room?.section ?? MAIN)}
+                placeholder={room ? S.talkAbout(room.name) : undefined}
+              />
+            )}
           </Animated.View>
         ) : null}
+        <WordPopupHost />
       </View>
     </SplitContext.Provider>
   );
@@ -73,6 +94,7 @@ function Shell() {
 export default function Root() {
   useEngineLifecycle();
   useUpdateChecks();
+  useEffect(() => void loadDrafts(), []);
   const [loaded, failed] = useFonts({
     [font.display]: require("../assets/fonts/BricolageGrotesque-Medium.ttf"),
     [font.displayHeavy]: require("../assets/fonts/BricolageGrotesque-ExtraBold.ttf"),

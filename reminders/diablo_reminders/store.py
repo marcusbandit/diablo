@@ -9,7 +9,8 @@ by two schedulers at once.
 
 Delivery states: pending (waiting for its first or next attempt), sending (an
 attempt is in flight), sent, failed (gave up), cancelled (the reminder was
-cancelled before the message went out).
+cancelled before the message went out), dropped (only for when he is home, and
+he was not home in time). One that is held until he is home stays pending.
 """
 
 import logging
@@ -26,6 +27,7 @@ log = logging.getLogger("diablo.reminders")
 
 DEFAULT_PATH = Path.home() / ".local/state/diablo/reminders.db"
 KINDS = ("remind", "task")
+TASK_AT_HOME = "only when he is home is for reminders, not for tasks"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reminders (
@@ -62,6 +64,12 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE INDEX IF NOT EXISTS deliveries_ready ON deliveries(status, next_attempt_at);
 """
 
+ADDED = (
+    ("reminders", "kind", "TEXT NOT NULL DEFAULT 'remind'"),
+    ("reminders", "home_only", "INTEGER NOT NULL DEFAULT 0"),
+    ("deliveries", "held", "INTEGER NOT NULL DEFAULT 0"),
+)
+
 
 def default_path():
     return Path(os.environ.get("REMIND_DB") or DEFAULT_PATH)
@@ -77,10 +85,11 @@ class Store:
         self.conn.execute("PRAGMA synchronous=FULL")
         self.conn.execute("PRAGMA busy_timeout=30000")
         self.conn.executescript(SCHEMA)
-        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(reminders)")}
-        if "kind" not in columns:
+        for table, name, kind in ADDED:
+            if name in {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}:
+                continue
             try:
-                self.conn.execute("ALTER TABLE reminders ADD COLUMN kind TEXT NOT NULL DEFAULT 'remind'")
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
             except sqlite3.OperationalError as error:
                 if "duplicate column" not in str(error):
                     raise
@@ -101,12 +110,14 @@ class Store:
 
     # Reminders
 
-    def add(self, text, wall, recurrence="none", source=None, now=None, kind="remind"):
+    def add(self, text, wall, recurrence="none", source=None, now=None, kind="remind", home_only=False):
         text = str(text or "").strip()
         if not text:
             raise ValueError("a reminder needs some text")
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+        if home_only and kind == "task":
+            raise ValueError(TASK_AT_HOME)
         recurrence = schedule.normalize_recurrence(recurrence)
         now = now or datetime.now(timezone.utc)
         wall = schedule.first_occurrence(wall, recurrence)
@@ -117,10 +128,10 @@ class Store:
         stamp = now.timestamp()
         with self.transaction() as conn:
             cur = conn.execute(
-                "INSERT INTO reminders (text, anchor_local, tz, recurrence, next_local, next_due, status, source, created_at, updated_at, kind)"
-                " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)",
+                "INSERT INTO reminders (text, anchor_local, tz, recurrence, next_local, next_due, status, source, created_at, updated_at, kind, home_only)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)",
                 (text, schedule.format_wall(wall), schedule.TZ_NAME, recurrence, schedule.format_wall(wall),
-                 schedule.to_utc(wall).timestamp(), source, stamp, stamp, kind),
+                 schedule.to_utc(wall).timestamp(), source, stamp, stamp, kind, int(bool(home_only))),
             )
         return self.get(cur.lastrowid)
 
@@ -132,8 +143,32 @@ class Store:
         if include_past:
             rows = self.conn.execute("SELECT * FROM reminders ORDER BY COALESCE(next_due, updated_at), id")
         else:
-            rows = self.conn.execute("SELECT * FROM reminders WHERE status = 'active' ORDER BY next_due, id")
+            rows = self.conn.execute(
+                "SELECT * FROM reminders WHERE status = 'active' OR (home_only AND status = 'done' AND EXISTS"
+                " (SELECT 1 FROM deliveries d WHERE d.reminder_id = reminders.id AND d.status IN ('pending', 'sending')))"
+                " ORDER BY next_due IS NULL, next_due, id")
         return [dict(row) for row in rows]
+
+    def set_home_only(self, reminder_id, home_only, now=None):
+        """Turns only when he is home on or off for an active reminder, and for an occurrence of it that is
+        still held. Its text, its times and its repeats stay as they are. Returns the row or None."""
+        stamp = (now or datetime.now(timezone.utc)).timestamp()
+        with self.transaction() as conn:
+            row = conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone()
+            if row is None:
+                return None
+            if row["status"] != "active" and not self.waits(row["id"]):
+                raise ValueError(f"reminder #{row['id']} is already {row['status']}")
+            if home_only and row["kind"] == "task":
+                raise ValueError(TASK_AT_HOME)
+            conn.execute("UPDATE reminders SET home_only = ?, updated_at = ? WHERE id = ?", (int(bool(home_only)), stamp, row["id"]))
+            conn.execute("UPDATE deliveries SET next_attempt_at = ? WHERE reminder_id = ? AND status = 'pending'", (stamp, row["id"]))
+        return self.get(reminder_id)
+
+    def waits(self, reminder_id):
+        """Whether an occurrence of it has come due and is still on its way."""
+        return self.conn.execute("SELECT 1 FROM deliveries WHERE reminder_id = ? AND status IN ('pending', 'sending')",
+                                 (int(reminder_id),)).fetchone() is not None
 
     def cancel(self, reminder_id, now=None):
         """Cancel a reminder and any of its deliveries not yet sent. Returns the row or None."""
@@ -142,7 +177,7 @@ class Store:
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone()
             if row is None:
                 return None
-            if row["status"] == "active":
+            if row["status"] == "active" or (row["status"] == "done" and self.waits(row["id"])):
                 conn.execute(
                     "UPDATE reminders SET status = 'cancelled', next_local = NULL, next_due = NULL, updated_at = ? WHERE id = ?",
                     (stamp, row["id"]),
@@ -239,7 +274,7 @@ class Store:
 
     def ready(self, now):
         rows = self.conn.execute(
-            "SELECT d.*, r.text, r.recurrence, r.anchor_local, r.next_local, r.status AS reminder_status, r.kind, r.source"
+            "SELECT d.*, r.text, r.recurrence, r.anchor_local, r.next_local, r.status AS reminder_status, r.kind, r.source, r.home_only"
             " FROM deliveries d JOIN reminders r ON r.id = d.reminder_id"
             " WHERE d.status = 'pending' AND d.next_attempt_at <= ? ORDER BY d.due_at, d.id",
             (now.timestamp(),),
@@ -269,6 +304,20 @@ class Store:
                 "UPDATE deliveries SET status = 'pending', last_error = ?, next_attempt_at = ? WHERE id = ? AND status = 'sending'",
                 (str(error)[:500], next_attempt_at, delivery_id),
             )
+
+    def mark_held(self, delivery_id, why, next_attempt_at, now):
+        """He is not known to be home. Tried again later, or at once when it may come wherever he is by now."""
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE deliveries SET status = 'pending', held = 1, last_error = ?, next_attempt_at = CASE WHEN"
+                " (SELECT home_only FROM reminders WHERE id = reminder_id) THEN ? ELSE ? END WHERE id = ? AND status = 'sending'",
+                (str(why)[:500], next_attempt_at, now.timestamp(), delivery_id),
+            )
+
+    def mark_dropped(self, delivery_id):
+        """He was not home in time. Nothing was said, and nothing will be."""
+        with self.transaction() as conn:
+            conn.execute("UPDATE deliveries SET status = 'dropped' WHERE id = ? AND status = 'pending'", (delivery_id,))
 
     def mark_failed(self, delivery_id, error):
         with self.transaction() as conn:

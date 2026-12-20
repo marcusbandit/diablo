@@ -1,37 +1,59 @@
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Keyboard, Modal, PermissionsAndroid, Platform, Pressable, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
-import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
+import { ActivityIndicator, BackHandler, PermissionsAndroid, Platform, Pressable, Switch, Text, TextInput, type TextInputKeyPressEvent, useWindowDimensions, View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
+import Animated, { cancelAnimation, Easing, FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { assist } from "../../modules/diablo-assist";
-import { PER_MESSAGE, sendable } from "../drafts";
+import { above, compactRoom, MEASURED, tallest } from "../composer";
+import { PER_MESSAGE, sendable, type Tile } from "../drafts";
 import { MAIN } from "../engine/engine";
-import { pickFiles, pickPhotos } from "../pick";
+import { type Persona, PERSONAS, reveal } from "../persona";
+import { pickFiles, pickPhotos, takePhoto } from "../pick";
 import { S } from "../strings";
-import { color, font, radius, space, state, type } from "../tokens";
+import { color, font, radius, space, speaker, state, type } from "../tokens";
+import { pickAgent, useAgent } from "../useAgent";
+import { setReadAloud, useReadAloud, useReading } from "../useAloud";
 import { drafts, useDraft } from "../useDraft";
 import { engine } from "../useEngine";
 import { where } from "../where";
+import { Menu } from "./Dock";
 import { Attaching } from "./Files";
-import { ArrowUp, Folder, Mic, Picture, Plus, Stop, Wave } from "./Icon";
+import { ArrowUp, Camera, Chevron, Folder, MicLine, Picture, Plus, Speaker, Stop, Wave } from "./Icon";
 import { Quote } from "./Quote";
 
 const ROUND = 40;
 const INSET = 6;
+const DOT = 14;
+const DOT_W = 34;
 const LINE = type.chat.lineHeight;
-const TALLEST = 160;
-const MENU_W = 232;
+const GAP = space(1);
+/** The plus is drawn this far inside its button, so text at full width starts under it. */
+const EDGE = space(3);
+const PAD = space(1.5);
+const SWITCH_MS = 170;
+/** How far the text moves when it goes above the controls: up by their row, and back to the pill's edge. */
+const RISE = ROUND + GAP;
+const ASIDE = ROUND + GAP + PAD - EDGE;
+/** The compact field runs this far past what shows of it, so the phone cannot wrap a line in the moment before it moves up. */
+const SPILL = 240;
+const MENU_W = assist.available ? 296 : 232;
+const AGENT_W = 184;
 const MENU_ROW = 52;
 const SAID_MS = 4000;
+/** A tap meant to stop a reply that ended just before it does not turn reading off. */
+const ENDED_MS = 800;
 
+const WEB = Platform.OS === "web";
 /** In a browser on a computer, Enter sends and Shift+Enter makes a new line. On a phone's keyboard Enter is a new line. */
-const ENTER_SENDS = Platform.OS === "web" && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
+const ENTER_SENDS = WEB && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
 
-/** The menu grows out of the plus, from its lower left corner. */
-const OPENING = new Keyframe({
-  0: { opacity: 0, transform: [{ translateY: 10 }, { scale: 0.94 }] },
-  100: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }], easing: Easing.out(Easing.cubic) },
-}).duration(170);
+const AGENTS: (Persona | null)[] = [...PERSONAS, null];
+const agentName = (who: Persona | null) => (who ? S.persona.name[who] : S.agent.auto);
+
+function AgentDot({ who }: { who: Persona | null }) {
+  return <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 1.8, borderColor: who ? speaker[who] : color.sub, backgroundColor: who ? speaker[who] : "transparent" }} />;
+}
 
 type Dictation = "listening" | "thinking" | null;
 
@@ -56,31 +78,78 @@ function Breath() {
   return <Animated.View pointerEvents="none" style={[{ position: "absolute", width: ROUND, height: ROUND, borderRadius: ROUND / 2, backgroundColor: state.listening }, ring]} />;
 }
 
+/** What he attached, in one row that shows the newest, or the first one that keeps the message from going. */
+function Tiles({ section, tiles }: { section: string; tiles: Tile[] }) {
+  const row = useRef<ComponentRef<typeof ScrollView>>(null);
+  const at = useRef<Record<string, number>>({});
+  const held = useRef(0);
+  const stuck = tiles.find((t) => t.state === "failed" || t.state === "big" || t.state === "empty")?.key ?? null;
+  const show = () => {
+    if (stuck) row.current?.scrollTo({ x: at.current[stuck] ?? 0 });
+    else if (tiles.length > held.current) row.current?.scrollToEnd({ animated: false });
+    held.current = tiles.length;
+  };
+  useEffect(() => {
+    if (stuck) show();
+  }, [stuck]);
+  return (
+    <ScrollView
+      ref={row}
+      horizontal={!WEB}
+      onContentSizeChange={WEB ? undefined : show}
+      keyboardShouldPersistTaps="always"
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0, marginHorizontal: space(1.5) }}
+      contentContainerStyle={{ flexDirection: "row", flexWrap: WEB ? "wrap" : "nowrap", gap: GAP, paddingTop: space(1) }}
+    >
+      {tiles.map((t) => (
+        <View key={t.key} onLayout={(e) => void (at.current[t.key] = e.nativeEvent.layout.x)}>
+          <Attaching t={t} onRemove={() => drafts.remove(section, t.key)} onAgain={() => drafts.again(section, t.key)} />
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
 /**
- * Where he writes, in one pill: the plus that attaches photos and files, the field that grows with
- * his lines, the mic that writes what he says into it, and one round button that opens voice
- * while there is nothing to send and sends once there is. What he has not sent yet belongs to the
+ * Where he writes, in one pill: the plus that takes a picture or attaches photos and files, the field, the dot that says who answers, the mic that writes what he says into it, and one round button that opens voice
+ * while there is nothing to send and sends once there is. While replies are read aloud a speaker
+ * stands beside the mic: it turns that off, and stops the one being read. One line shares the row with the
+ * buttons; the moment it would wrap it moves above them at full width and the dot gains its name
+ * (src/composer.ts). Only margins change then, never the tree, so the field keeps its focus, its cursor and
+ * the word the keyboard is still composing. What he has not sent yet belongs to the
  * conversation, not to this field.
  */
-export function Composer({ section = MAIN, placeholder, onSent }: { section?: string; placeholder: string; onSent?: () => void }) {
+export function Composer({ section = MAIN, placeholder, place, onSent }: { section?: string; placeholder: string; place?: string[]; onSent?: () => void }) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const pill = useRef<ComponentRef<typeof View>>(null);
   const draft = useDraft(section);
   const [focused, setFocused] = useState(false);
   const [width, setWidth] = useState(0);
-  const [menu, setMenu] = useState<{ left: number; bottom: number; width: number } | null>(null);
+  const [menu, setMenu] = useState<"attach" | "agent" | null>(null);
+  const [tall, setTall] = useState(ROUND + 2 * INSET);
+  const [oneLine, setOneLine] = useState(0);
+  const window = useWindowDimensions();
+  const agent = useAgent();
   const [dictation, setDictation] = useState<Dictation>(null);
   const [heard, setHeard] = useState("");
   const [said, setSaid] = useState<string | null>(null);
   // This field asked for the words, and the native side has said it is listening for them.
   const mine = useRef(false);
   const begun = useRef(false);
-  const screen = useWindowDimensions();
   const ready = sendable(draft);
   const empty = !draft.text.trim() && !draft.tiles.length;
-  // Voice only while there is nothing to send; a file still uploading keeps Send, just not yet.
+  // Voice only while there is nothing to send; a file still being copied keeps Send, just not yet.
   const voice = assist.available && empty && !dictation;
   const mic = assist.talk.canDictate;
+  const aloud = useReadAloud() && assist.available;
+  const reading = useReading();
+  const ended = useRef(0);
+  useEffect(() => {
+    if (!reading) return;
+    return () => {
+      ended.current = Date.now();
+    };
+  }, [reading]);
 
   // The home stays mounted under the page opened over it, and must not take that page's back.
   const path = usePathname();
@@ -151,29 +220,50 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     [],
   );
 
-  // A fold or a turn moves the pill: the menu closes rather than float where it was.
-  useEffect(() => setMenu(null), [screen.width, screen.height]);
-
   useEffect(() => {
     if (!said) return;
     const timer = setTimeout(() => setSaid(null), SAID_MS);
     return () => clearTimeout(timer);
   }, [said]);
 
+  const shown = dictation && heard ? joined(draft.text, heard) : draft.text;
+  const line = LINE * window.fontScale;
+  const padV = Math.max(space(1), (ROUND - line) / 2);
+  // A browser draws scrolled text through the padding, which would show a cut line there: it gets a margin.
+  const inner = WEB ? 0 : padV;
+  const most = tallest(window.height, line, inner);
+  const controls = [...(aloud ? [ROUND] : []), DOT_W, ...(mic ? [ROUND] : []), ROUND];
+  const room = compactRoom(width - 2 * INSET, ROUND, controls, GAP, PAD);
+  const was = useRef(false);
+  was.current = above(was.current, shown, oneLine, room);
+  const up = was.current;
+
+  // The pill stands on its bottom edge, so the buttons never move. The switch lands with the text and the
+  // pill's top still drawn where they were, in the same commit, and `lift` then eases them to where they belong.
+  const reduce = useReducedMotion();
+  const lift = useSharedValue(up ? 1 : 0);
+  useLayoutEffect(() => {
+    lift.value = reduce ? (up ? 1 : 0) : withTiming(up ? 1 : 0, { duration: SWITCH_MS, easing: Easing.out(Easing.cubic) });
+  }, [up, reduce, lift]);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -lift.value * ASIDE }, { translateY: -lift.value * RISE }] }));
+  const ride = useAnimatedStyle(() => ({ transform: [{ translateY: -lift.value * RISE }] }));
+  const grow = useAnimatedStyle(() => ({ top: -lift.value * RISE }));
+
   // A browser's text area keeps its height; let it follow the text the way the phone's does.
   useLayoutEffect(() => {
-    if (Platform.OS !== "web") return;
+    if (!WEB) return;
     const el = input.current as unknown as HTMLTextAreaElement | null;
     if (!el?.style) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(TALLEST, el.scrollHeight + el.offsetHeight - el.clientHeight)}px`;
-  }, [draft.text, width]);
+    el.style.height = `${Math.min(most, el.scrollHeight + el.offsetHeight - el.clientHeight)}px`;
+  }, [shown, width, up, most]);
 
   const send = () => {
     const out = drafts.take(section);
     if (!out) return;
     setMenu(null);
-    void engine.send(out.text, section, undefined, out.files, where.get(section), out.reply ?? undefined);
+    reveal(agent);
+    void engine.send(out.text, section, undefined, out.files, place ?? where.get(section), out.reply ?? undefined, agent);
     onSent?.();
     if (ENTER_SENDS) input.current?.focus();
   };
@@ -185,6 +275,17 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     send();
   };
 
+  const shoot = async () => {
+    setMenu(null);
+    if (drafts.get(section).tiles.length >= PER_MESSAGE) return setSaid(S.attach.tooMany);
+    await drafts.shooting(section);
+    const out = await takePhoto();
+    void drafts.shooting(null);
+    if (out === "refused") setSaid(S.attach.cameraRefused);
+    else if (out === "failed") setSaid(S.attach.cameraFailed);
+    else if (out) drafts.attach(section, [out]);
+  };
+
   const pick = async (from: "photos" | "files") => {
     setMenu(null);
     const room = Math.max(1, PER_MESSAGE - drafts.get(section).tiles.length);
@@ -192,25 +293,20 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     if (picked.length) drafts.attach(section, picked);
   };
 
+  const close = () => setMenu(null);
+
   // The browser has one picker for both; on the phone the plus opens its menu over the pill.
   const plus = () => {
-    if (Platform.OS === "web") return void pick("files");
-    if (menu) return setMenu(null);
-    input.current?.blur();
-    const place = () => pill.current?.measureInWindow((x, y, w) => setMenu({ left: x, bottom: screen.height - y + space(2), width: Math.min(MENU_W, w) }));
-    if (!Keyboard.isVisible()) return place();
-    // The pill rides the keyboard down first; the menu opens over where it lands.
-    let placed = false;
-    const once = () => {
-      if (placed) return;
-      placed = true;
-      hid.remove();
-      clearTimeout(late);
-      requestAnimationFrame(() => requestAnimationFrame(place));
-    };
-    const hid = Keyboard.addListener("keyboardDidHide", once);
-    const late = setTimeout(once, 600);
-    Keyboard.dismiss();
+    if (Platform.OS === "web") {
+      close();
+      return void pick("files");
+    }
+    setMenu(menu === "attach" ? null : "attach");
+  };
+
+  const choose = (who: Persona | null) => {
+    close();
+    pickAgent(who);
   };
 
   const dictate = async () => {
@@ -223,9 +319,20 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
     assist.talk.dictate();
   };
 
+  const hush = () => {
+    if (reading) assist.aloud.stop();
+    else if (Date.now() - ended.current > ENDED_MS) setReadAloud(false);
+  };
+
+  const toggleAloud = () => {
+    setMenu(null);
+    setReadAloud(!aloud);
+  };
+
   const round = { width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center" } as const;
-  const shown = dictation && heard ? joined(draft.text, heard) : draft.text;
+  const row = { height: MENU_ROW, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(5) } as const;
   const options = [
+    { key: "camera", label: S.attach.camera, icon: <Camera ink={color.sub} line={1.8} />, run: () => void shoot() },
     { key: "photos", label: S.attach.photos, icon: <Picture ink={color.sub} />, run: () => void pick("photos") },
     { key: "files", label: S.attach.files, icon: <Folder ink={color.sub} />, run: () => void pick("files") },
   ];
@@ -236,147 +343,203 @@ export function Composer({ section = MAIN, placeholder, onSent }: { section?: st
         <Text style={{ color: color.attention, fontFamily: font.body, ...type.sub, paddingHorizontal: space(4) }}>{said ?? S.attach.tooMany}</Text>
       ) : null}
       <View
-        ref={pill}
-        collapsable={false}
-        style={{
-          backgroundColor: color.raised,
-          borderRadius: radius.composer,
-          borderWidth: 1,
-          borderColor: focused || dictation ? color.hisLine : color.line,
-          padding: INSET - 1,
-          gap: space(1),
-        }}
+        onLayout={(e) => setTall(e.nativeEvent.layout.height)}
+        style={{ padding: INSET, gap: GAP }}
       >
-        {draft.reply ? (
-          <View style={{ paddingHorizontal: space(1.5) }}>
-            <Quote link={draft.reply} ink={color.text} onClose={() => drafts.replyTo(section, null)} />
+        <View collapsable={false} pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: up ? RISE : 0, bottom: 0 }}>
+          <Animated.View
+            style={[
+              { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: color.raised, borderRadius: radius.composer, borderWidth: 1, borderColor: focused || dictation ? color.hisLine : color.line },
+              grow,
+            ]}
+          />
+        </View>
+        {draft.reply || draft.tiles.length ? (
+          <View collapsable={false} style={{ transform: [{ translateY: up ? RISE : 0 }] }}>
+            <Animated.View style={[{ gap: GAP }, ride]}>
+              {draft.reply ? (
+                <View style={{ paddingHorizontal: space(1.5) }}>
+                  <Quote link={draft.reply} ink={color.text} onClose={() => drafts.replyTo(section, null)} />
+                </View>
+              ) : null}
+              {draft.tiles.length ? <Tiles section={section} tiles={draft.tiles} /> : null}
+            </Animated.View>
           </View>
         ) : null}
-        {draft.tiles.length ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1), paddingHorizontal: space(2), paddingTop: space(1.5) }}>
-            {draft.tiles.map((t) => (
-              <Attaching key={t.key} t={t} onRemove={() => drafts.remove(section, t.key)} onAgain={() => drafts.again(section, t.key)} />
-            ))}
+        <View>
+          <View
+            // Kept as a real view in both forms: made and dropped with the switch, it would take the field's focus along.
+            collapsable={false}
+            style={
+              up
+                ? { marginBottom: RISE, transform: [{ translateX: ASIDE }, { translateY: RISE }] }
+                : { marginLeft: ROUND + GAP, marginRight: controls.reduce((sum, w) => sum + w + GAP, 0) }
+            }
+          >
+            <Animated.View style={[{ overflow: "hidden" }, slide]}>
+              <TextInput
+                ref={input}
+                value={shown}
+                editable={!dictation}
+                onChangeText={(text) => drafts.write(section, text)}
+                onKeyPress={ENTER_SENDS ? onKeyPress : undefined}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                placeholder={placeholder}
+                placeholderTextColor={color.dim}
+                accessibilityLabel={placeholder}
+                multiline
+                rows={WEB ? 1 : undefined}
+                style={{
+                  marginRight: up || !shown ? 0 : -SPILL,
+                  minHeight: ROUND - 2 * (padV - inner),
+                  maxHeight: most,
+                  ...(WEB ? ({ outlineStyle: "none", colorScheme: "dark", scrollbarWidth: "thin" } as object) : null),
+                  paddingHorizontal: up ? EDGE : PAD,
+                  paddingVertical: inner,
+                  marginVertical: padV - inner,
+                  textAlignVertical: "center",
+                  color: dictation && heard ? color.sub : color.text,
+                  fontFamily: font.body,
+                  ...type.chat,
+                }}
+              />
+            </Animated.View>
           </View>
-        ) : null}
-        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space(1) }}>
           <Pressable
             onPress={plus}
             accessibilityRole="button"
             accessibilityLabel={S.attach.attach}
-            accessibilityState={{ expanded: !!menu }}
+            accessibilityState={{ expanded: menu === "attach" }}
             hitSlop={space(1)}
-            style={({ pressed }) => ({ ...round, backgroundColor: pressed || menu ? color.hisLine : color.press, transform: [{ rotate: menu ? "45deg" : "0deg" }] })}
+            style={({ pressed }) => ({ ...round, position: "absolute", left: 0, bottom: 0, opacity: pressed ? 0.5 : 1, transform: [{ rotate: menu === "attach" ? "45deg" : "0deg" }] })}
           >
             <Plus ink={color.text} size={16} />
           </Pressable>
-          <TextInput
-            ref={input}
-            value={shown}
-            editable={!dictation}
-            onChangeText={(text) => drafts.write(section, text)}
-            onKeyPress={ENTER_SENDS ? onKeyPress : undefined}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            placeholder={placeholder}
-            placeholderTextColor={color.dim}
-            accessibilityLabel={placeholder}
-            multiline
-            rows={Platform.OS === "web" ? 1 : undefined}
-            style={{
-              flex: 1,
-              minHeight: ROUND,
-              maxHeight: TALLEST,
-              ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null),
-              paddingHorizontal: space(1.5),
-              paddingVertical: (ROUND - LINE) / 2,
-              textAlignVertical: "center",
-              color: dictation && heard ? color.sub : color.text,
-              fontFamily: font.body,
-              ...type.chat,
-            }}
-          />
-          {mic ? (
+          <View style={{ position: "absolute", right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: GAP }}>
+            {aloud ? (
+              <Animated.View key="aloud" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+                <Pressable
+                  onPress={hush}
+                  accessibilityRole="button"
+                  accessibilityLabel={reading ? S.aloud.stop : S.aloud.off}
+                  hitSlop={space(1)}
+                  style={({ pressed }) => ({ ...round, backgroundColor: reading ? state.speaking : pressed ? color.hisLine : color.press })}
+                >
+                  {reading ? <Stop ink={color.bg} /> : <Speaker ink={state.speaking} />}
+                </Pressable>
+              </Animated.View>
+            ) : null}
             <Pressable
-              onPress={() => void dictate()}
+              onPress={() => setMenu(menu === "agent" ? null : "agent")}
               accessibilityRole="button"
-              accessibilityLabel={dictation ? S.voice.dictateStop : S.voice.dictate}
-              accessibilityState={{ busy: dictation === "thinking" }}
+              accessibilityLabel={S.agent.who(agentName(agent))}
+              accessibilityState={{ expanded: menu === "agent" }}
               hitSlop={space(1)}
-              style={({ pressed }) => ({ ...round, backgroundColor: dictation === "listening" ? state.listening : pressed ? color.hisLine : color.press })}
+              style={({ pressed }) => ({ minWidth: DOT_W, height: ROUND, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(2), paddingHorizontal: up ? space(2) : 0, opacity: pressed ? 0.5 : 1 })}
             >
-              {dictation === "listening" ? <Breath /> : null}
-              {dictation === "thinking" ? <ActivityIndicator size="small" color={state.listening} /> : dictation === "listening" ? <Stop ink={color.bg} /> : <Mic ink={color.sub} />}
+              <AgentDot who={agent} />
+              {up ? (
+                <Animated.View entering={reduce ? undefined : FadeIn.delay(SWITCH_MS / 2).duration(SWITCH_MS)} style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+                  <Text numberOfLines={1} style={{ color: color.text, fontFamily: font.medium, ...type.body }}>
+                    {agentName(agent)}
+                  </Text>
+                  <View style={{ transform: [{ rotate: "90deg" }] }}>
+                    <Chevron ink={color.dim} />
+                  </View>
+                </Animated.View>
+              ) : null}
             </Pressable>
-          ) : null}
-          {voice ? (
-            <Animated.View key="voice" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+            {mic ? (
               <Pressable
-                onPress={() => router.push("/voice")}
+                onPress={() => void dictate()}
                 accessibilityRole="button"
-                accessibilityLabel={S.voice.open}
+                accessibilityLabel={dictation ? S.voice.dictateStop : S.voice.dictate}
+                accessibilityState={{ busy: dictation === "thinking" }}
                 hitSlop={space(1)}
-                style={({ pressed }) => ({ ...round, backgroundColor: color.text, opacity: pressed ? 0.8 : 1 })}
+                style={({ pressed }) => ({ ...round, backgroundColor: dictation === "listening" ? state.listening : "transparent", opacity: pressed ? 0.5 : 1 })}
               >
-                <Wave ink={color.bg} />
+                {dictation === "listening" ? <Breath /> : null}
+                {dictation === "thinking" ? <ActivityIndicator size="small" color={state.listening} /> : dictation === "listening" ? <Stop ink={color.bg} /> : <MicLine ink={color.sub} />}
               </Pressable>
-            </Animated.View>
-          ) : (
-            <Animated.View key="send" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
-              <Pressable
-                onPress={send}
-                disabled={!ready}
-                accessibilityRole="button"
-                accessibilityLabel={S.ask.send}
-                accessibilityState={{ disabled: !ready }}
-                hitSlop={space(1)}
-                style={({ pressed }) => ({ ...round, backgroundColor: ready ? color.text : color.press, opacity: pressed ? 0.8 : 1 })}
-              >
-                <ArrowUp ink={ready ? color.bg : color.dim} />
-              </Pressable>
-            </Animated.View>
-          )}
+            ) : null}
+            {voice ? (
+              <Animated.View key="voice" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+                <Pressable
+                  onPress={() => router.push("/voice")}
+                  accessibilityRole="button"
+                  accessibilityLabel={S.voice.open}
+                  hitSlop={space(1)}
+                  style={({ pressed }) => ({ ...round, backgroundColor: color.text, opacity: pressed ? 0.8 : 1 })}
+                >
+                  <Wave ink={color.bg} />
+                </Pressable>
+              </Animated.View>
+            ) : (
+              <Animated.View key="send" entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(120)}>
+                <Pressable
+                  onPress={send}
+                  disabled={!ready}
+                  accessibilityRole="button"
+                  accessibilityLabel={S.ask.send}
+                  accessibilityState={{ disabled: !ready }}
+                  hitSlop={space(1)}
+                  style={({ pressed }) => ({ ...round, backgroundColor: ready ? color.text : color.press, opacity: pressed ? 0.8 : 1 })}
+                >
+                  <ArrowUp ink={ready ? color.bg : color.dim} />
+                </Pressable>
+              </Animated.View>
+            )}
+          </View>
         </View>
       </View>
-      <Modal visible={!!menu} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setMenu(null)}>
-        <Pressable onPress={() => setMenu(null)} accessibilityRole="button" accessibilityLabel={S.menu.close} style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }} />
-        {menu ? (
-          <Animated.View
-            entering={OPENING}
-            exiting={FadeOut.duration(100)}
-            accessibilityRole="menu"
-            style={{
-              position: "absolute",
-              left: menu.left,
-              bottom: menu.bottom,
-              width: menu.width,
-              paddingVertical: space(1.5),
-              borderRadius: radius.card,
-              backgroundColor: color.raised,
-              borderWidth: 1,
-              borderColor: color.hisLine,
-              transformOrigin: "left bottom",
-              elevation: 12,
-              shadowColor: "#000",
-              shadowOpacity: 0.45,
-              shadowRadius: 20,
-              shadowOffset: { width: 0, height: 8 },
-            }}
-          >
-            {options.map((o) => (
-              <Pressable
-                key={o.key}
-                onPress={o.run}
-                accessibilityRole="menuitem"
-                style={({ pressed }) => ({ height: MENU_ROW, flexDirection: "row", alignItems: "center", gap: space(4), paddingHorizontal: space(5), backgroundColor: pressed ? color.press : "transparent" })}
-              >
-                {o.icon}
-                <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{o.label}</Text>
-              </Pressable>
-            ))}
-          </Animated.View>
-        ) : null}
-      </Modal>
+      <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, overflow: "hidden", opacity: 0 }}>
+        <View style={{ width: 8 * MEASURED * 4, alignItems: "flex-start" }}>
+          <Text numberOfLines={1} onLayout={(e) => setOneLine(e.nativeEvent.layout.width)} style={{ ...(WEB ? ({ whiteSpace: "pre" } as object) : null), fontFamily: font.body, ...type.chat }}>
+            {shown.slice(0, MEASURED).replace(/\n/g, " ")}
+          </Text>
+        </View>
+      </View>
+      {menu === "attach" ? (
+        <Menu side="left" width={MENU_W} pill={tall} onClose={close}>
+          {options.map((o) => (
+            <Pressable key={o.key} onPress={o.run} accessibilityRole="menuitem" style={({ pressed }) => ({ ...row, backgroundColor: pressed ? color.press : "transparent" })}>
+              {o.icon}
+              <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{o.label}</Text>
+            </Pressable>
+          ))}
+          {assist.available ? (
+            <Pressable
+              onPress={toggleAloud}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: aloud }}
+              accessibilityLabel={S.aloud.title}
+              style={({ pressed }) => ({ ...row, backgroundColor: pressed ? color.press : "transparent" })}
+            >
+              <Speaker ink={color.sub} />
+              <Text style={{ flex: 1, color: color.text, fontFamily: font.body, ...type.row }}>{S.aloud.title}</Text>
+              <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                <Switch value={aloud} trackColor={{ false: color.press, true: state.listening }} thumbColor={aloud ? color.text : color.sub} />
+              </View>
+            </Pressable>
+          ) : null}
+        </Menu>
+      ) : menu === "agent" ? (
+        <Menu side="right" width={AGENT_W} pill={tall} onClose={close}>
+          {AGENTS.map((who) => (
+            <Pressable
+              key={who ?? "auto"}
+              onPress={() => choose(who)}
+              accessibilityRole="radio"
+              aria-checked={agent === who}
+              style={({ pressed }) => ({ ...row, backgroundColor: pressed || agent === who ? color.press : "transparent" })}
+            >
+              <AgentDot who={who} />
+              <Text style={{ color: color.text, fontFamily: font.body, ...type.row }}>{agentName(who)}</Text>
+            </Pressable>
+          ))}
+        </Menu>
+      ) : null}
     </View>
   );
 }

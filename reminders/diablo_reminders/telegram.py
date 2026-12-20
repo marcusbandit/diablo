@@ -22,6 +22,7 @@ import urllib.request
 HUB_DB = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 HUB_CONFIG = os.environ.get("DIABLO_HUB_CONFIG", os.path.expanduser("~/diablo-hub/config.toml"))
 PLACEHOLDERS = {"", "CHANGE_ME"}
+HELD_S, HELD_MIN_S = 300, 30
 
 
 class SendError(Exception):
@@ -114,6 +115,14 @@ class OutboxSender:
 
 
 
+class Held(Exception):
+    """The reminder is only for when Marcus is home, and the hub does not know him to be there now."""
+
+    def __init__(self, why, retry_after):
+        super().__init__(why)
+        self.retry_after = retry_after
+
+
 class HubDown(SendError):
     """Nothing reached the hub, or it refused the token: it cannot have the message."""
 
@@ -189,10 +198,14 @@ class HubSender:
     failing is tried `tries` times or for `window_s` seconds, whichever ends first, with the scheduler's
     own backoff (30 s, then 60 s), and then counts as down, so a reminder is never dropped. Only that
     last case can show the reminder twice, in the app and on Telegram, if the hub did store it.
+
+    One that is only for when he is home goes with home_only, and the hub asks his phone where it is before
+    it answers, so it gets longer. An answer of held raises Held: nothing was stored or said.
     """
 
-    def __init__(self, timeout=20, tries=3, window_s=120, clock=time.monotonic):
+    def __init__(self, timeout=20, tries=3, window_s=120, clock=time.monotonic, home_timeout=45):
         self.timeout = timeout
+        self.home_timeout = home_timeout
         self.tries = tries
         self.window_s = window_s
         self.clock = clock
@@ -201,8 +214,10 @@ class HubSender:
     def send(self, text, meta=None):
         meta = meta or {}
         client_id = f"remind-{meta.get('client_id') or meta.get('delivery')}"
+        home_only = bool(meta.get("home_only"))
+        payload = {"text": text, "kind": "reminder", "client_id": client_id, **({"home_only": True} if home_only else {})}
         try:
-            reply = post_hub("/v1/notify", {"text": text, "kind": "reminder", "client_id": client_id}, self.timeout)
+            reply = post_hub("/v1/notify", payload, self.home_timeout if home_only else self.timeout)
         except HubDown:
             self.failing.pop(client_id, None)
             raise
@@ -215,11 +230,14 @@ class HubSender:
             self.failing[client_id] = (count, first)
             raise
         self.failing.pop(client_id, None)
+        if reply.get("held"):
+            raise Held(str(reply.get("why") or "he is not home"), max(HELD_MIN_S, float(reply.get("retry_s") or HELD_S)))
         return reply.get("id")
 
 
 class Fallback:
-    """The app through the hub first; Telegram when the hub cannot have it or keeps failing."""
+    """The app through the hub first; Telegram when the hub cannot have it or keeps failing. Only the hub knows
+    whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub."""
 
     def __init__(self, first, then):
         self.first, self.then = first, then
@@ -228,6 +246,8 @@ class Fallback:
         try:
             return self.first.send(text, meta)
         except HubDown:
+            if (meta or {}).get("home_only"):
+                raise
             return self.then.send(text, meta)
 
 

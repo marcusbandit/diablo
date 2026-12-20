@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from voice import ears, timeline
 
 
@@ -75,6 +77,18 @@ class TestTimeline(unittest.TestCase):
         page = timeline.html_report(rows)
         self.assertIn("Louder.", page)
         self.assertIn("3.91 s", page)
+
+    def test_a_note_json_can_not_write_never_costs_the_turn(self):
+        hooked = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(timeline, "ON_SAVE", [hooked.append]):
+            path = Path(tmp) / "turns.jsonl"
+            tl = timeline.Timeline()
+            tl.note(text="Lights off.", own_low=np.float32(0.5), own_windows=np.int64(3), other=Path("a"))
+            with mock.patch.object(timeline, "LOG", path):
+                ears.close(tl)
+            row = timeline.load(path)[0]
+        self.assertEqual((row["own_low"], row["own_windows"], row["other"], row["text"]), (0.5, 3, "a", "Lights off."))
+        self.assertEqual(len(hooked), 1)
 
     def test_the_cli_writes_a_page(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,11 +170,11 @@ class TestVoiceprintThread(unittest.TestCase):
 
         with mock.patch.object(voiceid, "_encoder", Encoder()), mock.patch.object(voiceid, "_one_thread"), \
                 mock.patch.object(voiceid, "_pool", None):
-            voiceid.embed(1)
-            other = threading.Thread(target=voiceid.embed, args=(2,))
+            voiceid.embed(b"1")
+            other = threading.Thread(target=voiceid.embed, args=(b"2",))
             other.start()
             other.join(5)
-            voiceid.embed(3)
+            voiceid.embed(b"3")
             voiceid._worker().shutdown(wait=True)
         self.assertEqual(len(seen), 3)
         self.assertEqual(len(set(seen)), 1)
@@ -173,11 +187,7 @@ class TestLiveVoiceprintTimeout(unittest.TestCase):
 
         from voice import voiceid, wake
 
-        import sys
-        import types
-
-        fake = types.SimpleNamespace(preprocess_wav=lambda a, source_sr: a)
-        with mock.patch.dict(sys.modules, {"resemblyzer": fake}), \
+        with mock.patch.object(voiceid, "speech", side_effect=lambda audio, rate: audio), \
                 mock.patch.object(voiceid, "_load_encoder", return_value=object()), \
                 mock.patch.object(voiceid, "embed", side_effect=TimeoutError) as embed:
             self.assertIsNone(wake._voice_embed(np.ones(16000, dtype=np.float32), timeout=0.1))

@@ -11,7 +11,7 @@ the words change, so a run of file reads is one event.
 import itertools
 import time
 
-from . import events
+from . import events, personas
 
 MAX_AGE_S = 30 * 60
 
@@ -25,7 +25,7 @@ WORDS = {
     "Task": "asking a helper", "Agent": "asking a helper", "ToolSearch": "finding a tool",
     "hue_light": "the lights", "lights": "the lights", "room_camera": "the camera", "notify": "messaging you", "save_fact": "remembering",
     "recall_facts": "remembering", "add_reminder": "setting a reminder", "list_reminders": "checking reminders",
-    "cancel_reminder": "cancelling a reminder", "watch_t3_thread": "watching T3", "update_task": "updating a task",
+    "cancel_reminder": "cancelling a reminder", "update_reminder": "changing a reminder", "watch_t3_thread": "watching T3", "update_task": "updating a task",
     "emit_object": "making a card", "ask_user": "asking you", "send_voice": "speaking",
     "brain_search": "searching the vault", "brain_read": "reading the vault", "brain_log": "writing the vault",
 }
@@ -65,9 +65,9 @@ def _publish():
     events.publish(snapshot())
 
 
-def start(conv, origin):
+def start(conv, origin, persona=None):
     key = next(_ids)
-    running[key] = {"conv": conv, "origin": str(origin or ""), "since": time.time(), "words": "thinking", "step": ""}
+    running[key] = {"conv": conv, "origin": str(origin or ""), "persona": personas.of(persona), "since": time.time(), "words": "thinking", "step": ""}
     _publish()
     return key
 

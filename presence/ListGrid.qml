@@ -14,7 +14,7 @@ Item {
     property int maxColumns: 3
     property real baseHeight: 560
     property real roomHeight: 560
-    readonly property int columnWidth: 340
+    property int columnWidth: 340
     readonly property int columnGap: 24
     readonly property var gaps: ({ pad: 14, block: 14 })
     signal toggled(int section, int item, bool done)
@@ -106,6 +106,8 @@ Item {
         property int to: 0
         readonly property var info: grid.sections[block.section] ?? ({})
         readonly property real headHeight: head.height
+        readonly property color accent: grid.style.accent(block.info.color, block.section)
+        readonly property int ticked: (block.info.items ?? []).filter(i => i.done).length
 
         function itemHeights(): var {
             const out = [];
@@ -117,9 +119,9 @@ Item {
         width: grid.columnWidth
         implicitHeight: content.implicitHeight + 2 * grid.gaps.pad
         radius: 14
-        color: grid.style.raised
+        color: grid.style.tint(grid.style.raised, block.accent, 0.17)
         border.width: 1
-        border.color: grid.style.line
+        border.color: grid.style.tint(grid.style.line, block.accent, 0.4)
 
         Column {
             id: content
@@ -132,21 +134,54 @@ Item {
                 id: head
 
                 width: parent.width
-                height: headText.text !== "" ? headText.implicitHeight + 8 : 0
+                height: headText.text !== "" ? headText.implicitHeight + 22 : 0
 
                 Text {
                     id: headText
 
                     x: 6
-                    width: parent.width - 12
+                    width: parent.width - 12 - (tally.visible ? tally.implicitWidth + 12 : 0)
                     text: block.info.title ?? ""
                     visible: text !== ""
-                    color: grid.style.quiet
+                    color: block.accent
                     font.family: grid.style.family
-                    font.pixelSize: grid.style.body
-                    font.letterSpacing: 1
-                    font.capitalization: Font.AllUppercase
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
                     wrapMode: Text.Wrap
+                }
+
+                Text {
+                    id: tally
+
+                    visible: headText.visible && block.ticked > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.baseline: headText.baseline
+                    text: `${block.ticked}/${(block.info.items ?? []).length}`
+                    color: grid.style.text
+                    font.family: grid.style.family
+                    font.pixelSize: grid.style.caption
+                    font.features: { "tnum": 1 }
+                }
+
+                // Under the heading, filling up as its items are ticked.
+                Rectangle {
+                    visible: headText.visible
+                    x: 6
+                    y: headText.implicitHeight + 7
+                    width: parent.width - 12
+                    height: 4
+                    radius: 2
+                    color: grid.style.tint(grid.style.line, block.accent, 0.3)
+
+                    Rectangle {
+                        width: parent.width * block.ticked / Math.max(1, (block.info.items ?? []).length)
+                        height: parent.height
+                        radius: 2
+                        color: block.accent
+
+                        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    }
                 }
             }
 
@@ -158,6 +193,7 @@ Item {
                 Check {
                     section: block.section
                     offset: block.from
+                    accent: block.accent
                 }
             }
         }
@@ -170,13 +206,14 @@ Item {
         required property int index
         property int section: 0
         property int offset: 0
+        property color accent: grid.style.speaking
         readonly property var item: grid.sections[check.section]?.items?.[check.offset + check.index] ?? ({})
         readonly property bool done: !!check.item.done
 
         width: parent?.width ?? 0
         implicitHeight: Math.max(36, label.implicitHeight + 10)
         radius: 8
-        color: mouse.containsMouse ? grid.style.line : "transparent"
+        color: Qt.rgba(check.accent.r, check.accent.g, check.accent.b, mouse.containsMouse ? 0.18 : 0)
 
         Rectangle {
             x: 6
@@ -184,9 +221,9 @@ Item {
             width: 22
             height: 22
             radius: 6
-            color: check.done ? grid.style.speaking : "transparent"
+            color: check.done ? check.accent : "transparent"
             border.width: check.done ? 0 : 1.5
-            border.color: mouse.containsMouse ? grid.style.text : grid.style.faint
+            border.color: mouse.containsMouse ? check.accent : grid.style.tint(grid.style.faint, check.accent, 0.65)
 
             Text {
                 anchors.centerIn: parent
@@ -206,7 +243,7 @@ Item {
             width: parent.width - x - 6
             text: String(check.item.text ?? "")
             color: grid.style.text
-            opacity: check.done ? 0.45 : 1
+            opacity: check.done ? 0.6 : 1
             font.family: grid.style.family
             font.pixelSize: 20
             font.strikeout: check.done

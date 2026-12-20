@@ -64,6 +64,11 @@ class TestRunning(BusyCase):
         self.assertEqual([[t["words"] for t in e["turns"]] for e in shots], [["thinking"], ["searching the web"], []])
         self.assertEqual(shots[0]["turns"][0]["origin"], "banditbox desktop app")
 
+    def test_a_turn_says_whose_it_is(self):
+        busy.start("main", "telegram", "milim")
+        busy.start("main", "telegram")
+        self.assertEqual([t["persona"] for t in busy.snapshot()["turns"]], ["milim", "diablo"])
+
     def test_a_turn_older_than_the_cap_is_left_out(self):
         key = busy.start("main", "voice")
         busy.running[key]["since"] = time.time() - busy.MAX_AGE_S - 1
@@ -233,6 +238,32 @@ class TestTaskFeed(unittest.TestCase):
             feed.say_tasks()
             feed.say_tasks()
         self.assertEqual(said.call_count, 1)
+
+
+class TestSpokenWords(unittest.TestCase):
+    """His words while he says them, from the hub's live_words event to shell.qml."""
+
+    def setUp(self):
+        feed.WORDS_ID[0] = ""
+        self.addCleanup(feed.WORDS_ID.__setitem__, 0, "")
+
+    def event(self, client_id="a", text="turn on", state="live"):
+        return {"kind": "live_words", "id": client_id, "text": text, "persona": "milim", "section": "diablo",
+                "state": state, "since": 10, "ttl_s": 6}
+
+    def test_words_reach_the_shell(self):
+        self.assertEqual(feed.words_line(self.event())["words"],
+                         {"id": "a", "text": "turn on", "persona": "milim", "section": "diablo",
+                          "state": "live", "since": 10, "ttl_s": 6})
+
+    def test_gone_takes_them_down(self):
+        feed.words_line(self.event())
+        self.assertEqual(feed.words_line(self.event(state="gone")), {"words": None})
+
+    def test_another_one_going_leaves_those_on_screen(self):
+        feed.words_line(self.event("a"))
+        feed.words_line(self.event("b"))
+        self.assertIsNone(feed.words_line(self.event("a", state="gone")))
 
 
 if __name__ == "__main__":

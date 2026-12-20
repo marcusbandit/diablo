@@ -205,6 +205,65 @@ def _worker():
 
 
 LIVE_TIMEOUT_S = 3.0
+# The encoder takes 1.6 s pieces of a line, this many at a time: all the pieces of a long line at once, after
+# resemblyzer had turned every sample into a Python number, took 1 MB for each second he talked, 479 MB for
+# 480 s, which is what filled the ears' memory limit on 2026-12-15.
+BATCH = 32
+LONG_S = 25
+
+
+def speech(audio, sample_rate=16000):
+    """resemblyzer's preprocess_wav, sample for sample: the volume brought up and the long silences out. Its own
+    packs the samples one by one, at 40 bytes each, and this hands over the whole buffer."""
+    import webrtcvad
+    from resemblyzer import audio as kit
+    from resemblyzer import hparams
+    from scipy.ndimage import binary_dilation
+
+    wav = np.asarray(audio, dtype=np.float32)
+    if sample_rate != hparams.sampling_rate:
+        import librosa
+
+        wav = librosa.resample(wav, orig_sr=sample_rate, target_sr=hparams.sampling_rate)
+    wav = kit.normalize_volume(wav, hparams.audio_norm_target_dBFS, increase_only=True)
+    step = hparams.vad_window_length * hparams.sampling_rate // 1000
+    wav = wav[:len(wav) - len(wav) % step]
+    pcm = np.round(wav * kit.int16_max).astype(np.int16).tobytes()
+    detector = webrtcvad.Vad(mode=3)
+    flags = np.array([detector.is_speech(pcm[at * 2:(at + step) * 2], sample_rate=hparams.sampling_rate)
+                      for at in range(0, len(wav), step)])
+    if not len(flags):
+        return wav
+    width = hparams.vad_moving_average_width
+    total = np.cumsum(np.concatenate((np.zeros((width - 1) // 2), flags, np.zeros(width // 2))), dtype=float)
+    total[width:] = total[width:] - total[:-width]
+    voiced = np.round(total[width - 1:] / width).astype(bool)
+    voiced = binary_dilation(voiced, np.ones(hparams.vad_max_silence_length + 1))
+    return wav[np.repeat(voiced, step)]
+
+
+def _utterance(encoder, wav):
+    """encoder.embed_utterance for a line of any length: the same pieces in batches of BATCH, averaged the same."""
+    if len(wav) <= LONG_S * 16000:
+        return encoder.embed_utterance(wav)
+    from resemblyzer import audio as kit
+    from resemblyzer import hparams
+    import torch
+
+    spans, frames = encoder.compute_partial_slices(len(wav), 1.3, 0.75)
+    wav = np.pad(wav, (0, max(0, spans[-1].stop - len(wav))))
+    hop = hparams.sampling_rate * hparams.mel_window_step // 1000
+    total = 0.0
+    for at in range(0, len(frames), BATCH):
+        some = frames[at:at + BATCH]
+        # Two frames more on each side, since a frame is drawn from the samples around it.
+        first = max(0, some[0].start - 2)
+        mel = kit.wav_to_mel_spectrogram(wav[first * hop:(some[-1].stop + 2) * hop])
+        with torch.no_grad():
+            batch = torch.from_numpy(np.array([mel[f.start - first:f.stop - first] for f in some]))
+            total = total + encoder(batch.to(encoder.device)).cpu().numpy().sum(axis=0)
+    mean = total / len(frames)
+    return mean / np.linalg.norm(mean, 2)
 
 
 _queued = [0]
@@ -212,14 +271,14 @@ _queued_lock = threading.Lock()
 
 
 def embed(wav, timeout=None, **kwargs):
-    """encoder.embed_utterance on the voiceprint thread. Call after _load_encoder(). Raises
-    TimeoutError when the thread is held up longer than `timeout`."""
+    """encoder.embed_utterance on the voiceprint thread, in bounded memory unless asked for more with kwargs. Call after
+    _load_encoder(). Raises TimeoutError when the thread is held up longer than `timeout`."""
     with _queued_lock:
         _queued[0] += 1
 
     def run():
         try:
-            return _encoder.embed_utterance(wav, **kwargs)
+            return _encoder.embed_utterance(wav, **kwargs) if kwargs else _utterance(_encoder, wav)
         finally:
             with _queued_lock:
                 _queued[0] -= 1
@@ -241,10 +300,8 @@ def warm():
     if encoder is None:
         return None
     try:
-        from resemblyzer import preprocess_wav
-
         noise = (np.random.default_rng(0).standard_normal(32000) * 0.05).astype(np.float32)
-        preprocess_wav(noise, source_sr=16000)
+        speech(noise)
         embed(noise)
     except Exception as error:
         log.warning("voiceprint warm-up failed: %s", error)
@@ -275,9 +332,7 @@ def verify(audio, sample_rate, cfg):
     if encoder is None:
         return True, 1.0, "anyone (no encoder)"
     try:
-        from resemblyzer import preprocess_wav
-
-        wav = preprocess_wav(audio.astype(np.float32), source_sr=sample_rate)
+        wav = speech(audio, sample_rate)
         emb = embed(wav)
     except Exception as error:
         log.warning("voiceprint embed failed, passing: %s", error)
@@ -305,9 +360,7 @@ def scores(audio, sample_rate):
     if encoder is None:
         return {}
     try:
-        from resemblyzer import preprocess_wav
-
-        wav = preprocess_wav(audio.astype(np.float32), source_sr=sample_rate)
+        wav = speech(audio, sample_rate)
         emb = embed(wav)
     except Exception as error:
         log.warning("voiceprint embed failed: %s", error)
@@ -341,12 +394,10 @@ def delete(name=None):
 
 def enroll(audio, sample_rate, max_samples=8, name=None):
     """Blend a new recording into the named profile. Returns the embedding."""
-    from resemblyzer import preprocess_wav
-
     encoder = _load_encoder()
     if encoder is None:
         raise RuntimeError("encoder unavailable")
-    wav = preprocess_wav(audio.astype(np.float32), source_sr=sample_rate)
+    wav = speech(audio, sample_rate)
     emb = embed(wav)
     path = profile_path(name)
     if path.exists():

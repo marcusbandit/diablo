@@ -1,4 +1,6 @@
-import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { Persona } from "../persona";
+import type { Spoken } from "../practiceVoice.types";
 
 export const TOKEN_HEADER = "X-Diablo-Token";
 
@@ -25,8 +27,13 @@ const LONG = 10 * 60_000;
 /** The hub waits up to 12 s on the model, then answers from its name search. */
 const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
+/** The hub gives Claude up to 90 s to look at a food photo. */
+const MEAL_PHOTO = 120_000;
+/** A practice answer no list settles goes past a model first. */
+const PRACTICE = 20_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
 const NAMING = 5 * 60_000;
+const USAGE = 30_000;
 /** A cold hub asks GitHub first, which can take a while. */
 const RELEASE = 30_000;
 /** The hub waits up to 25 s for claude to show its sign-in link. */
@@ -85,11 +92,19 @@ export class Hub {
     return (await this.call<{ messages?: Message[] }>("GET", `/v1/sections/${enc(section)}/messages?${q}`)).messages ?? [];
   }
 
-  /** One turn. The hub never runs the same client id twice, so a retry is safe. */
-  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number): Promise<ChatReply> {
-    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}) };
+  async readMarks(): Promise<Record<string, number>> {
+    return (await this.call<{ read?: Record<string, number> }>("GET", "/v1/read")).read ?? {};
+  }
+
+  async markRead(section: string, id: number): Promise<number> {
+    return (await this.call<{ id: number }>("POST", "/v1/read", { section, id })).id;
+  }
+
+  /** One turn. The hub never runs the same client id twice, so a retry is safe. `aloud` says the reply will be read out here, `agent` who he picked to answer. */
+  async chat(section: string, text: string, clientId: string, source: string, attachments: string[] = [], where: string[] = [], signal?: AbortSignal, replyTo?: number, aloud = false, agent?: Persona): Promise<ChatReply> {
+    const body = { text, section, source, client_id: clientId, ...(attachments.length ? { attachments } : {}), ...(where.length ? { where } : {}), ...(replyTo != null ? { reply_to: replyTo } : {}), ...(aloud ? { aloud: true } : {}), ...(agent ? { agent } : {}) };
     const out = await this.call<Partial<ChatReply>>("POST", "/v1/chat", body, { timeoutMs: LONG, signal });
-    return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered };
+    return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? section, objects: out.objects ?? [], answered: out.answered, persona: out.persona };
   }
 
   /** What his plain words most likely meant: "the bouncy thing on my toes" to Pogo hops. */
@@ -134,14 +149,14 @@ export class Hub {
   }
 
   /** Answers a question and waits for the turn it starts, like chat. `always` is an approval's Always. */
-  async answer(id: string, answer: { choices?: number[]; text?: string; always?: boolean }, clientId: string, source: string): Promise<ChatReply> {
+  async answer(id: string, answer: { choices?: number[]; text?: string; always?: boolean }, clientId: string, source: string, aloud = false): Promise<ChatReply> {
     const out = await this.call<Partial<ChatReply>>(
       "POST",
       `/v1/questions/${enc(id)}/answer`,
-      { choices: answer.choices ?? [], text: answer.text ?? "", source, client_id: clientId, ...(answer.always ? { always: true } : {}) },
+      { choices: answer.choices ?? [], text: answer.text ?? "", source, client_id: clientId, ...(answer.always ? { always: true } : {}), ...(aloud ? { aloud: true } : {}) },
       { timeoutMs: LONG },
     );
-    return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? "", objects: out.objects ?? [], answered: out.answered };
+    return { reply: out.reply ?? "", id: out.id ?? 0, user_id: out.user_id ?? 0, section: out.section ?? "", objects: out.objects ?? [], answered: out.answered, persona: out.persona };
   }
 
   /** His standing approvals, newest first. */
@@ -156,6 +171,19 @@ export class Hub {
 
   async tasks(): Promise<Task[]> {
     return (await this.call<{ tasks?: Task[] }>("GET", "/v1/tasks")).tasks ?? [];
+  }
+
+  async needs(): Promise<Need[] | null> {
+    try {
+      return (await this.call<{ needs?: Need[] }>("GET", "/v1/needs")).needs ?? [];
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async dismissTask(id: string): Promise<void> {
+    await this.call("POST", `/v1/tasks/${enc(id)}/dismiss`);
   }
 
   async taskSeen(id: string): Promise<void> {
@@ -192,6 +220,121 @@ export class Hub {
 
   async nextTrip(): Promise<Trip | null> {
     return (await this.call<{ trip?: Trip | null }>("GET", "/v1/flights/next")).trip ?? null;
+  }
+
+  usage(days: number): Promise<unknown> {
+    return this.call("GET", `/v1/usage?days=${days}`, undefined, { timeoutMs: USAGE });
+  }
+
+  async setUsageLeft(service: string, value: number | null): Promise<void> {
+    await this.call(value === null ? "DELETE" : "PUT", `/v1/usage/left/${enc(service)}`, value === null ? undefined : { value });
+  }
+
+  async checkUsage(service: string): Promise<void> {
+    await this.call("POST", `/v1/usage/check/${enc(service)}`, undefined, { timeoutMs: USAGE });
+  }
+
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
+    try {
+      const out = await this.call<{ ok?: boolean; ruby?: [string, string][][] }>("POST", "/v1/furigana", { texts });
+      if (out.ok === false) return null;
+      return texts.map((_, i) => (Array.isArray(out.ruby?.[i]) ? out.ruby[i] : []));
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /** The Japanese practice session, read by readPractice(). */
+  practice(): Promise<unknown> {
+    return this.call("GET", "/v1/coach");
+  }
+
+  /** His Japanese words by colour, read by readWords(). */
+  practiceWords(): Promise<unknown> {
+    return this.call("GET", "/v1/coach/words");
+  }
+
+  async startPractice(persona?: string | null): Promise<{ reply: string; persona: string | null }> {
+    const out = await this.call<{ reply?: unknown; persona?: unknown }>("POST", "/v1/coach/start", persona ? { persona } : {});
+    return { reply: typeof out.reply === "string" ? out.reply : "", persona: typeof out.persona === "string" ? out.persona : null };
+  }
+
+  async stopPractice(): Promise<void> {
+    await this.call("POST", "/v1/coach/stop");
+  }
+
+  /** An answer to the open practice question, typed or said. other is true when the line is not practice, so it belongs in the chat; reply is what the coach says back. spoken says what heard a line he said, for the hub's log. */
+  async answerPractice(text: string, item: string, clientId: string, source: string, spoken?: Spoken | null): Promise<{ other: boolean; reply: string; persona: string | null }> {
+    const timed = spoken ? { spoken: { by: spoken.by, words_ms: spoken.wordsMs, sent_ms: Math.max(spoken.wordsMs, Date.now() - spoken.ended) } } : {};
+    const out = await this.call<{ other?: boolean; reply?: unknown; persona?: unknown }>("POST", "/v1/coach/answer", { text, item, client_id: clientId, source, ...timed }, { timeoutMs: PRACTICE });
+    return { other: out.other === true, reply: typeof out.reply === "string" ? out.reply : "", persona: typeof out.persona === "string" ? out.persona : null };
+  }
+
+  /** The words of each Japanese text, or null from a hub that cannot cut them. */
+  async japaneseWords(texts: string[]): Promise<unknown[] | null> {
+    try {
+      const out = await this.call<{ ok?: boolean; words?: unknown[] }>("POST", "/v1/japanese/words", { texts });
+      return out.ok === false || !Array.isArray(out.words) ? null : out.words;
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  /** What the hub knows of one word: its meaning and pitch accent, each empty when it does not know. */
+  japaneseWord(surface: string, reading: string, lemma: string): Promise<unknown> {
+    return this.call("POST", "/v1/japanese/word", { surface, reading, lemma });
+  }
+
+  /** The practice settings with what each can be, read by readPracticeSettings(). */
+  practiceSettings(): Promise<unknown> {
+    return this.call("GET", "/v1/coach/settings");
+  }
+
+  /** Changes some of the practice settings; the hub answers with all of them. */
+  setPracticeSettings(change: Record<string, unknown>): Promise<unknown> {
+    return this.call("PUT", "/v1/coach/settings", change);
+  }
+
+  /** Puts a word met elsewhere into practice, as a new word. */
+  async addPracticeWord(word: string, reading: string, meaning: string): Promise<boolean> {
+    const out = await this.call<{ ok?: boolean }>("POST", "/v1/coach/words/add", { word, reading, meaning });
+    return out.ok !== false;
+  }
+
+  /** A practice recording as a wav: the model reading of a line or his own try (GET /v1/coach/model|take/{key}), cut to one mora when given. */
+  async practiceClip(which: "model" | "take", key: string, mora?: number): Promise<ArrayBuffer> {
+    const query = mora == null ? "" : `?mora=${mora}`;
+    const response = await this.fetchFn(`${this.base}/v1/coach/${which}/${enc(key)}${query}`, { headers: this.headers(true, false) });
+    if (!response.ok) throw new HubError(response.status, `${which} ${response.status}`);
+    return response.arrayBuffer();
+  }
+
+  /** A line in the voice of a persona, as a wav. */
+  async speech(text: string, persona: string | null): Promise<ArrayBuffer> {
+    const response = await this.fetchFn(`${this.base}/v1/speech`, {
+      method: "POST",
+      headers: this.headers(true, true),
+      body: JSON.stringify({ text, ...(persona ? { persona } : {}) }),
+    });
+    if (!response.ok) throw new HubError(response.status, `speech ${response.status}`);
+    return response.arrayBuffer();
+  }
+
+  /** What a recording says, written down by the hub, which also keeps the clip for the pitch check while a practice question is open. */
+  async transcribe(wav: ArrayBuffer): Promise<string> {
+    const out = await this.call<{ text?: unknown }>("POST", "/v1/stt", undefined, { timeoutMs: 60_000, raw: { type: "audio/wav", bytes: wav }, headers: { "X-Filename": "answer.wav", "X-Stt-For": "phone" } });
+    return typeof out.text === "string" ? out.text.trim() : "";
+  }
+
+  async setting(key: string): Promise<string | null> {
+    const out = await this.call<{ value?: unknown }>("GET", `/v1/settings/${enc(key)}`);
+    return typeof out.value === "string" ? out.value : out.value == null ? null : String(out.value);
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.call("PUT", `/v1/settings/${enc(key)}`, { value });
   }
 
   /** How busy the hub's box is. Cheap: no turn, no model call. */
@@ -246,14 +389,39 @@ export class Hub {
   }
 
   /** Runs a tap from a panel or a reply. */
-  async act(act: Record<string, unknown>, section: string): Promise<{ message: string; panel: Block[] | null }> {
-    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section });
+  async act(act: Record<string, unknown>, section: string, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null }> {
+    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section }, { timeoutMs });
     return { message: out.message ?? "", panel: out.panel?.objects ?? null };
   }
 
+  /** What is on a stored food photo, as a draft to correct; nothing is logged yet. */
+  async mealPhoto(file: string): Promise<unknown> {
+    return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
+  }
+
+  /** The food log by day, from since to until, with the entries of one day, or the averages from one day on. Dates are YYYY-MM-DD. */
+  mealDays(since: string, until: string, { detail, average }: { detail?: string; average?: string } = {}): Promise<unknown> {
+    return this.call("GET", `/v1/meals/days?since=${enc(since)}&until=${enc(until)}${detail ? `&detail=${enc(detail)}` : ""}${average ? `&average=${enc(average)}` : ""}`);
+  }
+
+  /** One daily target with why it is what it is and the foods that gave the most of it from since to until. */
+  mealGoal(key: string, since: string, until: string): Promise<unknown> {
+    return this.call("GET", `/v1/meals/goal?key=${enc(key)}&since=${enc(since)}&until=${enc(until)}`);
+  }
+
+  /** The training log by day, from since to until. */
+  workoutDays(since: string, until: string): Promise<unknown> {
+    return this.call("GET", `/v1/workout/days?since=${enc(since)}&until=${enc(until)}`);
+  }
+
+  /** How many meals have gone to and come from Health Connect. */
+  mealSync(): Promise<unknown> {
+    return this.call("GET", "/v1/health/meals");
+  }
+
   /** Stores one file on the hub; a message then names it by its id. */
-  upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
-    return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes } });
+  upload(name: string, type: string, bytes: BodyInit, signal?: AbortSignal): Promise<Attached> {
+    return this.call("POST", `/v1/files?name=${enc(name)}`, undefined, { timeoutMs: UPLOAD, raw: { type: type || "application/octet-stream", bytes }, signal });
   }
 
   /** A stored file, with the token header the hub wants. */
@@ -263,7 +431,8 @@ export class Hub {
 
   /** The newest build of this app the hub knows of, or null when there is none. */
   async appRelease(): Promise<AppRelease | null> {
-    return (await this.call<{ release?: AppRelease | null }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE })).release ?? null;
+    const out = await this.call<{ release?: AppRelease | null; changes?: AppRelease["changes"] }>("GET", "/v1/app/release", undefined, { timeoutMs: RELEASE });
+    return out.release ? { ...out.release, changes: out.changes ?? [] } : null;
   }
 
   /** The APK of the release with `tag`, served by the hub, with the token header it wants. */
@@ -319,7 +488,7 @@ export class Hub {
     return h;
   }
 
-  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; signal?: AbortSignal } = {}): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
     const controller = new AbortController();
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs);
@@ -328,7 +497,7 @@ export class Hub {
     try {
       response = await this.fetchFn(`${this.base}${path}`, {
         method,
-        headers: { ...this.headers(opts.auth !== false, body !== undefined), ...(opts.raw ? { "Content-Type": opts.raw.type } : null) },
+        headers: { ...this.headers(opts.auth !== false, body !== undefined), ...(opts.raw ? { "Content-Type": opts.raw.type } : null), ...opts.headers },
         body: opts.raw ? opts.raw.bytes : body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });

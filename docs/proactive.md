@@ -77,54 +77,89 @@ with the hub (not on the standby), and looks every 15 seconds. Each kind has a s
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
 all on).
 
-- Meals, as Milim. Once `checkins.meal_after_h` (4.5) hours passed since the last logged meal, she asks
-  whether he has eaten, then at most every `checkins.meal_again_min` (120) minutes and
-  `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log. A bare yes or no
+- Meals, as Milim. She asks whether he has eaten by his last real meal, when he got up and his usual time
+  together (`checkins.meal_from`), from whichever of these comes first:
+  - The schedule: `checkins.meal_grace_min` (60) minutes after his usual time, unless a real meal was less than
+    `checkins.meal_gap_h` (12) hours before that moment. The usual time is the middle of when he ate each
+    day's biggest real meal over the last 21 days (`meals.usual`), or `checkins.meal_usual` (19:00) until three
+    days are logged.
+  - A long time without a meal: `checkins.meal_long_h` (16) hours after his last real meal and
+    `checkins.meal_wake_h` (4) hours after he got up, whichever is later. After an evening meal the day before
+    and getting up at noon, that is 16:00, hours before the schedule.
+  - A second meal: `checkins.meal_second_h` (6) hours after the first one, on a day he was up, or had that
+    first meal, by `checkins.meal_two_by` (13:00). The usual time is learned from one meal a day, so it alone
+    would hold him to one. A day he gets up later has one meal and no second ask.
+
+  When he got up is the end of the longest sleep that ended that day in his phone's sleep records
+  (docs/health.md), pieces less than 90 minutes apart joined. Without one it is the day's first sign of him after
+  a rest of at least `checkins.meal_rest_h` (3) hours: a touch of the desk, a message to either persona from
+  any client, or the ears coming up. One before 08:00 may still be the evening before, so it gives way to a
+  longer rest after it. Time the hub did not look, down or switched off, is no rest. With neither, `checkins.meal_wake` (12:00) is assumed. She
+  never asks within `checkins.meal_settle_h` (2) hours of getting up, and the touch that shows he just did is
+  counted before she speaks. The loop keeps these signs under `active` in checkins.json.
+
+  A moment that falls in the evening part of the night moves back to half an hour before the night begins (the
+  schedule's to the usual time, when that is earlier), and is dropped when that is too soon after his last meal
+  or after getting up: less than 12 hours, or five for a second meal. One in the morning part moves to the
+  night's end. Snacks and drinks (docs/meals.md) never count as having eaten: the
+  line says how long ago the last real meal was and names the snack or drink since, when there are one or
+  two. After that at most every `checkins.meal_again_min` (120) minutes and
+  `checkins.meal_daily_cap` (3) times a meal day, which rolls at 04:00 like the log, and once more when a
+  second meal is due. A bare yes or no
   answers the card (she asks what he had, or nudges him to eat); anything that names food goes to the
   brain, which logs it with meal_log. A bare yes with nothing logged after it counts as a meal at that
-  moment for both her and the meal card (`ate_at`). `GET /v1/meals` carries `asked_at`, so the desktop's meal card
-  waits its usual 90 minutes after she asked.
+  moment for both her and the meal card (`ate_at`), and stops counting when what he logs in the next three
+  minutes, his answer to what he had, is only a snack or a drink. `GET /v1/meals` carries `asked_at` and `ask_from`, so the desktop's
+  meal card waits for the same moment and its usual 90 minutes after she asked, and stays away once the day's
+  asks are used up. `meal_status` gives both personas that moment and when he got up, and their charters forbid
+  asking, or saying it has been long, before it.
 - GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
   token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
   the last two days, and the newest completed run of each workflow on the default branch of a repo
   pushed in the last day, when it failed in the last six hours. Bots, his own doing (and the logins in
-  `checkins.github_self`) and every other pull request stay quiet. The first look after a fresh state
+  `checkins.github_self`) and every other pull request stay quiet, and so does a failed run in Diablo's
+  own repo (`autoship.REPO`), which is always fixed: the self-test starts a thread for it (docs/selftest.md). The first look after a fresh state
   only marks what is there as seen. A line waits up to three hours for a moment and is kept in the app.
-- T3, as Diablo. When hub/watch.py sees a watched thread waiting on him, it queues a line. Diablo says
-  the thread waits and asks whether he will look himself or have it read out. "Tell me" reads the
-  first pending question and its numbered options, the recommended one marked, as a card too; "option
-  one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
+- T3, as Diablo. A watched thread that waits on him is asked outright (What waits on him, below): the
+  pending question and its numbered options, the recommended one marked, with the same options as cards.
+  "Option one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`
   respond, question by question when a request holds several, with each option's full label. An
-  approval, a question that takes several picks or one with more than six options cannot be answered by
-  voice, so he hears that it waits in T3. A thread answered elsewhere is dropped before it is said. A
-  spoken pick counts only from an unlocked desk, like any card that is not harmless. While this switch
-  is on, the [t3 event] turn tells the brain to say what the thread asks without a question card of its
-  own, so the two never compete.
+  approval, a question that takes several picks or one with more than four options cannot be answered by
+  voice, so he is asked whether he will look in T3 or be asked later. A thread answered elsewhere is
+  dropped before it is said. A spoken pick counts only from an unlocked desk, like any card that is not
+  harmless. While this switch is on, the [t3 event] turn tells the brain to say what the thread asks
+  without a question card of its own, so the two never compete.
 
 - Creatine, as Diablo. Once a day he asks "Sir, did you remember to take your creatine today?" with a yes
-  or no card. The day starts at 05:00 in Copenhagen, so a session past midnight still counts for the day
+  or no card. The day starts at 04:00 in Copenhagen, like the meal log, so a session past midnight still counts for the day
   before. It is timed from the first look on that day that finds the desktop's ears reporting (they report
   every 15 seconds while the desktop is up), plus `checkins.creatine_buffer_min` (4) minutes, and then waits
   for the gate below, so a locked screen holds it until he unlocks. A yes gets one short line; a no gets
-  one reminder `checkins.creatine_remind_min` (30) minutes later, asked the same way, and a second no is
-  left alone. Every answer, an ask that expired as `unanswered` and one he talked past or dismissed as `withdrawn`, is appended to
+  one reminder `checkins.creatine_remind_min` (30) minutes later, or after the time he names ("in ten
+  minutes"), and a second no with no time named is left alone. That reminder is a real one in the
+  reminder service, said as a due reminder (below), so no nudge limit can swallow it; only when the
+  service cannot be reached does the check-in ask again itself. Every answer, an ask that expired as `unanswered` and one he talked past or dismissed as `withdrawn`, is appended to
   `~/.local/state/diablo/creatine.jsonl` on the hub and read back with `GET /v1/creatine`. The day's
   record lives in checkins.json, so a hub restart or a second boot that day never asks again. A card asked
-  just before 05:00 keeps its day until it is answered or expires. When he named creatine himself in the
+  just before 04:00 keeps its day until it is answered or expires. When he named creatine himself in the
   last `checkins.meal_talk_min` minutes, the ask and the reminder wait, on the same window as food and the
-  meal line, since the conversation is read once for both. Before the ask or the reminder he reads what
-  either persona heard since 05:00: creatine in a meal logged today (Milim's meal_log of "matcha with
-  creatine"), a line of Marcus's that says he took it, or a yes to a creatine question from either of
-  them. Any of those settles the day for both voices: it is logged as a `yes` with `source` `meal` or
-  `said`, and neither asks again until the next day.
+  meal line, since the conversation is read once for both. The day has one tick, `checkins.creatine_done`,
+  kept as `taken` in that record. Five things set it: a yes on the card (`card`), done on a reminder to take it (`reminder`), creatine in anything logged
+  since 04:00 (`meal`), a line of Marcus's to either persona that says he took it, or a yes to a creatine
+  question from either of them (`said`). The loop looks for the last three every minute and the ask looks once
+  more before it is said; a tick takes an open card back and is logged as a `yes` with its `source`.
+  A tick from the log goes again when that entry is removed or corrected, logged as `withdrawn`. The ask, its
+  reminder, `meal_status` (which tells both personas, whose charters forbid asking once it is taken) and a due
+  reminder that asks for nothing but creatine (`POST /v1/notify`) all read that tick and stay silent. One that
+  came due before the tick is settled by it: its card goes, and it is neither said nor pinged again.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no
 dictation. Meal and GitHub lines also need a touch of the desk in the last `proactive.active_min`
-minutes and no fullscreen window, and never come during `proactive.night`. A T3 line may come over a
+minutes and no fullscreen window, and never come during `proactive.night`. What waits on him may come over a
 fullscreen video, the ears ducking it while they speak, and at night only when he moved the pointer in
-the last two minutes. Two check-ins are at least two minutes apart, and a kind the ears refused waits
-two minutes before it tries again. `GET /v1/proactive` shows what held
+the last two minutes. Two check-ins are at least two minutes apart, a line after something that waited on
+him at least ten seconds, and a kind the ears refused waits two minutes before it tries again. `GET /v1/proactive` shows what held
 them back in `checkins_last`.
 
 Aware of the conversation (2026-12-09, after Milim's meal nudge asked whether he had eaten ten seconds
@@ -134,9 +169,179 @@ lines a persona said on her own carry a kind and do not count, nor do T3 events 
 scheduled task's prompt. Meal and GitHub check-ins, music offers
 and spoken mail news wait `proactive.after_turn_min` (5) minutes after the newest turn. A meal check-in
 also waits while food came up in the last `checkins.meal_talk_min` (90) minutes: food words from him or
-Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_remove or health_status. A T3 wait is urgent and only
-holds for a running turn or the ears being awake, as before. Reminders are their own service and are
-not gated. Every line is a fixed template, so the gate lives in code, not in a prompt. The state lives in `~/.local/state/diablo/checkins.json` on the hub.
+Milim, or a desk, app or Telegram reply that ran meal_status, meal_log, meal_kind, meal_remove or health_status. What waits on him is urgent and only
+holds for a running turn, the ears being awake, or a turn in the last five minutes about that very thing. Reminders are their own service and are
+not gated by any of this (Due reminders, below). Every line is a fixed template, so the gate lives in code, not in a prompt. The state lives in `~/.local/state/diablo/checkins.json` on the hub.
+
+## What waits on him
+
+Until 2026-12-13 the count on the orb said something waited on him and nothing asked him. A T3 question was
+offered once and then forgotten, a thread the hub held for him and an update_task card in `waiting` were
+never spoken, and an `ask_user` question died after an hour or when a newer one came. hub/waiting.py is now
+the one list of it, and the check-in loop asks it at his desk, aloud and with the choice cards, one thing at
+a time:
+
+- his open `ask_user` questions, also the ones a newer question pushed aside (`asks.desk`),
+- update_task cards in `waiting` (`asks.desk`); his answer reaches Diablo with the card's id,
+- watched T3 threads with a question or an approval, and the ones hub/t3settle.py holds for his word
+  (`checkins.t3`); the hub carries that answer to the thread itself.
+
+`GET /v1/needs` and the `needs` event are the list of everything with an action or a decision still open for
+him: what is asked here, and beside it what has an asker of its own (a due reminder, a mail or purchase
+approval, a device asking to pair, which project a new thread goes in). The pill and the dots in the app, the
+count on the orb and the head of `list_tasks` all read that one list. An offer or a check-in, finished work, a
+restart and news are information: they show as cards and messages and are never counted.
+
+An item leaves the list by itself once it is dealt with anywhere: answered by a tap or by voice, withdrawn
+with `cancel_question`, expired (`moot_after_min` for a question that stops mattering), the reminder
+cancelled, or the card settled in T3.
+
+Done, Snooze, Dismiss and Let it go are not conversation. A tap on one is carried out at once with no line in
+the chat, nothing spoken and no turn, and what happened is kept where it happened, like the reminder's
+delivery history. The same words said or typed are answered as before.
+
+Each item keeps what became of its last ask:
+
+- No line of his within two and a half minutes means he was not there. Nothing more is asked until he is
+  back: he speaks or types to Diablo or Milim at the desk, the pointer or window moves after ten minutes in
+  which the looks at the desk saw nothing move, or the screen is unlocked. A return is an event and never a
+  timer. The second ask comes at the first return, the third at one at least an hour after the second, and
+  later ones three hours apart.
+- "Later" or "not now" keeps it quiet for 3 hours, then 12, then a day, "ask me in an hour" for as long as he
+  said, and after that it waits for his next return. No brain turn is spent on it.
+- Talking about something else lets it rest for an hour, then until his next return.
+- A pick or an answer in his own words ends it. "Let it go" ends a card or a thread. A bare yes or no to a
+  thread's question counts only as the next thing said after it, so a yes to something else never merges
+  anything.
+- One that cannot be read, because its box is off, is tried again after five minutes, and the next one goes
+  ahead of it.
+
+The next thing follows once he has dealt with the one before. A reason that holds a line back (the gate
+above) only defers it. An open question lives for 36 hours; after its first hour only a tap or a fresh ask
+lets a plain "yes" answer it. The records are in `~/.local/state/diablo/waiting.json`.
+
+A thread whose last run failed is not asked about when its work landed first: every pull request it has is
+merged or closed, at least one merged, and nobody gave it new work after that (`t3settle.work_landed`). Its
+card finishes quietly. A failed card whose thread was settled, deleted or completed later clears as well.
+
+## Due reminders
+
+A reminder he set himself is not a nudge. Until 2026-12-12 a due one only became a line in the main
+conversation: nothing said it at the desk, and the app has no notifier for such lines, so it passed
+unnoticed. hub/duereminders.py now takes every due reminder from the reminder service's `POST /v1/notify`
+(client id `remind-task-<reminder>-<due>-<claimed>`) and sees that it reaches him three ways:
+
+- The phone gets a `notify` command at once, at the desk or away. One no phone picked up is sent again, at
+  longer gaps up to five minutes, until a phone takes it or the reminder is answered. It carries Done, In 10
+  minutes and Dismiss as buttons of its own.
+- The desktop gets a pinned card with Done, In 10 minutes and Dismiss that stays until it is answered.
+- The ears say it in Diablo's voice. The loop looks every 10 seconds and waits while the ears are awake,
+  he is in a call or dictating, or it is night and the desk has not been touched for two minutes. It never
+  gives up on one that waits. Nudge counts, cooldowns, the quiet hours of offers and a spoken turn just
+  before do not hold it. With guests over nothing is shown or said at the desk until they have left.
+
+Ears that are off or a locked screen for three minutes mean he is away, and the phone ping is the whole
+of it. A pointer that has not moved can be typing, so there a touch within fifteen minutes still gets it
+said. A task that came due (`task: true`) is none of this and runs as before.
+
+It leaves the list once he has plainly dealt with it, however late and on whichever channel:
+
+- Every turn he wrote or said himself, guests aside, carries a note of the due reminders still open, each with its question id. Diablo
+  withdraws one with `cancel_question` when the line plainly says it is done or unwanted, and leaves them all
+  open on a bare yes or ok that could be about something else.
+- Hiding or clearing its card with `on_screen` answers that the question is still open, with the id.
+- A wake-up, one that asks nothing but that he gets up and came due between 03:00 and 14:00, clears itself once
+  he says or types something ten minutes or more after it, other than that he is not up yet, or once he is at
+  the desk when it would be brought up. One that also asks for something else stays, and Diablo tells him that
+  part once.
+
+What is still open is brought up once more at his desk, by the same loop and gate as What waits on him above:
+one that came while he was away when he is back, one that was said and not answered half an hour later. It is
+said as "Still open from earlier" with its card, takes "done" by voice again, and is never raised a third
+time. A creatine reminder has the creatine check-in for this instead. `reminders.speak` off keeps it quiet.
+
+The answer works by voice for three minutes after it was said, and from any card until it expires after
+twelve hours: "done", "dismiss", "snooze" (ten minutes), "in half an hour". A snooze sets a new reminder
+in the service and says when. Every word has to belong to
+the answer, so "stop the music" goes to the brain as usual, and so does a bare yes while another question
+is open. A snooze that could not be stored puts the card back.
+
+`~/.local/state/diablo/due-reminders.json` (`DIABLO_DUE_REMINDERS_STATE`) keeps one entry per client id:
+when it was spoken, shown and pushed, what held it, and the answer. `list_reminders` with `include_past`
+prints that beside the service's own "sent". A retry or a hub restart finds the entry and repeats
+nothing; the ears also take each client id once, so an answer lost on the way never makes him say it
+twice. `reminders.speak` off leaves the card and the phone ping.
+
+### Worded for what he is doing
+
+A lights out reminder that said to finish the chapter and put the phone down was said aloud while he
+watched a video at the desk, with the phone unused. What is said, shown on the card and pinged is now worded
+for that moment (hub/reminderfit.py); the stored text never changes.
+
+- Only a reminder whose words assume a moment (the phone, a chapter, a video, a game, the computer) is
+  looked at. Everything else goes out as written, with no look and no model.
+- The moment is what the hub already reads: at the desk or not (the same presence as above), the focused
+  window's class and title and the windows in view (voice/quiet.py's probe), and the phone's last fresh
+  report with the app in front when the bedtime look read it lately.
+- A cue that plainly does not match, such as the phone while he is at the desk and the phone is unused, gets
+  one Opus call at medium effort that words it again with the same intent, or says it stands. A thing the
+  reminder asks him to do with the phone, such as charging it, stays.
+- When that call fails or is slow, a bedtime reminder keeps its fitting sentences and ends on a fixed line
+  for the moment ("Close the video and head to bed, sir."); any other reminder goes out as written. With
+  nothing known about the moment it goes out as written too.
+- One wording per moment is kept for five minutes, so the card, the spoken line and the ping agree.
+  `reminders.fit` off sends every reminder as written.
+
+### The morning's plan
+
+Late at night Diablo said going to bed in an hour or two would be fine, with a one-off reminder for an
+important call due early that morning. Planned things are now in front of both personas on every turn, and
+in every word about sleep (hub/upcoming.py):
+
+- Every turn he writes or says carries an `[upcoming]` line: the one-off reminders, his Diablo calendar and,
+  with `DIABLO_CALENDAR_ICS` in the hub's local.env, his Google Calendar, over the next `upcoming.horizon_h`
+  (24) hours, each with its time and the time left. A repeating reminder (bedtime, wake, the daily routine)
+  is listed only when it is the very next thing, and a task never. Daily and weekly Google repeats are
+  expanded with their exceptions and moved occurrences. A source that could not be read is named on the
+  line ("His reminders could not be read.", "His Google Calendar is not read here.", "Not every Google
+  event is listed."), so a failure never reads as a free morning, and the charter tells him to check that
+  source himself.
+- The charter's rule: before talking about sleep, bedtime, how late he can stay up or how much free time he
+  has, say how long is left until the first thing on that line.
+- A reminder about going to bed ends on the first timed thing within `upcoming.sleep_h` (12) hours that is
+  not a repeating reminder, and the sleep it leaves ("You have under 6 hours of sleep left before 08:15
+  this morning: Call the bank."), after the wording for the moment above. The bedtime nudge does the same,
+  and promises a late morning only when the morning is known to be free.
+- Reminders are read at the first turn, again in the background every two minutes, and before the next
+  turn once a reminder tool wrote. The feed is read in the background every 15 minutes, and a feed over
+  4 MB is not used.
+- `upcoming.enabled` off drops the line and those words.
+
+### Only when he is home
+
+A daily reminder that makes sense only at home went off while he was out. `add_reminder` takes `home_only`
+(`remind add --home-only`), and `update_reminder` (`remind home <id> on|off`) sets or clears it on one that
+is already there. It is kept with the reminder, so it holds for every repeat and over restarts.
+
+When one comes due, the hub asks his phone for a new report before anything is stored, shown, said or pinged
+(hub/athome.py), waits up to 15 seconds in a worker thread, and measures the distance to `DIABLO_HOME_AT`
+in the Pi's local.env:
+
+- Home is within 200 m, plus what the fix says its own error may be. It is then delivered like any other.
+- Away is farther than that. The hub answers `held`, and nothing shows anywhere.
+- Unknown is a location older than five minutes, one more than 300 m wrong, none, or no home set. A line of
+  his, the pointer or the focused window at his unlocked desk in the last `proactive.active_min` minutes then
+  counts as home. Otherwise it is held too.
+
+The hold is in the reminder service, as a delivery still pending, so a restart of either changes nothing. It
+asks again every five minutes while he is away and every two while nobody can tell, and a last time just
+before the limit. At 21:00 on the day it
+came due it is dropped without a word (`dropped` in `remind list --all`); one due at 21:00 or later has until
+midnight. A repeating one has moved on to its next time already, and is never brought twice in a day. It
+never falls back to Telegram, since only the hub can tell where he is.
+
+Once delivered, the second tries look again: the phone ping that no phone took, and the ask at the desk for
+one still open. A snooze of one keeps the flag.
 
 ## Bedtime reading
 
@@ -165,3 +370,38 @@ look decided. The phone needs Usage access, and notification access, which keeps
 the app's Bedtime introduction asks for whichever is missing (Settings, Bedtime nudge). A nudge the phone
 claimed counts even when its answer comes late, and one it refuses (notifications off) ends that night's nudges.
 
+
+## Waking up and sleeping
+
+hub/wakeup.py wakes him only when he is asleep and has slept enough, holds reminders while he sleeps, and
+switches the lamps off once he has fallen asleep with them on. Only the main hub runs it.
+
+His watch's nights reach the hub hours after he wakes (Fitbit writes a night into Health Connect once it is
+over), so they cannot say he sleeps right now. A look reads the live signs instead, every `wake.look_min`
+(10) minutes from `wake.night_from` (21:00), every `wake.recheck_min` (5) from the wake time on:
+
+- Up: his phone's screen on (op `front`, not while a clock app rings or for a while after the routine
+  lit it), a line he said or typed, the desk moving, steps, the end of a night the watch recorded, a lamp
+  switched on again after the routine really switched it off.
+- Asleep: at home (hub/athome.py), the phone answered with its screen off, and no sign for
+  `wake.still_min` (45) minutes. He has slept since the last sign.
+- Unknown: the phone did not answer, home cannot be told, or no sign of him for a day. Unknown never
+  wakes him and never holds a reminder; it is logged.
+
+Asleep acts only from an hour before lights out (bedtime's time, from his reminders), so a quiet evening
+away from the phone is never taken for the night.
+
+The morning starts at `wake.time`, or when it is empty at his daily reminder that tells him to get up,
+else 11:00. Up already: nothing is said, and the morning is kept as woken on his own. Asleep after
+`wake.min_sleep_h` (7.5) hours, or at `wake.latest` (14:00) whatever he slept: the lamps come on warm and
+low and grow brighter at each look. `wake.escalate_min` (15) minutes later, still asleep, the phone opens
+`wake.playlist` (a link or a phone recipe's name) and presses play; without one it sets an alarm a minute
+or two ahead, and when the phone cannot open screens, a notification.
+
+Reminders that reach `POST /v1/notify` go through it first. The reminder to get up, his daily one known by
+its id, is the routine's: up on his own, it is dropped; asleep or being woken, it waits until he is up. Any
+other reminder that comes due while he is asleep at home waits too (`wake.hold_reminders`) and goes out once
+he is not, with its own client id; one about going to bed is dropped, and one that is only for when he is
+home and finds him out is tried again until 14 hours have passed. From bed to the wake time, asleep at home
+with a lamp on, every lamp goes off (`wake.lights_off`). The night, the held reminders and the last 30 mornings are in
+`~/.local/state/diablo/wake.json`. `wake.routine` off stops all of it and lets the held ones out.

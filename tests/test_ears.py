@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from voice import chime, ears, wake
+from voice import chime, ears, floor, timeline, wake
 
 
 class TestChime(unittest.TestCase):
@@ -127,6 +127,136 @@ class TestRecord(unittest.TestCase):
         finally:
             ears.time.monotonic = real
         self.assertFalse(spoke)
+
+
+class KeptWords:
+    """Stands in for voice.livewords.LiveWords: keeps what the turn gave it."""
+
+    id, section = "ears-live", "diablo"
+
+    def __init__(self):
+        self.fed, self.ended = [], []
+
+    def feed(self, block, speech=True, spoke=True):
+        self.fed.append((len(block), bool(speech), bool(spoke), float(np.max(np.abs(block)))))
+
+    def hand_over(self):
+        self.ended.append("handed")
+        return self.id
+
+    def drop(self, text="", noise=False):
+        self.ended.append("gone" if noise else "kept")
+
+
+class TestRecordLiveWords(unittest.TestCase):
+    def test_live_words_get_every_block_and_change_nothing(self):
+        pattern = [0] * 3 + [1] * 12 + [0] * 40
+        plain, _ = ears.record(FakeMic(blocks(pattern)), {"silence_tail_s": 1.2}, after=0.0, vad=FakeVAD())
+        live = KeptWords()
+        audio, _ = ears.record(FakeMic(blocks(pattern)), {"silence_tail_s": 1.2}, after=0.0, vad=FakeVAD(), live=live)
+        np.testing.assert_array_equal(plain, audio)
+        self.assertEqual(sum(size for size, *_ in live.fed), len(audio))
+        self.assertEqual([speech for _, speech, _, _ in live.fed[:4]], [False, False, False, True])
+        self.assertFalse(live.fed[3][2])
+        self.assertTrue(live.fed[8][2])
+
+    def test_the_lead_goes_first(self):
+        live = KeptWords()
+        lead = np.full(4000, 0.5, dtype=np.float32)
+        ears.record(FakeMic(blocks([1] * 6 + [0] * 40)), {"silence_tail_s": 1.2}, after=0.0, vad=FakeVAD(),
+                    start_audio=lead, live=live)
+        self.assertEqual(live.fed[0][:3], (4000, False, False))
+
+    def test_someone_else_is_never_written_down(self):
+        from unittest import mock
+
+        judge = mock.Mock(version=0, windows=0, other_windows=0)
+        judge.feed.return_value = False
+        judge.his_seconds.return_value = 0.0
+        judge.his_end.return_value = 0
+        judge.quiet.side_effect = lambda frames, quiet: quiet
+        judge.cut_seconds.return_value = 0.0
+        judge.his_last_at.return_value = None
+        live = KeptWords()
+        ears.record(FakeMic(blocks([1] * 12 + [0] * 40)), {"silence_tail_s": 1.2, "ears.adaptive": "0"}, after=0.0,
+                    vad=FakeVAD(), judge=judge, live=live)
+        self.assertEqual({(speech, spoke, loud) for _, speech, spoke, loud in live.fed}, {(False, False, 0.0)})
+
+
+class TestCoachModeLiveWords(unittest.TestCase):
+    def coached(self, cfg, **more):
+        return ears.live_words(cfg, timeline.Timeline(), **more).asks["language"]
+
+    def test_coach_mode_reaches_every_turn(self):
+        self.assertEqual(self.coached({"japanese.coach": "on"}), "coach")
+        self.assertEqual(self.coached({}, section="practice"), "coach")
+
+    def test_outside_coach_mode_nothing_changes(self):
+        self.assertEqual(self.coached({"japanese.coach": "off"}), "auto")
+        self.assertEqual(self.coached({}), "auto")
+
+
+class TestTurnLiveWords(unittest.TestCase):
+    def run_turn(self, text, spoke=True):
+        from unittest import mock
+
+        from voice import timeline
+
+        live, tl = KeptWords(), timeline.Timeline()
+
+        def keep(cfg, tl, **more):
+            tl.live = live
+            return live
+
+        heard = ears.Heard(np.full(1600, 0.5, dtype=np.float32), spoke, text)
+        with mock.patch.object(ears, "record", return_value=heard), mock.patch.object(ears, "live_words", keep), \
+                mock.patch.object(ears, "talk_ok", return_value=(True, 1.0)), mock.patch.object(tl, "save"), \
+                mock.patch.object(ears, "set_state"), mock.patch.object(ears, "chime"), \
+                mock.patch.object(ears, "recordings"), mock.patch.object(ears, "surroundings") as around, \
+                mock.patch.object(ears.speakers, "Hold"), mock.patch.object(ears, "tour_line", return_value=None), \
+                mock.patch.object(ears, "dismissed", return_value=False), mock.patch.object(ears, "feedback"), \
+                mock.patch.object(ears, "local_line", return_value=None), \
+                mock.patch.object(ears.PENDING, "start"), mock.patch.object(ears.PENDING, "alone", return_value=False), \
+                mock.patch.object(ears.PENDING, "size", return_value=2), mock.patch.object(ears, "thinking_changed"):
+            around.Snapshot.return_value.get.return_value = ([], None)
+            ears.timed_turn(tl, None, mock.Mock(get=lambda: {"ears.turn_max_s": 20}), None, LevelVAD())
+        return live.ended
+
+    def test_words_that_came_to_nothing_are_kept(self):
+        self.assertEqual(self.run_turn(None, spoke=False), ["kept"])
+
+    def test_noise_takes_them_down(self):
+        self.assertEqual(self.run_turn("a")[0], "gone")
+
+    def test_a_request_hands_them_to_the_chat_before_the_turn_ends(self):
+        self.assertEqual(self.run_turn("Turn on the lamp")[0], "handed")
+
+    def test_the_name_alone_in_speech_control_is_gone_before_the_request(self):
+        from unittest import mock
+
+        from voice import timeline
+
+        tl = timeline.Timeline("loop")
+        tl.live = live = KeptWords()
+        ended = []
+        with mock.patch.object(tl, "save"), mock.patch.object(ears, "name_in_loop", lambda *a, **k: ended.extend(live.ended)):
+            ears.name_break(None, None, None, None, None, None, mock.Mock(until=1.0), tl)
+        self.assertEqual(ended, ["gone"])
+
+    def test_a_recording_that_fails_keeps_them(self):
+        from unittest import mock
+
+        live = KeptWords()
+
+        def keep(cfg, tl, **more):
+            tl.live = live
+            return live
+
+        with mock.patch.object(ears, "record", side_effect=OSError("mic")), mock.patch.object(ears, "live_words", keep), \
+                mock.patch.object(ears, "set_state"), mock.patch.object(ears, "new_reply"), mock.patch.object(ears, "own_voice"):
+            with self.assertRaises(OSError):
+                ears.loop_turn(None, mock.Mock(get=lambda: {}), None, None)
+        self.assertEqual(live.ended, ["kept"])
 
 
 class TimedMic:
@@ -622,6 +752,42 @@ class TestSpeakerEcho(unittest.TestCase):
         self.assertFalse(tap.said_name())
         self.assertEqual(tap.level(), 0.0)
 
+    def test_digital_silence_skips_speaker_wake_inference_and_wakes_on_sound(self):
+        from unittest import mock
+
+        from voice import speakers
+
+        calls = []
+
+        class CountingDetector:
+            level = 0.2
+
+            def feed(self, chunk):
+                calls.append("feed")
+
+            def reset(self):
+                calls.append("reset")
+
+        tap = self.tap([])
+        tap.detector = CountingDetector()
+        tap._sound_at = 0.0
+        tap._sleeping = True
+        now = [100.0]
+        with mock.patch.object(speakers.time, "monotonic", side_effect=lambda: now[0]):
+            for _ in range(5):
+                tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, [])
+            tap.feed(np.full(wake.CHUNK, 0.2, dtype=np.float32))
+            self.assertEqual(calls, ["feed"])
+            now[0] += 0.5
+            tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, ["feed", "feed"])
+            now[0] += speakers.SILENCE_TAIL_S + 0.1
+            tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, ["feed", "feed", "reset"])
+            tap.feed(np.zeros(wake.CHUNK, dtype=np.float32))
+            self.assertEqual(calls, ["feed", "feed", "reset"])
+
 
 class TestHush(unittest.TestCase):
     def test_pauses_only_what_played_and_resumes_only_that(self):
@@ -691,6 +857,9 @@ class FakeSpeaker:
     def stop_now(self):
         self.stopped.set()
         return True
+
+    def cut_clips(self):
+        return False
 
 
 class FiringDetector:
@@ -802,7 +971,7 @@ class TestHubReport(unittest.TestCase):
         from unittest import mock
 
         sent = []
-        with mock.patch.object(ears.hubclient, "report_ears", lambda cfg, state, detail="": sent.append(state) or True), \
+        with mock.patch.object(ears.hubclient, "report_ears", lambda cfg, state, detail="": sent.append(state) or {"guests": False}), \
                 mock.patch.object(ears, "_last_state", "listening"):
             report = ears.HubReport({"hub_url": "http://hub"})
             report.poke()
@@ -810,6 +979,12 @@ class TestHubReport(unittest.TestCase):
                 if sent:
                     break
                 time.sleep(0.02)
+            for _ in range(50):
+                if report.alone():
+                    break
+                time.sleep(0.02)
+            self.assertTrue(report.alone())
+            self.assertTrue(report.thread.is_alive())
             report.stop()
             report.stop()
         self.assertEqual(sent[0], "listening")
@@ -834,6 +1009,7 @@ class TestPersonaOfLines(unittest.TestCase):
         self.saved = (dict(ears.ADDRESSED), dict(ears.SPEAKER), ears._last_state)
         ears.SPEAKER["speaker"] = self.speaker
         ears.ADDRESSED["persona"] = "diablo"
+        ears.PENDING.floor = floor.Floor()
         self.addCleanup(self.restore)
 
     def restore(self):
@@ -851,6 +1027,19 @@ class TestPersonaOfLines(unittest.TestCase):
         job = ears.PENDING.jobs[-1]
         self.assertEqual(job["tl"].info.get("persona"), "milim")
         self.assertEqual(ears.ADDRESSED["persona"], "milim")
+
+    def test_a_key_is_taken_once(self):
+        from unittest import mock
+
+        ears._last_state = "asleep"
+        self.addCleanup(ears.OFFERED.clear)
+        with mock.patch.object(ears, "listening", return_value=True), mock.patch.object(ears, "asking"), \
+                mock.patch.object(ears.PENDING, "start") as start:
+            self.assertEqual(ears.offer("Stretch.", key="remind-task-1-2-3"), (True, ""))
+            ears._last_state = "speaking"
+            self.assertEqual(ears.offer("Stretch.", key="remind-task-1-2-3"), (True, ""))
+            self.assertFalse(ears.offer("Stretch.", key="remind-task-4-5-6")[0])
+        start.assert_called_once()
 
     def test_a_reply_takes_the_persona_the_hub_picked(self):
         from unittest import mock

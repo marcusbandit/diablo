@@ -10,21 +10,53 @@ TOOLS = [
     {
         "name": "usage_summary",
         "description": (
-            "How much Marcus has used of every paid service behind you this month: Claude Code's plan windows, "
+            "How much Marcus has used of every paid service behind you this month: Claude Code's daily and weekly limits, "
             "OpenRouter and Fireworks spend, Groq Whisper and Cartesia voice. Each line says whether the number "
             "comes from the provider or is counted by the hub."
         ),
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "usage_set_left",
+        "description": (
+            "Set what is left of Cartesia's plan credits, in characters, when Marcus tells you, like 'Cartesia "
+            "has 40000 left'. The hub's estimate goes on from that value; clear true takes it away. Refused while "
+            "Cartesia gives the real figure. Only Cartesia: Fish Audio's balance is read from Fish itself and is "
+            "never set by hand."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "service": {"type": "string", "enum": list(usage.SETTABLE)},
+                "left": {"type": "number", "minimum": 0, "description": "characters left now"},
+                "clear": {"type": "boolean", "description": "take away the value set by hand"},
+            },
+            "required": ["service"],
+        },
+    },
 ]
-WRITES = ()
+WRITES = ("usage_set_left",)
 STATUS = {"ok": "fine", "near": "near the limit", "out": "out", "off": "not set up"}
 
 
 def call(name, arguments):
+    if name == "usage_set_left":
+        return _set_left(arguments)
     if name != "usage_summary":
         raise ValueError(name)
     return usage.summary()
+
+
+def _set_left(arguments):
+    service, clear = str(arguments.get("service") or ""), bool(arguments.get("clear"))
+    try:
+        figure = usage.clear_left(service) if clear else usage.set_left(service, arguments.get("left"))
+    except KeyError:
+        return "Only Cartesia's credits can be set by hand. Fish Audio's balance is read from Fish itself."
+    except ValueError as error:
+        return f"Not set: {error}."
+    done = "Cleared." if clear else "Set."
+    return f"{done} {usage.left_line({'figure': figure})}".strip()
 
 
 def panel(section):
@@ -36,7 +68,7 @@ def panel(section):
         tiles.append({"label": service["name"], "value": figure, "icon": "insights"})
         rows.append({
             "title": service["name"],
-            "detail": f"{words}. {service['source_note']}",
+            "detail": " ".join(part for part in (f"{words}.", usage.day_line(service), usage.left_line(service), service["source_note"]) if part),
             "trailing": STATUS.get(service["status"], service["status"]),
         })
     days = services[0]["history"] if services else []

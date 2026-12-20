@@ -4,6 +4,7 @@ import datetime
 import importlib.util
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -81,6 +82,25 @@ class TestCards(unittest.TestCase):
                     self.assertEqual(presence._read(), [])
 
 
+    def test_replies_sent_away_are_marked_and_the_mark_outlasts_later_cards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presence.json"
+            with mock.patch.object(presence, "FILE", path), mock.patch.object(presence, "STATE_DIR", Path(tmp)):
+                presence.show_reply("At once, sir.", persona="diablo")
+                presence.show_reply("Leave it to me!", persona="milim")
+                before = time.time()
+                presence.clear("reply", "milim")
+                body = json.loads(path.read_text())
+                self.assertEqual([c["persona"] for c in body["cards"]], ["diablo"])
+                self.assertEqual(list(body["away"]), ["milim"])
+                self.assertGreaterEqual(body["away"]["milim"], before)
+                presence.show("The time", "05:02", [])
+                self.assertEqual(json.loads(path.read_text())["away"], body["away"])
+                presence.clear("reply")
+                self.assertEqual(set(json.loads(path.read_text())["away"]), {"diablo", "milim"})
+                presence.clear("practice")
+                self.assertEqual(set(json.loads(path.read_text())["away"]), {"diablo", "milim"})
+
     def test_a_reply_card_is_headed_with_who_says_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "presence.json"
@@ -155,6 +175,8 @@ class FeedCase(unittest.TestCase):
         feed.SKEW[0] = 0.0
         feed.TURNS_AT[0] = 0.0
         feed.LAST_NEEDS[0] = None
+        feed.HUB_NEEDS[0] = None
+        feed.NEEDS_EVENTS[0] = 0
 
 
 def busy(*turns):
@@ -283,6 +305,40 @@ class TestNeedsYou(FeedCase):
                 mock.patch.object(feed.sys, "stderr"):
             feed.ask("http://hub.example", {})
         self.assertEqual(list(feed.QUESTIONS), ["q1"])
+
+    def serve(self, needs):
+        def opened(request, timeout):
+            if "/v1/needs" in request.full_url and needs is None:
+                raise feed.urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+            body = {"needs": needs} if "/v1/needs" in request.full_url else {}
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = json.dumps(body).encode()
+            return reply
+
+        return mock.patch.object(feed.urllib.request, "urlopen", side_effect=opened)
+
+    def test_the_count_is_the_list_the_hub_will_ask_him_from(self):
+        feed.track({"id": "t1", "state": "waiting", "title": "Already settled", "started_at": 1})
+        feed.track_question({"id": "q1", "state": "pending", "question": "A due reminder?", "created": 2.0})
+        feed.SKEW[0] = 5.0
+        with self.serve([{"id": "t2", "kind": "task", "title": "Rename the button", "text": "Which name?", "since": 20.0}, "junk"]):
+            feed.ask_needs("http://hub.example", {})
+        self.assertEqual(feed.needs_line(now=100.0)["needs"], [
+            {"id": "t2", "kind": "task", "title": "Rename the button", "text": "Which name?", "since": 25.0}])
+        feed.keep_needs([])
+        self.assertEqual(feed.needs_line(now=100.0), {"needs": []})
+
+    def test_a_hub_without_the_list_is_counted_the_old_way(self):
+        feed.track({"id": "t1", "state": "waiting", "title": "Rename the button", "started_at": 1})
+        with self.serve(None):
+            feed.ask_needs("http://hub.example", {})
+        self.assertEqual([n["id"] for n in feed.needs_line(now=100.0)["needs"]], ["t1"])
+
+    def test_a_slow_read_never_undoes_a_newer_needs_event(self):
+        before = feed.NEEDS_EVENTS[0]
+        feed.keep_needs([])
+        feed.keep_needs([{"id": "q1", "kind": "question", "text": "A?", "since": 1.0}], before)
+        self.assertEqual(feed.needs_line(now=100.0), {"needs": []})
 
     def test_the_same_needs_are_printed_once(self):
         feed.track_question({"id": "q1", "state": "pending", "question": "A?"})

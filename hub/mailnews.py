@@ -383,6 +383,10 @@ def desk(now=None):
     now = time.time() if now is None else now
     if character.guests():
         return "away", "guests are over"
+    from . import streamer
+
+    if streamer.on():
+        return "away", "streamer mode is on"
     ears = selfrestart.ears_view()
     state = ears["state"]
     if ears["age"] is None or ears["age"] > EARS_FRESH_S or not state or state in EARS_AWAY:

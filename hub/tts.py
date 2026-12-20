@@ -7,11 +7,12 @@ import tempfile
 
 import httpx
 
-from . import personas, pronunciation, saying, settings, speechjoin, usage
+from . import cues, fishaudio, personas, pronunciation, saying, settings, speechjoin, usage, visuals, voiced, voices
 
 log = logging.getLogger("diablo.tts")
 
 CARTESIA_BASE = "https://api.cartesia.ai"
+GAP_S = 0.35
 
 def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO):
     """(pcm, words) of one request on Cartesia's streaming endpoint, raw 16 bit at
@@ -35,7 +36,13 @@ def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO)
             },
             timeout=60,
         ) as response:
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as error:
+                if usage.refused_for_credits(error):
+                    usage.mark_out("cartesia", origin)
+                    error.credits = True
+                raise
             said = speechjoin.cartesia_events(response.iter_lines())
         ok = True
         return said
@@ -118,9 +125,48 @@ def _wav_of(pcm, rate=speechjoin.RATE):
     return _wav(fmt, pcm)
 
 
-def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
+def _fish_speed(persona):
+    return fishaudio.speed({"fish.speed": personas.fish_speed(settings, persona)}.get)
+
+
+def _fish(text, language="en", origin="voice note", persona=personas.DIABLO, sent=None):
+    """(pcm, words) of one request to Fish Audio, raw 16 bit at speechjoin.RATE. sent, a list, gets what
+    Fish was sent."""
+    get = settings.get
+    name = fishaudio.model(get)
+    ok, stats = False, {}
+    try:
+        said = fishaudio.speak(text, fishaudio.key(get, keyring=False), personas.fish_voice(settings, persona),
+                               language, _fish_speed(persona) if language.startswith("en") else 1.0,
+                               fishaudio.latency(get), name, stats=stats,
+                               volume=fishaudio.volume(get))
+        ok = True
+        if sent is not None:
+            sent.append(voiced.row(stats.get("text") or text, "fish", stats.get("model") or name))
+        return said
+    except fishaudio.Error as error:
+        if error.credits:
+            usage.mark_out("fish", origin)
+        raise
+    finally:
+        usage.record_fish(stats.get("model") or name, stats.get("text") or text, ok=ok, origin=origin)
+
+
+def _fish_whole(text, language, origin, persona=personas.DIABLO, sent=None):
+    """The whole reply in one Fish request: S3 Pro reads English and Japanese mixed, so nothing is
+    cut into runs or joined (hub/pronunciation.py `whole`). Only here do its expression cues go along."""
+    said = pronunciation.acted(text, language, persona) if cues.on(settings.get) else pronunciation.whole(text, language)
+    log.info("fish says the line in one request: %d chars", len(said))
+    pcm, _ = _fish(said, language, origin, persona, sent)
+    return _wav_of(pcm)
+
+
+def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia", sent=None):
     """Listed words and Japanese readings in their own language (hub/pronunciation.py), set into
-    the line said whole in the reply language (hub/speechjoin.py)."""
+    the line said whole in the reply language (hub/speechjoin.py), by Cartesia. Fish takes the
+    whole line in one request instead (_fish_whole)."""
+    if provider == "fish":
+        return _fish_whole(text, language, origin, persona, sent)
     runs = [(code, run) for code, run in pronunciation.spoken(text, language) if run.strip()]
     if not runs:
         runs = [(language, saying.for_speech(text))]
@@ -141,18 +187,64 @@ def _cartesia_runs(text, language, origin, persona=personas.DIABLO):
     voice = ["cartesia", settings.get("tts_model") or "sonic-latest", personas.voice(settings, persona),
              settings.get("speech_rate") or 1.0]
     pcm, _ = speechjoin.speak(runs, language, fetch, voice=voice, cache=speechjoin.clips())
+    if sent is not None:
+        sent.append(voiced.row("".join(run for _, run in runs), "cartesia", settings.get("tts_model") or "sonic-latest"))
     return _wav_of(pcm)
 
 
-def speak(text, voice_note=False, language="en", origin="voice note", persona=None):
-    """The text in a persona's voice; with none named, in the voice of whoever answered last."""
-    provider = settings.get("tts_provider")
-    if provider == "cartesia":
-        audio = _cartesia_runs(text, language, origin, personas.valid(persona) or personas.current())
-    elif provider == "openai":
-        audio = _openai(text)
-    else:
+def around(before, sound, after, *said):
+    """A line with a recording in its middle, a wav of one go: before and after in the voice of speak(), which gets said. The
+    recording is left out when it does not go at their rate."""
+    found, parts, fmt = _pcm(sound), [], None
+    for text in (before, None, after):
+        if text is None:
+            parts.append(found)
+        elif str(text).strip():
+            parts.append(_pcm(speak(text, *said)))
+            fmt = parts[-1] and parts[-1][0][:16]
+    if fmt is None or None in parts[:1] + parts[2:]:
+        raise RuntimeError("no voice could say the line")
+    still = bytes(int(speechjoin.RATE * GAP_S) * 2)
+    return _wav(fmt, still.join(part[1] for part in parts if part and part[0][:16] == fmt))
+
+
+def available():
+    """True when the hub has a cloud voice set up to speak with."""
+    return bool(voices.order(settings.get, local=False, keyring=False))
+
+
+def speak(text, voice_note=False, language="en", origin="voice note", persona=None, sent=None):
+    """The text in a persona's voice; with none named, in the voice of whoever answered last.
+    The cloud voices in tts.order are tried in turn (hub/voices.py); one out of credits is skipped,
+    one that fails hands the line to the next. A reply with expression cues (cues.Line) keeps them on
+    Fish alone. sent, a list, gets what the voice that spoke was sent (hub/voiced.py)."""
+    if visuals.images_in(text):
+        text = cues.Line(visuals.unspoken(text), visuals.unspoken(cues.expressive(text)))
+    if not saying.calm(text).strip():
+        raise RuntimeError("nothing to say")
+    persona = personas.valid(persona) or personas.current()
+    names = voices.order(settings.get, local=False, keyring=False)
+    if not names:
         raise RuntimeError("no tts provider configured")
+    audio, last = None, None
+    for name in names:
+        if name in usage.OUT_TRACKED and usage.is_out(name):
+            last = RuntimeError(f"{name} is out of credits")
+            continue
+        try:
+            if name == "openai":
+                audio = _openai(str(text))
+                if sent is not None:
+                    sent.append(voiced.row(saying.for_speech(str(text)), "openai", "tts-1"))
+            else:
+                audio = _runs(text, language, origin, persona, name, sent)
+            break
+        except (httpx.HTTPError, fishaudio.Error, ValueError, OSError) as error:
+            log.warning("%s could not say the line (%s), trying the next voice", name,
+                        getattr(error, "status", None) or type(error).__name__)
+            last = error
+    if audio is None:
+        raise RuntimeError(f"no voice could say the line: {last}") from last
     if voice_note:
         return _to_opus(audio)
     return audio

@@ -1,10 +1,9 @@
-"""Diablo's eyes while he speaks: one look per clause, picked by Jev, timed to the clause's
-first word.
+"""The brush face's eyes while he speaks, for `diablo-act` (voice/act.py): one look per clause, picked
+by Jev, timed to the clause's first word. The orbs show a feeling per sentence instead (hub/feelings.py).
 
 A sentence is split at every comma, colon, semicolon and full stop. Jev reads the whole
 sentence once and answers one question per clause (which look fits it), so a reply of four
-clauses costs one call of about a quarter second. It runs beside the speech fetch, so the
-reply never waits for it. When Jev is not reachable every clause keeps the neutral look; the
+clauses costs one call of about a quarter second. When Jev is not reachable every clause keeps the neutral look; the
 face still blinks, so it is never dead.
 
 The looks are Marcus's drawings in assets/faces/eyes/<look>/, cut from his moods
@@ -13,7 +12,6 @@ The looks are Marcus's drawings in assets/faces/eyes/<look>/, cut from his moods
 import logging
 import random
 import re
-import threading
 
 log = logging.getLogger("diablo.eyes")
 
@@ -100,27 +98,6 @@ def tag(text):
     except Exception:
         log.exception("tagging eyes failed, neutral eyes")
     return looks
-
-
-def tag_soon(text):
-    """Starts tagging on a thread; the returned call waits for the answer (at most TIMEOUT more)."""
-    box = {"looks": None}
-    done = threading.Event()
-
-    def run():
-        try:
-            box["looks"] = tag(text)
-        finally:
-            done.set()
-
-    threading.Thread(target=run, daemon=True, name="eyes-tag").start()
-
-    def result(wait=TIMEOUT + 0.5):
-        """The looks, waiting at most `wait` seconds more; neutral if Jev is not back by then."""
-        done.wait(wait)
-        return box["looks"] or [NEUTRAL] * len(clauses(text))
-
-    return result
 
 
 def cues(text, looks, word_starts=None, duration=0.0):

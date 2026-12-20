@@ -1,16 +1,40 @@
+import type { Voice } from "../cues";
+import type { Persona } from "../persona";
+import type { Spoken } from "../practiceVoice.types";
 import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
-import { flush } from "./outbox";
+import { flush, judge, turnMessages, type Verdict } from "./outbox";
 import { readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
-import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, MemoryExport, MemoryFact, MemoryPage, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import { S } from "../strings";
+import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
+import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import { AHEAD, empty, isPicture, memoryShelf, picturesOf, shelfName, trim, type Source, type Vault } from "./vault";
 
 /** Where the hub watch is kept on disk. */
 const WATCH_KEY = "hubwatch";
 
+/** How far back a reply's voice is asked for again. */
+const UNVOICED_S = 24 * 3600;
+const UNVOICED_LINES = 30;
+
+/** A reply to a line older than this only shows: nothing speaks up long after he asked. */
+const ALOUD_S = 30 * 60;
+
 /** The main conversation, the one the den talks in. */
 export const MAIN = "diablo";
+
+/** The hub's conversation behind a section: the main one, or `sec-<id>`. */
+export const convOf = (section: string) => (section === MAIN ? "main" : `sec-${section}`);
+const SHARE_MS = 1000;
+const LEAVE_MS = 1000;
+const FROZEN_MS = 150_000;
+
+export type Look = { section: string; seeing: boolean; atEnd: boolean; who: string | null };
+
+/** Where live words go that answer the Japanese practice question. */
+const PRACTICE = "practice";
 
 /**
  * Where the app stands with the hub. `starting` until the first round has run, `unpaired`
@@ -28,9 +52,14 @@ export type Shown = {
   ts: number;
   meta: Record<string, unknown> | null;
   persona: string | null;
-  state: "sent" | "queued" | "sending" | "failed";
+  /** `live` is a line he is still saying at his desk. */
+  state: "sent" | "queued" | "sending" | "failed" | "live";
   clientId: string | null;
   error: string | null;
+  /** It waits for a hub that can take it: the one answering takes no files. */
+  held?: boolean;
+  expressive?: string | null;
+  voice?: Voice | null;
 };
 
 /** A turn running in one section, from the event stream. `since` is when it began, unix seconds. */
@@ -53,10 +82,12 @@ export type EngineState = {
   sections: Section[];
   /** Each section's lines, oldest first. */
   conversations: Record<string, Shown[]>;
+  unread: Record<string, number | null>;
   /** Questions that wait for him and can be answered here, newest first. */
   questions: Question[];
   /** Keys of the asks he answered with a line in Talk; they stay out of Needs you. */
   answered: string[];
+  needs: Need[] | null;
   tasks: Task[];
   /** Every turn the hub runs right now, whatever started it. */
   busy: BusyTurn[];
@@ -69,6 +100,10 @@ export type EngineState = {
   panelTick: Record<string, number>;
   /** Goes up each time his memory changed on the hub, from any client or his own learning. */
   memoryTick: number;
+  /** Goes up each time the Japanese practice moved on the hub, spoken at the desk or typed here. */
+  practiceTick: number;
+  /** The answer he is saying out loud to the practice question right now. */
+  practiceLive: LiveWords | null;
   /** Claude's sign-in on the hub, or null until a hub that has one answered. */
   claude: ClaudeAuth | null;
   pairing: Pairing;
@@ -78,6 +113,19 @@ export type EngineState = {
 
 /** A call that did not go through: the hub's own words, and its status, 0 when it never answered. */
 export type Failed = { error: string; status: number };
+
+/**
+ * Reading replies aloud, on a device that can (modules/diablo-assist). `waiting` is told while a
+ * line of his is on its way, so the device stays awake for its reply. `asked` is when he sent the
+ * line, in seconds. Nothing here may hold a line or its reply up.
+ */
+export type ReadAloud = {
+  on(): boolean;
+  waiting(on: boolean): void;
+  say(reply: { id: number; text: string; persona: string | null; asked: number }): void;
+};
+
+const SILENT: ReadAloud = { on: () => false, waiting: () => undefined, say: () => undefined };
 
 export type EngineOptions = {
   disk: Disk;
@@ -99,7 +147,29 @@ export type EngineOptions = {
   pingS?: number;
   /** How long his face shows he is talking after a reply lands. */
   speakMs?: number;
+  /** Reads the replies to what he sends from here out loud, while he has that on. */
+  aloud?: ReadAloud;
+  /** Where files he attached and pictures he has seen are kept. */
+  vault?: Vault;
+  /** Told when lines start to wait and when none do, so the device can send them with the app closed. */
+  later?: (waiting: boolean) => void;
+  stuckMs?: number;
+  leaveMs?: number;
+  shareMs?: number;
 };
+
+/** A line the hub has been handed and has not answered yet. */
+type Post = { line: Outgoing; abort: AbortController; taken: () => void; gone: boolean };
+
+const DENIED_MS = 10 * 60_000;
+/** A kept file nothing names any more is let go once it is this old, in seconds. */
+const LEFT_S = 24 * 3600;
+/** How soon a send asks whether the hub has its line, and how long it waits between asking at most. */
+const TAKEN_MS = 700;
+const TAKEN_MOST_MS = 5000;
+const DELIVER_MS = 9 * 60_000;
+/** A send from before the app was closed gets this long to come through before it starts over. */
+const STUCK_MS = 30_000;
 
 function failed(error: unknown): Failed {
   return error instanceof HubError ? { error: error.message, status: error.status } : { error: String(error), status: 0 };
@@ -109,6 +179,11 @@ function failed(error: unknown): Failed {
 const linkKey = (code: string, host: string | null) => `${host ?? ""} ${code}`;
 
 const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/, "")))];
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const quietly = (q: Question, answer: { choices?: number[]; text?: string; always?: boolean }) =>
+  !answer.always && !answer.text?.trim() && !!answer.choices?.length && answer.choices.every((c) => q.quiet?.includes(c));
 
 /** Questions he can answer here: still pending, and not one the old web chat has to answer. */
 const answerable = (q: Question) => (q.state == null || q.state === "pending") && !String(q.conv ?? "").startsWith("web-");
@@ -140,17 +215,53 @@ export class Engine {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private speakTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What he is saying at his desk right now, by the client id its message will have. */
+  private live = new Map<string, { words: LiveWords; timer: ReturnType<typeof setTimeout> }>();
+  /** Stored lines that were shown while he said them keep the key they had then. */
+  private wasLive = new Set<string>();
   private stream: { controller: AbortController; base: string; watchdog: ReturnType<typeof setTimeout> | null } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The send on its way, aborted when the hub it went to is gone so the line goes again. */
-  private inflight: AbortController | null = null;
+  /** The sends on their way by client id, aborted when the hub they went to is gone so the lines go again. */
+  private posts = new Map<string, Post>();
+  /** Files on their way up, by the name of their copy, so a file never goes up twice at once. */
+  private uploads = new Map<string, { hub: Hub; abort: AbortController; done: Promise<Attached> }>();
+  /** The copy a file on the hub was made from, until the copy is let go. */
+  private copies = new Map<string, string>();
+  private fetching = new Map<string, Promise<void>>();
+  /** Pictures the hub did not give, so they are not asked for again and again. */
+  private denied = new Map<string, number>();
+  private ahead = false;
+  /** Lines written here since the app opened: the stored one keeps the key it had while it waited. */
+  private mine = new Set<string>();
+  private told = false;
+  /** The device is sending with the app closed, and that run's own answer says whether to come again. */
+  private delivering = 0;
+  private delivery: Promise<boolean> | null = null;
+  /** Bumped when pictures are wiped, so one on its way into the store then does not stay. */
+  private wipes = 0;
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
   private flushTries = 0;
+  /** The device was told a reply is on its way that will be read aloud. */
+  private awaited = false;
+  /** When he sent a failed line again, in seconds, by its client id. */
+  private readonly resent = new Map<string, number>();
+  /** Answers to questions on their way to the hub. */
+  private answering = 0;
+  private nudging = 0;
   private readonly o: Required<EngineOptions>;
   private markOpen!: () => void;
   /** Resolves once the store is read. Everything he does waits for it, so nothing is dropped. */
   private readonly opened = new Promise<void>((resolve) => (this.markOpen = resolve));
+
+  private looks = new Map<string, Look>();
+  private leaving = new Map<string, ReturnType<typeof setTimeout>>();
+  private behind = true;
+  private away = 0;
+  private ticked = Date.now();
+  private attended = true;
+  private reads: Record<string, number> | null = null;
+  private shareTimer: ReturnType<typeof setTimeout> | null = null;
 
   state: EngineState = {
     ready: false,
@@ -159,8 +270,10 @@ export class Engine {
     device: null,
     sections: [],
     conversations: {},
+    unread: {},
     questions: [],
     answered: [],
+    needs: null,
     tasks: [],
     busy: [],
     turns: {},
@@ -168,13 +281,15 @@ export class Engine {
     speaking: false,
     panelTick: {},
     memoryTick: 0,
+    practiceTick: 0,
+    practiceLive: null,
     claude: null,
     pairing: { working: false, error: null, confirm: null },
     hubWatch: emptyWatch(),
   };
 
   constructor(options: EngineOptions) {
-    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, ...options };
+    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, stuckMs: STUCK_MS, ...options };
   }
 
   subscribe = (fn: () => void) => {
@@ -201,6 +316,8 @@ export class Engine {
     ]);
     this.store = store;
     this.token = token;
+    for (const [section, mark] of Object.entries(store.marks)) this.mark(section, hidden(mark));
+    for (const { id } of store.sections) if (!store.marks[id] && store.messages(id).length) this.mark(id, startAt(this.newest(id)));
     this.markOpen();
     this.set({
       ready: true,
@@ -209,9 +326,11 @@ export class Engine {
       sections: store.sections,
       questions: store.questions.filter(answerable),
       tasks: store.tasks,
+      needs: store.needs,
       hubWatch: readWatch(watch),
     });
     this.showAll();
+    if (this.foreground) this.tellLater();
     this.kick();
   }
 
@@ -219,7 +338,7 @@ export class Engine {
   async stop(): Promise<void> {
     this.stopped = true;
     this.stopStream();
-    for (const t of [this.timer, this.saveTimer, this.speakTimer, this.flushTimer]) if (t) clearTimeout(t);
+    for (const t of [this.timer, this.saveTimer, this.speakTimer, this.flushTimer, this.shareTimer, ...this.leaving.values()]) if (t) clearTimeout(t);
     if (this.store) await this.store.save();
   }
 
@@ -228,13 +347,18 @@ export class Engine {
     if (on === this.foreground) return;
     this.foreground = on;
     if (on) {
+      this.fallBehind();
+      for (const { section } of this.looks.values()) this.see(section);
       this.kick();
       return;
     }
+    for (const { section } of this.looks.values()) this.change(section, hidden);
     this.stopStream();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     void this.store?.save();
+    this.told = false;
+    this.tellLater();
   }
 
   /** Runs a round now, or right after the one running. */
@@ -249,13 +373,139 @@ export class Engine {
     void this.round();
   }
 
+  // ---- what he has read -------------------------------------------------------------------
+
+  look(pane: string, look: Look | null) {
+    const was = this.looks.get(pane);
+    if (was && look && was.section === look.section && was.seeing === look.seeing && was.atEnd === look.atEnd && was.who === look.who) return;
+    if (look) this.looks.set(pane, look);
+    else this.looks.delete(pane);
+    if (was && was.section !== look?.section) this.leave(was.section);
+    if (look) this.see(look.section);
+  }
+
+  setAttended(on: boolean) {
+    this.attended = on;
+    if (on) this.shareSoon();
+  }
+
+  private looking(section: string): Look[] {
+    return [...this.looks.values()].filter((l) => l.section === section);
+  }
+
+  private leave(section: string) {
+    clearTimeout(this.leaving.get(section));
+    const timer = setTimeout(() => {
+      this.leaving.delete(section);
+      if (!this.looking(section).length) this.change(section, left);
+    }, this.o.leaveMs);
+    this.leaving.set(section, timer);
+  }
+
+  private fallBehind() {
+    this.behind = true;
+    this.away += 1;
+  }
+
+  private mark(section: string, mark: Mark): boolean {
+    if (this.store.marks[section] === mark) return false;
+    this.store.setMark(section, mark);
+    this.saveSoon();
+    if (mark.share) this.shareSoon();
+    return true;
+  }
+
+  private change(section: string, how: (m: Mark) => Mark) {
+    const held = this.store?.marks[section];
+    if (held && this.mark(section, how(held))) this.set({ unread: this.unread() });
+  }
+
+  private unread(): Record<string, number | null> {
+    return Object.fromEntries(Object.entries(this.store.marks).map(([section, m]) => [section, m.line]));
+  }
+
+  private newest(section: string): number {
+    return this.store.messages(section).at(-1)?.id ?? 0;
+  }
+
+  private see(section: string) {
+    if (!this.store || !this.foreground) return;
+    const looks = this.looking(section).filter((l) => l.seeing && l.atEnd);
+    if (looks.length) this.change(section, (m) => looks.reduce((held, look) => seenTo(held, reach(held, this.facing(section, look.who))), m));
+  }
+
+  private facing(section: string, who: string | null) {
+    return this.store.messages(section).map((m) => ({ id: m.id, theirs: m.role === "assistant" && m.meta?.superseded_by == null, shown: who == null || who === this.speaker(m) }));
+  }
+
+  private speaker(m: Message): string {
+    return (m.persona || m.meta?.persona) === "milim" ? "milim" : "diablo";
+  }
+
+  private takeIn(section: string) {
+    const held = this.store.marks[section];
+    if (!held) return;
+    const fresh = this.store.takeFresh(section);
+    if (!fresh.length) return;
+    const byId = new Map(this.store.messages(section).map((m) => [m.id, m]));
+    const looks = this.foreground ? this.looking(section).filter((l) => l.seeing) : [];
+    const list = fresh.flatMap(({ id, sent }): Arrival[] => {
+      const m = byId.get(id);
+      if (!m || m.meta?.superseded_by != null) return [];
+      const from = m.role === "assistant" ? "theirs" : m.role === "user" && !sent && m.source !== "schedule" ? "own" : "other";
+      const seen = !this.behind && looks.some((l) => l.atEnd && (l.who == null || l.who === this.speaker(m)));
+      return [{ id, from, seen, open: !this.behind && looks.length > 0 }];
+    });
+    this.mark(section, arrived(held, list));
+  }
+
+  private async syncReads(hub: Hub) {
+    try {
+      this.reads = await hub.readMarks();
+      for (const [section, id] of Object.entries(this.reads)) this.readElsewhere(section, id);
+    } catch (error) {
+      this.reads = null;
+      const status = error instanceof HubError ? error.status : 0;
+      if (status === 0 || status === 401 || status === 403) throw error;
+    }
+  }
+
+  private readElsewhere(section: string, id: number) {
+    const theirs = this.store.messages(section).filter((m) => m.role === "assistant").map((m) => m.id);
+    this.change(section, (m) => elsewhere(m, id, theirs));
+  }
+
+  private shareSoon() {
+    if (this.shareTimer || this.stopped || !this.attended) return;
+    this.shareTimer = setTimeout(() => {
+      this.shareTimer = null;
+      void this.share();
+    }, this.o.shareMs);
+  }
+
+  private async share() {
+    const hub = this.hub;
+    if (!hub || !this.token || !this.reads || !this.attended) return;
+    for (const [section, mark] of Object.entries(this.store.marks)) {
+      if (!mark.share) continue;
+      try {
+        if ((await hub.markRead(section, mark.read)) < mark.read) continue;
+      } catch {
+        continue;
+      }
+      const now = this.store.marks[section];
+      if (now?.share && now.read === mark.read) this.mark(section, { ...now, share: false });
+    }
+  }
+
   // ---- talking --------------------------------------------------------------------------
 
   /**
    * Queues a line and sends it once a hub takes it. A line that answers an ask names it with
-   * `answers`, so the ask stays answered across a restart until that line is thrown away.
+   * `answers`, so the ask stays answered across a restart until that line is thrown away. `agent` is the one he
+   * picked to answer; without it the hub decides.
    */
-  async send(text: string, section = MAIN, answers?: string, files: Attached[] = [], where: string[] = [], reply?: ReplyLink): Promise<void> {
+  async send(text: string, section = MAIN, answers?: string, files: Leaving[] = [], where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<void> {
     const line = text.trim();
     if (!line && !files.length) return;
     await this.opened;
@@ -264,17 +514,31 @@ export class Engine {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
-    await this.store.enqueue(section, line, clientId, files, undefined, where, reply);
+    for (const f of files) if (f.id && f.local) this.copies.set(f.id, f.local);
+    await this.store.enqueue(section, line, clientId, files, undefined, where, reply, agent);
+    this.change(section, said);
     this.show(section);
+    this.tellLater();
+    this.awaitAloud();
     void this.flushOutbox();
+  }
+
+  /** The line that carries his answer to an ask while the hub has not taken it, or null once it has. */
+  answerLine(key: string): { clientId: string; state: "queued" | "failed"; error: string | null } | null {
+    const held = this.store?.answered.find((a) => a.key === key);
+    const line = held && this.store.outbox.find((l) => l.clientId === held.clientId);
+    return line ? { clientId: line.clientId, state: line.state, error: line.error } : null;
   }
 
   async retry(clientId: string): Promise<void> {
     await this.opened;
     const line = this.store.outbox.find((l) => l.clientId === clientId);
     if (!line) return;
+    this.resent.set(clientId, Date.now() / 1000);
     await this.store.retry(clientId);
     this.show(line.section);
+    this.tellLater();
+    this.awaitAloud();
     void this.flushOutbox();
   }
 
@@ -284,10 +548,7 @@ export class Engine {
    */
   async reconnect(): Promise<void> {
     await this.opened;
-    this.flushRun += 1;
-    this.flushing = false;
-    this.inflight?.abort();
-    this.inflight = null;
+    this.restartSends();
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.flushTries = 0;
@@ -299,15 +560,19 @@ export class Engine {
     this.kick();
   }
 
+  /** Takes back a line the hub does not have. One already handed over is the hub's to keep. */
   async discard(clientId: string): Promise<void> {
     await this.opened;
     const line = this.store.outbox.find((l) => l.clientId === clientId);
-    if (!line) return;
+    if (!line || this.posts.has(clientId)) return;
     await this.store.drop(clientId);
+    for (const f of line.files ?? []) if (f.local) this.letGo(f.local);
+    this.tellLater();
     this.store.dropAnswered(clientId);
     this.set({ answered: this.store.answered.map((a) => a.key) });
     this.saveSoon();
     this.show(line.section);
+    this.settleAloud();
   }
 
   /** Ends the turn running in a section. */
@@ -317,32 +582,130 @@ export class Engine {
 
   /**
    * Answers a question and waits for the turn it starts. Null when it went through, else why
-   * not. The question leaves Needs you at once and comes back if the hub did not take it.
+   * not. The question leaves Needs you at once and comes back if the hub did not take it. A pick
+   * that only marks it done, puts it off or clears it starts no turn, so nothing thinks or speaks.
    */
   async answer(question: Question, answer: { choices?: number[]; text?: string; always?: boolean }): Promise<string | null> {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
     const section = question.section ?? MAIN;
+    const had = this.state.questions.some((q) => q.id === question.id);
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
+    const need = this.unneed(question.id);
+    const restore = () => {
+      if (had && !this.state.questions.some((q) => q.id === question.id)) this.set({ questions: [question, ...this.state.questions] });
+      need();
+    };
+    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source), restore);
     this.setTurn(section, { state: "thinking", step: "", tool: "" });
+    this.answering += 1;
+    this.awaitAloud();
+    const asked = Date.now() / 1000;
     try {
-      await hub.answer(question.id, answer, newClientId(this.o.source), this.o.source);
-      await this.pull(hub, section);
+      const reply = await hub.answer(question.id, answer, newClientId(this.o.source), this.o.source, this.readsAloud());
+      try {
+        await this.pull(hub, section);
+      } finally {
+        this.readAloud(reply, asked);
+      }
       return null;
     } catch (error) {
+      restore();
       void this.syncDen(hub).catch(() => undefined);
       return error instanceof HubError ? error.message : "The hub did not take the answer.";
     } finally {
       this.setTurn(section, null);
+      this.answering -= 1;
+      this.settleAloud();
+    }
+  }
+
+  async dismissTask(id: string): Promise<string | null> {
+    const hub = this.hub;
+    if (!hub) return "The hub has to be there to take an answer.";
+    return this.tapped(hub, () => hub.dismissTask(id), this.unneed(id));
+  }
+
+  private async tapped(hub: Hub, send: () => Promise<unknown>, restore: () => void): Promise<string | null> {
+    try {
+      await send();
+      void this.syncDen(hub).catch(() => undefined);
+      return null;
+    } catch (error) {
+      restore();
+      await this.syncDen(hub).catch(() => undefined);
+      return error instanceof HubError ? error.message : "The hub did not take the answer.";
+    }
+  }
+
+  // ---- reading aloud ----------------------------------------------------------------------
+
+  private readsAloud(): boolean {
+    try {
+      return this.o.aloud.on();
+    } catch {
+      return false;
+    }
+  }
+
+  private awaitAloud() {
+    if (!this.readsAloud() || this.state.link === "refused") return;
+    this.awaited = true;
+    try {
+      this.o.aloud.waiting(true);
+    } catch {
+      // the reply still comes, as text
+    }
+  }
+
+  /** Lets the device rest once nothing of his is on its way. */
+  private settleAloud() {
+    if (!this.awaited || this.answering || this.posts.size || (this.state.link !== "refused" && this.store.outbox.some((l) => l.state === "queued"))) return;
+    this.awaited = false;
+    try {
+      this.o.aloud.waiting(false);
+    } catch {
+      // it gives up by itself
+    }
+  }
+
+  /** Hands a reply over to be read. It is on screen already, and whatever goes wrong here stays here. */
+  private readAloud(reply: ChatReply, asked: number) {
+    if (!reply.reply.trim() || Date.now() / 1000 - asked > ALOUD_S || !this.readsAloud()) return;
+    try {
+      this.o.aloud.say({ id: reply.id, text: reply.reply, persona: reply.persona ?? null, asked });
+    } catch {
+      // it is there to read
+    }
+  }
+
+  /**
+   * Sends what waits while the app is away: its timers stand still behind a dark screen, so the
+   * device calls this every few seconds while a reply is to be read. In front the timers do it.
+   */
+  async nudge(): Promise<void> {
+    const now = Date.now();
+    if (!this.started || this.stopped || this.foreground || !this.store || !this.token || this.state.link === "refused" || this.flushing || now - this.nudging < 30_000) return;
+    if (!this.store.outbox.some((l) => l.state === "queued")) return;
+    this.nudging = now;
+    try {
+      const hub = await this.pick();
+      if (!hub || this.foreground || this.stopped || this.flushing) return;
+      this.hub = hub;
+      if (this.flushTimer) clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+      void this.flushOutbox();
+    } finally {
+      this.nudging = 0;
     }
   }
 
   /** A tap in a panel or a reply. */
-  async act(act: Record<string, unknown>, section = MAIN): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
+  async act(act: Record<string, unknown>, section = MAIN, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
     const hub = this.hub;
     if (!hub) return { error: "The hub has to be there for that." };
     try {
-      return await hub.act(act, section);
+      return await hub.act(act, section, timeoutMs);
     } catch (error) {
       return { error: error instanceof HubError ? error.message : "That did nothing." };
     }
@@ -367,6 +730,18 @@ export class Engine {
     } catch (error) {
       return error instanceof HubError && error.status === 404 ? null : undefined;
     }
+  }
+
+  async usage(days: number): Promise<unknown> {
+    return (await this.hub?.usage(days).catch(() => null)) ?? null;
+  }
+
+  async setUsageLeft(service: string, value: number | null): Promise<boolean> {
+    return (await this.hub?.setUsageLeft(service, value).then(() => true, () => false)) ?? false;
+  }
+
+  async checkUsage(service: string): Promise<boolean> {
+    return (await this.hub?.checkUsage(service).then(() => true, () => false)) ?? false;
   }
 
   /** What his plain words meant, or null when no hub answered in time. */
@@ -515,10 +890,254 @@ export class Engine {
     }
   }
 
+  /** What the hub sees on a stored food photo. Rejects with the hub's reason when it sees nothing. */
+  async mealPhoto(file: string): Promise<unknown> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub.mealPhoto(file);
+  }
+
+  /** The food log by day, or null while no hub answers. */
+  async mealDays(since: string, until: string, more?: { detail?: string; average?: string }): Promise<unknown> {
+    return (await this.hub?.mealDays(since, until, more).catch(() => null)) ?? null;
+  }
+
+  /** One daily target and the foods behind it, or null while no hub answers. */
+  async mealGoal(key: string, since: string, until: string): Promise<unknown> {
+    return (await this.hub?.mealGoal(key, since, until).catch(() => null)) ?? null;
+  }
+
+  /** The training log by day, or null while no hub answers. */
+  async workoutDays(since: string, until: string): Promise<unknown> {
+    return (await this.hub?.workoutDays(since, until).catch(() => null)) ?? null;
+  }
+
+  /** How the meal log and Health Connect stand. Rejects while no hub answers. */
+  async mealSync(): Promise<unknown> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub.mealSync();
+  }
+
+  // ---- files ------------------------------------------------------------------------------
+
+  /** Copies something he picked into the app's own storage and answers the copy's name. */
+  async keep(name: string, from: Source): Promise<string> {
+    const local = shelfName(name);
+    await this.o.vault.out.put(local, from);
+    return local;
+  }
+
+  /** Deletes a copy, unless a line that waits still needs it. */
+  letGo(local: string): void {
+    const needs = (l: Outgoing) => l.files?.some((f) => f.local === local);
+    if ([...(this.store?.outbox ?? []), ...(this.store?.handed ?? [])].some(needs) || [...this.posts.values()].some((p) => !p.gone && needs(p.line))) return;
+    this.uploads.get(local)?.abort.abort();
+    for (const [id, held] of this.copies) if (held === local) this.copies.delete(id);
+    void this.o.vault.out.remove(local).catch(() => undefined);
+  }
+
+  /** Deletes the copies nothing names, left behind when the app was closed in the middle of something. */
+  async sweep(named: string[]): Promise<void> {
+    await this.opened;
+    const old = Date.now() / 1000 - LEFT_S;
+    const keep = new Set([...named, ...[...this.store.outbox, ...this.store.handed].flatMap((l) => l.files?.map((f) => f.local) ?? [])]);
+    for (const f of await this.o.vault.out.list()) if (f.at < old && !keep.has(f.name)) await this.o.vault.out.remove(f.name);
+  }
+
+  /** Puts a kept copy on the hub. Asked twice, the file still goes up once. */
+  async uploadKept(local: string, name: string, type: string): Promise<Attached> {
+    const hub = this.hub;
+    if (!hub || !this.token) throw new HubError(0, "no hub answers");
+    const going = this.uploads.get(local);
+    if (going?.hub.base === hub.base) return going.done;
+    going?.abort.abort();
+    const abort = new AbortController();
+    const done = (async () => {
+      const bytes = await this.o.vault.out.read(local);
+      if (!bytes) throw new HubError(404, S.outbox.fileGone);
+      const kept = await hub.upload(name, type, bytes, abort.signal);
+      this.copies.set(kept.id, local);
+      return kept;
+    })();
+    const upload = { hub, abort, done };
+    this.uploads.set(local, upload);
+    const over = () => void (this.uploads.get(local) === upload && this.uploads.delete(local));
+    done.then(over, over);
+    return done;
+  }
+
+  /** Where a picture is on this device: the copy he attached, or the one kept from the hub. Null when neither is here. */
+  kept(id: string | null, local?: string): string | null {
+    const { out, seen } = this.o.vault;
+    const copy = local ?? (id ? this.copies.get(id) : undefined);
+    return (copy ? out.uri(copy) : null) ?? (id && seen ? seen.uri(id) : null);
+  }
+
+  /** The bytes of a copy he attached, for a browser, which cannot draw it from where it is. */
+  copy(local: string): Promise<BodyInit | null> {
+    return this.o.vault.out.read(local);
+  }
+
+  /** Keeps a picture from the hub on this device. False when it could not. */
+  async keepPicture(id: string): Promise<boolean> {
+    const { seen } = this.o.vault;
+    if (!seen) return false;
+    if (seen.uri(id)) return true;
+    const hub = this.hub;
+    const wipes = this.wipes;
+    if (!hub || !this.token || hub.standby || Date.now() - (this.denied.get(id) ?? 0) < DENIED_MS) return false;
+    let going = this.fetching.get(id);
+    if (!going) {
+      const { uri, headers } = hub.file(id);
+      going = seen
+        .put(id, { url: uri, headers })
+        .then(() => trim(seen))
+        .catch(() => void this.denied.set(id, Date.now()))
+        .finally(() => this.fetching.delete(id));
+      this.fetching.set(id, going);
+    }
+    await going;
+    if (!seen.uri(id)) return false;
+    // Unpaired while it came down: nothing of his stays.
+    if (wipes !== this.wipes) {
+      await seen.remove(id);
+      return false;
+    }
+    this.set({});
+    return true;
+  }
+
+  /** Fetches the newest pictures of the conversations before he looks at them, so they are here offline too. */
+  private async keepAhead(hub: Hub) {
+    const { seen } = this.o.vault;
+    if (!seen || this.ahead || hub.standby) return;
+    this.ahead = true;
+    try {
+      const newest = this.state.sections.filter(visible).flatMap((s) => this.store.messages(s.id).slice(-200));
+      for (const id of picturesOf(newest).slice(0, AHEAD)) {
+        if (this.hub?.base !== hub.base || !this.foreground || this.stopped) return;
+        await this.keepPicture(id);
+      }
+    } finally {
+      this.ahead = false;
+    }
+  }
+
+  /** The hub has a line for good: its copies go, its pictures stay as the conversation's. */
+  private async delivered(line: Outgoing) {
+    const { out, seen } = this.o.vault;
+    const wipes = this.wipes;
+    for (const f of line.files ?? []) {
+      if (!f.local) continue;
+      const from = out.uri(f.local);
+      if (seen && from && f.id && isPicture(f)) await seen.put(f.id, { uri: from }).then(() => trim(seen)).catch(() => undefined);
+      if (seen && f.id && wipes !== this.wipes) await seen.remove(f.id).catch(() => undefined);
+      this.letGo(f.local);
+    }
+    if (line.files?.some((f) => f.local)) this.set({});
+  }
+
   /** Stores a file he attached on the hub. Rejects while no hub answers. */
   async upload(name: string, type: string, bytes: BodyInit): Promise<Attached> {
     if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
     return this.hub.upload(name, type, bytes);
+  }
+
+  async furigana(texts: string[]): Promise<[string, string][][] | null> {
+    if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
+    return this.hub.furigana(texts);
+  }
+
+  /** The practice session as the hub has it, or null while no hub answers. */
+  async practice(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practice().catch(() => null);
+  }
+
+  /** His words by colour as the hub has them, or null while no hub answers. */
+  async practiceWords(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceWords().catch(() => null);
+  }
+
+  /** What the coach says to begin, or null when no hub took it. */
+  async startPractice(persona?: string | null): Promise<{ reply: string; persona: string | null } | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.startPractice(persona).catch(() => null);
+  }
+
+  async stopPractice(): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.stopPractice().then(() => true, () => false);
+  }
+
+  /** The coach's answer to a line, "chat" in other when it is not practice and belongs in the conversation, or null when no hub took it. */
+  async answerPractice(text: string, item: string, spoken?: Spoken | null): Promise<{ other: boolean; reply: string; persona: string | null } | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.answerPractice(text, item, newClientId(this.o.source), this.o.source, spoken).catch(() => null);
+  }
+
+  /** The words of each Japanese text, or null while no hub can cut them. */
+  async japaneseWords(texts: string[]): Promise<unknown[] | null> {
+    if (!this.hub || !this.token) throw new HubError(0, "no hub answers");
+    return this.hub.japaneseWords(texts);
+  }
+
+  /** What the hub knows of one word, or null when it cannot say. */
+  async japaneseWord(surface: string, reading: string, lemma: string): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.japaneseWord(surface, reading, lemma).catch(() => null);
+  }
+
+  /** The practice settings, or null while no hub answers. */
+  async practiceSettings(): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceSettings().catch(() => null);
+  }
+
+  /** Changes practice settings; all of them as the hub now has them, or null when no hub took it. */
+  async setPracticeSettings(change: Record<string, unknown>): Promise<unknown> {
+    if (!this.hub || !this.token) return null;
+    const out = await this.hub.setPracticeSettings(change).catch(() => null);
+    // The hub says nothing of a settings change unless it starts or ends a session, so every room that shows practice reads it
+    // again from here: a new language changes the room's title, its questions and its words.
+    if (out) this.set({ practiceTick: this.state.practiceTick + 1 });
+    return out;
+  }
+
+  /** Whether the hub put the word into practice. */
+  async addPracticeWord(word: string, reading: string, meaning: string): Promise<boolean> {
+    if (!this.hub || !this.token) return false;
+    return this.hub.addPracticeWord(word, reading, meaning).catch(() => false);
+  }
+
+  /** The model reading or his own try of a practice line as a wav, or null when the hub has none. */
+  async practiceClip(which: "model" | "take", key: string, mora?: number): Promise<ArrayBuffer | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.practiceClip(which, key, mora).catch(() => null);
+  }
+
+  /** A line said in a persona's voice as a wav, or null when no voice answers. */
+  async speech(text: string, persona: string | null): Promise<ArrayBuffer | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.speech(text, persona).catch(() => null);
+  }
+
+  /** What a recording of his voice says, or null when it could not be heard. */
+  async transcribe(wav: ArrayBuffer): Promise<string | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.transcribe(wav).catch(() => null);
+  }
+
+  async setting(key: string): Promise<string | null | undefined> {
+    const hub = this.hub;
+    if (!hub || !this.token) return undefined;
+    return hub.setting(key).catch(() => undefined);
+  }
+
+  async setSetting(key: string, value: string): Promise<boolean> {
+    const hub = this.hub;
+    if (!hub || !this.token) return false;
+    return hub.setSetting(key, value).then(() => true, () => false);
   }
 
   /** What the room camera is doing, or null while no hub answers. */
@@ -652,7 +1271,10 @@ export class Engine {
       }
       const before = this.store.device;
       const oldToken = this.token;
-      if (before && before.hub !== base) this.store.forgetHub();
+      if (before && before.hub !== base) {
+        this.store.forgetHub();
+        await empty(this.o.vault.seen).catch(() => undefined);
+      }
       // Only the hub that paired is kept beside the build's own: a token never goes to a hub
       // that an older pairing named.
       this.store.setExtraHubs(this.o.hubs.includes(base) ? [] : [base]);
@@ -686,12 +1308,45 @@ export class Engine {
     }
     await this.o.secrets.set(null);
     this.token = null;
+    for (const p of this.posts.values()) p.gone = true;
+    this.dropInflight();
     this.hub = null;
-    this.store.setDevice(null);
-    await this.store.save();
     this.stopStream();
-    this.set({ device: null, link: "unpaired" });
+    await this.store.forgetAll();
+    await this.forget(true);
+    this.set({ device: null, link: "unpaired", answered: [] });
+    this.tellLater();
+    if (this.awaited) {
+      this.awaited = false;
+      this.o.aloud.waiting(false);
+    }
     return heard;
+  }
+
+  /** Called when everything he wrote here goes, so what he had not sent yet goes too. */
+  onForget: (() => void) | null = null;
+
+  /** Takes what the hub sent off this device: the conversations, what needs him and the pictures. */
+  private async forget(his: boolean) {
+    this.wipes += 1;
+    const { handed } = this.store;
+    this.store.forgetHub();
+    for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
+    this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null });
+    this.showAll();
+    this.denied.clear();
+    await this.store.save();
+    await empty(this.o.vault.seen).catch(() => undefined);
+    if (!his) return;
+    this.copies.clear();
+    await empty(this.o.vault.out).catch(() => undefined);
+    this.onForget?.();
+  }
+
+  /** The hub stopped knowing this device: what it sent goes from here, and what he has not sent waits for a new pairing. */
+  private refuse(hub: Hub) {
+    this.stopStream();
+    if (!hub.standby && this.state.link !== "refused") void this.forget(false);
   }
 
   // ---- rounds ---------------------------------------------------------------------------
@@ -702,6 +1357,8 @@ export class Engine {
 
   private async round() {
     this.running = true;
+    if (Date.now() - this.ticked > FROZEN_MS) this.fallBehind();
+    this.ticked = Date.now();
     try {
       await this.sync();
     } catch {
@@ -752,6 +1409,7 @@ export class Engine {
   }
 
   private async sync() {
+    const away = this.away;
     const hub = await this.pick();
     if (!hub) {
       this.dropInflight();
@@ -772,6 +1430,7 @@ export class Engine {
     this.hub = hub;
     try {
       await this.syncSections(hub);
+      await this.syncReads(hub);
       void this.flushOutbox();
       for (const s of this.state.sections.filter(visible)) {
         try {
@@ -783,15 +1442,21 @@ export class Engine {
           if (status === 0 || status === 401 || status === 403) throw error;
         }
       }
+      await this.askHanded(hub);
+      if (away === this.away) this.behind = false;
+      this.shareSoon();
       await this.syncDen(hub);
       void this.syncClaude(hub);
       if (this.token) void this.syncLoad(hub, back);
       this.set({ link: "online", hub: hub.base, pairing: this.state.pairing.error ? { ...this.state.pairing, error: null } : this.state.pairing });
       this.listen(hub);
+      void this.keepAhead(hub);
     } catch (error) {
       const status = error instanceof HubError ? error.status : 0;
-      this.stopStream();
+      if (status === 401 || status === 403) this.refuse(hub);
+      else this.stopStream();
       this.set({ link: status === 401 || status === 403 ? "refused" : "offline", hub: status === 401 || status === 403 ? hub.base : null });
+      this.settleAloud();
       if (status !== 401 && status !== 403) this.hub = null;
     } finally {
       this.saveSoon();
@@ -806,10 +1471,25 @@ export class Engine {
   }
 
   private async syncDen(hub: Hub) {
-    const [questions, tasks, busy] = await Promise.all([hub.questions(), hub.tasks(), hub.busy()]);
+    const [questions, tasks, busy, needs] = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
     this.store.setQuestions(questions);
     this.store.setTasks(tasks);
-    this.set({ questions: questions.filter(answerable), tasks, busy });
+    this.store.setNeeds(needs);
+    this.set({ questions: questions.filter(answerable), tasks, busy, needs });
+  }
+
+  private takeNeeds(needs: Need[] | null) {
+    this.store.setNeeds(needs);
+    this.set({ needs });
+    this.saveSoon();
+  }
+
+  private unneed(id: string): () => void {
+    const gone = this.state.needs?.find((n) => n.id === id);
+    if (gone) this.takeNeeds(this.state.needs!.filter((n) => n.id !== id));
+    return () => {
+      if (gone && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
+    };
   }
 
   /** A hub from before Claude's sign-in has no such route: there is nothing to show. */
@@ -824,22 +1504,33 @@ export class Engine {
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
   private async pull(hub: Hub, section: string) {
-    let cursor = this.store.cursor(section);
-    const first = cursor == null;
+    const held = this.store.cursor(section);
+    const first = held == null;
+    const unvoiced = this.unvoiced(section);
+    let cursor = held != null && unvoiced != null ? Math.min(held, unvoiced - 1) : held;
     let fresh = false;
     for (let page = 0; page < 10; page++) {
       const batch = await hub.messages(section, cursor == null ? { limit: 200 } : { after: cursor, limit: 200 });
       if (!batch.length) break;
       const before = new Set(this.store.messages(section).map((m) => m.id));
       this.store.addMessages(section, batch);
+      for (const [id, p] of this.posts) if (!this.store.outbox.some((l) => l.clientId === id)) p.taken();
       if (batch.some((m) => m.role === "assistant" && !before.has(m.id))) fresh = true;
       cursor = Math.max(...batch.map((m) => m.id));
-      this.store.setCursor(section, cursor);
+      this.store.setCursor(section, Math.max(cursor, held ?? 0));
       if (batch.length < 200) break;
     }
+    if (!this.store.marks[section]) this.mark(section, startAt(this.reads?.[section] ?? this.newest(section)));
     this.show(section);
     if (fresh && !first) this.speak();
     this.saveSoon();
+  }
+
+  /** The oldest of the latest replies with cues whose voice is not known here: it may have been said while the app was away. */
+  private unvoiced(section: string): number | null {
+    const since = Date.now() / 1000 - UNVOICED_S;
+    const waiting = this.store.messages(section).slice(-UNVOICED_LINES).filter((m) => m.expressive && !m.voice && m.ts >= since);
+    return waiting.length ? Math.min(...waiting.map((m) => m.id)) : null;
   }
 
   private async flushOutbox() {
@@ -849,53 +1540,257 @@ export class Engine {
     const run = this.flushRun;
     const mine = () => run === this.flushRun;
     try {
-      const out = await flush(this.store, (line) => (mine() ? this.sendLine(hub, line) : Promise.reject(new HubError(0, "reconnecting"))), {
-        hold: (line) => !mine() || (hub.standby && Boolean(line.files?.length)),
-        started: (line) => {
-          this.set({ sending: line.clientId });
-          if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });
-          this.show(line.section);
-        },
-        finished: (line, outcome) => {
-          if (!mine()) return;
-          this.set({ sending: null });
-          // A line that only has to wait may still be running on the hub: its turn stays until the stream says it ended.
-          if (outcome !== "wait") this.setTurn(line.section, null);
-          this.show(line.section);
-        },
-      });
+      const out = await flush(this.store, (line) => this.post(hub, line, mine), (line) => !mine() || this.holds(hub, line));
       if (!mine()) return;
-      if (out.sent) this.speak();
-      if (out.stopped === "wait") this.flushLater();
+      if (out === "wait") this.flushLater();
       else this.flushTries = 0;
-      if (out.stopped === "unpaired") {
-        this.stopStream();
+      if (out === "unpaired") {
+        this.refuse(hub);
         this.set({ link: "refused" });
       }
     } finally {
-      if (mine()) this.flushing = false;
+      if (mine()) {
+        this.flushing = false;
+        this.settleAloud();
+      }
+      this.tellLater();
       this.saveSoon();
     }
   }
 
+  /** The standby takes no files, so a line with some waits for the Pi. */
+  private holds(hub: Hub | null, line: Outgoing): boolean {
+    return Boolean(hub?.standby && line.files?.length);
+  }
+
   /**
-   * One line to the hub. The send is dropped as soon as that hub is known to be gone (its stream
-   * died, no hub answered, or a reconnect), even when the connection itself never says so; the
-   * client id makes sending it again safe.
+   * Hands the hub one line: its files first, then the words that name them. Answers once the hub has
+   * the line, which is long before the reply, so the next one can go; the reply lands by itself.
    */
-  private sendLine(hub: Hub, line: Outgoing): Promise<ChatReply> {
+  private async post(hub: Hub, line: Outgoing, mine: () => boolean): Promise<"taken" | Verdict> {
+    const id = line.clientId;
+    const waits = () => this.store.outbox.find((l) => l.clientId === id);
+    const stop = async (error: unknown): Promise<"taken" | Verdict> => {
+      const held = waits();
+      if (!held) return "taken";
+      const { means, why } = judge(error);
+      if (means === "fail") {
+        await this.store.markFailed(held, why);
+        this.show(line.section);
+      }
+      return means;
+    };
+    try {
+      await this.pack(line);
+    } catch (error) {
+      return mine() ? stop(error) : "wait";
+    }
+    const packed = waits();
+    if (!packed) return "taken";
+    if (!mine()) return "wait";
     const abort = new AbortController();
-    this.inflight = abort;
+    const post: Post = { line: packed, abort, taken: () => undefined, gone: false };
+    const taken = new Promise<"taken">((resolve) => (post.taken = () => resolve("taken")));
+    this.posts.set(id, post);
+    this.set({ sending: id });
+    if (!this.state.turns[line.section]) this.setTurn(line.section, { state: "thinking", step: "", tool: "" });
+    this.show(line.section);
+    const answered = this.chat(hub, post).then(
+      async (reply): Promise<"taken"> => {
+        // What the hub already sent of this turn knows more than the line does, such as when it came.
+        const held = new Set(this.store.messages(line.section).map((m) => m.id));
+        if (!post.gone) this.store.addMessages(line.section, turnMessages(post.line, reply).filter((m) => !held.has(m.id)));
+        await this.store.drop(id);
+        this.settle(post, "taken");
+        if (!post.gone) {
+          this.speak();
+          this.readAloud(reply, this.resent.get(id) ?? line.created);
+        }
+        this.resent.delete(id);
+        return "taken";
+      },
+      async (error): Promise<"taken" | Verdict> => {
+        const { means, why } = judge(error);
+        const had = !waits();
+        if (means === "fail" && !post.gone) await this.store.markFailed(post.line, why);
+        this.settle(post, had && means !== "fail" ? "taken" : means);
+        if (means === "fail") this.resent.delete(id);
+        return had ? "taken" : means;
+      },
+    );
+    void this.askTaken(hub, post);
+    return Promise.race([taken, answered]);
+  }
+
+  /**
+   * The event stream says when the hub has stored a line, but it may be away just then, as it always is
+   * with the app closed. So the hub is asked too, ever less often, until the line is there or answered.
+   */
+  private async askTaken(hub: Hub, post: Post): Promise<void> {
+    const id = post.line.clientId;
+    for (let wait = TAKEN_MS; ; wait = Math.min(wait * 2, TAKEN_MOST_MS)) {
+      await sleep(wait);
+      if (this.stopped || this.posts.get(id) !== post || !this.store.outbox.some((l) => l.clientId === id)) return;
+      await this.pull(hub, post.line.section).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Lines the hub took whose end was never heard here, because the app was closed or the connection broke.
+   * The hub deletes a line whose turn failed, so one it no longer has comes back to him as not sent.
+   */
+  private async askHanded(hub: Hub): Promise<void> {
+    const open = this.store.handed.filter((l) => !this.posts.has(l.clientId));
+    if (!open.length || hub.standby) return;
+    const busy = new Set((await hub.busy()).map((t) => t.conv));
+    for (const line of open) {
+      const own = this.store.messages(line.section).filter((m) => String(m.meta?.client_id) === line.clientId);
+      const said = own.find((m) => m.role === "user");
+      if (said && !own.some((m) => m.role === "assistant")) {
+        if (busy.has(convOf(line.section))) continue;
+        // A conversation deleted on the hub has nothing left to give back.
+        const now = await hub.messages(line.section, { after: said.id - 1, limit: 200 }).catch((e) => {
+          if (e instanceof HubError && e.status === 404) return null;
+          throw e;
+        });
+        if (now && !now.some((m) => String(m.meta?.client_id) === line.clientId)) {
+          await this.store.markFailed(line, S.outbox.notSent);
+          this.show(line.section);
+          continue;
+        }
+      }
+      await this.store.drop(line.clientId);
+      void this.delivered(line);
+    }
+  }
+
+  /** Puts the files of a line on the hub that are not there yet. */
+  private async pack(line: Outgoing, again = false): Promise<void> {
+    let files = line.files ?? [];
+    for (const f of files) {
+      if (f.id && f.local) this.copies.set(f.id, f.local);
+      if (f.id && !again) continue;
+      if (!f.local) throw new HubError(404, S.outbox.fileGone);
+      const kept = await this.uploadKept(f.local, f.name, f.media_type);
+      files = files.map((x) => (x.local === f.local ? { ...kept, local: f.local } : x));
+      await this.store.setFiles(line.clientId, files);
+    }
+  }
+
+  /**
+   * The send is dropped as soon as that hub is known to be gone (its stream died, no hub answered, or
+   * a reconnect), even when the connection itself never says so; the client id makes sending it again safe.
+   */
+  private async chat(hub: Hub, post: Post): Promise<ChatReply> {
+    const { abort } = post;
     const gone = new Promise<never>((_, reject) => abort.signal.addEventListener("abort", () => reject(new HubError(0, "the hub went away")), { once: true }));
-    const sent = hub.chat(line.section, line.text, line.clientId, this.o.source, line.files?.map((f) => f.id), line.where, abort.signal, line.reply?.id);
-    return Promise.race([sent, gone]).finally(() => {
-      if (this.inflight === abort) this.inflight = null;
-    });
+    const send = () => {
+      const l = post.line;
+      return Promise.race([hub.chat(l.section, l.text, l.clientId, this.o.source, l.files?.map((f) => f.id), l.where, abort.signal, l.reply?.id, this.readsAloud(), l.agent), gone]);
+    };
+    try {
+      return await send();
+    } catch (error) {
+      // The hub lets files go after a while, and another hub never had them: they go up again from the copies.
+      const lost = error instanceof HubError && error.status === 404 && error.message.startsWith("no such file");
+      if (!lost || post.gone || !post.line.files?.every((f) => f.local)) throw error;
+      await Promise.race([this.pack(post.line, true), gone]);
+      post.line = this.store.outbox.find((l) => l.clientId === post.line.clientId) ?? post.line;
+      return send();
+    }
+  }
+
+  private settle(post: Post, outcome: "taken" | Verdict) {
+    const { line } = post;
+    if (this.posts.get(line.clientId) === post) {
+      this.posts.delete(line.clientId);
+      this.set({ sending: [...this.posts.keys()].pop() ?? null });
+      // A line that only has to wait may still be running on the hub: its turn stays until the stream says it ended.
+      if (outcome !== "wait" && ![...this.posts.values()].some((p) => p.line.section === line.section)) this.setTurn(line.section, null);
+      this.show(line.section);
+      this.settleAloud();
+    }
+    if (outcome === "taken" && !post.gone && !this.store.handed.some((l) => l.clientId === line.clientId)) void this.delivered(line);
+    this.tellLater();
+    this.saveSoon();
+  }
+
+  /** Gives up on the send that is running, whatever it waits for, so the next one starts clean. */
+  private restartSends() {
+    this.flushRun += 1;
+    this.flushing = false;
+    this.dropInflight();
   }
 
   private dropInflight() {
-    this.inflight?.abort();
-    this.inflight = null;
+    const dropped = [...this.posts.values()];
+    this.posts.clear();
+    for (const p of dropped) p.abort.abort();
+    if (dropped.length) this.set({ sending: null });
+    for (const p of dropped) this.show(p.line.section);
+    for (const u of this.uploads.values()) u.abort.abort();
+    this.uploads.clear();
+  }
+
+  /** Lets the device know when lines start to wait and when the last one went. */
+  private tellLater() {
+    if (this.delivering) return;
+    const waiting = this.state.link !== "refused" && Boolean(this.store?.outbox.some((l) => l.state === "queued"));
+    if (waiting === this.told) return;
+    this.told = waiting;
+    this.o.later(waiting);
+  }
+
+  /**
+   * Sends what waits with no screen open, for the device to call while the app is closed. False when
+   * something still waits that a later call could send.
+   */
+  async deliver(limitMs = DELIVER_MS): Promise<boolean> {
+    const run = this.sendClosed(limitMs);
+    this.delivery = run;
+    const all = await run;
+    // The device may ask again before the last time ended: both then end with the newer answer.
+    return this.delivery === run ? all : this.delivery;
+  }
+
+  private async sendClosed(limitMs: number): Promise<boolean> {
+    this.delivering += 1;
+    let all = false;
+    try {
+      await this.start();
+      await this.opened;
+      return (all = await this.sendWaiting(limitMs));
+    } finally {
+      this.delivering -= 1;
+      if (!this.delivering) {
+        this.told = !all;
+        this.tellLater();
+      }
+    }
+  }
+
+  private async sendWaiting(limitMs: number): Promise<boolean> {
+    const end = Date.now() + limitMs;
+    const stuck = this.flushing ? this.flushRun : null;
+    const stuckAt = Date.now() + this.o.stuckMs;
+    const waiting = () => this.store.outbox.some((l) => l.state === "queued");
+    while (waiting() && Date.now() < end && !this.stopped) {
+      if (!this.token || this.state.link === "refused") return true;
+      if (!this.foreground && !this.flushing) {
+        const hub = await this.pick();
+        if (!hub) return false;
+        if (!this.foreground && !this.flushing) {
+          this.hub = hub;
+          await Promise.race([this.flushOutbox(), sleep(end - Date.now())]);
+          if (waiting()) return (this.state.link as LinkState) === "refused";
+        }
+      } else {
+        await sleep(Math.min(TAKEN_MS, this.o.stuckMs));
+        if (!this.foreground && this.flushing && this.flushRun === stuck && Date.now() > stuckAt) this.restartSends();
+      }
+    }
+    await this.store.save();
+    return !waiting();
   }
 
   /** A line that could not get through goes again soon, sooner after a short outage like a restart. */
@@ -956,8 +1851,40 @@ export class Engine {
    */
   private forgetLive() {
     const turns: Record<string, Turn> = {};
-    for (const l of this.store?.outbox ?? []) if (l.clientId === this.state.sending && this.state.turns[l.section]) turns[l.section] = this.state.turns[l.section];
+    for (const l of this.store?.outbox ?? []) if (this.posts.has(l.clientId) && this.state.turns[l.section]) turns[l.section] = this.state.turns[l.section];
     if (this.state.busy.length || Object.keys(this.state.turns).length !== Object.keys(turns).length) this.set({ busy: [], turns });
+    for (const id of [...this.live.keys()]) this.dropLive(id);
+  }
+
+  /** Words he is saying right now. They are only ever shown: no store, no outbox. */
+  private hearLive(e: LiveWords) {
+    if (typeof e.id !== "string" || typeof e.text !== "string") return;
+    if (e.state === "gone" || !e.text) return this.dropLive(e.id);
+    const was = this.live.get(e.id);
+    if (was) clearTimeout(was.timer);
+    const ttl = typeof e.ttl_s === "number" && e.ttl_s > 0 ? e.ttl_s : 6;
+    this.live.set(e.id, { words: e, timer: setTimeout(() => this.dropLive(e.id), ttl * 1000) });
+    this.showLive(e);
+  }
+
+  /** The practice has these answers in its own lines now, so they are no longer his live words. Null when no practice is on. */
+  heardLive(ids: (string | null)[] | null) {
+    for (const [id, { words }] of [...this.live]) if (words.section === PRACTICE && (!ids || ids.includes(id))) this.dropLive(id);
+  }
+
+  private dropLive(id: string) {
+    const was = this.live.get(id);
+    if (!was) return;
+    clearTimeout(was.timer);
+    this.live.delete(id);
+    this.showLive(was.words);
+  }
+
+  private showLive(e: LiveWords) {
+    if (e.section === PRACTICE) {
+      const now = [...this.live.values()].map((l) => l.words).filter((w) => w.section === PRACTICE);
+      this.set({ practiceLive: now[now.length - 1] ?? null });
+    } else if (this.store) this.show(e.section);
   }
 
   private onEvent(hub: Hub, event: HubEvent) {
@@ -966,9 +1893,24 @@ export class Engine {
       case "message":
         if (section) void this.pull(hub, section).catch(() => undefined);
         break;
+      case "voiced": {
+        // The desk says which voice spoke a reply after the reply itself is stored.
+        const e = event as { id?: unknown; voice?: Voice | null };
+        const held = section ? this.store.messages(section).find((m) => m.id === e.id) : undefined;
+        if (!section || !held) break;
+        this.store.addMessages(section, [{ ...held, voice: e.voice ?? null }]);
+        this.show(section);
+        this.saveSoon();
+        break;
+      }
       case "restarting": {
         const reason = (event as { reason?: unknown }).reason;
         this.watch((w) => restarting(w, typeof reason === "string" ? reason : "", Date.now()));
+        break;
+      }
+      case "read": {
+        const id = (event as { id?: unknown }).id;
+        if (section && typeof id === "number") this.readElsewhere(section, id);
         break;
       }
       case "sections":
@@ -988,7 +1930,9 @@ export class Engine {
           });
         } else {
           this.setTurn(section, null);
-          void this.pull(hub, section).catch(() => undefined);
+          void this.pull(hub, section)
+            .then(() => this.askHanded(hub))
+            .catch(() => undefined);
         }
         break;
       }
@@ -1000,8 +1944,14 @@ export class Engine {
         const rest = this.store.questions.filter((x) => x.id !== q.id);
         this.store.setQuestions(answerable(asked) ? [asked, ...rest] : rest);
         this.set({ questions: this.store.questions.filter(answerable) });
+        if (asked.state === "answered" || asked.state === "cancelled" || asked.state === "expired") this.unneed(asked.id);
         if (asked.section) this.show(asked.section);
         this.saveSoon();
+        break;
+      }
+      case "needs": {
+        const needs = (event as { needs?: unknown }).needs;
+        if (Array.isArray(needs)) this.takeNeeds(needs as Need[]);
         break;
       }
       case "task": {
@@ -1025,6 +1975,12 @@ export class Engine {
         if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
         break;
       }
+      case "live_words":
+        this.hearLive(event as LiveWords);
+        break;
+      case "coach":
+        this.set({ practiceTick: this.state.practiceTick + 1 });
+        break;
       case "claude_auth": {
         const needed = (event as { needed?: unknown }).needed;
         if (typeof needed === "boolean") this.set({ claude: { ...(this.state.claude ?? { since: null, token: false, signing_in: false, url: "" }), needed } });
@@ -1060,12 +2016,18 @@ export class Engine {
   private showAll() {
     const ids = new Set([...this.store.sections.map((s) => s.id), ...this.store.outbox.map((l) => l.section), MAIN]);
     const conversations: Record<string, Shown[]> = {};
-    for (const id of ids) conversations[id] = this.lines(id);
-    this.set({ conversations });
+    for (const id of ids) {
+      this.takeIn(id);
+      conversations[id] = this.lines(id);
+    }
+    this.set({ conversations, unread: this.unread() });
+    for (const id of ids) this.see(id);
   }
 
   private show(section: string) {
-    this.set({ conversations: { ...this.state.conversations, [section]: this.lines(section) } });
+    this.takeIn(section);
+    this.set({ conversations: { ...this.state.conversations, [section]: this.lines(section) }, unread: this.unread() });
+    this.see(section);
   }
 
   /** A section's messages, minus the ones a later edit replaced, then his lines still waiting. */
@@ -1075,13 +2037,25 @@ export class Engine {
       const meta = m.meta ?? null;
       if (meta?.superseded_by != null) continue;
       const clientId = meta?.client_id != null ? String(meta.client_id) : null;
+      const his = clientId != null && m.role === "user";
       const persona = typeof m.persona === "string" && m.persona ? m.persona : typeof meta?.persona === "string" ? meta.persona : null;
-      out.push({ key: `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null });
+      const spoken = clientId != null ? this.live.get(clientId) : undefined;
+      if (spoken) {
+        clearTimeout(spoken.timer);
+        this.live.delete(clientId!);
+        this.wasLive.add(clientId!);
+      }
+      out.push({ key: his && this.wasLive.has(clientId) ? `w${clientId}` : his && this.mine.has(clientId) ? `o${clientId}` : `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null });
     }
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
-      const state = l.state === "failed" ? "failed" : this.state.sending === l.clientId ? "sending" : "queued";
-      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error });
+      this.mine.add(l.clientId);
+      const state = l.state === "failed" ? "failed" : this.posts.has(l.clientId) ? "sending" : "queued";
+      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error, held: this.holds(this.hub, l) });
+    }
+    for (const { words: w } of this.live.values()) {
+      if (w.section !== section) continue;
+      out.push({ key: `w${w.id}`, id: null, role: "user", text: w.text, ts: w.since, meta: null, persona: w.persona || null, state: "live", clientId: w.id, error: null });
     }
     return out;
   }

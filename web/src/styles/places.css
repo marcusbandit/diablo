@@ -1,0 +1,434 @@
+.card.places .cardbody {
+  padding: 0;
+}
+
+.placesbody {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.placestitle {
+  margin: 0;
+  padding: 2px 2px 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.3px;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.placesbody.narrow .placestitle {
+  font-size: 17px;
+}
+
+.placesgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.placesbody.wide .placesgrid {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+
+.placemap {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: strict;
+  outline-offset: 2px;
+}
+
+:root[data-theme="light"] .placemap {
+  background: var(--invert-bg);
+}
+
+.placemap.dragging {
+  cursor: grabbing;
+}
+
+.placetiles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.placetiles img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  opacity: 0;
+  transition: opacity 0.18s linear;
+}
+
+.placetiles img.on {
+  opacity: 1;
+}
+
+.placetiles img.gone {
+  visibility: hidden;
+}
+
+.placepin,
+.placehere {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+}
+
+.placepin {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--nod-radius-full);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 70%, transparent);
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 12px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--nod-canvas) 80%, transparent);
+  cursor: pointer;
+  transition: background-color var(--sweep-fast) linear, border-color var(--sweep-fast) linear;
+}
+
+.placepin span {
+  transition: transform var(--sweep-fast) ease-out;
+}
+
+.placepin:hover,
+.placepin.near {
+  background: var(--press);
+  border-color: var(--ink);
+}
+
+.placepin.on {
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-color: var(--attention);
+  background: var(--attention);
+  color: var(--attention-ink);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--attention) 28%, transparent),
+    0 2px 8px color-mix(in srgb, var(--nod-canvas) 80%, transparent);
+}
+
+.placepin:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.placehere {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: var(--nod-radius-full);
+  background: var(--listening);
+  border: 2px solid var(--ink);
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--listening) 26%, transparent),
+    0 0 18px 8px color-mix(in srgb, var(--listening) 22%, transparent);
+  pointer-events: auto;
+}
+
+.placectl {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--nod-radius-md);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--nod-canvas) 70%, transparent);
+  overflow: hidden;
+}
+
+.placectl button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.placectl button + button {
+  border-top: 1px solid var(--line);
+}
+
+.placectl button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.placectl button:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.placectl button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.placecredit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 1px 6px;
+  border-top-left-radius: 6px;
+  background: color-mix(in srgb, var(--nod-canvas) 70%, transparent);
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.5;
+  cursor: auto;
+}
+
+.placecredit a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.placecredit a:hover {
+  color: var(--muted);
+}
+
+.placelist {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.placesbody.wide .placelist {
+  height: var(--placemap-h);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.placesbody.narrow .placelist {
+  flex-direction: row;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 0;
+  padding-bottom: 6px;
+}
+
+.placesbody.narrow .placelist > .placecard {
+  flex: 0 0 80%;
+  scroll-snap-align: start;
+}
+
+.placesbody.narrow .placelist.single > .placecard {
+  flex-basis: 100%;
+}
+
+.placesbody.plain .placelist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+
+.placecard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+  box-shadow: inset 0 0 0 1.5px transparent;
+  cursor: pointer;
+  transition: box-shadow var(--sweep-fast) linear;
+}
+
+.placecard:hover {
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+.placecard.on {
+  box-shadow: inset 0 0 0 1.5px var(--attention);
+}
+
+.placetop {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.placehead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.placehead:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.placeno {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--nod-radius-full);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 70%, transparent);
+  background: var(--surface);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.placecard.on .placeno {
+  border-color: var(--attention);
+  background: var(--attention);
+  color: var(--attention-ink);
+}
+
+.placecard.nopin .placeno {
+  border-style: dashed;
+  background: none;
+  color: var(--muted);
+}
+
+.placename {
+  min-width: 0;
+  padding-top: 1px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
+.placekind {
+  display: inline-block;
+  max-width: 100%;
+  margin-left: 8px;
+  padding: 1px 8px;
+  vertical-align: top;
+  margin-top: 0.5px;
+  border-radius: var(--nod-radius-full);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.placenote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.placemeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 2px;
+  margin-left: -15px;
+  clip-path: inset(-4px -4px -4px 15px);
+  color: var(--faint);
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.placemeta > * {
+  position: relative;
+  min-width: 0;
+  margin-left: 15px;
+  overflow-wrap: anywhere;
+}
+
+.placemeta > span::before {
+  content: "·";
+  position: absolute;
+  left: -10px;
+  color: var(--faint);
+}
+
+.placefar {
+  color: var(--ink);
+}
+
+.placemeta > .placeweb {
+  margin-left: auto;
+  padding-left: 15px;
+  color: var(--listening);
+  text-decoration: none;
+}
+
+.placeweb:hover {
+  text-decoration: underline;
+}
+
+.placego {
+  margin-top: auto;
+  justify-content: center;
+  width: 100%;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.placego:hover:not(:disabled) {
+  background: var(--line-strong);
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .placetiles img,
+  .placepin,
+  .placepin span,
+  .placecard {
+    transition: none;
+  }
+}

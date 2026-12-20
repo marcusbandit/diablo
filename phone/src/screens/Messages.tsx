@@ -3,12 +3,12 @@ import { memo, useEffect, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Animated, Easing, FlatList, View } from "react-native";
 
 import { BlockList } from "../blocks/Blocks";
-import { Markdown } from "../md/Markdown";
+import { Markdown, RubyText } from "../md/Markdown";
 import { model, type Turn } from "../model";
 import type { Shown } from "../store/store";
-import { fonts, sp, useTheme } from "../theme";
+import { fonts, size, sp, useTheme } from "../theme";
 import { Icon } from "../ui/Icon";
-import { Button, Label, Reading } from "../ui/parts";
+import { Button, Label } from "../ui/parts";
 
 type Row = { kind: "message"; key: string; m: Shown } | { kind: "day"; key: string; label: string } | { kind: "turn"; key: string; turn: Turn };
 
@@ -53,7 +53,7 @@ const Mine = memo(function Mine({ m }: { m: Shown }) {
   return (
     <View style={{ alignItems: "flex-end", gap: sp(1), paddingLeft: sp(10) }}>
       <View style={{ backgroundColor: c.overlay, borderWidth: 1, borderColor: m.state === "failed" ? c.fail : c.line, paddingHorizontal: sp(3.5), paddingVertical: sp(2.5) }}>
-        <Reading selectable>{m.text}</Reading>
+        <RubyText selectable text={m.text} style={{ fontFamily: fonts.reading, fontSize: size.normal, lineHeight: 24, color: c.ink }} />
       </View>
       {m.state === "sent" ? (
         <Label color={c.faint}>{clock(m.ts)}</Label>

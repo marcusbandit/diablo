@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import db, settings
+from . import db, settings, voiced
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -20,6 +20,9 @@ PROBE_S = 10
 FAIL_AFTER = 6
 BACK_AFTER = 2
 SNAPSHOT_S = 60
+SNAPSHOT_CHUNK = 256 * 1024
+SIZE_HEADER = "X-Snapshot-Size"
+RESTARTING_HEADER = "X-Hub-Restarting"
 DRAIN_WAIT_S = 600
 ID_GAP = 1_000_000
 RECAP_MESSAGES = 6
@@ -32,8 +35,11 @@ WRITABLE = {
     ("POST", "/v1/messages"),
     ("POST", "/v1/act"),
     ("POST", "/v1/speech"),
+    ("POST", "/v1/feeling"),
     ("POST", "/v1/resolve"),
     ("POST", "/v1/phone/report"),
+    ("POST", "/v1/japanese/words"),
+    ("POST", "/v1/japanese/word"),
 }
 ALWAYS_OPEN = {"/v1/standby/status"}
 
@@ -132,10 +138,21 @@ def etag():
     return '"' + ".".join(parts) + '"'
 
 
-def snapshot():
+def snapshot(stop=None):
     target = os.path.join(tempfile.gettempdir(), f"diablo-snapshot-{uuid.uuid4().hex}.db")
-    db.snapshot_to(target)
+    try:
+        db.snapshot_to(target, stop)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(target)
+        raise
     return target
+
+
+async def snapshot_chunks(path):
+    with open(path, "rb") as handle:
+        while chunk := await asyncio.to_thread(handle.read, SNAPSHOT_CHUNK):
+            yield chunk
 
 
 def _line(message):
@@ -172,7 +189,10 @@ def clean_replay(messages, facts):
             raise ValueError(f"message {m['id']}: ts and source are required")
         if m.get("meta") is not None and not isinstance(m["meta"], dict):
             raise ValueError(f"message {m['id']}: meta must be an object")
-        rows.append({k: m.get(k) for k in ("id", "ts", "source", "role", "text", "meta")})
+        if m.get("expressive") is not None and not isinstance(m["expressive"], str):
+            raise ValueError(f"message {m['id']}: expressive must be text")
+        rows.append({**{k: m.get(k) for k in ("id", "ts", "source", "role", "text", "meta", "expressive")},
+                     "voiced": voiced.clean(m.get("voiced")) or None})
     for f in facts:
         if not isinstance(f, dict) or not isinstance(f.get("text"), str) or not isinstance(f.get("ts"), (int, float)):
             raise ValueError("each fact needs ts and text")
@@ -261,20 +281,36 @@ async def pull(client, force=False):
     headers = _headers()
     if _state.get("etag") and not force:
         headers["If-None-Match"] = _state["etag"]
-    response = await client.get(primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60)
-    if response.status_code == 304:
-        return False
-    response.raise_for_status()
     incoming = db.path() + ".incoming"
-    with open(incoming, "wb") as handle:
-        handle.write(response.content)
+    written = 0
+    async with client.stream("GET", primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60) as response:
+        if response.status_code == 304:
+            return False
+        if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
+            logger.info("the primary is restarting, the snapshot waits for the next pull")
+            return False
+        response.raise_for_status()
+        expected = response.headers.get(SIZE_HEADER)
+        etag = response.headers.get("etag")
+        try:
+            with open(incoming, "wb") as handle:
+                async for chunk in response.aiter_bytes(1 << 20):
+                    handle.write(chunk)
+                    written += len(chunk)
+        except BaseException:
+            if os.path.exists(incoming):
+                os.unlink(incoming)
+            raise
+    if expected is not None and written != int(expected):
+        os.unlink(incoming)
+        raise ValueError(f"snapshot cut short, {written} of {expected} bytes")
     try:
         await asyncio.to_thread(_verify, incoming)
     except (sqlite3.Error, ValueError):
         os.unlink(incoming)
         raise
     await asyncio.to_thread(db.swap_in, incoming)
-    _state.update(etag=response.headers.get("etag"), snapshot_at=time.time())
+    _state.update(etag=etag, snapshot_at=time.time())
     _save()
     return True
 

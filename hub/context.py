@@ -258,19 +258,22 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
     limit = int(limit or _setting("context.recap_turns", RECAP_TURNS))
     rows = db.get_messages(RECAP_SCAN) if rows is None else rows
     rows = sorted(rows, key=lambda m: (m["ts"] or 0, m["id"]))
-    found, waiting = [], {}
+    found, waiting, joined = [], {}, []
     for message in rows:
         meta = message["meta"] or {}
         if message["role"] == "user":
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"),
-                    "said": message["text"], "reply": None, "did": "", "backend": "",
+                    "said": message["text"], "reply": None, "did": str(meta.get("did") or ""), "backend": "",
                     "threads": list(meta.get("threads") or []), "ids": [message["id"]],
                     "persona": personas.of(meta.get("persona"))}
             linked = meta.get("reply_to")
             if isinstance(linked, dict) and linked.get("id") is not None:
                 turn["replying"] = linked
             found.append(turn)
-            waiting.setdefault(_pair_key(message), []).append(turn)
+            if meta.get("answered_by") is not None:
+                joined.append((turn, meta["answered_by"]))
+            else:
+                waiting.setdefault(_pair_key(message), []).append(turn)
             continue
         queue = None if meta.get("pushed") else waiting.get(_pair_key(message))
         turn = queue.pop(0) if queue else None
@@ -280,10 +283,18 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             found.append(turn)
         turn.update(reply=message["text"], did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
                     persona=personas.valid(meta.get("persona")) or turn.get("persona") or personas.DIABLO)
+        if isinstance(meta.get("cut_off"), dict):
+            turn["cut"] = meta["cut_off"]
         turn["ids"].append(message["id"])
         for thread in meta.get("threads") or []:
             if thread not in turn["threads"]:
                 turn["threads"].append(thread)
+    for turn, reply_id in joined:
+        whole = next((t for t in found if reply_id in t["ids"] and t["said"] is not None and t is not turn), None)
+        if whole is not None:
+            whole["said"] += f" (then, before you had answered: {turn['said']})"
+            whole["ids"] += turn["ids"]
+            found.remove(turn)
     wanted = _words(skip)
     if wanted:
         for i in range(len(found) - 1, -1, -1):
@@ -329,6 +340,7 @@ def _origin(turn):
 
 
 REPLY_CLIP = 80
+CUT_CLIP = 200
 
 
 def _quoted_by(linked, me):
@@ -351,17 +363,29 @@ def _turn_line(turn, full, limits=None, me=None):
         parts.append(f"replying to {_quoted_by(linked, me)} \"{_clip(linked.get('excerpt') or '', REPLY_CLIP)}\"")
     if turn["said"] is not None:
         parts.append(f"he said \"{_clip(turn['said'], said_limit)}\"")
+    did = turn.get("did") or ""
     if turn["reply"] is None:
-        parts.append("no answer is recorded yet")
+        if not did:
+            parts.append("no answer is recorded yet")
     else:
         theirs = me is not None and turn.get("persona", personas.DIABLO) != personas.of(me)
         name = personas.name(turn.get("persona")) if theirs else "you"
         who = f"{name} said" if turn["said"] is not None else f"{name} told him"
         parts.append(f"{who} \"{_clip(turn['reply'], reply_limit)}\"")
-    did = turn.get("did") or ""
     if did and did.lower().rstrip(".") not in (turn["reply"] or "").lower():
         parts.append(f"done: {_clip(did, did_limit)}")
+    if turn.get("cut") and turn["reply"] is not None:
+        parts.append(cut_words(turn["cut"], CUT_CLIP if full else reply_limit))
     return f"- {age_words(turn['age'])}, {_origin(turn)}: " + "; ".join(parts)
+
+
+def cut_words(cut, limit=CUT_CLIP):
+    """What a bracket says about a spoken reply Marcus stopped mid way (hub/cutoffs.py)."""
+    heard = " ".join(cut.get("heard") or [])
+    stopped = str(cut.get("cut_in") or "")
+    said = f"he heard only \"{_clip(heard, limit)}\"" if heard else "he heard almost none of it"
+    during = f", and stopped it during \"{_clip(stopped, limit)}\"" if stopped else ""
+    return f"he cut this reply off aloud: {said}{during}; he never heard the rest"
 
 
 def recap(now=None, skip=None, limit=None, max_chars=None, threads=None, keep_last=2):

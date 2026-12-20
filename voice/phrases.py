@@ -6,10 +6,12 @@ fetched once per voice and kept on disk. A new voice id on the hub gets its own
 folder, so switching voices regenerates the set instead of playing the old one.
 """
 
+import contextlib
 import json
 import os
 import random
 import re
+import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import httpx
 
-from hub import personas
+from hub import fishaudio, personas, voices
 
 ROOT = Path.home() / ".local/share/diablo/phrases"
 
@@ -122,17 +124,31 @@ def _file(voice_id, index, bank="ack"):
     return bank_dir(voice_id) / f"{bank}-{index:02d}.wav"
 
 
+def _active(cfg):
+    """(provider, folder name) of the voice the bank is made in: the first set up cloud voice of
+    tts.order. Fish voices get a fish- prefix and their pace and loudness, so a switch of either
+    never mixes two deliveries in one folder."""
+    name = voices.cloud(cfg.get)
+    voice_id = voices.voice_id(cfg.get, name) if name else ""
+    if not voice_id:
+        return None, ""
+    if name != "fish":
+        return name, voice_id
+    folder = f"fish-{voice_id}-{fishaudio.speed(cfg.get):g}x"
+    loud = fishaudio.volume(cfg.get)
+    return name, folder + (f"{loud:+g}db" if loud else "")
+
+
 def _enabled(cfg):
-    voice_id = str(cfg.get("tts_voice_id") or "").strip()
-    provider = str(cfg.get("tts_provider") or "none")
-    return voice_id if voice_id and provider != "none" else ""
+    return _active(cfg)[1]
 
 
 def ensure(cfg, speaker, log=None):
     """Fetch any missing line for the current voice. Returns how many were fetched."""
-    voice_id = _enabled(cfg)
+    provider, voice_id = _active(cfg)
     if not voice_id:
         return 0
+    one = getattr(speaker, "_cloud_one", None)
     folder = bank_dir(voice_id)
     folder.mkdir(parents=True, exist_ok=True)
     fetched = 0
@@ -142,10 +158,10 @@ def ensure(cfg, speaker, log=None):
             if target.exists():
                 continue
             try:
-                wav = speaker._cloud_wav(text, cfg)
-            except (httpx.HTTPError, OSError, ValueError):
+                wav = one(provider, text, cfg) if one else speaker._cloud_wav(text, cfg)
+            except (httpx.HTTPError, fishaudio.Error, OSError, ValueError):
                 continue
-            if not wav:
+            if not wav or fishaudio.free(getattr(wav, "model", None)):
                 continue
             tmp = target.with_suffix(".tmp")
             tmp.write_bytes(wav)
@@ -153,7 +169,8 @@ def ensure(cfg, speaker, log=None):
             fetched += 1
     manifest = {
         "voice_id": voice_id,
-        "tts_model": cfg.get("tts_model"),
+        "provider": provider,
+        "tts_model": fishaudio.model(cfg.get) if provider == "fish" else cfg.get("tts_model"),
         "name": cfg.get("tts_voice_name") or "",
         "lines": ACKS,
         "banks": BANKS,
@@ -164,7 +181,22 @@ def ensure(cfg, speaker, log=None):
     os.replace(tmp, folder / "voice.json")
     if fetched and log:
         log.info("cached %d acknowledgements for voice %s", fetched, voice_id)
+    if provider == "fish" and all(_file(voice_id, i, bank).exists()
+                                  for bank, lines in BANKS.items() for i in range(len(lines))):
+        _prune(voice_id, voices.voice_id(cfg.get, "fish"), log)
     return fetched
+
+
+def _prune(keep, fish_voice, log=None):
+    """Once a Fish bank is complete, the same voice's banks at other paces go: a pace change would
+    otherwise leave a whole bank behind each time."""
+    for folder in ROOT.glob(f"fish-{fish_voice}*"):
+        name = folder.name
+        if name == keep or not folder.is_dir() or not (name == f"fish-{fish_voice}" or name.startswith(f"fish-{fish_voice}-")):
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        if log:
+            log.info("dropped the old bank %s", name)
 
 
 def pick(cfg, bank="ack"):
@@ -231,8 +263,9 @@ def watch(live_settings_fn, speaker, log, sleep=time.sleep, stop=None):
     while True:
         try:
             live = live_settings_fn()
-            for persona in personas.PERSONAS:
-                ensure(personas.voiced(live, persona), speaker, log)
+            with getattr(speaker, "in_advance", contextlib.nullcontext)():
+                for persona in personas.PERSONAS:
+                    ensure(personas.voiced(live, persona), speaker, log)
         except Exception:
             log.exception("phrase bank refresh failed")
         if stop is not None and stop.is_set():

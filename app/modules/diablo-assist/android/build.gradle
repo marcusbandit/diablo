@@ -27,6 +27,35 @@ project.copy {
       }
     }
   }
+  // The whole drawings he shows instead of the assembled face: asleep, while he rests.
+  ["asleep"].each { look ->
+    from("${repo}/assets/faces/${look}") {
+      include "*.png"
+      into "drawable-nodpi"
+      rename { name -> "diablo_face_${look}_${name}" }
+    }
+  }
+  // The drawn heads of Diablo and Milim: the parts of every drawing, and the two files that say which
+  // parts make a face and when each is worn, shared with the desktop orb.
+  ["diablo", "milim"].each { who ->
+    file("${repo}/assets/faces/${who}").eachDir { part ->
+      from(part) {
+        include "*.png"
+        into "drawable-nodpi"
+        rename { name -> "diablo_head_${who}_${part.name}_${name.replace('-', '_')}" }
+      }
+    }
+    from("${repo}/assets/faces/${who}") {
+      include "*.png"
+      into "drawable-nodpi"
+      rename { name -> "diablo_head_${who}_${name}" }
+    }
+    from("${repo}/assets/faces/${who}") {
+      include "faces.json", "moments.json"
+      into "raw"
+      rename { name -> "diablo_head_${who}_${name}" }
+    }
+  }
   from("${repo}/app/assets/fonts") {
     include "BricolageGrotesque-Regular.ttf", "BricolageGrotesque-Medium.ttf"
     into "font"
@@ -53,5 +82,9 @@ android {
 dependencies {
   // Runs the desk's wake word models (openWakeWord features and his trained names) on the phone.
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
+  // His words in practice as he says them, from Google's speech model on the phone (PhoneModel.kt).
+  implementation 'com.google.mlkit:genai-speech-recognition:1.0.0-beta1'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
   testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
 }

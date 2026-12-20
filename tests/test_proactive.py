@@ -307,6 +307,18 @@ class ServerCase(LoopBase):
         ask.assert_not_called()
         self.assertEqual(questions.get(offer["id"])["state"], "answered")
 
+    def test_a_yes_to_the_other_one_leaves_the_offer_open(self):
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        ask = mock.AsyncMock(return_value=brains.Turn(text="On the list.", backend="claude"))
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
+                mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            for who, state in (("milim", "pending"), ("diablo", "answered")):
+                response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "voice", "persona": who})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(questions.get(offer["id"])["state"], state)
+        ask.assert_called_once()
+
     def test_a_line_that_is_not_an_answer_goes_to_the_brain(self):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
@@ -339,7 +351,9 @@ class ServerCase(LoopBase):
             response = self.client.post(f"/v1/questions/{offer['id']}/answer", headers=HEADERS,
                                         json={"choices": [1], "source": "desktop"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["reply"], proactive.GOALS["music"].declined)
+        self.assertEqual((response.json()["reply"], response.json()["quiet"]), ("", True))
+        self.assertEqual([m for m in db.messages_since(0) if m["role"] == "user"], [])
+        self.assertIn("declined_at", json.loads(self.state.read_text())["goals"]["music"])
 
     def test_settings_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()
@@ -389,15 +403,21 @@ class QuietProbeCase(unittest.TestCase):
                 return None
             return "ok\n"
 
-        # Never a real launch: a second Spotify raises the running one over his work (2026-12-09).
         with mock.patch.object(quiet, "run", side_effect=run) as ran, \
+                mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch, \
+                mock.patch("voice.window.find", return_value=(None, "")), \
+                mock.patch("voice.desktop.press_key", return_value="ok") as press, \
                 mock.patch.object(quiet.subprocess, "Popen") as popen:
             out = quiet.play(sleep=lambda s: None, clock=lambda: next(clock))
         self.assertEqual(out, {"ok": False, "why": "Spotify has nothing to play"})
-        self.assertIn(["hyprctl", "-i", "0", "dispatch", "exec", "spotify"], [c.args[0] for c in ran.call_args_list])
+        launch.assert_called_once_with("Spotify")
+        press.assert_called_with("playpause")
+        self.assertFalse(any("dispatch" in c.args[0] for c in ran.call_args_list))
         popen.assert_not_called()
         answers.update(players=[{"spotify": "Paused"}], status="Playing")
-        with mock.patch.object(quiet, "run", side_effect=run):
+        with mock.patch.object(quiet, "run", side_effect=run), \
+                mock.patch("voice.window.find", return_value=(None, "")), \
+                mock.patch("voice.desktop.press_key", return_value="ok"):
             self.assertEqual(quiet.play(sleep=lambda s: None, clock=lambda: next(clock)), {"ok": True, "how": "resumed"})
 
     def test_a_running_spotify_is_waited_for_and_never_launched_again(self):
@@ -423,9 +443,13 @@ class QuietProbeCase(unittest.TestCase):
                 return "ok\n"
 
             with self.subTest(name), mock.patch.object(quiet, "run", side_effect=run) as ran, \
+                    mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch, \
+                    mock.patch("voice.window.find", return_value=(None, "")), \
+                    mock.patch("voice.desktop.press_key", return_value="ok"), \
                     mock.patch.object(quiet.subprocess, "Popen") as popen:
                 self.assertEqual(quiet.play(sleep=lambda s: None, clock=iter(range(100)).__next__),
                                  {"ok": True, "how": "resumed"})
+            launch.assert_not_called()
             self.assertFalse(any("exec" in c.args[0] for c in ran.call_args_list))
             popen.assert_not_called()
 
@@ -457,6 +481,12 @@ class EarsSayCase(unittest.TestCase):
         got = []
         status, body = self.controller(lambda text: (got.append(text), (True, ""))[1]).say({"text": "  Quiet in here?  "})
         self.assertEqual((status, body, got), (200, {"ok": True}, ["Quiet in here?"]))
+
+    def test_a_key_is_handed_on(self):
+        got = []
+        controller = self.controller(lambda text, key=None: (got.append(key), (True, ""))[1])
+        controller.say({"text": "Stretch.", "key": "remind-task-1-2-3"})
+        self.assertEqual(got, ["remind-task-1-2-3"])
 
     def test_a_line_without_ask_is_handed_on_without_the_question_window(self):
         got = []

@@ -104,9 +104,10 @@ def _heal(error_text, cfg, signature):
     smoke = subprocess.run(
         [
             str(PROJECT / ".venv-voice/bin/python"), "-c",
-            "import voice.capture, voice.gate, voice.tts, voice.agent, voice.commands, voice.jevfast, "
+            "import voice.capture, voice.gate, voice.tts, voice.echo, voice.agent, voice.commands, voice.jevfast, "
             "voice.quick, voice.presence, voice.captions, voice.recordings, voice.feedback, voice.timeline, voice.playback, voice.lipsync, voice.burst, voice.window, voice.duck, "
-            "voice.hands, voice.quiet, voice.workcard, voice.hubaway",
+            "voice.hands, voice.quiet, voice.workcard, voice.hubaway, voice.kokoro, voice.wakeclips, voice.nearmiss, voice.visuals, "
+            "voice.live, voice.livedesk, voice.liveaudit, voice.liveclauses, voice.liveplan, voice.livequeue, voice.liverules, voice.clap, voice.shortcuts, voice.onair",
         ],
         capture_output=True, cwd=PROJECT,
     )

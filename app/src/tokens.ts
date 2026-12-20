@@ -40,12 +40,19 @@ export const color = {
 export const state = {
   resting: "#545d67",
   listening: "#7fb3d4",
-  thinking: "#e8975f",
+  thinking: "#e0915a",
   speaking: "#6fc49a",
   trouble: "#f29ba8",
 } as const;
 
 export type State = keyof typeof state;
+
+/** How well he has a Japanese word, as he names it. */
+export const learned = {
+  green: state.speaking,
+  yellow: "#e6c55c",
+  red: state.trouble,
+} as const;
 
 /**
  * Training groups in the workout charts, in this fixed order: the dataviz reference palette's
@@ -57,6 +64,39 @@ export const group = {
   pull: "#00a888",
   legs: "#d28e05",
   core: "#9887ef",
+} as const;
+
+/** The three macros in the Meals room's day bar, from the same checked steps as the training groups. */
+export const macro = {
+  protein_g: group.push,
+  carbs_g: group.legs,
+  fat_g: group.core,
+} as const;
+
+/**
+ * Each paid service in the usage chart, its colour wherever it shows. The same checked steps as the
+ * training groups with the palette's orange and magenta, in the order its validator passed them;
+ * the desktop launcher uses the same hues. Only dots and lines wear them.
+ */
+export const service: Record<string, string> = {
+  openrouter: group.push,
+  claude: "#e76624",
+  fish: group.pull,
+  groq: group.legs,
+  cartesia: "#e24d8b",
+  fireworks: group.core,
+};
+
+/** A day's share of a limit that is overrun, a step darker for each whole day over: banditshell's tones. */
+export const overuse = ["#ef4444", "#c42828", "#961818", "#6e0f0f", "#4d0909", "#330505"] as const;
+
+/**
+ * Eaten minus burned, on either side of zero: a cool and a warm step checked against raised with the
+ * dataviz validator, neither of them a macro's colour. Charts also say it with an arrow and a word.
+ */
+export const energy = {
+  deficit: "#2fa7b5",
+  surplus: "#e0708c",
 } as const;
 
 /** Who is speaking: each assistant's stripe and name colour in the conversation. The desktop cards
@@ -128,7 +168,7 @@ export const motion = {
 
 /** The faces he has, by state; each is a folder under assets/faces. */
 export const faceFor: Record<State, string> = {
-  resting: "resting",
+  resting: "asleep",
   listening: "listening",
   thinking: "thinking",
   speaking: "talking",

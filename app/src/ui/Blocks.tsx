@@ -12,6 +12,7 @@ import { AskRow, Chip } from "./Ask";
 import { bubble } from "./Bubble";
 import { FlightCard } from "./Flight";
 import { MailCard } from "./Mail";
+import { PlacesCard } from "./Places";
 import { Code, columns } from "./Markdown";
 import { BlockSection } from "./section";
 import { useStored } from "./Stored";
@@ -239,7 +240,7 @@ const KINDS: Record<string, (props: { b: B }) => ReactNode> = {
   diff: Diff,
   table: Table,
   list: ({ b }) => <Rows title={str(b.title)} items={arr(b.items).map((it) => ({ title: str(it.title), detail: str(it.detail), trailing: str(it.trailing), url: str(it.url) }))} />,
-  places: ({ b }) => <Rows title={str(b.title)} items={arr(b.places).map((p) => ({ title: str(p.name), detail: str(p.address) || str(p.kind_label) }))} />,
+  places: PlacesCard,
   git: ({ b }) => <Rows title={str(b.title)} items={arr(b.commits).map((c) => ({ title: str(c.text), detail: str(c.kind), trailing: str(c.rtime) }))} />,
   artifact: ({ b }) => <Rows title={[str(b.title), str(b.version)].filter(Boolean).join(" ")} items={arr<string>(b.facts).map((f) => ({ title: str(f) }))} />,
   converter: ({ b }) => <Readout b={{ kind: "readout", title: str(b.title), cells: [{ v: str(b.rate), k: `${str(b.a)} to ${str(b.b)}` }] }} />,

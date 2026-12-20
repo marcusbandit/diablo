@@ -125,6 +125,11 @@ object PhoneLink {
     } catch (_: Exception) {
       return
     }
+    if (event.optString("kind") == "question") {
+      val question = event.optJSONObject("question") ?: return
+      if (question.optString("state") !in listOf("pending", "superseded")) Reminders.drop(context, question.optString("id"))
+      return
+    }
     if (event.optString("kind") != "phone_command") return
     val id = event.optString("id").ifBlank { return }
     runs.execute { run(context, id) }
@@ -132,6 +137,11 @@ object PhoneLink {
 
   /** Commands sent while the stream was down and still waiting. */
   private fun catchUp(context: Context) {
+    try {
+      Reminders.prune(context)
+    } catch (e: Exception) {
+      Log.i(TAG, "reminder notifications not checked: ${e.message}")
+    }
     try {
       val out = JSONObject(request(context, "GET", "/v1/phone/commands"))
       val list = out.optJSONArray("commands") ?: return

@@ -17,6 +17,7 @@ With --snapshot PAGE OUT.png it renders PAGE once at 900x600 and saves a PNG, fo
 import json
 import sys
 import threading
+from pathlib import PurePath
 
 import gi
 
@@ -25,6 +26,29 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("WebKit", "6.0")
 gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Gtk4LayerShell as Layer, WebKit  # noqa: E402
+
+# What a page gets when it brings no look of its own: tables, rules, bars and ticks in the cards'
+# accents (Style.qml). Author level, since WebKit's own cell padding beats a user sheet, with
+# :where() so any rule of the page wins, and no text colours, so a page with its own background
+# stays readable.
+LOOK = """
+:where(:root) { accent-color: #a98fe0; }
+:where(li)::marker { color: #a98fe0; }
+:where(table) { border-collapse: separate; border-spacing: 0; }
+:where(th, td) { padding: 7px 14px; text-align: start; border-bottom: 1px solid rgba(127, 179, 212, 0.18); }
+:where(thead tr, tr:first-child:has(> th + th)) { background: rgba(127, 179, 212, 0.26); }
+:where(thead th, tr:first-child > th:not(:only-of-type)) { border-bottom: 2px solid #7fb3d4; }
+:where(tbody tr:nth-child(even)) { background: rgba(169, 143, 224, 0.13); }
+:where(hr) { border: 0; height: 2px; background: rgba(169, 143, 224, 0.5); }
+:where(blockquote) { border-left: 3px solid #6fc49a; padding-left: 14px; margin-left: 0; }
+"""
+
+
+def look():
+    content = WebKit.UserContentManager()
+    content.add_style_sheet(WebKit.UserStyleSheet.new(LOOK, WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserStyleLevel.AUTHOR, None, None))
+    return content
+
 
 def settings():
     s = WebKit.Settings()
@@ -36,6 +60,11 @@ def settings():
     s.set_hardware_acceleration_policy(WebKit.HardwareAccelerationPolicy.ALWAYS)
     s.set_javascript_can_open_windows_automatically(False)
     return s
+
+
+def sealed(path):
+    """A page the brain drew into a chat (voice/visuals.py) never leaves by itself: only his own click opens an address."""
+    return PurePath(path).name.startswith("visual")
 
 
 def read_page(path):
@@ -51,15 +80,15 @@ class Card:
         self.app = app
         self.window = Gtk.Window(application=app)
         Layer.init_for_window(self.window)
-        Layer.set_layer(self.window, Layer.Layer.OVERLAY)
+        Layer.set_layer(self.window, Layer.Layer.TOP)
         Layer.set_namespace(self.window, "diablo-web")
         Layer.set_anchor(self.window, Layer.Edge.TOP, True)
         Layer.set_anchor(self.window, Layer.Edge.LEFT, True)
         Layer.set_exclusive_zone(self.window, -1)
         Layer.set_keyboard_mode(self.window, Layer.KeyboardMode.ON_DEMAND)
-        self.view = WebKit.WebView(settings=settings())
+        self.view = WebKit.WebView(settings=settings(), user_content_manager=look())
         clear = Gdk.RGBA()
-        clear.parse("rgba(0,0,0,0)")
+        clear.parse("#0f1114")
         self.view.set_background_color(clear)
         self.view.set_overflow(Gtk.Overflow.HIDDEN)
         # Links open in the browser, never in the card.
@@ -74,6 +103,9 @@ class Card:
         if kind == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
             action = decision.get_navigation_action()
             uri = action.get_request().get_uri() or ""
+            if sealed(self.page) and not action.is_user_gesture() and uri.startswith(("http://", "https://")):
+                decision.ignore()
+                return True
             if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED and uri.startswith("https://"):
                 Gtk.UriLauncher.new(uri).launch(None, None, None, None)
                 decision.ignore()
@@ -136,7 +168,7 @@ def snapshot(page, out):
         Layer.init_for_window(window)
         Layer.set_layer(window, Layer.Layer.BACKGROUND)
         Layer.set_namespace(window, "diablo-web-test")
-        view = WebKit.WebView(settings=settings())
+        view = WebKit.WebView(settings=settings(), user_content_manager=look())
         view.set_size_request(900, 600)
         window.set_child(view)
         window.present()

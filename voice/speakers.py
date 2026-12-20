@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import duck, wake
+from . import duck, echo, wake
 
 log = logging.getLogger("diablo.speakers")
 
@@ -36,6 +36,10 @@ log = logging.getLogger("diablo.speakers")
 # name's own threshold (Detector.level), so one bar fits Diablo and Milim alike.
 ECHO_FACTOR = 0.5
 REOPEN_S = 30.0
+# Monitor output from PipeWire is exact digital silence when nothing is playing; skip wake-model
+# inference after SILENCE_TAIL_S (longer than the 1.3 s wake window) so silent speakers cost 0% CPU.
+SILENCE_RMS = 1e-4
+SILENCE_TAIL_S = 1.6
 
 
 def default_sink():
@@ -50,13 +54,15 @@ class Speakers:
     def __init__(self, detect=True):
         self.detect = detect and wake.trained()
         self.detector = wake.Detector() if self.detect else None
-        self.scores = collections.deque(maxlen=40)  # (time, score), about 3 s
+        self.scores = collections.deque(maxlen=125)  # (time, score), about 10 s: a near miss asks late
         self.levels = collections.deque(maxlen=250)  # (time, rms), about 20 s, a whole setup take
         self.proc = None
         self.sink = ""
         self.opened = 0.0
         self.lock = threading.Lock()
         self.running = True
+        self._sound_at = 0.0
+        self._sleeping = True
         self._open()
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -72,6 +78,7 @@ class Speakers:
             self.proc = None
             log.warning("speaker tap failed, running without it: %s", error)
             return
+        echo.REFERENCE.restart()
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         log.info("speaker tap on %s.monitor", self.sink)
 
@@ -105,28 +112,45 @@ class Speakers:
             raw = proc.stdout.read(size)
             if len(raw) < size:
                 break
-            self.feed(np.frombuffer(raw, dtype="<f4"))
+            block = np.frombuffer(raw, dtype="<f4")
+            if proc is self.proc:
+                # The reference his own voice is taken out of the mic against (voice/echo.py).
+                echo.REFERENCE.feed(block, time.monotonic())
+            self.feed(block)
 
     def feed(self, block):
         now = time.monotonic()
         rms = float(np.sqrt(np.mean(block ** 2)))
         score = None
         if self.detector is not None:
-            # Only this reader thread touches the detector, so inference runs outside the lock.
-            self.detector.feed(wake.to_int16(block))
-            score = self.detector.level
+            sound_at = getattr(self, "_sound_at", 0.0)
+            sleeping = getattr(self, "_sleeping", True)
+            if rms >= SILENCE_RMS:
+                self._sound_at = now
+                self._sleeping = False
+                # Only this reader thread touches the detector, so inference runs outside the lock.
+                self.detector.feed(wake.to_int16(block))
+                score = self.detector.level
+            elif not sleeping and now - sound_at <= SILENCE_TAIL_S:
+                self.detector.feed(wake.to_int16(block))
+                score = self.detector.level
+            else:
+                if not sleeping:
+                    self.detector.reset()
+                    self._sleeping = True
+                score = 0.0
         with self.lock:
             self.levels.append((now, rms))
             if score is not None:
                 self.scores.append((now, score))
 
-    def said_name(self, at=None, seconds=1.5):
+    def said_name(self, at=None, seconds=1.5, bar=ECHO_FACTOR):
         """True when the speakers carried something that scored as the name around `at`,
-        the mic block's own stamp, so a backed up mic queue still lines up with the tap."""
+        the mic block's own stamp, so a backed up mic queue still lines up with the tap. bar is the
+        share of the name's threshold that counts."""
         if self.detector is None:
             return False
         at = time.monotonic() if at is None else at
-        bar = ECHO_FACTOR
         with self.lock:
             return any(score >= bar for when, score in self.scores if at - seconds <= when <= at + 0.5)
 
@@ -179,6 +203,7 @@ class Hush:
 GVOICE_MEDIA = Path.home() / "Projects/voice/media.py"
 # What a hold took, so ears that die mid-turn give the sound back on their next start.
 HELD_FILE = Path.home() / ".local/state/diablo/media-held.json"
+PAUSE_DROP_FILE = Path.home() / ".local/state/diablo/pause-dropped.json"
 RECOVER_WITHIN = 600
 _gvoice = None
 
@@ -285,6 +310,7 @@ class SoundHold:
         self.ops = []
         self.hush = None
         self.taken = False
+        self.taken_at = 0.0
         self.resumes = ([], [])
         self._timer = None
 
@@ -352,6 +378,7 @@ class SoundHold:
 
     def _take(self, mode, dim_to):
         self.taken = True
+        self.taken_at = time.time()
         media = self.media
         if media is None:
             if duck.DUCK.claim() != duck.ALL and mode != "dim":
@@ -360,18 +387,22 @@ class SoundHold:
             return
         try:
             rules = rules_for(media.load_settings()["media"], mode, dim_to)
-            sources = [src for src in media.discover(names=False) if not own(src)]
+            calls = duck.DUCK.calls()
+            sources = [src for src in media.discover(names=False) if not own(src)
+                       and not calls.intersection(s.get("index") for s in src.get("streams") or [])]
             ops = media.plan(sources, rules)
             self.ops = leave_to_duck(ops, duck.DUCK.claim())
             self.resumes = paused_sound(self.ops, sources)
             if self.ops:
                 _save_held(self.ops)
-            media.apply(self.ops)
+            media.apply(others(self.ops))
+            duck.DUCK.dim(dims(self.ops))
         except Exception as error:
             log.warning("gvoice hold failed: %s", error)
             taken, self.ops = self.ops, []
             try:
-                media.undo(taken)
+                duck.DUCK.lift(dims(taken))
+                media.undo(others(taken))
             except Exception:
                 pass
             HELD_FILE.unlink(missing_ok=True)
@@ -382,22 +413,75 @@ class SoundHold:
         if self.ops:
             log.info("held %s", ", ".join(f"{op['op']} {op.get('name')}" for op in self.ops))
 
+    def drop_pause(self, player=None, persist=True):
+        """Forgets held pause ops (e.g. when the user explicitly ordered pause mid-turn) so release will not unpause."""
+        with self._lock:
+            if self.ops:
+                self.ops = [
+                    op for op in self.ops
+                    if op.get("op") != "pause" or (player and player.lower() not in str(op.get("player") or "").lower())
+                ]
+            if self.hush is not None:
+                if player:
+                    self.hush.paused = [p for p in self.hush.paused if player.lower() not in p.lower()]
+                else:
+                    self.hush.paused = []
+        if persist:
+            _write_pause_drop(player)
+
+    def _apply_external_pause_drops(self):
+        if self.taken_at <= 0:
+            return
+        drop = _read_pause_drop()
+        if not drop or float(drop.get("at") or 0) < self.taken_at:
+            return
+        self.drop_pause(drop.get("player") or None, persist=False)
+
+    def _ensure_resumed(self, players):
+        """Verifies paused MPRIS players actually resumed, retrying briefly for browser tabs like Zen."""
+        for player in players:
+            if not player:
+                continue
+            for attempt in range(2):
+                status = _playerctl("-p", player, "status").strip()
+                if status != "Paused":
+                    break
+                time.sleep(0.12)
+                _playerctl("-p", player, "play")
+                log.info("retried resume on %s (%d)", player, attempt + 1)
+
     def _give_back(self):
+        """The ops stay in self.ops until the dims are lifted, so for that whole time the duck
+        reads them as the hold's (duck.DUCK.foreign): its sweep never takes a dimmed level for a
+        stream's own, and its safety net never mistakes a live dim for one left behind."""
+        self._apply_external_pause_drops()
         hush, ops, (names, streams) = self.hush, self.ops, self.resumes
-        self.hush, self.ops, self.taken, self.resumes = None, [], False, ([], [])
-        if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
-            try:
-                duck.DUCK.before_resume(names, streams)
-            except Exception as error:
-                log.warning("giving the sound back before playing failed: %s", error)
-        if hush is not None:
-            hush.__exit__(None, None, None)
+        paused_players = list(hush.paused) if hush is not None else []
+        paused_players += [op.get("player") for op in ops if op.get("op") == "pause" and op.get("player")]
+        self.hush, self.taken, self.taken_at, self.resumes = None, False, 0.0, ([], [])
+        try:
+            if (hush is not None and hush.paused) or any(op.get("op") == "pause" for op in ops):
+                try:
+                    duck.DUCK.before_resume(names, streams)
+                except Exception as error:
+                    log.warning("giving the sound back before playing failed: %s", error)
+            if hush is not None:
+                hush.__exit__(None, None, None)
+            if ops:
+                try:
+                    duck.DUCK.lift(dims(ops))
+                except Exception as error:
+                    log.warning("giving the dims back failed: %s", error)
+        finally:
+            self.ops = []
         if ops:
             try:
-                self.media.undo(ops)
+                self.media.undo(others(ops))
             except Exception as error:
                 log.warning("gvoice release failed: %s", error)
             log.info("gave back %d", len(ops))
+        if paused_players:
+            self._ensure_resumed(paused_players)
         HELD_FILE.unlink(missing_ok=True)
 
 
@@ -413,6 +497,16 @@ def paused_sound(ops, sources):
             names += [n for n in src.get("names") or [] if n]
             streams += [s["index"] for s in src.get("streams") or [] if s.get("index") is not None]
     return names, streams
+
+
+def dims(ops):
+    """The hold's dims. The duck makes them on the soft volume (duck.Ducker.dim), never gvoice
+    through pactl, so WirePlumber never saves a dimmed level for the app."""
+    return [op for op in ops if op.get("op") == "dim"]
+
+
+def others(ops):
+    return [op for op in ops if op.get("op") != "dim"]
 
 
 def leave_to_duck(ops, ducked):
@@ -442,6 +536,11 @@ _shared = SoundHold()
 duck.DUCK.foreign = lambda: {op.get("stream") for op in list(_shared.ops) if op.get("op") == "dim"}
 duck.DUCK.exempt = kept_playing
 duck.DUCK.on_release = _shared.flush
+
+
+def drop_pause(player=None):
+    """Clears held pause ops on the shared hold when the user explicitly ordered pause."""
+    _shared.drop_pause(player)
 
 
 def shutdown():
@@ -506,12 +605,39 @@ class Hold:
         HELD_FILE.unlink(missing_ok=True)
         if age > RECOVER_WITHIN:
             ops = [op for op in ops if op.get("op") != "pause"]
-        if media is not None and ops:
+        if ops:
             log.info("giving back %d left over from the last run", len(ops))
             try:
+                duck.DUCK.lift(dims(ops))
+            except Exception as error:
+                log.warning("giving the dims back failed: %s", error)
+        if media is not None and ops:
+            try:
+                # The dims go to gvoice too: a file from before the hold dimmed through the soft
+                # volume lowered the mixer volume, and gvoice gives that back where it still is.
                 media.undo(ops)
             except Exception as error:
                 log.warning("gvoice recover failed: %s", error)
+
+
+def _write_pause_drop(player=None):
+    import json
+
+    try:
+        PAUSE_DROP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PAUSE_DROP_FILE.write_text(json.dumps({"at": time.time(), "player": str(player or "")}))
+    except OSError:
+        pass
+
+
+def _read_pause_drop():
+    import json
+
+    try:
+        data = json.loads(PAUSE_DROP_FILE.read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def _save_held(ops):

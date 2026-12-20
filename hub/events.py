@@ -20,15 +20,6 @@ def _deliver(event):
             pass
 
 
-def close_streams():
-    """End every open event stream, so a restart does not wait on them."""
-    for queue in list(subscribers):
-        try:
-            queue.put_nowait(None)
-        except asyncio.QueueFull:
-            pass
-
-
 def publish(event):
     if isinstance(event, dict) and event.get("kind") == "screen":
         from . import onscreen
@@ -60,13 +51,17 @@ PLAIN = {
     "fleet_put": "the fleet", "wake_banditbox": "banditbox", "list_devices": "devices", "pair_device": "devices",
     "revoke_device": "devices", "save_fact": "memory", "recall_facts": "memory", "forget_fact": "memory", "confirm_fact": "memory", "brain_log": "the vault",
     "brain_read": "the vault", "brain_search": "the vault", "add_reminder": "reminders",
-    "list_reminders": "reminders", "cancel_reminder": "reminders", "workout_log": "the workout log",
+    "list_reminders": "reminders", "cancel_reminder": "reminders", "update_reminder": "reminders", "workout_log": "the workout log",
     "workout_stats": "the workout log", "workout_exercises": "the workout log", "workout_plan": "the workout log", "emit_object": "a card", "watch_t3_thread": "T3", "update_task": "a task card",
     "grocery_add": "the shopping list", "grocery_list": "the shopping list", "grocery_mark": "the shopping list",
-    "meal_log": "the meal log", "meal_status": "the meal log", "meal_remove": "the meal log",
+    "meal_log": "the meal log", "meal_status": "the meal log", "meal_remove": "the meal log", "meal_kind": "the meal log",
     "food_delivery_options": "Uber Eats", "pizza_size": "Uber Eats",
     "taste_add": "his taste profile", "taste_list": "his taste profile", "taste_update": "his taste profile",
     "taste_remove": "his taste profile",
+    "study_plan": "his study plan", "study_course": "his study plan", "study_remove": "his study plan",
+    "study_term": "his study plan", "study_degree": "his study plan", "study_variant": "his study plan",
+    "calendar_add": "his calendar", "calendar_list": "his calendar", "calendar_remove": "his calendar",
+    "calendar_show": "his calendar",
     "purchase_search": "the shop", "purchase_quote": "the shop", "purchase_confirm": "the shop", "purchase_status": "his orders",
     "health_status": "his health data", "health_query": "his health data",
     "phone_trip": "your phone", "phone_command": "your phone", "phone_hooks": "your phone",

@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 PREFIX = "desktop-v"
 APP_PREFIX = "app-v"
 APK_TYPE = "application/vnd.android.package-archive"
+CHANGED = "## What changed"
 TTL_S = 3600
 FAIL_TTL_S = 300
 
@@ -95,6 +96,18 @@ def fetch(repo):
     r.raise_for_status()
     data = r.json()
     return data if isinstance(data, list) else []
+
+
+def changed(notes):
+    """The one-liners under "## What changed" in a release's notes (app/scripts/what-changed.mjs)."""
+    lines, inside = [], False
+    for raw in str(notes or "").splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            inside = line == CHANGED
+        elif inside and line.startswith("- ") and line[2:].strip():
+            lines.append(line[2:].strip())
+    return lines
 
 
 class Feed:
@@ -161,6 +174,20 @@ class Feed:
                 self._cache.update(at=now, value=releases, ok=ok)
         return {"release": self.pick(releases or [], include_pre), "checked": at, "ok": ok}
 
+    def changes(self):
+        """[{version, lines}] of the cached releases that say what changed, newest first."""
+        with self._lock:
+            releases = self._cache["value"] or []
+        out = []
+        for rel in releases:
+            if not isinstance(rel, dict) or rel.get("draft") or not (rel.get("tag_name") or "").startswith(self.prefix):
+                continue
+            version = rel["tag_name"][len(self.prefix):]
+            parsed, lines = parse(version), changed(rel.get("body"))
+            if parsed and not parsed[3] and lines:
+                out.append({"version": version, "lines": lines})
+        return sorted(out, key=lambda one: sort_key(one["version"]), reverse=True)
+
     def reset(self):
         with self._lock:
             self._cache.update(at=0.0, value=None, ok=False)
@@ -198,7 +225,7 @@ def app_latest(now=None, fetcher=None):
     out = APP.latest(now=now, fetcher=fetcher)
     release, asset = out["release"], _apk(out["release"])
     if not release or not asset:
-        return {"release": None, "checked": out["checked"], "ok": out["ok"]}
+        return {"release": None, "changes": [], "checked": out["checked"], "ok": out["ok"]}
     if not _cached(asset):
         prefetch(release["tag"])
     return {
@@ -210,6 +237,7 @@ def app_latest(now=None, fetcher=None):
             "published": release["published"],
             "apk": {"name": asset["name"], "size": asset.get("size")},
         },
+        "changes": APP.changes(),
         "checked": out["checked"],
         "ok": out["ok"],
     }

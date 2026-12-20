@@ -1,5 +1,5 @@
-import { type ComponentRef, useEffect, useRef } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { type ComponentRef, useEffect, useId, useRef } from "react";
+import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition, useReducedMotion } from "react-native-reanimated";
 
 import type { Shown } from "../engine/engine";
@@ -7,15 +7,16 @@ import { liveLine } from "../live";
 import type { Persona } from "../persona";
 import { S } from "../strings";
 import { color, font, motion, radius, space, state, type } from "../tokens";
-import { useEngine } from "../useEngine";
+import { engine, useEngine } from "../useEngine";
 import { useNow } from "../useNow";
 import { Working } from "./Bubble";
 import { Chevron } from "./Icon";
-import { Markdown } from "./Markdown";
+import { Markdown, RubyText } from "./Markdown";
 
 const EMPTY: Shown[] = [];
 /** How many of the room's lines the opened area holds. */
 const KEPT = 12;
+const END_NEAR = 60;
 
 const who = (l: Shown): Persona => (l.meta?.persona === "milim" ? "milim" : "diablo");
 
@@ -40,7 +41,7 @@ const plain = (text: string | undefined) => (text ?? "").replace(/[*_`#>]/g, "")
  * lines, or what he is doing while he works; opened, the room's last lines to read back. It is
  * there only once the room has been talked in.
  */
-export function RoomTalk({ section, open, onOpen, onClose }: { section: string; open: boolean; onOpen: () => void; onClose: () => void }) {
+export function RoomTalk({ section, open, seeing, share = 0.45, onOpen, onClose }: { section: string; open: boolean; seeing: boolean; share?: number; onOpen: () => void; onClose: () => void }) {
   const reduce = useReducedMotion();
   const lines = useEngine((s) => s.conversations[section] ?? EMPTY);
   const turn = useEngine((s) => s.turns[section] ?? null);
@@ -51,6 +52,20 @@ export function RoomTalk({ section, open, onOpen, onClose }: { section: string; 
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const { asked, answer } = lastExchange(lines);
   const working = turn != null || asked?.state === "queued";
+
+  const pane = useId();
+  const atEnd = useRef(true);
+  const report = () => engine.look(pane, open && seeing ? { section, seeing, atEnd: atEnd.current, who: null } : null);
+  useEffect(() => {
+    if (open) atEnd.current = true;
+    report();
+  }, [section, open, seeing]);
+  useEffect(() => () => engine.look(pane, null), [pane]);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < END_NEAR;
+    report();
+  };
 
   useEffect(() => {
     if (open) requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
@@ -77,11 +92,11 @@ export function RoomTalk({ section, open, onOpen, onClose }: { section: string; 
             <Chevron ink={color.dim} />
           </View>
         </Pressable>
-        <ScrollView ref={list} style={{ maxHeight: height * 0.45 }} contentContainerStyle={{ paddingHorizontal: space(4), paddingBottom: space(4), gap: space(3) }}>
+        <ScrollView ref={list} onScroll={onScroll} scrollEventThrottle={32} style={{ maxHeight: height * share }} contentContainerStyle={{ paddingHorizontal: space(4), paddingBottom: space(4), gap: space(3) }}>
           {shown.map((l) =>
             l.role === "user" ? (
               <View key={l.key} style={{ alignSelf: "flex-end", maxWidth: "86%", backgroundColor: color.mine, borderRadius: radius.bubble, paddingHorizontal: space(3.5), paddingVertical: space(2) }}>
-                <Text style={{ color: color.mineInk, fontFamily: font.body, ...type.body }}>{l.text}</Text>
+                <RubyText style={{ color: color.mineInk, fontFamily: font.body, ...type.body }} text={l.text} />
               </View>
             ) : l.role === "assistant" && l.text.trim() ? (
               <View key={l.key}>

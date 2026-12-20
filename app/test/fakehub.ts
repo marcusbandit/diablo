@@ -2,10 +2,13 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Need, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
+import { type FakeBody, fakeFoods, fakeGoals, type FakeTargets } from "./fakegoals";
+import { type FakeMeal, fakeMeals, mealDays, workoutHistory } from "./fakehistory";
+import { type UsageFixes, type UsageMode, usageReport } from "./fakeusage";
 
 export const CODE = "ABCD-EFGH";
 
@@ -50,6 +53,210 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
   };
 }
 
+/** An accent phrase from kana with their heights, such as "い0 ぬ1". */
+const phrase = (steps: string, drop = false) => ({ moras: steps.split(" ").map((s) => [s.slice(0, -1), Number(s.slice(-1))]), drop });
+
+/** How he said a line as hub/accent_lesson.py draws it, from a made voice: a fall too many, and the next try. */
+const FELL = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}];
+const FLAT = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}];
+const WHOLE = [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}];
+
+/** Japanese practice with a handful of fixed questions, judged by a plain match. */
+export class FakeCoach {
+  on = false;
+  paused = false;
+  at = 0;
+  right = 0;
+  missed = 0;
+  last: { right: number; missed: number; at?: number; seconds?: number; moved?: { word: string; reading: string; meaning: string; from: string; to: string }[] } | null = null;
+  lines: { id: number; ts: number; role: string; text: string; verdict: string }[] = [];
+  was: object | null = null;
+  /** How each answered question went, in order. */
+  results: string[] = [];
+  /** The planned number of questions, null for open ended. */
+  size: number | null = 10;
+  started = 0;
+  hinted = false;
+  moved: { word: string; reading: string; meaning: string; from: string; to: string }[] = [];
+  /** The active language profile, as GET /v1/coach names it; null leaves it out, as an older hub does. */
+  language: object | null = { code: "ja", name: "Japanese", pitch_standard: "Tokyo", reading_aid: "furigana" };
+  /** Words added from elsewhere (POST /v1/coach/words/add). */
+  added: { word: string; reading: string; meaning: string }[] = [];
+  settings = {
+    language: { value: "ja", options: [{ code: "ja", name: "Japanese" }, { code: "es", name: "Spanish" }] },
+    level: { value: 2, max: 5, samples: ["Good morning, sir.", "Good morning, sir. おはよう.", "おはよう, sir. The weather is fine.", "おはようございます. 天気がいいですね, sir.", "おはようございます. 今日はいい天気ですね.", "おはようございます。今日はいい天気ですね。散歩しましょうか。"] },
+    length: { value: 10, options: [5, 10, 15, 20, 0] },
+    kinds: { value: ["mean", "repeat", "say", "reply"], options: [{ id: "mean", name: "What it means" }, { id: "repeat", name: "Repeat after me" }, { id: "say", name: "Say it in Japanese" }, { id: "reply", name: "Answer in Japanese" }] },
+    coach: false,
+    mix: true,
+  };
+  readonly items = [
+    { kind: "mean", line: "天気", reading: "てんき", meaning: "weather", ask: "A red one. 天気. Do you know what that means?", accept: ["weather"], colour: "red", after: "yellow", word: "天気", pitch: [phrase("て1 ん0 き0")] },
+    { kind: "say", line: "水をください", reading: "みずをください", meaning: "water, please", ask: "A yellow one. How do you say water, please?", accept: ["水をください", "みずをください"], colour: "yellow", after: "yellow", word: "水", pitch: [phrase("み0 ず1 を1 く1 だ1 さ1 い0")] },
+    { kind: "mean", line: "昨日本を買いました", reading: "きのうほんをかいました", meaning: "I bought a book yesterday", ask: "This one's green. What does 昨日本を買いました mean?", accept: ["I bought a book yesterday"], colour: "green", after: "green", word: "買う", pitch: [phrase("き0 の1 う0"), phrase("ほ1 ん0 を0"), phrase("か0 い1 ま1 し0 た0")] },
+    { kind: "mean", line: "犬", reading: "いぬ", meaning: "dog", ask: "A new one. Do you know what 犬 means in English?", accept: ["dog"], colour: "new", after: "red", word: "犬", pitch: [phrase("い0 ぬ1", true)] },
+    { kind: "repeat", line: "駅はどこですか", reading: "えきはどこですか", meaning: "where is the station", ask: "A red one. Say 駅はどこですか.", accept: ["駅はどこですか"], colour: "red", after: "red", word: "駅", pitch: null },
+    { kind: "answer", line: "お元気ですか", reading: "おげんきですか", meaning: "how are you", ask: "お元気ですか", accept: ["元気です"], colour: "", after: "", word: "", pitch: null },
+    { kind: "repeat", line: "友達", reading: "ともだち", meaning: "friend", ask: "Your voice fell after も, but ともだち stays up to the end. Keep the last three kana on one level. Here it is once. 友達。 Now you.", accept: ["友達"], colour: "green", after: "green", word: "友達", pitch: [phrase("と0 も1 だ1 ち1")],
+      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "fall", result: "", model: "m1", take: "t1", phrases: FELL, before: null } },
+    { kind: "mean", line: "本", reading: "ほん", meaning: "book", ask: "ともだち stays up now. A green one. 本. What is it?", accept: ["book"], colour: "green", after: "green", word: "本", pitch: [phrase("ほ1 ん0")],
+      tone: { line: "友達", reading: "ともだち", meaning: "friend", colour: "green", kind: "", result: "better", model: "m1", take: "t2", phrases: FLAT, before: FELL } },
+    { kind: "repeat", line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", ask: "Your voice stayed low in あした. Let it rise on し. Now you.", accept: ["京都は明日雨が降ります"], colour: "yellow", after: "yellow", word: "", pitch: null,
+      tone: { line: "京都は明日雨が降ります", reading: "きょうとはあしたあめがふります", meaning: "it will rain in Kyoto tomorrow", colour: "yellow", kind: "early", result: "", model: "m3", take: "t3", phrases: WHOLE, before: null } },
+  ];
+
+  words() {
+    const word = (line: string, reading: string, meaning: string, days: number, ruby: [string, string][] = []) => ({ word: line, reading, ruby, meaning, days });
+    return {
+      green_days: 3,
+      said: { 友達: { right: 1, off: 2, last: "off", problem: "fall", at: 30, streak: 2 }, 先生: { right: 0, off: 1, last: "off", problem: "early", at: 20, streak: 1 }, 天気: { right: 3, off: 1, last: "right", problem: "late", at: 40, streak: 3 } },
+      words: {
+        green: [word("ありがとう", "ありがとう", "thank you", 4), word("水", "みず", "water", 3, [["水", "みず"]]), word("もちろん", "もちろん", "of course", 3)],
+        yellow: [word("天気", "てんき", "weather", 2, [["天気", "てんき"]]),
+          word("お疲れ様", "おつかれさま", "good work", 1, [["疲", "つか"], ["様", "さま"]]),
+          word("友達", "ともだち", "friend", 2, [["友達", "ともだち"]]),
+          word("行きましょう", "いきましょう", "let's go, shall we go", 1, [["行", "い"]]),
+          word("ちょっと待って", "ちょっとまって", "wait a moment", 1, [["待", "ま"]]),
+          word("行きます", "いきます", "I go, I will go", 1, [["行", "い"]]),
+          word("安い", "やすい", "cheap", 2, [["安", "やす"]]),
+          word("ちょっと待ってください、今行きます", "ちょっとまってください、いまいきます", "please wait a moment, I am coming now", 1, [["待", "ま"], ["今", "いま"], ["行", "い"]]),
+        ],
+        red: [word("駅", "えき", "train station", 0, [["駅", "えき"]]), word("すぐに", "すぐに", "right away", 0), word("いらっしゃいませ", "いらっしゃいませ", "welcome, said by the staff when you walk into a shop", 1), ...this.more("red", 14)],
+        new: this.more("new", 120),
+      },
+    };
+  }
+
+  private more(colour: string, n: number) {
+    const some: { word: string; reading: string; ruby: [string, string][]; meaning: string }[] = [
+      { word: "犬", reading: "いぬ", ruby: [["犬", "いぬ"]], meaning: "dog" },
+      { word: "雨", reading: "あめ", ruby: [["雨", "あめ"]], meaning: "rain" },
+      { word: "大きい", reading: "おおきい", ruby: [["大", "おお"]], meaning: "big" },
+      { word: "こんばんは", reading: "こんばんは", ruby: [], meaning: "good evening" },
+    ];
+    return Array.from({ length: n }, (_, i) => ({ ...some[i % 4], days: colour === "red" ? i % 2 : 0 }));
+  }
+
+  get item() {
+    return this.items[this.at % this.items.length];
+  }
+
+  private say(role: string, text: string, verdict = "") {
+    this.lines.push({ id: this.lines.length + 1, ts: Date.now() / 1000, role, text, verdict });
+  }
+
+  /** The practice the way GET /v1/coach shows it. */
+  view() {
+    const it = this.item;
+    const hidden = it.kind === "say";
+    const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch, tone: ("tone" in it && it.tone) || null };
+    const language = this.language ? { language: this.language } : {};
+    return this.on
+      ? { on: true, last: null, ...language, session: { id: 1, persona: "diablo", status: this.paused ? "paused" : "asking", right: this.right, missed: this.missed, size: this.size, results: this.results, item, was: this.was, lines: this.lines } }
+      : { on: false, last: this.last, ...language, session: null };
+  }
+
+  /** Opens question at as if the ones before it were answered: right, with help, right, missed, and so on. */
+  jump(at: number) {
+    const pattern = ["right", "help", "right", "missed"];
+    Object.assign(this, { on: at >= 0, paused: false, at: Math.max(0, at), lines: [] });
+    this.results = Array.from({ length: Math.max(0, at) }, (_, i) => pattern[i % pattern.length]);
+    this.right = this.results.filter((r) => r !== "missed").length;
+    this.missed = this.results.length - this.right;
+    const was = at > 0 ? this.items[(at - 1) % this.items.length] : null;
+    this.was = was ? { line: was.line, meaning: was.meaning, right: true, colour: was.after, before: was.colour || "new", pitch: was.kind === "say" ? was.pitch : null } : null;
+    if (at < 0) {
+      Object.assign(this, { right: 7, missed: 3 });
+      this.end();
+    }
+  }
+
+  private end() {
+    this.last = { right: this.right, missed: this.missed, at: Date.now() / 1000 - 600, seconds: 7 * 60 + 30, moved: this.moved.length ? this.moved : [
+      { word: "天気", reading: "てんき", meaning: "weather", from: "red", to: "yellow" },
+      { word: "友達", reading: "ともだち", meaning: "friend", from: "yellow", to: "green" },
+      { word: "犬", reading: "いぬ", meaning: "dog", from: "new", to: "red" },
+    ] };
+    this.on = false;
+  }
+
+  /** The practice settings the way GET /v1/coach/settings shows them, after any change PUT made. */
+  setSettings(change: Record<string, unknown>) {
+    const s = this.settings;
+    if (typeof change.language === "string") s.language.value = change.language;
+    if (typeof change.level === "number") s.level.value = change.level;
+    if (typeof change.length === "number") s.length.value = change.length;
+    if (Array.isArray(change.kinds)) s.kinds.value = change.kinds.filter((k): k is string => typeof k === "string");
+    if (typeof change.coach === "boolean") s.coach = change.coach;
+    if (typeof change.mix === "boolean") s.mix = change.mix;
+    return s;
+  }
+
+  /** A word's practice standing for the word popup, null when it is not one of his. */
+  standing(surface: string) {
+    const by = this.words().words as Record<string, { word: string; days: number }[]>;
+    for (const colour of ["green", "yellow", "red", "new"]) {
+      const hit = by[colour].find((w) => w.word === surface);
+      if (hit) return { colour, days: hit.days, need: 3 };
+    }
+    return this.added.some((w) => w.word === surface) ? { colour: "new", days: 0, need: 3 } : null;
+  }
+
+  take(what: string, text: string) {
+    if (what === "start") {
+      if (this.paused) this.paused = false;
+      else Object.assign(this, { on: true, right: 0, missed: 0, was: null, lines: [], results: [], moved: [], started: Date.now() / 1000 });
+      this.say("assistant", `With pleasure. ${this.item.ask}`);
+    } else if (what === "stop") {
+      if (this.on) this.last = { right: this.right, missed: this.missed, at: Date.now() / 1000, seconds: Math.round(Date.now() / 1000 - this.started), moved: this.moved };
+      this.on = false;
+    } else if (/tokyo/i.test(text)) {
+      return { reply: "", coach: null, other: true };
+    } else if (/hint/i.test(text)) {
+      this.say("user", text, "hint");
+      this.hinted = true;
+      this.say("assistant", "You look up to see it.");
+    } else {
+      const good = this.item.accept.some((a) => a === text.toLowerCase().trim());
+      this.say("user", text, good ? "right" : "give_up");
+      const was = this.item;
+      const colour = good ? was.after : was.colour && "red";
+      this.was = { line: was.line, meaning: was.meaning, right: good, colour, before: was.colour, pitch: was.kind === "say" ? was.pitch : null };
+      if (was.colour && colour && was.colour !== colour) this.moved.push({ word: was.word || was.line, reading: was.reading, meaning: was.meaning, from: was.colour, to: colour });
+      this.results.push(good ? (this.hinted ? "help" : "right") : "missed");
+      this.hinted = false;
+      this.at += 1;
+      if (good) this.right += 1;
+      else this.missed += 1;
+      this.say("assistant", good ? `Just so. ${this.item.ask}` : `${was.line} means ${was.meaning}. ${this.item.ask}`);
+    }
+    return { reply: this.lines[this.lines.length - 1]?.role === "assistant" ? this.lines[this.lines.length - 1].text : "", coach: {} };
+  }
+}
+
+const PARTICLES = new Set(["は", "が", "を", "に", "で", "の", "も", "と", "か", "へ"]);
+const LOOKED: Record<string, { reading: string; meaning: string | null; pitch: unknown }> = {
+  天気: { reading: "てんき", meaning: "weather", pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }] },
+  買いました: { reading: "かいました", meaning: "bought", pitch: null },
+  本: { reading: "ほん", meaning: null, pitch: [{ moras: [["ほ", 1], ["ん", 0]], drop: false }] },
+};
+
+/** The words of a text as the hub cuts them, for the fake: the browser's own segmenter, particles apart. */
+export function fakeWords(text: string) {
+  const out: { at: number; end: number; surface: string; lemma: string; reading: string; kind: string }[] = [];
+  for (const part of new Intl.Segmenter("ja", { granularity: "word" }).segment(text)) {
+    if (!/[぀-ヿ㐀-鿿]/.test(part.segment)) continue;
+    const kind = !part.isWordLike ? "mark" : PARTICLES.has(part.segment) ? "particle" : "word";
+    out.push({ at: part.index, end: part.index + part.segment.length, surface: part.segment, lemma: part.segment, reading: LOOKED[part.segment]?.reading ?? "", kind });
+  }
+  return out;
+}
+
+export function fakeWord(surface: string, reading: string, lemma: string) {
+  const known = LOOKED[surface] ?? LOOKED[lemma];
+  return { surface, reading: known?.reading ?? reading, lemma, meaning: known?.meaning ?? null, pitch: known?.pitch ?? null };
+}
+
 export class FakeHub {
   server: Server<undefined>;
   role: "primary" | "standby" = "primary";
@@ -58,7 +265,7 @@ export class FakeHub {
   /** The next chat calls answer with these statuses, one each, instead of running. */
   chatFails: number[] = [];
   tokens = new Set<string>(["tok-known"]);
-  sections: Section[] = [section("diablo", "Diablo", 0), section("workout", "Workout", 1)];
+  sections: Section[] = [section("diablo", "Diablo", 0), section("workout", "Workout", 1), section("japanese", "Japanese", 2)];
   messages: (Message & { section: string })[] = [];
   questions: Question[] = [];
   /** Standing approvals, newest first, revoked ones too. */
@@ -72,7 +279,11 @@ export class FakeHub {
   /** The client id of every chat call, the refused ones too, in order. */
   attempts: string[] = [];
   /** Every line chat received, in order, with its client id. */
-  received: { text: string; clientId: string; attachments?: string[] }[] = [];
+  received: { text: string; clientId: string; attachments?: string[]; aloud?: boolean }[] = [];
+  /** Whether each answer to a question asked for its reply to be read aloud. */
+  answersAloud: boolean[] = [];
+  /** What the next replies say instead of the line heard, one each. */
+  replies: string[] = [];
   /** What was uploaded, by id, with the bytes as they arrived. */
   files = new Map<string, Attached & { bytes: ArrayBuffer }>();
   /** The next uploads answer with these statuses, one each, instead of being stored. */
@@ -80,6 +291,10 @@ export class FakeHub {
   revoked: number[] = [];
   /** Sections whose messages answer 404, like one deleted between two calls. */
   broken = new Set<string>();
+  /** The food log by day, and targets only when a test sets them. */
+  meals: FakeMeal[] = fakeMeals(daysAgo(0));
+  mealTargets: FakeTargets = {};
+  body: FakeBody = { waist: [], weight: [], goal: null };
   /** The workout room's sessions, newest last: invented sets and reps. */
   workout: FakeSession[] = [
     { id: "s-1", exercise: "squats", sets: [15, 15, 12], at: "10:40", open: false, effort: "normal" },
@@ -102,6 +317,7 @@ export class FakeHub {
   };
   /** The words each chat line carried for where he was in the app. */
   places: string[][] = [];
+  agents: (string | null)[] = [];
   workoutRecent = ["push-ups", "squats", "inverted rows", "plank"];
   /** The groceries room's rows: invented items. */
   groceries: { id: number; name: string; state: "need" | "got" | "home" | "used" | "tossed" | "dropped" }[] = [
@@ -122,12 +338,46 @@ export class FakeHub {
     { id: 7, person: "Alex", category: "food", item: "Sushi", context: "", stance: "love", note: "", certainty: "low", aspiration: "" },
     { id: 8, person: "Alex", category: "food", item: "Peanuts", context: "", stance: "avoid", note: "Allergic", certainty: "low", aspiration: "" },
   ];
+  /** The calendar room's block: an invented degree, the real plan and one what-if. */
+  calendar: Block = calendarBlock();
   /** The reminders the den counts down to: invented. */
   reminders: Reminder[] = [];
+  usage: UsageMode = "full";
+  usageFixes: UsageFixes = { left: null, since: null, allowed: false };
   /** The next flight, as GET /v1/flights/next answers; null when there is none. */
   trip: Trip | null = null;
   /** What he remembers: invented facts. */
   facts: MemoryFact[] = [];
+  settings = new Map<string, string>();
+  reads: Record<string, number> = {};
+  readsMissing = false;
+  coach = new FakeCoach();
+  /** Each practice recording asked for, "model m1" or "take t1 2" with its mora. */
+  clipsAsked: string[] = [];
+  /** What each practice call said of who heard the line. */
+  answeredBy: unknown[] = [];
+  wordsAsked: string[][] = [];
+  wordAsked: string[] = [];
+  sttHeard: { bytes: number; caller: string }[] = [];
+  sttSays = "weather";
+  spoken: string[] = [];
+  readings: Record<string, string> = { 今日: "きょう", 天気: "てんき", 大丈夫: "だいじょうぶ", 行: "い", 食: "た", 疲: "つか", 様: "さま", 日本語: "にほんご", 勉強: "べんきょう", 先生: "せんせい", 明日: "あした", 雨: "あめ" };
+  readerMissing = false;
+  furiganaMissing = false;
+  furiganaAsked: string[][] = [];
+
+  ruby(text: string): [string, string][] {
+    const words = Object.keys(this.readings).sort((a, b) => b.length - a.length);
+    const out: [string, string][] = [];
+    for (let i = 0; i < text.length; ) {
+      const w = words.find((x) => text.startsWith(x, i));
+      if (w) {
+        out.push([w, this.readings[w]]);
+        i += w.length;
+      } else i++;
+    }
+    return out;
+  }
   private nextId = 1;
   private nextDevice = 1;
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -153,6 +403,9 @@ export class FakeHub {
 
   /** How long a chat turn takes; while it runs the hub reports it as busy, like the real one. */
   chatDelayMs = 0;
+
+  /** Chat turns whose agent fails: the line was stored, then taken away again. */
+  chatBreaks = 0;
 
   /** Chat requests that never answer, like one sent just before the hub restarted. */
   chatHangs = 0;
@@ -232,9 +485,34 @@ export class FakeHub {
     return m;
   }
 
+  read(sectionId: string, id: number): number {
+    if (id > (this.reads[sectionId] ?? 0)) {
+      this.reads[sectionId] = id;
+      this.push({ kind: "read", section: sectionId, id });
+    }
+    return this.reads[sectionId];
+  }
+
+  needsMissing = false;
+  news = new Set<string>();
+  dismissed: string[] = [];
+  dismissFails: string | null = null;
+
+  needs(): Need[] {
+    const open = this.questions.filter((q) => q.state === "pending" && !this.news.has(q.id) && !String(q.conv ?? "").startsWith("web-"));
+    return [
+      ...open.map((q) => ({ id: q.id, kind: "question" as const, title: q.header, text: q.question, since: q.created ?? 0, question: q })),
+      ...this.tasks.filter((t) => t.state === "waiting").map((t) => ({ id: t.id, kind: "task" as const, title: t.title, text: t.ask?.question ?? t.step, since: t.updated_at ?? 0 })),
+    ];
+  }
+
   push(event: Record<string, unknown>) {
-    const data = new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
-    for (const c of this.streams) c.enqueue(data);
+    const send = (out: Record<string, unknown>) => {
+      const data = new TextEncoder().encode(`data: ${JSON.stringify(out)}\n\n`);
+      for (const c of this.streams) c.enqueue(data);
+    };
+    send(event);
+    if (!this.needsMissing && (event.kind === "question" || event.kind === "task")) send({ kind: "needs", needs: this.needs() });
   }
 
   closeStreams() {
@@ -284,6 +562,12 @@ export class FakeHub {
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
     }
     if (path === "/v1/sections") return this.json({ sections: this.sections });
+    if (path === "/v1/read") {
+      if (this.readsMissing) return this.json({ detail: "Not Found" }, 404);
+      if (req.method !== "POST") return this.json({ read: this.reads });
+      const body = (await req.json()) as { section: string; id: number };
+      return this.json({ section: body.section, id: this.read(body.section, body.id) });
+    }
     const msgs = path.match(/^\/v1\/sections\/([^/]+)\/messages$/);
     if (msgs) {
       const id = decodeURIComponent(msgs[1]);
@@ -311,7 +595,7 @@ export class FakeHub {
       return f ? new Response(f.bytes, { headers: { "Content-Type": f.media_type } }) : this.json({ detail: "no such file" }, 404);
     }
     if (path === "/v1/chat" && req.method === "POST") {
-      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; where?: string[]; reply_to?: number };
+      const body = (await req.json()) as { text: string; section: string; client_id: string; attachments?: string[]; persona?: string; agent?: string; where?: string[]; reply_to?: number; aloud?: boolean };
       this.attempts.push(body.client_id);
       if (this.chatHangs > 0) {
         this.chatHangs -= 1;
@@ -325,8 +609,10 @@ export class FakeHub {
       const files = (body.attachments ?? []).map((id) => this.files.get(id));
       if (files.some((f) => !f)) return this.json({ detail: "no such file" }, 404);
       this.running.add(body.client_id);
-      this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}) });
+      this.received.push({ text: body.text, clientId: body.client_id, ...(files.length ? { attachments: body.attachments } : {}), ...(body.aloud ? { aloud: true } : {}) });
       this.places.push(body.where ?? []);
+      this.agents.push(body.agent ?? null);
+      const by = body.agent ?? body.persona ?? "diablo";
       const attachments = files.map((f) => ({ id: f!.id, name: f!.name, size: f!.size, media_type: f!.media_type }));
       const original = body.reply_to == null ? null : this.messages.find((m) => m.id === body.reply_to);
       if (body.reply_to != null && !original) return this.json({ detail: "no such message to reply to" }, 404);
@@ -334,12 +620,33 @@ export class FakeHub {
         ? { id: original.id, speaker: original.role === "user" ? "marcus" : ((original.meta?.persona as string) ?? "diablo"), ts: original.ts, source: "phone", excerpt: original.text.replace(/\s+/g, " ").slice(0, 160) }
         : null;
       const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
-      if (this.chatDelayMs) await this.slowTurn(body.section);
-      const reply = this.say(`Heard: ${body.text}`, body.section);
+      this.push({ kind: "message", section: body.section, id: user.id });
+      const ended = this.chatDelayMs ? await this.slowTurn(body.section) : (_state: "done" | "failed") => undefined;
+      if (this.chatBreaks > 0) {
+        this.chatBreaks -= 1;
+        this.messages = this.messages.filter((m) => m !== user);
+        ended("failed");
+        this.running.delete(body.client_id);
+        return this.json({ detail: "the agent failed" }, 502);
+      }
+      const reply = this.say(this.replies.shift() ?? `Heard: ${body.text}`, body.section, "assistant", body.agent ? { persona: by } : {});
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
+      ended("done");
       this.running.delete(body.client_id);
-      return this.json({ ...out, section: body.section, objects: [], persona: body.persona ?? "diablo" });
+      return this.json({ ...out, section: body.section, objects: [], persona: by });
+    }
+    if (path === "/v1/needs" && !this.needsMissing) return this.json({ needs: this.needs(), now: Date.now() / 1000 });
+    const dismiss = path.match(/^\/v1\/tasks\/([^/]+)\/dismiss$/);
+    if (dismiss && req.method === "POST") {
+      const task = this.tasks.find((t) => t.id === decodeURIComponent(dismiss[1]));
+      if (this.dismissFails) return this.json({ detail: this.dismissFails }, 409);
+      if (!task) return this.json({ detail: "no such task" }, 404);
+      task.state = "done";
+      task.ask = null;
+      this.dismissed.push(task.id);
+      this.push({ kind: "task", change: "done", task });
+      return this.json({ task });
     }
     if (path === "/v1/questions") {
       const states = (url.searchParams.get("state") ?? "pending").split(",");
@@ -350,13 +657,15 @@ export class FakeHub {
       const q = this.questions.find((x) => x.id === answer[1]);
       if (!q) return this.json({ detail: "no such question" }, 404);
       if (q.state !== "pending") return this.json({ detail: "already answered" }, 409);
-      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string; always?: boolean };
+      const given = (await req.json().catch(() => ({}))) as { choices?: number[]; text?: string; always?: boolean; aloud?: boolean };
+      this.answersAloud.push(given.aloud === true);
       if (given.always && !q.approval?.always) return this.json({ detail: "this question cannot be answered always" }, 400);
       const choices = given.always ? [q.approval?.approve ?? 0] : (given.choices ?? []);
       q.state = "answered";
       q.answer = { choices, labels: choices.map((i) => q.options[i]?.label ?? ""), text: given.text ?? "", at: Date.now() / 1000, ...(given.always ? { always: true } : {}) };
       if (given.always && q.approval) this.rules.unshift(rule(this.rules.length + 1, q.approval.kind, q.approval.target, q.approval.scope, Date.now() / 1000));
       this.push({ kind: "question", question: q, section: q.section });
+      if (!given.text && !given.always && choices.length && choices.every((c) => q.quiet?.includes(c))) return this.json({ reply: "", id: 0, user_id: 0, section: q.section, objects: [], quiet: true });
       const reply = this.say("Noted.", q.section ?? "diablo");
       return this.json({ reply: reply.text, id: reply.id, user_id: 0, section: q.section, objects: [] });
     }
@@ -383,9 +692,37 @@ export class FakeHub {
       return this.json(fakeResolve(String(body.text ?? ""), this.workoutRecent));
     }
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
+    if (path === "/v1/meals/days") {
+      const q = url.searchParams;
+      return this.json(mealDays(this.meals, daysAgo(0), { since: q.get("since") ?? "", until: q.get("until") ?? "", detail: q.get("detail"), average: q.get("average") }, this.mealTargets, this.body));
+    }
+    if (path === "/v1/meals/goal") {
+      const q = url.searchParams;
+      const key = q.get("key") ?? "";
+      const goal = fakeGoals(this.mealTargets).find((g) => g.key === key);
+      if (!goal) return this.json({ detail: "no such target" }, 400);
+      return this.json({ goal, ...fakeFoods(key, this.meals.filter((m) => m.day >= (q.get("since") ?? "") && m.day <= (q.get("until") ?? ""))) });
+    }
+    if (path === "/v1/workout/days") return this.json(workoutHistory(daysAgo(0), url.searchParams.get("since") ?? "", url.searchParams.get("until") ?? ""));
     if (path === "/v1/reminders") return this.json({ reminders: this.reminders, now: Date.now() / 1000 });
+    if (path === "/v1/usage") {
+      if (this.usage === "down") return this.json({ detail: "down" }, 503);
+      if (this.usage === "old") return this.json({ services: [], free: [], generated: Date.now() / 1000 });
+      if (this.usage === "slow") await Bun.sleep(20_000);
+      return this.json(usageReport(Number(url.searchParams.get("days") ?? 14), this.usage, Date.now() / 1000, this.usageFixes));
+    }
+    if (path === "/v1/usage/left/cartesia" && (req.method === "PUT" || req.method === "DELETE")) {
+      const value = req.method === "PUT" ? ((await req.json()) as { value: number }).value : null;
+      this.usageFixes = { ...this.usageFixes, left: value, since: value === null ? null : Date.now() / 1000 };
+      return this.json({ ok: true });
+    }
+    if (path === "/v1/usage/check/fish" && req.method === "POST") {
+      this.usageFixes = { ...this.usageFixes, allowed: true };
+      return this.json({ ok: true });
+    }
     if (path === "/v1/flights/next") return this.json({ trip: this.trip, now: Date.now() / 1000 });
     if (path === "/v1/sections/taste/panel") return this.json({ section: "taste", objects: [this.tasteBlock()], generated: Date.now() / 1000 });
+    if (path === "/v1/sections/calendar/panel") return this.json({ section: "calendar", objects: [this.calendar], generated: Date.now() / 1000 });
     if (path === "/v1/sections/groceries/panel") return this.json({ section: "groceries", objects: [this.groceriesBlock()], generated: Date.now() / 1000 });
     if (path === "/v1/act" && req.method === "POST") {
       const body = (await req.json()) as { module: string; action: string; args: Record<string, unknown> };
@@ -395,6 +732,22 @@ export class FakeHub {
         this.reminders = this.reminders.filter((r) => r.id !== body.args.id);
         this.push({ kind: "panel", modules: ["reminders"] });
         return this.json({ ok: true, message: "cancelled", panel: null });
+      }
+      if (body.module === "meals") {
+        if (body.action === "remove") this.meals = this.meals.filter((m) => m.id !== body.args.id);
+        if (body.action === "log") this.meals.push({ id: Date.now(), day: daysAgo(0), hour: 15, minute: 10, what: String(body.args.text ?? body.args.what ?? ""), kind: "meal", kcal: 540, nutrients: { protein_g: 24, carbs_g: 60, fat_g: 18 } });
+        if (body.action === "target") {
+          const { key, low, high } = body.args as { key: string; low: number | null; high: number | null };
+          const { [key]: _, ...rest } = this.mealTargets;
+          this.mealTargets = low === null && high === null ? rest : { ...rest, [key]: { low, high } };
+        }
+        if (body.action === "body") {
+          const now = Date.now() / 1000;
+          if (body.args.weight && Number(body.args.weight) < 20) return this.json({ detail: "the weight must be between 20 and 400 kg" }, 400);
+          for (const kind of ["waist", "weight"] as const) if (kind in body.args) this.body[kind] = body.args[kind] ? [...this.body[kind], { value: Number(body.args[kind]), ts: now }] : this.body[kind].slice(0, -1);
+          if ("goal" in body.args) this.body.goal = body.args.goal ? Number(body.args.goal) : null;
+        }
+        return this.json({ ok: true, message: "done", panel: null });
       }
       if (body.module !== "workout") return this.json({ detail: "no module" }, 404);
       const open = this.workout.find((w) => w.open);
@@ -443,6 +796,66 @@ export class FakeHub {
       this.setClaudeNeeded(false);
       return this.json(this.claude);
     }
+    if (path === "/v1/furigana" && req.method === "POST") {
+      if (this.furiganaMissing) return this.json({ detail: "Not Found" }, 404);
+      const { texts } = (await req.json()) as { texts: string[] };
+      this.furiganaAsked.push(texts);
+      if (this.readerMissing) return this.json({ ok: false, ruby: texts.map(() => []) });
+      return this.json({ ok: true, ruby: texts.map((t) => this.ruby(t)) });
+    }
+    if (path === "/v1/japanese/words" && req.method === "POST") {
+      const { texts } = (await req.json()) as { texts: string[] };
+      this.wordsAsked.push(texts);
+      return this.json({ ok: true, words: texts.map(fakeWords) });
+    }
+    if (path === "/v1/japanese/word" && req.method === "POST") {
+      const { surface, reading, lemma } = (await req.json()) as { surface: string; reading: string; lemma: string };
+      this.wordAsked.push(surface);
+      return this.json({ ...fakeWord(surface, reading, lemma), practice: this.coach.standing(surface) ?? this.coach.standing(lemma) });
+    }
+    if (path === "/v1/stt" && req.method === "POST") {
+      this.sttHeard.push({ bytes: (await req.arrayBuffer()).byteLength, caller: req.headers.get("x-stt-for") ?? "" });
+      return this.json({ text: this.sttSays, language: "en", backend: "fake" });
+    }
+    if (path === "/v1/speech" && req.method === "POST") {
+      const { text } = (await req.json()) as { text: string };
+      this.spoken.push(text);
+      return new Response(new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } });
+    }
+    if (path === "/v1/coach") return this.json(this.coach.view());
+    if (path === "/v1/coach/words") return this.json(this.coach.words());
+    if (path === "/v1/coach/words/add" && req.method === "POST") {
+      const { word, reading, meaning } = (await req.json()) as { word: string; reading: string; meaning: string };
+      this.coach.added.push({ word, reading: reading ?? "", meaning: meaning ?? "" });
+      return this.json({ ok: true, colour: "new" });
+    }
+    if (path === "/v1/coach/settings") {
+      if (req.method === "PUT") return this.json(this.coach.setSettings((await req.json()) as Record<string, unknown>));
+      return this.json(this.coach.settings);
+    }
+    const clip = path.match(/^\/v1\/coach\/(model|take)\/([^/]+)$/);
+    if (clip) {
+      this.clipsAsked.push(`${clip[1]} ${decodeURIComponent(clip[2])}${url.searchParams.has("mora") ? ` ${url.searchParams.get("mora")}` : ""}`);
+      return new Response(new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } });
+    }
+    const coach = path.match(/^\/v1\/coach\/(start|stop|answer)$/);
+    if (coach && req.method === "POST") {
+      const body = (await req.json().catch(() => ({}))) as { text?: string; spoken?: unknown };
+      this.answeredBy.push(body.spoken ?? null);
+      const out = this.coach.take(coach[1], body.text ?? "");
+      this.push({ kind: "coach", state: this.coach.on ? "asking" : "ended" });
+      return this.json(out);
+    }
+    const setting = path.match(/^\/v1\/settings\/([^/]+)$/);
+    if (setting) {
+      const key = decodeURIComponent(setting[1]);
+      if (req.method === "PUT") {
+        const { value } = (await req.json()) as { value: string };
+        this.settings.set(key, value);
+        return this.json({ ok: true });
+      }
+      return this.json({ key, value: this.settings.get(key) ?? null });
+    }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     if (path === "/v1/load") {
       this.loadAsked += 1;
@@ -484,8 +897,8 @@ export class FakeHub {
     return this.json({ detail: "not found" }, 404);
   }
 
-  /** A turn that takes `chatDelayMs`, told to the stream the way the hub tells it. */
-  private async slowTurn(sectionId: string) {
+  /** A turn that takes `chatDelayMs`, told to the stream the way the hub tells it. Answers what ends it, once its reply is stored. */
+  private async slowTurn(sectionId: string): Promise<(state: "done" | "failed") => void> {
     const conv = sectionId === "diablo" ? "main" : `sec-${sectionId}`;
     const turn: BusyTurn = { id: Date.now(), conv, origin: "phone", since: Date.now() / 1000, words: "thinking", step: "" };
     this.busy = [...this.busy, turn];
@@ -497,9 +910,11 @@ export class FakeHub {
     this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     this.push({ kind: "turn", section: sectionId, state: "doing", step: turn.step, tool: "lights" });
     await new Promise((r) => setTimeout(r, this.chatDelayMs / 2));
-    this.busy = this.busy.filter((b) => b !== turn);
-    this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
-    this.push({ kind: "turn", section: sectionId, state: "done" });
+    return (state) => {
+      this.busy = this.busy.filter((b) => b !== turn);
+      this.push({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
+      this.push({ kind: "turn", section: sectionId, state });
+    };
   }
 
   memoryPage(q: string) {
@@ -597,7 +1012,7 @@ function daysAgo(n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** A stand-in for the hub's plain words: bouncing on toes is pogo hops, a vague "thing" is the newest exercise. */
+/** A stand-in for the hub's plain words: bouncing on toes is toe bounces, a vague "thing" is the newest exercise. */
 export function fakeResolve(text: string, recent: string[]) {
   const byId = new Map((library as Entry[]).map((e) => [e.id, e]));
   const card = (id: string) => {
@@ -607,7 +1022,7 @@ export function fakeResolve(text: string, recent: string[]) {
   const low = text.toLowerCase();
   const out = (match: ReturnType<typeof card> | { id: string; name: string; group: string; timed: boolean; known: boolean }, also: string[], sure: number) =>
     ({ kind: "exercise", text, match, also: also.map(card).filter(Boolean), sure, by: "diablo" });
-  if (/bounc|toes|hop/.test(low)) return out({ id: "pogo hops", name: "Pogo hops", group: "legs", timed: false, known: false }, ["calf raises", "jump rope"], 0.8);
+  if (/bounc|toes|hop/.test(low)) return out({ id: "toe bounces", name: "Toe bounces", group: "legs", timed: false, known: false }, ["calf raises", "jump rope"], 0.8);
   if (/hang|bar/.test(low)) return out(card("hanging knee raises") ?? card("pull-ups"), ["pull-ups", "dead hang"], 0.6);
   if (/thing/.test(low)) return out(card(recent[0] ?? "push-ups"), recent.slice(1, 3), 0.4);
   const hit = (library as Entry[]).find((e) => low.split(/\s+/).some((w) => w.length > 3 && e.name.toLowerCase().includes(w)));
@@ -686,7 +1101,7 @@ export function rule(id: number, kind: string, target: string, label: string, cr
   return { id, kind, target, detail: "", name: "", label, created, since: "28 Nov 2026", source: "question q0", uses, last_used: null, revoked: null };
 }
 
-export function task(id: string, state: Task["state"]): Task {
+export function task(id: string, state: Task["state"], extra: Partial<Task> = {}): Task {
   return {
     id,
     title: "Fix the example",
@@ -701,6 +1116,7 @@ export function task(id: string, state: Task["state"]): Task {
     links: { pr: "", pr_number: null, pr_state: "", issue: "", thread: "" },
     result: "",
     source: "tool",
+    ...extra,
   };
 }
 
@@ -719,6 +1135,22 @@ export function seedMilim(hub: FakeHub) {
   hub.say("It is on the list too, and a second line follows it.", "diablo", "assistant", { persona: "milim" });
   hub.say("And merge the example build when it is green", "diablo", "user");
   hub.say("I will merge it the moment it is green, sir.", "diablo", "assistant", { persona: "diablo" });
+}
+
+/** Replies with expression cues: one Fish acted, one a backup voice said without them. Invented. */
+export function seedCues(hub: FakeHub) {
+  const fish = (text: string) => ({ engine: "fish", model: "s3-pro", cues: true, text });
+  const said = (text: string, expressive: string, persona: string, voice: object) =>
+    Object.assign(hub.say(text, "diablo", "assistant", { persona }), { expressive, voice });
+  hub.say("Is the example build done?", "diablo", "user");
+  const done = "[satisfied] It is, sir. All forty tests passed, [break] and <soft>nobody had to be woken</soft>.";
+  said("It is, sir. All forty tests passed, and nobody had to be woken.", done, "diablo", fish(done));
+  hub.say("Milim, what is left on the list?", "diablo", "user", { persona: "milim" });
+  const left = "[happy] Only two things! [chuckling] Oat milk, and the cake you keep forgetting.";
+  said("Only two things! Oat milk, and the cake you keep forgetting.", left, "milim", fish(left));
+  hub.say("Dim the lamp", "diablo", "user");
+  said("The lamp is at thirty percent, sir.", "[calm] The lamp is at thirty percent, sir.", "diablo",
+    { engine: "kokoro", model: "kokoro-v1.0", cues: false, text: "The lamp is at thirty percent, sir." });
 }
 
 /** Where a line came from, shaped the way hub/origin.py stores it. Every value is invented. */
@@ -884,6 +1316,52 @@ export function seed(hub: FakeHub, now = Date.now() / 1000) {
   ];
 }
 
+/** The Work page full: asks short, long, open and bare, work running and queued, failed and done, with long titles. Every value is invented. */
+export function seedWork(hub: FakeHub, now = Date.now() / 1000) {
+  const pr = (n: number, pr_state = "open") => ({ pr: `https://example.com/pr/${n}`, pr_number: n, pr_state, issue: "", thread: "" });
+  const ask = (id: string, question: string, options: { label: string; description?: string; recommended?: boolean }[], multi = false) => ({ kind: "question", id, header: "", question, options, multi, more: 0 });
+  hub.tasks = [
+    {
+      ...task("w-ship", "waiting"),
+      title: "Example build",
+      started_at: now - 900,
+      updated_at: now - 60,
+      links: pr(42),
+      ask: ask("r1", "Ship it tonight or after the review?", [{ label: "Tonight" }, { label: "After review", recommended: true }, { label: "Drop it" }]),
+    },
+    { ...task("w-yes", "waiting"), title: "Sort the sample photos", started_at: now - 5400, updated_at: now - 1500, ask: ask("r2", "Delete the 14 blurred ones?", [{ label: "Delete" }, { label: "Keep" }]) },
+    {
+      ...task("w-long", "waiting"),
+      title: "Move the example shop's old orders into the new table without taking the shop offline while customers are buying",
+      started_at: now - 7200,
+      updated_at: now - 2400,
+      ask: ask("r3", "Two of the old orders have no customer on them. The new table needs one for every order, so they cannot move as they are. Which way do you want it?", [
+        { label: "Give both a placeholder customer named Unknown", recommended: true },
+        { label: "Leave both behind in the old table for now" },
+        { label: "Stop and show me the two orders first" },
+      ]),
+    },
+    { ...task("w-words", "waiting"), title: "Name the sample app", started_at: now - 9000, updated_at: now - 3000, ask: ask("r4", "What should it be called?", []) },
+    { ...task("w-bare", "waiting"), title: "Check the example printer", step: "Waits on you", started_at: now - 9600, updated_at: now - 3300 },
+    { ...task("w-mail", "working"), title: "Sorting mail", step: "Reading the inbox", started_at: now - 42, updated_at: now - 5 },
+    { ...task("w-tests", "working"), title: "Make the sample game's tests pass on the slow machine as well as the fast one, every time", step: "I found the timer that fires twice, so I am writing a test that catches it before I change anything else", started_at: now - 1440, updated_at: now - 30, links: pr(57) },
+    { ...task("w-report", "working"), title: "Example report", step: "Running python", started_at: now - 9300, updated_at: now - 90, machine: "a-computer-with-a-long-name" },
+    { ...task("w-backup", "queued"), title: "Nightly backup", started_at: null, updated_at: now - 100 },
+    { ...task("w-index", "queued"), title: "Index the sample library", started_at: null, updated_at: now - 200 },
+    { ...task("w-site", "failed"), title: "Publish the example site", result: "The upload stopped twice at the same file, so nothing went live and the old version is still up", started_at: now - 4000, finished_at: now - 2300, updated_at: now - 2300, links: pr(61) },
+    { ...task("w-fix", "done"), title: "Fix the example", result: "Merged", started_at: now - 3000, finished_at: now - 600, updated_at: now - 600, links: pr(40, "merged") },
+    {
+      ...task("w-recipes", "done"),
+      title: "Collect the sample recipes from the three old notebooks and put them in one list sorted by season",
+      result: "48 recipes in one list. Six were in two notebooks, and I kept the newer one each time. Two pages could not be read and are marked at the end of the list with a photo of each page",
+      started_at: now - 14000,
+      finished_at: now - 7400,
+      updated_at: now - 7400,
+    },
+    { ...task("w-lamp", "done"), title: "Order a lamp", result: "", started_at: now - 20100, finished_at: now - 20000, updated_at: now - 20000, machine: "" },
+  ];
+}
+
 /**
  * What he remembers, in every stage, and the lines it came from: one heard long ago, far behind
  * the newest page, so opening it fetches back through Talk. Every value is invented.
@@ -920,6 +1398,43 @@ export function seedMemory(hub: FakeHub, now = Date.now() / 1000) {
   ];
 }
 
+export function seedGroups(hub: FakeHub, now = Date.now() / 1000) {
+  const at = (back: number, h: number, m: number) => {
+    const d = new Date(now * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, h, m).getTime() / 1000;
+  };
+  hub.messages = [];
+  for (let back = 9; back > 2; back--)
+    for (let i = 0; i < 6; i++) {
+      hub.say(`Note ${i + 1} for the example project`, "diablo", "user").ts = at(back, 9 + i, 10);
+      hub.say(`Noted, sir. That makes ${i + 1} today.`, "diablo", "assistant").ts = at(back, 9 + i, 11);
+    }
+  const lines: [number, number, number, string, string, Record<string, unknown>?][] = [
+    [2, 18, 40, "user", "What did the example shop say about the chair?"],
+    [2, 18, 41, "assistant", "It ships Friday, sir."],
+    [2, 18, 43, "assistant", "They apologise for the wait and take the delivery fee off."],
+    [1, 9, 12, "user", "Morning. Is the example parcel on its way?"],
+    [1, 9, 13, "user", "And did Alex Example write back?"],
+    [1, 9, 13, "assistant", "The parcel left the depot an hour ago, sir."],
+    [1, 9, 14, "assistant", "Alex wrote at eight. The plan stands."],
+    [1, 9, 16, "assistant", "I can read you the whole message if you want it."],
+    [1, 9, 17, "assistant", "I already put the kettle picture in your notes!", { persona: "milim" }],
+    [1, 9, 18, "assistant", "The blue one, like you asked.", { persona: "milim" }],
+    [1, 9, 24, "assistant", "And a red one, just in case.", { persona: "milim" }],
+    [1, 21, 5, "user", "Turn the corner lamp blue"],
+    [1, 21, 5, "assistant", "Done, sir. The corner lamp is blue, the others are off."],
+  ];
+  for (const [back, h, m, role, text, meta] of lines) hub.say(text, "diablo", role, meta).ts = at(back, h, m);
+}
+
+export async function fakeSay(hub: FakeHub, req: Request): Promise<Response> {
+  const { text, role, persona, section: id, ago } = (await req.json().catch(() => ({}))) as { text?: string; role?: string; persona?: string; section?: string; ago?: number };
+  const m = hub.say(text ?? "Hello, sir.", id ?? "diablo", role ?? "assistant", persona ? { persona } : {});
+  if (ago) m.ts -= ago;
+  hub.push({ kind: "message", section: id ?? "diablo", id: m.id });
+  return Response.json({ id: m.id, read: hub.reads });
+}
+
 /**
  * A conversation spread over days, so the day lines show: one from nine days back, the past week
  * by weekday, yesterday evening and this morning, and nothing else. Every line invented.
@@ -943,6 +1458,13 @@ export function seedDays(hub: FakeHub, now = Date.now() / 1000) {
 }
 
 /** A long reply with everything Markdown gives him, and a few short lines after it. Invented. */
+export function seedJapanese(hub: FakeHub) {
+  hub.say("How do I say the weather is nice?", "diablo", "user");
+  hub.say("今日はいい天気ですね。\n\nThat is how you say the weather is nice today, sir.\n\n大丈夫、すぐに行きます。 means no trouble, I am coming right away. Try `天気` in a sentence.", "diablo", "assistant");
+  hub.say("明日は雨ですか", "diablo", "user");
+  hub.say("明日は雨です。 Take an umbrella, sir.", "diablo", "assistant");
+}
+
 export function seedLong(hub: FakeHub) {
   hub.say("Plan the shelf for me, and what it costs", "diablo", "user");
   hub.say(
@@ -1030,6 +1552,29 @@ export function seedFlight(hub: FakeHub) {
   hub.trip = { flight: flightBlock(), message: reply.id, section: "diablo", leg: 0, departs: Date.parse("2026-12-12T06:10:00Z") / 1000 };
 }
 
+/** Five invented places and where he stands, as emit_object kind places sends them once the hub has cleaned them. */
+export function placesBlock(): Record<string, unknown> {
+  const maps = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  return {
+    kind: "places",
+    title: "Coffee and a short walk",
+    origin: { lat: 50.0875, lon: 14.4213, label: "Example Station" },
+    places: [
+      { name: "Example Roasters", lat: 50.0881, lon: 14.423, address: "Sample Street 4, Sometown", kind_label: "Cafe", note: "Quiet in the morning, good flat white", price: "about 60 kr", hours: "Open until 22:00", url: "https://example.com/roasters", maps_url: maps("Example Roasters Sample Street 4, Sometown"), distance_m: 140, walk_min: 2 },
+      { name: "Sample Pottery Studio", lat: 50.0902, lon: 14.4181, address: "Sample Lane 9, Sometown", kind_label: "Workshop", note: "Drop in and throw a bowl, no booking", price: "about 250 kr", hours: "Open until 18:00", maps_url: maps("Sample Pottery Studio Sample Lane 9, Sometown"), distance_m: 330, walk_min: 5 },
+      { name: "Riverside Garden", lat: 50.0838, lon: 14.413, kind_label: "Park", note: "A long flat loop by the water", price: "Free", maps_url: maps("50.083800,14.413000"), distance_m: 590, walk_min: 9 },
+      { name: "Fictional Book Barn", lat: 50.0911, lon: 14.4262, address: "Example Square 2, Sometown", kind_label: "Bookshop", note: "Second hand, with a tea corner", price: "$$", hours: "Open until 19:00", maps_url: maps("Fictional Book Barn Example Square 2, Sometown"), distance_m: 510, walk_min: 8 },
+      { name: "Imaginary Night Market", lat: 50.0795, lon: 14.4295, kind_label: "Market", note: "Street food stalls, busiest after eight", price: "about 90 kr", maps_url: maps("50.079500,14.429500"), distance_m: 1130, walk_min: 18 },
+    ],
+  };
+}
+
+/** A what to do question answered with the places card and one line. Every value is invented. */
+export function seedPlaces(hub: FakeHub) {
+  hub.say("What is there to do near the station with a friend?", "diablo", "user");
+  hub.say("Five ideas within a short walk, sir.", "diablo", "assistant", { objects: [placesBlock()] });
+}
+
 /** Invented mail pushes as the hub sends them: a new mail with a deadline, a reminder that one is still unread, and a code. */
 export function mailBlocks(): Record<string, unknown>[] {
   const url = "https://mail.google.com/mail/u/?authuser=you%40example.com#search/rfc822msgid%3Aone%40example.com";
@@ -1043,6 +1588,46 @@ export function mailBlocks(): Record<string, unknown>[] {
 /** The mail pushes, each one plain line with its mail card. Every value is invented. */
 export function seedMail(hub: FakeHub) {
   for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
+}
+
+/** The calendar as hub/modules/calendar.py sends it: an invented degree, the real plan and a what-if with an extra year. */
+export function calendarBlock(): Block {
+  const c = (code: string, name: string, ects: number, state: string, more: Record<string, unknown> = {}) => ({
+    key: code.toLowerCase(), code, name, ects, runs: [], state, term: "", period: "", grade: "", tries: [], optional: false, unconfirmed: false, note: "", warning: "", ...more,
+  });
+  const term = (key: string, name: string, number: number, first: string, last: string, courses: ReturnType<typeof c>[]) => ({
+    key, name, number, first, last, now: key === "2030-autumn", ects: courses.reduce((n, x) => n + x.ects, 0), courses,
+  });
+  const autumn = term("2030-autumn", "Autumn 2030", 3, "2030-08-01", "2031-01-31", [
+    c("X200", "Kite Design", 10, "enrolled"),
+    c("X210", "Lantern Lab", 5, "enrolled", { period: "january", unconfirmed: true }),
+    c("X110", "Knots", 5, "planned", { tries: [{ term: "2029-autumn", period: "", grade: "00" }] }),
+  ]);
+  const maps = c("X300", "River Maps and Other Long Course Names", 7.5, "planned");
+  const balloon = c("X310", "Balloon Engineering Project", 10, "planned");
+  const loose = [c("X100", "Basket Weaving", 10, "passed", { grade: "10" }), c("X120", "Whistling", 5, "passed", { grade: "7" })];
+  const owed = [c("X130", "Juggling", 5, "failed", { grade: "00" }), c("X400", "Cloud Reading", 5, "unplaced", { unconfirmed: true })];
+  const optional = [c("X500", "Pottery", 5, "unplaced", { optional: true })];
+  const totals = { total: 75, passed: 15, enrolled: 15, planned: 22.5, unplaced: 10, failed: 5, optional: 5, unconfirmed: 5, expected: 52.5, short: 22.5, left: 12.5 };
+  const late = "X310 Balloon Engineering Project sits in Autumn 2031 but runs in spring";
+  const plan = (id: number, name: string, terms: unknown[], warnings: string[]) => ({ id, name, real: id === 0, degree: "BSc Applied Whimsy", note: "", totals, warnings, terms, loose, owed, optional });
+  return {
+    kind: "calendar",
+    title: "Calendar",
+    today: "2030-10-01",
+    kinds: { exam: "Exam", deadline: "Deadline", event: "Event" },
+    entries: [
+      { id: 1, kind: "deadline", title: "Choose electives", day: "2030-11-15", until: "", at: "", ref: "", note: "", unconfirmed: false },
+      { id: 2, kind: "exam", title: "Kite Design", day: "2030-12-10", until: "", at: "09:00", ref: "x200", note: "", unconfirmed: false },
+      { id: 3, kind: "event", title: "Study trip", day: "2031-03-28", until: "2031-04-03", at: "", ref: "", note: "", unconfirmed: true },
+    ],
+    study: {
+      plans: [
+        plan(0, "Real plan", [autumn, term("2031-spring", "Spring 2031", 4, "2031-02-01", "2031-07-31", [maps, balloon])], []),
+        plan(2, "Extra year", [autumn, term("2031-spring", "Spring 2031", 4, "2031-02-01", "2031-07-31", [maps]), term("2031-autumn", "Autumn 2031", 5, "2031-08-01", "2032-01-31", [{ ...balloon, warning: late }]), term("2032-spring", "Spring 2032", 6, "2032-02-01", "2032-07-31", [])], [late]),
+      ],
+    },
+  };
 }
 
 /** A made up room, drawn for the tests: no real camera picture ever goes in the repo. */

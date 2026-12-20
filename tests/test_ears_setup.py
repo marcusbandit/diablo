@@ -57,6 +57,9 @@ class QuietSpeaker:
     def stop_now(self):
         return False
 
+    def cut_clips(self):
+        return False
+
 
 class Settings:
     def get(self):
@@ -378,21 +381,19 @@ class TestTakeWord(unittest.TestCase):
 class TestMissedTakes(unittest.TestCase):
     """Takes the last model sleeps through are learned more often, never less."""
 
-    def test_missed_takes_get_more_copies(self):
+    def test_missed_takes_are_drawn_more_often(self):
         words = [np.full(100, i + 1, dtype=np.float32) for i in range(3)]
         mine = {k: [] for k in ("room", "noise", "ambient", "speech", "notname", "live-pos", "live-neg", "other")}
-        seen = []
 
         def embed(clips):
-            seen.extend(clips)
             return np.zeros((len(clips), wake.FRAMES, 96), dtype=np.float32)
 
         with mock.patch.object(wake, "place", lambda w, *a, **k: w), mock.patch.object(wake, "embed", embed):
-            pos, _, _ = wake._build(words, mine, [], np.random.default_rng(0), per_word=5,
-                                    weights=[1, wake.MISSED_WEIGHT, 1])
-        self.assertEqual(len(pos), 5 * (2 + wake.MISSED_WEIGHT))
-        counts = [sum(1 for c in seen if len(c) == 100 and c[0] == i + 1) for i in range(3)]
-        self.assertEqual(counts, [5, 5 * wake.MISSED_WEIGHT, 5])
+            built = wake._build(words, mine, [], np.random.default_rng(0), per_word=5,
+                                weights=[1, wake.MISSED_WEIGHT, 1])
+        self.assertEqual(len(built["pos"]), 15)
+        shares = built["weights"].reshape(3, 5).sum(axis=1)
+        np.testing.assert_allclose(shares, [1, wake.MISSED_WEIGHT, 1])
 
     def test_no_model_marks_none(self):
         with mock.patch.object(wake, "trained", return_value=False):

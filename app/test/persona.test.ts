@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { labels, only, speakers } from "../src/persona";
+import { choosePersona, chosenPersona, only, reveal, speakers } from "../src/persona";
 
 type Line = { key: string; id: number | null; role: string; persona: string | null };
 const line = (key: string, role: string, persona: string | null = null, id: number | null = 1): Line => ({ key, id, role, persona });
@@ -42,17 +42,18 @@ describe("one persona's conversation", () => {
   });
 });
 
-describe("names above replies", () => {
-  test("the first reply and each change of persona are named, a run only once", () => {
-    const lines = [
-      line("a", "user"),
-      line("b", "assistant", "diablo"),
-      line("c", "user"),
-      line("d", "assistant", "milim"),
-      line("e", "user"),
-      line("f", "assistant", "milim"),
-      line("g", "assistant"),
-    ];
-    expect(labels(lines)).toEqual([null, "diablo", null, "milim", null, null, "diablo"]);
+describe("a line to one of them while the other is shown", () => {
+  test("shows everyone, so the line and its reply stay in view", () => {
+    choosePersona("diablo");
+    reveal("milim");
+    expect(chosenPersona()).toBeNull();
+  });
+
+  test("leaves the filter alone when it is the one shown, or on automatic", () => {
+    choosePersona("milim");
+    reveal("milim");
+    reveal(null);
+    expect(chosenPersona()).toBe("milim");
+    choosePersona(null);
   });
 });

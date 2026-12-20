@@ -2,7 +2,7 @@
 
 The app's hook audit lists each app's hooks under a name a person can read, with the raw name
 under it. When an app's page opens, the app sends that app's hooks; the ones without a name go to
-Haiku 5.5 at medium effort through the claude CLI (threads.Quick), one call per app, and the names
+Opus at medium effort through the claude CLI (threads.Quick), one call per app, and the names
 are kept in phone/phone-hook-names.json beside the database, keyed by package and hook id, so a
 hook is named once and never again. docs/api.md, Hook names.
 """
@@ -13,14 +13,14 @@ import logging
 import re
 import time
 
-from . import standby, threads
+from . import models, standby, threads
 from .modules import phone
 
 logger = logging.getLogger("diablo.hooknames")
 
 NAMES_FILE = "phone-hook-names.json"
-MODEL = "claude-haiku-5-5"
-EFFORT = "medium"
+MODEL = models.OPUS
+EFFORT = models.EFFORT
 TIMEOUT_S = 120
 CHUNK = 80
 PARALLEL = 2

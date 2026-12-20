@@ -51,6 +51,20 @@ def _notify(path, message):
         log.debug("notify failed for %s", path)
 
 
+def _shoot(cmd, timeout):
+    """Takes the screenshot a grim command asks for, without anything Diablo draws himself (voice/clean.py)."""
+    from . import clean
+
+    try:
+        done = clean.grim(cmd[1:], timeout=timeout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return f"grim failed: {error}"
+    if done.returncode == 0:
+        return None
+    said = done.stderr or ""
+    return f"grim failed: {(said if isinstance(said, str) else said.decode(errors='replace')).strip()[-120:]}"
+
+
 def _grim(what, out):
     """Builds the grim command for what (screen, window, all). Returns (cmd, error)."""
     if what == "all":
@@ -111,7 +125,7 @@ def take_screenshot(args, ctx):
     cmd, error = _grim(what, out)
     if error:
         return False, error
-    _done, error = _run(cmd, timeout=15)
+    error = _shoot(cmd, timeout=15)
     if error:
         return False, error
     _copy_to_clipboard(out, "image/png")
@@ -134,7 +148,7 @@ def read_screen(args, ctx):
         cmd, error = _grim("screen", png)
         if error:
             return False, error
-        _done, error = _run(cmd, timeout=15)
+        error = _shoot(cmd, timeout=15)
         if error:
             return False, error
         done, error = _run(["tesseract", str(png), "stdout", "-l", _ocr_langs()], timeout=30)

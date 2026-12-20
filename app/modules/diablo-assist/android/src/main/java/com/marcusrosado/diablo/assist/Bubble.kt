@@ -12,7 +12,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,7 +36,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import com.marcusrosado.diablo.face.BobClock
 import com.marcusrosado.diablo.face.FaceRig
+import com.marcusrosado.diablo.face.OrbLook
+import com.marcusrosado.diablo.face.OrbMotion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -195,13 +197,24 @@ object Bubble {
   private val safe
     get() = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
 
+  /** A drawn head is wider than the disc it stands for, so it keeps further off the edge. */
+  private fun reach() = ORB * (app?.let { Heads.reach(it) } ?: OrbLook.DISC_AWAKE) / OrbLook.DISC_AWAKE
+
+  /** The other one came on: the orb glides to where that head fits. */
+  private var fitted = 0f
+  private fun fit() {
+    if (headParams == null || fitted == reach()) return
+    fitted = reach()
+    if (!dragging && spring?.running != true) settle(side, (cy - topY()) / (bottomY() - topY()).coerceAtLeast(1f), true)
+  }
+
   private fun edgeX(s: Int): Float {
-    val r = dp(ORB) / 2f
+    val r = dp(reach()) / 2f
     return if (s < 0) dp(GAP) + r else width - dp(GAP) - r
   }
 
-  private fun topY() = safe.top + dp(ORB) / 2f + dp(12f)
-  private fun bottomY() = height - safe.bottom - dp(ORB) / 2f - dp(12f)
+  private fun topY() = safe.top + dp(reach()) / 2f + dp(12f)
+  private fun bottomY() = height - safe.bottom - dp(reach()) / 2f - dp(12f)
 
   private fun place(s: Int, fraction: Float) {
     cx = edgeX(s)
@@ -230,7 +243,7 @@ object Bubble {
 
   private fun placeType() {
     val tp = typeParams ?: return
-    val gap = dp(ORB) / 2f + dp(8f) + dp(TYPE) / 2f
+    val gap = dp(reach()) / 2f + dp(8f) + dp(TYPE) / 2f
     val x = cx - side * gap
     tp.x = (x - dp(TYPE) / 2f).roundToInt()
     tp.y = (cy - dp(TYPE) / 2f).roundToInt()
@@ -250,6 +263,11 @@ object Bubble {
   }
 
   private fun landed() {
+    // The other one came on while he was gliding, so he lands where the bigger or smaller head fits.
+    if (abs(cx - edgeX(side)) > 1f) {
+      settle(side, (cy - topY()) / (bottomY() - topY()).coerceAtLeast(1f), true)
+      return
+    }
     save()
     showType(true)
     lastShown?.let {
@@ -538,6 +556,7 @@ object Bubble {
   }
 
   private fun show(now: Talk.Now) {
+    fit()
     val before = lastShown
     lastShown = now
     head?.state(now.phase)
@@ -559,7 +578,9 @@ object Bubble {
     val (his, said) = cardText(now)
     val c = card ?: Card(ctx).also { card = it }
     c.set(his, said, now.queued)
-    val fresh = !c.isAttachedToWindow
+    // Its parent is there the moment it is added, while it only counts as attached after its first frame:
+    // two updates in between would add it twice, which ends the app.
+    val fresh = c.parent == null
     if (fresh) {
       cardParams = params(cardWidth(), WindowManager.LayoutParams.WRAP_CONTENT)
     }
@@ -603,8 +624,8 @@ object Bubble {
     // The window is as tall as the capped card, so a long reply scrolls inside it instead of spilling over him.
     cp.height = h
     cp.x = if (side > 0) width - dp(12f) - w else dp(12f)
-    val above = cy - dp(ORB) / 2f - dp(10f) - h
-    cp.y = if (above >= safe.top + dp(8f)) above.roundToInt() else (cy + dp(ORB) / 2f + dp(10f)).roundToInt()
+    val above = cy - dp(reach()) / 2f - dp(10f) - h
+    cp.y = if (above >= safe.top + dp(8f)) above.roundToInt() else (cy + dp(reach()) / 2f + dp(10f)).roundToInt()
   }
 
   private fun foldCard(quick: Boolean = false) {
@@ -613,7 +634,7 @@ object Bubble {
     c.animate().cancel()
     c.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(if (quick) 90L else 220L).setListener(object : AnimatorListenerAdapter() {
       override fun onAnimationEnd(animation: Animator) {
-        if (c.isAttachedToWindow) wm?.removeViewImmediate(c)
+        if (c.parent != null) wm?.removeViewImmediate(c)
       }
     }).start()
   }
@@ -640,18 +661,10 @@ object Bubble {
   @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
   private class Head(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GLASS }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      strokeCap = Paint.Cap.ROUND
-    }
     private val rig = FaceRig()
-    private val art = FaceArt(context, INK)
+    private val motion = OrbMotion()
+    private val art = OrbArt(context)
     private var phase = Talk.Phase.RESTING
-    private var colour = STATE.getValue(Talk.Phase.RESTING)
-    private var level = 0f
     private var pressed = 0f
     private var pressTarget = 0f
     private var scale = 0f
@@ -662,7 +675,6 @@ object Bubble {
         field = value
         stir()
       }
-    private val box = RectF()
 
     init {
       contentDescription = "Diablo"
@@ -671,7 +683,7 @@ object Bubble {
 
     /** When something last happened to him; long at rest, his orb holds still and only his face moves. */
     private var stirred = SystemClock.uptimeMillis()
-    private var heldAt = -1f
+    private val clock = BobClock()
 
     fun stir() {
       stirred = SystemClock.uptimeMillis()
@@ -682,7 +694,6 @@ object Bubble {
       stir()
       if (p == phase) return
       phase = p
-      colour = STATE.getValue(p)
     }
 
     fun press(on: Boolean) {
@@ -722,47 +733,25 @@ object Bubble {
 
     override fun onDraw(canvas: Canvas) {
       val now = SystemClock.uptimeMillis()
-      val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
+      val mood = phase.mood()
+      val own = Heads.of(context)
+      val level = voiceFor(phase)
+      val moving = motion.step(now, mood, OrbLook.awake(mood) || own?.lingering == true)
+      val settled = (phase == Talk.Phase.RESTING || phase == Talk.Phase.TROUBLE) && !moving && !dragging && abs(pressTarget - pressed) < 0.01f && scaleAnim?.isRunning != true
       val still = settled && now - stirred >= IDLE_MS
       val live = (now - born) / 1000f
-      if (!still) heldAt = -1f else if (heldAt < 0f) heldAt = live
-      val t = if (still) heldAt else live
-      val heard = when (phase) {
-        Talk.Phase.LISTENING -> Talk.micLevel
-        Talk.Phase.SPEAKING -> Talk.voiceLevel()
-        else -> 0f
-      }
-      level += (heard - level) * if (heard > level) 0.45f else 0.12f
+      val t = clock.at(live, still)
       pressed += (pressTarget - pressed) * 0.35f
 
-      val r = 30f * density
-      val bob = if (dragging || pressTarget > 0f) 0f else sin(t * 2f * PI.toFloat() / 3.4f) * 2.5f * density
-      val breath = when (phase) {
-        Talk.Phase.RESTING -> 0.5f + 0.5f * sin(t * 2f * PI.toFloat() / 4f)
-        Talk.Phase.THINKING -> 0.6f + 0.4f * sin(t * 2f * PI.toFloat() / 1.2f)
-        else -> 0f
-      }
+      val unit = ORB * density / OrbLook.DISC_AWAKE
+      val bob = if (dragging || pressTarget > 0f) 0f else OrbLook.bob(t) * density
       val s = scale * (1f - 0.1f * pressed) * (if (dragging) 1.06f else 1f)
       val x = width / 2f
       val y = height / 2f + bob
       canvas.save()
       canvas.scale(s, s, x, y)
-
-      val spread = 3f * density + (5f * breath + 9f * level) * density
-      halo.color = Color.argb((46 + 90 * level).toInt().coerceAtMost(150), Color.red(colour), Color.green(colour), Color.blue(colour))
-      canvas.drawCircle(x, y, r + spread, halo)
-      canvas.drawCircle(x, y, r, body)
-      ring.color = colour
-      ring.strokeWidth = 2f * density
-      canvas.drawCircle(x, y, r - density, ring)
-      if (phase == Talk.Phase.THINKING) {
-        arc.color = Color.argb(255, 255, 214, 184)
-        arc.strokeWidth = 2.6f * density
-        box.set(x - r + density, y - r + density, x + r - density, y + r - density)
-        canvas.drawArc(box, (t * 330f) % 360f, 80f, false, arc)
-      }
-      val next = rig.step(now, phase.mood(), voiceFor(phase), slow = still)
-      art.draw(canvas, rig, x, y, FACE * density)
+      val next = rig.step(now, mood, level, slow = still).let { mine -> own?.let { minOf(mine, it.step(now, Talk.signal(), rig, level)) } ?: mine }
+      art.draw(canvas, rig, motion, mood, Talk.persona, x, y, unit, own)
       canvas.restore()
       if (!still) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
     }
@@ -906,7 +895,7 @@ object Bubble {
       disc.color = blend(GLASS, Color.argb(230, 0x7a, 0x2a, 0x34), hot)
       disc.alpha = (disc.alpha * up).toInt()
       canvas.drawCircle(x, y, r, disc)
-      edge.color = blend(EDGE, STATE.getValue(Talk.Phase.TROUBLE), hot)
+      edge.color = blend(EDGE, TROUBLE, hot)
       edge.alpha = (Color.alpha(edge.color) * up).toInt()
       edge.strokeWidth = (1f + 1.2f * hot) * density
       canvas.drawCircle(x, y, r, edge)
@@ -925,7 +914,7 @@ object Bubble {
   }
 
   private const val PREFS = "diablo-bubble"
-  private const val HEAD = 104f
+  private const val HEAD = 136f
   private const val ORB = 60f
   private const val TYPE = 38f
   private const val GAP = 8f
@@ -935,8 +924,6 @@ object Bubble {
   private const val STIFF_SETTLE = 420f
   private const val STIFF_MAGNET = 900f
   private const val STIFF_CHASE = 1600f
-  /** The face drawings fill half their square, so they are drawn past the orb to fill it. */
-  private const val FACE = 64f
   private const val IDLE_MS = 30_000L
 
   private val GLASS = Color.argb(200, 18, 20, 24)
@@ -944,11 +931,5 @@ object Bubble {
   private val INK = Color.rgb(242, 244, 246)
   private val DIM = Color.argb(190, 242, 244, 246)
 
-  private val STATE = mapOf(
-    Talk.Phase.RESTING to Color.rgb(0x8d, 0x96, 0xa0),
-    Talk.Phase.LISTENING to Color.rgb(0x7f, 0xb3, 0xd4),
-    Talk.Phase.THINKING to Color.rgb(0xe0, 0x91, 0x5a),
-    Talk.Phase.SPEAKING to Color.rgb(0x6f, 0xc4, 0x9a),
-    Talk.Phase.TROUBLE to Color.rgb(0xf2, 0x9b, 0xa8),
-  )
+  private val TROUBLE = Color.rgb(0xf2, 0x9b, 0xa8)
 }

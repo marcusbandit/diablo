@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Effects
+import "place.js" as Place
 
 // Settings in the central card: a rail of sections on the left and the chosen one beside it,
 // its settings in boxed groups. Your voice comes first: Diablo's name and Milim's, each in that
@@ -17,6 +18,8 @@ Item {
     property string hubToken: ""
     property string facesDir: ""
     property bool followCursor: true
+    // Where the orb is docked while he does not follow the cursor: {x, y}, each 0 to 1 (place.js dockSpot).
+    property var dockPlace: ({ x: 0, y: 1 })
     property bool labelled: false
     property int mouthDelayMs: 0
     // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
@@ -27,6 +30,7 @@ Item {
     property real pageAt: 0
     property string section: "voice"
     signal followChanged(bool on)
+    signal dockPicked(real x, real y)
     signal labelToggled(bool on)
     signal tuneMouthRequested
 
@@ -39,7 +43,10 @@ Item {
         statQuiet: "Quiet room", statNoise: "Over noise", statFalse: "False wakes in {hours} h", statRecordings: "Recordings",
         statKept: "Calls kept", learnedOn: "Learned {date}", notTaught: "Not taught yet",
         takesKept: "Kept {kept} of {total} takes", takesAll: "Kept all {total} takes", learning: "Learning your voice",
-        noOutages: "None", lastContact: "Last contact", labelSwitch: "Label drawings and cards" })
+        noOutages: "None", lastContact: "Last contact", labelSwitch: "Label drawings and cards",
+        groupActivation: "Activation recordings", groupTraining: "Training recordings", take: "Take {n}",
+        noneYet: "None yet", showMore: "Show {n} more", deleteClip: "Delete",
+        dockRow: "Dock position", dragged: "Dragged here" })
 
     readonly property var sections: [
         { id: "voice", label: settings.words.railVoice, icon: settings.icons.mic },
@@ -66,9 +73,19 @@ Item {
     readonly property var session: settings.ears?.session ?? null
     readonly property bool training: !!settings.session?.active
     readonly property string trainingWord: settings.session?.word ?? "diablo"
+    // Each name's recordings from GET /v1/ears/clips: {diablo: {activation, training}, milim: ...}.
+    property var clips: ({})
+    // The recording playing back, "word/group/id", until it has had time to finish.
+    property string playingClip: ""
+    // Read again when the page opens or a name gains or loses a recording; the newest call's
+    // stamp moves even when pruning holds the count still.
+    readonly property string clipsStamp: !settings.active || settings.section !== "voice" ? ""
+        : JSON.stringify(settings.wakeWords.map(w => [w.samples?.pos ?? 0, w.samples?.["live-pos"] ?? 0, w.newest ?? 0]))
+    // Per name, the last listing asked for, so an older answer landing late is dropped.
+    property var clipsAsked: ({})
     readonly property var wakeWords: [
-        { word: "diablo", name: "Diablo", him: true, trained: !!settings.ears?.trained, model: settings.ears?.model ?? null, live: settings.ears?.live_wakes ?? null },
-        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: settings.ears?.words?.milim?.live_wakes ?? null }]
+        { word: "diablo", name: "Diablo", him: true, trained: !!settings.ears?.trained, model: settings.ears?.model ?? null, live: settings.ears?.live_wakes ?? null, samples: settings.ears?.words?.diablo?.samples ?? settings.ears?.samples ?? null, newest: settings.ears?.words?.diablo?.newest_call ?? 0 },
+        { word: "milim", name: "Milim", him: false, trained: !!settings.ears?.words?.milim?.trained, model: settings.ears?.words?.milim?.model ?? null, live: settings.ears?.words?.milim?.live_wakes ?? null, samples: settings.ears?.words?.milim?.samples ?? null, newest: settings.ears?.words?.milim?.newest_call ?? 0 }]
     // A setup that ended: failed, stopped or done, with what it said, kept until the next one.
     readonly property bool ended: !!settings.session && !settings.training && ((settings.session?.error ?? "") !== "" || (settings.session?.said ?? "") !== "")
     readonly property bool hubDown: settings.hubLoad?.down_since != null
@@ -159,6 +176,45 @@ Item {
         });
     }
 
+    function loadClips() {
+        for (const w of settings.wakeWords) {
+            const asked = (settings.clipsAsked[w.word] ?? 0) + 1;
+            settings.clipsAsked[w.word] = asked;
+            settings.request("GET", `/v1/ears/clips?word=${w.word}`, null, (status, reply) => {
+                if (status !== 200 || !reply || settings.clipsAsked[w.word] !== asked)
+                    return;
+                const next = Object.assign({}, settings.clips);
+                next[reply.word] = { activation: reply.activation ?? [], training: reply.training ?? [] };
+                settings.clips = next;
+            });
+        }
+    }
+
+    function playClip(word: string, group: string, id: string) {
+        const key = `${word}/${group}/${id}`;
+        settings.request("POST", "/v1/ears/play", { kind: group, word: word, id: id }, (status, reply) => {
+            if (status !== 200) {
+                settings.voiceErrorWord = word;
+                settings.voiceError = reply?.error ?? `That did not work (${status}).`;
+                return;
+            }
+            settings.playingClip = key;
+            clipDone.interval = Math.max(500, (reply?.seconds ?? 2) * 1000 + 300);
+            clipDone.restart();
+        });
+    }
+
+    function deleteClip(word: string, group: string, id: string) {
+        settings.request("POST", "/v1/ears/clips/delete", { word: word, group: group, id: id }, (status, reply) => {
+            if (status !== 200 && status !== 404) {
+                settings.voiceErrorWord = word;
+                settings.voiceError = reply?.error ?? `That did not work (${status}).`;
+            }
+            settings.refresh();
+            settings.loadClips();
+        });
+    }
+
     function hub(method: string, path: string, body: var) {
         if (settings.hubUrl === "")
             return;
@@ -223,6 +279,14 @@ Item {
     Component.onCompleted: settings.showPage()
     onVoiceErrorChanged: if (settings.voiceError !== "")
         voiceErrorShown.restart()
+    onClipsStampChanged: if (settings.clipsStamp !== "" && settings.ears !== null)
+        settings.loadClips()
+
+    Timer {
+        id: clipDone
+
+        onTriggered: settings.playingClip = ""
+    }
 
     Timer {
         id: voiceErrorShown
@@ -267,10 +331,13 @@ Item {
     }
 
     // ---- the rail -----------------------------------------------------------------------------
-    Column {
+    // Beside the open section, or over it two by two when there is little width.
+    readonly property bool slim: settings.width < 720
+
+    Flow {
         id: rail
 
-        width: 232
+        width: settings.slim ? settings.width : 232
         spacing: 4
 
         Repeater {
@@ -286,7 +353,7 @@ Item {
                     : modelData.id === "hub" && settings.hubDown ? settings.style.trouble
                     : modelData.id === "voice" && settings.earsError !== "" ? settings.style.trouble : "transparent"
 
-                width: rail.width
+                width: settings.slim ? (rail.width - 4) / 2 : rail.width
                 height: 50
                 radius: 10
                 color: railItem.lit ? settings.style.raised : railMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.03) : "transparent"
@@ -294,7 +361,7 @@ Item {
                 border.color: settings.style.line
 
                 Shape {
-                    x: 16
+                    x: settings.slim ? 12 : 16
                     anchors.verticalCenter: parent.verticalCenter
                     width: 22
                     height: 22
@@ -310,9 +377,9 @@ Item {
                 }
 
                 Text {
-                    x: 52
+                    x: settings.slim ? 44 : 52
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - x - 34
+                    width: parent.width - x - (railItem.flag.a > 0 ? 34 : 10)
                     text: railItem.modelData.label
                     color: railItem.lit ? settings.style.strong : railMouse.containsMouse ? settings.style.text : settings.style.quiet
                     font.family: settings.style.family
@@ -352,9 +419,10 @@ Item {
         readonly property bool wide: pane.width >= 820
         readonly property real half: pane.wide ? (pane.width - pane.gap) / 2 : pane.width
 
-        x: rail.width + 36
+        x: settings.slim ? 0 : rail.width + 36
+        y: settings.slim ? rail.height + 16 : 0
         width: parent.width - x
-        height: parent.height
+        height: parent.height - y
         contentWidth: width
         contentHeight: paneColumn.implicitHeight + 20
         clip: true
@@ -408,6 +476,40 @@ Item {
             SessionTile {
                 visible: settings.section === "voice" && (settings.training || settings.ended)
                 width: pane.width
+            }
+
+            // Under each name: the calls that woke it for real, then the takes from its setup.
+            Flow {
+                width: pane.width
+                visible: settings.section === "voice" && settings.ears !== null
+                spacing: pane.gap
+
+                Repeater {
+                    model: settings.wakeWords
+
+                    Column {
+                        id: clipColumn
+
+                        required property var modelData
+
+                        width: pane.half
+                        spacing: 24
+
+                        ClipGroup {
+                            width: clipColumn.width
+                            word: clipColumn.modelData.word
+                            group: "activation"
+                            title: settings.words.groupActivation
+                        }
+
+                        ClipGroup {
+                            width: clipColumn.width
+                            word: clipColumn.modelData.word
+                            group: "training"
+                            title: settings.words.groupTraining
+                        }
+                    }
+                }
             }
 
             Flow {
@@ -539,6 +641,12 @@ Item {
                     }
 
                     SwitchRow {
+                        label: "Ask about open questions and tasks"
+                        on: settings.proactive?.asks ?? false
+                        onToggled: on => settings.proactiveSet({ asks: on })
+                    }
+
+                    SwitchRow {
                         label: "Ask about creatine"
                         on: settings.proactive?.checkins?.creatine ?? false
                         onToggled: on => settings.proactiveSet({ checkins: { creatine: on } })
@@ -573,6 +681,10 @@ Item {
                         label: "Follow the cursor"
                         on: settings.followCursor
                         onToggled: on => settings.followChanged(on)
+                    }
+
+                    DockRow {
+                        visible: !settings.followCursor
                     }
 
                     SwitchRow {
@@ -824,6 +936,108 @@ Item {
         }
     }
 
+    // The screen in miniature with a dot at each of the eight places he can dock at, and a ring where he sits when
+    // he was dragged to somewhere between them.
+    component DockRow: RowBase {
+        id: dock
+
+        readonly property var spots: [
+            { id: "top-left", label: "Top left" }, { id: "top", label: "Top" }, { id: "top-right", label: "Top right" },
+            { id: "left", label: "Left" }, { id: "right", label: "Right" },
+            { id: "bottom-left", label: "Bottom left" }, { id: "bottom", label: "Bottom" }, { id: "bottom-right", label: "Bottom right" }]
+        readonly property var places: Place.anchors()
+        readonly property string at: Place.dockAnchor(settings.dockPlace)
+        property string tip: ""
+
+        implicitHeight: 112
+        height: implicitHeight
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: settings.words.dockRow
+            color: settings.style.text
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+        }
+
+        Rectangle {
+            id: miniature
+
+            readonly property real pad: 14
+
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 140
+            height: 84
+            radius: 8
+            color: settings.style.base
+            border.width: 1
+            border.color: settings.style.line
+
+            Repeater {
+                model: dock.places
+
+                Rectangle {
+                    id: spot
+
+                    required property var modelData
+                    readonly property bool lit: spot.modelData.name === dock.at
+
+                    x: miniature.pad + spot.modelData.x * (miniature.width - 2 * miniature.pad) - width / 2
+                    y: miniature.pad + spot.modelData.y * (miniature.height - 2 * miniature.pad) - height / 2
+                    width: spot.lit ? 18 : 12
+                    height: width
+                    radius: width / 2
+                    color: spot.lit ? settings.style.text : spotMouse.containsMouse ? settings.style.quiet : settings.style.line
+
+                    Behavior on width { NumberAnimation { duration: 120 } }
+
+                    MouseArea {
+                        id: spotMouse
+
+                        anchors.centerIn: parent
+                        width: 28
+                        height: 28
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: settings.dockPicked(spot.modelData.x, spot.modelData.y)
+                        onContainsMouseChanged: dock.tip = containsMouse ? (dock.spots.find(k => k.id === spot.modelData.name)?.label ?? "") : ""
+                    }
+                }
+            }
+
+            Rectangle {
+                id: between
+
+                visible: dock.at === ""
+                x: miniature.pad + settings.dockPlace.x * (miniature.width - 2 * miniature.pad) - width / 2
+                y: miniature.pad + settings.dockPlace.y * (miniature.height - 2 * miniature.pad) - height / 2
+                width: 18
+                height: 18
+                radius: 9
+                color: "transparent"
+                border.width: 2
+                border.color: settings.style.text
+
+                HoverHandler {
+                    onHoveredChanged: dock.tip = hovered ? settings.words.dragged : ""
+                }
+            }
+        }
+
+        Tip {
+            visible: dock.tip !== ""
+            style: settings.style
+            text: dock.tip
+            z: 5
+            anchors.right: miniature.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: miniature.verticalCenter
+        }
+    }
+
     component ChoiceRow: RowBase {
         id: choice
 
@@ -959,6 +1173,8 @@ Item {
             color: settings.style.strong
             font.family: settings.style.family
             font.pixelSize: settings.style.body
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
             elide: Text.ElideRight
         }
 
@@ -1275,6 +1491,265 @@ Item {
                     text: "Start over"
                     visible: tile.info.trained
                     onClicked: settings.act("/v1/ears/train", tile.info.him ? { fresh: true } : { fresh: true, word: tile.info.word }, true)
+                }
+            }
+        }
+    }
+
+    // One name's recordings of one kind: how many, the newest few, and each one to hear or delete.
+    component ClipGroup: Column {
+        id: clipGroup
+
+        property string word
+        property string group
+        property string title
+        property int shown: 4
+        readonly property var rows: settings.clips[clipGroup.word]?.[clipGroup.group] ?? []
+        readonly property color hue: settings.style.speakerColor(clipGroup.word)
+
+        spacing: 10
+
+        Item {
+            width: clipGroup.width
+            height: groupTitle.implicitHeight
+
+            Text {
+                id: groupTitle
+
+                x: 4
+                width: parent.width - groupCount.implicitWidth - 16
+                text: clipGroup.title
+                color: settings.style.quiet
+                font.family: settings.style.family
+                font.pixelSize: settings.style.caption + 1
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                id: groupCount
+
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                text: String(clipGroup.rows.length)
+                color: clipGroup.hue
+                font.family: settings.style.family
+                font.pixelSize: settings.style.caption + 1
+                font.weight: Font.DemiBold
+            }
+        }
+
+        Rectangle {
+            width: clipGroup.width
+            height: clipBox.implicitHeight
+            radius: 14
+            color: settings.style.shade(settings.style.raised, clipGroup.word, 0.04)
+            border.width: 1
+            border.color: settings.style.shade(settings.style.line, clipGroup.word, 0.3)
+            clip: true
+
+            Column {
+                id: clipBox
+
+                width: parent.width
+
+                Text {
+                    visible: clipGroup.rows.length === 0
+                    x: 20
+                    height: 58
+                    verticalAlignment: Text.AlignVCenter
+                    text: settings.words.noneYet
+                    color: settings.style.quiet
+                    font.family: settings.style.family
+                    font.pixelSize: settings.style.body - 1
+                }
+
+                Repeater {
+                    model: clipGroup.rows.slice(0, clipGroup.shown)
+
+                    ClipRow {
+                        required property var modelData
+                        required property int index
+
+                        first: index === 0
+                        info: modelData
+                        word: clipGroup.word
+                        group: clipGroup.group
+                        hue: clipGroup.hue
+                    }
+                }
+
+                RowBase {
+                    id: moreRow
+
+                    readonly property int hidden: clipGroup.rows.length - clipGroup.shown
+
+                    visible: moreRow.hidden > 0
+                    height: 50
+                    hovered: moreMouse.containsMouse
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: settings.words.showMore.replace("{n}", Math.min(24, moreRow.hidden))
+                        color: moreMouse.containsMouse ? settings.style.strong : settings.style.text
+                        font.family: settings.style.family
+                        font.pixelSize: settings.style.body - 2
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        id: moreMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: clipGroup.shown += 24
+                    }
+                }
+            }
+        }
+    }
+
+    // One recording: when it was, how sure the wake was, play, and delete on a second press.
+    component ClipRow: RowBase {
+        id: clipRow
+
+        property var info
+        property string word
+        property string group
+        property color hue
+        property bool armed: false
+        readonly property string key: `${clipRow.word}/${clipRow.group}/${clipRow.info.id}`
+        readonly property bool playing: settings.playingClip === clipRow.key
+
+        height: 58
+        hovered: clipMouse.containsMouse || playMouse.containsMouse || binMouse.containsMouse
+        onHoveredChanged: if (!clipRow.hovered)
+            clipRow.armed = false
+
+        MouseArea {
+            id: clipMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.NoButton
+        }
+
+        Rectangle {
+            id: playButton
+
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 34
+            height: 34
+            radius: 17
+            color: clipRow.playing ? clipRow.hue : playMouse.containsMouse ? settings.style.line : "transparent"
+            border.width: clipRow.playing ? 0 : 1
+            border.color: playMouse.containsMouse ? clipRow.hue : settings.style.faint
+
+            Shape {
+                anchors.centerIn: parent
+                width: 20
+                height: 20
+                preferredRendererType: Shape.CurveRenderer
+
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: clipRow.playing ? settings.style.base : settings.style.strong
+                    scale: Qt.size(20 / 24, 20 / 24)
+
+                    PathSvg { path: clipRow.playing ? "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" : "M8 5v14l11-7z" }
+                }
+            }
+
+            MouseArea {
+                id: playMouse
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: settings.playClip(clipRow.word, clipRow.group, clipRow.info.id)
+            }
+        }
+
+        Text {
+            id: clipWhen
+
+            x: 64
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - clipScore.implicitWidth - bin.width - 52
+            text: clipRow.group === "training" ? settings.words.take.replace("{n}", clipRow.info.take ?? Number(clipRow.info.id) + 1)
+                : settings.clockOf(clipRow.info.at ?? 0)
+            color: clipRow.playing ? clipRow.hue : settings.style.strong
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body - 1
+            elide: Text.ElideRight
+        }
+
+        Text {
+            id: clipScore
+
+            anchors.right: bin.left
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            text: clipRow.info.score != null ? Number(clipRow.info.score).toFixed(2) : ""
+            color: settings.style.quiet
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body - 2
+            font.features: { "tnum": 1 }
+        }
+
+        Rectangle {
+            id: bin
+
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: clipRow.armed ? binText.implicitWidth + 28 : 34
+            height: 34
+            radius: 17
+            color: clipRow.armed ? settings.style.trouble : binMouse.containsMouse ? settings.style.line : "transparent"
+
+            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+            Shape {
+                visible: !clipRow.armed
+                anchors.centerIn: parent
+                width: 18
+                height: 18
+                preferredRendererType: Shape.CurveRenderer
+
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: binMouse.containsMouse ? settings.style.trouble : settings.style.quiet
+                    scale: Qt.size(18 / 24, 18 / 24)
+
+                    PathSvg { path: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" }
+                }
+            }
+
+            Text {
+                id: binText
+
+                visible: clipRow.armed
+                anchors.centerIn: parent
+                text: settings.words.deleteClip
+                color: settings.style.base
+                font.family: settings.style.family
+                font.pixelSize: settings.style.body - 3
+                font.weight: Font.DemiBold
+            }
+
+            MouseArea {
+                id: binMouse
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    if (clipRow.armed)
+                        settings.deleteClip(clipRow.word, clipRow.group, clipRow.info.id);
+                    clipRow.armed = !clipRow.armed;
                 }
             }
         }

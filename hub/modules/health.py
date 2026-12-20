@@ -15,7 +15,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from .. import db
-from . import healthdata, meals
+from . import deficit, healthdata, meals
 
 ID = "health"
 TITLE = "Health"
@@ -27,6 +27,7 @@ MAX_STEPS = 200000
 MAX_MIN = 24 * 60
 MAX_SESSIONS = 20
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+BURN_GAP_S = 3600
 READS = ("total", "active", "steps", "exercise")
 
 NO_REPORT = (
@@ -47,9 +48,12 @@ TOOLS = [
         "description": (
             "Marcus's activity today from his phone's Health Connect (Google Fit, Fitbit, Pixel Watch): calories "
             "burned in total (resting plus active) and active, steps, exercise sessions, how fresh the report is, "
-            "and what he ate today with eaten minus burned. The day starts at 04:00. Use it when he asks how much "
-            "he burned, walked, moved or trained, or whether he is in a deficit. Also gives last night's sleep in one "
-            "line and names the other health data health_query can read."
+            "and what he ate today with eaten minus burned so far, which is never the day's result: he eats in the "
+            "evening. Then his average deficit or surplus over the finished days and the estimated kilos a week, the "
+            "numbers the app's Meals room shows, with how long his goal takes when he set one. The day starts at 04:00. "
+            "Use it when he asks how much he burned, walked, moved or trained, whether he is in a deficit, or how losing "
+            "weight is going; answer that from the finished days. It needs no weight, so never ask him for one. Also gives "
+            "last night's sleep in one line and names the other health data health_query can read."
         ),
         "inputSchema": {"type": "object", "properties": {}},
     },
@@ -186,12 +190,48 @@ def latest():
 
 
 def current(now=None):
-    """Today's report while its day lasts, else None."""
+    """Today's report while its day lasts, else None, with what he burned from the best source (burn)."""
     now = time.time() if now is None else now
     report = latest()
     if report is None or now >= report.get("day_end", report["since"] + 86400):
         return None
-    return report
+    return with_burn(report, now)
+
+
+def burn(since, end, report=None, now=None):
+    """What he burned in total, resting and active, between since and end: {kcal, until, state}, or None when
+    nothing says. The phone's records are read per app, and the app that covers the most of the day is
+    believed, the larger one when two cover it alike; the day's report stands in when it covers more than
+    an hour beyond them. state is running until the day is over, then whole when at most an hour of
+    it is missing, else part. Active calories alone are never used: they would leave resting out."""
+    now = time.time() if now is None else now
+    length = end - since
+    found = []
+    for row in db.health_totals("total_calories", "kcal", since, min(end, now)):
+        kcal, seconds = row["total"] or 0, row["seconds"] or 0
+        if kcal > 0 and seconds > 0:
+            found.append((seconds, kcal, row["until"]))
+    if report is not None and report.get("total_kcal"):
+        covered = min(report["until"], end) - since
+        if covered > max((f[0] for f in found), default=0) + BURN_GAP_S:
+            found = [(covered, report["total_kcal"], min(report["until"], end))]
+    if not found:
+        return None
+    most = max(f[0] for f in found)
+    covered, kcal, until = max((f for f in found if f[0] >= most - BURN_GAP_S), key=lambda f: f[1])
+    state = "running" if now < end else "whole" if covered >= length - BURN_GAP_S else "part"
+    return {"kcal": int(round(kcal)), "until": until, "state": state}
+
+
+def with_burn(report, now=None):
+    found = burn(report["since"], report.get("day_end", report["since"] + 86400), report, now)
+    return dict(report, total_kcal=found["kcal"], until=found["until"]) if found else report
+
+
+def burn_on(day, now=None):
+    """burn() for one meal day, a date."""
+    row = db.activity(day.isoformat())
+    return burn(meals.start_of(day), meals.start_of(day + dt.timedelta(days=1)), (row or {}).get("report"), now)
 
 
 def clock(ts, tz=None):
@@ -246,20 +286,38 @@ def exercise_line(report):
 def eaten(report=None, now=None):
     """What he ate in the report's own day, from 04:00 on the phone, so burned and eaten cover the same
     hours wherever he is; without a report, the hub's day."""
-    now = time.time() if now is None else now
-    if report is None:
-        return meals.today_total(now), len(meals.today_meals(now))
-    until = min(now, report.get("day_end", report["since"] + 86400))
-    rows = [meals.shape(r) for r in db.meals(since=report["since"], until=until)]
+    rows = eaten_rows(report, now)
     return sum(m["kcal"] or 0 for m in rows), len(rows)
 
 
+def eaten_rows(report=None, now=None):
+    now = time.time() if now is None else now
+    if report is None:
+        return meals.today_meals(now)
+    until = min(now, report.get("day_end", report["since"] + 86400))
+    return [meals.shape(r) for r in db.meals(since=report["since"], until=until)]
+
+
+def net(report, rows, now):
+    """Eaten minus burned so far today, or None while nothing is logged or the burn is read too long ago to
+    stand against the food, as in the app."""
+    if report.get("total_kcal") is None or now - report["until"] > meals.BURN_LATE_S:
+        return None
+    known = [m["kcal"] for m in rows if m["kcal"] is not None]
+    return sum(known) - report["total_kcal"] if known else None
+
+
 def net_line(report, now=None):
-    kcal, count = eaten(report, now)
-    line = f"Eaten today: {kcal} kcal over {count} meal{'s' * (count != 1)}."
-    if report.get("total_kcal") is not None:
-        net = kcal - report["total_kcal"]
-        line += f" Eaten minus burned so far: {net:+d} kcal."
+    now = time.time() if now is None else now
+    rows = eaten_rows(report, now)
+    if not rows:
+        return "Nothing he ate is logged yet today, so there is no deficit to give for today."
+    line = f"Eaten today: {sum(m['kcal'] or 0 for m in rows)} kcal over {meals.counted(rows)}."
+    so_far = net(report, rows, now)
+    if so_far is not None:
+        often = meals.usual(now)
+        when = f" and he usually eats around {meals.usual_clock(often)}" if often is not None else ""
+        line += f" Eaten minus burned so far: {so_far:+d} kcal. Not the day's result: the day runs to 04:00{when}."
     return line
 
 
@@ -275,8 +333,9 @@ def status_text(now=None):
     elif now >= report.get("day_end", report["since"] + 86400):
         age = meals.since_text(now - report["received"])
         lines = [f"No report from his phone yet today; the last one, {age} old, was for {report['day']}: "
-                 f"{burned_line(report)}."]
+                 f"{burned_line(with_burn(report, now))}."]
     else:
+        report = with_burn(report, now)
         age = meals.since_text(now - report["received"])
         read_at = clock(report["until"], report.get("tz"))
         lines = [f"Today since 04:00, read on his phone at {read_at} ({age} ago): {burned_line(report)}."]
@@ -284,6 +343,7 @@ def status_text(now=None):
         if exercise:
             lines.append(exercise)
         lines.append(net_line(report, now))
+    lines.extend(deficit.status_lines(now))
     lines.extend(line for line in (sleep, more) if line)
     return "\n".join(lines)
 
@@ -297,8 +357,9 @@ def meals_line(now=None):
     line = f"Burned today: {report['total_kcal']} kcal in total"
     if report.get("active_kcal") is not None:
         line += f", {report['active_kcal']} active"
-    net = eaten(report, now)[0] - report["total_kcal"]
-    return line + f" (his phone, {meals.since_text(now - report['received'])} ago). Eaten minus burned: {net:+d} kcal."
+    line += f" (his phone, {meals.since_text(now - report['received'])} ago)."
+    so_far = net(report, eaten_rows(report, now), now)
+    return line if so_far is None else line + f" Eaten minus burned so far: {so_far:+d} kcal."
 
 
 def call(name, arguments):

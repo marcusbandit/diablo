@@ -3,6 +3,8 @@
   remind add 2026-11-08T13:00 "Time to go home and make dinner"
   remind add 08:30 "Stand up" --repeat weekdays
   remind add +20m "Check the oven"
+  remind add 14:00 "Water the plants" --repeat daily --home-only
+  remind home 3 on      only when he is home, or off again
   remind list [--all]
   remind cancel 3
   remind run          the scheduler loop, run by diablo-reminders.service
@@ -27,12 +29,15 @@ def _view(row, store, now):
         "next_local": row["next_local"],
         "next_due_utc": None,
         "next": None,
+        "next_words": None,
         "timezone": row["tz"],
         "kind": row["kind"],
+        "home_only": bool(row["home_only"]),
     }
     if row["next_local"]:
         wall = schedule.parse_wall(row["next_local"])
         view["next"] = schedule.describe(wall, now)
+        view["next_words"] = schedule.coming(wall, now)
         view["next_due_utc"] = schedule.to_utc(wall).strftime("%Y-%m-%dT%H:%M:%SZ")
     last = store.last_delivery(row["id"])
     if last:
@@ -46,29 +51,37 @@ def _view(row, store, now):
     return view
 
 
+def _home(view):
+    if not view["home_only"]:
+        return ""
+    last = view.get("last_delivery") or {}
+    waits = last.get("status") in ("pending", "sending")
+    return ", only when he is home" + (f" (the one from {last['due_local'].replace('T', ' ')} waits until then)" if waits else "")
+
+
 def _line(view):
     if view["status"] == "active":
         when = view["next"]
         repeat = "" if view["recurrence"] == "none" else f", {view['repeats']}"
         task = "task, " if view.get("kind") == "task" else ""
-        return f"#{view['id']} {task}{when}{repeat}: {view['text']}"
+        return f"#{view['id']} {task}{when}{repeat}{_home(view)}: {view['text']}"
     last = view.get("last_delivery") or {}
     detail = view["status"]
     if last:
         detail += f", last delivery {last['status']}"
         if last.get("late"):
             detail += " late"
-    return f"#{view['id']} {detail}: {view['text']}"
+    return f"#{view['id']} {detail}{_home(view)}: {view['text']}"
 
 
 def cmd_add(args, store, now):
     wall = schedule.parse_due(args.due, now)
     row = store.add(" ".join(args.text), wall, args.repeat, source=args.source, now=now,
-                    kind="task" if args.task else "remind")
+                    kind="task" if args.task else "remind", home_only=args.home_only)
     view = _view(row, store, now)
     repeat = "once" if row["recurrence"] == "none" else view["repeats"]
     noun = "Task" if args.task else "Reminder"
-    message = f"{noun} #{row['id']} set for {schedule.describe(schedule.parse_wall(row['next_local']), now, with_year=True)} (Copenhagen time), {repeat}: {row['text']}"
+    message = f"{noun} #{row['id']} set for {schedule.describe(schedule.parse_wall(row['next_local']), now, with_year=True)} (Copenhagen time), {repeat}{_home(view)}: {row['text']}"
     return view, message
 
 
@@ -83,11 +96,21 @@ def cmd_cancel(args, store, now):
     before = store.get(args.id)
     if before is None:
         raise ValueError(f"there is no reminder #{args.id}")
+    waited = store.waits(args.id)
     row = store.cancel(args.id, now=now)
     view = _view(row, store, now)
-    if before["status"] != "active":
+    if before["status"] != "active" and not waited:
         return view, f"Reminder #{args.id} was already {before['status']}: {row['text']}"
     return view, f"Reminder #{args.id} cancelled: {row['text']}"
+
+
+def cmd_home(args, store, now):
+    row = store.set_home_only(args.id, args.state == "on", now=now)
+    if row is None:
+        raise ValueError(f"there is no reminder #{args.id}")
+    view = _view(row, store, now)
+    how = "comes only when he is home" if row["home_only"] else "comes wherever he is"
+    return view, f"Reminder #{args.id} now {how}. {_line(view)}"
 
 
 def parser():
@@ -100,16 +123,20 @@ def parser():
     add.add_argument("text", nargs="+", help="what to remind about")
     add.add_argument("--repeat", "-r", default="none", choices=schedule.RECURRENCES, help="recurrence, default none")
     add.add_argument("--task", "-t", action="store_true", help="Diablo does this himself at that time instead of reminding")
+    add.add_argument("--home-only", "-H", action="store_true", help="deliver it only when Marcus is home")
     add.add_argument("--source", default="cli", help=argparse.SUPPRESS)
     listing = sub.add_parser("list", help="show reminders")
     listing.add_argument("--all", "-a", action="store_true", help="include done and cancelled ones")
     cancel = sub.add_parser("cancel", help="cancel a reminder by id")
     cancel.add_argument("id", type=int)
+    home = sub.add_parser("home", help="deliver a reminder only when Marcus is home, or wherever he is again")
+    home.add_argument("id", type=int)
+    home.add_argument("state", choices=("on", "off"))
     sub.add_parser("run", help="run the scheduler loop")
     return top
 
 
-COMMANDS = {"add": cmd_add, "list": cmd_list, "cancel": cmd_cancel}
+COMMANDS = {"add": cmd_add, "list": cmd_list, "cancel": cmd_cancel, "home": cmd_home}
 
 
 def main(argv=None, out=None):

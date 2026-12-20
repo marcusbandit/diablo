@@ -64,9 +64,9 @@ RECORDINGS_KEPT = 20
 # Output still buffered behind his last spoken line reaches the tap this long after it ends.
 TAP_GRACE_S = 0.3
 REPO = Path(__file__).resolve().parent.parent
-# Lines of the learning that move its progress bar: four fits of six logged steps each,
-# then the calibration line. See wake.train and wake._fit.
-LEARN_TICKS = 25
+# Lines of the learning that move its progress bar: six logged steps a fit, for a trial model and the
+# real one, then the calibration line. See wake.train, wake._learn and wake._fit_mined.
+LEARN_TICKS = 2 * wake.NETS * (1 + wake.ROUNDS) * 6 + 1
 # The ears are free to hear a spoken line from the setup in these states.
 IDLE = ("asleep", "untrained", "training", "off")
 
@@ -398,6 +398,7 @@ def learn_main(word=None):
     try:
         word = wake.word_of(word)
         wake.synth_confusables(load_config()["piper_dir"], progress=lambda s: emit({"log": s}), word=word)
+        wake.synth_voices(progress=lambda s: emit({"log": s}), word=word)
         metrics = wake.train(progress=lambda s: emit({"log": s}), word=word)
         if metrics.get("installed"):
             try:

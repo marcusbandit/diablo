@@ -15,9 +15,11 @@ crowd a live one out of the hub's cap, then each `task` event, printed as {"task
 each; the Tasks section of the central card lists them all, finished ones too until they are
 DONE_KEPT_S (FAILED_KEPT_S for a failure) old, so the list and the moons read one feed.
 
-What waits on Marcus goes out as {"needs": [{"id", "kind", "title", "text", "since"}]}: every
-pending question (GET /v1/questions with each recheck, then each `question` event) and every
-waiting task card, for the count on the orb and the list hovering it shows.
+What waits on Marcus goes out as {"needs": [{"id", "kind", "title", "text", "since"}]}, for the count
+on the orb and the list hovering it shows. The hub keeps that list, so the count is what it will ask
+him aloud (hub/waiting.py): GET /v1/needs with each recheck, then each `needs` event. From a hub
+without one it is every pending question (GET /v1/questions and the `question` event) and every
+waiting task card.
 
 Before each connection it prints {"hub": {"url", "token"}} from config.toml, so History in the
 central card reads the hub with the same pair.
@@ -32,7 +34,8 @@ event (POST /v1/screen/open) opens the central card on Settings at its page. A `
 for the overlay. A `drop` event takes one card down, beside the orb or in the central card, when
 the hub's on-screen store hides it (hub/onscreen.py). Every beat and card carries its `item`
 ({id, kind, title}), and an `onscreen` event carries everything he has up with the labels setting;
-it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings.
+it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings and for
+where the hub says his orb is docked.
 
 A `duck` event (POST /v1/ears/duck, the brain's keep_sound_up) goes to the ears on this machine
 at 127.0.0.1:8758, which keep other sound up for the rest of the conversation or turn it down again.
@@ -52,6 +55,7 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) / "diablo" / "config.toml"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")) / "diablo"
 KEEP_CARDS = 3
+PINNED = ("reminder",)
 DROPPED_KEEP_S = 600
 DROPPED_MOST = 20
 KEEP_PAGES = 20
@@ -285,6 +289,23 @@ QUESTIONS = {}
 QUESTION_EVENTS = [0]
 LAST_NEEDS = [None]
 NEED_CHARS = 160
+HUB_NEEDS = [None]
+NEEDS_EVENTS = [0]
+
+
+APPROVAL_CHARS = 900
+
+
+def picks(question):
+    """What a card for a question shows: {"choices": its options, "lines": what an approval is for}. One that takes
+    several picks, or an approval too long to read there in full, has no choices: that is answered in the app."""
+    choices = [str(o.get("label") if isinstance(o, dict) else o)[:60] for o in question.get("options") or []]
+    approval = question.get("approval") if isinstance(question.get("approval"), dict) else {}
+    body = " ".join(str(approval.get("body") or "").split())
+    lines = [f"{field.get('label')}: {field.get('value')}" for field in approval.get("fields") or [] if isinstance(field, dict)]
+    lines += [body[:APPROVAL_CHARS]] if body else []
+    whole = not approval.get("cut") and len(body) <= APPROVAL_CHARS
+    return {"choices": choices if whole and not question.get("multi") else [], "lines": lines}
 
 
 def question_entry(question):
@@ -295,6 +316,7 @@ def question_entry(question):
             "title": " ".join(str(question.get("header") or "").split())[:40],
             "text": " ".join(str(question.get("question") or "").split())[:NEED_CHARS],
             "since": number(question.get("created"), 0.0) + SKEW[0],
+            **picks(question),
             "expires": expires + SKEW[0] if expires else None}
 
 
@@ -321,10 +343,46 @@ def replace_questions(listing, events_before=None):
         return True
 
 
+def keep_needs(listing, events_before=None):
+    """The hub's own list, from an event or, with events_before, from a read no event has overtaken. None is
+    a hub that keeps none."""
+    with TASKS_LOCK:
+        if events_before is None:
+            NEEDS_EVENTS[0] += 1
+        elif events_before != NEEDS_EVENTS[0]:
+            return
+        HUB_NEEDS[0] = None if not isinstance(listing, list) else [
+            {"id": str(need["id"]), "kind": "question" if need.get("kind") == "question" else "task",
+             "title": " ".join(str(need.get("title") or "").split())[:60],
+             "text": " ".join(str(need.get("text") or "").split())[:NEED_CHARS],
+             "since": number(need.get("since"), 0.0)}
+            for need in listing if isinstance(need, dict) and need.get("id")]
+
+
+def ask_needs(base, headers):
+    with TASKS_LOCK:
+        before = NEEDS_EVENTS[0]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/needs", headers=headers), timeout=10) as reply:
+            keep_needs(json.loads(reply.read()).get("needs"), before)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        keep_needs(None, before)
+
+
+def choices_of(need):
+    """What the card of a pending question shows beside its text (picks()), without the empty ones."""
+    found = QUESTIONS.get(need) or {}
+    return {key: found[key] for key in ("choices", "lines") if found.get(key)}
+
+
 def needs_line(now=None):
     now = time.time() if now is None else now
     with TASKS_LOCK:
-        asks = [{key: q[key] for key in ("id", "kind", "title", "text", "since")}
+        if HUB_NEEDS[0] is not None:
+            return {"needs": [{**need, "since": need["since"] + SKEW[0], **choices_of(need["id"])} for need in HUB_NEEDS[0]]}
+        asks = [{**{key: q[key] for key in ("id", "kind", "title", "text", "since")}, **choices_of(q["id"])}
                 for q in QUESTIONS.values() if not q["expires"] or q["expires"] > now]
         asks += [{"id": t["id"], "kind": "task", "title": t["title"], "text": t.get("ask") or t["step"], "since": t["started_at"]}
                  for t in TASKS.values() if t["state"] == "waiting"]
@@ -600,8 +658,17 @@ def show(event, now=None):
         body = read_json(STATE / "presence.json", {"cards": []})
         cards = [c for c in body.get("cards") or []
                  if isinstance(c, dict) and c.get("id") != card["id"] and now < number(c.get("at"), now) + number(c.get("ttl"), 10)]
-        write_json(STATE / "presence.json", {**body, "cards": (cards + [card])[-KEEP_CARDS:]})
+        write_json(STATE / "presence.json", {**body, "cards": kept_cards(cards + [card])})
     return "small"
+
+
+def kept_cards(cards):
+    """The newest KEEP_CARDS cards, and every pinned one (a due reminder) besides them, in order: a
+    reminder stays until it is answered or taken down, however many replies come after it."""
+    pinned = [c for c in cards if c.get("kind") in PINNED]
+    rest = [c for c in cards if c.get("kind") not in PINNED][-KEEP_CARDS:]
+    keep = {id(c) for c in pinned + rest}
+    return [c for c in cards if id(c) in keep]
 
 
 def dropped_ids(body, card_id, now):
@@ -640,8 +707,11 @@ def keep_onscreen(body, now=None):
     if not isinstance(body, dict):
         return False
     items = [item for item in body.get("items") or [] if isinstance(item, dict) and item.get("id")]
-    write_json(STATE / "onscreen.json", {"indicator": bool(body.get("indicator")), "items": items,
-                                         "at": time.time() if now is None else now})
+    kept = {"indicator": bool(body.get("indicator")), "items": items, "at": time.time() if now is None else now}
+    dock = body.get("dock")
+    if isinstance(dock, dict) and dock.get("mode") in ("follow", "dock"):
+        kept["dock"] = {key: dock.get(key) for key in ("mode", "x", "y", "at")}
+    write_json(STATE / "onscreen.json", kept)
     return True
 
 
@@ -652,6 +722,84 @@ def duck(event, opener=urllib.request.urlopen):
                                      headers={"Content-Type": "application/json", "X-Diablo-Ears": "1"})
     with opener(request, timeout=5) as reply:
         return reply.status == 200
+
+
+WORDS_ID = [""]
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")) / "diablo" / "visuals"
+IMAGE_BYTES = 20 * 1024 * 1024
+KEEP_IMAGES = 60
+SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
+            "image/svg+xml": ".svg", "image/bmp": ".bmp"}
+
+
+def words_line(event, pictures=None):
+    """His words while he says them (hub/livewords.py) as a line for shell.qml: {"words": ...}, with None
+    when those it shows are gone. None when the event is about others than the ones on screen. pictures are
+    the ones he sent with the line, ready to draw ({"kind": "image", "src", "caption"}, mine_pictures)."""
+    client_id = str(event.get("id") or "")
+    if event.get("state") == "gone" or not event.get("text"):
+        return {"words": None} if client_id == WORDS_ID[0] else None
+    WORDS_ID[0] = client_id
+    return {"words": {"id": client_id, "text": str(event["text"]), "persona": str(event.get("persona") or ""),
+                      "section": str(event.get("section") or ""), "state": str(event.get("state") or "live"),
+                      "since": number(event.get("since"), time.time()), "ttl_s": number(event.get("ttl_s"), 6),
+                      **({"visuals": pictures} if pictures else {})}}
+
+
+def fetch_picture(base, headers, visual, opener=urllib.request.urlopen):
+    """A picture from the hub's file store, kept in the cache voice/visuals.py shares. Its path, or None."""
+    file_id = "".join(ch for ch in str(visual.get("file") or "") if ch.isalnum() or ch in "-_")[:64]
+    if not file_id:
+        return None
+    CACHE.mkdir(parents=True, exist_ok=True)
+    found = next(iter(sorted(CACHE.glob(f"{file_id}.*"))), None)
+    if found is not None:
+        found.touch()
+        return found
+    with opener(urllib.request.Request(f"{base}/v1/files/{file_id}", headers=headers), timeout=20) as reply:
+        data = reply.read(IMAGE_BYTES + 1)
+        kind = str(reply.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    suffix = SUFFIXES.get(kind) or Path(str(visual.get("name") or "")).suffix.lower()
+    if len(data) > IMAGE_BYTES or suffix not in SUFFIXES.values():
+        return None
+    target = CACHE / f"{file_id}{suffix}"
+    tmp = CACHE / f".{file_id}.{os.getpid()}.part"
+    tmp.write_bytes(data)
+    tmp.replace(target)
+    for stale in sorted(CACHE.glob("*.*"), key=lambda p: p.stat().st_mtime)[:-KEEP_IMAGES]:
+        stale.unlink(missing_ok=True)
+    return target
+
+
+def mine_pictures(event, base, headers, opener=urllib.request.urlopen):
+    """The pictures he sent with his line (the `visuals` of a final live_words event), fetched and ready to draw."""
+    out = []
+    for visual in event.get("visuals") or []:
+        if not isinstance(visual, dict) or visual.get("kind") != "image":
+            continue
+        try:
+            target = fetch_picture(base, headers, visual, opener)
+        except Exception as error:
+            sys.stderr.write(f"picture: {error}\n")
+            continue
+        if target is not None:
+            out.append({"kind": "image", "src": target.as_uri(), "caption": str(visual.get("caption") or "")})
+    return out
+
+
+def say_words(event, base, headers):
+    """His words to shell.qml at once, and again with his pictures once they are fetched, while they are still up."""
+    words = words_line(event)
+    if words is not None:
+        say(words)
+    if words is None or not words["words"] or not event.get("visuals"):
+        return
+
+    def fetch():
+        pictures = mine_pictures(event, base, headers)
+        if pictures and WORDS_ID[0] == words["words"]["id"]:
+            say(words_line(event, pictures))
+    threading.Thread(target=fetch, daemon=True).start()
 
 
 def check_load(base, headers, fresh=False):
@@ -694,6 +842,10 @@ def ask(base, headers):
             replace_questions(json.loads(reply.read()).get("questions") or [], asked)
     except Exception as error:
         sys.stderr.write(f"questions feed: {error}\n")
+    try:
+        ask_needs(base, headers)
+    except Exception as error:
+        sys.stderr.write(f"needs feed: {error}\n")
     say_needs()
 
 
@@ -742,6 +894,11 @@ def follow(cfg):
                             changed = track_question(event.get("question"))
                         if changed:
                             say_needs()
+                    elif isinstance(event, dict) and event.get("kind") == "needs":
+                        keep_needs(event.get("needs"))
+                        say_needs()
+                    elif isinstance(event, dict) and event.get("kind") == "live_words":
+                        say_words(event, base, headers)
                     elif isinstance(event, dict) and event.get("kind") == "screen":
                         try:
                             show(event)
@@ -781,12 +938,13 @@ def main():
         with TASKS_LOCK:
             TASKS.clear()
             QUESTIONS.clear()
+            HUB_NEEDS[0] = None
             LAST_TASKS[0] = {"tasks": []}
             LAST_NEEDS[0] = {"needs": []}
         with TURNS_LOCK:
             TURNS.clear()
             TURNS_AT[0] = 0.0
-        say({"turns": [], "tasks": [], "needs": [], "live": None, "heard": 0.0, "lost": True})
+        say({"turns": [], "tasks": [], "needs": [], "live": None, "heard": 0.0, "words": None, "lost": True})
         time.sleep(RETRY_S)
 
 

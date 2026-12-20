@@ -140,8 +140,7 @@ class TestRun(unittest.TestCase):
     def test_a_card_that_went_away_takes_the_command_with_it(self):
         with mock.patch.object(terminal, "unlocked", return_value=True), self.assertRaises(BrokenPipeError):
             terminal.run("echo $$ > pid; echo hi; sleep 49", "bash", str(self.dir), 80, lambda *_: [], mock.Mock(side_effect=BrokenPipeError))
-        state = Path(f"/proc/{int((self.dir / 'pid').read_text())}/stat")
-        self.assertTrue(not state.exists() or state.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+        self.assertFalse(Path(f"/proc/{int((self.dir / 'pid').read_text())}").exists())
 
     def test_stop_ends_everything_it_started(self):
         threading.Timer(0.8, os.kill, (os.getpid(), signal.SIGTERM)).start()

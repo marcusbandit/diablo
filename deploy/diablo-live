@@ -1,0 +1,4 @@
+#!/bin/sh
+# The live session's own command: its numbers and its introduction. The ears start the session itself.
+repo="$(dirname "$(readlink -f "$0")")/.."
+PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -P -m voice.live "$@"

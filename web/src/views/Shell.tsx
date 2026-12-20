@@ -10,6 +10,7 @@ import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
+import { Japanese } from "./Japanese";
 import { Memory } from "./Memory";
 import { IntroAgain } from "./Onboarding";
 import { SectionView } from "./Section";
@@ -123,15 +124,17 @@ export function Shell() {
         ? "Tasks"
         : route.view === "memory"
           ? "Memory"
-          : route.view === "usage"
-            ? "Usage"
-            : route.view === "devices"
-              ? "Devices"
-              : route.view === "character"
-                ? "Character"
-                : route.view === "intro"
-                  ? "Introduction"
-                  : section?.name ?? "Diablo";
+          : route.view === "japanese"
+            ? "Japanese"
+            : route.view === "usage"
+              ? "Usage"
+              : route.view === "devices"
+                ? "Devices"
+                : route.view === "character"
+                  ? "Character"
+                  : route.view === "intro"
+                    ? "Introduction"
+                    : section?.name ?? "Diablo";
 
   useEffect(() => {
     document.title = pageTitle === "Diablo" ? "Diablo" : `${pageTitle}, Diablo`;
@@ -143,6 +146,7 @@ export function Shell() {
   if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "memory") main = <Memory />;
+  else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
@@ -236,6 +240,12 @@ export function Shell() {
             >
               <Icon name="memory" size={16} />
               <span className="nav-label">Memory</span>
+            </a>
+          </li>
+          <li>
+            <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
+              <Icon name="japanese" size={16} />
+              <span className="nav-label">Japanese</span>
             </a>
           </li>
           <li>

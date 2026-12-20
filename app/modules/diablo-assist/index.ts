@@ -20,17 +20,35 @@ export type AssistStatus = {
 /** The voice conversation the phone holds with him, as the native side reports it. */
 export type TalkNow = { phase: "resting" | "listening" | "thinking" | "speaking" | "trouble"; heard: string; reply: string; asks: boolean; queued?: boolean; dictating?: boolean };
 
+/** What reading replies aloud is doing: nothing, waiting for a reply or its voice, or speaking. */
+export type AloudPhase = "idle" | "waiting" | "speaking";
+
+/** The practice question a dictated line answers, and the language the hub expects it in, when the hub says. */
+type Asked = { id: string; hear?: string };
+type Dictated = { text: string; why?: string | null; by?: string | null; ended?: number | null; wordsMs?: number | null };
+type SpokenBy = { by: string; ended: number; wordsMs: number };
+
 type Native = {
   talkNow(): TalkNow;
   talkHear(): Promise<void>;
-  talkDictate?(): Promise<void>;
+  talkDictate?(patient: boolean, item: string | null, hear: string | null, waitMs: number | null): Promise<void>;
   talkStopDictating?(): Promise<void>;
   talkFinish(): Promise<void>;
   talkStopSpeaking(): Promise<void>;
   talkQuiet(): Promise<void>;
   talkLevel(): number;
   addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
-  addListener(event: "onDictated", fn: (out: { text: string; why?: string | null }) => void): { remove(): void };
+  addListener(event: "onDictated", fn: (out: Dictated) => void): { remove(): void };
+  addListener(event: "onAloud", fn: (now: { phase: AloudPhase }) => void): { remove(): void };
+  addListener(event: "onAloudTick", fn: () => void): { remove(): void };
+  screenKeepOn?(on: boolean): void;
+  aloudNow?(): AloudPhase;
+  aloudWaiting?(on: boolean): Promise<void>;
+  aloudSay?(id: number, text: string, persona: string | null, asked: number): Promise<void>;
+  aloudReplay?(text: string, persona: string | null): Promise<"played" | "stopped" | "failed">;
+  aloudClip?(path: string): Promise<"played" | "stopped" | "failed">;
+  aloudStop?(): Promise<void>;
+  aloudOff?(): Promise<void>;
   configure(hubs: string[], token: string | null): void;
   status(): AssistStatus;
   openAssistantSettings(): void;
@@ -69,8 +87,30 @@ export const assist = {
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
     /** Dictation for a text field: one line heard, its words handed back, nothing sent to him. */
     canDictate: native?.talkDictate != null,
-    dictate: () => void native?.talkDictate?.().catch(() => undefined),
+    dictate: (patient = false, answers?: Asked, waitMs?: number) => void native?.talkDictate?.(patient, answers?.id ?? null, answers?.hear ?? null, waitMs ?? null).catch(() => undefined),
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
-    dictated: (fn: (text: string, why: string | null) => void) => native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null)) ?? { remove() {} },
+    dictated: (fn: (text: string, why: string | null, spoken: SpokenBy | null) => void) =>
+      native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null, out.by && out.ended != null ? { by: out.by, ended: out.ended, wordsMs: out.wordsMs ?? 0 } : null)) ?? { remove() {} },
+  },
+  /** The app's own screen. */
+  screen: {
+    /** Holds the screen on while the app is in front, for a session that runs by voice with the phone in a pocket. */
+    keepOn: (on: boolean) => native?.screenKeepOn?.(on),
+  },
+  /** Replies to lines sent from the app itself, read out loud through the phone's media output. */
+  aloud: {
+    now: (): AloudPhase => native?.aloudNow?.() ?? "idle",
+    /** A line is on its way and its reply will be read, or none is any more. Keeps the app awake meanwhile. */
+    waiting: (on: boolean) => void native?.aloudWaiting?.(on).catch(() => undefined),
+    say: (reply: { id: number; text: string; persona: string | null; asked: number }) => void native?.aloudSay?.(reply.id, reply.text, reply.persona, reply.asked).catch(() => undefined),
+    replay: (text: string, persona: string | null): Promise<"played" | "stopped" | "failed"> => native?.aloudReplay?.(text, persona).catch(() => "failed" as const) ?? Promise.resolve("failed" as const),
+    /** Plays a wav the hub serves at path, such as a practice recording, in the place of what is read now. */
+    clip: (path: string): Promise<"played" | "stopped" | "failed"> => native?.aloudClip?.(path).catch(() => "failed" as const) ?? Promise.resolve("failed" as const),
+    stop: () => void native?.aloudStop?.().catch(() => undefined),
+    /** Stops, and reads nothing more until a line is on its way again. */
+    off: () => void native?.aloudOff?.().catch(() => undefined),
+    watch: (fn: (phase: AloudPhase) => void) => native?.addListener("onAloud", (now) => fn(now.phase)) ?? { remove() {} },
+    /** Every few seconds while a line is on its way, also with the screen off, when the app's own timers stand still. */
+    onTick: (fn: () => void) => native?.addListener("onAloudTick", fn) ?? { remove() {} },
   },
 };

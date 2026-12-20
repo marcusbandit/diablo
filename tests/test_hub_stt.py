@@ -370,6 +370,52 @@ class TestHearingWords(SttCase):
         self.assertEqual(stt.transcribe(b"ogg", "voice.ogg")[0], "supper at Zorvane's place")
 
 
+class TestNamePrompt(SttCase):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "hearing.txt"
+        patch = mock.patch.object(stt.hearing, "PATH", self.path)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def listed(self, text):
+        self.path.write_text(text, encoding="utf-8")
+
+    def sent(self):
+        return [post["body"].decode("utf-8", "replace") for post in self.local.posts]
+
+    def test_whisper_is_told_the_listed_names(self):
+        self.listed("Zorvane = Sore Vane\nQuorle")
+        self.local.text = "a note about supper"
+        stt.transcribe(b"ogg", "voice.ogg")
+        self.assertEqual(len(self.local.posts), 1)
+        self.assertIn('name="prompt"\r\n\r\nNames that may come up: Zorvane, Quorle.', self.sent()[0])
+
+    def test_a_phrase_in_the_setting_is_never_told(self):
+        settings.set_setting("hearing.words", "merge it = merch it")
+        stt.transcribe(b"ogg", "voice.ogg")
+        self.assertNotIn('name="prompt"', self.sent()[0])
+
+    def test_nothing_listed_means_no_prompt(self):
+        stt.transcribe(b"ogg", "voice.ogg")
+        self.assertNotIn('name="prompt"', self.sent()[0])
+
+    def test_coach_mode_is_heard_without_it(self):
+        self.listed("Zorvane = Sore Vane")
+        settings.set_setting("japanese.coach", "on")
+        stt.transcribe(b"ogg", "voice.ogg")
+        self.assertNotIn('name="prompt"', self.sent()[0])
+
+    def test_the_prompt_read_back_is_asked_again_without_it(self):
+        self.listed("Zorvane\nPlimbeck\nQuorle")
+        self.local.text = "Names that may come up: Zorvane, Plimbeck."
+        stt.transcribe(b"ogg", "voice.ogg")
+        self.assertEqual(len(self.local.posts), 2)
+        self.assertNotIn('name="prompt"', self.sent()[1])
+
+
 class TestPhoneOrder(SttCase):
     def setUp(self):
         super().setUp()
