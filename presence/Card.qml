@@ -349,6 +349,7 @@ Rectangle {
             visible: card.voiced
             style: card.style
             practised: !card.mine
+            arrival: card.mine ? card.style.listening : card.style.shade(card.style.strong, card.persona, 0.85)
             readings: card.info.growing ? null : card.readings
             lines: card.info.said ?? []
             until: card.info.until ?? 0
@@ -366,6 +367,8 @@ Rectangle {
                 text: modelData
                 readings: card.readings
                 practised: card.persona !== "" && !card.mine
+                arrive: card.persona !== "" && !card.mine
+                accent: card.style.shade(card.style.strong, card.persona, 0.85)
                 style: card.style
                 color: card.style.text
                 family: card.style.family
