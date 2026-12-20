@@ -1,8 +1,8 @@
-"""Questions Diablo asks Marcus with choices: the ask_user tool.
+"""Questions Diablo asks the owner with choices: the ask_user tool.
 
 A question has a short header, the question, two to four options (a label and a one line
 description each), the option Diablo recommends, whether more than one may be picked, and
-whether Marcus may answer in his own words instead. It lives in the questions table with an
+whether the owner may answer in his own words instead. It lives in the questions table with an
 id, in one conversation, and is in one of these states:
 
     pending      shown and waiting; at most one per conversation, a new one supersedes it
@@ -35,7 +35,7 @@ compared in full, and the reply that asked carries a shortened one in full under
 
 A question with a command is the other way to ask: a yes or no in plain words to one command as root, with
 no options and no card anywhere (plain). Diablo says the question in his reply, which carries the whole
-command as a code block, and Marcus's next line settles it (heard): a clear yes lets that command run once,
+command as a code block, and the owner's next line settles it (heard): a clear yes lets that command run once,
 anything else closes it. What counts as a clear yes is hub/plainyes.py; hub/approval.py reads the result.
 """
 
@@ -47,7 +47,7 @@ import secrets
 import shlex
 import time
 
-from . import db, events, fleet, mailbox, personas, settings, standing
+from . import db, events, fleet, mailbox, owner, personas, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -1306,10 +1306,10 @@ def call(name, arguments, conv, turn=None, persona=None):
     return f"unknown tool {name}"
 
 
-ASK_TOOL = {
+ASK_TOOL = owner.fill_all({
     "name": "ask_user",
     "description": (
-        "Ask Marcus one question with two to four choices and wait for his pick, the way a form does, instead of "
+        "Ask {owner} one question with two to four choices and wait for his pick, the way a form does, instead of "
         "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
         "a spoken turn; his answer comes back as a new turn "
         "[answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, "
@@ -1369,7 +1369,7 @@ ASK_TOOL = {
         },
         "required": ["question"],
     },
-}
+})
 CANCEL_TOOL = {
     "name": "cancel_question",
     "description": "Withdraw a question of yours, or a due reminder's card he has dealt with, once it no longer matters, like when he answered or did it in other words. list_tasks gives the ids. Leave id out for your newest question.",

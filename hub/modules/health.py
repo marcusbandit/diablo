@@ -14,7 +14,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from .. import db
+from .. import db, owner
 from . import deficit, healthdata, meals
 
 ID = "health"
@@ -42,11 +42,11 @@ S = {
     "none": "no report",
 }
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "health_status",
         "description": (
-            "Marcus's activity today from his phone's Health Connect (Google Fit, Fitbit, Pixel Watch): calories "
+            "{owner}'s activity today from his phone's Health Connect (Google Fit, Fitbit, Pixel Watch): calories "
             "burned in total (resting plus active) and active, steps, exercise sessions, how fresh the report is, "
             "and what he ate today with eaten minus burned so far, which is never the day's result: he eats in the "
             "evening. Then his average deficit or surplus over the finished days and the estimated kilos a week, the "
@@ -60,7 +60,7 @@ TOOLS = [
     {
         "name": "health_query",
         "description": (
-            "Marcus's full Health Connect history from his phone, any kind over any range: sleep (nights, stages, "
+            "{owner}'s full Health Connect history from his phone, any kind over any range: sleep (nights, stages, "
             "bed and wake times), heart rate, resting heart rate, HRV, blood oxygen, breathing rate, temperature, "
             "weight, body fat and other body measurements, blood pressure, blood glucose, VO2 max, steps, distance, "
             "floors, calories, water, exercise sessions with distance and route, meditation, nutrition, and cycle "
@@ -79,7 +79,7 @@ TOOLS = [
             },
         },
     },
-]
+])
 
 
 class ReportError(ValueError):

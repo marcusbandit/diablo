@@ -1,7 +1,7 @@
 """The link with the peer agent, the one his friend runs: what the two agents wrote to each other, and what it asks to do.
 
 Requests come in through the mail handler (hub/mailbox.py) and wait in its approvals; this module only shows them
-and passes Marcus's taps on to the same decisions the Mail panel and Telegram use.
+and passes the owner's taps on to the same decisions the Mail panel and Telegram use.
 """
 
 from .. import mailbox, owner

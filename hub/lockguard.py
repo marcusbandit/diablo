@@ -372,8 +372,10 @@ def allowed(name, arguments=None):
 
 
 def reason(name, screen="locked", where=""):
+    from . import owner
+
     shown = "locked" if screen != "unknown" else "of unknown state, so it counts as locked"
-    return (f"refused: {where or host() or 'the desktop'}'s screen is {shown}, and turns from it may not use {name} until Marcus unlocks it. "
+    return (f"refused: {where or host() or 'the desktop'}'s screen is {shown}, and turns from it may not use {name} until {owner.called()} unlocks it. "
             "Tell him in a line that he needs to unlock first, or to ask from his phone or Telegram.")
 
 

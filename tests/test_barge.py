@@ -260,7 +260,7 @@ class TestNameOverHisVoice(unittest.TestCase):
             cut = ears.speak_until_named(CleanMic(level, cleaned), speaker, "words", cfg or {}, detector, Tap(said))
         return cut, detector, speaker
 
-    def test_marcus_calling_over_the_reply_cuts_it(self):
+    def test_owner_calling_over_the_reply_cuts_it(self):
         cut, detector, speaker = self.reply(-20.0)
         self.assertTrue(cut)
         self.assertTrue(speaker.stopped.is_set())

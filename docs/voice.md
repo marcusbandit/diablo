@@ -8,7 +8,7 @@ says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper
   OpenAI when `tts_provider` names it. With no Fish key the order is what it was before Fish.
 - A voice that fails for good hands the line to the next one. One that refuses for want of credits (a
   402) is skipped on the desk and on the hub, Fish for ten minutes at a time and Cartesia, whose plan
-  renews once a month, for six hours. The hub tells Marcus once.
+  renews once a month, for six hours. The hub tells the owner once.
 - At the desk a reply is said in one voice (below, One voice for one reply).
 - On the desk the local voices always come after the cloud ones, whatever their place in
   `tts.order`: Kokoro when it is installed and the order names it, then Piper, always last. The
@@ -221,7 +221,7 @@ the same speaker encoder the ears use (resemblyzer), on the Cartesia voice's own
 bank. Any Fish voice id works; the library is at fish.audio.
 
 Fish S3 Pro reads English and Japanese mixed in one request, so a reply goes to Fish whole, never
-cut into runs (Marcus asked for this on 2026-12-11). Readings from hub/saying.py and kana for known
+cut into runs (the owner asked for this on 2026-12-11). Readings from hub/saying.py and kana for known
 romaji words such as wakaranai are swapped in place (`pronunciation.whole`), kana and kanji stay as
 written, and `language` is the reply's language. Sending `en`, `ja` or no language read a mixed line
 the same way, so the reply's language stays, which also keeps the persona's pace. The free

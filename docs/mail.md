@@ -1,6 +1,6 @@
 # Mail
 
-The hub reads every new mail in Marcus's inboxes, sorts it, and answers allowlisted agents on its
+The hub reads every new mail in the owner's inboxes, sorts it, and answers allowlisted agents on its
 own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and send for the brain),
 `hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
 
@@ -24,7 +24,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
      the agent's owner writing in person. Sorted by the smarter model, never acted on.
    - `plain`: everything else, including any mail that claims to be the peer agent from another address or fails
      DMARC. Sorted and nothing more.
-3. Some mail needs no model: Marcus's own, GitHub telling him about his own activity (`X-GitHub-Sender` is
+3. Some mail needs no model: the owner's own, GitHub telling him about his own activity (`X-GitHub-Sender` is
    the recipient, on mail from GitHub that passed DMARC: his CI runs, his own comments), and machine mail in Spam.
 4. Everything else gets one call to the logged-in `claude` CLI: a category, `important`, a one line summary
    and `due`, the moment he must act by. No tools, no MCP, no session kept, structured output. Who wrote it
@@ -60,18 +60,18 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
 10. `agent` mail to the `mail.reply_from` account follows the
    mail protocol kept in a note in the brain vault:
    - an acknowledgement gets no answer and no ping
-   - a question, information or a `[For Marcus]` message gets an answer Diablo writes himself (Opus,
-     medium), checked first by a quick self check; a reply that fails the check waits for Marcus
+   - a question, information or a `[For Alex]` message, the tag named after the owner, gets an answer Diablo writes himself (Opus,
+     medium), checked first by a quick self check; a reply that fails the check waits for the owner
    - a request to do something becomes an approval
    - every automatic mail, acknowledgements included, counts against `mail.max_replies` (3) per sender in
-     30 minutes. Past that a courtesy note is dropped and a real answer waits for Marcus with a ping, so
+     30 minutes. Past that a courtesy note is dropped and a real answer waits for the owner with a ping, so
      two agents can never loop
 
 11. Every sorted mail outside Spam, promotions and newsletters is read for parcels (docs/parcels.md). An important
    mail that pinged also shows beside the orb on the desktop as an Important mail card, unless he already said he has seen it.
 
-12. Every new important mail is told to Marcus as it arrives, without waiting for a turn (`hub/mailnews.py`,
-   Marcus asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
+12. Every new important mail is told to the owner as it arrives, without waiting for a turn (`hub/mailnews.py`,
+   the owner asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
    and a code mail carries its code; an important mail already pinged, so it gets no second push. When he is at his
    desk (screen unlocked, ears asleep and reporting, no turn running, no question waiting on him, not in a call,
    dictating or in a fullscreen window, no guests) the ears also say it in one short line, the way proactive offers
@@ -93,7 +93,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
    `mail_agent`. `mail.announce` turns it all off and `mail.announce_spoken` the spoken half; both are switches
    under On his own in the central card's Settings (`/v1/proactive`, fields `mail` and `mail_spoken`).
 
-A mail that fails to sort is tried again on the next polls; after 3 failures Marcus gets one ping
+A mail that fails to sort is tried again on the next polls; after 3 failures the owner gets one ping
 naming it. The envelope list is sorted by date, not uid, so a poll pages on until a page holds nothing
 new, which also covers a long downtime. Himalaya fails on a page past the end, so after a full last page that
 error counts as the end of the list.
@@ -106,11 +106,11 @@ in reach, or after six hours without it, every failure is an error.
 
 ## Approvals
 
-A request pings Marcus with Approve and Deny buttons, shows in the Mail panel with the same two taps,
+A request pings the owner with Approve and Deny buttons, shows in the Mail panel with the same two taps,
 and the peer agent hears it was passed on. Approved, it runs as a brain turn in its own conversation
 `mail-task-<id>`, with the house tools, inside the approved scope. Every `mail.check_seconds` (120) of
 work the self check looks at the steps so far, without holding up the turn; a thumbs down stops the
-turn and asks Marcus whether to let it continue. Let it continue resumes the same conversation with the
+turn and asks the owner whether to let it continue. Let it continue resumes the same conversation with the
 steps so far and does not count as another approval. A task still running when the hub stops is marked
 paused on the next start and pinged the same way. A self check that errors is skipped, never fatal. The final answer passes the same check and is mailed back in the thread.
 
@@ -118,7 +118,7 @@ Every approval is logged in `approvals`. Approving the same `task_kind` from the
 `mail.always_after` (3) times offers an Always button; an always rule approves that kind without a
 ping from then on, and each run is still logged. Keep asking takes the rule away again.
 
-Only Marcus decides, by his own taps. Every ping with buttons is a question card in the app's main
+Only the owner decides, by his own taps. Every ping with buttons is a question card in the app's main
 conversation (header Mail, the same buttons as options, its own conversation `mail-approval-<id>`, open
 for seven days). Callers hand `notify` a `choice(approval_id, (label, decision), ...)`; the card and the
 Telegram keyboard are both built from it. Answering the card queues the decision exactly like a Mail
@@ -156,7 +156,7 @@ his mail waits until the hub is back on the hub box.
 
 ## Writing to the peer agent
 
-The peer agent is the one other agent Diablo mails with, run by a friend of Marcus. Its address is
+The peer agent is the one other agent Diablo mails with, run by a friend of the owner. Its address is
 `DIABLO_MAIL_AGENT`, its name `DIABLO_PEER_NAME` and its owner's name `DIABLO_PEER_OWNER`, all in local.env.
 Every prompt, tool description and panel names them from there, and `mail.names` maps the address to the
 name by default. Mail Diablo sends goes out under `DIABLO_OWNER_FULL_NAME`. With the peer agent Robin, run by
@@ -170,7 +170,7 @@ DIABLO_OWNER_FULL_NAME=Alex Example
 ```
 
 The brain's `mail_agent` tool writes a new mail to an allowlisted agent: "send to Sam" from
-Marcus, or a scheduled task. It takes no other address. The subject gets `[Agent]` unless it starts
+the owner, or a scheduled task. It takes no other address. The subject gets `[Agent]` unless it starts
 with `[Agent]` or `[For Sam]`, the tag named after the peer agent's owner. It goes through the same self check and the same cap of three mails
 in half an hour as automatic answers.
 
@@ -187,7 +187,7 @@ Hub settings, defaults in `mailbox.DEFAULTS`: `mail.enabled`, `mail.accounts`, `
 first account in `DIABLO_MAIL_ACCOUNTS`),
 `mail.priority`, `mail.autoreply`, `mail.names`, `mail.model.*` and `mail.effort.*` (`default`,
 `priority`, `reply`), `mail.spam`, `mail.nudge_hours`, `mail.quiet_hours`, `mail.poll_seconds`, `mail.always_after`, `mail.check_seconds`, `mail.max_replies`, `mail.limit_warn`, `mail.hints`, `mail.announce`, `mail.announce_spoken`
-(Marcus's own importance hints, folded in from the old mail-watch rules).
+(the owner's own importance hints, folded in from the old mail-watch rules).
 
 State: `~/.local/state/diablo/mail.db` on the hub box (`DIABLO_MAIL_DB` overrides). The standby never runs
 the handler. `DIABLO_MAIL=0` keeps it off in a hub process.

@@ -1,6 +1,6 @@
 # Purchases
 
-Diablo and Milim can buy things for Marcus, and only ever with his yes on the exact order. The
+Diablo and Milim can buy things for the owner, and only ever with his yes on the exact order. The
 code is `hub/modules/purchase/`: one flow every shop shares (`flow.py`), the interface a shop
 implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is the first one.
 
@@ -9,7 +9,7 @@ implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is th
 1. **Find.** `purchase_search` asks one provider for offers and keeps them for an hour under short
    ids (`o1a2b3`), cheapest first by the estimated total. Offers over the per order cap are left out.
 2. **Quote.** `purchase_quote` has the provider build a real cart and read the shop's own subtotal,
-   fees and total. The hub then asks Marcus itself, with an approval card: shop, merchant, items,
+   fees and total. The hub then asks the owner itself, with an approval card: shop, merchant, items,
    total, delivery time and the quote id. The brain never writes the numbers he approves. A quote
    runs out after 10 minutes, and its question with it.
 3. **Approval.** `purchase_confirm` refuses unless the question for that quote is answered by its

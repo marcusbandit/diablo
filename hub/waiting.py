@@ -1,4 +1,4 @@
-"""What waits on Marcus, asked out loud at his desk, one thing at a time, until he has answered it.
+"""What waits on the owner, asked out loud at his desk, one thing at a time, until he has answered it.
 
 Found on 2026-12-13: the count on the orb said something waited on him and nothing ever asked him.
 needs() is the one list of it, the count in his apps and on the orb and the head of list_tasks. What the hub

@@ -1,6 +1,6 @@
 """Readings for the kanji in a reply, for the furigana the app and the desktop draw above them.
 
-Marcus asked on 2026-12-11 for furigana everywhere Japanese is shown: he reads kana, not yet kanji.
+The owner asked on 2026-12-11 for furigana everywhere Japanese is shown: he reads kana, not yet kanji.
 The hub reads each text with Sudachi (sudachipy and its core dictionary), takes every word that has
 a kanji in it and lines its reading up with the word, so the kana that are already written (the
 okurigana of 食べ, the お of お疲れ様) get no reading of their own. A text gets a list of
@@ -11,7 +11,7 @@ Clients ask with POST /v1/furigana and walk the pairs along the text as they dra
 "Furigana"). Without sudachipy the hub answers ok false and no readings, and the clients draw the
 plain text.
 
-words() cuts a text into the words Marcus can tap for a card of one word (hub/wordtap.py, POST
+words() cuts a text into the words the owner can tap for a card of one word (hub/wordtap.py, POST
 /v1/japanese/words): a verb with its endings is one word, a particle or a mark one of its own.
 
 READINGS overrides the dictionary for words whose everyday reading is not the one Sudachi picks,

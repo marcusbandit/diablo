@@ -1,6 +1,6 @@
 """The small words of Japanese, は, を, に and the rest: which of them stand in a line, and how well he has each.
 
-Marcus asked on 2026-12-14 to have the grammar of the sentences in practice explained until he gets it. That holds
+The owner asked on 2026-12-14 to have the grammar of the sentences in practice explained until he gets it. That holds
 for every session from then on (the setting japanese.grammar). The tutor (hub/tutor.py) is told which small words stand in
 the line that was just talked about and where he is with each, and says what it explained and what he showed he
 understands:

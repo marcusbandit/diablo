@@ -57,7 +57,7 @@ the score of every 80 ms lands in logcat under DiabloWake.
 1. The wake word model (`voice/wake.py`) reads the raw microphone, 80 ms at a time. It
    wakes on two blocks over the threshold in a row, before any speech to text runs, so a
    word that only transcribes as "diablo" cannot wake him.
-2. A resemblyzer voiceprint of the last 1.6 s is compared with the average of Marcus's own
+2. A resemblyzer voiceprint of the last 1.6 s is compared with the average of the owner's own
    wake recordings. Another voice is refused without a sound. The request he speaks after
    the chime gets a second check against a print from his dictations (see below).
 3. The listening chime (A5 then E6) plays. Recording starts as it fades and stops when he
@@ -781,7 +781,7 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   nobody closed lets go after 45 s. `ears.own_speech_gate` 0 in the hub settings brings the
   old behaviour back. A real wake right after a line works once the tail is over; the
   detector fires after the name ends, so a name started at the end of the tail still counts.
-- **Marcus can cut a reply off with the name while it plays** (`voice/echo.py`, 2026-12-11).
+- **The owner can cut a reply off with the name while it plays** (`voice/echo.py`, 2026-12-11).
   The mic runs through an echo canceller while the ears play: Speex's (libspeexdsp, through
   ctypes), on the raw mic before the noise filter, against the speaker tap, the sink's monitor.
   The stamps put the tap 780 ms off the mic on the desk box, so the two are lined up by measuring:
@@ -797,7 +797,7 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   loudest 80 ms of the last second at least `ears.barge_floor_db` (-42 dB), or
   `ears.barge_floor_named_db` (-34 dB) while the line playing says Diablo or Milim itself. On
   the desk box his own "Diablo" from the speakers fired the detector at -47 to -57 dB after
-  cancelling, while 95% of Marcus's 368 kept wakes peak above -42 dB and half above -27 dB.
+  cancelling, while 95% of the owner's 368 kept wakes peak above -42 dB and half above -27 dB.
   Run over a reply recorded in the room with four of his kept wakes mixed in, the canceller
   lined up 3 s in, all four wakes cut the reply and none of his own three names did.
   `ears.barge` 0 shuts it off again. The gaps between a reply's sentences hear the
@@ -875,7 +875,7 @@ down like any other app.
   well. A hold's own dims go through the same soft volume, never through gvoice and pactl, so
   the duck and a hold can never take each other's lowered level for a stream's own. Pauses
   and mutes still go through gvoice as before.
-- A paused video never plays again before its sound is back (Marcus: "There shall never be a
+- A paused video never plays again before its sound is back (the owner: "There shall never be a
   moment where video is playing that was playing before, where there is no audio"). A hold that
   is about to resume a player first has the duck give the sound back and waits for it. When the
   conversation is over, the hold skips its gap and the duck's end hands straight on to it, so

@@ -37,7 +37,7 @@ turns.jsonl carries `stt_via` (`local` or `hub cloud`), and `diablo-ears timings
 
 ## Live words (voice/livewords_server.py)
 
-`diablo-livewords.service` writes down the request while Marcus is still saying it, only so the
+`diablo-livewords.service` writes down the request while the owner is still saying it, only so the
 screens can show it (docs/ears.md "His words while he says them"). It is apart from everything above:
 no other path waits for it or reads its text. Its own models run on two CPU cores. The first is a streaming transducer, which
 reads each stretch of sound once and only ever adds to its text: quick, and never corrected.
@@ -93,7 +93,7 @@ and no words show.
 ## Language
 
 The ears never take the dictation's language. Every clip they send gvoice carries its own,
-`GET /file/<wav>?lang=en` by default (`stt_language` in config.toml), so Marcus setting his
+`GET /file/<wav>?lang=en` by default (`stt_language` in config.toml), so the owner setting his
 dictation to Japanese or to auto no longer turns his English turns into Japanese. On 2026-12-11
 gvoice decoded in Japanese from 12:15 to 13:36, and English requests came back as invented
 Japanese sentences.

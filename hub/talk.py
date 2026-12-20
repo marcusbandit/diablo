@@ -6,7 +6,7 @@ the other persona's own brain: a fork of her own claude session, with her own ch
 so the answer is hers and never written from the caller's side. It runs inside the caller's turn,
 which already holds the conversation, so it takes no conversation lock.
 
-    quiet       the turn's origin says it is from the other persona, not from Marcus. Nothing it
+    quiet       the turn's origin says it is from the other persona, not from the owner. Nothing it
                 writes is spoken at the desk or sent to his phone; only a tool she chooses to call
                 (notify, send_voice) reaches him.
     history     every exchange is kept in the personas.talks setting, the newest KEEP. Each
@@ -26,7 +26,7 @@ import re
 import threading
 import time
 
-from . import personas, settings
+from . import owner, personas, settings
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +40,11 @@ SHOWN_S = 43200
 CLIP = 240
 TOOLS = {personas.DIABLO: "talk_to_milim", personas.MILIM: "talk_to_diablo"}
 
-ORIGIN = ("a message from {caller}, your other persona, sent from inside {his} own turn; not from Marcus. "
-          "Nothing you write here is spoken at his desk or sent to his phone")
-NOTE = ("({caller} is talking to you, not Marcus. Answer {him} in your own voice and from your own memory; "
-        "your reply goes straight back to {him} and to nobody else. Marcus hears none of it unless you "
-        "choose to tell him something yourself with notify. Do not call {tool}: your reply is the answer.)")
+ORIGIN = owner.fill("a message from {caller}, your other persona, sent from inside {his} own turn; not from {owner}. "
+                    "Nothing you write here is spoken at his desk or sent to his phone")
+NOTE = owner.fill("({caller} is talking to you, not {owner}. Answer {him} in your own voice and from your own memory; "
+                  "your reply goes straight back to {him} and to nobody else. {owner} hears none of it unless you "
+                  "choose to tell him something yourself with notify. Do not call {tool}: your reply is the answer.)")
 
 _lock = threading.Lock()
 _active = {}
@@ -159,7 +159,7 @@ def lines(persona, now=None, entries=None):
 
 def head(persona):
     other = personas.name(personas.other(persona))
-    return f"Your recent talks with {other}, the two of you alone, Marcus heard none of it:"
+    return f"Your recent talks with {other}, the two of you alone, {owner.called()} heard none of it:"
 
 
 WORD = re.compile(r"[a-z0-9æøå']+")

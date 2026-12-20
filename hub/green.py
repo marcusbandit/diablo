@@ -1,6 +1,6 @@
-"""What colour each Japanese word of Marcus's is, and which spellings are one word.
+"""What colour each Japanese word of the owner's is, and which spellings are one word.
 
-Marcus asked on 2026-12-12 that Diablo and Milim only slip a Japanese word into ordinary talk once it
+The owner asked on 2026-12-12 that Diablo and Milim only slip a Japanese word into ordinary talk once it
 is green: confirmed, over and over again, that he has learned it. The colour comes from his tries
 (japanese_tries) and from nothing else, never from a level or from time passing:
 

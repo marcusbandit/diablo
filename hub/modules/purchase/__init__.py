@@ -1,4 +1,4 @@
-"""Buying things for Marcus: one flow for every shop, each shop a provider. docs/purchases.md.
+"""Buying things for the owner: one flow for every shop, each shop a provider. docs/purchases.md.
 
 The tools are provider-agnostic and take a provider name; hub/modules/purchase/flow.py holds the
 flow and its rules, hub/modules/purchase/providers/ the shops.
@@ -8,6 +8,7 @@ import asyncio
 import logging
 import os
 
+from ... import owner
 from . import flow, providers
 from .base import ProviderError
 
@@ -31,11 +32,11 @@ def _shops():
 
 PROVIDER_ARG = {"type": "string", "enum": _names(), "description": f"the shop: {_shops()}. Default {DEFAULT_PROVIDER}"}
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "purchase_search",
         "description": (
-            "Find something Marcus could buy from a shop, as offers with short ids, cheapest first by the estimated "
+            "Find something {owner} could buy from a shop, as offers with short ids, cheapest first by the estimated "
             "total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke "
             "bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything "
             "else he does not want this time. Offers over his per order cap are "
@@ -59,7 +60,7 @@ TOOLS = [
         "name": "purchase_quote",
         "description": (
             "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks "
-            "Marcus with an approval card showing the shop, merchant, items and total. You never ask about a "
+            "{owner} with an approval card showing the shop, merchant, items and total. You never ask about a "
             "purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a "
             "size; required ones he did not name get the cheapest. End your turn after it with one short line."
         ),
@@ -94,7 +95,7 @@ TOOLS = [
         ),
         "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "description": "an order or quote id"}}},
     },
-]
+])
 
 
 TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)

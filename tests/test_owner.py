@@ -8,20 +8,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import owner
 
-BARE = {key: "" for key in ("DIABLO_OWNER_NAME", "DIABLO_OWNER_FULL_NAME", "DIABLO_OWNER_TITLE",
-                            "DIABLO_PEER_NAME", "DIABLO_PEER_OWNER", "DIABLO_TIMEZONE")}
+BARE = {key: "" for key in ("DIABLO_OWNER_NAME", "DIABLO_OWNER_FULL_NAME", "DIABLO_PEER_NAME", "DIABLO_PEER_OWNER",
+                            "DIABLO_TIMEZONE")}
 
 
 class TestOwner(unittest.TestCase):
     def test_the_tokens_fill_from_local_env(self):
-        with mock.patch.dict(os.environ, {"DIABLO_OWNER_NAME": "Alex", "DIABLO_OWNER_TITLE": "boss"}):
-            text = owner.fill("{owner_full} asks {peer} to tell {peer_owner}. Yes, {title}. {owner}")
-        self.assertEqual(text, "Alex Example asks Robin to tell Sam. Yes, boss. Alex")
+        text = owner.fill("{owner_full} asks {peer} to tell {peer_owner}. Yes, {owner}. {title} stays for format")
+        self.assertEqual(text, "Alex Example asks Robin to tell Sam. Yes, Alex. {title} stays for format")
 
     def test_with_nothing_set_the_texts_stay_neutral(self):
         with mock.patch.dict(os.environ, BARE):
-            self.assertEqual(owner.fill("{owner} and {owner_full}, {title}: {peer} for {peer_owner}"),
-                             "your owner and your owner, sir: the peer agent for its owner")
+            self.assertEqual(owner.fill("{owner} and {owner_full}: {peer} for {peer_owner}"),
+                             "your owner and your owner: the peer agent for its owner")
             self.assertEqual(owner.full_name(), "")
 
     def test_fill_all_reaches_into_tool_lists(self):

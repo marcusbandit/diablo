@@ -224,7 +224,7 @@ def test_it_waits_while_a_restart_is_unsafe(primary, monkeypatch):
     assert shipped == [SHA]
 
 
-def test_a_failed_ship_tells_marcus_once_and_waits_for_the_next_merge(primary, monkeypatch):
+def test_a_failed_ship_tells_owner_once_and_waits_for_the_next_merge(primary, monkeypatch):
     asked, shipped = primary
 
     def boom(sha):

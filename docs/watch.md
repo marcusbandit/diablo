@@ -59,7 +59,7 @@ unpaired, Settings) starts on its own and says each step on his face:
 2. Connecting through your phone: the watch redeems the code with `POST /v1/pair` and gets a
    device token of its own, like every app.
 3. When no phone app answers (out of reach, an older phone build, not paired), the watch asks the
-   hub instead: `POST /v1/pair/ask` puts an approval to Marcus on the phone, the web app and the
+   hub instead: `POST /v1/pair/ask` puts an approval to the owner on the phone, the web app and the
    desktop (Telegram does not get it), and the watch shows the four digit number that approval names. One tap on Pair it
    and the watch, polling `GET /v1/pair/ask/{id}`, gets the link and pairs. docs/api.md has both
    endpoints.

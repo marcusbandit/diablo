@@ -2,7 +2,7 @@
 
     find      search() asks one provider and keeps its offers for an hour under short ids
     quote     quote() has the provider build a real cart and read the checkout's own total, then the
-              hub itself asks Marcus with an approval card (shop, merchant, items, total, quote id),
+              hub itself asks the owner with an approval card (shop, merchant, items, total, quote id),
               so the brain never writes the numbers he approves
     approval  confirm() places nothing unless that exact question holds his yes: answered, by the yes
               option, not by a standing rule, after the quote was made, with the same quote id and total

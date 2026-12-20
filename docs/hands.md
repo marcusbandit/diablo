@@ -161,7 +161,7 @@ on one is refused unless it carries `confirmed: true`:
 Words known before the plan runs (click_text text, control names, the point's label, the window
 title for Enter) are checked before any step runs; a match found while acting stops the plan at
 that step, and click_at and Enter are checked again then, since earlier steps may have changed
-the screen. The reply is `{"needs_confirm": "..."}` with exit 3, and the brain asks Marcus first.
+the screen. The reply is `{"needs_confirm": "..."}` with exit 3, and the brain asks the owner first.
 
 What this does not catch: Enter in a web form whose submit button AT-SPI does not mark as the
 default, when neither the page title nor the focused field says a risky word (a field named

@@ -1,6 +1,6 @@
 # Streamer mode
 
-While Marcus streams or records his desktop, viewers see his screen and hear his speakers. Streamer
+While the owner streams or records his desktop, viewers see his screen and hear his speakers. Streamer
 mode keeps everything personal off that desk. It lives in hub/streamer.py; the OBS watch on the desk
 is voice/onair.py.
 
@@ -17,7 +17,7 @@ The mode is `auto`, `on` or `off`, kept in `~/.local/state/diablo/streamer.json`
 - `on`: on until he turns it off.
 - `off`: off, even while OBS is live.
 
-Diablo sets it with the `streamer_mode` tool when Marcus says he is going live or asks for it. A
+Diablo sets it with the `streamer_mode` tool when the owner says he is going live or asks for it. A
 voice in the room may turn it on, never off or back to auto: a stream's text to speech alert plays
 through the speakers the microphone hears. Turning it off takes a typed message (phone, Telegram,
 the desktop app) or `POST /v1/streamer {"mode": "off"}`. `GET /v1/streamer` shows the state, and

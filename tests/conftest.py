@@ -11,6 +11,7 @@ os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
 os.environ["DIABLO_MAIL_ACCOUNTS"] = "home=alex@example.com,work=alex@work.example"
 os.environ["DIABLO_MAIL_AGENT"] = "robin@example.com"
 # Tests know an invented owner, peer, clock and lamps, never this box's own.
+os.environ["DIABLO_OWNER_NAME"] = "Alex"
 os.environ["DIABLO_OWNER_FULL_NAME"] = "Alex Example"
 os.environ["DIABLO_PEER_NAME"] = "Robin"
 os.environ["DIABLO_PEER_OWNER"] = "Sam"

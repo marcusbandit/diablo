@@ -1,6 +1,6 @@
 # Timed visuals
 
-A visual that builds up on Marcus's screen is one JSON document. The brain writes it in one
+A visual that builds up on the owner's screen is one JSON document. The brain writes it in one
 `show_timeline` call: the items in the order they appear, each with a start time in milliseconds
 and a kind. The hub checks it (`hub/timeline.py`, `validate`), lays every item out at once on the
 focused monitor (`plan`), and sends it as one marks beat whose pieces each carry their own start

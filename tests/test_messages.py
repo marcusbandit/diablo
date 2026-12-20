@@ -25,10 +25,10 @@ class TestDiscordHelpers(unittest.TestCase):
         raw = [
             {"id": "1", "content": "salut", "author": {"id": "u2", "username": "anna"}, "timestamp": "2026-09-13T08:00:00Z"},
             {"id": "2", "content": "", "author": {"id": "u1"}, "timestamp": "2026-09-13T08:01:00Z"},
-            {"id": "3", "content": "moi", "author": {"id": "u1", "username": "marcus"}, "timestamp": "2026-09-13T08:02:00Z"},
+            {"id": "3", "content": "moi", "author": {"id": "u1", "username": "alex"}, "timestamp": "2026-09-13T08:02:00Z"},
         ]
         rows = messages._discord_message_rows(raw, "Anna", "u1")
-        self.assertEqual([r["from"] for r in rows], ["anna", "marcus"])
+        self.assertEqual([r["from"] for r in rows], ["anna", "alex"])
         self.assertEqual([r["mine"] for r in rows], [False, True])
         self.assertGreater(rows[0]["when"], 0)
 

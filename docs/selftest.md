@@ -1,6 +1,6 @@
 # Self-test
 
-The hub looks over the whole fleet on its own, tells Marcus about a new fault once, and starts a
+The hub looks over the whole fleet on its own, tells the owner about a new fault once, and starts a
 fix thread for any fault with a code cause (hub/selftest.py, #313). It runs two minutes after each
 hub start and then every `selftest.every_min` minutes (45). Never on the standby.
 
@@ -40,7 +40,7 @@ threads.
   spoken at the desk when the screen is unlocked, the ears are idle and it is not night
   (`proactive.night`). `selftest.speak` off keeps it to the app.
 - Red CI on main is always fixed, not only kept quiet. Every red workflow gets a fix thread, started without
-  a message, and the Machines panel lists it until it is green. He hears about it only when that thread fails or ends with a `NEEDS MARCUS:` line (hub/t3settle.py), or once
+  a message, and the Machines panel lists it until it is green. He hears about it only when that thread fails or ends with a `NEEDS <NAME>:` line, his name in capitals (hub/t3settle.py), or once
   when `selftest.fix_attempts` are spent and CI is still red.
 - A fault that clears and comes back within `selftest.quiet_h` (6) is not told again.
 - A fault with a code cause gets one self_improvement T3 thread in the diablo project, on the

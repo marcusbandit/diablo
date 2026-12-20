@@ -1,6 +1,6 @@
 """Spoken check-ins: Diablo and Milim speak up at his desk on their own, one short line at a time.
 
-Marcus asked on 2026-12-09: "I'd love for you to audibly ask me things from now on. Have you eaten
+The owner asked on 2026-12-09: "I'd love for you to audibly ask me things from now on. Have you eaten
 today, this thing on GitHub happened, something in T3 needs your input. Make yourself useful
 without me having to call for you."
 
@@ -35,7 +35,7 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             checkins.creatine_remind_min minutes on, or as many minutes as he names ("not yet, remind me in
             ten minutes"), which hub/duereminders.py says at the desk like any reminder he set himself.
             Every answer is appended to CREATINE_LOG. The day has one tick (creatine_done): a yes to the
-            card, done on a reminder to take it, creatine in anything logged today, a line where Marcus says
+            card, done on a reminder to take it, creatine in anything logged today, a line where the owner says
             he took it, or a yes to a creatine question from either persona (creatine_evidence). The loop
             looks for it every minute, and the ask, its reminder, meal_status and a due creatine reminder
             (POST /v1/notify and hub/duereminders.py) all read it.

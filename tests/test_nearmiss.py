@@ -1,4 +1,4 @@
-"""Sounds that came near a name and woke nobody are kept once each, judged by Marcus alone, and his
+"""Sounds that came near a name and woke nobody are kept once each, judged by Alex alone, and his
 answer is what files them for training."""
 
 import json

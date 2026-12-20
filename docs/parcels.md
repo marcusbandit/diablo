@@ -1,6 +1,6 @@
 # Parcels
 
-Diablo follows every parcel that shipping mail in any inbox names, and tells Marcus when one moves.
+Diablo follows every parcel that shipping mail in any inbox names, and tells the owner when one moves.
 Code: `hub/parcels.py` (the store, the detector, the carriers, the telling), `hub/modules/parcels.py` (brain
 tools and the panel rows). Issue #190.
 
@@ -37,7 +37,7 @@ is closed as stale, and a new mail about it opens it again.
 A carrier without its key is never asked, and the parcel says so in `poll_error`. A state only moves forward,
 a problem can come at any point before delivery, and a parcel moves on from a problem to anything.
 
-## Telling Marcus
+## Telling the owner
 
 Shipped, out for delivery, ready for pickup, delivered and a delivery problem are told; on the way only goes on
 the timeline. Each is told once, three ways:

@@ -1,4 +1,4 @@
-"""Calendar: Marcus's own plans over time, kept on the hub and never written to Google Calendar.
+"""Calendar: the owner's own plans over time, kept on the hub and never written to Google Calendar.
 
 Two things are in it. Dated entries (an exam, a deadline, an event) live in calendar_entries, one row
 each; a new kind is one more line in KINDS. The study plan (hub/studyplan.py) gives it terms and
@@ -13,7 +13,7 @@ import datetime
 import re
 import time
 
-from .. import calendarpage, db, studyplan
+from .. import calendarpage, db, owner, studyplan
 from ..studyplan import PlanError, flat
 from .common import ActFailed
 
@@ -29,11 +29,11 @@ SOON = 12
 VARIANT = {"type": "string", "description": "the what-if to use, by name; left out, the real plan"}
 PLACE = "a season and a year, like \"autumn 2030\", \"spring 2031\", \"January 2031\" or \"June 2031\""
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "study_plan",
         "description": (
-            "Read Marcus's study plan: the degree and its computed ECTS totals (passed, expected, unplaced, short of the "
+            "Read {owner}'s study plan: the degree and its computed ECTS totals (passed, expected, unplaced, short of the "
             "degree), every term with its courses, what is not placed yet, courses sitting in a season they do not run in, "
             "his dated exams, and which what-ifs exist. Read it before answering anything about his courses, terms, ECTS or "
             "when he graduates, and never add ECTS up yourself. Anything marked unconfirmed is a guess; say so."
@@ -113,7 +113,7 @@ TOOLS = [
         "description": (
             "What-ifs of the study plan, kept beside the real one and never changing it. start makes one with a short name, the "
             "same as the real plan (or as the one in from) until you change it by naming it as variant in the other study tools. "
-            "drop deletes one. adopt makes it the real plan and keeps the old one as a what-if: only when Marcus has said in his "
+            "drop deletes one. adopt makes it the real plan and keeps the old one as a what-if: only when {owner} has said in his "
             "own words that this is now the plan, with confirmed true."
         ),
         "inputSchema": {
@@ -130,7 +130,7 @@ TOOLS = [
     {
         "name": "calendar_add",
         "description": (
-            "Put a dated item in Marcus's Diablo calendar, or change one by its id from calendar_list: an exam, a deadline or an "
+            "Put a dated item in {owner}'s Diablo calendar, or change one by its id from calendar_list: an exam, a deadline or an "
             "event of his own plans. course ties an exam to a course in his study plan. This calendar lives on the hub and never "
             "touches his Google Calendar; a reminder at a time still goes to add_reminder."
         ),
@@ -151,7 +151,7 @@ TOOLS = [
     },
     {
         "name": "calendar_list",
-        "description": "Read the dated items in Marcus's Diablo calendar, with their ids: what is coming from today on, or between two days.",
+        "description": "Read the dated items in {owner}'s Diablo calendar, with their ids: what is coming from today on, or between two days.",
         "inputSchema": {
             "type": "object",
             "properties": {"from": {"type": "string", "description": "YYYY-MM-DD, today when left out"},
@@ -160,10 +160,10 @@ TOOLS = [
     },
     {
         "name": "calendar_remove",
-        "description": "Take a dated item out of Marcus's Diablo calendar by its id from calendar_list.",
+        "description": "Take a dated item out of {owner}'s Diablo calendar by its id from calendar_list.",
         "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
     },
-]
+])
 
 
 def today():

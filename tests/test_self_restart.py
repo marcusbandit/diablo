@@ -296,7 +296,7 @@ class TestPerform(RestartCase):
 
 
 class TestAnnounce(RestartCase):
-    def test_tells_marcus_once_after_a_restart(self):
+    def test_tells_owner_once_after_a_restart(self):
         settings.set_setting(selfrestart.ANNOUNCE_KEY, json.dumps({"conv": "main", "reason": "new charter", "at": time.time()}))
         sent, asked = [], []
 

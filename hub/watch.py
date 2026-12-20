@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import brains, checkins, components, db, fleet, settings, t3link, t3settle, tasks
+from . import brains, checkins, components, db, fleet, owner, settings, t3link, t3settle, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -67,18 +67,18 @@ def broke_off(task):
     return (task or {}).get("state") == "failed" or (task or {}).get("step") == tasks.STOPPED_STEP
 
 
-ASKS = {
-    "waiting": "Read what it asks with t3_thread_read, tell Marcus in one short line, and wait for his answer before you respond to it.",
-    "failed": "Read it with t3_thread_read and tell Marcus in one short line what failed and what you will do about it.",
-    "done": "Tell Marcus in one short line that it is done, with its pull request link if it made one.",
-    "stopped": "Tell Marcus in one short line that it stopped before it finished, and why if the thread says.",
-    "held": ("Tell Marcus in one short line what it needs from him, with no question card of your own, and do nothing "
+ASKS = owner.fill_all({
+    "waiting": "Read what it asks with t3_thread_read, tell {owner} in one short line, and wait for his answer before you respond to it.",
+    "failed": "Read it with t3_thread_read and tell {owner} in one short line what failed and what you will do about it.",
+    "done": "Tell {owner} in one short line that it is done, with its pull request link if it made one.",
+    "stopped": "Tell {owner} in one short line that it stopped before it finished, and why if the thread says.",
+    "held": ("Tell {owner} in one short line what it needs from him, with no question card of your own, and do nothing "
              "to the thread before he answers: the hub asks him aloud at his desk and carries his answer, or a tap on its "
              "card, to the thread. If he answers you in his own words, pass them on with t3_thread_send, or settle the thread "
              "with t3_thread_organize if he lets it go."),
-}
-SPOKEN_WAITING = ("Tell Marcus in one short line what it asks, with no question card of your own: the hub asks him aloud at "
-                  "his desk and answers it from his spoken pick. If he answers you instead, respond to it.")
+})
+SPOKEN_WAITING = owner.fill("Tell {owner} in one short line what it asks, with no question card of your own: the hub asks him aloud at "
+                            "his desk and answers it from his spoken pick. If he answers you instead, respond to it.")
 TAIL = 8
 TAIL_PAGES = 3
 
@@ -88,7 +88,7 @@ def event_text(watch, what, state="done", ask=None):
     asked = f" It asks: {tasks.ask_line(ask)}" if state in ("waiting", "held") and ask else ""
     return (
         f"[t3 event] The thread \"{title}\" ({watch['thread_id']}) on {watch['env']}: {what}.{asked} "
-        f"Its task card already shows this to Marcus. {instruction(state)}"
+        f"Its task card already shows this to {owner.called()}. {instruction(state)}"
     )
 
 
@@ -158,7 +158,7 @@ HELD = {
 
 
 async def tell_held(deliver, watch, step):
-    """One turn for a thread that now waits on Marcus's answer to the hub's question."""
+    """One turn for a thread that now waits on the owner's answer to the hub's question."""
     await tell(deliver, watch, HELD.get(step.reason, "it needs his answer"), "held", step.ask)
 
 
@@ -257,7 +257,7 @@ async def check_wakes(deliver):
         else:
             instead = fleet.work_host()
             offer = f", and offer to run this order on {instead} instead" if instead and instead != desktop else ""
-            text = (f"[wake event] {desktop or 'the desktop'} did not wake within {WAKE_GIVE_UP_S // 60} minutes. Tell Marcus{offer}: "
+            text = (f"[wake event] {desktop or 'the desktop'} did not wake within {WAKE_GIVE_UP_S // 60} minutes. Tell {owner.called()}{offer}: "
                     f"{job['then']}")
         try:
             turn = await brains.ask(job.get("conv") or brains.MAIN, text, origin="wake watcher", machine=True)

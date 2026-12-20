@@ -142,7 +142,7 @@ class TestPush(NewsCase):
         self.assertEqual(self.pushes, [])
 
     def test_a_sender_a_saved_fact_ignores_stays_quiet(self):
-        db.add_fact("Marcus dislikes the recruiter Sam Placeholder; ignore and never surface messages from him.",
+        db.add_fact("Alex dislikes the recruiter Sam Placeholder; ignore and never surface messages from him.",
                     ["mail", "ignore", "linkedin"])
         db.add_fact("He has already seen the mails from Alex Sample; never bring them up again.", ["mail"])
         self.baseline()
@@ -152,7 +152,7 @@ class TestPush(NewsCase):
         self.mail(4, "Network <messages@network.example>", "Your invoice is ready", category="money",
                   summary="The Network invoice for December is due on the 20th", extra=BULK)
         self.mail(5, "Anna Example <anna@example.com>", "Hi", category="personal")
-        db.add_fact("Marcus does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
+        db.add_fact("Alex does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
         mailnews.reset_for_tests()
         self.poll()
         self.assertEqual(len(self.pushes), 2)

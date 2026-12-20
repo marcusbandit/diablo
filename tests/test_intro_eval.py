@@ -22,7 +22,7 @@ class TestScenarios(unittest.TestCase):
     def test_jev_is_given_the_question_he_answers_and_his_line(self):
         for scenario in scenarios:
             with self.subTest(scenario["id"]):
-                before, _, after = run.state(scenario).partition("New line Marcus said")
+                before, _, after = run.state(scenario).partition("New line Alex said")
                 self.assertIn(scenario["say"], after)
                 last = scenario["talk"][-1][1]
                 self.assertEqual(last in before, "?" in last or bool(scenario.get("asked")))

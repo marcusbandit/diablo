@@ -1,6 +1,6 @@
 # Proactive goals
 
-Marcus asked on 2026-12-07 for Diablo to act on his goals without being asked: "If I say I would like
+The owner asked on 2026-12-07 for Diablo to act on his goals without being asked: "If I say I would like
 to listen to music more, you are supposed to just start." hub/proactive.py is that, as a small
 framework. A goal is a trigger read from the desk, a question (one spoken line plus a yes or no card)
 and an action that a yes runs. Music is the first one.
@@ -71,7 +71,7 @@ as another verb. The shared blockers and limits apply to every goal.
 
 ## Spoken check-ins
 
-Marcus asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
+The owner asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
 on GitHub happened, something in T3 needs your input." hub/checkins.py runs beside the goals, started
 with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
@@ -145,7 +145,7 @@ all on).
   last `checkins.meal_talk_min` minutes, the ask and the reminder wait, on the same window as food and the
   meal line, since the conversation is read once for both. The day has one tick, `checkins.creatine_done`,
   kept as `taken` in that record. Five things set it: a yes on the card (`card`), done on a reminder to take it (`reminder`), creatine in anything logged
-  since 04:00 (`meal`), a line of Marcus's to either persona that says he took it, or a yes to a creatine
+  since 04:00 (`meal`), a line of the owner's to either persona that says he took it, or a yes to a creatine
   question from either of them (`said`). The loop looks for the last three every minute and the ask looks once
   more before it is said; a tick takes an open card back and is logged as a `yes` with its `source`.
   A tick from the log goes again when that entry is removed or corrected, logged as `withdrawn`. The ask, its
@@ -345,7 +345,7 @@ one still open. A snooze of one keeps the flag.
 
 ## Bedtime reading
 
-Marcus asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
+The owner asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
 time ... I enjoy your presence everywhere, so why not just use that presence." hub/bedtime.py runs
 beside the check-ins, on the main hub only, and looks every 30 seconds.
 

@@ -1,6 +1,6 @@
-"""The languages Marcus can practise, one profile each, and which one he practises now.
+"""The languages the owner can practise, one profile each, and which one he practises now.
 
-Marcus asked on 2026-12-17 that practice work for any language, with Japanese first (#818). What is
+The owner asked on 2026-12-17 that practice work for any language, with Japanese first (#818). What is
 particular to a language lives in its profile: its script, the code speech recognition knows it by, how
 it is cut into words and read, how it is written in Latin letters, its levels with a sample reply at each, its grammar points
 and the standard its pitch accent is drawn after (pitch_standard, None for a language without one). A

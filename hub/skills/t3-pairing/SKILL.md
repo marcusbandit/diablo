@@ -1,6 +1,6 @@
 ---
 name: t3-pairing
-description: Load this when Marcus wants to pair, connect or log in a device, like his phone or laptop, with T3 Code.
+description: Load this when the owner wants to pair, connect or log in a device, like his phone or laptop, with T3 Code.
 ---
 
 # Pairing a device with T3 Code

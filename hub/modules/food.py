@@ -1,4 +1,4 @@
-"""Food delivery: what Marcus can order right now on Uber Eats, read only, with his calories left.
+"""Food delivery: what the owner can order right now on Uber Eats, read only, with his calories left.
 
 Uber Eats' own web endpoints answer without a login: a delivery location in the uev2.loc cookie and
 a browser User-Agent are enough to search the stores that deliver there, see which are open, and
@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .. import localenv, settings
+from .. import localenv, owner, settings
 from . import pizza, taste
 
 log_ = logging.getLogger(__name__)
@@ -103,11 +103,11 @@ class Blocked(FoodError):
     pass
 
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "food_delivery_options",
         "description": (
-            "What Marcus can order for delivery right now on Uber Eats, with his calories left today. Call it "
+            "What {owner} can order for delivery right now on Uber Eats, with his calories left today. Call it "
             "whenever he asks what to eat, what to order, what is for dinner, or says he is hungry and wants "
             "takeaway: \"what should I order tonight\" is food_delivery_options with no arguments. It returns "
             "how many kcal he has left for a slight deficit (from meal_status and what his phone says he burned) "
@@ -156,7 +156,7 @@ TOOLS = [
             },
         },
     },
-]
+])
 
 
 def _flat(text, limit=None):

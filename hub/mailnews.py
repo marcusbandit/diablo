@@ -1,6 +1,6 @@
-"""New mail, told to Marcus as it arrives, without waiting for him to talk.
+"""New mail, told to the owner as it arrives, without waiting for him to talk.
 
-Marcus asked on 2026-12-09: "Please tell me when I get a mail. Don't wait for me to talk to you."
+The owner asked on 2026-12-09: "Please tell me when I get a mail. Don't wait for me to talk to you."
 
 Every mail hub/mailbox.py sorts comes through arrived(). Noise stays quiet: spam, promotions,
 newsletters, job digests, his own mail, GitHub telling him about his own CI runs and pull requests,
@@ -8,7 +8,7 @@ mail he already acknowledged (hub/mailack.py), mail from a sender a saved fact s
 mail that is hours old by the time it is read, as after a long downtime. Mail from the peer agent that the hub
 answers itself is left to that path, and nothing here ever goes through mail_agent.
 
-Only important mail is told (Marcus, 2026-12-10: "They need to be important!!"). A code mail always is. Any
+Only important mail is told (the owner, 2026-12-10: "They need to be important!!"). A code mail always is. Any
 other mail whose summary says nothing is needed or it can be ignored is not told, unless it is a security alert
 that says so only if he caused it; an important one already pinged, so it is just not said aloud. Past that, a
 mail is told when the sorter called it important, when a person wrote it, or when it is about school, work, money,
@@ -40,7 +40,7 @@ import re
 import threading
 import time
 
-from . import mailack, settings
+from . import mailack, owner, settings
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +81,7 @@ CI_RE = re.compile(r"\b(?:run (?:failed|cancelled|canceled|succeeded|completed)|
                    r"(?:failed|completed|been cancelled)|build (?:failed|passed|fixed))\b", re.I)
 VIA_RE = re.compile(r"\s*(?:\bvia\b.*|\(.*\))$", re.I)
 IGNORE_TAGS = {"ignore", "mail/ignore", "acknowledged"}
+OWNER_RE = re.escape(owner.called().lower())
 NEVER_RE = re.compile(r"\bnever (?:surface|mention|bring|tell|show|announce)\b", re.I)
 SPOKEN_CODE_RE = re.compile(r"\b(?:codes?|kode|verification|one[- ]?time|otp|2fa|pin|passcode|sign[- ]?in|log[- ]?in"
                             r"|login)\b", re.I)
@@ -93,8 +94,8 @@ NOTHING_RE = re.compile(r"\b(?>nothing (?:is )?(?:needed|required)|nothing to do
                         r"|response)(?: is)? (?:needed|required|necessary)|no (?:further )?action(?=\s*(?:[.;]|$))"
                         r"|(?:can|may) (?:safely )?be ignored|safe to ignore|no need to (?:act|reply|respond|do anything)"
                         r"|(?:purely|just) informational|for (?:your )?information only)\b"
-                        r"(?![,;:]?\s*(?:(?:from|by|of) (?:him|you|marcus)\s*)?(?:if|unless)\b)", re.I)
-CONDITIONAL_RE = re.compile(r"\b(?:if|unless) (?:it|this|that) (?:was ?n[o']t|was not|wasn't)\b|\bif (?:you|he|marcus) "
+                        r"(?![,;:]?\s*(?:(?:from|by|of) (?:him|you|" + OWNER_RE + r")\s*)?(?:if|unless)\b)", re.I)
+CONDITIONAL_RE = re.compile(r"\b(?:if|unless) (?:it|this|that) (?:was ?n[o']t|was not|wasn't)\b|\bif (?:you|he|" + OWNER_RE + r") "
                             r"(?:did ?n[o']t|did not|didn't)\b", re.I)
 SECURITY_RE = re.compile(r"\b(?:security (?:alert|warning|notice)|sikkerhedsadvarsel|sikkerhedsmeddelelse"
                          r"|new (?:sign[- ]?in|log[- ]?in|device)|(?:sign[- ]?in|log[- ]?in) (?:attempt|from|alert)"

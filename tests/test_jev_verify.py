@@ -117,7 +117,7 @@ def test_run_boot_already_up_says_so_and_checks_nothing_later(monkeypatch):
     assert "already up" in turn.text and turn.backend == "direct" and not started
 
 
-def test_run_boot_sent_tells_marcus_how_it_went(monkeypatch):
+def test_run_boot_sent_tells_owner_how_it_went(monkeypatch):
     from hub import deliver
 
     monkeypatch.setattr(boot, "start", lambda: "sent")

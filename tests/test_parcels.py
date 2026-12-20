@@ -136,7 +136,7 @@ class ParcelCase(MailCase):
 
 
 class TestFromMail(ParcelCase):
-    def test_a_shipping_mail_in_either_inbox_records_the_parcel_and_tells_marcus_once(self):
+    def test_a_shipping_mail_in_either_inbox_records_the_parcel_and_tells_owner_once(self):
         self.baseline()
         self.gls_mail("home", 2)
         self.inbox.add("work", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT,

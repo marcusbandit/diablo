@@ -12,7 +12,7 @@ loads it like the repo's own skills from hub/skills.
 
 MCP tools on the diablo server:
 
-- `save_skill(name, description, steps)` writes or updates one. Marcus can say "remember how to
+- `save_skill(name, description, steps)` writes or updates one. The owner can say "remember how to
   do this" and he saves the steps that worked.
 - `forget_skill(name)` deletes a learned skill.
 - `list_skills(name?)` lists the shipped and learned skills, or shows one learned skill in full.
@@ -22,7 +22,7 @@ and hyphens, at most 48 characters), the file is at most 8 KB, nothing that look
 (API keys, tokens, passwords, private keys, card numbers by Luhn, personal id numbers;
 hub/sensitive.py), and nothing that tries to override the charter or switch off a safety rule
 (a short deny list: "ignore your previous instructions", turning off the lock guard or approvals,
-`--no-verify`, the `lock.enabled` setting, never telling Marcus). The skills that ship in
+`--no-verify`, the `lock.enabled` setting, never telling the owner). The skills that ship in
 hub/skills, and any folder without the marker, can neither be saved over nor forgotten.
 
 The start-up copy (`brains.install_skills`) only replaces the folders the repo ships and removes
@@ -34,7 +34,7 @@ a skill with the same name as a learned one, the learned one is renamed `<name>-
 After a claude turn with at least five tool calls, a reply, and no error, the hub queues a
 learning pass:
 
-1. It waits for Marcus's next message in that conversation, or three quiet minutes
+1. It waits for the owner's next message in that conversation, or three quiet minutes
    (`learn.skills.quiet_s`, 180), whichever comes first. A message he sent after the turn
    started, while it still ran, is that next message already. Lines from watchers and other
    machine turns do not count.
