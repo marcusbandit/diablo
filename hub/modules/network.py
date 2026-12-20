@@ -156,20 +156,20 @@ def presence(data, now):
     if phone is None:
         named = settings.get("network.phone").strip()
         caption = f"No phone named {named} on the tailnet" if named else "No phone on the tailnet"
-        return {"label": owner.called(), "value": "Unknown", "icon": "home"}, caption
+        return {"label": owner.name() or "Owner", "value": "Unknown", "icon": "home"}, caption
     if not phone.get("Online"):
         stamp = seen_at(phone.get("LastSeen"))
         seen = "Phone is offline" if stamp is None else f"Phone last seen {ago(now - stamp)}"
-        return {"label": owner.called(), "value": "Unknown", "icon": "home"}, seen
+        return {"label": owner.name() or "Owner", "value": "Unknown", "icon": "home"}, seen
     endpoints = [phone.get("CurAddr")] + list(phone.get("Addrs") or [])
     if any(on_home_network(addr) for addr in endpoints):
         _home_seen[0] = now
-        return {"label": owner.called(), "value": "Home", "icon": "home"}, "Phone is on the home network"
+        return {"label": owner.name() or "Owner", "value": "Home", "icon": "home"}, "Phone is on the home network"
     if phone.get("CurAddr"):
-        return {"label": owner.called(), "value": "Away", "icon": "home"}, "Phone is online away from home"
+        return {"label": owner.name() or "Owner", "value": "Away", "icon": "home"}, "Phone is online away from home"
     if now - _home_seen[0] <= HOME_MEMORY:
-        return {"label": owner.called(), "value": "Home", "icon": "home"}, f"Phone was on the home network {ago(now - _home_seen[0])}"
-    return {"label": owner.called(), "value": "Unknown", "icon": "home"}, "Phone is online but idle, so where it is is unclear"
+        return {"label": owner.name() or "Owner", "value": "Home", "icon": "home"}, f"Phone was on the home network {ago(now - _home_seen[0])}"
+    return {"label": owner.name() or "Owner", "value": "Unknown", "icon": "home"}, "Phone is online but idle, so where it is is unclear"
 
 
 def panel(section):

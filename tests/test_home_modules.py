@@ -73,6 +73,11 @@ class TestNetwork(HomeCase):
         self.assertEqual(stats["caption"], "Phone is on the home network")
         self.assertEqual(devices["kind"], "devices")
 
+    def test_without_a_name_the_tile_says_owner(self):
+        with mock.patch.dict("os.environ", {"DIABLO_OWNER_NAME": ""}):
+            stats, _ = self.panel()
+        self.assertEqual(stats["items"][0]["label"], "Owner")
+
     def test_a_phone_on_the_tailnet_from_elsewhere_means_away(self):
         data = tailnet()
         data["Peer"]["k1"]["CurAddr"] = "198.51.100.7:5555"
