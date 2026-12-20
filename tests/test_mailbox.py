@@ -856,6 +856,16 @@ class TestFingerprint(unittest.TestCase):
         self.assertEqual(mailack.fingerprint("", "Hello"), "")
 
 
+class TestReplyFrom(MailCase):
+    def test_new_mail_goes_from_the_first_account_wherever_the_accounts_are_set(self):
+        self.assertEqual(mailbox.setting("mail.reply_from"), "home")
+        with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": "", "mail.reply_from": ""}):
+            settings.set_setting("mail.accounts", "school=alex@school.example,home=alex@example.com")
+            self.assertEqual(mailbox.setting("mail.reply_from"), "school")
+            settings.set_setting("mail.reply_from", "home")
+            self.assertEqual(mailbox.setting("mail.reply_from"), "home")
+
+
 class TestTrust(MailCase):
     def test_verified_peer_gets_opus_and_an_ack_gets_no_answer_and_no_ping(self):
         self.baseline()

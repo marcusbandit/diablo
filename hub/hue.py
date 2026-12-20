@@ -41,7 +41,7 @@ def _targets(names, aliases=None):
     return found
 
 
-NAMES, ALIASES = _parse(localenv.get("DIABLO_HUE_NAMES"))
+NAMES, ALIASES = _parse(localenv.get("DIABLO_HUE_NAMES") or "left,up,right")
 TARGETS = _targets(NAMES, ALIASES)
 
 COLOR_NAMES = {

@@ -158,8 +158,7 @@ ACTION_CRITERIA = {
 }
 TARGET_CRITERIA = {
     "all": "all the lights, or the room as a whole",
-    **{name: ", ".join([f"the {word}" for word in (name, *hue.ALIASES.get(slot, ()))]
-                       + ([f"the {slot} lamp"] if slot != name else [])) for slot, name in hue.NAMES.items()},
+    **{name: ", ".join(f"the {word}" for word in (name, *hue.ALIASES.get(slot, ()))) for slot, name in hue.NAMES.items()},
     "last": "it, that, the one just used: the lamp in the most recent event",
 }
 AMOUNT_CRITERIA = {

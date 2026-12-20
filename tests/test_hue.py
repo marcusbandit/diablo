@@ -331,12 +331,13 @@ class TestLampNames(unittest.TestCase):
             self.assertEqual(targets[word], slot, word)
         self.assertNotIn("lamp", targets)
 
-    def test_no_names_set_leaves_only_the_slots(self):
-        self.assertEqual(hue._parse(""), ({}, {}))
+    def test_without_names_each_lamp_answers_to_its_slot(self):
+        self.assertEqual(hue._parse("left,up,right")[0], {"left": "left", "up": "up", "right": "right"})
+        self.assertEqual(hue._targets(*hue._parse("left,up,right"))["the up"], "up")
 
     def test_jev_hears_every_word_a_lamp_answers_to(self):
         from hub import jev
 
         self.assertEqual(hue.TARGETS["overhead"], "up")
-        self.assertEqual(jev.TARGET_CRITERIA["ceiling light"], "the ceiling light, the overhead, the up lamp")
-        self.assertEqual(jev.TARGET_CRITERIA["desk lamp"], "the desk lamp, the left lamp")
+        self.assertEqual(jev.TARGET_CRITERIA["ceiling light"], "the ceiling light, the overhead")
+        self.assertEqual(jev.TARGET_CRITERIA["desk lamp"], "the desk lamp")

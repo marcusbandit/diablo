@@ -270,7 +270,9 @@ _runner = None
 def setting(key):
     value = settings.get(key)
     if value is None or value == "":
-        return DEFAULTS.get(key, "")
+        value = DEFAULTS.get(key, "")
+    if key == "mail.reply_from" and not value:
+        value = next(iter(accounts()), "")
     return str(value)
 
 

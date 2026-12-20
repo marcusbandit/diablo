@@ -155,6 +155,12 @@ def _peer_address():
     return bool(mailbox.addresses("mail.autoreply"))
 
 
+def _peer_name():
+    from . import localenv, settings
+
+    return bool(localenv.get("DIABLO_PEER_NAME").strip() or settings.get("mail.names"))
+
+
 def _standby_table():
     from . import standby
 
@@ -200,6 +206,7 @@ COMPONENTS = (
                                check("mail accounts", _mail_accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting")),
               modules=("mail",), packs=("mail",), loops=("mailbox", "mail news"), switch="DIABLO_MAIL", doc="docs/mail.md"),
     Component("peer", "Mail with a peer agent", (check("peer address", _peer_address, "DIABLO_MAIL_AGENT or the mail.autoreply setting"),
+                                                 check("peer name", _peer_name, "DIABLO_PEER_NAME or the mail.names setting"),
                                                  component("mail")),
               modules=("jorbis",), tools=("mail_agent",), doc="docs/mail.md"),
     Component("parcels", "Parcels", (component("mail"),), modules=("parcels",), doc="docs/parcels.md"),

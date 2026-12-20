@@ -78,7 +78,7 @@ TOOLS = owner.fill_all([
             "type": "object",
             "properties": {
                 "account": {"type": "string", "description": f"{NAMED}; an answer goes from the account the mail is in, a new "
-                            f"one from {mailbox.DEFAULTS['mail.reply_from'] or 'the first account'} when left out"},
+                            "one from his usual account when left out"},
                 "to": {"type": "string", "description": "one address; left out for an answer, it goes to where the mail asks"},
                 "subject": {"type": "string", "description": "left out for an answer, it is Re: and the mail's subject"},
                 "text": {"type": "string", "description": "plain text, signed as he wants it"},
