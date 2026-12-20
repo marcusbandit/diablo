@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, Task, Trip } from "./wire";
+import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Task, Trip, WhoAmI } from "./wire";
 import type { Persona } from "../persona";
 import type { Spoken } from "../practiceVoice.types";
 
@@ -74,6 +74,14 @@ export class Hub {
   /** A browser that came in through Diablo's tailnet name pairs with no code. */
   pairTailnet(name: string): Promise<Paired> {
     return this.call("POST", "/v1/pair/tailnet", { name }, { auth: false });
+  }
+
+  whoami(): Promise<WhoAmI> {
+    return this.call("GET", "/v1/whoami");
+  }
+
+  standbyStatus(): Promise<StandbyStatus> {
+    return this.call("GET", "/v1/standby/status", undefined, { auth: false, timeoutMs: 6000 });
   }
 
   async revokeDevice(id: number): Promise<void> {

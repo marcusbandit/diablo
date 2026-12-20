@@ -130,9 +130,10 @@ when it is a GitHub release with the APK attached. Make every release the same w
 2. The merge publishes it. `.github/workflows/app-release.yml` runs on every push to main that
    touches app/: when the version is new it builds the release APK on GitHub, signed with the
    phone's key from the repo secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
-   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; the hub addresses come from `DIABLO_HUB_URL` and
-   `DIABLO_STANDBY_URL`), checks it against the last release's signature and publishes
-   `app-vX.Y.Z`, so no box needs to be on. It builds main's tip and tags it before the build, since
+   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), checks it against the last release's signature and
+   publishes `app-vX.Y.Z`, so no box needs to be on. The APK carries no hub address: the app learns
+   its hubs when it pairs (docs/app-map.md), so a public release shows nothing of the network. It
+   builds main's tip and tags it before the build, since
    GitHub refuses the workflow a tag on a commit whose workflow files main has changed since; a
    failed build takes the tag back. A versionCode not raised past the last release fails the
    run. Run by hand (Actions, app release, Run workflow) on main it publishes a new version the same
