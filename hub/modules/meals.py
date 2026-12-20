@@ -23,11 +23,17 @@ them count in the day's sums; only a real meal counts as having eaten, so last()
 since he ate" skip the rest. The estimate gives the kind with the numbers. Where it gave none (an old
 entry, a failed estimate, foods confirmed in the app) judge() reads it from the words at once, and the
 sorter has the model settle it within a minute. kind_by says who decided: rule, model or him, and
-nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks.
+nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks; when he may be asked about food also goes by
+his last meal and when he got up (hub/checkins.py, meal_from).
+
+Food another app wrote to Health Connect, Google Health above all, comes in as entries of its own and the
+ones logged here go out to it: mealsync.py. Those that came in carry detail.health and the app's name. One
+that looks like an entry he logged himself is kept beside it and flagged (twins), never merged.
 """
 
 import asyncio
 import base64
+import bisect
 import concurrent.futures
 import datetime as dt
 import json
@@ -64,7 +70,10 @@ MAX_AMOUNT = 100000
 MAX_ITEMS = 20
 MAX_AGO_MIN = 48 * 60
 RECENT = 8
-ROOM_MEALS = 30
+ROOM_MEALS = 60
+MAX_DAYS = 120
+BURN_LATE_S = 2 * 3600
+DAY_KCAL_MIN = 800
 MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
 SMALL_KCAL = 200
 LOOK_BACK = 200
@@ -89,6 +98,9 @@ NUTRIENTS = (
 )
 KEYS = tuple(key for key, _, _ in NUTRIENTS)
 MACROS = KEYS[:7]
+TWIN_S = 2 * 3600
+TWIN_STOP = {"and", "with", "the", "for", "from", "med", "til", "some", "food", "meal", "snack", "drink", "breakfast",
+             "lunch", "dinner"}
 SPOKEN = ("protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "salt_g")
 CONFIDENCE = ("high", "medium", "low")
 
@@ -224,9 +236,12 @@ TOOLS = [
         "name": "meal_status",
         "description": (
             "Marcus's meals: how long since his last real meal and what it was, any snack or drink since then, when "
-            "he usually eats, whether today's creatine is taken, today's calories and estimated nutrients "
-            "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), and the last entries "
-            "with their kind and their ids for meal_kind and meal_remove. How long since he ate is always the "
+            "he usually eats, from when he may be asked whether he ate, whether today's creatine is taken, today's calories and estimated nutrients "
+            "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), his daily target for each "
+            "with eaten, left and whether it is hit, what matters most now and the last seven days' average, the same "
+            "numbers as the app's Meals room, and the last entries "
+            "with their kind and their ids for meal_kind and meal_remove. Entries he made in Google Health are in it too, "
+            "marked with the app's name. How long since he ate is always the "
             "last real meal, never a snack or a drink. Read it before you ask whether he ate or took his creatine."
         ),
         "inputSchema": {"type": "object", "properties": {}},
@@ -249,7 +264,10 @@ TOOLS = [
     },
     {
         "name": "meal_remove",
-        "description": "Take a meal off the log by its id from meal_status, when he says it was wrong or logged twice.",
+        "description": (
+            "Take a meal off the log by its id from meal_status, when he says it was wrong or logged twice. One logged here "
+            "leaves Google Health too; one that came from another app stays in that app."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "integer", "description": "the meal's id from meal_status"}},
@@ -323,7 +341,7 @@ def settle_kind(detail, text, kcal, said=None, model=None):
     then the model's, then the words'."""
     if said:
         detail.update(kind=said, kind_by="him")
-    elif detail.get("kind_by") == "him":
+    elif detail.get("kind_by") in ("him", "health"):
         return
     elif model in KINDS:
         detail.update(kind=model, kind_by="model")
@@ -479,8 +497,8 @@ def estimate_items(foods):
 
 def settle(raw_items):
     """The foods he confirmed, each with its numbers. One that still carries the name of the item it came
-    from (base) keeps that item's numbers per gram at its new weight; a new or renamed one is estimated
-    again, all of them in one call. One the estimate missed is kept with unknown calories."""
+    from (base) keeps that item's numbers, per gram at its new weight or as they are without one; a new or
+    renamed one is estimated again, all of them in one call. One the estimate missed is kept with unknown calories."""
     ready, ask = [], []
     for raw in (raw_items or [])[:MAX_ITEMS]:
         if not isinstance(raw, dict):
@@ -492,6 +510,8 @@ def settle(raw_items):
         base = item(raw.get("base"))
         if base and _key(base["name"]) == _key(name) and base.get("grams") and base.get("kcal") is not None:
             ready.append(scale(dict(base, name=name), grams or base["grams"]))
+        elif base and _key(base["name"]) == _key(name) and not grams and base.get("kcal") is not None:
+            ready.append(dict(base, name=name))
         else:
             ask.append((len(ready), name, grams))
             ready.append(None)
@@ -654,7 +674,7 @@ def set_kind(kind, meal_id=None):
     if kind is None:
         raise MealError("kind is meal, snack or drink")
     if meal_id in (None, ""):
-        rows = db.meals(limit=LOOK_BACK)
+        rows = [r for r in db.meals(limit=LOOK_BACK) if not imported(r)]
         if not rows:
             raise MealError("nothing is logged yet")
         row = max(rows, key=lambda r: (r["created"] or 0, r["id"]))
@@ -708,6 +728,11 @@ async def sorter():
         await asyncio.sleep(wait)
 
 
+def imported(row):
+    """Whether an entry came from another app through Health Connect."""
+    return isinstance((row.get("detail") or {}).get("health"), dict)
+
+
 def shape(row):
     if row is None:
         return None
@@ -725,7 +750,49 @@ def shape(row):
         "photo": detail.get("photo"),
         "text": row["text"],
         "source": row["source"],
+        "app": (detail["health"].get("app") or "Health Connect") if imported(row) else None,
+        "settled": bool(detail.get("settled")),
     }
+
+
+def twin_words(meal):
+    names = [meal["what"], *(i.get("name") for i in meal["items"])]
+    words = {w for name in names for w in re.findall(r"[^\W\d_]{3,}", str(name or "").lower())}
+    return words - TWIN_STOP
+
+
+def alike(one, other):
+    """Whether two entries may be the same food: a word in common, the same calories, or too little to tell."""
+    words, others = twin_words(one), twin_words(other)
+    if words & others:
+        return True
+    a, b = one["kcal"], other["kcal"]
+    if not words or not others:
+        return a is None or b is None or abs(a - b) <= 0.15 * max(a, b)
+    return a is not None and b is not None and max(a, b) >= 100 and abs(a - b) <= 0.03 * max(a, b)
+
+
+def twins(rows):
+    """{id of an entry from another app: id of the one logged here that may be the same food}, for shaped rows.
+    Both stay and both count until he says which to drop; settled means he said to keep both."""
+    ours = sorted((m for m in rows if not m["app"]), key=lambda m: m["ts"])
+    at = [m["ts"] for m in ours]
+    out = {}
+    for meal in rows:
+        if not meal["app"] or meal["settled"]:
+            continue
+        close = ours[bisect.bisect_left(at, meal["ts"] - TWIN_S):bisect.bisect_right(at, meal["ts"] + TWIN_S)]
+        near = [m for m in close if alike(meal, m)]
+        if near:
+            out[meal["id"]] = min(near, key=lambda m: abs(m["ts"] - meal["ts"]))["id"]
+    return out
+
+
+def keep_both(meal_id):
+    """He said two entries that look the same are two meals."""
+    row = _row(meal_id)
+    db.update_meal(row["id"], row["kcal"], dict(row["detail"], settled=True))
+    return shape(db.meal(row["id"]))
 
 
 def _ffmpeg():
@@ -865,8 +932,15 @@ def usual_clock(minutes):
 
 
 def day_start(now=None):
-    now = time.time() if now is None else now
-    day = (dt.datetime.fromtimestamp(now) - dt.timedelta(hours=DAY_ROLL_H)).date()
+    return start_of(day_of(time.time() if now is None else now))
+
+
+def day_of(ts):
+    """The meal day a moment counts for, as a date."""
+    return (dt.datetime.fromtimestamp(ts) - dt.timedelta(hours=DAY_ROLL_H)).date()
+
+
+def start_of(day):
     return dt.datetime.combine(day, dt.time(DAY_ROLL_H)).timestamp()
 
 
@@ -970,10 +1044,21 @@ def since_meal_text(now=None):
 
 def recent_line(meal):
     line = f"[{meal['id']}] {time.strftime('%a %H:%M', time.localtime(meal['ts']))} {meal['what']} ({meal['kind']})"
+    line += f" from {meal['app']}" if meal["app"] else ""
     line += f" {meal['kcal']} kcal" if meal["kcal"] is not None else ""
     if meal["nutrients"] and "protein_g" in meal["nutrients"]:
         line += f", {number(meal['nutrients']['protein_g'])} g protein"
     return line
+
+
+def twins_text(rows):
+    """One line on the entries that may be the same food logged here and in another app, or None."""
+    by_id = {m["id"]: m for m in rows}
+    pairs = [f"[{a}] {by_id[a]['what']} from {by_id[a]['app']} and [{b}] {by_id[b]['what']}" for a, b in twins(rows).items()]
+    if not pairs:
+        return None
+    return ("Maybe the same food logged twice: " + "; ".join(pairs[:3]) + ". Both are kept and both count; "
+            "meal_remove takes one off, only when he says which.")
 
 
 def status_text(now=None):
@@ -992,6 +1077,9 @@ def status_text(now=None):
     often = usual(now)
     if often is not None:
         lines.append(f"He usually eats around {usual_clock(often)}.")
+    from .. import checkins
+
+    lines.append(checkins.meal_ask_line(now))
     rows = today_meals(now)
     sums = day_sums(rows)
     line = f"Today since {DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {counted(rows)}"
@@ -1000,17 +1088,19 @@ def status_text(now=None):
         line = f"Nutrients today, estimated: {nutrients_text(sums['nutrients'])}"
         missing = sums["without_nutrients"]
         lines.append(line + (f"; {missing} {'entries' if missing != 1 else 'entry'} without nutrients." if missing else "."))
-    from . import health
+    from . import goals, health
 
+    lines.extend(goals.status_lines(now))
     burned = health.meals_line(now)
     if burned:
         lines.append(burned)
-    from .. import checkins
-
     lines.append("Creatine: taken today." if checkins.creatine_done(now, keep=False) else "Creatine: not taken yet today.")
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))
+        same = twins_text(rows)
+        if same:
+            lines.append(same)
     return "\n".join(lines)
 
 
@@ -1047,6 +1137,8 @@ def call(name, arguments):
 
 
 def act(action, args):
+    from . import deficit, goals
+
     source = str(args.get("source") or "app")[:20]
     try:
         if action == "log":
@@ -1064,11 +1156,19 @@ def act(action, args):
         if action == "kind":
             meal = set_kind(args.get("kind"), args.get("id"))
             return f"{meal['what']}, {meal['kind']}."
+        if action == "keep":
+            return f"Both kept: {keep_both(args.get('id'))['what']}."
         if action == "reestimate":
             meal = reestimate(args.get("id"))
             return f"{meal['what']}, {kcal_text(meal['kcal'])}."
         if action == "remove":
             return f"Removed {remove(args.get('id'))['what']}."
+        if action == "target":
+            goals.set_target(args.get("key"), args.get("low"), args.get("high"))
+            return "Target saved."
+        if action == "body":
+            deficit.set_body(args)
+            return "Saved."
         if action == "status":
             return status_text()
     except MealError as error:
@@ -1080,14 +1180,126 @@ def room(now=None, sums=None):
     """The app's Meals room: today's sums and the latest meals with their foods, each with the start of
     the meal day it counts for, so the app groups them by the hub's own 04:00 roll."""
     now = time.time() if now is None else now
+    rows = [shape(r) for r in db.meals(limit=ROOM_MEALS)]
+    same = twins(rows)
     return {
         "kind": "meals", "title": TITLE,
         "day_start": day_start(now),
         "today": sums or today_sums(now),
-        "meals": [dict(m, day=day_start(m["ts"])) for m in (shape(r) for r in db.meals(limit=ROOM_MEALS))],
+        "meals": [dict(m, day=day_start(m["ts"]), twin=same.get(m["id"])) for m in rows],
         "keys": [{"key": k, "label": w, "unit": u} for k, w, u in NUTRIENTS],
         "now": now,
     }
+
+
+def targets():
+    """The daily targets he has set, by key; none is ever made up: food.target_kcal and meals.target.<nutrient>."""
+    asked = [("kcal", settings.get("food.target_kcal"))] + [(key, settings.get(f"meals.target.{key}")) for key in KEYS]
+    return {key: value for key, value in ((key, _amount(raw)) for key, raw in asked) if value}
+
+
+def day_row(day, rows, now):
+    """One day of the history. state is none with nothing logged, running for today, part when the log plainly
+    misses something (an entry without calories, only snacks and drinks, or under DAY_KCAL_MIN in all), else
+    whole. have counts the entries that carry each nutrient. balance is eaten minus burned, only where both
+    sides are whole, or both are still running and the burn is read up to about now."""
+    from . import health
+
+    sums = day_sums(rows)
+    if day == day_of(now):
+        state = "running"
+    elif not rows:
+        state = "none"
+    else:
+        state = "part" if sums["without_kcal"] or not sums["kinds"][MEAL] or sums["kcal"] < DAY_KCAL_MIN else "whole"
+    burned = health.burn_on(day, now)
+    kcal = sums["kcal"] if any(m["kcal"] is not None for m in rows) else None
+    even = burned and kcal is not None and state in ("whole", "running") and burned["state"] == state
+    even = even and (state == "whole" or now - burned["until"] <= BURN_LATE_S)
+    return {
+        "day": day.isoformat(), "state": state, "kcal": kcal, "entries": len(rows), "kinds": sums["kinds"],
+        "without_kcal": sums["without_kcal"], "nutrients": sums["nutrients"],
+        "have": {key: count for key in KEYS if (count := sum(1 for m in rows if key in (m["nutrients"] or {})))},
+        "burned": burned, "balance": kcal - burned["kcal"] if even else None,
+    }
+
+
+def wanted_days(since, until, today):
+    """since and until as dates, until at most today; raises MealError on anything else."""
+    try:
+        first, last_day = dt.date.fromisoformat(str(since)), min(dt.date.fromisoformat(str(until)), today)
+    except ValueError:
+        raise MealError("since and until are dates like 2026-03-10")
+    if (last_day - first).days >= MAX_DAYS:
+        raise MealError(f"at most {MAX_DAYS} days at a time")
+    return [first + dt.timedelta(days=i) for i in range((last_day - first).days + 1)]
+
+
+def day_rows(asked, now):
+    """day_row() for each of the dates asked, which follow one another."""
+    by_day = {}
+    if asked:
+        for row in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)))):
+            by_day.setdefault(day_of(row["ts"]), []).append(shape(row))
+    return [day_row(day, by_day.get(day, []), now) for day in asked]
+
+
+def recent_days(now):
+    """day_row() for the last deficit.WINDOW finished days, what targets and pace rest on."""
+    from . import deficit
+
+    today = day_of(now)
+    return day_rows([today - dt.timedelta(days=i) for i in range(deficit.WINDOW, 0, -1)], now)
+
+
+def days(since, until, detail=None, average=None, now=None):
+    """The history the app draws: a row per day from since to until, days without food included, each with its
+    marks against his targets (goals), the pace of the last finished days (deficit.pace), with detail the entries
+    of that one day and what matters most on it, and with average the means of the full days from that date on."""
+    from . import deficit, goals
+
+    now = time.time() if now is None else now
+    today = day_of(now)
+    asked = wanted_days(since, until, today)
+    recent = recent_days(now)
+    aims = goals.every(recent, now)
+    rows = [dict(row, marks=goals.marks(row, aims)) for row in day_rows(asked, now)]
+    oldest = db.first_meal()
+    out = {
+        "today": today.isoformat(), "first": day_of(oldest).isoformat() if oldest is not None else None,
+        "targets": targets(), "estimated": True, "now": now,
+        "days": rows, "goals": list(aims.values()), "pace": deficit.pace(recent, now),
+    }
+    if detail:
+        [day] = wanted_days(detail, detail, today) or [None]
+        row = next((row for row in rows if row["day"] == detail), None)
+        out["detail"] = {"day": detail, "meals": day_meals(day, now) if day else [],
+                         "focus": goals.focus(row["marks"], aims, row["state"] == "running") if row else None}
+    if average:
+        wanted_days(average, average, today)
+        out["average"] = goals.average([row for row in rows if row["day"] >= average], aims)
+    return out
+
+
+def goal_detail(key, since, until, now=None):
+    """One target with the foods that gave the most of it from since to until."""
+    from . import goals
+
+    now = time.time() if now is None else now
+    if key not in goals.KINDS:
+        raise MealError(f"no target called {key}")
+    asked = wanted_days(since, until, day_of(now))
+    rows = [shape(r) for r in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)) - 1e-3))] if asked else []
+    found, total = goals.foods(key, rows)
+    return {"goal": goals.every(recent_days(now), now)[key], "foods": found, "total": total}
+
+
+def day_meals(day, now):
+    """One day's entries newest first, each with the entry near it that may be the same food."""
+    start, end = start_of(day), min(now, start_of(day + dt.timedelta(days=1)))
+    near = [shape(r) for r in db.meals(since=start - TWIN_S, until=end + TWIN_S)]
+    same = twins(near)
+    return [dict(m, day=start, twin=same.get(m["id"])) for m in near if day_of(m["ts"]) == day and m["ts"] <= now]
 
 
 def panel(section):

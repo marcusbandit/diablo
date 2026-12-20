@@ -2,7 +2,7 @@
 
 Kokoro runs in a process of its own, diablo-kokoro.service (voice/kokoro_server.py, on
 127.0.0.1:8769), never inside the ears: with torch, the misaki readers and spaCy it holds about
-2 GB of memory, and the ears already sit near their own 1500M cap. The server loads the model
+2 GB of memory, more than the ears' whole cap (deploy/diablo-ears.service). The server loads the model
 once (the GPU when there is one, else the CPU) and keeps it, so a sentence comes back in well
 under a second, about 70 ms on the desk's GPU in under a gigabyte of its memory. The ears talk
 to it through Client; when the server is down, slow or fails, the line goes to Piper and the
@@ -17,6 +17,7 @@ The engine is built from the official `kokoro` package and misaki; its loguru lo
 phonemizer's word count warnings and torch's load warnings are kept out of the journal.
 """
 
+import importlib.util
 import logging
 import threading
 import time
@@ -58,6 +59,12 @@ def _file(name):
         return hf_hub_download(repo_id=REPO, filename=name, local_files_only=True)
     except Exception:
         return hf_hub_download(repo_id=REPO, filename=name)
+
+
+def has_japanese():
+    """Whether the optional Japanese misaki reader packages are installed, checked without loading torch."""
+    return (importlib.util.find_spec("fugashi") is not None
+            and importlib.util.find_spec("unidic_lite") is not None)
 
 
 class Unavailable(RuntimeError):
@@ -279,7 +286,7 @@ class Client:
     def say(self, text, voice, speed=1.0):
         import json
 
-        response = self._post("/say", {"text": text, "voice": voice, "speed": float(speed or 1.0)}, 15.0)
+        response = self._post("/say", {"text": text, "voice": voice, "speed": float(speed or 1.0)}, 25.0)
         self.ready = True
         words = [tuple(w) for w in json.loads(response.headers.get("x-words") or "[]")]
         return response.content, words

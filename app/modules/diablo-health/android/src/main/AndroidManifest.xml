@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Read only: every record type Health Connect offers, with reading while closed and the past. Nothing is ever written. -->
+  <!-- Reads every record type Health Connect offers, with reading while closed and the past. The only writes are the meals and water of the hub's meal log. -->
   <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
   <uses-permission android:name="android.permission.health.READ_BASAL_BODY_TEMPERATURE" />
   <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
@@ -39,6 +39,8 @@
   <uses-permission android:name="android.permission.health.READ_VO2_MAX" />
   <uses-permission android:name="android.permission.health.READ_WEIGHT" />
   <uses-permission android:name="android.permission.health.READ_WHEELCHAIR_PUSHES" />
+  <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
+  <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
   <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
   <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
@@ -51,6 +53,7 @@
 
   <queries>
     <package android:name="com.google.android.apps.healthdata" />
+    <package android:name="com.fitbit.FitbitMobile" />
   </queries>
 
   <application>

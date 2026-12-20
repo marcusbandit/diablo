@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the ears on the desktop box: the wake word library into .venv-voice, the diablo-ears,
-# diablo-act and diablo-hands commands with their completions, and diablo-ears.service started
+# diablo-act, diablo-hands, diablo-reflex and diablo-live commands with their completions, and diablo-ears.service started
 # with the desktop session. Run it again after a pull. It also switches off the retired diablo-voice.service.
 set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,6 +22,10 @@ uv pip install --python "$py" -q addict espeakng-loader loguru num2words "spacy=
 uv pip install --python "$py" -q --no-deps \
   "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
 
+# The mouth reads Japanese with the same pyopenjtalk (voice/morae.py). It fetches its dictionary, 23 MB,
+# on first use: here, so no reply waits for it.
+"$py" -c 'import pyopenjtalk; pyopenjtalk.g2p("あ")' || echo "no Japanese dictionary yet: the mouth reads only kana"
+
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/zsh/site-functions" \
   "$HOME/.local/share/bash-completion/completions" "$HOME/.config/systemd/user"
 ln -sf "$repo/deploy/diablo-ears" "$HOME/.local/bin/diablo-ears"
@@ -33,6 +37,14 @@ ln -sf "$repo/voice/completions/diablo-act.bash" "$HOME/.local/share/bash-comple
 ln -sf "$repo/deploy/diablo-hands" "$HOME/.local/bin/diablo-hands"
 ln -sf "$repo/voice/completions/_diablo-hands" "$HOME/.local/share/zsh/site-functions/_diablo-hands"
 ln -sf "$repo/voice/completions/diablo-hands.bash" "$HOME/.local/share/bash-completion/completions/diablo-hands"
+# Agents' own screenshots come without Diablo's cards in them (voice/clean.py); anyone else's grim is grim.
+ln -sf "$repo/deploy/grim" "$HOME/.local/bin/grim"
+ln -sf "$repo/deploy/diablo-reflex" "$HOME/.local/bin/diablo-reflex"
+ln -sf "$repo/voice/completions/_diablo-reflex" "$HOME/.local/share/zsh/site-functions/_diablo-reflex"
+ln -sf "$repo/voice/completions/diablo-reflex.bash" "$HOME/.local/share/bash-completion/completions/diablo-reflex"
+ln -sf "$repo/deploy/diablo-live" "$HOME/.local/bin/diablo-live"
+ln -sf "$repo/voice/completions/_diablo-live" "$HOME/.local/share/zsh/site-functions/_diablo-live"
+ln -sf "$repo/voice/completions/diablo-live.bash" "$HOME/.local/share/bash-completion/completions/diablo-live"
 ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
 ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
 cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"

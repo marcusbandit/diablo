@@ -132,8 +132,8 @@ class ToolTest(TasteCase):
         self.assertEqual(modules.writer("taste_add"), "taste")
         self.assertIn("taste_list", lockguard.SAFE_HOUSE)
         self.assertEqual(sections.find("taste")["panels"], ["taste"])
-        self.assertIn("read the taste profile with taste_list", charter.CHARTER)
-        self.assertIn("log it with taste_add", charter.CHARTER)
+        self.assertIn("read the taste profile with taste_list", charter.whole())
+        self.assertIn("log it with taste_add", charter.whole())
 
     def test_panel_groups_by_person_then_category(self):
         taste.add([{"item": "jazz", "stance": "love", "category": "music"}, {"item": "mushrooms", "stance": "dislike"},

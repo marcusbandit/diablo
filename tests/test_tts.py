@@ -192,22 +192,23 @@ class TestSpeakerTurns(unittest.TestCase):
 
 
 class TestFetchFace(unittest.TestCase):
-    def test_a_line_comes_with_its_measured_mouth_and_eyes(self):
+    def test_a_line_comes_with_its_measured_mouth_and_its_feeling(self):
         speaker = make_speaker(FakeClock(), {"hello sir": make_wav(1.0)})
         track = {"mouth": [(0.0, "oo"), (0.2, "ee")], "eyes": [(0.0, "happy")]}
-        with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: ["happy"]), \
+        with mock.patch("hub.feelings.tag_soon", return_value=lambda wait: ["happy"]) as tagged, \
                 mock.patch("voice.mouth.face_for", return_value=track) as face_for:
             wav, got = speaker.fetch_face("hello sir", {})
         self.assertEqual({k: got[k] for k in track}, track)
         self.assertEqual(got["caption"]["text"], "hello sir")
         self.assertEqual(face_for.call_args.args[0], "hello sir")
         self.assertEqual(face_for.call_args.args[1], wav)
-        self.assertEqual(face_for.call_args.args[2], ["happy"])
+        self.assertEqual(got["feelings"], [[0.0, "happy"]])
+        self.assertEqual(tagged.call_args.kwargs["persona"], speaker.persona)
 
     def test_nothing_fetched_is_none(self):
         speaker = make_speaker(FakeClock(), {})
         speaker._fetch = lambda text, cfg: None
-        with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: []):
+        with mock.patch("hub.feelings.tag_soon", return_value=lambda wait: []):
             self.assertIsNone(speaker.fetch_face("hello sir", {}))
 
 

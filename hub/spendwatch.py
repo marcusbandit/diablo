@@ -14,7 +14,8 @@ rate limits, Claude's plan windows). A limit warns:
             limit that never renews (OpenRouter credits) warns when it runs out within PACE_DAYS
 
 Each step and the pace warning are told once per period of the limit, so a new month or a top-up
-starts over. A limit that refills within REFILL_S is left alone: it is back before a notice helps.
+starts over. A limit that refills within REFILL_S is left alone: it is back before a notice helps. So is
+Claude's daily share, which the hub works out itself (hub/dailylimit.py) and nothing enforces.
 A service that refused a call for want of credits (usage.mark_out) is told once per period too.
 
 All new notices of one pass go out as one app message, and as one short spoken line when he is at
@@ -96,11 +97,12 @@ def check(services, now, told):
         if service.get("status") == "off":
             continue
         sid, name = service["id"], service["name"]
+        limits = [*(service.get("limits") or []), *(service.get("watch") or [])]
         if service.get("out"):
-            starts = next((l.get("period") for l in service.get("limits") or [] if l.get("period")), None)
+            starts = next((l.get("period") for l in limits if l.get("period")), None)
             key = f"{sid}:out:{starts or _period({}, now)}"
             if key not in told:
-                renews = next((l.get("resets_at") for l in service.get("limits") or [] if l.get("resets_at")), None)
+                renews = next((l.get("resets_at") for l in limits if l.get("resets_at")), None)
                 until = f" until it renews on {_day(renews)}" if renews else ""
                 after = (" His voice switches to the next one in his list." if service.get("falls_back")
                          else f" Spoken replies come as text{until}.")
@@ -108,7 +110,7 @@ def check(services, now, told):
                               "line": f"{name} is out of credits and refused a call.{after}",
                               "spoken": ""})
             continue
-        for limit in service.get("limits") or []:
+        for limit in limits:
             notice = _limit_notice(service, limit, now, told)
             if notice:
                 found.append(notice)
@@ -117,7 +119,7 @@ def check(services, now, told):
 
 def _limit_notice(service, limit, now, told):
     fraction = limit.get("fraction")
-    if fraction is None or not limit.get("max"):
+    if fraction is None or not limit.get("max") or limit.get("renews") or limit.get("derived"):
         return None
     resets = limit.get("resets_at")
     if resets and float(resets) - now < REFILL_S:

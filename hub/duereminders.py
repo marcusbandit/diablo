@@ -31,6 +31,20 @@ said, answered or its card expires. A reminder that asks for nothing but his cre
 pings with it, once the day's creatine is ticked (checkins.creatine_done). The client id goes to the ears as the line's key, and the ears take a
 key once, so a timeout, a retry or a hub restart never says it twice.
 
+Found on 2026-12-14: reminders he had dealt with still counted as waiting on him, and the rest were never raised.
+Every turn of his now carries the open ones with their ids (open_note), so a late "done" can settle one, one
+that only told him to get up clears itself once he is talking, and hub/waiting.py brings what is left up once
+at the desk (bring_back).
+
+A reminder can be only for when he is home (add_reminder's home_only). Then POST /v1/notify asks hub/athome.py
+before arrive() is called: while he is not known to be home it answers that the reminder is held, nothing is
+stored, shown, said or pinged, and the reminder service asks again until he is or the day's limit passes. The
+second tries make the same check: the phone ping (ping_again) and the ask at the desk (say_again).
+
+What is said, shown and pinged is worded for what he is doing at that moment (hub/reminderfit.py): a reminder
+that tells him to put the phone down while he watches a video at the desk says to close the video instead. The
+stored text never changes, and without a moment to read the words go out as they are.
+
 A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
 shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
 """
@@ -46,7 +60,7 @@ import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import proactive, settings
+from . import proactive, reminderfit, settings
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +75,17 @@ PROBE_S = 20
 AWAY_GRACE_S = 180
 STILL_S = 15 * 60
 REPLY_S = 180
+LATE_S = 30 * 60
+AWAKE_S = 10 * 60
+UP_HOURS = range(3, 14)
+NOTE_MOST = 8
+NOTE_TEXT = 200
 QUESTION_TTL_S = 12 * 3600
 CARD_TTL_S = QUESTION_TTL_S
 EARS_FRESH_S = 60
 EARS_AWAY = ("off", "untrained")
 NIGHT_ACTIVE_S = 120
+NEXT_RE = re.compile(r"\s+I shall remind you again [^.]*\.\s*$")
 KEEP_S = 14 * 24 * 3600
 KEEP_MOST = 300
 SNOOZE_DEFAULT_MIN = 10
@@ -82,6 +102,12 @@ LINES = {
     "dismissed": "As you wish. I have cleared it.",
     "snooze_failed": "I could not reschedule it: {why}",
     "nothing": "I did not catch that.",
+    "again": "Still open from earlier: {text}",
+    "note": ("[due reminders still open, by question id: {open}. When this line plainly says one of them is done, or that he "
+             "does not want it, withdraw it with cancel_question and that id, however long ago it came due, also when all you "
+             "did was log the thing or hide its card. A bare yes, ok or done that could be about something else settles none. "
+             "One that told him to get up is over once he has clearly been up a while: withdraw it too, and when it also asked "
+             "something else of him, tell him that part once before you do.]"),
 }
 LABELS = ("Done", "In 10 minutes", "Dismiss")
 DONE, SNOOZE, DISMISS = 0, 1, 2
@@ -122,9 +148,16 @@ AGAIN_RE = re.compile(rf"\b(?:remind|tell|ask)\s+me\s+(?:about\s+(?:it|this|that
                       r"(?:[\s,]+(?:please|diablo|sir|thanks|thank\s+you|ok|okay))*[\s.!?]*$")
 TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
                               r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)
+UP_RE = re.compile(r"\b(?:(?:get|getting) (?:yourself )?(?:up|out of bed)|wak(?:e|ing)(?: up)?|out of bed|rise and shine"
+                   r"|stå op|vågn(?: op)?)\b")
+UP_FILL = {"time", "to", "now", "sir", "please", "it", "is", "it's", "its", "you", "need", "should", "must", "have", "got",
+           "the", "a", "day", "already", "and", "good", "morning", "afternoon", "hey", "come", "on", "of", "bed", "your",
+           "start", "today", "for"}
 CREATINE_LOOK_S = 60
+CANCELLED_LOOK_S = 60
 PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
+NOT_HOME_S = 300
 
 _lock = threading.RLock()
 
@@ -189,22 +222,50 @@ def entry(client_id, path=None):
     return load(path)["entries"].get(str(client_id))
 
 
-def own_row(reminder_id):
-    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+def own_rows():
     from .modules import reminders
 
     try:
         reply = reminders.run(["list", "--all"])
     except Exception:
-        logger.exception("could not read reminder %s", reminder_id)
+        logger.exception("could not read the reminders")
         return {}
-    for row in reply.get("result") or [] if reply.get("ok") else []:
-        if isinstance(row, dict) and row.get("id") == reminder_id:
-            return row
-    return {}
+    rows = reply.get("result") or [] if reply.get("ok") else []
+    return {row.get("id"): row for row in rows if isinstance(row, dict)}
 
 
-def arrive(client_id, said, now=None, path=None):
+def own_row(reminder_id):
+    """The reminder as the remind CLI holds it, for its own words and its kind; {} when unread."""
+    return own_rows().get(reminder_id, {})
+
+
+def home_only(found):
+    """Whether a reminder is only for when he is home, as it is set now, else as it was when it came due."""
+    return bool(own_row(found.get("reminder")).get("home_only", found.get("home_only")))
+
+
+def kept_for_home(found):
+    """Whether it must stay quiet now because he is not known to be home. Asks his phone, so never on the loop."""
+    from . import athome
+
+    return home_only(found) and not athome.is_home()
+
+
+def called_off(client_id):
+    """What he changed while his phone was asked: "cancelled", "anywhere" for one that may come wherever he is
+    now, or ""."""
+    row = own_row(parse_client(client_id)[0])
+    if row.get("status") == "cancelled":
+        return "cancelled"
+    return "anywhere" if row.get("home_only") is False else ""
+
+
+def still_open(client_id, path=None):
+    """The entry while it has no answer and its question is pending, else None."""
+    return next((found for found in open_ones(path=path) if found["client_id"] == client_id), None)
+
+
+def arrive(client_id, said, now=None, path=None, at_home=False):
     """A due reminder from the reminder service. Its ledger entry and question, made once per client id:
     a retry or a restart gets the same ones back. None for a notify that is not a due reminder, the word
     about a task that came too late to run among them."""
@@ -227,7 +288,7 @@ def arrive(client_id, said, now=None, path=None):
         "options": [{"label": label} for label in LABELS], "recommended": None,
     }, now=now, ttl_s=QUESTION_TTL_S, action={"kind": KIND, "client_id": str(client_id)}, origin="reminder")
     made = {"client_id": str(client_id), "reminder": reminder_id, "due": due, "text": text, "said": str(said or ""),
-            "at": now, "question": asked["id"], "state": "waiting"}
+            "at": now, "question": asked["id"], "state": "waiting", **({"home_only": True} if at_home else {})}
 
     def kept(state):
         prune(state, now)
@@ -264,6 +325,135 @@ def replace_earlier(made, path=None):
             drop_card(found)
 
 
+def on_question(question, path=None):
+    action = question.get("action") or {}
+    if action.get("kind") != KIND or question.get("state") not in ("cancelled", "expired"):
+        return
+    found = entry(action.get("client_id"), path)
+    if found is None or found.get("answer") or found.get("question") != question.get("id"):
+        return
+    fields = {"answer": "cleared" if question["state"] == "cancelled" else "unanswered"}
+    if found.get("state") == "waiting":
+        fields.update(state="settled", why=f"the card was {question['state']} before it was said")
+    note(found["client_id"], path, **fields)
+    if found.get("shown_at"):
+        drop_card(found)
+
+
+def open_ones(now=None, path=None):
+    """The due reminders still asking for him, oldest first."""
+    from . import questions
+
+    out = []
+    for found in load(path)["entries"].values():
+        if found.get("answer"):
+            continue
+        asked = questions.get(found.get("question") or "", now)
+        if asked is not None and asked.get("state") == "pending":
+            out.append(dict(found))
+    return sorted(out, key=lambda f: float(f.get("at") or 0))
+
+
+def open_note(now=None, path=None):
+    """What a turn is told about them, so a "done" said at any time and on any channel can settle one."""
+    found = open_ones(now, path)[-NOTE_MOST:]
+    listed = "; ".join(f'{f["question"]} (came due {local_time(f.get("at") or 0)}): '
+                       f'"{" ".join(str(f.get("text") or f.get("said") or "").split())[:NOTE_TEXT]}"' for f in found)
+    return LINES["note"].format(open=listed) if found else ""
+
+
+def card_question(show, now=None):
+    """The question id behind a reminder's card while that question is still open; "" for anything else."""
+    from . import questions
+
+    kind, _, question_id = str(show or "").partition("-")
+    if kind != KIND or not question_id:
+        return ""
+    asked = questions.get(question_id, now)
+    return question_id if asked and asked.get("state") == "pending" else ""
+
+
+def only_up(text):
+    """Whether a reminder asks nothing of him but to get up."""
+    low = " ".join(str(text or "").replace("’", "'").lower().split())
+    rest = UP_RE.sub(" ", low)
+    return rest != low and all(word in UP_FILL for word in WORD_RE.findall(rest))
+
+
+def gets_up(found):
+    """A wake-up: only_up, and due in the hours he wakes, so a "get up" break later in the day stays."""
+    return only_up(found.get("text")) and dt.datetime.fromtimestamp(float(found.get("at") or 0), COPENHAGEN).hour in UP_HOURS
+
+
+def still_in_bed(text):
+    """A line that says he is not up yet."""
+    words = plain(text)
+    return reply_choice(text)[0] == SNOOZE or NOT_YET in set(zip(words, words[1:]))
+
+
+def close(found, answer, why, now, path=None):
+    """Settles a reminder the hub can tell is over, with no line about it."""
+    from . import questions
+
+    fields = {"answer": answer, "answered_at": now}
+    if found.get("state") == "waiting":
+        fields.update(state="settled", why=why)
+    note(found["client_id"], path, **fields)
+    questions.cancel(question_id=found["question"], now=now)
+    if found.get("shown_at"):
+        drop_card(found)
+
+
+def bring_back(now=None, path=None):
+    """The open ones to put to him at the desk once more: never said because he was away, or said LATE_S ago
+    with no answer. hub/waiting.py picks the moment. A creatine one has the creatine check-in instead."""
+    from . import checkins
+
+    now = time.time() if now is None else now
+    out = []
+    for found in open_ones(now, path):
+        if found.get("again_at") or checkins.creatine_reminder(found.get("text")):
+            continue
+        if now < float(found.get("not_home_until") or 0):
+            continue
+        if gets_up(found) and now - float(found.get("at") or 0) < AWAKE_S:
+            continue
+        late = found.get("state") == "spoken" and now - float(found.get("spoken_at") or now) >= LATE_S
+        if late or found.get("state") == "away":
+            out.append(found)
+    return out
+
+
+def say_again(client_id, now=None, path=None):
+    """Says one of bring_back's, with its card. True when said, False when the ears would not, None when it
+    is no longer one to say. The reply window opens again, so "done" answers it. A wake-up is closed instead:
+    he is at the desk."""
+    from . import personas
+
+    now = time.time() if now is None else now
+    found = next((f for f in bring_back(now, path) if f["client_id"] == client_id), None)
+    if found is None:
+        return None
+    if gets_up(found):
+        close(found, "up", "he was already up", now, path)
+        return None
+    if kept_for_home(found):
+        note(client_id, path, not_home_until=now + NOT_HOME_S)
+        return None
+    if still_open(client_id, path) is None:
+        return None
+    text = shown_text(found, now)
+    said = say(LINES["again"].format(text=text), f"{client_id}-again")
+    if not said.get("ok"):
+        logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
+        return False
+    show_card(found, text)
+    note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
+    personas.spoke(personas.DIABLO)
+    logger.info("reminder %s brought up again at the desk", found.get("reminder"))
+    return True
+
+
 def question_block(found):
     from . import questions
 
@@ -282,6 +472,42 @@ def note(client_id, path=None, **fields):
     return update(changed, path)
 
 
+def words(found, now):
+    """What to say or ping for an entry. The reminder service closes a repeating one with when it comes next
+    ("tomorrow"), true on the day it came due: on a later day that line is worded again, or left out."""
+    said = str(found.get("said") or found.get("text") or "")
+    if day_of(now) == day_of(found.get("at") or now) or not NEXT_RE.search(said):
+        return said
+    coming = own_row(found.get("reminder")).get("next_words")
+    return NEXT_RE.sub("", said) + (f"\n\nI shall remind you again {coming}." if coming else "")
+
+
+def look_now(now):
+    """How the moment is read when the loop has not read it this tick."""
+    return lambda: _loop.moment(now)
+
+
+def shown_text(found, now, look=None):
+    """The reminder's own words, fitted to the moment for the card and the line said again."""
+    return reminderfit.fit_now(found.get("text") or found.get("said") or "", look or look_now(now), now)
+
+
+def delivered(found, said, now, look=None):
+    """What to say or ping, fitted to the moment. The reminder service wraps the reminder's own words in a
+    line of its own, so those words are fitted once and put back in it, and the card says the same."""
+    look = look or look_now(now)
+    text = str(found.get("text") or "").strip()
+    if text and text in said:
+        return said.replace(text, shown_text(found, now, look), 1)
+    tail = NEXT_RE.search(said)
+    body = said[:tail.start()] if tail else said
+    return reminderfit.fit_now(body, look, now) + (said[tail.start():] if tail else "")
+
+
+def day_of(at):
+    return dt.datetime.fromtimestamp(float(at), COPENHAGEN).date()
+
+
 async def push(client_id, send, path=None):
     """The phone ping: the notify command the bedtime nudge uses, once per entry."""
     found = entry(client_id, path)
@@ -290,12 +516,16 @@ async def push(client_id, send, path=None):
     return await ping(found, send, path)
 
 
-async def ping(found, send, path=None):
+async def ping(found, send, path=None, now=None):
     client_id, tries = found["client_id"], int((found.get("pushed") or {}).get("tries") or 0) + 1
     note(client_id, path, pushed={"state": "sending", "at": time.time(), "tries": tries})
-    text = " ".join(str(found.get("said") or found.get("text") or "").split())[:PUSH_TEXT]
+    now = time.time() if now is None else now
+    said = await asyncio.to_thread(words, found, now)
+    said = await asyncio.to_thread(delivered, found, said, now)
+    text = " ".join(said.split())[:PUSH_TEXT]
     try:
-        answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder"})
+        buttons = {"question": found["question"], "choices": list(LABELS)} if found.get("question") else {}
+        answer = await send({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder", **buttons})
     except Exception as error:
         logger.warning("reminder %s: the phone ping failed: %s", found.get("reminder"), error)
         answer = {"state": "failed", "detail": str(error)[:200]}
@@ -336,8 +566,13 @@ async def ping_again(send, now=None, path=None):
         if now - float(pushed.get("at") or 0) < min(PUSH_AGAIN_MOST_S, PUSH_AGAIN_S * 2 ** (int(pushed.get("tries") or 1) - 1)):
             continue
         asked = questions.get(found.get("question") or "", now)
-        if asked is not None and asked.get("state") == "pending":
-            await ping(found, send, path)
+        if asked is None or asked.get("state") != "pending":
+            continue
+        if await asyncio.to_thread(kept_for_home, found):
+            note(found["client_id"], path, pushed=dict(pushed, at=now, tries=int(pushed.get("tries") or 1) + 1))
+            continue
+        if still_open(found["client_id"], path) is not None:
+            await ping(found, send, path, now)
 
 
 def recover(path=None):
@@ -376,6 +611,8 @@ def holds(ctx, cfg, now, moment=None):
         out.append("spoken reminders are off")
     if ctx.get("guests"):
         out.append("guests are over")
+    if ctx.get("streaming"):
+        out.append("streamer mode is on")
     if ctx.get("screen") != "unlocked":
         out.append(f"the screen is {ctx.get('screen') or 'unknown'}")
     ears = ctx.get("ears")
@@ -393,16 +630,16 @@ def holds(ctx, cfg, now, moment=None):
     return out
 
 
-def card(found):
+def card(found, text=None):
     return {"id": f"reminder-{found['question']}", "kind": KIND, "title": LINES["header"], "big": "",
-            "lines": [found.get("text") or found.get("said") or ""], "ttl": float(CARD_TTL_S),
+            "lines": [text or found.get("text") or found.get("said") or ""], "ttl": float(CARD_TTL_S),
             "question": found["question"], "choices": list(LABELS), "dismiss": DISMISS}
 
 
-def show_card(found):
+def show_card(found, text=None):
     from . import events
 
-    events.publish({"kind": "screen", "card": card(found), "size": "small"})
+    events.publish({"kind": "screen", "card": card(found, text), "size": "small"})
 
 
 def drop_card(found):
@@ -447,13 +684,21 @@ class Loop:
         self.recovered = False
         self.looking = {}
         self.creatine_at = 0.0
+        self.cancelled_at = 0.0
         self.last = {}
+        self.reading = threading.Lock()
 
     def context(self, now):
-        from . import character, lockguard, selfrestart
+        """What the loop reads of the desk. The tick, a phone ping and a line said again can each ask, from
+        their own threads, so one reads at a time."""
+        with self.reading:
+            return self.read(now)
+
+    def read(self, now):
+        from . import character, lockguard, selfrestart, streamer
 
         ears = selfrestart.ears_view()
-        ctx = {"guests": character.guests(), "ears": ears["state"], "ears_age": ears["age"]}
+        ctx = {"guests": character.guests(), "streaming": streamer.on(), "ears": ears["state"], "ears_age": ears["age"]}
         if ears["age"] is None or ears["age"] > EARS_FRESH_S or not ears["state"] or ears["state"] in EARS_AWAY:
             return dict(ctx, screen=None, desk={})
         ctx["screen"] = lockguard.screen()
@@ -462,6 +707,14 @@ class Loop:
             self.probed_at = now
         ctx["desk"] = self.snapshot
         return ctx
+
+    def moment(self, now, ctx=None, where=None):
+        """The moment a reminder is worded for (reminderfit.scene): the desk only while he is at it."""
+        if ctx is None:
+            ctx = self.context(now)
+        if where is None:
+            where = presence(ctx, config(), now, last_spoken_s(now))
+        return reminderfit.scene(where, ctx.get("desk"), reminderfit.phone_scene(now))
 
     def settle(self, waiting, now):
         """Entries whose question was answered elsewhere, or expired, stop waiting."""
@@ -490,6 +743,14 @@ class Loop:
             self.drop_creatine(now)
         except Exception:
             logger.exception("could not check whether the creatine is taken")
+        try:
+            self.drop_cancelled(now)
+        except Exception:
+            logger.exception("could not check for cancelled reminders")
+        try:
+            self.drop_woken(now)
+        except Exception:
+            logger.exception("could not check for reminders to get up")
         cfg = config()
         waiting = [dict(f) for f in load(self.path)["entries"].values() if f.get("state") == "waiting"]
         waiting = self.settle(sorted(waiting, key=lambda f: float(f.get("at") or 0)), now)
@@ -509,52 +770,71 @@ class Loop:
                 if not found.get("seen_desk_at") and looked > (AWAY_GRACE_S if where == "away" else STILL_S):
                     note(found["client_id"], self.path, state="away", why="he was away from the desk")
                 continue
-            if ctx.get("guests"):
-                note(found["client_id"], self.path, why="guests are over")
+            if ctx.get("guests") or ctx.get("streaming"):
+                note(found["client_id"], self.path, why="guests are over" if ctx.get("guests") else "streamer mode is on")
                 continue
+            look = lambda: self.moment(now, ctx, where)
             if not found.get("shown_at"):
-                show_card(found)
+                show_card(found, shown_text(found, now, look))
                 found = note(found["client_id"], self.path, shown_at=now, seen_desk_at=found.get("seen_desk_at") or now)
             elif not found.get("seen_desk_at"):
                 found = note(found["client_id"], self.path, seen_desk_at=now)
             if why:
                 note(found["client_id"], self.path, why=", ".join(why))
                 continue
-            if self.speak(found, now):
+            if self.speak(found, now, look):
                 return found["client_id"]
             return None
         return None
 
+    def drop_cancelled(self, now):
+        found_open = open_ones(now, self.path)
+        if not found_open or now - self.cancelled_at < CANCELLED_LOOK_S:
+            return
+        self.cancelled_at = now
+        rows = own_rows()
+        for found in found_open:
+            if rows.get(found.get("reminder"), {}).get("status") == "cancelled":
+                close(found, "cancelled", "the reminder was cancelled", now, self.path)
+
     def drop_creatine(self, now):
         """Creatine he took after its reminder came due: the reminder is done, whichever voice he told."""
-        from . import checkins, questions
+        from . import checkins
 
-        open_ones = [dict(f) for f in load(self.path)["entries"].values()
-                     if not f.get("answer") and checkins.creatine_reminder(f.get("text"))]
-        open_ones = [f for f in open_ones if (questions.get(f.get("question") or "", now) or {}).get("state") == "pending"]
-        if not open_ones:
+        found_open = [f for f in open_ones(now, self.path) if checkins.creatine_reminder(f.get("text"))]
+        if not found_open:
             return
-        if all(f.get("state") != "waiting" for f in open_ones) and now - self.creatine_at < CREATINE_LOOK_S:
+        if all(f.get("state") != "waiting" for f in found_open) and now - self.creatine_at < CREATINE_LOOK_S:
             return
         self.creatine_at = now
         if not checkins.creatine_done(now):
             return
-        for found in open_ones:
-            questions.cancel(question_id=found["question"], now=now)
-            fields = {"answer": "done", "answered_at": now}
-            if found.get("state") == "waiting":
-                fields.update(state="settled", why=checkins.TAKEN_WHY)
-            note(found["client_id"], self.path, **fields)
-            if found.get("shown_at"):
-                drop_card(found)
+        for found in found_open:
+            close(found, "done", checkins.TAKEN_WHY, now, self.path)
             logger.info("reminder %s settled: %s", found.get("reminder"), checkins.TAKEN_WHY)
 
-    def speak(self, found, now):
+    def drop_woken(self, now):
+        """A wake-up is over once he has said or typed something AWAKE_S or more after it came due."""
+        from . import db
+
+        found_open = [f for f in open_ones(now, self.path) if now - float(f.get("at") or 0) >= AWAKE_S and gets_up(f)]
+        if not found_open:
+            return
+        since = min(float(f["at"]) for f in found_open) + AWAKE_S
+        lines = [float(m["ts"]) for m in db.messages_since(since)
+                 if m.get("ts") and m["ts"] <= now and m.get("role") == "user" and proactive.is_turn(m)
+                 and not still_in_bed(m.get("text"))]
+        for found in found_open:
+            if any(at >= float(found["at"]) + AWAKE_S for at in lines):
+                close(found, "up", "he was already up", now, self.path)
+                logger.info("reminder %s settled: he is up", found.get("reminder"))
+
+    def speak(self, found, now, look=None):
         from . import personas
 
         if not self.settle([found], now):
             return False
-        said = say(found.get("said") or found.get("text") or "", found["client_id"])
+        said = say(delivered(found, words(found, now), now, look or (lambda: self.moment(now))), found["client_id"])
         if not said.get("ok"):
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))
@@ -576,9 +856,9 @@ def awaiting_reply(now=None, path=None, text=""):
     for found in sorted(spoken, key=lambda f: float(f["spoken_at"]), reverse=True):
         asked = questions.get(found.get("question") or "", now)
         if asked is not None and asked.get("state") == "pending":
-            others = [q for q in questions.pending(now=now) if (q.get("action") or {}).get("kind") != KIND
+            others = [q for q in questions.live(now=now) if (q.get("action") or {}).get("kind") != KIND
                       and not str(q.get("conv") or "").startswith("web-")]
-            if any(float(q["created"]) > float(found["spoken_at"]) for q in others) or (others and vague(text)):
+            if any(questions.stamp(q) > float(found["spoken_at"]) for q in others) or (others and vague(text)):
                 return None
             return asked
     return None
@@ -670,11 +950,11 @@ def minutes_words(minutes):
     return "a minute" if minutes == 1 else f"{minutes} minutes"
 
 
-def set_again(text, minutes):
+def set_again(text, minutes, home_only=False):
     """A new reminder through the remind CLI. (id or None, the CLI's line)."""
     from .modules import reminders
 
-    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m"})
+    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m", **({"home_only": True} if home_only else {})})
     if said.startswith("not set"):
         return None, said
     found = re.search(r"#(\d+)", said)
@@ -705,7 +985,7 @@ def answer(question, now=None, path=None, again=None):
         settle_creatine(found["text"], now, float(found.get("at") or now))
     elif picked == SNOOZE:
         minutes = int(minutes or SNOOZE_DEFAULT_MIN)
-        made, said = (again or set_again)(found["text"], minutes)
+        made, said = (again or set_again)(found["text"], minutes, **({"home_only": True} if home_only(found) else {}))
         if made is None and said.startswith("not set"):
             logger.warning("reminder %s could not be snoozed: %s", found.get("reminder"), said)
             raise questions.Problem(503, LINES["snooze_failed"].format(why=said.removeprefix("not set: ")))
@@ -761,6 +1041,8 @@ def outcome(found):
         answered = found["answer"]
         if answered == "snoozed":
             answered = f"snoozed {found.get('snoozed_min')} min" + (f" to #{found['snoozed_to']}" if found.get("snoozed_to") else "")
+        elif answered == "up":
+            answered = "cleared, he was already up"
         parts.append(answered)
     return ", ".join(parts)
 

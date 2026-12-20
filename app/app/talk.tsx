@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useEffect } from "react";
 
 import { MAIN } from "../src/engine/engine";
@@ -16,9 +16,10 @@ const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 export default function Talk() {
   const split = useSplit();
   const focus = useFocus();
+  const focused = useIsFocused();
   useEffect(() => {
     if (split) openTalk();
   }, [split]);
   if (split) return null;
-  return <TalkPane band onBack={back} section={focus?.section ?? MAIN} />;
+  return <TalkPane band open={focused} onBack={back} section={focus?.section ?? MAIN} />;
 }

@@ -4,6 +4,8 @@ import pytest
 
 from hub import route
 
+QUICK = THINKS = ("claude-opus-5-5", "medium")
+
 
 @pytest.fixture(autouse=True)
 def fake_settings(monkeypatch):
@@ -118,7 +120,7 @@ def test_followup_inherits_the_last_tier_within_the_window():
 
 
 def test_tier_models_come_from_settings(fake_settings):
-    assert route.model_effort("fast") == ("claude-haiku-5-5", "medium")
+    assert route.model_effort("fast") == QUICK
     fake_settings["route.tier.fast"] = "claude-sonnet-5-5|low"
     assert route.route("turn off the lights").model == "claude-sonnet-5-5"
 
@@ -256,20 +258,20 @@ def test_no_tier_default_uses_an_effort_outside_high_medium_xhigh():
 def test_a_spoken_line_that_needs_no_planning_answers_at_once(text):
     decision = route.route(text, conv=text, handoff=False)
     assert not route.spoken_thinks(decision), (decision.tier, decision.subject)
-    assert route.spoken_brain(decision) == ("claude-haiku-5-5", "medium")
+    assert route.spoken_brain(decision) == QUICK
 
 
 @pytest.mark.parametrize("text", ["fix the crash in banditshell", "think hard about the weather"])
 def test_work_that_needs_planning_said_aloud_thinks_first(text):
     decision = route.route(text, conv=text, handoff=False)
     assert route.spoken_thinks(decision), (decision.tier, decision.subject)
-    assert route.spoken_brain(decision) == ("claude-haiku-5-5", "xhigh")
+    assert route.spoken_brain(decision) == THINKS
 
 
 def test_a_handoff_said_aloud_thinks_first():
     decision = route.route("build me a new app for my plants", conv="h")
     assert decision.handoff and route.spoken_thinks(decision)
-    assert route.spoken_brain(decision) == ("claude-haiku-5-5", "xhigh")
+    assert route.spoken_brain(decision) == THINKS
 
 
 def test_a_line_whose_work_went_to_the_background_answers_at_once():
@@ -289,7 +291,7 @@ def test_the_think_tier_comes_from_settings(fake_settings):
 
 
 def test_no_decision_gets_the_brain_most_spoken_lines_run_on_for_priming(fake_settings):
-    assert route.spoken_brain() == ("claude-haiku-5-5", "medium")
+    assert route.spoken_brain() == QUICK
     fake_settings["route.spoken_quick"] = "claude-sonnet-5-5|high"
     assert route.spoken_brain() == ("claude-sonnet-5-5", "high")
 
@@ -302,9 +304,9 @@ def test_an_unknown_think_tier_keeps_the_default(fake_settings):
 
 def test_think_says_which_brain_the_line_got(fake_settings):
     decision = route.route("what time is it", conv="tw", handoff=False)
-    assert route.spoken_pick(decision) == (("claude-haiku-5-5", "medium"), False)
+    assert route.spoken_pick(decision) == (QUICK, False)
     fake_settings["route.spoken_quick"] = "off"
-    assert route.spoken_pick(decision) == (("claude-haiku-5-5", "xhigh"), True)
+    assert route.spoken_pick(decision) == (THINKS, True)
     fake_settings["route.spoken"] = "off"
     assert route.spoken_pick(decision) == (None, None)
 
@@ -321,6 +323,6 @@ def test_the_quick_spoken_brain_comes_from_settings(fake_settings):
     fake_settings["route.spoken_quick"] = "claude-sonnet-5-5|high"
     assert route.spoken_brain(decision) == ("claude-sonnet-5-5", "high")
     fake_settings["route.spoken_quick"] = "off"
-    assert route.spoken_brain(decision) == ("claude-haiku-5-5", "xhigh")
+    assert route.spoken_brain(decision) == THINKS
     fake_settings["route.spoken"] = "off"
     assert route.spoken_brain(decision) is None

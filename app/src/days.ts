@@ -14,7 +14,7 @@ const midnight = (ts: number) => {
 };
 
 /**
- * The divider above a day's first line: Today, Yesterday, the weekday within the past week, then
+ * The day of a quoted line: Today, Yesterday, the weekday within the past week, then
  * the date, with the year only when it is not this year. Local time, so midnight is his midnight.
  */
 export function dayLabel(ts: number, now: number = Date.now() / 1000): string {
@@ -34,16 +34,4 @@ export function clock(ts: number): string {
   const d = new Date(ts * 1000);
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-
-/** Which lines open a new day and so get a divider above them; a line with no time joins the one before. */
-export function dayStarts(lines: { ts: number }[]): boolean[] {
-  let last: number | null = null;
-  return lines.map((l) => {
-    if (!l.ts) return false;
-    const day = dayOf(l.ts);
-    const fresh = day !== last;
-    last = day;
-    return fresh;
-  });
 }

@@ -8,14 +8,18 @@ tmp=$(mktemp -d)
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state GDK_BACKEND=broadway BROADWAY_DISPLAY=:5
 export PUSHUP_OVERLAY_ARGS="--arm-delay 0" PUSHUP_FAKE_LOCK=$tmp/locked
 mkdir -p "$XDG_CONFIG_HOME/pushup"
-printf 'interval_min = 0.1\ninterval_max = 0.1\nsound = false\n' > "$XDG_CONFIG_HOME/pushup/config.toml"
-touch "$XDG_CONFIG_HOME/pushup/onboarded"
+printf 'interval_min = 0.1\ninterval_max = 0.1\nsession_every_min = 0.1\nsession_every_max = 0.1\nsound = false\nearliest = "00:00"\n' > "$XDG_CONFIG_HOME/pushup/config.toml"
+mkdir "$tmp/bin"
+for tool in playerctl hyprctl pactl; do printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$tool"; done
+chmod +x "$tmp/bin"/*
+export PATH=$tmp/bin:$PATH
+touch "$XDG_CONFIG_HOME/pushup/"{onboarded,seen-moves-2}
 pgrep -x gtk4-broadwayd >/dev/null || { gtk4-broadwayd :5 >/dev/null 2>&1 & }
 
 ./pushup daemon > "$tmp/out" 2>&1 &
 daemon=$!
 # Only this daemon's own card counts, never one the real pushup.service has up.
-card() { pgrep -P "$daemon" -f "overlay --reps" >/dev/null && echo up || echo none; }
+card() { pgrep -P "$daemon" -f "overlay --options" >/dev/null && echo up || echo none; }
 fail=0
 expect() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: card $3"; fail=1; fi; }
 

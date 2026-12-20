@@ -485,7 +485,7 @@ class TestEarsClient(unittest.TestCase):
 
 class TestCharter(unittest.TestCase):
     def test_the_old_ban_is_gone_and_the_new_rule_is_there(self):
-        text = charter.CHARTER
+        text = charter.whole()
         self.assertNotIn("Never restart or stop diablo-hub.service", text)
         self.assertIn("restart_self", text)
         self.assertIn("speaking", text)

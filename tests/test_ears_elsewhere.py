@@ -129,7 +129,7 @@ class HubSttTest(unittest.TestCase):
     def test_the_clip_goes_to_the_hub(self):
         sent = {}
 
-        def post(url, headers=None, content=None, timeout=None):
+        def post(url, headers=None, content=None, timeout=None, **more):
             sent.update(url=url, headers=headers, content=content)
             return httpx.Response(200, json={"text": " open the browser "}, request=httpx.Request("POST", url))
 

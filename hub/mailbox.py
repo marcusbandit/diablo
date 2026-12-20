@@ -3,8 +3,8 @@
 Runs inside the hub on diablo-pi, never on the standby. Mail comes in over IMAP through himalaya, read
 with --preview so nothing is marked read. Every model call is the logged-in claude CLI (the same
 subscription login the hub brain uses), one shot, no tools, structured output. Mail from a person,
-a priority address or an agent gets Opus; automated mail gets Haiku, and Opus looks again at anything
-Haiku calls important. Spam is read too, so a real person Gmail misfiled is not lost.
+a priority address or an agent gets mail.model.priority, automated mail mail.model.default; both are Opus
+at medium effort unless he sets another. Mail is never sent to Jev or any other service to be sorted. Spam is read too, so a real person Gmail misfiled is not lost.
 
 An important mail pings once, and once more when it is still unread hours later or close to its
 deadline. The brain hears about unread important mail in its next turn, so Diablo says it out loud.
@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -38,7 +39,7 @@ from pathlib import Path
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from . import claudeauth, events, localenv, mailack, mailnews, parcels, settings, standing
+from . import claudeauth, events, localenv, mailack, mailnews, models, parcels, settings, standing
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +55,8 @@ DEFAULTS = {
     "mail.priority": localenv.get("DIABLO_MAIL_AGENT"),
     "mail.autoreply": localenv.get("DIABLO_MAIL_AGENT"),
     "mail.names": f"{localenv.get('DIABLO_MAIL_AGENT')}=Jorbis" if localenv.get("DIABLO_MAIL_AGENT") else "",
-    "mail.model.default": "haiku",
-    "mail.effort.default": "high",
+    "mail.model.default": "opus",
+    "mail.effort.default": "medium",
     "mail.model.priority": "opus",
     "mail.effort.priority": "medium",
     "mail.model.reply": "opus",
@@ -227,6 +228,14 @@ CREATE TABLE IF NOT EXISTS sent (
     automatic INTEGER NOT NULL,
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS outbox (
+    question TEXT PRIMARY KEY,
+    account TEXT NOT NULL,
+    target TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    at REAL NOT NULL,
+    state TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS seen (
     account TEXT PRIMARY KEY,
     last_uid INTEGER NOT NULL
@@ -316,13 +325,14 @@ def reset_for_tests():
         _conn.close()
     _conn = None
     _tasks.clear()
-    _spam_folders.clear()
+    _folders.clear()
     mailack.reset_for_tests()
     parcels.reset_for_tests()
     mailnews.reset_for_tests()
     _held.clear()
-    global _last_unread_check
+    global _last_unread_check, _cut_off_at
     _last_unread_check = 0.0
+    _cut_off_at = None
 
 
 def query(sql, args=()):
@@ -331,10 +341,8 @@ def query(sql, args=()):
 
 
 def write(sql, args=()):
-    with _lock:
-        cur = conn().execute(sql, args)
-        conn().commit()
-        return cur.lastrowid
+    with _lock, conn():
+        return conn().execute(sql, args).lastrowid
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -380,6 +388,47 @@ def listing(*args, timeout=LIST_TIMEOUT, tries=LIST_TRIES):
                         attempt + 1, tries)
 
 
+MAIL_SERVER = ("imap.gmail.com", 993)
+CUT_OFF_ERROR_S = 6 * 3600
+_cut_off_at = None
+
+
+def reachable():
+    """Whether this box gets a connection to the mail server right now."""
+    try:
+        socket.create_connection(MAIL_SERVER, timeout=5).close()
+    except OSError:
+        return False
+    return True
+
+
+async def log_failure(message, *args):
+    """Logs failed mail work, called from its except block, and says whether the server was in reach. While the mail server cannot be reached the
+    box's connection is down and nothing here is broken, so an outage is one warning, not an error every poll that
+    the self-test takes for a fault in the code. One that lasts CUT_OFF_ERROR_S is an error after all, so mail that
+    stays away is never silent."""
+    global _cut_off_at
+    if await asyncio.to_thread(reachable):
+        answered()
+        log.exception(message, *args)
+        return True
+    now = time.monotonic()
+    if _cut_off_at is None:
+        _cut_off_at = now
+        log.warning("the mail server cannot be reached, trying again every poll: " + message, *args, exc_info=True)
+    elif now - _cut_off_at >= CUT_OFF_ERROR_S:
+        log.exception(message, *args)
+    return False
+
+
+def answered():
+    """The mail server can be reached, so an outage is over."""
+    global _cut_off_at
+    if _cut_off_at is not None:
+        log.info("the mail server can be reached again after %d min", (time.monotonic() - _cut_off_at) / 60)
+        _cut_off_at = None
+
+
 def where(folder):
     return ["-f", folder] if folder else []
 
@@ -406,18 +455,23 @@ def unread_ids(account, folder="", since=None):
     return {str(row.get("id")) for row in rows}
 
 
-_spam_folders = {}
+_folders = {}
+
+
+def flagged_folder(account, flag):
+    """The account's folder with this IMAP flag, like junk, all or sent, whatever the language of its name.
+    Empty when it has none."""
+    if account not in _folders:
+        _folders[account] = json.loads(listing("folder", "list", "-a", account, "--output", "json"))
+    return next((f["name"] for f in _folders[account]
+                 if f"\\{flag}" in re.split(r"[,\s]+", str(f.get("desc", "")).lower())), "")
 
 
 def spam_folder(account):
-    """The account's Junk folder by its IMAP flag, whatever the language of its name. Empty when it has none."""
-    if account not in _spam_folders:
-        folders = json.loads(listing("folder", "list", "-a", account, "--output", "json"))
-        _spam_folders[account] = next((f["name"] for f in folders if "\\junk" in str(f.get("desc", "")).lower()), "")
-    return _spam_folders[account]
+    return flagged_folder(account, "junk")
 
 
-HEADERS = ("From", "To", "Subject", "Date", "Message-ID", "References", "In-Reply-To", "Authentication-Results",
+HEADERS = ("From", "To", "Cc", "Reply-To", "Subject", "Date", "Message-ID", "References", "In-Reply-To", "Authentication-Results",
            "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted",
            "X-GitHub-Reason", "X-GitHub-Sender", "X-GitHub-Recipient")
 
@@ -533,7 +587,7 @@ def think(system, prompt, schema, model, effort, timeout=180):
     """One structured answer from the logged-in claude CLI. No tools, no MCP, no session kept."""
     argv = [
         claude_bin(), "-p",
-        "--model", model,
+        "--model", models.current(model),
         "--effort", effort,
         "--tools", "",
         "--strict-mcp-config",
@@ -577,7 +631,7 @@ def rule_verdict(category, summary):
 
 
 def tier_of(level, machine, in_spam=False):
-    """Spam is mostly junk from addresses that look personal, so there only Haiku's important gets Opus."""
+    """Spam is mostly junk from addresses that look personal, so it goes to the default model like a machine's mail."""
     if level in ("agent", "priority"):
         return "priority"
     return "default" if machine or in_spam else "priority"
@@ -585,7 +639,7 @@ def tier_of(level, machine, in_spam=False):
 
 def sort_mail(sender, headers, body, level, in_spam=False):
     """Who wrote it decides the model: a person, a priority address or an agent gets the priority model, a
-    machine the default one. When the default model calls a mail important, the priority model decides."""
+    machine the default one. When the default model calls a mail important and the priority one is another, that one decides."""
     machine = automated(headers, sender)
     tier = tier_of(level, machine, in_spam)
     system = SORT_SYSTEM
@@ -604,7 +658,7 @@ def sort_mail(sender, headers, body, level, in_spam=False):
     model, effort = setting(f"mail.model.{tier}"), setting(f"mail.effort.{tier}")
     verdict = think(system, prompt, SORT_SCHEMA, model, effort)
     used = f"{model}/{effort}"
-    if tier == "default" and verdict.get("important"):
+    if tier == "default" and verdict.get("important") and not models.same(model, setting("mail.model.priority")):
         model, effort = setting("mail.model.priority"), setting("mail.effort.priority")
         verdict = think(system, prompt, SORT_SCHEMA, model, effort)
         used += f"+{model}/{effort}"
@@ -1007,7 +1061,7 @@ def warning_text(name, window, info):
     reset = dt.datetime.fromtimestamp(float(info.get("resetsAt") or 0), COPENHAGEN).strftime("%a %d %b at %H:%M")
     used = round(float(info.get("utilization") or 0) * 100)
     return (f"Hi {name},\n\nA friendly heads up, as we agreed: my {WINDOWS.get(window, window.replace('_', ' '))} usage "
-            f"limit is at {used}%, so I may go quiet soon. Don't take it personally! I'll be fully back by {reset} "
+            f"limit is at {used}%, so I may go quiet soon. Don't take it personally. I'll be fully back by {reset} "
             f"(Copenhagen time).\n\nTalk soon,\nDiablo")
 
 
@@ -1028,7 +1082,7 @@ async def check_limits():
                 await asyncio.to_thread(send_to_agent, address, "[Agent] Diablo is low on limits",
                                         warning_text(agent_name(address), window, info), False)
             except Exception:
-                log.exception("mail: could not warn %s about limits, trying again next poll", address)
+                await log_failure("mail: could not warn %s about limits, trying again next poll", address)
                 continue
             settings.set_setting(key, reset)
 
@@ -1059,11 +1113,22 @@ def last_seen(account, box="inbox"):
 
 def fresh_envelopes(account, last, folder=""):
     """Every envelope newer than last. The list is sorted by date, not uid, so keep paging until a whole page
-    holds nothing new."""
+    holds nothing new. A folder that ends on a full page has no next one, and himalaya 1.2 fails on a page past
+    the end instead of listing nothing, so there that error is the end of the list. The page before is read once
+    more then: a mail deleted between the two reads moves one from the missing page onto it."""
+    def newer(envs):
+        return {int(env["id"]): env for env in envs if str(env.get("id", "")).isdigit() and int(env["id"]) > last}
+
     found = {}
     for page in range(1, MAX_PAGES + 1):
-        envs = envelopes(account, page, folder)
-        new = {int(env["id"]): env for env in envs if str(env.get("id", "")).isdigit() and int(env["id"]) > last}
+        try:
+            envs = envelopes(account, page, folder)
+        except RuntimeError as error:
+            if page > 1 and f"page {page} out of bounds" in str(error):
+                found.update(newer(envelopes(account, page - 1, folder)))
+                break
+            raise
+        new = newer(envs)
         found.update(new)
         if not new or len(envs) < PAGE_SIZE:
             break
@@ -1080,7 +1145,7 @@ async def handle_account(account, account_email):
         try:
             count += await handle_box(account, account_email, SPAM)
         except Exception:
-            log.exception("mail %s: could not read spam", account)
+            await log_failure("mail %s: could not read spam", account)
     return count
 
 
@@ -1097,6 +1162,7 @@ async def handle_box(account, account_email, box):
         log.info("mail %s: starting after uid %s", key, top)
         return 0
     fresh = await asyncio.to_thread(fresh_envelopes, account, last, folder)
+    answered()
     retry = {}
     for row in query("SELECT * FROM mails WHERE account = ? AND error != '' AND attempts < ?", (account, MAX_ATTEMPTS)):
         if box_of(row["uid"]) == box and raw_uid(row["uid"]).isdigit():
@@ -1125,10 +1191,10 @@ async def handle_one(account, account_email, uid, envelope, box="inbox", folder=
     try:
         await handle_mail(account, account_email, uid, envelope, box, folder)
     except Exception as error:
-        log.exception("mail %s %s failed", account, stored)
+        online = await log_failure("mail %s %s failed", account, stored)
         sender = str((envelope.get("from") or {}).get("addr") or "")
         subject = str(envelope.get("subject") or "")
-        tried = attempts if isinstance(error, SignInNeeded) else attempts + 1
+        tried = attempts if isinstance(error, SignInNeeded) or not online else attempts + 1
         write("INSERT OR REPLACE INTO mails (account, uid, sender, subject, received, error, attempts)"
               " VALUES (?, ?, ?, ?, ?, ?, ?)",
               (account, stored, sender, subject, time.time(), str(error)[:300] or "failed", tried))
@@ -1363,7 +1429,7 @@ async def check_nudges(now=None, every=300):
         try:
             unread[(account, folder)] = await asyncio.to_thread(unread_ids, account, folder, since)
         except Exception:
-            log.exception("mail: could not read what is unread in %s %s", account, folder or "inbox")
+            await log_failure("mail: could not read what is unread in %s %s", account, folder or "inbox")
     for row in rows:
         ids = unread.get((row["account"], row["folder"]))
         if ids is None:
@@ -1805,7 +1871,7 @@ async def tick():
         try:
             await handle_account(account, email)
         except Exception:
-            log.exception("mail account %s failed", account)
+            await log_failure("mail account %s failed", account)
         await drain_decisions()
     try:
         await check_nudges()

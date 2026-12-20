@@ -245,6 +245,18 @@ class TestFailover(Case):
             self.step(1000 + i)
         self.assertEqual(standby.state(), "mirror")
 
+    def test_a_short_streamed_snapshot_cleans_up_the_incoming_file(self):
+        def short_handle(request):
+            return httpx.Response(200, content=b"partial", headers={standby.SIZE_HEADER: "100"})
+
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(short_handle)) as client:
+                await standby.pull(client, force=True)
+
+        with self.assertRaises(ValueError):
+            asyncio.run(go())
+        self.assertFalse(os.path.exists(db.path() + ".incoming"))
+
     def test_a_failed_replay_keeps_the_queue(self):
         self.step(1000)
         self.pi.up = False

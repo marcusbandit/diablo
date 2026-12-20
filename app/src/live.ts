@@ -1,12 +1,9 @@
-import { MAIN } from "./engine/engine";
+import { convOf } from "./engine/engine";
 import type { BusyTurn } from "./engine/wire";
 import { S } from "./strings";
 
 /** A turn the engine follows in one section, as far as the live line needs it. */
 export type LiveTurn = { state: string; step: string; tool: string; since: number };
-
-/** The hub's conversation behind a section: the main one, or `sec-<id>`. */
-export const convOf = (section: string) => (section === MAIN ? "main" : `sec-${section}`);
 
 const SSH_ARGS = new Set(["-o", "-i", "-p", "-l", "-F", "-J", "-L", "-R", "-D", "-E", "-b", "-c", "-m", "-S", "-W", "-w"]);
 const LAUNCH = new Set(["t3_thread_launch", "create_threads", "delegate_task", "t3_thread_send"]);
@@ -31,6 +28,7 @@ const WORDS: Record<string, string> = {
   add_reminder: "setting a reminder",
   list_reminders: "checking reminders",
   cancel_reminder: "cancelling a reminder",
+  update_reminder: "changing a reminder",
   watch_t3_thread: "watching T3",
   update_task: "updating a task",
   emit_object: "making a card",
@@ -121,14 +119,15 @@ export function liveLine(busy: BusyTurn[], turns: Record<string, LiveTurn>, now:
 export type ReceiptLine = { key: string; role: string; state: string; ts: number };
 
 /**
- * The line that gets "Got it, after this step.": the newest of his own lines still waiting while
- * a turn that started before it runs. A line that started its own turn gets none.
+ * The line that gets "Got it, after this step.": his newest line, once the hub has it and
+ * while a turn that started before it still runs. A line that started its own turn gets none.
  */
 export function receiptFor(lines: ReceiptLine[], since: number | null): string | null {
   if (since == null) return null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
-    if (l.role === "user" && (l.state === "queued" || l.state === "sending") && l.ts > since + 0.5) return l.key;
+    if (l.role === "assistant") return null;
+    if (l.role === "user" && l.state === "sent") return l.ts > since + 0.5 ? l.key : null;
   }
   return null;
 }

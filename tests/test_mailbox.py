@@ -19,6 +19,7 @@ GOOGLE = ("mx.google.com;\n       dkim=pass header.i=@{d};\n       spf=pass smtp
           "       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from={d}")
 
 
+REACHABLE = mailbox.reachable
 SPAM = "[Gmail]/Spam"
 BULK = "List-Unsubscribe: <https://example.com/unsubscribe>\n"
 
@@ -71,6 +72,8 @@ class Inbox:
                      "from": {"name": None, "addr": sender}, "subject": subject}
                     for uid, (sender, subject, _) in sorted(self.mails[(account, folder)].items(), reverse=True)
                     if not (unread_only and (account, folder, uid) in self.seen)]
+            if page > 1 and (page - 1) * size >= len(rows):
+                raise RuntimeError(f"cannot list imap envelopes: page {page} out of bounds")
             return json.dumps(rows[(page - 1) * size: page * size])
         if args[:2] == ("message", "read"):
             account = args[args.index("-a") + 1]
@@ -108,6 +111,9 @@ class MailCase(unittest.TestCase):
             patch = mock.patch.object(mailbox, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
+        server = mock.patch.object(mailbox, "reachable", return_value=True)
+        self.server = server.start()
+        self.addCleanup(server.stop)
         self.loop = asyncio.new_event_loop()
         self.addCleanup(self.loop.close)
 
@@ -159,12 +165,12 @@ class TestSorting(MailCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(mailbox.query("SELECT * FROM mails"), [])
 
-    def test_machine_mail_is_sorted_by_haiku_on_high_without_a_ping(self):
+    def test_machine_mail_is_sorted_by_opus_without_a_ping(self):
         self.baseline()
         self.inbox.add("rosado", 2, "shop@shop.example", "Sale", extra=BULK)
         self.verdicts["Sale"] = {"category": "promotions"}
         self.poll()
-        self.assertEqual(self.calls, [("sort", "haiku", "high")])
+        self.assertEqual(self.calls, [("sort", "opus", "medium")])
         row = mailbox.recent()[0]
         self.assertEqual((row["category"], row["important"], row["account"]), ("promotions", 0, "rosado"))
         self.assertEqual(self.pings, [])
@@ -186,6 +192,41 @@ class TestSorting(MailCase):
         self.poll()
         self.poll()
         self.assertEqual(len(mailbox.recent()), 1)
+
+    def test_a_folder_that_ends_on_a_full_page_is_read_in_full(self):
+        self.baseline()
+        for uid in range(2, mailbox.PAGE_SIZE + 1):
+            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+        with self.assertNoLogs("hub.mailbox", "ERROR"):
+            self.poll()
+        self.assertEqual(mailbox.last_seen("gmail", mailbox.SPAM), mailbox.PAGE_SIZE)
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails")), mailbox.PAGE_SIZE - 1)
+
+    def test_a_mail_deleted_between_two_pages_hides_no_other(self):
+        for uid in range(2, mailbox.PAGE_SIZE + 3):
+            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+        real = mailbox.envelopes
+
+        def listed(account, page, folder=""):
+            if page == 2:
+                self.inbox.mails[(account, folder)].pop(mailbox.PAGE_SIZE, None)
+            return real(account, page, folder)
+
+        with mock.patch.object(mailbox, "envelopes", side_effect=listed):
+            found = mailbox.fresh_envelopes("gmail", 1, SPAM)
+        self.assertIn(2, found)
+
+    def test_only_a_page_past_the_first_may_end_the_list(self):
+        def broken(page, error):
+            def listed(account, at, folder=""):
+                if at == page:
+                    raise RuntimeError(error)
+                return [{"id": str(uid)} for uid in range(2, mailbox.PAGE_SIZE + 2)]
+            return mock.patch.object(mailbox, "envelopes", side_effect=listed)
+
+        for page, error in ((1, "cannot list imap envelopes: page 1 out of bounds"), (2, "cannot connect to imap")):
+            with self.subTest(page=page), broken(page, error), self.assertRaises(RuntimeError):
+                mailbox.fresh_envelopes("gmail", 1)
 
     def test_a_backlog_longer_than_one_page_is_read_in_full(self):
         self.baseline()
@@ -223,16 +264,25 @@ class TestTelling(MailCase):
         super().setUp()
         settings.set_setting("mail.quiet_hours", "0-0")
 
-    def test_a_person_gets_opus_and_machine_mail_haiku_calls_important_gets_a_second_opinion(self):
+    def test_important_machine_mail_is_read_once_when_both_models_are_the_same(self):
+        self.baseline()
+        self.inbox.add("gmail", 2, "bank@bank.example", "Card blocked", extra=BULK)
+        self.verdicts["Card blocked"] = {"category": "money", "important": True, "summary": "Your card is blocked"}
+        self.poll()
+        self.assertEqual(self.calls, [("sort", "opus", "medium")])
+        self.assertEqual(len(self.pings), 1)
+
+    def test_machine_mail_another_model_calls_important_gets_a_second_opinion(self):
+        settings.set_setting("mail.model.default", "sonnet")
         self.baseline()
         self.inbox.add("gmail", 2, "anna@example.com", "Lunch?")
         self.inbox.add("gmail", 3, "news@shop.example", "Last chance", extra=BULK)
         self.verdicts["Last chance"] = {"category": "promotions", "important": True}
         self.second["Last chance"] = {"important": False}
         self.poll()
-        self.assertEqual(self.calls, [("sort", "opus", "medium"), ("sort", "haiku", "high"), ("sort", "opus", "medium")])
+        self.assertEqual(self.calls, [("sort", "opus", "medium"), ("sort", "sonnet", "medium"), ("sort", "opus", "medium")])
         self.assertEqual(self.pings, [])
-        self.assertEqual(mailbox.recent()[0]["model"], "haiku/high+opus/medium")
+        self.assertEqual(mailbox.recent()[0]["model"], "sonnet/medium+opus/medium")
 
     def test_his_own_github_activity_is_filed_without_a_model(self):
         self.baseline()
@@ -248,7 +298,7 @@ class TestTelling(MailCase):
         self.important(2, "Talk intro", folder=SPAM)
         self.inbox.add("gmail", 3, "deals@junk.example", "You won", folder=SPAM, extra=BULK)
         self.poll()
-        self.assertEqual(self.calls, [("sort", "haiku", "high"), ("sort", "opus", "medium")])
+        self.assertEqual(self.calls, [("sort", "opus", "medium")])
         self.assertIn("Gmail put this in Spam", self.pings[0][0])
         self.assertEqual(self.cards[0]["note"], "Gmail put this in Spam")
         self.assertEqual(len(self.pings), 1)
@@ -455,6 +505,90 @@ class TestTelling(MailCase):
         with self.assertRaises(mailbox.subprocess.TimeoutExpired):
             self.go(mailbox.handle_account("gmail", "me@example.com"))
         self.assertEqual(len(calls), mailbox.LIST_TRIES)
+
+    def ticks(self, count=1):
+        with mock.patch.object(mailbox.parcels, "tick", mock.AsyncMock()), \
+                mock.patch.object(mailbox, "check_limits", mock.AsyncMock()), \
+                self.assertLogs("hub.mailbox", "INFO") as logged:
+            mailbox.log.info("ticking")
+            for _ in range(count):
+                mailbox._last_unread_check = 0.0
+                self.go(mailbox.tick())
+        return [record for record in logged.records if record.getMessage() != "ticking"]
+
+    def test_an_outage_is_one_warning_and_one_line_when_it_ends(self):
+        self.baseline()
+        self.important(2, "Contract to sign")
+        self.poll()
+        self.assertEqual(len(mailbox.open_nudges()), 1)
+        self.server.return_value = False
+        mailbox.himalaya.side_effect = RuntimeError("cannot connect to TCP stream")
+        logged = self.ticks(5)
+        self.assertEqual([record.levelname for record in logged], ["WARNING"])
+        self.assertIn("cannot be reached", logged[0].getMessage())
+        self.assertIn("cannot connect to TCP stream", str(logged[0].exc_info[1]))
+        self.server.return_value = True
+        mailbox.himalaya.side_effect = self.inbox
+        self.important(3, "Sent during the outage")
+        logged = self.ticks(2)
+        self.assertEqual([record.getMessage() for record in logged], ["the mail server can be reached again after 0 min"])
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE uid = '3' AND error = ''")), 1)
+
+    def test_an_outage_while_mails_are_read_costs_them_no_tries(self):
+        self.baseline()
+        for uid in (2, 3, 4):
+            self.important(uid, f"Letter {uid}")
+
+        def cut_while_reading(*args, stdin=None, timeout=90):
+            if args[:2] == ("message", "read"):
+                raise RuntimeError("cannot connect to TCP stream")
+            return self.inbox(*args, stdin=stdin, timeout=timeout)
+
+        self.server.return_value = False
+        mailbox.himalaya.side_effect = cut_while_reading
+        logged = self.ticks()
+        self.assertEqual([record.levelname for record in logged if record.levelname != "INFO"], ["WARNING"])
+        self.assertEqual([row["attempts"] for row in mailbox.query("SELECT attempts FROM mails WHERE error != ''")],
+                         [0, 0, 0])
+        self.server.return_value = True
+        mailbox.himalaya.side_effect = self.inbox
+        self.ticks()
+        self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE error = ''")), 3)
+
+    def test_a_limit_warning_that_cannot_go_out_in_an_outage_is_no_error(self):
+        self.server.return_value = False
+        low = {"windows": {"five_hour": {"utilization": 0.99, "resetsAt": str(int(time.time()) + 3600)}}}
+        with mock.patch.object(mailbox, "limits", return_value=low), \
+                mock.patch.object(mailbox, "addresses", return_value=[JORBIS]), \
+                mock.patch.object(mailbox, "talked_lately", return_value=True), \
+                mock.patch.object(mailbox, "send_to_agent", side_effect=RuntimeError("cannot connect")), \
+                self.assertLogs("hub.mailbox", "WARNING") as logged:
+            self.go(mailbox.check_limits())
+            self.go(mailbox.check_limits())
+        self.assertEqual([record.levelname for record in logged.records], ["WARNING"])
+
+    def test_a_failure_with_the_server_in_reach_is_an_error_every_poll(self):
+        self.baseline()
+        mailbox.himalaya.side_effect = RuntimeError("authentication failed")
+        logged = self.ticks(2)
+        self.assertEqual([(record.levelname, record.getMessage()) for record in logged],
+                         [("ERROR", f"mail account {account} failed") for account in mailbox.accounts()] * 2)
+
+    def test_an_outage_that_lasts_for_hours_is_an_error(self):
+        self.baseline()
+        self.server.return_value = False
+        mailbox.himalaya.side_effect = RuntimeError("cannot connect to TCP stream")
+        self.ticks()
+        mailbox._cut_off_at -= mailbox.CUT_OFF_ERROR_S
+        self.assertEqual({record.levelname for record in self.ticks()}, {"ERROR"})
+
+    def test_the_server_is_out_of_reach_when_its_name_or_connection_fails(self):
+        for error in (mailbox.socket.gaierror(-3, "Try again"), TimeoutError(), OSError(101, "Network is unreachable")):
+            with mock.patch.object(mailbox.socket, "create_connection", side_effect=error):
+                self.assertFalse(REACHABLE())
+        with mock.patch.object(mailbox.socket, "create_connection") as connect:
+            self.assertTrue(REACHABLE())
+        connect.return_value.close.assert_called_once_with()
 
     def test_a_send_that_times_out_is_never_sent_twice(self):
         calls = []
@@ -958,7 +1092,7 @@ class TestApprovals(MailCase):
         self.assertEqual(self.pings[-1][1].options[0], ("Let it continue", "continue"))
 
     def test_the_brain_has_no_tool_that_decides(self):
-        self.assertEqual([tool["name"] for tool in mail.TOOLS], ["mail_recent", "mail_agent", "mail_acknowledge", "mail_approvals"])
+        self.assertEqual([tool["name"] for tool in mail.TOOLS], ["mail_recent", "mail_search", "mail_read", "mail_send", "mail_agent", "mail_acknowledge", "mail_approvals"])
         self.assertEqual(mail.WRITES, ())
 
 

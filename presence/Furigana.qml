@@ -1,9 +1,12 @@
 import QtQuick
 import "furigana.js" as Furi
+import "practice.js" as Practice
 
 // The readings of the kanji in what he shows, from the hub (POST /v1/furigana). A text asks for
 // them with want(); every text asked for in the same moment goes in one request, and each answer
 // is kept for as long as the presence runs. got() is null until a text has its answer.
+// It also keeps his practice words (GET /v1/coach/words) as `practiceWords`, for the texts that underline them: asked for
+// when a text first wants them, again at most every two minutes, and at once after an answer moved a colour.
 QtObject {
     id: furigana
 
@@ -15,6 +18,41 @@ QtObject {
     property real quietUntil: 0
     property int version: 0
     readonly property int most: 400
+    property var practiceWords: null
+    property real wordsAt: 0
+    property bool wordsAsked: false
+    readonly property int wordsEvery: 120000
+
+    function wantWords() {
+        if (Date.now() - furigana.wordsAt >= furigana.wordsEvery)
+            furigana.fetchWords();
+    }
+
+    function fetchWords() {
+        if (!furigana.hubUrl || furigana.wordsAsked)
+            return;
+        furigana.wordsAsked = true;
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            furigana.wordsAsked = false;
+            furigana.wordsAt = Date.now();
+            if (xhr.status < 200 || xhr.status >= 300)
+                return;
+            try {
+                const next = Practice.known(JSON.parse(xhr.responseText));
+                if (JSON.stringify(next) !== JSON.stringify(furigana.practiceWords ?? []))
+                    furigana.practiceWords = next;
+            } catch (e) {}
+        };
+        xhr.open("GET", furigana.hubUrl.replace(/\/+$/, "") + "/v1/coach/words");
+        xhr.setRequestHeader("X-Diablo-Token", furigana.hubToken);
+        xhr.send();
+    }
+
+    onHubUrlChanged: if (furigana.wordsAt === 0 && furigana.hubUrl)
+        Qt.callLater(furigana.wantWords)
 
     function got(text: string, version: int): var {
         return Object.prototype.hasOwnProperty.call(furigana.known, text) ? furigana.known[text] : null;

@@ -3,6 +3,7 @@ answer that starts before the question is over."""
 
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -38,16 +39,31 @@ class EndsCase(unittest.TestCase):
 
     def test_the_line_said_to_himself_keeps_the_mic_open(self):
         item = question()
-        for text in ("天気", "tenki tenki", "um", ""):
+        for text, wait in (("天気", practice.ECHO_S), ("tenki tenki", practice.ECHO_S), ("um", practice.THINKING_S), ("", practice.THINKING_S)):
             self.assertIsNone(practice.settled(item, text), text)
-            self.assertFalse(practice.ends(item, 4.0, text), text)
-            self.assertTrue(practice.ends(item, practice.THINKING_S, text), text)
+            self.assertFalse(practice.ends(item, wait - 0.5, text), text)
+            self.assertTrue(practice.ends(item, wait, text), text)
+
+    def test_a_question_after_an_answer_may_be_finished(self):
+        item, text = question("犬", answers.SAY_AFTER), "イヌ Also, is that the"
+        self.assertIsNone(practice.settled(item, text))
+        self.assertFalse(practice.ends(item, 1.6, text))
+        self.assertTrue(practice.ends(item, 1.6, "イヌ Also, is that the kanji for a dog?"))
 
     def test_an_unsettled_answer_waits_a_little_and_a_half_sentence_longer(self):
         item = question()
         self.assertFalse(practice.ends(item, 1.0, "the blue bus."))
         self.assertTrue(practice.ends(item, 1.6, "the blue bus."))
         self.assertFalse(practice.ends(item, 1.6, "it is the"))
+
+    def test_a_guess_may_follow_a_no(self):
+        item = question(if_known=True)
+        for text in ("No.", "I don't know"):
+            self.assertIsNone(practice.settled(item, text), text)
+            self.assertFalse(practice.ends(item, practice.CLOSE_S - 0.2, text), text)
+            self.assertTrue(practice.ends(item, practice.CLOSE_S, text), text)
+        self.assertEqual(practice.settled(item, "No, maybe weather"), answers.RIGHT)
+        self.assertEqual(practice.settled(item, "Just tell me"), answers.GIVE_UP)
 
     def test_thank_you_is_an_answer_here_and_not_noise(self):
         self.assertEqual(practice.settled(question("ありがとう"), "Thank you."), answers.RIGHT)
@@ -62,10 +78,14 @@ class EndsCase(unittest.TestCase):
 class Desk:
     def __init__(self, hears, cut_at=None, answers_back=()):
         self.hears, self.back, self.cut_at = list(hears), list(answers_back), cut_at
-        self.said, self.sent, self.silences, self.shown, self.ready, self.on = [], [], 0, [], [], True
+        self.said, self.sent, self.silences, self.shown, self.ready, self.on = [], [], [], [], [], True
+        self.others = []
 
     def may(self):
         return self.on
+
+    def other(self, item):
+        return bool(self.others and self.others.pop(0))
 
     def prepare(self, item):
         self.ready.append(item["ahead"])
@@ -85,8 +105,8 @@ class Desk:
         self.sent.append(heard.text)
         return self.next()
 
-    def silence(self, item):
-        self.silences += 1
+    def silence(self, item, spoke=False):
+        self.silences.append(spoke)
         self.next()
 
     def next(self):
@@ -113,15 +133,29 @@ class RunCase(unittest.TestCase):
         self.assertIsNone(desk.shown[-1])
         self.assertFalse(practice.WAITING.running)
 
-    def test_saying_the_line_to_himself_is_never_sent(self):
-        desk = Desk(["tenki"], answers_back=[reply(dict(question(), status="paused"))])
-        self.run_desk(desk, reply(question(), "天気?"))
-        self.assertEqual((desk.sent, desk.silences), ([], 1))
+    def test_the_other_ones_answer_goes_between_two_questions(self):
+        desk = Desk(["weather", "station"], answers_back=[reply(question("駅"), "Yes!", "駅?"), reply(None, "All right.")])
+        desk.others = [True, False]
+        self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
+        self.assertEqual(desk.said, ["天気?"])
+        self.assertTrue(practice.waiting())
+        self.assertFalse(practice.run(desk))
+        self.assertEqual(desk.said, ["天気?", "Yes! 駅?", "All right."])
+
+    def test_every_line_is_sent_and_only_no_words_are_silence(self):
+        for heard in ("tenki", "let me think", "um"):
+            desk = Desk([heard], answers_back=[reply(None, "Right.")])
+            self.run_desk(desk, reply(question(), "天気?"))
+            self.assertEqual((desk.sent, desk.silences, desk.said), ([heard], [], ["天気?", "Right."]))
+        for heard, spoke in (("", True), (practice.Answer(why="failed"), True), (practice.Answer(why="silence"), False)):
+            desk = Desk([heard], answers_back=[reply(None)])
+            self.run_desk(desk, reply(question(), "天気?"))
+            self.assertEqual((desk.sent, desk.silences), ([], [spoke]))
 
     def test_silence_is_told_and_a_paused_practice_lets_go(self):
         desk = Desk([practice.Answer(why="silence")], answers_back=[reply(dict(question(), status="paused"))])
         self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
-        self.assertEqual((desk.silences, desk.said), (1, ["天気?"]))
+        self.assertEqual((desk.silences, desk.said), ([False], ["天気?"]))
 
     def test_his_name_over_the_question_gives_a_turn(self):
         self.assertTrue(self.run_desk(Desk([], cut_at=1), reply(question(), "天気?")))
@@ -153,7 +187,7 @@ class RunCase(unittest.TestCase):
     def test_a_ready_answer_of_the_main_conversation_goes_first(self):
         desk = Desk([practice.Answer(why="other")])
         self.assertFalse(self.run_desk(desk, reply(question(), "天気?")))
-        self.assertEqual((desk.sent, desk.silences), ([], 0))
+        self.assertEqual((desk.sent, desk.silences), ([], []))
         self.assertEqual(practice.WAITING.take()["say"], ["天気?"])
 
     def test_the_answer_a_question_came_with_is_said_before_it(self):
@@ -258,9 +292,9 @@ class RecordCase(unittest.TestCase):
         self.assertLess(took, 0.9 + 0.9)
 
     def test_the_meaning_may_follow_the_repeat_after_a_long_think(self):
-        heard, took = self.record(question(), [(0.1, 0.8), (4.0, 4.8)], [(0, ""), (0.3, "Tenki."), (1.1, "Tenki. Weather.")])
+        heard, took = self.record(question(), [(0.1, 0.8), (3.2, 4.0)], [(0, ""), (0.3, "Tenki."), (1.1, "Tenki. Weather.")])
         self.assertEqual(heard.text, "Tenki. Weather.")
-        self.assertGreater(took, 4.8)
+        self.assertGreater(took, 4.0)
 
 
 class CarryOnCase(unittest.TestCase):
@@ -293,6 +327,25 @@ class CarryOnCase(unittest.TestCase):
         practice.keep(dict(reply(question(), "天気?"), backend="claude", later=True))
         self.assertEqual(self.carry([0.0, 0.0]), ["practice"])
 
+    def test_a_question_the_other_one_asked_is_answered_before_practice_goes_on(self):
+        other = next(each for each in ears.personas.PERSONAS if each != question()["persona"])
+        for who, done in ((other, ["his answer", "practice"]), (question()["persona"], ["practice"])):
+            with self.subTest(who):
+                self.done = []
+                practice.keep(reply(question(), "天気?"))
+                line = ears.Said("Shall I pay it?")
+                line.who = who
+                ears.REPLY_LINES[:] = [(0.0, line)]
+                self.addCleanup(ears.new_reply)
+                self.addCleanup(ears.REPLIED.clear)
+                ears.REPLIED.set()
+
+                def windows(cfg, left=iter([8.0, 0.0] if who == other else [0.0])):
+                    ears.REPLIED.clear()
+                    return next(left)
+
+                self.assertEqual(self.carry(windows), done)
+
     def test_an_answer_still_on_its_way_is_said_before_practice_goes_on(self):
         practice.keep(reply(question(), "天気?"))
         with mock.patch.object(ears.PENDING, "size", return_value=1):
@@ -303,8 +356,10 @@ class CarryOnCase(unittest.TestCase):
         practice.keep(reply(question(), "天気?"))
         with mock.patch.object(ears.hubclient, "practice_stop") as stop, mock.patch.object(ears.presence, "clear"), \
                 mock.patch.object(ears.tour, "Screen"), mock.patch.object(ears.chime, "play"), mock.patch.object(ears, "set_state"):
-            ears.dismiss({}, None, timeline.Timeline())
-            ears.dismiss({}, None, timeline.Timeline())
+            for _ in range(2):
+                tl = timeline.Timeline()
+                tl.note(persona=question()["persona"])
+                ears.dismiss({}, None, tl)
         stop.assert_called_once()
         self.assertFalse(practice.waiting())
 
@@ -324,6 +379,58 @@ class SendCase(unittest.TestCase):
         self.assertTrue(practice.waiting())
         practice.WAITING.take()
 
+    def test_every_way_his_line_was_heard_goes_along(self):
+        with mock.patch.object(ears, "answer_words", return_value="") as words:
+            desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), mock.Mock(), None)
+            desk.seen = mock.Mock(desktop=None, get=lambda: (None, None))
+            desk.send(question(), practice.Answer("Mitts.", tl=timeline.Timeline("practice"), readings=["Mitts.", "三つ"]))
+        self.assertEqual(words.call_args.kwargs["readings"], ["Mitts.", "三つ"])
+        with mock.patch.object(ears, "ask", return_value=reply(question("駅"), "Yes.")) as asked:
+            ears.answer_words({}, "Mitts.", None, None, None, timeline.Timeline(), practised="q1", readings=["Mitts.", "三つ"])
+        self.assertEqual(asked.call_args.kwargs["heard"], ["Mitts.", "三つ"])
+        practice.WAITING.take()
+
+    def test_what_the_tutor_wrote_ahead_gets_its_audio_while_the_question_is_open(self):
+        speaker = mock.Mock()
+        desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), speaker, None)
+        item = question(ahead=["Right.", "駅?"], status="asking")
+        with mock.patch.object(ears.hubclient, "practice_ahead", return_value=["Umbrella up, then.", "駅?"]) as ahead:
+            desk.opened = item["id"]
+            desk.think_ahead(item, ["Right.", "駅?"])
+            self.assertIn("Umbrella up, then.", " ".join(speaker.keep_ready.call_args.args[0]))
+            speaker.reset_mock()
+            desk.opened = "the next one"
+            desk.think_ahead(item, ["Right.", "駅?"])
+        self.assertEqual(ahead.call_args.args[1], item["id"])
+        speaker.keep_ready.assert_not_called()
+
+    def test_a_slow_answer_gets_one_word_while_he_waits(self):
+        said = []
+        for takes, fills in ((0.3, 1), (0.0, 0)):
+            said.clear()
+            words = ears.answer_or_background(lambda say: time.sleep(takes) or "", timeline.Timeline(), "the train",
+                                              until=threading.Event(), until_s=2.0, fill=lambda: said.append("One moment."), fill_s=0.1)
+            self.assertEqual((words, len(said)), ("", fills))
+
+    def test_the_desk_says_the_filler_of_the_question_while_the_hub_thinks(self):
+        practice.WAITING.found = None
+        speaker = mock.Mock()
+        desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), speaker, None)
+        desk.seen = mock.Mock(desktop=None, get=lambda: (None, None))
+        item = question(filler="One moment.")
+        desk.prepare(item)
+        self.assertIn("One moment.", speaker.keep_ready.call_args.args[0])
+
+        def slow(*rest, **more):
+            time.sleep(0.3)
+            return reply(question("駅"), "Yes!")
+
+        with mock.patch.object(ears, "ask", side_effect=slow), mock.patch.object(practice, "FILL_S", 0.05):
+            self.assertTrue(desk.send(item, practice.Answer("the sky or so", tl=timeline.Timeline("practice"))))
+        speaker.say_stream.assert_called_once()
+        self.assertEqual(speaker.say_stream.call_args.args[0], ["One moment."])
+        practice.WAITING.take()
+
     def test_a_restart_waits_for_practice(self):
         practice.WAITING.running = True
         try:
@@ -341,13 +448,71 @@ class ReadyCase(unittest.TestCase):
         with mock.patch.object(speaker, "_fetch", side_effect=lambda text, cfg: fetched.append(text) or b"RIFF"), \
                 mock.patch.object(tts.mouth, "face_for", return_value={}), mock.patch.object(tts.mouth, "seconds", return_value=1.0), \
                 mock.patch.object(tts.captions, "timings", return_value=([], "even")), \
-                mock.patch.object(tts.eyes, "tag_soon", return_value=lambda wait: None):
+                mock.patch.object(tts.feelings, "tag_soon", return_value=lambda wait: None):
             speaker.keep_ready(["Yes!", "Yes!"], {})
             self.assertEqual(speaker.fetch_face("Yes!", {})[0], b"RIFF")
             self.assertEqual(fetched, ["Yes!"])
             speaker.persona = "diablo"
             speaker.fetch_face("Yes!", {})
         self.assertEqual(fetched, ["Yes!", "Yes!"])
+
+
+class SoundCase(unittest.TestCase):
+    def test_the_line_said_right_comes_from_its_recording(self):
+        wav = ears.wake.wav_bytes(np.zeros(2400, dtype=np.float32), 24000)
+        speaker = tts.Speaker({}, mock.Mock(), spawn=mock.Mock())
+        desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {}), speaker, None)
+        item = question("友達", answers.SAY_AFTER, ahead=[], tone={"model": "m1"}, status="asking", persona="diablo")
+        with mock.patch.object(ears.hubclient, "practice_model", return_value=wav) as asked, mock.patch.object(speaker, "_make_ready", return_value={}), \
+                mock.patch.object(ears.hubclient, "practice_ahead", return_value=[]), mock.patch.object(speaker, "_fetch") as voice:
+            desk.prepare(item)
+            found, face = speaker.fetch_face("友達。", {})
+        self.assertEqual((bytes(found), face["caption"]["text"]), (wav, "友達。"))
+        self.assertEqual(asked.call_args.args[1], "m1")
+        voice.assert_not_called()
+
+    def test_without_a_recording_the_voice_says_it(self):
+        speaker = tts.Speaker({}, mock.Mock(), spawn=mock.Mock())
+        with mock.patch.object(speaker, "_fetch", return_value=b"RIFF") as voice, mock.patch.object(tts.mouth, "face_for", return_value={}), \
+                mock.patch.object(tts.mouth, "seconds", return_value=1.0), mock.patch.object(tts.feelings, "tag_soon", return_value=lambda wait: None):
+            speaker.keep_recording("友達。", lambda: None, {})
+            self.assertEqual(speaker.fetch_face("友達。", {})[0], b"RIFF")
+        voice.assert_called_once()
+
+    def test_his_answer_goes_to_the_hub_to_be_looked_at_unless_that_is_off(self):
+        for value, sent in (("on", 1), ("off", 0)):
+            desk = ears.PracticeDesk(mock.Mock(), mock.Mock(get=lambda: {"japanese.accent": value}), mock.Mock(), None)
+            audio = np.zeros(1600, dtype=np.float32)
+            heard = mock.MagicMock(text="友達")
+            heard.__iter__.return_value = iter((audio, True))
+            with mock.patch.object(ears, "record", return_value=heard), mock.patch.object(ears, "talk_ok", return_value=(True, 1.0)), \
+                    mock.patch.object(ears.recordings, "keep"), mock.patch.object(ears, "set_state"), mock.patch.object(ears, "own_voice"), \
+                    mock.patch.object(ears, "live_words"), mock.patch.object(ears.TAIL, "lead", return_value=(None, None, False)), \
+                    mock.patch.object(ears.speakers, "Hold"), mock.patch.object(ears.hubclient, "practice_voice") as voice:
+                self.assertEqual(desk._listen(question("友達", answers.SAY)).text, "友達")
+            self.assertEqual(voice.call_count, sent)
+            if sent:
+                self.assertEqual((voice.call_args.args[1], voice.call_args.args[2][:4]), ("友達", b"RIFF"))
+
+    def test_a_hub_that_is_gone_is_no_trouble(self):
+        with mock.patch.object(ears.hubclient.httpx, "post", side_effect=ears.httpx.ConnectError("gone")) as post:
+            ears.hubclient.practice_voice({"hub_url": "http://127.0.0.1:9", "hub_token": "t"}, "友達", b"RIFF")
+            for _ in range(100):
+                if post.called:
+                    break
+                time.sleep(0.01)
+        self.assertEqual(post.call_args.kwargs["headers"]["X-Text"], "%E5%8F%8B%E9%81%94")
+
+
+class WordsCase(unittest.TestCase):
+    def test_only_the_words_of_somebody_else_are_taken_down(self):
+        for why, noise in (("not him", True), ("failed", False), ("silence", False)):
+            with self.subTest(why):
+                desk = ears.PracticeDesk.__new__(ears.PracticeDesk)
+                desk.tl = mock.Mock()
+                with mock.patch.object(desk, "_listen", return_value=practice.Answer(why=why)):
+                    desk.listen({})
+                desk.tl.drop_live.assert_called_once_with(noise=noise)
 
 
 class CardCase(unittest.TestCase):
@@ -361,8 +526,48 @@ class CardCase(unittest.TestCase):
             shown = cards[0]["practice"]
             self.assertEqual((shown["ask"], shown["say"], shown["was"]["line"]), ("", "station", "天気"))
             self.assertNotIn("駅", str(cards))
+            steps = [{"moras": [["え", 1], ["き", 0]], "drop": False}]
+            more = {"colour": "red", "word": "駅", "pitch": steps}
+            presence.show_practice(question("駅", answers.SAY, **more))
+            shown = presence._read()[0]["practice"]
+            self.assertEqual((shown["colour"], shown["word"], shown["pitch"]), ("red", "", None))
+            presence.show_practice(question("駅", **more))
+            shown = presence._read()[0]["practice"]
+            self.assertEqual({key: shown[key] for key in more}, more)
+            mine = {"id": "q", "client_id": "c", "text": "Echi?", "understood": "駅", "verdict": "unclear", "mark": "unheard"}
+            presence.show_practice(question("駅", answers.SAY, last=mine, question="How do you say station?"))
+            shown = presence._read()[0]["practice"]
+            self.assertEqual((shown["last"], shown["question"], shown["was"]["line"]), (mine, "How do you say station?", "天気"))
             presence.show_practice(None)
             self.assertEqual(presence._read(), [])
+
+    def test_the_big_line_carries_its_words_and_what_the_hub_adds(self):
+        """#825: the card breaks the line only between its words, and shows the session's pips and the language when
+        the hub sends them; without them it is the card it was."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(presence, "STATE_DIR", Path(folder)), \
+                mock.patch.object(presence, "FILE", Path(folder) / "presence.json"), \
+                mock.patch("voice.morae.cut", return_value=[("天", 0), ("気", 0)]):
+            presence.show_practice(question())
+            card = presence._read()[0]
+            self.assertEqual((card["title"], card["practice"]["parts"]), ("Japanese", ["天", "気"]))
+            self.assertFalse({"results", "size", "language"} & set(card["practice"]))
+            language = {"code": "ja", "name": "Nihongo", "pitch_standard": "Tokyo", "reading_aid": "furigana"}
+            presence.show_practice(question(results=["right", "missed"], size=10, language=language))
+            card = presence._read()[0]
+            self.assertEqual(card["title"], "Nihongo")
+            self.assertEqual({key: card["practice"][key] for key in ("results", "size", "language")},
+                             {"results": ["right", "missed"], "size": 10, "language": language})
+            presence.show_practice(question("駅", answers.SAY))
+            self.assertNotIn("parts", presence._read()[0]["practice"])
+
+    def test_words_are_cut_with_their_spaces_and_a_line_that_cannot_be_cut_is_left_whole(self):
+        with mock.patch("voice.morae.cut", return_value=[("I", 0), ("am", 1), ("here.", 2)]):
+            self.assertEqual(presence.cut_words("I am  here."), ["I ", "am  ", "here."])
+        with mock.patch("voice.morae.cut", return_value=[("明日は", 0), ("雪", 0)]):
+            self.assertEqual(presence.cut_words("明日は雨"), [])
+        with mock.patch("voice.morae.cut", side_effect=RuntimeError("no reader")):
+            self.assertEqual(presence.cut_words("明日は雨"), [])
+        self.assertEqual(presence.cut_words("  "), [])
 
 
 if __name__ == "__main__":

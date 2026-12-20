@@ -78,7 +78,7 @@ class HealthCase(unittest.TestCase):
         health.record(report(), now=at(14, 6))
         with mock.patch("time.time", return_value=at(14, 16)):
             text = modules.call("meal_status", {})
-        self.assertIn("Burned today: 1850 kcal in total, 520 active (his phone, 10m ago). Eaten minus burned: -1150 kcal.", text)
+        self.assertIn("Burned today: 1850 kcal in total, 520 active (his phone, 10m ago). Eaten minus burned so far: -1150 kcal.", text)
 
     def test_yesterdays_report_is_not_today(self):
         health.record(report(), now=at(23))

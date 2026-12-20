@@ -159,7 +159,7 @@ class TestSpeakerWaitsForClips(unittest.TestCase):
         clock = FakeClock()
         speaker, started = speaker_with_clip(12.0, clock)
         speaker._cloud_wav = lambda text, cfg: make_wav(1.0)
-        with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: []), \
+        with mock.patch("hub.feelings.tag_soon", return_value=lambda wait: []), \
                 mock.patch("voice.mouth.face_for", return_value={}):
             state, _, _ = speaker.say("Here is the third voice, sir.", {})
         self.assertEqual(state, "done")

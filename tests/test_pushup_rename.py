@@ -21,6 +21,8 @@ def load_pushup(home):
         spec = importlib.util.spec_from_loader("pushup_under_test", loader)
         module = importlib.util.module_from_spec(spec)
         loader.exec_module(module)
+    # Tests run on his desk too: no card under test may look at, or freeze, the game he is really in.
+    module.real_pause_game, module.pause_game = module.pause_game, lambda cfg, env=None: []
     return module
 
 

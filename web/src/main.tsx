@@ -1,11 +1,16 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource/roboto/400.css";
+import "@fontsource/roboto/500.css";
+import "@fontsource/bricolage-grotesque/500.css";
+import "@fontsource/bricolage-grotesque/800.css";
 import tokens from "../../design/tokens.json";
 import { App } from "./App";
 import { applyTheme, readTheme } from "./lib/theme";
 import { tokensCss, type TokenFile } from "./lib/tokens";
 import "./styles/app.css";
 import "./styles/nod-shell.css";
+import "./styles/places.css";
 
 const style = document.createElement("style");
 style.dataset.tokens = "design/tokens.json";

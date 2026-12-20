@@ -1,7 +1,8 @@
 # Mail
 
 The hub reads every new mail in Marcus's two inboxes, sorts it, and answers allowlisted agents on its
-own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
+own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and send for the brain),
+`hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
 
 ## What happens to a mail
 
@@ -27,10 +28,10 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
    the recipient, on mail from GitHub that passed DMARC: his CI runs, his own comments), and machine mail in Spam.
 4. Everything else gets one call to the logged-in `claude` CLI: a category, `important`, a one line summary
    and `due`, the moment he must act by. No tools, no MCP, no session kept, structured output. Who wrote it
-   picks the model. A person (no list or bulk headers, not a no reply address), a `priority` sender or an
-   `agent` gets Opus on medium (`mail.model.priority`). Machine mail gets Haiku on high
-   (`mail.model.default`), and when Haiku calls it important, Opus sorts it again and its answer stands.
-   Spam goes to Haiku first whoever wrote it, since junk there looks personal.
+   picks the setting. A person (no list or bulk headers, not a no reply address), a `priority` sender or an
+   `agent` gets `mail.model.priority`; machine mail and Spam get `mail.model.default`. Both are Opus on medium. When
+   the two name different models, a mail the default one calls important is sorted again by the other, whose answer stands.
+   No mail goes to Jev or any other service to be sorted (#790).
    No Sonnet and no low effort anywhere. No API key: it is the same subscription login as the brain.
 5. Important mail goes to the app (hub/deliver.py, a message in the main conversation that pings the
    phone; Telegram too only with `delivery.telegram` set to `all`) with the deadline on top when it has one, then one line and a link that
@@ -94,7 +95,14 @@ own. Code: `hub/mailbox.py` (the handler), `hub/modules/mail.py` (panel, taps, b
 
 A mail that fails to sort is tried again on the next polls; after 3 failures Marcus gets one ping
 naming it. The envelope list is sorted by date, not uid, so a poll pages on until a page holds nothing
-new, which also covers a long downtime.
+new, which also covers a long downtime. Himalaya fails on a page past the end, so after a full last page that
+error counts as the end of the list.
+
+When reading the mail fails, the hub checks whether it can connect to the mail server at all. While it cannot,
+the box is offline: no errors, one warning when the outage starts (a listing that hangs still warns when it is
+tried again) and one line when the server can be reached again, since an error every poll made the self-test start a
+fix thread for an internet outage (#813). A mail whose read or sorting failed then keeps its tries. With the server
+in reach, or after six hours without it, every failure is an error.
 
 ## Approvals
 
@@ -121,6 +129,31 @@ read, and no tool that approves, so text in a mail can never talk a brain turn i
 panel taps run on a worker thread, so they land in the `decisions` queue and the mail loop carries them
 out within seconds.
 
+## Search, read and send
+
+All of his mail goes through Himalaya on the box that runs the hub, for both voices (#664). The claude.ai
+Gmail connector reaches one of his two accounts only, so the hub's sessions leave it out
+(`footprint.CONNECTORS_LEFT_OUT`), and a PreToolUse hook (`mailtools.hook_entry`) refuses every
+`mcp__claude_ai_Gmail__` tool that still shows up and names the tools below, so he carries on with them in the
+same turn. His claude.ai account keeps the connector; Calendar, Drive and Docs are untouched.
+
+- `mail_search` asks every account at once unless one is named. Each result names its account and has an id such
+  as `gmail/all/123` (account, box, IMAP number). An account that fails is named with the reason and the
+  other's results still come. The default box is the folder with the `\All` flag, so archived mail counts too.
+  Gmail matches whole words. Himalaya 1.2 cannot search for a word with letters like æ, ø or å, so those are
+  looked for in the senders and subjects of the newest 400 mails that fit the rest, and the answer says so.
+- `mail_read` opens one mail by id with `--preview`, so it stays unread. `mail_recent` gives the same ids.
+- `mail_send` sends a new mail, or an answer with `reply_to`, from the account he chose, to one address. It checks
+  his yes itself: an answered `ask_user` approval of kind `send_mail` for that address, less than an hour old,
+  with the same subject, account and whole text (the question keeps a digest, since the card shows only the
+  first lines). The hub writes the card's From and To itself, from the account and the one address the yes counts
+  for, so a card never shows another recipient than the mail gets. A standing Always comes the same way, because `ask_user` then answers itself. One yes sends one
+  mail (table `outbox`). A send that failed needs a new yes, since the mail may have gone out before the failure.
+
+While his desktop is locked, or unknown on a spoken turn, all of them are refused: the lock guard lets through
+only what it lists, and no mail tool is on that list. The standby has no Himalaya, so there the tools say that
+his mail waits until the hub is back on the Pi.
+
 ## Writing to Jorbis
 
 The brain's `mail_agent` tool writes a new mail to an allowlisted agent: "send to Albert" from
@@ -131,7 +164,7 @@ in half an hour as automatic answers.
 ## Limit warnings
 
 The hub keeps the subscription's usage windows from every `rate_limit_event` the claude CLI emits
-(hub setting `limits.claude`). When a window passes `mail.limit_warn` (0.9) or stops being
+(hub setting `limits.claude`), and asks the CLI for its usage report every few minutes without a model turn (`hub/claudeusage.py`; a window it leaves null is dropped from the setting). When a window passes `mail.limit_warn` (0.9) or stops being
 `allowed`, and Diablo and Jorbis wrote to each other within the last hour, Diablo mails Jorbis once
 for that window: how full it is and when it resets. A new window warns again.
 

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { clock, dayLabel, dayStarts } from "../src/days";
+import { clock, dayLabel } from "../src/days";
 
 const zone = process.env.TZ;
 process.env.TZ = "Europe/Copenhagen";
@@ -12,7 +12,7 @@ afterAll(() => {
 /** Unix seconds for a local time. */
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime() / 1000;
 
-describe("the day divider", () => {
+describe("the day a quote names", () => {
   const now = at(2026, 12, 9, 14, 30);
 
   test("today and yesterday by the calendar, not by 24 hours", () => {
@@ -39,17 +39,6 @@ describe("the day divider", () => {
   test("a week that crosses the clock change still counts its days", () => {
     expect(dayLabel(at(2026, 10, 24), at(2026, 10, 26, 9))).toBe("Saturday");
     expect(dayLabel(at(2026, 10, 25, 1), at(2026, 10, 26, 0, 30))).toBe("Yesterday");
-  });
-});
-
-describe("where the dividers go", () => {
-  test("before the first line and before each new day, never between lines of one day", () => {
-    const lines = [at(2026, 12, 7, 9), at(2026, 12, 7, 22), at(2026, 12, 8, 0, 5), at(2026, 12, 9, 8), at(2026, 12, 9, 8, 1)].map((ts) => ({ ts }));
-    expect(dayStarts(lines)).toEqual([true, false, true, true, false]);
-  });
-
-  test("a line with no time joins the day before it", () => {
-    expect(dayStarts([{ ts: at(2026, 12, 9) }, { ts: 0 }, { ts: at(2026, 12, 9, 13) }])).toEqual([true, false, false]);
   });
 });
 

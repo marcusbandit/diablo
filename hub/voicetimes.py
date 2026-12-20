@@ -11,7 +11,7 @@ The stages, in order:
     speech_end      0, the end-of-speech detection on the ears
     transcript      the words are ready
     hub_in          the ears hand the words to the hub
-    intro           the hub hands on the intro line, the fast model's first sentence (hub/intro.py)
+    intro           the hub hands on the intro line, the prepared first sentence (hub/intro.py)
     first_token     the model's first token of any kind, thinking included
     first_text      the model's first written word
     first_sentence  the first whole sentence is in the ears' hands

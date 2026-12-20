@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/faceuse.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const use = new Function(`${source}; return { empty, shown, credit, count, remember, isEmpty, merge };`)();
+const use = new Function(`${source}; return { empty, shown, worn, credit, count, remember, isEmpty, merge };`)();
 
 test("an assembled face shows eyes and a mouth, a whole mood only its face, a hidden orb nothing", () => {
     assert.deepEqual(use.shown(true, true, "wide", "rest", "listening"), { eyes: "wide", mouths: "rest", faces: "" });
@@ -63,4 +63,31 @@ test("a gap longer than the orb could have seen is capped", () => {
     const t = use.empty();
     use.credit(t, "diablo", use.shown(true, true, "proud", "rest", "proud"), 8 * 3600 * 1000);
     assert.equal(t.personas.diablo.eyes.proud.ms, 70000);
+});
+
+test("a drawn face of Milim's is counted by itself, its talking mouth beside it, from the day they came", () => {
+    const t = use.empty();
+    const quiet = use.worn(true, "pout-1", "");
+    const talks = use.worn(true, "pout-1", "open");
+    use.count(t, "milim", {}, quiet);
+    use.credit(t, "milim", quiet, 900);
+    use.count(t, "milim", use.remember({}, quiet), talks);
+    use.credit(t, "milim", talks, 100);
+    assert.deepEqual(t.personas.milim, { eyes: {}, mouths: { open: { ms: 100, shows: 1 } }, faces: {}, drawn: { "pout-1": { ms: 1000, shows: 1 } } });
+    assert.deepEqual(use.worn(false, "pout-1", "open"), use.shown(false));
+    const saved = use.merge(use.merge(use.empty(), { personas: { diablo: { eyes: { wide: { ms: 1, shows: 1 } } } } }, 100), t, 200);
+    assert.equal(saved.personas.milim.drawnSince, 200);
+    assert.equal(saved.personas.diablo.drawnSince, undefined);
+    assert.equal(use.merge(saved, t, 300).personas.milim.drawnSince, 200);
+});
+
+test("a tally from when only Milim had drawings keeps her date, and his start on their own", () => {
+    const his = use.empty();
+    use.count(his, "diablo", {}, use.worn(true, "calm", ""));
+    const saved = use.merge({ since: 100, drawnSince: 150, personas: {} }, his, 300);
+    assert.equal(saved.personas.diablo.drawnSince, 300);
+    assert.equal(saved.drawnSince, 150);
+    const hers = use.empty();
+    use.count(hers, "milim", {}, use.worn(true, "pout-1", ""));
+    assert.equal(use.merge(saved, hers, 400).personas.milim.drawnSince, 150);
 });

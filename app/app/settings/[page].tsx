@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { Switch, Text, View } from "react-native";
+import { useEffect } from "react";
+import { Platform, Switch, Text, View } from "react-native";
 
 import { assist } from "../../modules/diablo-assist";
 import { phone } from "../../modules/diablo-phone";
@@ -9,17 +9,22 @@ import { S } from "../../src/strings";
 import { color, font, space, state, type } from "../../src/tokens";
 import { Group, Line, SettingsPage } from "../../src/ui/SettingsRows";
 import { UpdateOffer } from "../../src/ui/Update";
+import { setReadAloud, useReadAloud } from "../../src/useAloud";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
 import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
 import { updates, useUpdate } from "../../src/useUpdate";
+import { showVoiceCues, useVoiceCues } from "../../src/useVoiceCues";
+
+// Only the browser's switch knows this one; without it the thumb is teal there.
+const WEB_THUMB = Platform.OS === "web" ? { activeThumbColor: color.text } : null;
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/settings"));
 
 /** One category of Settings, opened from its row on the first page. */
 export default function SettingsCategory() {
   const { page } = useLocalSearchParams<{ page: string }>();
-  if (page === "voice" && assist.available) return <Voice />;
+  if (page === "voice") return <Voice />;
   if (page === "phone" && phone.available) return <Phone />;
   if (page === "hub") return <Hub />;
   if (page === "app") return <App />;
@@ -28,17 +33,35 @@ export default function SettingsCategory() {
 
 function Voice() {
   const ears = useEars();
+  const cues = useVoiceCues();
+  const aloud = useReadAloud();
   return (
     <SettingsPage title={S.settings.voice} label={S.settings.title} onBack={back}>
+      {assist.available ? (
+        <Group>
+          <Line
+            label={S.settings.wake}
+            value={ears.on ? ears.hearing : null}
+            warn={ears.trouble}
+            right={<Switch value={ears.on} onValueChange={() => void ears.toggle()} trackColor={{ false: color.press, true: state.listening }} thumbColor={ears.on ? color.text : color.sub} accessibilityLabel={S.settings.wake} />}
+            onPress={() => void ears.toggle()}
+          />
+          <Line label={S.assist} onPress={() => router.push("/assistant")} />
+        </Group>
+      ) : null}
       <Group>
+        {assist.available ? (
+          <Line
+            label={S.aloud.title}
+            right={<Switch value={aloud} onValueChange={setReadAloud} trackColor={{ false: color.press, true: state.listening }} thumbColor={aloud ? color.text : color.sub} accessibilityLabel={S.aloud.title} />}
+            onPress={() => setReadAloud(!aloud)}
+          />
+        ) : null}
         <Line
-          label={S.settings.wake}
-          value={ears.on ? ears.hearing : null}
-          warn={ears.trouble}
-          right={<Switch value={ears.on} onValueChange={() => void ears.toggle()} trackColor={{ false: color.press, true: state.listening }} thumbColor={ears.on ? color.text : color.sub} accessibilityLabel={S.settings.wake} />}
-          onPress={() => void ears.toggle()}
+          label={S.voiceCues.title}
+          right={<Switch value={cues} onValueChange={showVoiceCues} trackColor={{ false: color.press, true: state.listening }} thumbColor={cues ? color.text : color.sub} accessibilityLabel={S.voiceCues.title} {...WEB_THUMB} />}
+          onPress={() => showVoiceCues(!cues)}
         />
-        <Line label={S.assist} onPress={() => router.push("/assistant")} />
       </Group>
     </SettingsPage>
   );
@@ -57,32 +80,9 @@ function Phone() {
   );
 }
 
-const COACH = "japanese.coach";
-
-function useCoach() {
-  const [on, setOn] = useState<boolean | null>(null);
-  const online = useEngine((x) => x.link === "online");
-  useEffect(() => {
-    if (!online) return;
-    let live = true;
-    void engine.setting(COACH).then((v) => live && v !== undefined && setOn(v === "on"));
-    return () => {
-      live = false;
-    };
-  }, [online]);
-  const toggle = useCallback(() => {
-    if (on == null) return;
-    const next = !on;
-    setOn(next);
-    void engine.setSetting(COACH, next ? "on" : "off").then((ok) => !ok && setOn(!next));
-  }, [on]);
-  return { on, toggle };
-}
-
 function Hub() {
   const s = useEngine((x) => x);
   const claude = s.claude;
-  const coach = useCoach();
   useEffect(() => {
     void engine.refreshClaude();
   }, []);
@@ -91,15 +91,6 @@ function Hub() {
       {claude ? (
         <Group>
           <Line label={S.settings.claude} value={claude.needed ? S.settings.claudeNeeded : S.settings.claudeFine} warn={claude.needed} onPress={() => router.push("/claude")} />
-        </Group>
-      ) : null}
-      {coach.on != null ? (
-        <Group>
-          <Line
-            label={S.settings.coach}
-            right={<Switch value={coach.on} onValueChange={coach.toggle} trackColor={{ false: color.press, true: state.listening }} thumbColor={coach.on ? color.text : color.sub} accessibilityLabel={S.settings.coach} />}
-            onPress={coach.toggle}
-          />
         </Group>
       ) : null}
       <HubStatus watch={s.hubWatch} online={s.link === "online"} />

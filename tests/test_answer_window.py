@@ -90,22 +90,23 @@ class TestNames(unittest.TestCase):
 
 
 class TestIntro(unittest.TestCase):
+    def said(self, text, kind, asked_now, persona=personas.DIABLO):
+        answer = {intro.KIND: kind, f"{intro.KIND}_confidence": 0.9, intro.TOPIC: "other", f"{intro.TOPIC}_confidence": 0.9}
+        return intro.compose(text, persona, answer, asked_now)
+
     def test_the_intro_knows_the_question_and_the_name(self):
-        text = intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo="", asked=asked())
-        self.assertIn(QUESTION, text)
-        self.assertIn('"auto" is most likely "Ado"', text)
-        self.assertIn("He is answering", text)
-        self.assertNotIn("answering", intro.prompt("I like the auto better.", personas.DIABLO, sir=False, nihongo=""))
+        self.assertIn(QUESTION, intro.before_line(personas.DIABLO, asked()))
+        self.assertIn("Ado", self.said("I like the auto better.", "pick", asked()))
+
+    def test_an_answer_gets_no_line(self):
+        self.assertEqual(self.said("A fish.", "answer", answerwindow.Asked(question="Which animal is さかな?")), intro.SILENT)
+
+    def test_a_yes_to_an_offer_is_an_order(self):
+        self.assertTrue(self.said("Yes, please.", "order", answerwindow.Asked(question="Shall I sort the garden log?")).endswith("."))
 
     def test_a_named_request_in_the_window_is_not_called_an_answer(self):
-        text = intro.prompt("Diablo, next song.", personas.DIABLO, sir=False, nihongo="", asked=asked("Diablo, next song."))
-        self.assertIn("may be a new request", text)
-        self.assertNotIn("He is answering", text)
-
-    def test_the_intro_rules_never_turn_an_answer_into_an_order(self):
-        system = intro.quick(personas.DIABLO).system
-        self.assertIn("his words are that answer and never an order", system)
-        self.assertIn("never speak of switching", system)
+        self.assertNotEqual(self.said("Diablo, what is playing?", "lookup", asked("Diablo, what is playing?")), intro.SILENT)
+        self.assertEqual(self.said("What is playing?", "lookup", asked("What is playing?")), intro.SILENT)
 
     def test_the_gate_hands_the_question_to_the_writer(self):
         seen = {}
@@ -283,6 +284,22 @@ class TestEars(unittest.TestCase):
                       tl=timeline.Timeline("follow-up"), window=window)
         return sent, record, card, dismissed, local
 
+    def test_talk_over_the_end_of_a_reply_on_a_call_is_not_an_answer(self):
+        lead = (np.zeros(1600, dtype=np.float32), 10.0, True)
+        for calls, records in (({7}, False), (set(), True)):
+            with self.subTest(calls=calls), mock.patch.object(ears.TAIL, "lead", return_value=lead), \
+                    mock.patch.object(ears.duck.DUCK, "calls", return_value=calls):
+                self.window("Which one do you like better?")
+                sent, record, *_ = self.turn("No, I think we should go tomorrow.", ears.QUESTION_FOLLOW_S)
+                self.assertEqual((record.called, bool(sent)), (records, records))
+
+    def test_an_answer_after_the_reply_on_a_call_still_counts(self):
+        with mock.patch.object(ears.TAIL, "lead", return_value=(None, None, False)), \
+                mock.patch.object(ears.duck.DUCK, "calls", return_value={7}):
+            self.window("Which one do you like better?")
+            sent, record, *_ = self.turn("The second one.", ears.QUESTION_FOLLOW_S)
+        self.assertTrue(record.called and sent)
+
     def test_a_one_word_answer_in_the_window_runs_no_quick_path(self):
         self.window("Here is 草薙素子.", "And here is Ado. Which one do you like better?")
         sent, record, card, dismissed, local = self.turn("Stop.", ears.QUESTION_FOLLOW_S)
@@ -341,7 +358,7 @@ class TestEars(unittest.TestCase):
             def json(self):
                 return {"reply": "Ado it is."}
 
-        def stream(method, url, headers, json, timeout):
+        def stream(method, url, headers, json, timeout, **more):
             bodies.append(json)
             return Stream()
 

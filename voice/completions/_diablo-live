@@ -1,0 +1,19 @@
+#compdef diablo-live
+
+_diablo-live() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '1:command:((run\:"one session, driven by the ears over its input" report\:"times, counts and cost of the sessions so far" intro\:"show the introduction again in the next session"))' \
+    '*::arg:->args'
+  case $state in
+    args)
+      case $words[1] in
+        report) _arguments '--days[how many days back]:days:(1 7 30)' ;;
+      esac
+      ;;
+  esac
+}
+
+_diablo-live "$@"

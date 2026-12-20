@@ -277,7 +277,7 @@ class Desk:
 
 
 def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=False, waiting=False, moment=None,
-             talked=None):
+             talked=None, streaming=False):
     """Every reason not to speak up right now, in words; empty when the moment is clear. talked is what
     talk() found in the recent conversation."""
     out = []
@@ -301,6 +301,8 @@ def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=Fa
         out.append("a turn is running")
     if guests:
         out.append("guests are over")
+    if streaming:
+        out.append("streamer mode is on")
     if waiting:
         out.append("a question already waits on him")
     if at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
@@ -408,8 +410,11 @@ def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None, key=None):
     """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed.
     persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last. key
     marks a line to say: the ears take each key once, so asking again never says it twice."""
-    from . import desktop
+    from . import desktop, streamer
 
+    held = streamer.holds_desk(args)
+    if held:
+        return {"ok": False, "why": held}
     env = [f"DIABLO_SAY_AS={persona}"] if persona else []
     env += [f"DIABLO_SAY_KEY={key}"] if key else []
     voice = ["env", *env] if env else []
@@ -443,11 +448,11 @@ def is_mine(question):
 
 
 def waiting_on_him():
-    """A question already waits on him: Diablo's own in the main conversation, an open offer, or an
-    interview question another agent asked through him."""
-    from . import brains, interview, questions
+    """A question already waits on him: Diablo's own in the main conversation, unless he let it rest
+    (hub/waiting.py), or anything he is being asked aloud."""
+    from . import brains, questions, waiting
 
-    return bool(questions.pending(brains.MAIN) or questions.pending(CONV) or interview.asking())
+    return any(not waiting.settled(q["id"]) for q in questions.live(brains.MAIN)) or waiting.busy()
 
 
 class Loop:
@@ -462,7 +467,7 @@ class Loop:
 
     def tick(self, now=None):
         """Synchronous: runs in a worker thread. The goal it offered, or None."""
-        from . import character, lockguard, questions, selfrestart, brains
+        from . import character, lockguard, questions, selfrestart, brains, streamer
 
         now = time.time() if now is None else now
         cfg = config()
@@ -481,7 +486,7 @@ class Loop:
         ears = selfrestart.ears_view()
         ears_state = ears["state"] if ears["age"] is not None and ears["age"] <= 60 else snapshot.get("ears")
         why = blockers(snapshot, cfg, now, screen=lockguard.screen(), ears=ears_state, busy=brains.any_busy(),
-                       guests=character.guests(), waiting=waiting_on_him(),
+                       guests=character.guests(), waiting=waiting_on_him(), streaming=streamer.on(),
                        talked=talk(now, cfg["after_turn_min"] * 60))
         self.last = {"at": now, "why": why, "desk": {k: snapshot.get(k) for k in ("idle_s", "quiet_s", "sound", "call")}}
         if why:
@@ -559,6 +564,11 @@ def reply_for(question, text):
     return reply_choice(text)
 
 
+def watched():
+    """When this loop last looked at the desk and when it last saw him touch it, 0 for never."""
+    return _loop.desk.looked_at, _loop.desk.moved_at
+
+
 def pending_offer():
     from . import questions
 
@@ -568,30 +578,36 @@ def pending_offer():
 
 def withdraw():
     """He said something else while an offer was open: he moved on, so the offer goes, and the
-    cooldown counts it as a no."""
+    cooldown counts it as a no. A question that waits on him stays (hub/waiting.py)."""
     from . import questions
 
     found = pending_offer()
-    return questions.cancel(question_id=found["id"]) if found else None
+    if found is None or str((found.get("action") or {}).get("checkin") or "").startswith("t3_"):
+        return None
+    return questions.cancel(question_id=found["id"])
 
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py) and
-    bedtime the bedtime reading nudge's (hub/bedtime.py), which sit in the same section."""
-    from . import bedtime, checkins, mailnews
+    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py), asks the
+    one for his open questions and task cards (hub/waiting.py) and bedtime the bedtime reading nudge's
+    (hub/bedtime.py), which sit in the same section."""
+    from . import bedtime, checkins, mailnews, waiting
 
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
             "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
+            "asks": waiting.enabled(),
             "bedtime": bedtime.view(), "bedtime_last": bedtime.status()}
 
 
-def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None):
-    from . import bedtime as reading, checkins as spoken, mailnews
+def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None, asks=None):
+    from . import bedtime as reading, checkins as spoken, mailnews, waiting
 
     if checkins:
         spoken.change(checkins)
+    if asks is not None:
+        waiting.change(asks)
     if bedtime is not None:
         reading.change(bedtime)
 

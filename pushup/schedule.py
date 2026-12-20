@@ -2,6 +2,7 @@ import datetime as dt
 import time
 
 import catalog
+import rounds
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKDAY_NAMES = {
@@ -45,13 +46,13 @@ FOCUS_MOVES = {
         "assisted pull-ups",
     ),
     "core": (
-        "lying leg raises", "hollow hold", "hollow rocks", "dragon flag negatives",
-        "dead bugs", "flutter kicks", "v-ups", "compression hold", "seated pike ups",
-        "side plank", "plank", "L-sit", "sit-ups", "supermen", "mountain climbers",
+        "dip bar knee raises", "hollow hold", "hollow rocks", "dragon flag negatives",
+        "dead bugs", "reverse crunches", "flutter kicks", "v-ups", "compression hold", "seated pike ups",
+        "side plank", "plank", "L-sit", "sit-ups", "supermen", "mountain climbers", "lying leg raises",
     ),
     "legs": (
         "bulgarian split squats", "squats", "lunges", "cossack squats",
-        "step-ups", "glute bridges", "calf raises", "wall sit", "squat jumps",
+        "step-ups", "glute bridges", "calf raises", "wall sit", "squat jumps", "pogo hops",
     ),
     "planche": (
         "planche lean", "pseudo planche push-ups", "frog stand", "tuck planche",
@@ -59,7 +60,7 @@ FOCUS_MOVES = {
     ),
     "lever": (
         "tuck front lever", "scapular rows", "inverted rows", "wide inverted rows",
-        "dragon flag negatives", "lying leg raises", "hollow hold", "hollow rocks",
+        "dragon flag negatives", "dip bar knee raises", "hollow hold", "hollow rocks", "lying leg raises",
     ),
 }
 
@@ -145,14 +146,12 @@ def tendon_blocks(exercise, hurt_tendons):
 
 
 def muscle_blocks(exercise, hurt_muscles):
-    e = catalog.info(exercise)
-    ex_muscles = e.get("muscles", {})
-    for h in hurt_muscles:
-        inf = catalog.spot_info(h["name"])
-        base = inf.get("base", h["name"]) if inf else h["name"]
-        if ex_muscles.get(base, 0) >= 0.7:
-            return h
-    return None
+    return next((h for h in hurt_muscles if catalog.leans_on(exercise, h["name"]) >= 0.7), None)
+
+
+def part_blocks(exercise, hurt_parts):
+    ex_parts = catalog.info(exercise)["parts"]
+    return next((h for h in hurt_parts if ex_parts.get(h["part"], 0) >= 0.7), None)
 
 
 def is_rest_logged(entries, day, day_of):
@@ -195,9 +194,8 @@ def goal_score(name, goals):
     return 1.0 + 0.55 * overlap
 
 
-def recovery_summary(entries, now):
-    p_load = catalog.loads(entries, now)
-    t_load = catalog.tendon_loads(entries, now)
+def recovery_summary(cfg, entries, now):
+    p_load, t_load = catalog.guessed_loads(cfg, entries, now)
     sore_parts = [p for p in catalog.HURT_PARTS if p_load.get(p, 0) >= catalog.SORE_LOAD]
     sore_tendons = [t for t, v in t_load.items() if v >= catalog.TENDON_SORE_LOAD]
     return {"parts": p_load, "tendons": t_load, "sore_parts": sore_parts, "sore_tendons": sore_tendons}
@@ -213,10 +211,11 @@ def day_plan(cfg, entries, now=None, day_of=None):
     goals = normalize_goals(cfg.get("goals"))
     gear = list(cfg.get("gear", catalog.DEFAULT_GEAR))
     scheduled = split[weekday]
-    rec = recovery_summary(entries, now)
+    estimated = catalog.recovery_mode(cfg) == "estimated"
+    rec = recovery_summary(cfg, entries, now)
     p_load, t_load = rec["parts"], rec["tendons"]
     hurts = active_hurts(entries, day, day_of)
-    heavy_recent = recent_heavy_sessions(entries, now, hours=36)
+    heavy_recent = recent_heavy_sessions(entries, now, hours=36) if estimated else []
     trained_today = [e for e in catalog.sessions(entries) if day_of(e["ts"]) == day and catalog.training_day(e)]
 
     base = {
@@ -228,20 +227,22 @@ def day_plan(cfg, entries, now=None, day_of=None):
         "reason": "",
         "rest": False,
         "gentle": False,
+        "gentle_for": "",
         "sore_parts": rec["sore_parts"],
         "sore_tendons": rec["sore_tendons"],
         "hurting_muscles": hurts["muscles"],
         "hurting_tendons": hurts["tendons"],
         "goals": goals,
         "exercises": [],
+        "round": None,
     }
 
     if is_rest_logged(entries, day, day_of):
-        return {**base, "focus": "rest", "label": "Rest day", "reason": "You marked today as a rest day", "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Rest day", "reason": "You marked today as a rest day", "rest": True, "gentle": True, "gentle_for": "rest"}
 
     if trained_today:
         what = ", ".join(catalog.describe(e) for e in trained_today)
-        return {**base, "focus": "rest", "label": "Trained today", "reason": f"Already logged {what} today", "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Trained today", "reason": f"Already logged {what} today", "rest": True, "gentle": True, "gentle_for": "rest"}
 
     if scheduled in ("rest", "climbing", "gym"):
         why = {
@@ -249,12 +250,12 @@ def day_plan(cfg, entries, now=None, day_of=None):
             "climbing": f"{WEEKDAY_NAMES[weekday]} is scheduled for climbing",
             "gym": f"{WEEKDAY_NAMES[weekday]} is scheduled for the gym",
         }[scheduled]
-        return {**base, "focus": "rest", "label": DAY_LABELS[scheduled], "reason": why, "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": DAY_LABELS[scheduled], "reason": why, "rest": True, "gentle": True, "gentle_for": "rest"}
 
     if max((p_load.get(p, 0) for p in catalog.HURT_PARTS), default=0) >= catalog.REST_LOAD or max(t_load.values(), default=0) >= 1.35:
         heaviest = max(heavy_recent, key=lambda e: catalog.session_load(e) * catalog.faded(e, now), default=None)
         what = catalog.describe(heaviest) if heaviest else "heavy training"
-        return {**base, "focus": "rest", "label": "Recovery day", "reason": f"Recovering from {what}", "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Recovery day", "reason": f"Recovering from {what}", "rest": True, "gentle": True, "gentle_for": "training"}
 
     usable = [e for e in cfg.get("exercises", catalog.DEFAULT_EXERCISES) if catalog.can_do(e, gear)]
     if not usable:
@@ -269,13 +270,14 @@ def day_plan(cfg, entries, now=None, day_of=None):
                 continue
             if tendon_blocks(e, hurts["tendons"]):
                 continue
-            if muscle_blocks(e, hurts["muscles"]):
+            if muscle_blocks(e, hurts["muscles"]) or part_blocks(e, hurts["parts"]):
                 continue
             out.append(e)
         return out
 
     focus = scheduled
-    gentle = bool(heavy_recent or hurts["tendons"] or hurts["muscles"])
+    hurting = bool(hurts["tendons"] or hurts["muscles"] or hurts["parts"])
+    gentle = bool(heavy_recent or hurting)
     reason = ""
     pool = safe_for(focus)
 
@@ -292,39 +294,32 @@ def day_plan(cfg, entries, now=None, day_of=None):
                     reason = f"Shifted from {DAY_LABELS[scheduled].lower()} to protect your {t_names}"
                 elif heaviest:
                     reason = f"Shifted from {DAY_LABELS[scheduled].lower()} while recovering from {catalog.describe(heaviest)}"
-                else:
+                elif hurting or estimated:
                     reason = f"Shifted from {DAY_LABELS[scheduled].lower()} to fresh muscles"
+                else:
+                    reason = f"None of your moves fit a {DAY_LABELS[scheduled].lower()}"
                 focus = alt
                 pool = cand
-                gentle = True
+                gentle = gentle or estimated
                 break
 
     if not pool:
         heaviest = max(heavy_recent, key=lambda e: catalog.session_load(e) * catalog.faded(e, now), default=None)
         why = f"Recovering from {catalog.describe(heaviest)}" if heaviest else "Resting sore muscles and tendons"
-        return {**base, "focus": "rest", "label": "Recovery day", "reason": why, "rest": True, "gentle": True}
+        return {**base, "focus": "rest", "label": "Recovery day", "reason": why, "rest": True, "gentle": True,
+                "gentle_for": "hurt" if hurting and not heaviest else "training"}
 
     if not reason and heavy_recent:
         heaviest = max(heavy_recent, key=lambda e: catalog.session_load(e) * catalog.faded(e, now))
         reason = f"Gentle day after {catalog.describe(heaviest)}; passes never count as skips"
 
-    recent_done = [
-        catalog.exercise_of(e) for e in entries
-        if catalog.did(e) > 0 and 0 <= now - e["ts"] < 24 * 3600 and not catalog.is_stretch(catalog.exercise_of(e))
-    ]
-    last_ex = recent_done[-1] if recent_done else None
     week_work = catalog.muscle_week(entries, now)[0]
 
-    def rank_key(name):
-        gs = goal_score(name, goals)
-        bw = catalog.balance_weight(name, week_work)
-        rep_pen = 1.0 / (1.0 + recent_done.count(name))
-        last_pen = 0.25 if name == last_ex and len(pool) > 1 else 1.0
-        focus_list = FOCUS_MOVES.get(focus, ())
-        order_bonus = 1.2 if name in focus_list[:4] else 1.0
-        return -(gs * bw * rep_pen * last_pen * order_bonus)
+    def liking(name):
+        lead = 1.2 if name in FOCUS_MOVES.get(focus, ())[:4] else 1.0
+        return (goal_score(name, goals) * catalog.balance_weight(name, week_work) * lead) ** 0.25
 
-    ranked = sorted(pool, key=rank_key)
+    today = rounds.Round(cfg, pool, entries, now, day_of, liking, 1 if focus == "full" else rounds.FOCUS_MOVES)
     label = DAY_LABELS.get(focus, focus.capitalize())
     if focus == "push" and "planche" in goals:
         label = "Push day · Planche focus"
@@ -340,5 +335,7 @@ def day_plan(cfg, entries, now=None, day_of=None):
         "reason": reason,
         "rest": False,
         "gentle": gentle,
-        "exercises": ranked,
+        "gentle_for": ("training" if heavy_recent or not hurting else "hurt") if gentle else "",
+        "exercises": today.order(),
+        "round": today,
     }

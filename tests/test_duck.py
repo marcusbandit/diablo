@@ -582,10 +582,7 @@ class DimMedia:
         self.undone.append(ops)
 
 
-class HoldDimsTest(DuckCase):
-    """The reply's hold dims on the soft volume too, and the duck and the hold never take each
-    other's level for a stream's own: the 2026-12-11 bug, where a chat app was left at 20%."""
-
+class HoldCase(DuckCase):
     def setUp(self):
         super().setUp()
         self.media = DimMedia(self.desk)
@@ -602,6 +599,11 @@ class HoldDimsTest(DuckCase):
         for p in self.extra:
             p.stop()
         super().tearDown()
+
+
+class HoldDimsTest(HoldCase):
+    """The reply's hold dims on the soft volume too, and the duck and the hold never take each
+    other's level for a stream's own: the 2026-12-11 bug, where a chat app was left at 20%."""
 
     def test_a_reply_dims_and_gives_back_without_touching_the_mixer(self):
         self.desk.add(7, "vesktop", 50000)
@@ -812,6 +814,76 @@ class SoundBeforeVideoTest(DuckCase):
         self.assertNotIn(("pause", "zen.instance1"), self.log)
 
 
+class CallTest(HoldCase):
+    """Discord in a call stays as loud as it was, through the duck and every hold (#727)."""
+
+    def call(self, index, on=True):
+        self.desk.streams[index]["call"] = on
+
+    def test_the_duck_leaves_the_call_and_turns_the_rest_down(self):
+        self.desk.add(7, "vesktop", 50000)
+        self.desk.add(8, "Zen", 50000)
+        self.call(7)
+        self.talk()
+        self.assertEqual((self.desk.vol(7), self.desk.vol(8)), (50000, 10000))
+        self.end()
+        self.assertEqual((self.desk.vol(7), self.desk.vol(8)), (50000, 50000))
+
+    def test_a_reply_s_hold_leaves_the_call_too(self):
+        self.desk.add(7, "vesktop", 50000)
+        self.desk.add(8, "Zen", 50000)
+        self.call(7)
+        self.hold.acquire(mode="dim")
+        self.assertEqual((self.desk.vol(7), self.desk.vol(8)), (50000, 10000))
+        self.assertEqual([op["stream"] for op in self.hold.ops], [8])
+        self.talk()
+        self.assertEqual(self.desk.vol(7), 50000)
+
+    def test_a_hold_leaves_the_call_with_the_duck_switched_off(self):
+        self.duck.configure({"on": False})
+        self.desk.add(7, "vesktop", 50000)
+        self.call(7)
+        self.hold.acquire()
+        self.assertEqual(self.desk.vol(7), 50000)
+
+    def test_joining_a_call_brings_discord_back_up(self):
+        self.desk.add(7, "vesktop", 50000)
+        self.talk()
+        self.assertEqual(self.desk.vol(7), 10000)
+        self.call(7)
+        self.tick(0.25)
+        self.assertEqual(self.desk.vol(7), 50000)
+        self.tick(0.25)
+        self.assertEqual(self.desk.vol(7), 50000)
+
+    def test_joining_a_call_under_a_reply_s_hold_brings_it_back_up(self):
+        self.desk.add(7, "vesktop", 50000)
+        self.hold.acquire()
+        self.assertEqual(self.desk.vol(7), 10000)
+        self.call(7)
+        self.talk()
+        self.assertEqual(self.desk.vol(7), 50000)
+        self.hold.release(gap=0)
+        self.assertEqual(self.desk.vol(7), 50000)
+
+    def test_joining_under_a_hold_counts_with_the_duck_switched_off(self):
+        self.duck.configure({"on": False})
+        self.desk.add(7, "vesktop", 50000)
+        self.hold.acquire()
+        self.assertEqual(self.desk.vol(7), 10000)
+        self.call(7)
+        self.talk()
+        self.assertEqual(self.desk.vol(7), 50000)
+
+    def test_discord_goes_down_again_once_the_call_is_over(self):
+        self.desk.add(7, "vesktop", 50000)
+        self.call(7)
+        self.talk()
+        self.call(7, on=False)
+        self.tick(0.25)
+        self.assertEqual(self.desk.vol(7), 10000)
+
+
 class PausedSoundTest(unittest.TestCase):
     SOURCES = [{"id": "zen.1", "player": "zen.1", "names": ["zen"], "streams": [{"index": 7}]},
                {"id": "app:spotify", "player": None, "names": ["spotify"], "streams": [{"index": 8}]}]
@@ -881,6 +953,26 @@ class PipeWireTest(unittest.TestCase):
         self.assertEqual(stream["soft"], [6554, 6554])
         self.assertTrue(duck.own(stream))
         self.assertEqual(backend.ids, {7136: 150})
+
+    def calls(self, *nodes):
+        dump = [{"id": n, "type": "PipeWire:Interface:Node", "info": {
+            "props": {"media.class": f"Stream/{way}/Audio", "object.serial": n, "application.name": app,
+                      "application.process.binary": binary},
+            "params": {"Props": [{"channelVolumes": [1.0]}]}}} for n, (way, app, binary) in enumerate(nodes, 1)]
+        done = mock.Mock(returncode=0, stdout=json.dumps(dump))
+        with mock.patch.object(duck.subprocess, "run", return_value=done):
+            return {s["index"] for s in duck.PipeWire().streams() if s["call"]}
+
+    def test_discord_with_a_microphone_open_is_a_call(self):
+        self.assertEqual(self.calls(("Output", "Zen", "zen-bin"), ("Output", "vesktop", "vesktop"),
+                                    ("Input", "vesktop", "vesktop")), {2})
+        self.assertEqual(self.calls(("Input", "WEBRTC VoiceEngine", "Discord"),
+                                    ("Output", "WEBRTC VoiceEngine", "Discord")), {2})
+
+    def test_discord_alone_or_another_app_s_microphone_is_not(self):
+        self.assertEqual(self.calls(("Output", "vesktop", "vesktop")), set())
+        self.assertEqual(self.calls(("Output", "vesktop", "vesktop"), ("Input", "parec", "pacat")), set())
+        self.assertEqual(self.calls(("Output", "Zen", "zen-bin"), ("Input", "Zen", "zen-bin")), set())
 
     def test_sets_the_soft_volume_of_the_node(self):
         backend = duck.PipeWire()

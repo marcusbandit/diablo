@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
@@ -48,9 +49,9 @@ SAFE_HOUSE = {
     "hue_light", "phone_status", "fleet_where", "emit_object", "recall_facts",
     "t3_where", "list_devices", "watch_t3_thread", "workout_stats", "workout_exercises",
     "list_reminders", "add_reminder", "now", "update_task", "ask_user", "cancel_question",
-    "show_on_screen", "open_settings", "keep_sound_up", "guests", "choose_voice", "japanese_level", "japanese_coach", "grocery_add", "grocery_list",
+    "show_on_screen", "open_settings", "keep_sound_up", "guests", "streamer_mode", "choose_voice", "japanese_level", "japanese_coach", "grocery_add", "grocery_list",
     "meal_log", "meal_status", "meal_kind", "food_delivery_options", "pizza_size", "taste_add", "taste_list", "purchase_search", "purchase_status", "health_status", "health_query", "on_screen", "phone_trip", "phone_hooks",
-    "talk_to_milim", "talk_to_diablo",
+    "talk_to_milim", "talk_to_diablo", "load_pack",
 }
 LATER_TURNS = {"add_reminder"}
 SAFE_T3 = {
@@ -147,19 +148,19 @@ def screen(now=None, run=subprocess.run, target=None):
     return found
 
 
-def _spoken_on():
+@lru_cache(maxsize=1)
+def spoken_on():
+    """What a spoken origin looks like. Read when first asked: hub.devices brings the database with it, which
+    the hooks, run anew for every tool call, do not need."""
     from .devices import SPOKEN_ON
 
     head, _, tail = SPOKEN_ON.partition("{host}")
     return re.compile(re.escape(head) + r"([\w-]+)" + re.escape(tail))
 
 
-SPOKEN_ON = _spoken_on()
-
-
 def host_of(origin):
     """The box a spoken turn came from, read off its origin; the lock host when it names none."""
-    found = SPOKEN_ON.match(" ".join(str(origin or "").split()))
+    found = spoken_on().match(" ".join(str(origin or "").split()))
     return found.group(1) if found else host()
 
 
@@ -172,7 +173,7 @@ def kind_of(origin):
     from .devices import KINDS
 
     text = " ".join(str(origin or "").split())
-    if text.startswith(KINDS["voice"]) or SPOKEN_ON.match(text):
+    if text.startswith(KINDS["voice"]) or spoken_on().match(text):
         return "voice"
     for desktop in (KINDS["desktop"], KINDS["launcher"]):
         if text.startswith(desktop):
@@ -253,6 +254,24 @@ def arm(conv, guard):
             pass
 
 
+def guard_key(conv, key="main"):
+    """Whose armed state a claude session reads: the conversation's own, or that of one turn beside it, so a
+    turn from an unlocked place never frees the tools of a locked one it runs beside."""
+    conv = str(conv or "main")
+    return conv if key == "main" else f"{conv}|{key}"
+
+
+def is_side(key):
+    return "|" in str(key or "")
+
+
+def arm_like(conv, other):
+    """Gives a turn started from inside another one the same limits as that one."""
+    state = armed(other)
+    arm(conv, Guard(kind=str(state.get("kind") or ""), screen=str(state.get("screen") or ""), restricted=bool(state.get("restricted")),
+                    origin=str(state.get("origin") or ""), host=str(state.get("host") or "")))
+
+
 def turn_path(conv, key="main"):
     """Where one claude session's current turn is described for its own MCP server. The main session
     of a conversation has key main; a side session running beside it has a key of its own, so a turn
@@ -294,12 +313,14 @@ def turn_message(path):
 
 
 def armed(conv):
-    """The armed state for a conversation; a missing file is unrestricted, a broken one restricted."""
+    """The armed state for a conversation or a turn beside it. A missing file is unrestricted for a
+    conversation and restricted for a turn beside one, whose file lives exactly as long as it runs; a
+    broken file is restricted."""
     path = state_path(conv)
     try:
         text = path.read_text()
     except FileNotFoundError:
-        return {"restricted": False}
+        return {"restricted": True, "screen": "unknown"} if is_side(conv) else {"restricted": False}
     except OSError:
         return {"restricted": True, "screen": "unknown"}
     try:
@@ -374,15 +395,19 @@ def hook_command(conv, root=None, python=None):
     python = python or sys.executable
     path = shlex.quote(str(state_path(conv)))
     full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.lockguard hook {shlex.quote(str(conv))}"
-    return (f"if [ ! -e {path} ] || grep -q '\"restricted\": false' {path}; then cat >/dev/null; exit 0; fi; {full} || exit 2")
+    free = f"grep -qs '\"restricted\": false' {path}" if is_side(conv) else f"[ ! -e {path} ] || grep -q '\"restricted\": false' {path}"
+    return (f"if {free}; then cat >/dev/null; exit 0; fi; {full} || exit 2")
 
 
 def hook_settings(conv):
-    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session."""
-    from . import character
+    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, with
+    the hub's other hooks behind it: guests, the Gmail connector, which is refused whatever the screen says
+    (hub/mailtools.py), and the rules of hub/rules.py. This list is the one place a further hook is added."""
+    from . import character, mailtools, rules, streamer
 
     return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv)]}})
+                                                character.hook_entry(conv), streamer.hook_entry(conv), mailtools.hook_entry(),
+                                                *rules.entries(conv)]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):

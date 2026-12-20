@@ -1,0 +1,14 @@
+{
+  "calm": {"tilt": 0, "blinks": true, "eyes": "calm", "brows": "calm", "mouths": "calm", "shut": true},
+  "raised-brow": {"tilt": 0, "blinks": true, "eyes": "raised-brow", "brows": "raised-brow", "mouths": "calm", "shut": true},
+  "listening": {"tilt": 0, "blinks": true, "eyes": "listening", "brows": "listening", "mouths": "calm", "shut": true},
+  "thinking": {"tilt": 0, "blinks": true, "eyes": "thinking", "brows": "thinking", "mouths": "thinking", "shut": true},
+  "knowing": {"tilt": 0, "blinks": true, "eyes": "knowing", "brows": "knowing", "mouths": "knowing", "shut": true},
+  "amused": {"tilt": 0, "blinks": false, "eyes": "amused", "brows": "amused", "mouths": "knowing", "shut": true},
+  "interested": {"tilt": 0, "blinks": true, "eyes": "interested", "brows": "interested", "mouths": "interested", "shut": false},
+  "eyes-closed": {"tilt": 0, "blinks": false, "eyes": "eyes-closed", "brows": "eyes-closed", "mouths": "calm", "shut": true},
+  "doubting": {"tilt": 0, "blinks": true, "eyes": "doubting", "brows": "doubting", "mouths": "thinking", "shut": true},
+  "displeased": {"tilt": 0, "blinks": true, "eyes": "displeased", "brows": "displeased", "mouths": "thinking", "shut": true},
+  "regret": {"tilt": 0, "blinks": false, "eyes": "regret", "brows": "regret", "mouths": "regret", "shut": true},
+  "surprised": {"tilt": 0, "blinks": true, "eyes": "surprised", "brows": "surprised", "mouths": "thinking", "shut": true}
+}

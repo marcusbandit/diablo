@@ -1,4 +1,5 @@
 import asyncio
+import random
 import sys
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, intro, personas
+from hub import answerwindow, db, intro, personas
 
 
 class Calls:
@@ -148,7 +149,6 @@ class TestAnswered(unittest.TestCase):
         self.assertTrue(g.repeats("Tokyo is on the east coast, on Tokyo Bay."))
         self.assertTrue(g.repeats("tokyo is on the east coast on tokyo bay"))
         self.assertFalse(g.repeats("It sits on the Pacific side of Honshu."))
-        self.assertIn("reply with exactly those words", g.note())
 
     def test_each_sentence_of_a_longer_intro_is_matched(self):
         calls = Calls()
@@ -189,36 +189,207 @@ class TestAnswered(unittest.TestCase):
         self.assertEqual(said, ["It sits on Tokyo Bay."])
 
 
-class TestWords(unittest.TestCase):
-    def test_tidy_keeps_one_plain_sentence(self):
-        self.assertEqual(intro.tidy('"Of course \u2014 adding it now."'), "Of course, adding it now.")
-        self.assertEqual(intro.tidy("**Certainly**, checking the build."), "Certainly, checking the build.")
-        self.assertEqual(intro.tidy("Shall I add it?"), "", "the intro never asks")
-        self.assertEqual(intro.tidy("   "), "")
-        long = "Of course, I will look into it. " + "And then much more " * 10
-        self.assertEqual(intro.tidy(long), "Of course, I will look into it.")
+NOW = 1_000_000.0
+
+
+def row(number, role, text, persona=None, ago=60, **meta):
+    return {"id": number, "ts": NOW - ago, "source": "voice", "role": role, "text": text,
+            "meta": {**({"persona": persona} if persona else {}), **meta}}
+
+
+def told(rows, persona=personas.MILIM, before=None, asked=None):
+    return intro.before_line(persona, asked, before, NOW, rows)
+
+
+def window(said="", question="Which voice do you want?", options=("Ado", "Mira")):
+    return answerwindow.Asked(question=question, said=said, persona=personas.DIABLO, options=list(options))
+
+
+def heard(kind, topic="other", kind_sure=0.95, topic_sure=0.95):
+    return {intro.KIND: kind, f"{intro.KIND}_confidence": kind_sure, intro.TOPIC: topic, f"{intro.TOPIC}_confidence": topic_sure, "ms": 200}
+
+
+class TestWhatJevReads(unittest.TestCase):
+    def test_the_question_she_just_asked_is_there(self):
+        rows = [row(1, "user", "Let us play the airport again.", personas.MILIM, ago=90),
+                row(2, "assistant", "You are at the gate and a loudspeaker speaks up. What is it telling you?", personas.MILIM, ago=40),
+                row(3, "user", "That the plane leaves soon, maybe?", personas.MILIM, ago=1)]
+        self.assertIn("What is it telling you?", told(rows, before=3))
+        self.assertNotIn("plane leaves soon", told(rows, before=3))
+
+    def test_a_reply_without_a_question_stays_here(self):
+        self.assertEqual(told([row(1, "assistant", "The fern is watered.", personas.MILIM)]), "")
+
+    def test_an_old_question_stays_here(self):
+        self.assertEqual(told([row(1, "assistant", "Did you water the plants?", personas.MILIM, ago=2500)]), "")
+
+    def test_the_other_ones_question_stays_here(self):
+        self.assertEqual(told([row(1, "assistant", "Shall I start the build?", personas.DIABLO)]), "")
+
+    def test_pushed_scheduled_and_withdrawn_lines_are_passed_over(self):
+        rows = [row(1, "assistant", "Shall I sort the garden log?", personas.DIABLO, ago=60),
+                row(2, "assistant", "Is the backup wanted?", personas.DIABLO, ago=30, pushed=True, kind="restart"),
+                {**row(3, "assistant", "Is the list ready?", personas.DIABLO, ago=20), "source": "schedule"},
+                row(4, "assistant", "Wrong one?", personas.DIABLO, ago=10, superseded_by=9)]
+        self.assertIn("Shall I sort the garden log?", told(rows, personas.DIABLO))
+
+    def test_a_long_reply_gives_only_its_end(self):
+        found = told([row(1, "assistant", "word " * 400 + "Shall I start it?", personas.MILIM)])
+        self.assertTrue(found.endswith('Shall I start it?"'))
+        self.assertLess(len(found), intro.LAST_CHARS + 80)
+
+    def test_links_and_markdown_are_left_out(self):
+        found = told([row(1, "assistant", "See **[the page](https://example.com/a?b=c)**. Shall I?", personas.MILIM)])
+        self.assertIn("See the page. Shall I?", found)
+        self.assertNotIn("example.com", found)
+
+    def test_a_question_asked_aloud_is_the_one_he_answers(self):
+        self.assertIn("Which voice do you want?", told([], asked=window()))
+
+    def test_the_two_questions_are_choices_with_a_way_out(self):
+        asked = intro.questions()
+        self.assertEqual(set(asked), {intro.KIND, intro.TOPIC})
+        self.assertIn(intro.CHAT, asked[intro.KIND]["criteria"])
+        self.assertIn(intro.OTHER, asked[intro.TOPIC]["criteria"])
+
+    def test_a_database_that_fails_still_asks(self):
+        with mock.patch.object(intro.db, "get_messages", side_effect=RuntimeError("locked")), \
+                mock.patch.object(intro.jev, "choose", return_value=heard("order")) as asked:
+            self.assertEqual(intro.ask("Check the mail.", personas.DIABLO)[intro.KIND], "order")
+        self.assertIn("Check the mail.", asked.call_args.args[0])
+
+
+class TestCompose(unittest.TestCase):
+    def setUp(self):
+        intro._recent.clear()
+
+    def line(self, text, answer, persona=personas.MILIM, asked=None, seed=1):
+        return intro.compose(text, persona, answer, asked, random.Random(seed))
+
+    def test_work_gets_a_line_about_its_subject(self):
+        lines = intro.LINES[personas.MILIM]
+        self.assertIn(self.line("Remind me to water the fern at nine", heard("order", "reminder")), lines["order"]["reminder"])
+        self.assertIn(self.line("Is it going to rain this afternoon", heard("lookup", "weather")), lines["lookup"]["weather"])
+
+    def test_an_answer_small_talk_and_a_plain_fact_are_silent(self):
+        for kind in ("answer", "chat", "fact"):
+            self.assertEqual(self.line("It means a small cat", heard(kind)), intro.SILENT, kind)
+
+    def test_unsure_unknown_or_nothing_is_no_line(self):
+        for answer in (None, {}, heard("order", kind_sure=0.2), heard("nonsense")):
+            self.assertEqual(self.line("Turn it up a little please", answer), "")
+
+    def test_an_unsure_subject_and_a_few_words_name_none(self):
+        plain = intro.LINES[personas.MILIM]["order"]["other"]
+        self.assertIn(self.line("Put that thing on the other thing", heard("order", "lights", topic_sure=0.4)), plain)
+        self.assertIn(self.line("Yes, please.", heard("order", "calendar")), plain)
+
+    def test_a_subject_with_no_line_of_its_kind_gets_the_plain_one(self):
+        self.assertIn(self.line("What did I ask you to remind me of", heard("lookup", "reminder")), intro.LINES[personas.MILIM]["lookup"]["other"])
+
+    def test_a_pick_is_named_when_one_option_was_heard(self):
+        self.assertIn("Ado", self.line("I like the auto better.", heard("pick"), asked=window()))
+        self.assertIn(self.line("The second one I think", heard("pick"), asked=window()), intro.LINES[personas.MILIM]["pick"])
+
+    def test_a_question_back_in_the_answer_window_is_silent(self):
+        self.assertEqual(self.line("What is the difference between them", heard("lookup"), asked=window()), intro.SILENT)
+
+    def test_the_same_line_is_not_said_twice_in_a_row(self):
+        said = [self.line("Remind me to water the fern", heard("order", "reminder"), seed=n) for n in range(4)]
+        self.assertEqual(len(set(said)), 4)
 
     def test_sir_stays_rare_and_milim_never_says_it(self):
-        self.assertIn(intro.SIR, intro.prompt("add it", personas.DIABLO, sir=True))
-        self.assertIn(intro.NO_SIR, intro.prompt("add it", personas.DIABLO, sir=False))
-        self.assertNotIn("sir in this line", intro.prompt("add it", personas.MILIM, sir=True))
-        self.assertLess(intro.SIR_SHARE, 0.5)
+        lines = [self.line("Remind me to water the fern", heard("order", "reminder"), personas.DIABLO, seed=n) for n in range(200)]
+        called = sum(line.endswith(", sir.") for line in lines)
+        self.assertTrue(20 <= called <= 80, called)
+        self.assertFalse(any("sir" in self.line("Remind me to water the fern", heard("order", "reminder"), seed=n).lower().split() for n in range(50)))
 
-    def test_the_prompts_carry_the_voice_rules(self):
-        for persona in personas.PERSONAS:
-            system = intro.quick(persona).system
-            for rule in ("No em dashes or en dashes", "kana or kanji, never romaji", "you answer outright",
-                         "Never say you will check such a question", "never guess", "never state a fact, a number or a result",
-                         "twelve words at most"):
-                self.assertIn(rule, system)
-            self.assertNotIn("\u2014", system)
-            self.assertNotIn("\u2013", system)
-        self.assertEqual(intro.quick(personas.DIABLO).model, "claude-haiku-5-5")
-        self.assertEqual(intro.quick(personas.DIABLO).effort, "medium")
 
-    def test_a_failed_model_call_is_an_empty_line(self):
-        with mock.patch.object(intro, "quick", return_value=mock.Mock(ask=mock.AsyncMock(side_effect=RuntimeError("x")))):
-            self.assertEqual(asyncio.run(intro.write("add it", personas.DIABLO)), "")
+class TestLines(unittest.TestCase):
+    def test_every_subject_has_lines_for_both(self):
+        self.assertEqual(set(intro.LINES), set(personas.PERSONAS))
+        for persona, mine in intro.LINES.items():
+            self.assertEqual(set(mine["order"]) | set(mine["lookup"]), set(intro.TOPICS), persona)
+            self.assertTrue(intro.OTHER in mine["order"] and intro.OTHER in mine["lookup"])
+            self.assertTrue(all("{name}" in line for line in mine["pick_named"]))
+
+    def test_the_lines_follow_the_voice_rules(self):
+        for persona, mine in intro.LINES.items():
+            lines = [line for kind in ("order", "lookup") for each in mine[kind].values() for line in each] + mine["pick"] + mine["pick_named"]
+            self.assertEqual(len(lines), len(set(lines)), persona)
+            for line in lines:
+                self.assertTrue(line.endswith(".") and len(line.split()) <= 12, line)
+                self.assertNotRegex(line, "[\u2013\u2014?!]|\\bsir\\b", line)
+
+
+class TestAsking(unittest.TestCase):
+    def run_gate(self, use):
+        calls = Calls()
+
+        async def run():
+            g = intro.Gate("look into the build please", personas.MILIM, calls.say, calls.on_brain, beat=True, budget=0.5).start()
+            use(g)
+            await g.open()
+            await g.settle()
+            await asyncio.sleep(0)
+            return g
+
+        return calls, asyncio.run(run())
+
+    def test_the_turns_own_call_says_what_to_say(self):
+        calls, g = self.run_gate(lambda g: g.heard(heard("lookup", "code")))
+        self.assertEqual(g.state, "spoken")
+        self.assertIn(calls.said[0], intro.LINES[personas.MILIM]["lookup"]["code"])
+
+    def test_no_answer_gives_the_beat(self):
+        calls, g = self.run_gate(lambda g: g.heard(None))
+        self.assertEqual((g.state, calls.said), ("dropped", []))
+        self.assertEqual([beat for beat, _ in calls.brain], [False, True])
+
+    def test_a_turn_that_asks_nothing_itself_asks_here(self):
+        with mock.patch.object(intro.jev, "choose", return_value=heard("order", "code")) as asked:
+            calls, g = self.run_gate(lambda g: g.ask())
+        self.assertEqual((g.state, len(calls.said), asked.call_count), ("spoken", 1, 1))
+
+    def test_a_failed_call_gives_the_beat(self):
+        with mock.patch.object(intro.jev, "choose", side_effect=RuntimeError("down")):
+            calls, g = self.run_gate(lambda g: g.ask())
+        self.assertEqual((g.state, calls.said), ("dropped", []))
+
+
+class TestSilence(unittest.TestCase):
+    def silent(self, beat=True):
+        calls = Calls()
+
+        async def run():
+            g = gate(calls, line=intro.SILENT, beat=beat).start()
+            await g.open()
+            await g.settle()
+            await asyncio.sleep(0)
+            return g
+
+        return calls, asyncio.run(run())
+
+    def test_a_silent_gate_says_nothing_and_plays_no_beat(self):
+        calls, g = self.silent()
+        self.assertEqual((g.state, g.said, calls.said), ("silent", "", []))
+        self.assertEqual([beat for beat, _ in calls.brain], [False, False])
+        self.assertEqual(g.timing()["intro_state"], "silent")
+        self.assertIn("first thing he hears", g.note())
+        self.assertFalse(g.repeats("SILENT"))
+
+    def test_the_brain_goes_on_from_a_line_said_and_corrects_one_that_misread_him(self):
+        calls = Calls()
+
+        async def run():
+            g = gate(calls).start()
+            await g.open()
+            await g.settle()
+            return g.note()
+
+        note = asyncio.run(run())
+        self.assertIn("the rest of that same thought", note)
+        self.assertIn("if it misread him", note)
 
 
 class TestSettings(unittest.TestCase):

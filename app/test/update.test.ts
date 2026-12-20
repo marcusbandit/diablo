@@ -13,6 +13,7 @@ const release = (version: string): AppRelease => ({
   notes: "",
   published: null,
   apk: { name: `app-${version}.apk`, size: 4 },
+  changes: [],
 });
 
 function setup(opts: { answer?: { release: AppRelease | null } | null; archive?: Archive | null; canInstall?: boolean; download?: () => Promise<string> } = {}) {

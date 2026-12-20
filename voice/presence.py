@@ -3,7 +3,8 @@
 The orb reads ~/.local/state/diablo/presence.json and his state from ears.json; this module
 writes the cards. A card is {id, kind, title, big, lines, at, ttl}: a short title, one big
 figure, and a few lines, gone after ttl seconds or a click. A reply card also carries `persona`,
-who says it, and its title is that persona's name.
+who says it, and its title is that persona's name, and `visuals`, the pictures and objects its turn shows
+(voice/visuals.py).
 """
 
 import json
@@ -23,11 +24,16 @@ TTL_S = 10.0
 _lock = threading.Lock()
 
 
-def _read():
+def _body():
     try:
-        cards = json.loads(FILE.read_text()).get("cards") or []
-    except (OSError, ValueError, AttributeError):
-        return []
+        body = json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _read():
+    cards = _body().get("cards") or []
     now = time.time()
     return [c for c in cards if isinstance(c, dict) and now < float(c.get("at") or 0) + float(c.get("ttl") or TTL_S)]
 
@@ -42,11 +48,11 @@ def _file_lock():
     return handle
 
 
-def _write(cards):
+def _write(cards, **more):
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         tmp = FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"cards": cards}))
+        tmp.write_text(json.dumps({**_body(), **more, "cards": cards}))
         tmp.replace(FILE)
     except OSError:
         pass
@@ -64,12 +70,16 @@ def kept(cards):
     return [c for c in cards if id(c) in keep]
 
 
-def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None):
+def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id=None, voiced=False, persona=None,
+         message=None, turn=None):
     """Puts a card beside the orb. Returns its id. With `video` (a file path) the card plays
     it once and offers copy, save and open. With card_id of a card still up, that card grows
     in place instead of a new one joining it, unless `persona` says someone else is speaking now:
     then the new words get a card of their own. A `voiced` card is about to be spoken: it shows
-    nothing until his first line is heard, then each line as he says it (voice/captions.py)."""
+    nothing until his first line is heard, then each line as he says it (voice/captions.py).
+    `message` is the id of the chat message being read aloud: the chat it is read from follows the
+    card, and the orb leaves it out. `turn` is the client id of the line it answers: what that turn
+    shows beside its words (attach) goes on the card, whichever comes first."""
     card = {"id": card_id or uuid.uuid4().hex[:10], "kind": kind, "title": str(title or "")[:60], "big": str(big or "")[:24],
             "lines": [str(line) for line in lines if str(line).strip()][:6], "at": time.time(), "ttl": float(ttl)}
     if video:
@@ -78,16 +88,28 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
         card["voiced"] = True
     if persona:
         card["persona"] = persona
+    if message:
+        card["message"] = str(message)
+    if turn:
+        card["turn"] = str(turn)
     with _lock, _file_lock():
+        if turn and _turns.get(str(turn)):
+            card["visuals"] = _turns[str(turn)]
+            card["ttl"] = max(card["ttl"], VISUAL_TTL_S)
         cards = _read()
         at = next((i for i, c in enumerate(cards) if c.get("id") == card["id"]), None)
         if at is not None and (cards[at].get("persona") or None) != (persona or None):
             card["id"], at = uuid.uuid4().hex[:10], None
         if at is None:
+            if card.get("visuals"):
+                for other in cards:
+                    if other.get("turn") == card["turn"]:
+                        other.pop("visuals", None)
             cards = kept(cards + [card])
         else:
             old = cards[at]
             card.update({k: old[k] for k in _SPOKEN_KEYS if k in old})
+            card.update({k: old[k] for k in ("visuals", "turn") if k in old and k not in card})
             began = float(old.get("at") or card["at"])
             ends = max(began + float(old.get("ttl") or 0), card["at"] + card["ttl"])
             card["at"], card["ttl"] = began, round(ends - began, 3)
@@ -99,6 +121,30 @@ def show(title="", big="", lines=(), kind="text", ttl=TTL_S, video=None, card_id
 
 
 _voiced = {"id": None, "at": 0.0, "taken": None}
+VISUAL_TTL_S = 20.0
+TURNS_KEPT = 20
+_turns = {}
+
+
+def attach(turn, visuals, now=None):
+    """What a turn shows beside its words (voice/visuals.py ready()), on its newest reply card: the card up for
+    that turn gets them now, one put up later takes them over as it comes. A card with pictures stays at least
+    VISUAL_TTL_S from now. True when a card on screen took them."""
+    if not turn or not visuals:
+        return False
+    now = time.time() if now is None else now
+    with _lock, _file_lock():
+        _turns[str(turn)] = list(visuals)
+        while len(_turns) > TURNS_KEPT:
+            _turns.pop(next(iter(_turns)))
+        cards = _read()
+        card = next((c for c in reversed(cards) if c.get("turn") == str(turn)), None)
+        if card is None:
+            return False
+        card["visuals"] = list(visuals)
+        _hold_until(card, now + VISUAL_TTL_S)
+        _write(cards)
+    return True
 
 
 def _words(text):
@@ -156,10 +202,12 @@ def _hold_until(card, until):
     card["ttl"] = round(max(float(card.get("ttl") or TTL_S), until - float(card.get("at") or until)), 3)
 
 
-def add_said(card_id, said, linger=8.0):
-    """Lines of the card heard aloud, each {text, at, words}: the card stays up until a little
-    after the last of them."""
+def add_said(card_id, said, linger=8.0, voice=None):
+    """Lines of the card heard aloud, each {text, at, words, cues?}: the card stays up until a little
+    after the last of them. voice is who said them, {engine, model, dropped}."""
     def change(card):
+        if voice:
+            card["voice"] = dict(voice, dropped=bool(voice.get("dropped") or (card.get("voice") or {}).get("dropped")))
         card["said"] = (card.get("said") or []) + said
         card["voiced"] = True
         card["spoken"] = "speaking"
@@ -185,35 +233,88 @@ def end_said(card_id, spoke=True, linger=8.0, now=None):
     return _change(card_id, change)
 
 
-def clear(kind="reply"):
-    """Takes his cards of one kind off the screen at once: he was sent away."""
+def clear(kind="reply", persona=None):
+    """Takes his cards of one kind off the screen at once, or only that persona's: they were sent away."""
     with _lock, _file_lock():
-        _write([c for c in _read() if c.get("kind") != kind])
+        more = {}
+        if kind == "reply":
+            away = dict(_body().get("away") or {})
+            away.update({who: time.time() for who in ([persona] if persona else personas.PERSONAS)})
+            more["away"] = away
+        _write([c for c in _read() if c.get("kind") != kind
+                or persona is not None and (personas.valid(c.get("persona")) or personas.DIABLO) != persona], **more)
 
 
-PRACTICE_TTL_S = 90.0
+PRACTICE_TTL_S = 600.0
+PRACTICE_TITLE = "Japanese"
+# What the hub may send with the question beyond what the card always shows (#825): how each question of the session
+# went, how many it has, and the language practised. The card asks the hub itself for any that are missing.
+_PASSED = ("results", "size", "language")
+
+
+def cut_words(line):
+    """A line as the words it is said in, each with the spaces after it, so the card's big line breaks only between
+    them: Japanese is cut by the reader (voice/morae.py, cut), any other text at its spaces. Joined they are the line;
+    [] when the line cannot be cut, and then it wraps as before."""
+    line = str(line or "")
+    if not line.strip():
+        return []
+    try:
+        from voice import morae
+
+        found = [written for written, _ in morae.cut(line)]
+    except Exception:
+        return []
+    out, at = [], 0
+    for written in found:
+        start = line.find(written, at)
+        if start < 0:
+            return []
+        if out:
+            out[-1] += line[at:start]
+            out.append(written)
+        else:
+            out.append(line[:start] + written)
+        at = start + len(written)
+    if out:
+        out[-1] += line[at:]
+    return out if "".join(out) == line else []
 
 
 def show_practice(item, was=None, persona=None):
-    """The one card of a Japanese practice session (voice/practice.py): the question that is open, and
-    the line he answered before it. It stays in place from question to question and goes when practice
-    waits or ends, when item is None."""
+    """The one card of a language practice session (voice/practice.py): the question that is open with what he last said
+    to it, and the line he answered before it with his words, how it went, and its reading and meaning. It stays in place
+    from question to question and goes when practice waits or ends, when item is None. The big line comes with the
+    words it is cut into (`parts`), and the card is titled with the language when the hub names it."""
     if not item:
         clear("practice")
         return
-    say = item.get("kind") == "say"
+    say, question = item.get("kind") == "say", str(item.get("question") or "")
+    if say and item.get("line") and item["line"] in question:
+        question = ""
+    ask = "" if say else str(item.get("line") or "")
+    parts = cut_words(ask) if ask else []
+    language = item.get("language") if isinstance(item.get("language"), dict) else None
     with _lock, _file_lock():
         cards = _read()
         old = next((c for c in cards if c.get("kind") == "practice"), None)
-        card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice", "title": "Japanese", "big": "", "lines": [],
-                "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"),
-                "practice": {"ask": "" if say else item.get("line", ""), "say": item.get("meaning", "") if say else "",
-                             "right": item.get("right", 0), "missed": item.get("missed", 0),
-                             "was": was or ((old or {}).get("practice") or {}).get("was")}}
+        shown = {"id": item.get("id", ""), "question": question,
+                 "ask": ask, "say": item.get("meaning", "") if say else "",
+                 "colour": item.get("colour", ""), "word": "" if say else item.get("word", ""),
+                 "pitch": None if say else item.get("pitch"), "right": item.get("right", 0), "missed": item.get("missed", 0),
+                 "last": item.get("last"), "tone": item.get("tone"), "was": was or ((old or {}).get("practice") or {}).get("was")}
+        if parts:
+            shown["parts"] = parts
+        shown.update({key: item[key] for key in _PASSED if item.get(key) is not None})
+        if language is None:
+            shown.pop("language", None)
+        card = {"id": old["id"] if old else uuid.uuid4().hex[:10], "kind": "practice",
+                "title": str((language or {}).get("name") or PRACTICE_TITLE), "big": "", "lines": [],
+                "at": time.time(), "ttl": PRACTICE_TTL_S, "persona": persona or item.get("persona"), "practice": shown}
         _write(kept([c for c in cards if c.get("kind") not in ("practice", "reply")] + [card]))
 
 
-def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None):
+def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None, message=None, turn=None):
     """What he says, to read as well: a card that stays about as long as it takes to say, headed
     with the name of the persona saying it (Diablo when none is named). With card_id the reply
     already on screen grows instead of a second card appearing, as long as the same persona is
@@ -225,4 +326,4 @@ def show_reply(words, ttl=None, card_id=None, voiced=False, persona=None):
     persona = personas.valid(persona) or personas.DIABLO
     seconds = ttl if ttl is not None else max(TTL_S, len(words) / 14 + 6)
     return show(personas.name(persona), "", [words], kind="reply", ttl=seconds, card_id=card_id, voiced=voiced,
-                persona=persona)
+                persona=persona, message=message, turn=turn)

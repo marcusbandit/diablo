@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import mcp_server, server
+from hub import mcp_server, onscreen, server
 from tests.test_hub_api import HEADERS, ApiCase
 
 _spec = importlib.util.spec_from_file_location("presence_busy", Path(__file__).resolve().parent.parent / "presence" / "busy.py")
@@ -70,6 +70,24 @@ class TestEndpoint(ApiCase):
             {"title": "A", "items": [{"text": "Socks", "done": False}]},
             {"title": "C", "items": [{"text": "0", "done": False}, {"text": "x", "done": False}]},
         ])
+
+    def test_colours_go_out_by_name_and_unknown_ones_are_left_to_the_desktop(self):
+        body = {"color": "Orange", "sections": [{"title": "A", "color": "green", "items": ["x"]}, {"title": "B", "color": "#ff0000", "items": ["y"]}]}
+        with mock.patch.object(server, "publish") as published:
+            self.assertEqual(self.client.post("/v1/screen", headers=HEADERS, json=body).status_code, 200)
+        card = published.call_args.args[0]["card"]
+        self.assertEqual((card["color"], card["sections"][0]["color"]), ("orange", "green"))
+        self.assertNotIn("color", card["sections"][1])
+
+    def test_the_colours_he_can_name_are_the_ones_the_desktop_has(self):
+        import re
+
+        style = (Path(__file__).resolve().parents[1] / "presence" / "Style.qml").read_text()
+        order = re.search(r"accentOrder: \[([^\]]*)\]", style).group(1)
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', order)), onscreen.COLORS)
+        tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")["inputSchema"]["properties"]
+        self.assertEqual(tool["color"]["enum"], list(onscreen.COLORS))
+        self.assertEqual(tool["sections"]["items"]["properties"]["color"]["enum"], list(onscreen.COLORS))
 
     def test_a_list_and_a_page_together_are_refused(self):
         body = {"sections": [{"items": ["a"]}], "html": "<p>a</p>"}
@@ -195,6 +213,13 @@ class TestDesktopSide(unittest.TestCase):
         self.assertEqual(self.read("onscreen.json"), {"indicator": True, "items": [{"id": 3, "kind": "card"}], "at": 5})
         self.assertFalse(busy.keep_onscreen("nope"))
 
+    def test_where_the_hub_docks_him_is_kept_for_the_shell(self):
+        dock = {"mode": "dock", "x": 1.0, "y": 0.0, "anchor": "top-right", "at": 7.5}
+        self.assertTrue(busy.keep_onscreen({"indicator": False, "items": [], "dock": dock}, now=5))
+        self.assertEqual(self.read("onscreen.json")["dock"], {"mode": "dock", "x": 1.0, "y": 0.0, "at": 7.5})
+        busy.keep_onscreen({"indicator": False, "items": [], "dock": {"mode": "sideways"}}, now=6)
+        self.assertNotIn("dock", self.read("onscreen.json"))
+
     def test_expired_cards_are_dropped(self):
         busy.show({"card": {"id": "old", "ttl": 5}, "size": "small"}, now=1000)
         busy.show({"card": {"id": "new", "ttl": 5}, "size": "small"}, now=2000)
@@ -297,9 +322,9 @@ class TestTool(unittest.TestCase):
     def test_the_charter_says_when_to_open_settings(self):
         from hub import charter
 
-        self.assertIn("open_settings with page voice", charter.CHARTER)
-        self.assertIn("open_settings with page history", charter.CHARTER)
-        self.assertIn("open_settings with page tasks", charter.CHARTER)
+        self.assertIn("open_settings with page voice", charter.whole())
+        self.assertIn("open_settings with page history", charter.whole())
+        self.assertIn("open_settings with page tasks", charter.whole())
 
 
 class TestHubPair(unittest.TestCase):

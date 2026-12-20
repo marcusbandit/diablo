@@ -11,6 +11,12 @@ import Quickshell.Wayland
 ShellRoot {
     id: root
 
+    Heads {
+        id: heads
+
+        facesDir: `${root.repo}/assets/faces`
+    }
+
     readonly property int limit: 400
     readonly property string configDir: (Quickshell.env("XDG_CONFIG_HOME") || `${Quickshell.env("HOME")}/.config`) + "/diablo"
     readonly property string repo: `${Quickshell.shellDir}/..`
@@ -209,12 +215,13 @@ ShellRoot {
 
                 Orb {
                     anchors.centerIn: parent
-                    scale: 2.6
+                    scale: 1.9
                     style: theme
                     mood: root.mood
                     mouthTrack: root.track
                     mouthDelay: root.delay / 1000
                     facesDir: `${root.repo}/assets/faces`
+                    heads: heads.all
                 }
             }
 

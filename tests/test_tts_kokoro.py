@@ -89,7 +89,7 @@ class TestOrder(unittest.TestCase):
         s.persona = personas.MILIM
         s._cloud_wav = mock.Mock(return_value=None)
         s._fetch("Lights on!", personas.voiced(CFG, personas.MILIM))
-        self.assertEqual(engine.said, [("Lights on!", "af_heart")])
+        self.assertEqual(engine.said, [("Lights on.", "af_heart")])
 
     def test_the_local_voices_are_settings(self):
         engine = FakeEngine()
@@ -195,6 +195,26 @@ class TestWords(unittest.TestCase):
             ("(", 0.5, ""), ("twice", 0.6, ""), (")", 0.7, " "), ("to", 0.8, " "), ("me", 0.9, ""), (".", 1.0, ""))]
         words = [w for w, _, _ in kokoro._words(tokens, 0.0)]
         self.assertEqual(words, 'He said "yes" (twice) to me.'.split())
+
+
+class TestKokoroIdle(unittest.TestCase):
+    def test_reaper_skips_unloaded_and_inflight_then_exits_when_idle(self):
+        from voice import kokoro_server
+
+        clock = Clock()
+        eng = SimpleNamespace(ready=False)
+        activity = kokoro_server.Activity(engine=eng, idle=300.0, clock=clock)
+        exited = []
+        self.assertFalse(activity.reap(then=lambda: exited.append(True)))
+        activity.enter()
+        eng.ready = True
+        clock.now += 500.0
+        self.assertFalse(activity.reap(then=lambda: exited.append(True)))
+        activity.leave()
+        self.assertFalse(activity.reap(then=lambda: exited.append(True)))
+        clock.now += 300.0
+        self.assertTrue(activity.reap(then=lambda: exited.append(True)))
+        self.assertEqual(exited, [True])
 
 
 if __name__ == "__main__":

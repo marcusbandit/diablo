@@ -7,22 +7,22 @@ subject that picks a tier. About 100 microseconds a turn.
     features(text) -> SUBJECT_TREE -> subject -> DECISION_TREES[subject] -> Decision(tier, reason)
 
 Tiers map to a claude model and effort through settings (route.tier.<name> =
-"model|effort"), so a cheap "turn off the lights" runs on haiku and "prove this
-theorem" on opus, all inside the one warm session (brains switches the model
+"model|effort"). Every tier runs on Opus, at medium effort but for the deep one, so the tier
+decides how hard it thinks and whether work goes to the background, all inside the one warm session (brains switches the model
 with a control request, no respawn).
 
 Precedence in route():
 1. Explicit phrases ("think hard", "use opus", "ultrathink", Danish too) win and
    skip the ceiling.
 2. A short follow-up ("yes do it") inherits the conversation's last tier for 15
-   minutes, so the build that was just discussed is not done on haiku.
+   minutes, so the build that was just discussed keeps its tier.
 3. The tree tier, capped at route.max_tier (default chat) and floored at
    route.min_tier (default none).
 
 A line said aloud at his desk then runs on route.spoken_quick (default
-"claude-haiku-5-5|medium"), so its first word streams at once: xhigh thought for 8 s on a
+"claude-opus-5-5|medium"), so its first word streams at once: xhigh thought for 8 s on a
 median spoken turn before it said anything. Only a line that has to think first
-(spoken_thinks()) runs on route.spoken (default "claude-haiku-5-5|xhigh"): one that hands work
+(spoken_thinks()) runs on route.spoken (default "claude-opus-5-5|medium"): one that hands work
 to a T3 thread, or work at route.spoken_think_tier (default chat) or above, such as build work,
 mail across several steps or a proof. Thinking cannot be switched off on these models (the claude
 CLI says so and ignores --thinking disabled), so effort is the lever. Off for route.spoken keeps
@@ -49,14 +49,14 @@ from . import settings
 
 TIERS = ("fast", "voice", "standard", "chat", "deep")
 TIER_DEFAULTS = {
-    "fast": "claude-haiku-5-5|medium",
+    "fast": "claude-opus-5-5|medium",
     "voice": "claude-opus-5-5|medium",
     "standard": "claude-opus-5-5|medium",
     "chat": "claude-opus-5-5|medium",
     "deep": "claude-opus-5-5|high",
 }
-SPOKEN_DEFAULT = "claude-haiku-5-5|xhigh"
-SPOKEN_QUICK_DEFAULT = "claude-haiku-5-5|medium"
+SPOKEN_DEFAULT = "claude-opus-5-5|medium"
+SPOKEN_QUICK_DEFAULT = "claude-opus-5-5|medium"
 QUICK_WORDS = 12
 SPOKEN_THINK_TIER = "chat"
 STICKY_SECONDS = 900
@@ -494,20 +494,20 @@ SUBJECT_TREE = split("subject", [
 DECISION_TREES = {
     "smalltalk": split("smalltalk", [
         ("images", go("voice", "a picture with a greeting: look at it properly")),
-    ], else_=go("fast", "chit-chat: haiku is enough")),
+    ], else_=go("fast", "chit-chat")),
     "home_control": split("home_control", [
         ("multi_step or question or words > 14", go("voice", "several device steps or a device question")),
-    ], else_=go("fast", "single device command: haiku")),
+    ], else_=go("fast", "single device command")),
     "info_lookup": split("info_lookup", [
         ("depth or words > 25", go("standard", "longer explanation")),
         (f"words > {QUICK_WORDS} or build or dev or multi_step", go("voice", "a lookup with more to it")),
-    ], else_=go("fast", "quick question: haiku is enough")),
+    ], else_=go("fast", "quick question")),
     "reminder_schedule": split("reminder_schedule", [
         ("multi_step and words > 25", go("standard", "long multi-part scheduling")),
     ], else_=go("voice", "file the reminder")),
     "mail_calendar": split("mail_calendar", [
         ("build or multi_step or words > 25", go("chat", "draft or sort mail across several steps: opus medium")),
-    ], else_=go("standard", "mail/calendar lookup with the connectors")),
+    ], else_=go("standard", "mail lookup with the mail tools, calendar and Drive with the connectors")),
     "study_math": split("study_math", [
         ("arithmetic and words <= 14 and not math and not hard_math", go("voice", "plain arithmetic")),
         ("hard_math or depth or words > 30", go("chat", "proof/derivation or a long problem: opus medium")),
@@ -794,6 +794,14 @@ def desktop_action(answer, text, desktop):
         act["did"] = MEDIA_SAID[action].format(player.split(".")[0] if act.get("player") else "the player")
         return act
     if action in KEY_SAID:
+        if action == "fullscreen":
+            low_text = str(text or "").lower()
+            if re.search(r"\b(?:window|browser|app|application)\b", low_text):
+                act["target"] = "window"
+            elif re.search(r"\b(?:video|player|stream|clip)\b", low_text):
+                act["target"] = "video"
+            else:
+                act["target"] = "auto"
         act["did"] = KEY_SAID[action]
         return act
     if action == "open_thread":

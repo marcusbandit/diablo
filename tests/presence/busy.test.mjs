@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/busy.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const busy = new Function(`${source}; return { isBusy, liveLine, ago, needsCount, moons, RECEIPT_MS };`)();
+const busy = new Function(`${source}; return { isBusy, liveLine, ago, needsCount, moons, pillText, RECEIPT_MS };`)();
 
 const anibeam = { id: "thread-1", state: "working", title: "Split the app core into modules" };
 
@@ -54,4 +54,30 @@ test("a finished task card in the feed is never a moon", () => {
     const turn = { words: "thinking", origin: "voice", since: 1 };
     const moons = busy.moons([turn], [anibeam, { id: "d", state: "done" }, { id: "f", state: "failed" }], false);
     assert.deepEqual(moons.map(m => m.id), ["turn:voice:1", "task:thread-1"]);
+});
+
+const pill = s => busy.pillText({ mood: "asleep", moment: "", dictating: false, control: false, step: "", busy: false, ...s });
+
+test("listening and speaking show on his face, with no pill", () => {
+    for (const mood of ["listening", "waking", "speaking"]) {
+        assert.equal(pill({ mood }), "");
+        assert.equal(pill({ mood, busy: true }), "");
+    }
+    assert.equal(pill({}), "");
+});
+
+test("thinking and working have a pill", () => {
+    assert.equal(pill({ mood: "thinking" }), "thinking");
+    assert.equal(pill({ mood: "thinking", step: "transcribing" }), "transcribing");
+    assert.equal(pill({ busy: true }), "working");
+});
+
+test("what nothing else spells out keeps its pill", () => {
+    assert.equal(pill({ moment: "sorry", mood: "speaking" }), "sorry");
+    assert.equal(pill({ dictating: true, mood: "listening" }), "dictating");
+    assert.equal(pill({ control: true, mood: "listening" }), "speech control");
+    assert.equal(pill({ control: true }), "speech control");
+    assert.equal(pill({ control: true, mood: "speaking" }), "");
+    assert.equal(pill({ mood: "off" }), "off");
+    assert.equal(pill({ mood: "untrained" }), "trouble");
 });

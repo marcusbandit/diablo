@@ -19,6 +19,7 @@ which already holds the conversation, so it takes no conversation lock.
 """
 
 import asyncio
+import functools
 import json
 import logging
 import re
@@ -145,11 +146,15 @@ def mine(persona, entries=None):
     return [t for t in (talks() if entries is None else entries) if persona in (t.get("from"), t.get("to"))]
 
 
-def lines(persona, now=None, entries=None, most=SHOWN, within=SHOWN_S):
+def recent(persona, now=None, entries=None, most=SHOWN, within=SHOWN_S):
     """The newest talks the persona was part of, oldest first, for her bracket: [] when none."""
     now = time.time() if now is None else now
-    found = [t for t in mine(persona, entries) if now - float(t.get("at") or 0) <= within][-most:]
-    return [line(t, persona, now) for t in found]
+    return [t for t in mine(persona, entries) if now - float(t.get("at") or 0) <= within][-most:]
+
+
+def lines(persona, now=None, entries=None):
+    now = time.time() if now is None else now
+    return [line(t, persona, now) for t in recent(persona, now, entries)]
 
 
 def head(persona):
@@ -180,7 +185,7 @@ def search(query, persona, limit=4, now=None, entries=None):
     return [line(t, persona, now) for t in found[:limit]]
 
 
-async def brain_turn(conv, caller, callee, text):
+async def brain_turn(conv, caller, callee, text, under=None):
     """The other persona's reply, from a fork of her own session: (text, error)."""
     from . import brains
 
@@ -191,11 +196,11 @@ async def brain_turn(conv, caller, callee, text):
     note = NOTE.format(caller=personas.name(caller), him=him, tool=tool_for(callee))
     notes = [note] + ([head(callee)] + lines(callee) if lines(callee) else [])
     message = brains.prefix(origin, notes) + "\n" + text
-    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee)
+    turn = await brains.run_side(conv, message, None, None, origin=origin, persona=callee, under=under, recap=text)
     return turn.text or "", turn.error or ""
 
 
-async def exchange(conv, caller, text, turn="", run=None, now=None):
+async def exchange(conv, caller, text, turn="", run=None, now=None, under=None):
     """One message from a persona to the other and the other's reply. Returns {"reply", "from"} on
     an answer, {"refused"} when a loop guard said no, {"error"} when the other one could not answer."""
     caller = personas.valid(caller)
@@ -210,7 +215,7 @@ async def exchange(conv, caller, text, turn="", run=None, now=None):
         logger.info("%s to %s refused: %s", caller, personas.other(caller), refused)
         return {"refused": refused}
     callee = personas.other(caller)
-    run = run or brain_turn
+    run = run or functools.partial(brain_turn, under=under)
     reply, error = "", ""
     try:
         reply, error = await asyncio.wait_for(run(conv, caller, callee, text), timeout=TIMEOUT_S)
