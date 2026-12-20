@@ -20,7 +20,7 @@ from . import cues, owner, personas
 log = logging.getLogger("diablo.feelings")
 
 PLAIN = "plain"
-FEELINGS = owner.fill_all({
+FEELINGS = {
     "plain": "a bare fact with no feeling in it at all",
     "friendly": "warm and easy: a greeting, thanks, small talk, helpful everyday news",
     "happy": "cheerful: something nice happened or is about to",
@@ -44,7 +44,8 @@ FEELINGS = owner.fill_all({
     "nervous": "awkward or tense, a close call, a deadline coming",
     "sleepy": "late, tired, bedtime, good night",
     "bored": "a dull detail, routine, a long list",
-})
+}
+FEELINGS = owner.fill_all(FEELINGS)
 
 FROM_CUES = {
     "happy": "happy", "delighted": "happy", "grateful": "friendly", "empathetic": "hopeful",
