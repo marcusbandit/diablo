@@ -2,22 +2,22 @@
 
 The fleet viewer's power route runs on the desktop itself, so it can never wake it. The Pi sits on the
 same LAN, sends the magic packet and pings the desktop over Tailscale until it answers. The host is the
-boot.host setting or DIABLO_DESKTOP_HOST in local.env; the MAC is the fleet.<host>.mac setting or
-DIABLO_WOL_MAC.
+boot.host setting, else the desktop in DIABLO_FLEET or DIABLO_DESKTOP_HOST; the MAC is the fleet.<host>.mac
+setting, else its wake= in DIABLO_FLEET, else DIABLO_WOL_MAC.
 """
 
 import ipaddress
 import subprocess
 import time
 
-from . import localenv, settings
+from . import fleet, localenv, settings
 
 DEFAULT_TIMEOUT_S = 120
 POLL_S = 5
 
 
 def host():
-    return str(settings.get("boot.host") or localenv.get("DIABLO_DESKTOP_HOST") or "").strip()
+    return str(settings.get("boot.host") or fleet.by_role("desktop") or localenv.get("DIABLO_DESKTOP_HOST") or "").strip()
 
 
 def timeout_s():
@@ -29,7 +29,7 @@ def timeout_s():
 
 def mac():
     name = host()
-    return str((settings.get(f"fleet.{name}.mac") if name else "") or localenv.get("DIABLO_WOL_MAC") or "").strip()
+    return str((settings.get(f"fleet.{name}.mac") if name else "") or fleet.mac(name) or localenv.get("DIABLO_WOL_MAC") or "").strip()
 
 
 def _run(argv, timeout):

@@ -2,10 +2,11 @@ import json
 import logging
 import os
 import re
+import socket
 import subprocess
 import time
 
-from . import brain, camera, character, clock, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
+from . import brain, camera, character, clock, components, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -424,7 +425,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_run",
-            "description": "Run a shell command on another machine of the fleet over ssh: banditbox, homehub, kangaeru, nemurenai, or another host this box lists in DIABLO_FLEET_EXTRA. This agent itself runs on diablo-pi",
+            "description": f"Run a shell command on another machine of the fleet over ssh: {', '.join(fleet.others()) or 'none listed'}, the machines DIABLO_FLEET lists. This agent itself runs on {socket.gethostname()}",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -613,6 +614,12 @@ TOOLS += [
 TOOLS += [{"type": "function", "function": dict(t)} for t in (questions.ASK_TOOL, questions.CANCEL_TOOL)]
 
 
+def tools():
+    """The api brain's tools, without those of components that are off (hub/components.py)."""
+    return [entry for entry in TOOLS
+            if components.tool_on(entry["function"]["name"]) and modules.module_enabled(entry["function"]["name"])]
+
+
 def _start_task(arguments):
     name = str(arguments.get("name", "")).strip() or "task"
     prompt = str(arguments.get("prompt", "")).strip()
@@ -621,16 +628,19 @@ def _start_task(arguments):
     name = " ".join(name.replace("|", " ").split())[:80]
     prompt = " ".join(prompt.replace("|", " ").split())
     task_id = f"task-{int(time.time())}"
+    desktop = fleet.by_role("desktop")
+    if not desktop:
+        return "no desktop in DIABLO_FLEET for Raphael"
     try:
         setup = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "banditbox",
+            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", desktop,
              f"mkdir -p ~/.local/state/diablo/tasks && printf task > ~/.local/state/diablo/tasks/{task_id}.kind"],
             capture_output=True, text=True, timeout=15,
         )
         if setup.returncode != 0:
-            return "Raphael is not listening, banditbox refused the setup"
+            return f"Raphael is not listening, {desktop} refused the setup"
         dispatch = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "banditbox",
+            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", desktop,
              "timeout 5 cat > $HOME/.local/state/diablo/raphael.in"],
             input=f"{task_id}|{name}|{prompt}\n",
             capture_output=True, text=True, timeout=20,
@@ -816,6 +826,8 @@ def conv_of(ctx):
 
 
 def _call_tool(name, arguments, ctx=None):
+    if not (components.tool_on(name) and modules.module_enabled(name)):
+        return components.why_off(name) or "unknown tool"
     if name in purchase.TOOL_NAMES:
         return purchase.call(name, arguments, conv=conv_of(ctx))
     if name in ("ask_user", "cancel_question"):
@@ -956,7 +968,7 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
     deadline = time.monotonic() + RUN_BUDGET_S
     try:
         for _ in range(MAX_ROUNDS):
-            last = llm.chat(chat, tools=TOOLS, brain=brain)
+            last = llm.chat(chat, tools=tools(), brain=brain)
             chat.append(last)
             calls = last.get("tool_calls") or []
             if not calls:

@@ -2077,9 +2077,7 @@ def handoff_note(handoff):
     """Tell claude to orchestrate: brief a T3 thread instead of doing the work."""
     return (
         f"(Orchestrate this, do not do the work yourself. The router reads it as {WORK_WORDS.get(handoff['work'], 'project work')}. "
-        "Call t3_where, then decide where it runs: a project that only exists on banditbox runs there (if banditbox is down, "
-        "call wake_banditbox with the whole order and end your turn); a new project, a no-project task, a small change or an "
-        "app update runs on nemurenai, cloning the project there with t3_project_clone if it is missing. "
+        f"Call t3_where, then decide where it runs: {charter.where_work_runs()} "
         f"Launch with modelSelection {{instanceId: claudeAgent, model: {handoff['model']}, options: [{{id: effort, value: {handoff['effort']}}}]}} "
         "unless he named a model, then call watch_t3_thread and reply in a line.)"
     )

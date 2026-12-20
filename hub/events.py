@@ -48,7 +48,7 @@ PLAIN = {
     "focus_window": "your desktop", "stage_window": "your desktop",
     "hue_light": "lights", "lights": "lights", "room_camera": "camera", "notify": "your app", "phone_status": "your phone",
     "fleet_power": "the fleet", "fleet_where": "the fleet", "fleet_run": "the fleet", "fleet_fetch": "the fleet",
-    "fleet_put": "the fleet", "wake_banditbox": "banditbox", "list_devices": "devices", "pair_device": "devices",
+    "fleet_put": "the fleet", "wake_desktop": "the desktop", "list_devices": "devices", "pair_device": "devices",
     "revoke_device": "devices", "save_fact": "memory", "recall_facts": "memory", "forget_fact": "memory", "confirm_fact": "memory", "brain_log": "the vault",
     "brain_read": "the vault", "brain_search": "the vault", "add_reminder": "reminders",
     "list_reminders": "reminders", "cancel_reminder": "reminders", "update_reminder": "reminders", "workout_log": "the workout log",

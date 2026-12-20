@@ -1008,7 +1008,11 @@ The `lights` module takes these taps, each with `{module: "lights", action, args
 
 A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 502.
 
-`GET /v1/modules` lists the modules, their brain tools and whether they take actions.
+`GET /v1/modules` lists the modules, their brain tools, whether they take actions and whether each is `on`.
+A module whose component is off (docs/components.md) shows no panel and refuses its taps.
+
+`GET /v1/components` lists the hub's components: `{"components": [{id, title, core, enabled, configured,
+on, needs: [{needs, kind, met}], modules, tools, packs, loops, doc}], "on": [ids]}`. docs/components.md.
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
 repeats, next_local, next_due_utc}], "now"}`. A single one held until he is home stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or

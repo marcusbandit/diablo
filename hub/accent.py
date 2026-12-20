@@ -50,7 +50,9 @@ listener = {"tell": None}
 
 
 def on(get=settings.get):
-    return str(get("japanese.accent") or "on").strip().lower() not in ("off", "0", "false", "no") and bool(base())
+    from . import components
+
+    return str(get("japanese.accent") or "on").strip().lower() not in ("off", "0", "false", "no") and bool(base()) and components.on("accent")
 
 
 def base():

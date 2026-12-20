@@ -282,7 +282,7 @@ class TestPlainYes(PlainCase):
     def test_a_yes_naming_another_machine_does_not_count(self):
         from hub import fleet
 
-        with mock.patch.object(fleet, "FLEET", ["lampbox", "deskbox"]):
+        with mock.patch.object(fleet, "hosts", lambda: ["lampbox", "deskbox"]):
             self.ask({"question": "Shall I restart nginx on lampbox?", "command": "ssh lampbox 'sudo systemctl restart nginx'"})
             self.line("yes, on deskbox")
             self.refused("ssh lampbox 'sudo systemctl restart nginx'", "another machine, deskbox")

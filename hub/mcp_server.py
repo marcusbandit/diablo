@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
+from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -19,6 +19,7 @@ logger = logging.getLogger("diablo.mcp")
 
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 SERVER_INFO = {"name": "diablo", "version": "2.0"}
+DESKTOP = fleet.by_role("desktop") or "the desktop"
 SHARED = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
     "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
@@ -28,11 +29,7 @@ SHARED = (
 # Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
 # answers without a round trip to load them: what quick questions, small errands and handing work
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
-ALWAYS_LOADED = (
-    "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
-    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
-    "choose_voice", "japanese_coach", "load_pack",
-)
+ALWAYS_LOADED = packs.ALWAYS_LOADED
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
@@ -216,11 +213,11 @@ EXTRA = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
-        "name": "wake_banditbox",
-        "description": "Wake banditbox, his desktop, when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where the t3-banditbox tools are loaded. Tell Marcus you are waking it and end your turn.",
+        "name": "wake_desktop",
+        "description": f"Wake {DESKTOP}, his desktop, when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where the t3-{DESKTOP} tools are loaded. Tell Marcus you are waking it and end your turn.",
         "inputSchema": {
             "type": "object",
-            "properties": {"then": {"type": "string", "description": "the full order to carry on with once banditbox is up: project, what to do, which model"}},
+            "properties": {"then": {"type": "string", "description": f"the full order to carry on with once {DESKTOP} is up: project, what to do, which model"}},
             "required": ["then"],
         },
     },
@@ -331,6 +328,8 @@ def talk_to(name, arguments, post=None):
 
 
 def tools():
+    """The tools this server offers: the shared house tools and its own, without those of components
+    that are off (hub/components.py)."""
     listed = []
     for entry in agent.TOOLS:
         function = entry.get("function") or {}
@@ -340,8 +339,9 @@ def tools():
                 "description": function.get("description", ""),
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
-    return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool
-            for tool in listed + EXTRA + [packs.TOOL, TALK[me()]] + skillbook.TOOLS]
+    offered = [tool for tool in listed + EXTRA + [packs.tool_spec(), TALK[me()]] + skillbook.TOOLS
+               if components.tool_on(tool["name"]) and modules.module_enabled(tool["name"])]
+    return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool for tool in offered]
 
 
 def turn_origin():
@@ -1443,22 +1443,28 @@ def send_wake():
 
 
 def wake(arguments):
+    desktop = fleet.by_role("desktop")
     then = str(arguments.get("then") or "").strip()
     if not then:
-        return "say what to carry on with once banditbox is up"
-    if t3link.is_up("banditbox", fresh=True):
-        return "banditbox is already up; t3-banditbox tools load on your next turn if they are missing now"
+        return f"say what to carry on with once {desktop or 'the desktop'} is up"
+    if not desktop:
+        return "no desktop in DIABLO_FLEET to wake"
+    if t3link.is_up(desktop, fresh=True):
+        return f"{desktop} is already up; t3-{desktop} tools load on your next turn if they are missing now"
     if not send_wake():
-        return "could not send the wake-on-LAN packet from the Pi"
+        return "could not send the wake-on-LAN packet from this hub"
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
     pending = json.loads(settings.get(WAKE_KEY) or "[]")
     pending.append({"then": then[:2000], "conv": conv, "created": time.time()})
     settings.set_setting(WAKE_KEY, json.dumps(pending[-5:]))
-    return "wake packet sent; you get a new turn when banditbox's T3 is up (usually 1 to 2 minutes). Tell Marcus and end your turn."
+    return f"wake packet sent; you get a new turn when {desktop}'s T3 is up (usually 1 to 2 minutes). Tell Marcus and end your turn."
 
 
 def call(name, arguments):
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
+    off = components.why_off(name) if not (components.tool_on(name) and modules.module_enabled(name)) else ""
+    if off:
+        return off
     refused = (lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
                or streamer.refusal(name, guard_conv(), arguments, "mcp"))
     if refused:
@@ -1475,7 +1481,7 @@ def call(name, arguments):
         device_id = int(arguments.get("id") or 0)
         done = devices.revoke(device_id)
         return devices.revoked_text(done) if done else f"no device {device_id}"
-    if name == "wake_banditbox":
+    if name == "wake_desktop":
         return wake(arguments)
     if name == "notify":
         return notify(arguments.get("text"))

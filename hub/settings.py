@@ -1,6 +1,6 @@
 import logging
 
-from . import db, fishaudio, localenv, models
+from . import db, fishaudio, fleet, localenv, models
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,8 @@ DEFAULTS = {
     "transcription_api_key": "",
     "transcription_model": "whisper-large-v3-turbo",
     "transcription.backends": "local,cloud",
-    "transcription.local.base_url": localenv.get("DIABLO_STT_URL") or f"http://{localenv.host('banditbox')}:8757/v1",
+    "transcription.local.base_url": localenv.get("DIABLO_STT_URL") or (
+        f"http://{localenv.host(fleet.by_role('desktop'))}:8757/v1" if fleet.by_role("desktop") else ""),
     "transcription.local.model": "large-v3-turbo",
     "transcription.local.health": "on",
     "transcription.local.timeout": "60",
@@ -65,15 +66,15 @@ DEFAULTS = {
     "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
     "restart.allowed": "on",
     "restart.min_interval_s": "300",
-    "t3.environments": "nemurenai,banditbox,diablo-pi,kangaeru",
+    "t3.environments": ",".join(fleet.t3_hosts()),
     "t3.auto_settle": "on",
     "network.home_subnet": localenv.home_subnet(),
     "network.phone": "",
     "network.kinds": "",
-    "fleet.url": localenv.get("DIABLO_FLEET_URL") or f"http://{localenv.host('nemurenai')}:8780",
+    "fleet.url": localenv.get("DIABLO_FLEET_URL"),
     "lock.enabled": "on",
-    "lock.host": "banditbox",
-    "origin.laptops": localenv.get("DIABLO_LAPTOPS") or "",
+    "lock.host": fleet.by_role("desktop"),
+    "origin.laptops": ",".join(fleet.with_role("laptop")),
     "voice.intro": "on",
     "voice.vibes": "on",
     "voice.vibes_chance": "0.15",

@@ -4,7 +4,7 @@ import json
 import logging
 import time
 
-from . import brains, checkins, db, settings, t3link, t3settle, tasks
+from . import brains, checkins, components, db, fleet, settings, t3link, t3settle, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -130,9 +130,10 @@ def read_thread(watch):
 async def check_once(deliver):
     tasks.prune()
     try:
-        await _check_watches(deliver)
-        for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
-            await tell_held(deliver, watch, step)
+        if components.on("t3"):
+            await _check_watches(deliver)
+            for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
+                await tell_held(deliver, watch, step)
     finally:
         try:
             for card in await asyncio.to_thread(tasks.sweep):
@@ -240,20 +241,24 @@ WAKE_GIVE_UP_S = 300
 
 
 async def check_wakes(deliver):
-    """Carry on with orders that waited for banditbox to wake."""
+    """Carry on with orders that waited for the desktop to wake."""
     pending = json.loads(settings.get(WAKE_KEY) or "[]")
     if not pending:
         return
-    up = await asyncio.to_thread(t3link.is_up, "banditbox", True)
+    desktop = fleet.by_role("desktop")
+    up = bool(desktop) and await asyncio.to_thread(t3link.is_up, desktop, True)
     late = [job for job in pending if time.time() - job["created"] > WAKE_GIVE_UP_S]
     if not up and not late:
         return
     settings.set_setting(WAKE_KEY, "[]" if up else json.dumps([j for j in pending if j not in late]))
     for job in (pending if up else late):
         if up:
-            text = f"[wake event] banditbox is awake and its T3 is up, the t3-banditbox tools are loaded. Carry on with this order: {job['then']}"
+            text = f"[wake event] {desktop} is awake and its T3 is up, the t3-{desktop} tools are loaded. Carry on with this order: {job['then']}"
         else:
-            text = f"[wake event] banditbox did not wake within {WAKE_GIVE_UP_S // 60} minutes. Tell Marcus, and offer to run this order on nemurenai instead: {job['then']}"
+            instead = fleet.work_host()
+            offer = f", and offer to run this order on {instead} instead" if instead and instead != desktop else ""
+            text = (f"[wake event] {desktop or 'the desktop'} did not wake within {WAKE_GIVE_UP_S // 60} minutes. Tell Marcus{offer}: "
+                    f"{job['then']}")
         try:
             turn = await brains.ask(job.get("conv") or brains.MAIN, text, origin="wake watcher", machine=True)
         except Exception:
@@ -266,7 +271,8 @@ async def check_wakes(deliver):
 async def run(deliver):
     while True:
         try:
-            await check_wakes(deliver)
+            if components.on("t3"):
+                await check_wakes(deliver)
         except Exception:
             logger.exception("wake check failed")
         try:

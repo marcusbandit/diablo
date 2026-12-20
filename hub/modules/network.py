@@ -8,7 +8,7 @@ import re
 import subprocess
 import time
 
-from .. import settings
+from .. import fleet, settings
 from .common import Cache, unavailable
 
 log = logging.getLogger(__name__)
@@ -27,10 +27,7 @@ OS_NAMES = {
     "android": "Android", "ios": "iOS", "linux": "Linux", "macos": "macOS", "windows": "Windows",
     "freebsd": "FreeBSD", "tvos": "tvOS",
 }
-KINDS = {
-    "banditbox": "desktop", "computer": "desktop", "coach": "desktop", "kangaeru": "laptop",
-    "nemurenai": "server", "homehub": "server", "diablo-pi": "server", "diablo": "server",
-}
+ROLE_KINDS = {"desktop": "desktop", "laptop": "laptop", "hub": "server", "standby": "server", "build": "server"}
 FRACTION = re.compile(r"(\.\d{6})\d+")
 
 
@@ -97,7 +94,8 @@ def kind_of(name, os_name):
         return "phone"
     if os_name in ("macos", "darwin"):
         return "laptop"
-    return KINDS.get(name, "other")
+    roles = fleet.roles(name)
+    return next((ROLE_KINDS[role] for role in roles if role in ROLE_KINDS), "other")
 
 
 def on_home_network(addr):
