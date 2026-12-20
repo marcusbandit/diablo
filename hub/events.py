@@ -77,7 +77,7 @@ SSH_ARGS = {"-o", "-i", "-p", "-l", "-F", "-J", "-L", "-R", "-D", "-E", "-b", "-
 
 
 def plain_step(label):
-    """A tool step's label in a word or two Marcus would use: lights, mail, T3, ssh nemurenai."""
+    """A tool step's label in a word or two the owner would use: lights, mail, T3, ssh deskbox."""
     name, _, detail = str(label or "").partition(": ")
     name, _, host = name.partition(" on ")
     name = name.strip()

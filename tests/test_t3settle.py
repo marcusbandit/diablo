@@ -15,7 +15,7 @@ import httpx
 from hub import brains, db, devices, events, lockguard, mcp_server, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
 
 REPO = "example/app"
-HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/you/diablo"}}
+HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/example/diablo"}}
 APP = {"id": "p2", "title": "App", "repositoryIdentity": {"canonicalKey": "github.com/example/app"}}
 W = t3settle.WORDS
 HOUR = 3600
@@ -131,7 +131,6 @@ class Case(unittest.TestCase):
         clock = mock.Mock(wraps=time)
         clock.time.side_effect = lambda: self.world.now
         for patch in (
-            mock.patch.dict("os.environ", {"DIABLO_REPO": "you/diablo"}),
             mock.patch("hub.t3link.call_tool", side_effect=lambda *a, **k: self.world.call(*a, **k)),
             mock.patch("hub.t3link.is_up", side_effect=lambda env, *a, **k: self.world.up),
             mock.patch.object(pulls, "fetch", side_effect=lambda *a: self.world.fetch(*a)),
@@ -231,8 +230,8 @@ class TestFollowUps(Case):
         self.tick(HOUR)
         thread_id, message, _ = self.world.sent[0]
         self.assertIn(f"https://github.com/{REPO}/pull/7 is still open", message)
-        self.assertIn("not Marcus's approval", message)
-        self.assertIn("NEEDS MARCUS:", message)
+        self.assertIn("not Alex's approval", message)
+        self.assertIn("NEEDS ALEX:", message)
         self.assertEqual((self.state(), self.card()["state"], self.card()["step"]), ("open", "working", "Finishing pull request 7"))
         self.world.merged(7)
         self.world.run("mcp:a")
@@ -286,13 +285,13 @@ class TestFollowUps(Case):
         self.assertEqual((len(self.world.sent), self.state()), (1, "held"))
 
     def test_the_threads_own_question_is_put_to_him(self):
-        self.launch(project=HUB, prs=[self.world.pr(7)], said="Ready.\n\n**NEEDS MARCUS: May I drop the old table?**")
+        self.launch(project=HUB, prs=[self.world.pr(7)], said="Ready.\n\n**NEEDS ALEX: May I drop the old table?**")
         self.assertEqual((self.state(), self.world.sent), ("held", []))
         self.assertEqual(self.card()["ask"]["question"], "May I drop the old table?")
         self.assertEqual(self.labels(), ["Yes", "Let it go"])
 
     def test_its_question_is_read_without_a_pull_request_too(self):
-        self.launch(project=HUB, said="NEEDS MARCUS: May I drop the old table?")
+        self.launch(project=HUB, said="NEEDS ALEX: May I drop the old table?")
         self.assertEqual((self.state(), self.card()["ask"]["question"]), ("held", "May I drop the old table?"))
         self.tap("Yes")
         self.world.run("mcp:a", said="Dropped.")
@@ -358,7 +357,7 @@ class TestWaitingOnABlindWatch(Case):
         thread_id, message, _ = self.world.sent[0]
         self.assertIn(f"/pull/7 is still open and {words}", message)
         self.assertIn("You are still waiting", message)
-        self.assertIn("not Marcus's approval", message)
+        self.assertIn("not Alex's approval", message)
         self.assertIn("never by weakening or skipping a test", message)
         self.assertEqual((self.state(), self.card()["state"], self.turns()), ("open", "working", []))
 
@@ -417,7 +416,7 @@ class TestWaitingOnABlindWatch(Case):
                          "Timer app: pull request 7 is still failing checks after several tries. Try again or let it go?")
         self.assertEqual(self.labels(), ["Try again", "Let it go"])
         self.assertEqual(self.tap("Try again"), W["reply_sent"])
-        self.assertIn("Marcus wants it finished", self.world.sent[-1][1])
+        self.assertIn("Alex wants it finished", self.world.sent[-1][1])
 
     def test_green_after_the_tries_asks_whether_to_merge(self):
         self.waiting()
@@ -444,7 +443,7 @@ class TestWaitingOnABlindWatch(Case):
         self.assertEqual(self.state(), "settled")
 
     def test_its_own_question_comes_before_a_message(self):
-        self.waiting(said="NEEDS MARCUS: May I drop the old table?")
+        self.waiting(said="NEEDS ALEX: May I drop the old table?")
         self.minutes(30)
         self.assertEqual((self.world.sent, self.state()), ([], "held"))
         self.assertEqual(self.card()["ask"]["question"], "May I drop the old table?")
@@ -659,7 +658,7 @@ class TestBrokenOff(Case):
     def test_resume_reaches_the_thread(self):
         self.launch(project=HUB, status="failed")
         self.assertEqual(self.tap("Resume it"), W["reply_sent"])
-        self.assertIn("Marcus wants it resumed", self.world.sent[0][1])
+        self.assertIn("Alex wants it resumed", self.world.sent[0][1])
         self.assertEqual((self.state(), self.card()["state"], self.card()["ask"]), ("open", "working", None))
         self.tick(10)
         self.assertEqual(self.state(), "open", "the failed run is not read as the answer's own")
@@ -678,7 +677,7 @@ class TestBrokenOff(Case):
 
 class TestAnswers(Case):
     def held(self):
-        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS MARCUS: Ship it?")
+        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS ALEX: Ship it?")
 
     def test_yes_is_carried_back_with_his_approval(self):
         self.held()
@@ -762,7 +761,7 @@ class TestAnswers(Case):
 class TestHeld(Case):
     def setUp(self):
         super().setUp()
-        self.launch(project=HUB, prs=[self.world.pr(7)], said="NEEDS MARCUS: Ship it?")
+        self.launch(project=HUB, prs=[self.world.pr(7)], said="NEEDS ALEX: Ship it?")
 
     def test_it_settles_by_itself_once_merged(self):
         self.world.merged(7)
@@ -949,7 +948,7 @@ class TestProtections(Case):
         self.assertEqual((self.state("mcp:b"), self.world.sent), ("done", []))
 
     def test_new_work_in_a_watched_thread_starts_the_count_anew(self):
-        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS MARCUS: Ship it?")
+        self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS ALEX: Ship it?")
         db.add_watch("mcp:a", "box-a", "Timer app", "main")
         self.assertEqual(t3settle.record_of(db.get_watch("mcp:a")), {"created": db.get_watch("mcp:a")["created"]})
 

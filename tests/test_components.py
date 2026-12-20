@@ -168,6 +168,13 @@ class TestStates(Case):
             settings.set_setting("mail.accounts", "home=you@example.com")
             self.assertTrue(components._mail_accounts())
 
+    def test_the_peer_needs_a_name_to_trust_its_signature(self):
+        self.assertTrue(components._peer_name())
+        with mock.patch.dict(os.environ, {"DIABLO_PEER_NAME": ""}):
+            self.assertFalse(components._peer_name())
+            settings.set_setting("mail.names", "robin@example.com=Robin")
+            self.assertTrue(components._peer_name())
+
     def test_the_report_says_what_is_missing(self):
         text = components.report()
         self.assertIn("hue", text)

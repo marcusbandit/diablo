@@ -1,6 +1,6 @@
-"""Marcus's Japanese level: how much Japanese Diablo and Milim mix into what they say.
+"""The owner's Japanese level: how much Japanese Diablo and Milim mix into what they say.
 
-Marcus asked on 2026-12-11 for Japanese he can follow. Full sentences at the end of a reply lost
+The owner asked on 2026-12-11 for Japanese he can follow. Full sentences at the end of a reply lost
 him, so the Japanese starts at close to nothing and grows with him. On 2026-12-12 he asked that no word
 goes into ordinary talk before it is green, confirmed over and over again as learned (hub/green.py).
 So the level says how much Japanese a reply may hold and in what shape, and his green words say which.

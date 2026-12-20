@@ -1,6 +1,6 @@
 #!/bin/bash
 # The fast tongue: direct conversation, thinking disabled, one locked session.
-# Marcus's voice goes here and nowhere else. Answers land in fast.out for the voice loop.
+# The owner's voice goes here and nowhere else. Answers land in fast.out for the voice loop.
 
 STATE="$HOME/.local/state/diablo"
 cd "$HOME/Projects/diablo" || exit 1
@@ -26,7 +26,7 @@ echo "fast tongue online: direct talk, thinking off, model $MODEL"
 boot() {
   echo "warming the tongue..."
   local raw sid
-  raw="$(timeout 60 "$OC" run --auto --variant minimal --format json < /dev/null "Read PERSONA.md in this directory and adopt it as your standing instructions for every reply. Then say exactly: ready, sir." 2>/dev/null)"
+  raw="$(timeout 60 "$OC" run --auto --variant minimal --format json < /dev/null "Read PERSONA.md in this directory and adopt it as your standing instructions for every reply; {owner} in it is ${DIABLO_OWNER_NAME:-your owner}. Then say exactly: ready, sir." 2>/dev/null)"
   sid="$(printf '%s' "$raw" | python3 -c '
 import json, sys
 for line in sys.stdin:

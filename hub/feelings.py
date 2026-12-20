@@ -7,7 +7,7 @@ the app's HeadRig.kt pick one from there. tests/presence/headface.test.mjs keeps
 
     of_cues     a sentence written with an expression cue (hub/cues.py) has its feeling already: FROM_CUES
     tag         the sentences without one are read by Jev in a single call, one question each
-    react       what a line Marcus said stirs, while it is listened to and the answer worked on
+    react       what a line the owner said stirs, while it is listened to and the answer worked on
 
 A sentence nobody can read, Jev slow or away, is plain. Nothing here ever holds up a spoken word."""
 
@@ -15,7 +15,7 @@ import logging
 import re
 import threading
 
-from . import cues, personas
+from . import cues, owner, personas
 
 log = logging.getLogger("diablo.feelings")
 
@@ -28,11 +28,11 @@ FEELINGS = {
     "teasing": "cheeky or dry teasing, sarcasm, a playful dare",
     "bashful": "flattered, shy or a little embarrassed, sweet about a compliment",
     "content": "satisfied, calm, relieved, all is well",
-    "proud": "praise for Marcus, showing off, a win",
+    "proud": "praise for {owner}, showing off, a win",
     "finished": "a job is done, it worked, something is ready",
     "excited": "good news, a celebration, cannot wait",
     "amazed": "wow, something big or unexpected",
-    "curious": "a question to Marcus, real interest in something",
+    "curious": "a question to {owner}, real interest in something",
     "confused": "something does not add up, she did not understand",
     "doubting": "not sure, weighing options, a maybe",
     "hopeful": "encouraging him, asking nicely, hoping it works out, touched by something",
@@ -45,6 +45,7 @@ FEELINGS = {
     "sleepy": "late, tired, bedtime, good night",
     "bored": "a dull detail, routine, a long list",
 }
+FEELINGS = owner.fill_all(FEELINGS)
 
 FROM_CUES = {
     "happy": "happy", "delighted": "happy", "grateful": "friendly", "empathetic": "hopeful",
@@ -67,20 +68,20 @@ FROM_CUES = {
 }
 TIMEOUT = 1.5
 MOST = 12
-SAYS = {
-    personas.MILIM: "Milim, a small, bright, playful hand-drawn demon girl, is saying this out loud to Marcus: {text} "
+SAYS = owner.fill_all({
+    personas.MILIM: "Milim, a small, bright, playful hand-drawn demon girl, is saying this out loud to {owner}: {text} "
                     "Pick what her face shows for each sentence, the way an animator acts a line. Use plain only for a "
                     "sentence with no feeling at all.",
-    personas.DIABLO: "Diablo, a hand-drawn demon butler, composed, dry and quietly amused, is saying this out loud to Marcus: "
+    personas.DIABLO: "Diablo, a hand-drawn demon butler, composed, dry and quietly amused, is saying this out loud to {owner}: "
                      "{text} Pick what his face shows for each sentence, the way an animator acts a line. Use plain only for a "
                      "sentence with no feeling at all.",
-}
-HEARS = {
-    personas.MILIM: "Marcus just said this to Milim, his small, bright, playful assistant: {text} "
+})
+HEARS = owner.fill_all({
+    personas.MILIM: "{owner} just said this to Milim, his small, bright, playful assistant: {text} "
                     "Pick what her face shows as she hears it, the way a friend's face answers before she speaks.",
-    personas.DIABLO: "Marcus just said this to Diablo, his composed, dry, quietly amused butler: {text} "
+    personas.DIABLO: "{owner} just said this to Diablo, his composed, dry, quietly amused butler: {text} "
                      "Pick what his face shows as he hears it, the way a friend's face answers before he speaks.",
-}
+})
 NAMES = {personas.MILIM: ("Milim", "she"), personas.DIABLO: ("Diablo", "he")}
 
 
@@ -125,7 +126,7 @@ def tag(sentences, ask=None, timeout=TIMEOUT, persona=personas.MILIM):
 
 
 def react(text, ask=None, timeout=TIMEOUT, persona=personas.MILIM):
-    """What she, or he, feels about a line Marcus said, or "" when it stirs nothing or cannot be read."""
+    """What she, or he, feels about a line the owner said, or "" when it stirs nothing or cannot be read."""
     if not any(c.isalpha() for c in str(text or "")):
         return ""
     persona = personas.of(persona)

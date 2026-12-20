@@ -23,7 +23,7 @@ def iso(seconds_ago):
 
 
 def peer(name, os_name, online, addr="", relay="fra", seen="0001-01-01T00:00:00Z", active=False):
-    return {"HostName": name, "DNSName": f"{name}.tail.ts.net.", "OS": os_name, "Online": online,
+    return {"HostName": name, "DNSName": f"{name}.tailnet.example.ts.net.", "OS": os_name, "Online": online,
             "CurAddr": addr, "Relay": relay, "LastSeen": seen, "Active": active, "Addrs": None}
 
 
@@ -31,8 +31,8 @@ def tailnet(**overrides):
     data = {
         "Self": peer("hubbox", "linux", True),
         "Peer": {
-            "k1": peer("0,1x Engineer", "android", True, "192.168.1.238:42886"),
-            "k2": peer("deskbox", "linux", True, "192.168.1.254:41641"),
+            "k1": peer("Android Example", "android", True, "192.168.1.20:41641"),
+            "k2": peer("deskbox", "linux", True, "192.168.1.21:41641"),
             "k3": peer("sparebox", "linux", True, "203.0.113.9:41641"),
             "k4": peer("nasbox", "linux", True, "", "fra", active=True),
             "k5": peer("lapbox", "linux", False, "", "ams", iso(3 * 3600)),
@@ -69,9 +69,14 @@ class TestNetwork(HomeCase):
     def test_a_phone_on_the_home_subnet_means_home(self):
         stats, devices = self.panel()
         self.assertEqual(stats["kind"], "stats")
-        self.assertEqual(stats["items"], [{"label": "Marcus", "value": "Home", "icon": "home"}])
+        self.assertEqual(stats["items"], [{"label": "Alex", "value": "Home", "icon": "home"}])
         self.assertEqual(stats["caption"], "Phone is on the home network")
         self.assertEqual(devices["kind"], "devices")
+
+    def test_without_a_name_the_tile_says_owner(self):
+        with mock.patch.dict("os.environ", {"DIABLO_OWNER_NAME": ""}):
+            stats, _ = self.panel()
+        self.assertEqual(stats["items"][0]["label"], "Owner")
 
     def test_a_phone_on_the_tailnet_from_elsewhere_means_away(self):
         data = tailnet()
@@ -103,7 +108,7 @@ class TestNetwork(HomeCase):
     def test_a_home_subnet_endpoint_in_the_address_list_means_home(self):
         data = tailnet()
         data["Peer"]["k1"]["CurAddr"] = ""
-        data["Peer"]["k1"]["Addrs"] = ["198.51.100.7:5555", "192.168.1.238:42886"]
+        data["Peer"]["k1"]["Addrs"] = ["198.51.100.7:5555", "192.168.1.20:41641"]
         stats, _ = self.panel(data)
         self.assertEqual(stats["items"][0]["value"], "Home")
 
@@ -130,7 +135,7 @@ class TestNetwork(HomeCase):
         self.assertEqual(stats["items"][0]["value"], "Unknown")
 
     def test_the_home_subnet_is_a_setting(self):
-        db.set_setting("network.home_subnet", "10.1.0.0/16")
+        db.set_setting("network.home_subnet", "192.0.2.0/24")
         stats, _ = self.panel()
         self.assertEqual(stats["items"][0]["value"], "Away")
 
@@ -138,7 +143,7 @@ class TestNetwork(HomeCase):
         _, block = self.panel()
         rows = {row["name"]: row for row in block["items"]}
         self.assertEqual(rows["hubbox"], {"name": "hubbox", "kind": "server", "online": True, "never_seen": False, "how": "", "last_seen": "now", "os": "Linux"})
-        self.assertEqual((rows["0,1x Engineer"]["kind"], rows["0,1x Engineer"]["how"], rows["0,1x Engineer"]["os"]), ("phone", "home network", "Android"))
+        self.assertEqual((rows["Android Example"]["kind"], rows["Android Example"]["how"], rows["Android Example"]["os"]), ("phone", "home network", "Android"))
         self.assertEqual((rows["deskbox"]["kind"], rows["deskbox"]["how"]), ("desktop", "home network"))
         self.assertEqual(rows["sparebox"]["how"], "direct")
         self.assertEqual(rows["nasbox"]["how"], "relayed")
@@ -158,7 +163,7 @@ class TestNetwork(HomeCase):
         names = [row["name"] for row in block["items"]]
         online = [row["online"] for row in block["items"]]
         self.assertEqual(online, sorted(online, reverse=True))
-        self.assertEqual(names[:2], ["0,1x Engineer", "deskbox"])
+        self.assertEqual(names[:2], ["Android Example", "deskbox"])
 
     def test_an_unknown_machine_is_other_and_a_setting_can_name_it(self):
         data = tailnet()
@@ -175,7 +180,7 @@ class TestNetwork(HomeCase):
         stats, _ = self.panel()
         self.assertEqual(stats["items"][0]["value"], "Unknown")
         self.assertEqual(stats["caption"], "No phone named Pixel Fold on the tailnet")
-        db.set_setting("network.phone", "0,1x engineer")
+        db.set_setting("network.phone", "android example")
         network._cache.clear()
         stats, _ = self.panel()
         self.assertEqual(stats["items"][0]["value"], "Home")
@@ -194,7 +199,7 @@ class TestNetwork(HomeCase):
     def test_a_peer_with_null_names_does_not_break_the_panel(self):
         data = tailnet()
         data["Peer"]["k9"] = {"HostName": None, "DNSName": None, "OS": "linux", "Online": False, "CurAddr": None, "LastSeen": None}
-        data["Peer"]["k10"] = {"HostName": "", "DNSName": "label.tail.ts.net.", "OS": None, "Online": True}
+        data["Peer"]["k10"] = {"HostName": "", "DNSName": "label.tailnet.example.ts.net.", "OS": None, "Online": True}
         rows = {row["name"]: row for row in self.panel(data)[1]["items"]}
         self.assertEqual(rows["unknown"]["last_seen"], "not seen yet")
         self.assertEqual((rows["label"]["kind"], rows["label"]["os"]), ("other", ""))
@@ -395,7 +400,7 @@ class TestHomeFailures(HomeCase):
         self.assertEqual((block["kind"], block["tone"], block["retry"], block["module"]), ("notice", "fail", True, "machines"))
 
     def test_an_unreachable_lamp_is_marked(self):
-        states = [{"id": "left", "name": "corner lamp", "on": True, "bri": 200, "color": "#ffffff", "ct": 2700,
+        states = [{"id": "left", "name": "desk lamp", "on": True, "bri": 200, "color": "#ffffff", "ct": 2700,
                    "reachable": False, "caps": {"color": False, "ct": [2200, 6500]}}]
         lights._cache.clear()
         with mock.patch.object(lights.hue, "lamp_states", return_value=states), mock.patch.object(lights.hue, "scenes", return_value=[]):

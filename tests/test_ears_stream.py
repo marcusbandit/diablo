@@ -923,7 +923,7 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(ears.follow_up({"ears.follow_s": "0"}), 0.0)
 
     def test_an_ask_user_question_always_reopens_the_mic(self):
-        say = "Which lamp? One, corner lamp. Two, ceiling panel. I would pick one."
+        say = "Which lamp? One, desk lamp. Two, ceiling light. I would pick one."
         ears.asking(say)
         ears.LAST_LINE["text"] = "Let me ask. " + say
         ears.REPLIED.set()
@@ -933,7 +933,7 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(ears.again(False, {}), (False, 0.0))
 
     def test_a_question_said_on_an_earlier_turn_opens_nothing_later(self):
-        ears.asking("Which lamp? One, corner lamp. Two, ceiling panel.")
+        ears.asking("Which lamp? One, desk lamp. Two, ceiling light.")
         self.said("Done, the lights are on.")
         ears.REPLIED.set()
         with mock.patch.object(ears.PENDING, "thinking", return_value=0), \
@@ -1011,7 +1011,7 @@ class FollowUp(unittest.TestCase):
                 mock.patch.object(ears.PENDING, "has_speech", return_value=False):
             self.assertEqual(ears.follow_up({}), 0.0)
 
-    def test_marcus_speaking_spends_an_earlier_question(self):
+    def test_owner_speaking_spends_an_earlier_question(self):
         self.said("Shall I order it?")
         ears.new_reply()
         self.said("Ordered.")
@@ -1119,7 +1119,7 @@ class FollowUp(unittest.TestCase):
         ears.spoke(tl, "Your parcel came? No, it was the post.")
         self.assertFalse(ears.asked_back())
 
-    def test_a_line_fetched_after_marcus_spoke_belongs_to_the_old_reply(self):
+    def test_a_line_fetched_after_owner_spoke_belongs_to_the_old_reply(self):
         gen = ears.REPLY_GEN["n"]
         ears.new_reply()
         ears.spoke(None, "Shall I go on?", gen)

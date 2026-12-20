@@ -1,4 +1,4 @@
-"""Whether a new line from Marcus answers the question that is open in its conversation.
+"""Whether a new line from the owner answers the question that is open in its conversation.
 
 A question asked with ask_user stays open, with its buttons in his apps and its cards on his
 desk, until he really answers it. Each line he says or types while one is open is judged here:
@@ -33,7 +33,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from . import answerwindow, jev, personas, questions, settings, waiting
+from . import answerwindow, jev, owner, personas, questions, settings, waiting
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,7 @@ def _option(option):
 def state(question, text):
     """What Jev reads: the question, its options and his line."""
     named = "; ".join(f"{index + 1}. {_option(option)}" for index, option in enumerate(question.get("options") or []))
-    return (f"The assistant asked Marcus this question: {json.dumps(questions._flat(question.get('question'), 400), ensure_ascii=False)}\n"
+    return (f"The assistant asked {owner.called()} this question: {json.dumps(questions._flat(question.get('question'), 400), ensure_ascii=False)}\n"
             f"Options: {named}\nHis next line, from speech to text that mishears names: "
             f"{json.dumps(questions._flat(text, LINE_CHARS), ensure_ascii=False)}")
 

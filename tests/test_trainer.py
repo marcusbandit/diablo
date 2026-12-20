@@ -75,7 +75,7 @@ class TestTraining(unittest.TestCase):
         self.assertEqual(enrolled, 3)
         self.assertEqual(progress["enrolled"], 3)
         self.assertFalse(progress["active"])
-        # He never speaks while Marcus trains; the countdown is the only sound.
+        # He never speaks while Alex trains; the countdown is the only sound.
         self.assertEqual(speaker.lines, [])
         self.assertEqual(progress["last"], "3 of 3 rounds added to default")
 
@@ -244,14 +244,14 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(self.voiceid.history("default"), {"sessions": []})
 
     def test_stats_aggregate_across_sessions(self):
-        write_profile(self.voices / "Marcus.npz", n=5)
-        self.voiceid.record_session("Marcus", 3, 8)
-        self.voiceid.record_session("Marcus", 2, 8)
-        stats = self.voiceid.stats("Marcus")
+        write_profile(self.voices / "Alex.npz", n=5)
+        self.voiceid.record_session("Alex", 3, 8)
+        self.voiceid.record_session("Alex", 2, 8)
+        stats = self.voiceid.stats("Alex")
         self.assertEqual(stats["samples"], 5)
         self.assertEqual(stats["recordings"], 5)
         self.assertEqual(stats["sessions"], 2)
-        self.assertEqual(stats["last"], self.voiceid.history("Marcus")["sessions"][-1]["at"])
+        self.assertEqual(stats["last"], self.voiceid.history("Alex")["sessions"][-1]["at"])
 
     def test_stats_for_an_untrained_voice_are_zero(self):
         write_profile(self.voices / "captain.npz", n=1)
@@ -259,15 +259,15 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(stats, {"samples": 1, "recordings": 0, "sessions": 0, "last": None})
 
     def test_corrupt_history_reads_as_empty(self):
-        self.voiceid.history_path("Marcus").write_text("{not json")
-        self.assertEqual(self.voiceid.history("Marcus"), {"sessions": []})
+        self.voiceid.history_path("Alex").write_text("{not json")
+        self.assertEqual(self.voiceid.history("Alex"), {"sessions": []})
 
     def test_delete_removes_the_history_too(self):
-        write_profile(self.voices / "Marcus.npz")
-        self.voiceid.record_session("Marcus", 3, 8)
-        result = self.voiceid.delete("Marcus")
+        write_profile(self.voices / "Alex.npz")
+        self.voiceid.record_session("Alex", 3, 8)
+        result = self.voiceid.delete("Alex")
         self.assertTrue(result["deleted"])
-        self.assertFalse(self.voiceid.history_path("Marcus").exists())
+        self.assertFalse(self.voiceid.history_path("Alex").exists())
 
     def test_rename_moves_both_files_and_the_active_pointer(self):
         write_profile(self.voices / "old.npz")
@@ -304,25 +304,25 @@ class TestHistory(unittest.TestCase):
     def test_idle_state_names_the_active_voice_not_the_last_trained(self):
         import voice.voiceid as voiceid
 
-        write_profile(self.voices / "Marcus.npz")
-        voiceid.set_active("Marcus")
+        write_profile(self.voices / "Alex.npz")
+        voiceid.set_active("Alex")
         progress = trainer.blank()
         progress["name"] = "captain"
-        self.assertEqual(trainer.state(progress)["name"], "Marcus")
+        self.assertEqual(trainer.state(progress)["name"], "Alex")
         progress["active"] = True
         self.assertEqual(trainer.state(progress)["name"], "captain")
 
     def test_state_carries_voices_and_totals(self):
-        write_profile(self.voices / "Marcus.npz", n=8)
+        write_profile(self.voices / "Alex.npz", n=8)
         write_profile(self.voices / "Diablo.npz", n=3)
-        self.voiceid.record_session("Marcus", 3, 8)
-        self.voiceid.record_session("Marcus", 3, 8)
+        self.voiceid.record_session("Alex", 3, 8)
+        self.voiceid.record_session("Alex", 3, 8)
         self.voiceid.record_session("Diablo", 2, 8)
         data = trainer.state(trainer.blank())
-        self.assertEqual(set(data["voices"]), {"Marcus", "Diablo"})
-        self.assertEqual(data["voices"]["Marcus"]["samples"], 8)
-        self.assertEqual(data["voices"]["Marcus"]["recordings"], 6)
-        self.assertEqual(data["voices"]["Marcus"]["sessions"], 2)
+        self.assertEqual(set(data["voices"]), {"Alex", "Diablo"})
+        self.assertEqual(data["voices"]["Alex"]["samples"], 8)
+        self.assertEqual(data["voices"]["Alex"]["recordings"], 6)
+        self.assertEqual(data["voices"]["Alex"]["sessions"], 2)
         self.assertEqual(data["voices"]["Diablo"]["recordings"], 2)
         self.assertEqual(data["totals"], {"voices": 2, "recordings": 8, "sessions": 3})
 

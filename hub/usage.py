@@ -53,7 +53,7 @@ WINDOWS = {
 FREE = [
     {"name": "Telegram", "why": "the bot API is free"},
     {"name": "Hue", "why": "the bridge is on the home network"},
-    {"name": "gvoice", "why": "dictation on banditbox, no key"},
+    {"name": "gvoice", "why": "dictation on the desktop, no key"},
 ]
 
 _cache = {}
@@ -548,13 +548,13 @@ def recheck(name):
 
 def _figure(live, left=None, unit="usd", since=None, typed=False, editable=False):
     """Where a service's amount left comes from: live from the provider, or our own estimate, since
-    a moment when Marcus set it. editable says he may set it, which a live figure never allows."""
+    a moment when the owner set it. editable says he may set it, which a live figure never allows."""
     return {"live": live, "left": None if left is None else round(left, 4), "unit": unit, "since": since,
             "set": typed, "editable": editable}
 
 
 def typed_left(service):
-    """{"value", "at"} of what Marcus last said is left on a service, or None."""
+    """{"value", "at"} of what the owner last said is left on a service, or None."""
     try:
         found = json.loads(settings.get(f"usage.left.{service}") or "null")
         return {"value": float(found["value"]), "at": float(found["at"])}
@@ -1053,7 +1053,7 @@ class Live(ValueError):
 
 
 def set_left(service, value, now=None):
-    """Keeps what Marcus says is left on a service, from now, and returns its figure. KeyError for a
+    """Keeps what the owner says is left on a service, from now, and returns its figure. KeyError for a
     service whose figure is never set by hand, Live while the provider gives it, ValueError for
     anything but a number, zero or more."""
     if service not in SETTABLE:
@@ -1147,7 +1147,7 @@ def day_line(service):
     day = next((limit for limit in service["limits"] if limit.get("derived")), None)
     if not day or service["status"] == "off":
         return ""
-    resets = datetime.datetime.fromtimestamp(day["resets_at"], dailylimit.COPENHAGEN).strftime("%H:%M")
+    resets = datetime.datetime.fromtimestamp(day["resets_at"], dailylimit.ZONE).strftime("%H:%M")
     over = dailylimit.whole(day["overuse"] * 100)
     if over:
         where = f"overrun by {over}% of a day's share"

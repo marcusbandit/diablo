@@ -1,6 +1,6 @@
 """Deterministic tier router: picks the brain tier for every turn before the brain runs.
 
-Ported from the Jorbis voice tree router (2026-10-29). No network, no LLM: regex
+Ported from the peer agent's voice tree router (2026-10-29). No network, no LLM: regex
 features over the text, stage 1 picks a subject, stage 2 is a small tree per
 subject that picks a tier. About 100 microseconds a turn.
 

@@ -1,6 +1,6 @@
 """What a word is taught with: a short example sentence and something to remember it by.
 
-Marcus asked on 2026-12-13 that practice teach and not only grade. So a word he misses gets both, right after
+The owner asked on 2026-12-13 that practice teach and not only grade. So a word he misses gets both, right after
 its meaning, and a sentence whenever he asks for one. Both are ready before they are needed, so he never waits
 for a model: those of the everyday words ship with the hub (hub/practice_aids.py), Opus writes those of any
 other word in the background (fill()), and until it has, a sentence is put together here. A sentence always

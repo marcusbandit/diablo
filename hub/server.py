@@ -26,7 +26,8 @@ from . import voicebook
 from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
-from . import confirmwords, cues
+from . import confirmwords, cues, fleet
+from . import owner
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -121,7 +122,7 @@ class ChatIn(BaseModel):
     # the intro line, one {"say": ...} for each sentence of the final answer, {"step": ...} each
     # time a tool starts, then {"done": <the usual reply>} or {"error": ...} at the end.
     stream: bool = False
-    # The box whose ears heard a spoken turn; banditbox when left out.
+    # The box whose ears heard a spoken turn; the desktop when left out.
     # On any other line, the short hostname of the computer the client runs on: only shown, never
     # read by the lock guard.
     host: str = ""
@@ -592,8 +593,8 @@ def voice_host(caller, host):
 
 @app.post("/v1/stt")
 async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
-    """A clip from ears on another box, transcribed the way voice notes are: diablo-stt on banditbox
-    first, Groq when it is not up. The body is the audio itself, a wav unless X-Filename says otherwise.
+    """A clip from ears on another box, transcribed the way voice notes are: diablo-stt on the desktop
+    box first, Groq when it is not up. The body is the audio itself, a wav unless X-Filename says otherwise.
     X-Stt-Skip lists backends to try last, local when the desk's own Whisper just failed. X-Stt-For
     names the caller, phone, whose own transcription.<caller>.backends order applies when set.
 
@@ -739,7 +740,7 @@ class FeelingIn(BaseModel):
 
 @app.post("/v1/feeling")
 async def feeling(body: FeelingIn, _: dict = Depends(require_token)):
-    """What a line Marcus said stirs in the one he said it to, for the face while the answer is worked on."""
+    """What a line the owner said stirs in the one he said it to, for the face while the answer is worked on."""
     persona = personas.valid(body.persona) or personas.MILIM
     return {"feeling": await asyncio.to_thread(feelings.react, body.text, persona=persona)}
 
@@ -875,7 +876,7 @@ def pair(body: PairIn, request: Request):
 
 @app.post("/v1/pair/ask")
 async def pair_ask(body: Optional[PairAskIn] = None):
-    """A watch with no token asks to pair: Marcus gets a question naming it and its match number."""
+    """A watch with no token asks to pair: the owner gets a question naming it and its match number."""
     try:
         request, asked = await asyncio.to_thread(pairask.ask, (body or PairAskIn()).name)
     except pairask.Busy as refused:
@@ -1056,7 +1057,7 @@ async def chat_lines(body, caller):
 
 
 async def may_answer(question, origin):
-    """Whether an answer from this origin counts: a locked banditbox only answers harmless questions."""
+    """Whether an answer from this origin counts: a locked desktop only answers harmless questions."""
     if question.get("harmless"):
         return True
     guard = await asyncio.to_thread(lockguard.for_turn, origin)
@@ -1723,7 +1724,7 @@ class InterviewAnswerIn(BaseModel):
 
 @app.post("/v1/interviews")
 def interview_create(body: InterviewIn, _: dict = Depends(require_token)):
-    """Questions another agent wants Marcus to answer aloud; Diablo asks them at his desk."""
+    """Questions another agent wants the owner to answer aloud; Diablo asks them at his desk."""
     data = body.model_dump(by_alias=True, exclude_none=True)
     try:
         item = interview.create(data)
@@ -2052,7 +2053,7 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
         raise HTTPException(status_code=409, detail="he answers this one in his own words, in the chat")
     source = body.source.strip() or "fleet"
     if (found["state"] == "pending" or parked) and not await may_answer(found, devices.origin_for(caller, source)):
-        raise HTTPException(status_code=423, detail="banditbox is locked: unlock it to answer this, or answer from your phone or Telegram")
+        raise HTTPException(status_code=423, detail=f"{fleet.by_role('desktop') or 'the desktop'} is locked: unlock it to answer this, or answer from your phone or Telegram")
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
     choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices
@@ -2175,13 +2176,13 @@ def short(text):
 
 
 def edit_note(old):
-    return (f"(Marcus edited an earlier message of his. It said: \"{short(old)}\". This message replaces it:"
+    return (f"({owner.called()} edited an earlier message of his. It said: \"{short(old)}\". This message replaces it:"
             " treat the old one and every answer that came after it as withdrawn, and answer this version as if"
             " it had been sent then.)")
 
 
 def again_note(old):
-    return (f"(Marcus asked you to answer this message again. Your earlier answer was discarded: \"{short(old)}\"."
+    return (f"({owner.called()} asked you to answer this message again. Your earlier answer was discarded: \"{short(old)}\"."
             " Give a fresh answer; do not repeat the earlier one or mention it unless he asks.)")
 
 
@@ -3102,7 +3103,7 @@ def confirm_fact(fact_id: int, _: None = Depends(require_token)):
 
 @app.post("/v1/notify")
 async def notify(body: NotifyIn, _: None = Depends(require_token)):
-    """A message for Marcus from outside a reply: the notify tool, the reminder service, task-notify.
+    """A message for the owner from outside a reply: the notify tool, the reminder service, task-notify.
     It lands in the app (hub/deliver.py); Telegram gets it only for a Telegram origin or delivery.telegram all."""
     text = body.text.strip()
     if not text:
@@ -3158,8 +3159,8 @@ _scheduled_ids = set()
 
 @app.post("/v1/scheduled")
 async def scheduled(body: ScheduledIn, _: None = Depends(require_token)):
-    """A task Marcus scheduled with the reminder service comes due. Runs it as a brain turn in the background,
-    once per client_id, and tells Marcus the outcome in the app (hub/deliver.py)."""
+    """A task the owner scheduled with the reminder service comes due. Runs it as a brain turn in the background,
+    once per client_id, and tells the owner the outcome in the app (hub/deliver.py)."""
     text = body.text.strip()
     if not text or not body.client_id.strip():
         raise HTTPException(status_code=400, detail="text and client_id are needed")
@@ -3193,7 +3194,7 @@ async def _run_scheduled(text, client_id, said_id=None):
                                meta={"did": did, "pushed": False, **({"threads": filed} if filed else {})},
                                telegram_text=f"Scheduled task done. {reply}")
     except Exception:
-        logger.exception("could not tell Marcus about scheduled task %s", client_id)
+        logger.exception("could not tell the owner about scheduled task %s", client_id)
     finally:
         _scheduled_ids.discard(client_id)
 
@@ -3460,7 +3461,7 @@ async def t3_refresh(_: None = Depends(require_token)):
 
 @app.post("/v1/screen")
 async def screen(body: ScreenIn, caller: dict = Depends(require_token)):
-    """Shows something on Marcus's desktop, beside Diablo's orb: a small card, or the central
+    """Shows something on the owner's desktop, beside Diablo's orb: a small card, or the central
     card for size "large". It goes out as a `screen` event; presence/busy.py on the desktop
     writes it where the orb reads it. No desktop listening means nobody sees it."""
     if not caller.get("master"):
@@ -3479,7 +3480,7 @@ SCREEN_PAGES = ("settings", "voice", "history", "tasks")
 
 @app.post("/v1/screen/open")
 async def screen_open(body: ScreenOpenIn, caller: dict = Depends(require_token)):
-    """Opens the central card on Marcus's desktop at one of its pages: "settings", the Settings
+    """Opens the central card on the owner's desktop at one of its pages: "settings", the Settings
     tab from the top, "voice", Settings at Your voice where he teaches him his voice, "history",
     everything said between them, or "tasks", every task card with the ones waiting on him first. It goes
     out as a `screen` event with `open`, which presence/busy.py writes into panel.json."""
@@ -3493,7 +3494,7 @@ async def screen_open(body: ScreenOpenIn, caller: dict = Depends(require_token))
 
 @app.post("/v1/screen/marks")
 async def screen_marks(body: MarksIn, caller: dict = Depends(require_token)):
-    """One beat of marks over Marcus's real screen (hub/pointing.py), or clear to take them all
+    """One beat of marks over the owner's real screen (hub/pointing.py), or clear to take them all
     down. It goes out as a `screen` event with `marks`, which presence/busy.py writes into
     marks.json for the overlay."""
     if not caller.get("master"):
@@ -3802,7 +3803,7 @@ def voice_timing(last: int = voicetimes.SUMMARY_TURNS, _: dict = Depends(require
 
 @app.post("/v1/voice/cut")
 def voice_cut(body: VoiceCutIn, caller: dict = Depends(require_token)):
-    """Marcus stopped a spoken reply mid way at his desk: the reply to that client id is marked
+    """The owner stopped a spoken reply mid way at his desk: the reply to that client id is marked
     cut off, with what he heard, so the next turn knows he did not hear the rest."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may report a cut")
@@ -3928,7 +3929,7 @@ async def ears_words(body: EarsWordsIn, caller: dict = Depends(require_token)):
 
 @app.post("/v1/ears/duck")
 async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
-    """Keeps other sound up on Marcus's desktop for the rest of the spoken conversation
+    """Keeps other sound up on the owner's desktop for the rest of the spoken conversation
     (keep_up true), or turns it down again (false). It goes out as a `duck` event, which
     presence/busy.py hands to the ears there (voice/duck.py)."""
     if not caller.get("master"):

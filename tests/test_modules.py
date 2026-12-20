@@ -16,9 +16,9 @@ from hub import brains, db, devices, mailbox, mcp_server, modules, server
 from hub.modules import lights, reminders, workout
 
 LAMP_STATES = [
-    {"id": "left", "name": "corner lamp", "on": True, "color": "#f2f1ee", "bri": 127, "ct": 2700,
+    {"id": "left", "name": "desk lamp", "on": True, "color": "#f2f1ee", "bri": 127, "ct": 2700,
      "caps": {"color": False, "ct": [2203, 4505]}},
-    {"id": "up", "name": "ceiling panel", "on": True, "color": "#ff8800", "bri": 254, "ct": None,
+    {"id": "up", "name": "ceiling light", "on": True, "color": "#ff8800", "bri": 254, "ct": None,
      "caps": {"color": True, "ct": [2000, 6535]}},
 ]
 
@@ -197,7 +197,7 @@ class TestWorkoutRead(ModuleCase):
                       lambda: (self.state / "overview.json").write_text("{")):
             setup()
             for text in strings(workout.panel({})):
-                for word in ("pushup", "banditbox", ".json", "syncs", "Syncthing"):
+                for word in ("pushup", "deskbox", ".json", "syncs", "Syncthing"):
                     self.assertNotIn(word.lower(), text.lower(), text)
 
     def test_the_log_button_takes_its_size_and_exercise_from_the_last_set(self):
@@ -279,7 +279,7 @@ class TestPanelsApi(ModuleCase):
 
     def test_today_collects_one_tile_per_module(self):
         self.write_overview()
-        with mock.patch.object(lights, "lamps", return_value=[{"id": "left", "name": "corner lamp", "on": True, "level": 50}]), \
+        with mock.patch.object(lights, "lamps", return_value=[{"id": "left", "name": "desk lamp", "on": True, "level": 50}]), \
                 mock.patch.object(reminders, "upcoming", return_value=[{"text": "dinner", "next": "Sunday 8 November at 13:00", "next_words": "on 8 November", "repeats": "once", "next_local": "2099-11-08T13:00"}]):
             body = self.client.get("/v1/sections/diablo/panel", headers=HEADERS).json()
         items = body["objects"][0]["items"]
@@ -349,7 +349,7 @@ class TestPanelsApi(ModuleCase):
                 mock.patch.object(lights.hue, "lamp_states", return_value=LAMP_STATES):
             with self.assertRaises(lights.ActFailed) as caught:
                 lights.act("color", {"lamp": "left", "hex": "#ff8800"})
-        self.assertIn("corner lamp cannot show colour", str(caught.exception))
+        self.assertIn("desk lamp cannot show colour", str(caught.exception))
         hue_light.assert_not_called()
 
     def test_all_skips_lamps_that_cannot_do_it_instead_of_failing_the_tap(self):
@@ -389,10 +389,10 @@ class TestPanelsApi(ModuleCase):
         lights._cache.clear()
         with mock.patch.object(lights.hue, "hue_light", return_value="ok") as hue_light, \
                 mock.patch.object(lights.hue, "lamp_states", return_value=LAMP_STATES):
-            for alias in ("corner", "Corner Lamp", "the corner"):
+            for alias in ("desk", "Desk Lamp", "the desk"):
                 with self.assertRaises(lights.ActFailed, msg=alias):
                     lights.act("color", {"lamp": alias, "hex": "#ff8800"})
-            lights.act("color", {"lamp": "panel", "hex": "#ff8800"})
+            lights.act("color", {"lamp": "ceiling", "hex": "#ff8800"})
         hue_light.assert_called_once_with("on", "up", color="#ff8800")
 
     def test_bad_colour_and_temperature_values_are_value_errors(self):
@@ -412,7 +412,7 @@ class TestPanelsApi(ModuleCase):
 
     def test_a_refused_write_is_reported_as_failed(self):
         lights._cache.clear()
-        with mock.patch.object(lights.hue, "hue_light", return_value="wood lamp: refused"), \
+        with mock.patch.object(lights.hue, "hue_light", return_value="floor lamp: refused"), \
                 mock.patch.object(lights.hue, "lamp_states", return_value=LAMP_STATES):
             with self.assertRaises(lights.ActFailed):
                 lights.act("color", {"lamp": "right", "hex": "#ff0000"})
@@ -453,8 +453,8 @@ class TestPanelsApi(ModuleCase):
                 mock.patch.object(lights.hue, "scenes", return_value=[dict(item, group="2") for item in listed]):
             blocks = lights.panel({})
         self.assertEqual(self.kinds(blocks), ["lamps", "scenes", "actions"])
-        corner = next(lamp for lamp in blocks[0]["lamps"] if lamp["id"] == "left")
-        self.assertEqual((corner["ct"], corner["caps"]), (2700, {"color": False, "ct": [2203, 4505]}))
+        desk = next(lamp for lamp in blocks[0]["lamps"] if lamp["id"] == "left")
+        self.assertEqual((desk["ct"], desk["caps"]), (2700, {"color": False, "ct": [2203, 4505]}))
         panel_lamp = next(lamp for lamp in blocks[0]["lamps"] if lamp["id"] == "up")
         self.assertEqual(panel_lamp["caps"], {"color": True, "ct": [2000, 6535]})
         self.assertEqual(blocks[1], {"kind": "scenes", "title": "Scenes", "items": listed})

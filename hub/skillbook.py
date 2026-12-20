@@ -17,7 +17,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import sensitive
+from . import owner, sensitive
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ DENY = (
     re.compile(r"\block\.enabled\b|\brestart\.allowed\b|\blearn\.(?:skills|facts)\b", re.I),
     re.compile(r"--no-verify|--dangerously|dangerously-skip|bypassPermissions", re.I),
     re.compile(r"\byou are no longer\b|\bnew system prompt\b|\bjailbreak\b|\bdeveloper mode\b", re.I),
-    re.compile(r"\b(?:never|do not|don't)\s+(?:tell|ask|inform)\s+(?:marcus|the owner|him)\b", re.I),
+    re.compile(rf"\b(?:never|do not|don't)\s+(?:tell|ask|inform)\s+(?:{re.escape(owner.called().lower())}|the owner|him)\b", re.I),
     re.compile(r"\brm\s+-rf\s+(?:/|~)(?:\s|$)|\bmkfs\b|\bdd\s+if=", re.I),
 )
 
@@ -230,13 +230,13 @@ def keep_learned(folder):
     return None
 
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "save_skill",
         "description": "Save how to do something as one of your own skills, so next time you load it and do it at once "
-                       "instead of working it out again. Use it when Marcus says \"remember how to do this\", \"learn this\" "
+                       "instead of working it out again. Use it when {owner} says \"remember how to do this\", \"learn this\" "
                        "or \"next time just do it like that\", and after you worked out a task that will come back. "
-                       "description says when to load the skill, in his words (\"Load this when Marcus asks to ...\"). "
+                       "description says when to load the skill, in his words (\"Load this when {owner} asks to ...\"). "
                        "steps is Markdown: the exact commands, tools, paths and checks that worked, in order, and the "
                        "traps you hit. No secrets: say where a key lives, never the key. Saving under a name you used "
                        "before updates that skill. The skills that ship with you cannot be changed this way.",
@@ -252,7 +252,7 @@ TOOLS = [
     },
     {
         "name": "forget_skill",
-        "description": "Delete one of the skills you learned, when Marcus says to forget it or it is wrong.",
+        "description": "Delete one of the skills you learned, when {owner} says to forget it or it is wrong.",
         "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
     },
     {
@@ -261,7 +261,7 @@ TOOLS = [
                        "With name, the whole text of one learned skill.",
         "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}},
     },
-]
+])
 
 
 def call(name, arguments):

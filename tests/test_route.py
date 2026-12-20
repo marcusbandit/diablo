@@ -171,7 +171,7 @@ def test_explicit_and_followups_ignore_jev():
 def test_direct_light_action_needs_jev_sure_and_the_tree_agreeing():
     direct = route.route("turn off the lights", jev=jev("fast", action="lights_off")).direct
     assert (direct["action"], direct["target"]) == ("lights_off", "all")
-    assert route.route("turn the corner lamp on", jev=jev("fast", action="lights_on", target="corner lamp")).direct["target"] == "corner lamp"
+    assert route.route("turn the desk lamp on", jev=jev("fast", action="lights_on", target="desk lamp")).direct["target"] == "desk lamp"
     assert route.route("turn off the lights", jev=jev("fast", action="lights_off", action_conf=0.6)).direct is None
     # The tree disagreeing stops a direct change unless Jev is all but certain (route.direct_certain).
     assert route.route("what's the weather", jev=jev("voice", action="lights_off", action_conf=0.95)).direct is None

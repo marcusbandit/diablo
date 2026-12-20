@@ -12,8 +12,8 @@ Four artifacts, three languages, one shared session format (plain json, one file
 - android (kotlin): the fleet app, already kotlin.
 - Python shrinks to the live services (voice loop, hub, pool) until each is ported; nothing new gets written in python.
 
-- hub: runs on homehub (always-on Pi, Ubuntu 24.04, aarch64, Python 3.12). Telegram bot plus memory and settings HTTP API. Works standalone, never depends on banditbox.
-- voice: runs on banditbox (Arch, RTX 3090, PipeWire, Python 3.12 venv). Mic to action loop. Reuses the existing gvoice daemon for STT instead of a second whisper stack.
+- hub: runs on the always-on hub box (a Pi, Ubuntu 24.04, aarch64, Python 3.12). Telegram bot plus memory and settings HTTP API. Works standalone, never depends on the desktop box.
+- voice: runs on the desktop box (Arch, RTX 3090, PipeWire, Python 3.12 venv). Mic to action loop. Reuses the existing gvoice daemon for STT instead of a second whisper stack.
 - setup: `diablo setup` runs on each machine and sets up what that machine does (hub, standby, desktop); docs/setup.md.
 
 No comments in code. No em dashes anywhere. Sentence case in UI strings.
@@ -58,7 +58,7 @@ Tables: messages(id, ts, source, role, text, meta), facts(id, ts, text, tags), s
 
 ## Hub agent behavior
 
-Telegram text: store as user message, context from last 20 messages plus up to 10 facts, chat completions with tools, up to 6 rounds, store reply, send as text. Tools: save_fact(text, tags), recall_facts(query), run_shell(command) on homehub with 30s timeout and 4000 char truncation, now().
+Telegram text: store as user message, context from last 20 messages plus up to 10 facts, chat completions with tools, up to 6 rounds, store reply, send as text. Tools: save_fact(text, tags), recall_facts(query), run_shell(command) on the hub box with 30s timeout and 4000 char truncation, now().
 
 Commands: /start, /help, /status shows brain, gate, voice and transcription settings, /model shows or sets llm_model on the fly.
 
@@ -78,7 +78,7 @@ Barge-in: during TTS playback with echo cancellation on, the capture keeps watch
 
 TTS scrubber: every spoken text passes interrupt.scrub before synthesis: laughter tokens (kufufu and friends), asterisk stage directions and tildes are removed so no model output can reach the voice as gibberish. The hub message history is scrubbed of the same tokens.
 
-Language: the gate detects the transcript language on every utterance. Replies are spoken in the language Marcus used; Cartesia speed is the configured speech_rate (1.2) for English and 1.0 for every other language. The same rule applies to telegram voice notes via the transcription language.
+Language: the gate detects the transcript language on every utterance. Replies are spoken in the language the owner used; Cartesia speed is the configured speech_rate (1.2) for English and 1.0 for every other language. The same rule applies to telegram voice notes via the transcription language.
 
 Gates:
 1. Engagement gate, always: the wake word, nothing else, as described under Engagement above. Without his name in the words nothing is ever transcribed into action; with no llm_api_key configured, drop everything and log: the room stays silent until setup pushes a key.
@@ -100,13 +100,13 @@ Logging: ~/.local/state/diablo/voice.log rotating INFO, each gate decision with 
 
 `diablo setup` (deploy/setup/, docs/setup.md) is the one setup command and the first-run onboarding: Python standard library only, so it runs before any venv exists. It asks which roles the machine plays (hub, standby, desktop) and walks the steps in turn: welcome, network, hub, brain, talk, voice, phone, then the add-ons (orb, hue, mail, reminders, camera, t3, standby) and every other key of deploy/local.env.example. Each step shows what it gives before it asks, checks its result at once, and can be skipped and picked up later with `diablo setup <step>`; ~/.config/diablo/setup-state.json remembers what ran. Settings that live on the hub (brain, voice, telegram, hue) are written through the settings API with the hub token. On a rerun, existing values are the defaults and secrets are kept unless replaced.
 
-Phase 2, deferred until Marcus bothers: speaker enrollment recording plus an ECAPA onnx embedding via PUT /v1/profile, the voice_match gate. Not urgent: the echo cancellation already keeps speaker audio (video, media) from opening the gate.
+Phase 2, deferred until the owner bothers: speaker enrollment recording plus an ECAPA onnx embedding via PUT /v1/profile, the voice_match gate. Not urgent: the echo cancellation already keeps speaker audio (video, media) from opening the gate.
 
-Desktop control (built): voice/desktop.py wraps ydotool against the pre-existing user daemon, socket from YDOTOOL_SOCKET or XDG_RUNTIME_DIR/.ydotool_socket. Tools on the voice agent: mouse_move (absolute), mouse_click, mouse_scroll, type_text, press_key (combo parser with a common-keycode map), list_windows and focus_window via hyprctl. All of it drives real input on Marcus's desktop.
+Desktop control (built): voice/desktop.py wraps ydotool against the pre-existing user daemon, socket from YDOTOOL_SOCKET or XDG_RUNTIME_DIR/.ydotool_socket. Tools on the voice agent: mouse_move (absolute), mouse_click, mouse_scroll, type_text, press_key (combo parser with a common-keycode map), list_windows and focus_window via hyprctl. All of it drives real input on the owner's desktop.
 
-Fleet ssh (built): voice/fleet.py and hub/fleet.py wrap ssh and scp with ConnectTimeout 8, BatchMode, and hard subprocess timeouts. Fleet hosts: banditbox, homehub, kangaeru, nemurenai, diablo-pi, plus any this box lists in DIABLO_FLEET_EXTRA (with notes in DIABLO_FLEET_NOTES); the host running the agent is refused with a hint to use run_shell. Both agents have fleet_run, fleet_fetch, fleet_put.
+Fleet ssh (built): voice/fleet.py and hub/fleet.py wrap ssh and scp with ConnectTimeout 8, BatchMode, and hard subprocess timeouts. Fleet hosts: the boxes DIABLO_FLEET lists, plus any this box lists in DIABLO_FLEET_EXTRA (with notes in DIABLO_FLEET_NOTES); the host running the agent is refused with a hint to use run_shell. Both agents have fleet_run, fleet_fetch, fleet_put.
 
-Hue lights (built): voice/hue.py reads ~/.config/hue-hands/config.json (bridge ip, app key, lamp ids from Marcus's gesture project, single source of truth); hub/hue.py reads the same values from hub settings (hue_bridge_ip, hue_app_key, hue_lamps). Tool hue_light(action on|off|toggle, target corner lamp|ceiling panel|wood lamp|all) on both agents, Hue v1 API over the home LAN. Room light: ceiling panel is the Surimu panel, lamp id 3.
+Hue lights (built): voice/hue.py reads ~/.config/hue-hands/config.json (bridge ip, app key, lamp ids from the owner's gesture project, single source of truth); hub/hue.py reads the same values from hub settings (hue_bridge_ip, hue_app_key, hue_lamps). Tool hue_light(action on|off|toggle, target a lamp DIABLO_HUE_NAMES names, or all) on both agents, Hue v1 API over the home LAN.
 
 ## Pool and panel
 
@@ -119,14 +119,14 @@ User tools: every pool agent (repl, panel, workers) also loads ~/.config/diablo/
 - deploy/hub-install.sh: a thin wrapper for `diablo setup hub`, run on the hub itself (deploy/setup/, docs/setup.md). Copies the code into ~/diablo-hub, uv-based venv (the Pi has no ensurepip), unit installed with sudo install (allowlisted), enabled via systemctl (allowlisted once the sudoers file below is in place), process started, health check. Idempotent.
 - deploy/diablo-hub.service: system unit, a template rendered by deploy/hub-install.sh: User and home filled in for the box, EnvironmentFile ~/.config/diablo/local.env, ExecStart ~/diablo-hub/venv/bin/uvicorn hub.server:app --host ${DIABLO_HUB_BIND} --port 8755, Restart=always.
 - deploy/diablo-ears.service: user unit on the desktop box, the ears (voice/ears.py), installed by deploy/ears-install.sh. The old diablo-voice loop is retired (#97).
-- deploy/backup-hub.sh plus diablo-backup.service and diablo-backup.timer: nightly user timer on banditbox pulls a VACUUM INTO snapshot of the hub db over ssh homehub, verifies integrity and row counts with python3, keeps the newest 14 in ~/.local/share/diablo/hub-backups.
+- deploy/backup-hub.sh plus diablo-backup.service and diablo-backup.timer: nightly user timer on the desktop box pulls a VACUUM INTO snapshot of the hub db over ssh to the hub box, verifies integrity and row counts with python3, keeps the newest 14 in ~/.local/share/diablo/hub-backups.
 
 ## Sudo model
 
 Three tiers, passwordless for the routine, second factor for the rest, everything journaled.
 
-1. Tier 1 and 2 in a NOPASSWD allowlist per box, as a separate /etc/sudoers.d/11-diablo-agent file, never editing the existing allowlist file: banditbox adds pacman, install, ln, tee, chown, chmod, dmesg, dmidecode to its existing systemctl, journalctl, wg set; homehub gets systemctl and journalctl added to its existing apt, curl, ln, install, tee, chmod set.
-2. Tier 3, anything not allowlisted: face auth on banditbox (Channel 0 of the sudo protocol), password elsewhere. Genuinely destructive work stays staged through sudo_pending scripts regardless.
+1. Tier 1 and 2 in a NOPASSWD allowlist per box, as a separate /etc/sudoers.d/11-diablo-agent file, never editing the existing allowlist file: the desktop box adds pacman, install, ln, tee, chown, chmod, dmesg, dmidecode to its existing systemctl, journalctl, wg set; a home server gets systemctl and journalctl added to its existing apt, curl, ln, install, tee, chmod set.
+2. Tier 3, anything not allowlisted: face auth on the desktop box (Channel 0 of the sudo protocol), password elsewhere. Genuinely destructive work stays staged through sudo_pending scripts regardless.
 3. Audit: sudo logs every command to the journal; staged scripts archive to ~/.local/log/sudo_claude/.
 4. The agents' own tool runners refuse destructive patterns before elevation even matters, so a prompt injection through email or telegram content hits the same wall.
 

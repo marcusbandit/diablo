@@ -22,7 +22,7 @@ def report(**overrides):
             "speed_mps": 0.0, "bearing": 0.0, "provider": "fused", "ts": NOW - 300,
             "place": "Testby",
         },
-        "time": {"local": "2027-01-15 14:30", "tz": "Europe/Copenhagen", "uptime_s": 4000},
+        "time": {"local": "2027-01-15 14:30", "tz": "Europe/Berlin", "uptime_s": 4000},
         "network": {"type": "wifi", "ssid": "TestNet", "tailscale_ip": "100.64.0.7"},
         "device_info": {"model": "Pixel 9", "manufacturer": "Google", "android": "16", "app_version": "0.3"},
         "storage": {"free_mb": 51200, "total_mb": 131072},
@@ -54,7 +54,7 @@ class TestPhoneSummary(unittest.TestCase):
             text,
             "Pixel 9, report 1 min old; battery 63%, charging; "
             "location Testby (55.00012, 12.00346, ±12 m), 5 min old; "
-            "local time 2027-01-15 14:30 Europe/Copenhagen; network wifi (TestNet); "
+            "local time 2027-01-15 14:30 Europe/Berlin; network wifi (TestNet); "
             "screen off; storage 50.0 GB free of 128.0 GB",
         )
 

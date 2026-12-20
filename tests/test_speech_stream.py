@@ -320,7 +320,7 @@ class BrainLineCase(unittest.TestCase):
         context._answered.clear()
         standby._state = {"state": "mirror"}
         self.client = TestClient(server.app)
-        self.lamps = [{"id": "left", "name": "corner lamp", "on": True, "bri": 254}]
+        self.lamps = [{"id": "left", "name": "desk lamp", "on": True, "bri": 254}]
 
     def hue_light(self, action, target="all", brightness=None, color=None, temperature=None, verify=True):
         for lamp in self.lamps:

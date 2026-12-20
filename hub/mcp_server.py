@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
+from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -31,10 +31,10 @@ SHARED = (
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
 ALWAYS_LOADED = packs.ALWAYS_LOADED
 LOADED_META = {"anthropic/alwaysLoad": True}
-EXTRA = [
+EXTRA = owner.fill_all([
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him. The central card floats or is a window on his grid, his choice with the button in its bar, and he can drag the floating one anywhere; your words stay beside it.",
+        "description": "Show something on {owner}'s desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command {owner} has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him. The central card floats or is a window on his grid, his choice with the button in its bar, and he can drag the floating one anywhere; your words stay beside it.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -81,7 +81,7 @@ EXTRA = [
     },
     {
         "name": "open_settings",
-        "description": "Open your central card on Marcus's desktop at a page of your Settings tab, whichever channel he asked on. page settings: when he asks to open, see or go to your settings. page voice: Settings at Your voice, with Teach him again, when he asks to train or retrain your voice or ears, to teach you his voice, or to learn his voice. It only opens the page; he starts the training there. page history: the History tab, everything he said on every channel and every reply, when he asks to see his history, the chat history, or everything he has said. page tasks: Tasks, every task card with the ones waiting on him first, when he asks to see the tasks, what is running or what waits on him on screen.",
+        "description": "Open your central card on {owner}'s desktop at a page of your Settings tab, whichever channel he asked on. page settings: when he asks to open, see or go to your settings. page voice: Settings at Your voice, with Teach him again, when he asks to train or retrain your voice or ears, to teach you his voice, or to learn his voice. It only opens the page; he starts the training there. page history: the History tab, everything he said on every channel and every reply, when he asks to see his history, the chat history, or everything he has said. page tasks: Tasks, every task card with the ones waiting on him first, when he asks to see the tasks, what is running or what waits on him on screen.",
         "inputSchema": {
             "type": "object",
             "properties": {"page": {"type": "string", "enum": ["settings", "voice", "history", "tasks"]}},
@@ -89,12 +89,12 @@ EXTRA = [
     },
     {
         "name": "calendar_show",
-        "description": "Open Marcus's Diablo calendar in the big central card on his desktop: his study plan term by term with the ECTS, and the dated items in it. Use it when he asks to see his study plan, his terms or his calendar on screen, from any channel; study_plan answers questions about it.",
+        "description": "Open {owner}'s Diablo calendar in the big central card on his desktop: his study plan term by term with the ECTS, and the dated items in it. Use it when he asks to see his study plan, his terms or his calendar on screen, from any channel; study_plan answers questions about it.",
         "inputSchema": {"type": "object", "properties": {"variant": {"type": "string", "description": "a what-if of the study plan to show, by name; left out, the real plan"}}},
     },
     {
         "name": "keep_sound_up",
-        "description": "While Marcus talks with you by voice at his desk, other sound (a video, music) is turned down so you can hear him. Call this when he says not to turn it down, or that he wants to hear the video or music while you talk: it keeps the sound up for the rest of this spoken conversation. on false turns it down again.",
+        "description": "While {owner} talks with you by voice at his desk, other sound (a video, music) is turned down so you can hear him. Call this when he says not to turn it down, or that he wants to hear the video or music while you talk: it keeps the sound up for the rest of this spoken conversation. on false turns it down again.",
         "inputSchema": {
             "type": "object",
             "properties": {"on": {"type": "boolean", "description": "true keeps the sound up (the default), false turns it down again"}},
@@ -102,7 +102,7 @@ EXTRA = [
     },
     {
         "name": "guests",
-        "description": "Guest mode. Call it with present true when Marcus says guests or friends are over, or that someone else is in the room, and with present false when he says they have left. While guests are over, a spoken order to change how you speak or who you are waits; everything else works as usual. It ends by itself after hours (12 by default).",
+        "description": "Guest mode. Call it with present true when {owner} says guests or friends are over, or that someone else is in the room, and with present false when he says they have left. While guests are over, a spoken order to change how you speak or who you are waits; everything else works as usual. It ends by itself after hours (12 by default).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -114,7 +114,7 @@ EXTRA = [
     },
     {
         "name": "streamer_mode",
-        "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when Marcus says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
+        "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when {owner} says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
         "inputSchema": {
             "type": "object",
             "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
@@ -123,12 +123,12 @@ EXTRA = [
     },
     {
         "name": "focus_window",
-        "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. Uses real workspace keybinds and smooth pointer motion only (never hyprctl dispatch). It never stages, centers or resizes anything.",
+        "description": "Focus a window on {owner}'s desktop by its app name or part of its title, when he says focus, switch to or go to an app. Uses real workspace keybinds and smooth pointer motion only (never hyprctl dispatch). It never stages, centers or resizes anything.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]},
     },
     {
         "name": "desk_call",
-        "description": "Marcus's phone calls at his desk: his phone is linked to the desktop over Bluetooth hands-free, so a call plays on the desk speakers and the desk microphone carries his voice, and a card by the orb shows it. Use when he says answer, pick up, decline, hang up, end the call, mute or unmute, or asks you to call a number. action status says whether a call rings or runs and who it is. To call a person by name, find the number first; dial takes digits only.",
+        "description": "{owner}'s phone calls at his desk: his phone is linked to the desktop over Bluetooth hands-free, so a call plays on the desk speakers and the desk microphone carries his voice, and a card by the orb shows it. Use when he says answer, pick up, decline, hang up, end the call, mute or unmute, or asks you to call a number. action status says whether a call rings or runs and who it is. To call a person by name, find the number first; dial takes digits only.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -140,7 +140,7 @@ EXTRA = [
     },
     {
         "name": "play_at_desk",
-        "description": "Play audio files on Marcus's desk speakers, such as Fish voice samples you generated: files on this box or on the desktop box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
+        "description": "Play audio files on {owner}'s desk speakers, such as Fish voice samples you generated: files on this box or on the desktop box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -152,7 +152,7 @@ EXTRA = [
     },
     {
         "name": "review_wake_clips",
-        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again. Never bring the recordings up unasked.",
+        "description": "Go through the low-confidence recordings of {owner}'s wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again. Never bring the recordings up unasked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -164,12 +164,12 @@ EXTRA = [
     },
     {
         "name": "stage_window",
-        "description": "Put a window on the stage on Marcus's desktop by focusing it with real input and pressing Super+Shift+Enter (never hyprctl eval), when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window.",
+        "description": "Put a window on the stage on {owner}'s desktop by focusing it with real input and pressing Super+Shift+Enter (never hyprctl eval), when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "description": "app name or part of the title; leave out for the focused window"}}},
     },
     {
         "name": "notify",
-        "description": "Send Marcus a message in his app right now, outside the current reply; his phone shows it as a notification. For reports he should see when the reply itself goes elsewhere. It reaches Telegram only when the turn came from Telegram.",
+        "description": "Send {owner} a message in his app right now, outside the current reply; his phone shows it as a notification. For reports he should see when the reply itself goes elsewhere. It reaches Telegram only when the turn came from Telegram.",
         "inputSchema": {
             "type": "object",
             "properties": {"text": {"type": "string"}},
@@ -178,7 +178,7 @@ EXTRA = [
     },
     {
         "name": "send_voice",
-        "description": "Send Marcus a Telegram voice note in your own voice, spoken from text, on a turn he wrote on Telegram; on any other turn the text goes to his app instead. Use it whenever he asks you to say, read or speak something aloud, or to answer as a voice note. Write the text in the script of its language, Japanese in kana and kanji, never romaji.",
+        "description": "Send {owner} a Telegram voice note in your own voice, spoken from text, on a turn he wrote on Telegram; on any other turn the text goes to his app instead. Use it whenever he asks you to say, read or speak something aloud, or to answer as a voice note. Write the text in the script of its language, Japanese in kana and kanji, never romaji.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -190,7 +190,7 @@ EXTRA = [
     },
     {
         "name": "pair_device",
-        "description": "Make a one-time pairing code for a new phone or browser to reach the hub, when Marcus asks to pair, connect or log in a device. Give him the text it returns as is; the code lasts ten minutes and works once.",
+        "description": "Make a one-time pairing code for a new phone or browser to reach the hub, when {owner} asks to pair, connect or log in a device. Give him the text it returns as is; the code lasts ten minutes and works once.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -200,7 +200,7 @@ EXTRA = [
     },
     {
         "name": "revoke_device",
-        "description": "Lock one paired device out of the hub by its number from list_devices, when Marcus asks to unpair or revoke it or says it is lost.",
+        "description": "Lock one paired device out of the hub by its number from list_devices, when {owner} asks to unpair or revoke it or says it is lost.",
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "integer"}},
@@ -214,7 +214,7 @@ EXTRA = [
     },
     {
         "name": "wake_desktop",
-        "description": f"Wake {DESKTOP}, his desktop, when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where the t3-{DESKTOP} tools are loaded. Tell Marcus you are waking it and end your turn.",
+        "description": f"Wake {DESKTOP}, his desktop, when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where the t3-{DESKTOP} tools are loaded. Tell {{owner}} you are waking it and end your turn.",
         "inputSchema": {
             "type": "object",
             "properties": {"then": {"type": "string", "description": f"the full order to carry on with once {DESKTOP} is up: project, what to do, which model"}},
@@ -223,11 +223,11 @@ EXTRA = [
     },
     {
         "name": "restart_self",
-        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, Marcus neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks, so call it first. Wait for the threads' answers before you go on. When it refuses, say nothing to him about it and try again later; when it passes, call it with a reason and end your turn. Only the hub restarts: T3 Code keeps running, your watches and session carry on. After a restart you get a turn to tell Marcus in one line. Never restart twice within a few minutes, never to look busy, and never stop or restart the unit by hand with systemctl.",
+        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, {owner} neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks, so call it first. Wait for the threads' answers before you go on. When it refuses, say nothing to him about it and try again later; when it passes, call it with a reason and end your turn. Only the hub restarts: T3 Code keeps running, your watches and session carry on. After a restart you get a turn to tell {owner} in one line. Never restart twice within a few minutes, never to look busy, and never stop or restart the unit by hand with systemctl.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "reason": {"type": "string", "description": "why, in a few words; Marcus hears it afterwards. Needed unless dry_run"},
+                "reason": {"type": "string", "description": "why, in a few words; {owner} hears it afterwards. Needed unless dry_run"},
                 "dry_run": {"type": "boolean", "description": "only check, never schedule"},
             },
             "required": [],
@@ -235,11 +235,11 @@ EXTRA = [
     },
     {
         "name": "watch_t3_thread",
-        "description": "Watch a T3 Code thread, or change the title or kind of one that is watched. Every thread you launch or message with the T3 tools is watched already, so that needs no call. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread.",
+        "description": "Watch a T3 Code thread, or change the title or kind of one that is watched. Every thread you launch or message with the T3 tools is watched already, so that needs no call. The hub keeps its task card live for {owner} from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only {owner} can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "environment": {"type": "string", "description": "the T3 environment, like nemurenai or banditbox"},
+                "environment": {"type": "string", "description": f"the T3 environment, like {' or '.join(fleet.t3_hosts()[:2]) or 'the name of a T3 box'}"},
                 "thread_id": {"type": "string"},
                 "title": {"type": "string", "description": "a few words naming the work, shown on its task card"},
                 "kind": {"type": "string", "enum": list(tasks.KINDS), "description": "self_improvement for work on yourself (the diablo repo, or anything you started for yourself), partner for his other projects or anything he asked for. Leave it out to decide from the thread's project"},
@@ -249,20 +249,20 @@ EXTRA = [
     },
     {
         "name": "thread_history",
-        "description": "Look back through the whole conversation with Marcus. Each turn only carries the threads the hub judged relevant; when he points at something you were not given, search for it here by a few words. Returns the best matching thread with its latest turns, and matching messages.",
+        "description": "Look back through the whole conversation with {owner}. Each turn only carries the threads the hub judged relevant; when he points at something you were not given, search for it here by a few words. Returns the best matching thread with its latest turns, and matching messages.",
         "inputSchema": {
             "type": "object",
             "properties": {"query": {"type": "string", "description": "a few words naming what he means"}},
             "required": ["query"],
         },
     },
-]
+])
 
 
-TALK = {
+TALK = owner.fill_all({
     personas.DIABLO: {
         "name": "talk_to_milim",
-        "description": "Talk to Milim, his other assistant, directly, and get her answer back. She answers from her own session and memory, in her own voice; nothing either of you says here is spoken to Marcus or sent to his phone. Use it when he tells you to talk to her or ask her something, when she handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. Her answer comes back as this tool's result; tell Marcus what came of it only when it matters to him. One turn may send her at most three messages.",
+        "description": "Talk to Milim, his other assistant, directly, and get her answer back. She answers from her own session and memory, in her own voice; nothing either of you says here is spoken to {owner} or sent to his phone. Use it when he tells you to talk to her or ask her something, when she handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. Her answer comes back as this tool's result; tell {owner} what came of it only when it matters to him. One turn may send her at most three messages.",
         "inputSchema": {
             "type": "object",
             "properties": {"message": {"type": "string", "description": "what you say to Milim"}},
@@ -271,14 +271,14 @@ TALK = {
     },
     personas.MILIM: {
         "name": "talk_to_diablo",
-        "description": "Talk to Diablo, his demon butler and your other half, directly, and get his answer back. He answers from his own session and memory, in his own voice; nothing either of you says here is spoken to Marcus or sent to his phone. Use it when he tells you to talk to Diablo or ask him something, when Diablo handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. His answer comes back as this tool's result; tell Marcus what came of it only when it matters to him. One turn may send him at most three messages.",
+        "description": "Talk to Diablo, his demon butler and your other half, directly, and get his answer back. He answers from his own session and memory, in his own voice; nothing either of you says here is spoken to {owner} or sent to his phone. Use it when he tells you to talk to Diablo or ask him something, when Diablo handled something you need to know more about, or when the two of you should agree on something. Say it plainly, as one message. His answer comes back as this tool's result; tell {owner} what came of it only when it matters to him. One turn may send him at most three messages.",
         "inputSchema": {
             "type": "object",
             "properties": {"message": {"type": "string", "description": "what you say to Diablo"}},
             "required": ["message"],
         },
     },
-}
+})
 TALK_NAMES = {spec["name"]: who for who, spec in TALK.items()}
 
 
@@ -901,15 +901,15 @@ def window_verb(verb, arguments):
 
 
 HANDS_WINDOW = {"type": "string", "description": "front (the default), a window address, or part of an app class or title"}
-HANDS = [
+HANDS = owner.fill_all([
     {
         "name": "desktop_front",
-        "description": "What has the focus on Marcus's desktop right now: the focused window's app class, title, address, pid and box in screen pixels, its monitor and scale, and whether the screen is locked. It takes about 50 ms; use it to see where you are before you act.",
+        "description": "What has the focus on {owner}'s desktop right now: the focused window's app class, title, address, pid and box in screen pixels, its monitor and scale, and whether the screen is locked. It takes about 50 ms; use it to see where you are before you act.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "read_window",
-        "description": "Read a window on Marcus's desktop through accessibility: numbered controls (role, name, value, states such as focused or checked, box as [x, y, w, h] in global screen pixels) and the visible text. Use it for the exact controls of a form or a list. To press something whose words you can see, skip this and call act_on_desktop with click_text. Ids stay valid for act_on_desktop's click step while the window does not change. Chromium and Electron apps often show no controls; click_text and find_on_screen then read the screen by OCR.",
+        "description": "Read a window on {owner}'s desktop through accessibility: numbered controls (role, name, value, states such as focused or checked, box as [x, y, w, h] in global screen pixels) and the visible text. Use it for the exact controls of a form or a list. To press something whose words you can see, skip this and call act_on_desktop with click_text. Ids stay valid for act_on_desktop's click step while the window does not change. Chromium and Electron apps often show no controls; click_text and find_on_screen then read the screen by OCR.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -920,7 +920,7 @@ HANDS = [
     },
     {
         "name": "find_on_screen",
-        "description": "Where some visible words are on Marcus's desktop, in global screen pixels: the window's accessibility names first, OCR of the window when they miss. Returns matches with x, y, w, h and source. Only for positions without acting: to click words, call act_on_desktop with click_text straight away.",
+        "description": "Where some visible words are on {owner}'s desktop, in global screen pixels: the window's accessibility names first, OCR of the window when they miss. Returns matches with x, y, w, h and source. Only for positions without acting: to click words, call act_on_desktop with click_text straight away.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -933,7 +933,7 @@ HANDS = [
     },
     {
         "name": "act_on_desktop",
-        "description": "Do a task on Marcus's desktop using real user input only (smooth visible mouse movement, clicks, wheel scroll, and keyboard events; never hyprctl dispatch, xdg-open, playerctl, or accessibility actions). Steps run in order and stop at the first failure. The result holds the front window, controls, text and recorded input events. Steps: {do: focus} brings the window forward via real keys/mouse; {do: click_text, text, near?, button?, double?} moves the mouse visibly to visible words and clicks; {do: click, id, name?} moves the mouse visibly to a control from read_window and clicks; {do: click_at, x, y}; {do: fill, field?, text} clicks the field, selects all and types; {do: type, text}; {do: key, key} such as ctrl+t, ctrl+l, Return or super+1; {do: scroll, direction, amount?}; {do: open, target} opens a URL in the browser via Ctrl+T/Ctrl+L/typing/Return or an app via the launcher keybind; {do: wait, seconds} up to 5. To play a video or open a site, finish the whole flow through the UI (pick a sensible video and click play, never stop at a channel page). Risky clicks (delete, remove, pay, buy, send, sign out, uninstall, transfer) return needs_confirm until Marcus says yes. Nothing runs while the screen is locked.",
+        "description": "Do a task on {owner}'s desktop using real user input only (smooth visible mouse movement, clicks, wheel scroll, and keyboard events; never hyprctl dispatch, xdg-open, playerctl, or accessibility actions). Steps run in order and stop at the first failure. The result holds the front window, controls, text and recorded input events. Steps: {do: focus} brings the window forward via real keys/mouse; {do: click_text, text, near?, button?, double?} moves the mouse visibly to visible words and clicks; {do: click, id, name?} moves the mouse visibly to a control from read_window and clicks; {do: click_at, x, y}; {do: fill, field?, text} clicks the field, selects all and types; {do: type, text}; {do: key, key} such as ctrl+t, ctrl+l, Return or super+1; {do: scroll, direction, amount?}; {do: open, target} opens a URL in the browser via Ctrl+T/Ctrl+L/typing/Return or an app via the launcher keybind; {do: wait, seconds} up to 5. To play a video or open a site, finish the whole flow through the UI (pick a sensible video and click play, never stop at a channel page). Risky clicks (delete, remove, pay, buy, send, sign out, uninstall, transfer) return needs_confirm until {owner} says yes. Nothing runs while the screen is locked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -977,7 +977,7 @@ HANDS = [
             },
         },
     },
-]
+])
 EXTRA += HANDS
 HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act", "computer_audit": "audit"}
 
@@ -1026,10 +1026,10 @@ def hands(name, arguments):
     return json.dumps({"error": (said[-1] if said else f"diablo-hands exited {done.returncode}")[:300]})
 
 
-POINT_TOOL = {
+POINT_TOOL = owner.fill_all({
     "name": "point_on_screen",
     "description": (
-        "Point at things on Marcus's real screen while you talk at his desk: a ring round a control, an arrow to it, "
+        "Point at things on {owner}'s real screen while you talk at his desk: a ring round a control, an arrow to it, "
         "an underline under a sentence, numbered steps. Use it for \"where is the export button\", \"show me how to do X\" "
         "and \"explain this\" about what he is looking at. One call per answer, made before you say the lines: give beats in "
         "order, each a short say line (the words you then speak, a few seconds each) and the marks that go with it. Target a "
@@ -1083,7 +1083,7 @@ POINT_TOOL = {
             "clear": {"type": "boolean", "description": "take every mark down"},
         },
     },
-}
+})
 EXTRA.append(POINT_TOOL)
 
 
@@ -1106,10 +1106,10 @@ def point_on_screen(arguments, find=None, send=None):
     return numbered(pointing.summary(report, beats), got)
 
 
-DIAGRAM_TOOL = {
+DIAGRAM_TOOL = owner.fill_all({
     "name": "draw_diagram",
     "description": (
-        "Draw a diagram on Marcus's real screen piece by piece while you talk, the way a teacher draws on a whiteboard: "
+        "Draw a diagram on {owner}'s real screen piece by piece while you talk, the way a teacher draws on a whiteboard: "
         "box by box and arrow by arrow, each beat drawn while you say its line. Use it for any flow, process, pipeline, "
         "architecture, hierarchy or \"how does X work\" with parts, at his desk. Never write an HTML page for these. One call "
         "per answer, made before you say the lines, and fast: 3 to 6 beats, each a short say line (the words you then speak) "
@@ -1174,13 +1174,13 @@ DIAGRAM_TOOL = {
         },
         "required": ["title", "beats"],
     },
-}
+})
 EXTRA.append(DIAGRAM_TOOL)
 
-TIMELINE_TOOL = {
+TIMELINE_TOOL = owner.fill_all({
     "name": "show_timeline",
     "description": (
-        "Play a visual on Marcus's real screen, item by item at set times, so it builds up in the order you choose instead "
+        "Play a visual on {owner}'s real screen, item by item at set times, so it builds up in the order you choose instead "
         "of all at once. Write the whole visual as one JSON document in one call: items in the order they appear, each with "
         "at (milliseconds from the start, never earlier than the item above it; left out, it comes 600 ms after the one above) "
         "and kind. card {title?, text?}: a box with a heading and up to 140 characters. step {text, title?}: a numbered "
@@ -1223,7 +1223,7 @@ TIMELINE_TOOL = {
         },
         "required": ["items"],
     },
-}
+})
 EXTRA.append(TIMELINE_TOOL)
 
 
@@ -1278,10 +1278,10 @@ def show_timeline(arguments, screen=None, send=None):
     return numbered(timeline.summary(doc, failed), got) if not failed else timeline.summary(doc, failed)
 
 
-ON_SCREEN_TOOL = {
+ON_SCREEN_TOOL = owner.fill_all({
     "name": "on_screen",
     "description": (
-        "What you have up on Marcus's desktop, and changing it. Everything you draw or show (draw_diagram, "
+        "What you have up on {owner}'s desktop, and changing it. Everything you draw or show (draw_diagram, "
         "show_timeline, point_on_screen, show_on_screen, the choice cards of ask_user) gets a number and is kept, up "
         "or not. action list: what is up now. history: the last 20 things, up or not, to find \"the diagram from "
         "before\" or \"the choice before\". get: one in full, with the source it was made from. show: put one back up "
@@ -1312,7 +1312,7 @@ ON_SCREEN_TOOL = {
         },
         "required": ["action"],
     },
-}
+})
 EXTRA.append(ON_SCREEN_TOOL)
 
 
@@ -1457,7 +1457,7 @@ def wake(arguments):
     pending = json.loads(settings.get(WAKE_KEY) or "[]")
     pending.append({"then": then[:2000], "conv": conv, "created": time.time()})
     settings.set_setting(WAKE_KEY, json.dumps(pending[-5:]))
-    return f"wake packet sent; you get a new turn when {desktop}'s T3 is up (usually 1 to 2 minutes). Tell Marcus and end your turn."
+    return f"wake packet sent; you get a new turn when {desktop}'s T3 is up (usually 1 to 2 minutes). Tell {owner.called()} and end your turn."
 
 
 def call(name, arguments):

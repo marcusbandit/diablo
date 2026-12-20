@@ -11,17 +11,17 @@ def test_live_urls_and_refresh_reachable_are_separate_functions():
 
 
 def test_where_reports_down_and_up_machines(monkeypatch):
-    monkeypatch.setattr(t3link, "environments", lambda: ["banditbox", "nemurenai"])
-    monkeypatch.setattr(t3link, "is_up", lambda env, fresh=False: env == "nemurenai")
+    monkeypatch.setattr(t3link, "environments", lambda: ["deskbox", "sparebox"])
+    monkeypatch.setattr(t3link, "is_up", lambda env, fresh=False: env == "sparebox")
     monkeypatch.setattr(t3link, "call_tool", lambda env, name, args, timeout: {"projects": [
-        {"id": "p1", "title": "AniBeam", "repositoryIdentity": {"canonicalKey": "github.com/marcusbandit/anibeam"}},
+        {"id": "p1", "title": "Anibeam", "repositoryIdentity": {"canonicalKey": "github.com/example/anibeam"}},
         {"id": "p2", "title": "No project", "repositoryIdentity": None},
         {"id": "p3", "title": "old", "deletedAt": "2026-10-01"},
     ]})
     t3link._where_cache[:] = [0.0, ""]
     text = t3link.where()
-    assert "banditbox: down" in text
-    assert "nemurenai: up, 2 projects: AniBeam [p1] (marcusbandit/anibeam); No project [p2]" in text
+    assert "deskbox: down" in text
+    assert "sparebox: up, 2 projects: Anibeam [p1] (example/anibeam); No project [p2]" in text
 
 
 def test_wake_queues_the_order(monkeypatch):

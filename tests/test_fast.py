@@ -56,10 +56,10 @@ class TestMessages(unittest.TestCase):
     def test_system_prompt_carries_facts_tasks_and_time(self):
         history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
         msgs = fast.build_messages(
-            "what now", history, ["Marcus speaks Japanese"], ["bell: done"], now=datetime(2026, 9, 13, 7, 30)
+            "what now", history, ["Alex speaks Japanese"], ["bell: done"], now=datetime(2026, 9, 13, 7, 30)
         )
         self.assertEqual(msgs[0]["role"], "system")
-        self.assertIn("Marcus speaks Japanese", msgs[0]["content"])
+        self.assertIn("Alex speaks Japanese", msgs[0]["content"])
         self.assertIn("bell: done", msgs[0]["content"])
         self.assertIn("Sunday 07:30", msgs[0]["content"])
         self.assertEqual(msgs[1:3], history)

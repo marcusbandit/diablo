@@ -55,7 +55,7 @@ It is stored as the differences from the real plan and laid over it when it is r
 - a result that comes in after a what-if moved the course wins there too, unless the what-if already
   retakes it later. A what-if about a result that was already in (`over`) keeps its own answer;
 - `study_variant` `adopt` is the only way a what-if becomes the real plan. It needs `confirmed`, which
-  Diablo gives only after Marcus said so, and the plan it replaces stays as "Before <name>".
+  Diablo gives only after the owner said so, and the plan it replaces stays as "Before <name>".
 
 Every study tool takes `variant`; without it, it means the real plan. An edit is one database
 transaction, so a batch with one bad course stores nothing, and the MCP server and the hub cannot

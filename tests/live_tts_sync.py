@@ -1,10 +1,10 @@
-"""Live check on banditbox: does his face move with the sound you hear?
+"""Live check on the desktop box: does his face move with the sound you hear?
 
 Speaks a few real Cartesia replies through the real Speaker and ears.say_answer, so the running
 orb animates them, while it records the monitor of the default sink: exactly what goes to the
 speakers or headphones, stamped by the capture clock. Every clip is found in that recording by
 cross-correlation, music or not. The monitor sees a sample one device buffer before the jack
-does (8 to 18 ms on banditbox; through the Scarlett's own mic the room heard it 3 to 5 ms after
+does (8 to 18 ms on the desktop box; through the Scarlett's own mic the room heard it 3 to 5 ms after
 the playback clock said, 2026-11-13). Against that it logs, from the state files the orb reads,
 when the talking face came on and went off and where the mouth track was anchored.
 

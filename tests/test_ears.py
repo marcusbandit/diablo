@@ -863,7 +863,7 @@ class FakeSpeaker:
 
 
 class FiringDetector:
-    """Fires on the given block index, like Marcus saying the name over the reply."""
+    """Fires on the given block index, like Alex saying the name over the reply."""
 
     threshold = 0.8
     word = "diablo"

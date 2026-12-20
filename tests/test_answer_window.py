@@ -1,6 +1,6 @@
 """A line heard in the window reopened after a question is his answer to it, at every layer.
 
-2026-12-11: Diablo played two voices and asked "Which one do you like better?". Marcus said "I like
+2026-12-11: Diablo played two voices and asked "Which one do you like better?". Alex said "I like
 Ado better", Whisper wrote "I like the auto better", and the intro line answered "Understood,
 switching you over to the auto setting now".
 """

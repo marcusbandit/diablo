@@ -8,10 +8,16 @@ os.environ["DIABLO_HUB_CONFIG"] = "/nonexistent/hub.toml"
 os.environ["DIABLO_HEARING"] = "/nonexistent/diablo-hearing.txt"
 os.environ["DIABLO_TAILNET"] = "tailnet.example.ts.net"
 os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
-os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@example.com"
-os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
-os.environ.pop("DIABLO_REPO", None)
-os.environ.pop("DIABLO_ARCHIVE_REPO", None)
+os.environ["DIABLO_MAIL_ACCOUNTS"] = "home=alex@example.com,work=alex@work.example"
+os.environ["DIABLO_MAIL_AGENT"] = "robin@example.com"
+# Tests know an invented owner, peer, clock and lamps, never this box's own.
+os.environ["DIABLO_OWNER_NAME"] = "Alex"
+os.environ["DIABLO_OWNER_FULL_NAME"] = "Alex Example"
+os.environ["DIABLO_PEER_NAME"] = "Robin"
+os.environ["DIABLO_PEER_OWNER"] = "Sam"
+os.environ["DIABLO_TIMEZONE"] = "Europe/Berlin"
+os.environ["DIABLO_HUE_NAMES"] = "left=desk lamp,up=ceiling light|overhead,right=floor lamp"
+os.environ["DIABLO_REPO"] = "example/diablo"
 # Tests know an invented fleet, never this box's own.
 os.environ["DIABLO_FLEET"] = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.

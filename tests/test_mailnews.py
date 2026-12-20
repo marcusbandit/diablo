@@ -39,7 +39,7 @@ class NewsCase(MailCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def mail(self, uid, sender, subject, category="personal", important=False, summary=None, account="gmail",
+    def mail(self, uid, sender, subject, category="personal", important=False, summary=None, account="home",
              extra="", body=None, folder=""):
         self.inbox.add(account, uid, sender, subject, extra=extra, body=body, folder=folder)
         self.verdicts[subject] = {"category": category, "important": important,
@@ -86,7 +86,7 @@ class TestPush(NewsCase):
         self.mail(5, "jobalerts-noreply@jobs.example", "30 new jobs for you", category="notifications", extra=BULK)
         self.mail(6, "Recruiting <hello@careers.example>", "New roles for you this week", category="notifications",
                   extra=BULK)
-        self.mail(7, "marcus@example.com", "Note to self")
+        self.mail(7, "alex@example.com", "Note to self")
         self.poll()
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 0)
@@ -102,10 +102,10 @@ class TestPush(NewsCase):
     def test_github_about_his_own_ci_runs_and_pull_requests_stays_quiet(self):
         self.baseline()
         auth = passing(GITHUB)
-        self.inbox.add("gmail", 2, GITHUB, "[owner/repo] Run failed: CI - main (abc123)", auth=auth,
+        self.inbox.add("home", 2, GITHUB, "[owner/repo] Run failed: CI - main (abc123)", auth=auth,
                        extra="X-GitHub-Reason: ci_activity\n")
-        self.inbox.add("gmail", 3, GITHUB, "Re: [owner/repo] Fix the build (PR #12)", auth=auth)
-        self.inbox.add("gmail", 4, GITHUB, "[owner/repo] Some issue (Issue #9)", auth=auth,
+        self.inbox.add("home", 3, GITHUB, "Re: [owner/repo] Fix the build (PR #12)", auth=auth)
+        self.inbox.add("home", 4, GITHUB, "[owner/repo] Some issue (Issue #9)", auth=auth,
                        extra="X-GitHub-Sender: someone\nX-GitHub-Recipient: someone\n")
         for subject in ("[owner/repo] Run failed: CI - main (abc123)", "[owner/repo] Some issue (Issue #9)"):
             self.verdicts[subject] = {"category": "notifications"}
@@ -114,9 +114,9 @@ class TestPush(NewsCase):
 
     def test_a_github_issue_someone_else_opened_is_told_only_when_it_needs_him(self):
         self.baseline()
-        self.inbox.add("gmail", 2, GITHUB, "[owner/repo] Crash on start (Issue #9)", auth=passing(GITHUB),
+        self.inbox.add("home", 2, GITHUB, "[owner/repo] Crash on start (Issue #9)", auth=passing(GITHUB),
                        extra="X-GitHub-Sender: stranger\nX-GitHub-Recipient: owner\n")
-        self.inbox.add("gmail", 3, GITHUB, "[owner/repo] Typo in readme (Issue #10)", auth=passing(GITHUB),
+        self.inbox.add("home", 3, GITHUB, "[owner/repo] Typo in readme (Issue #10)", auth=passing(GITHUB),
                        extra="X-GitHub-Sender: stranger\nX-GitHub-Recipient: owner\n")
         self.verdicts["[owner/repo] Crash on start (Issue #9)"] = {"category": "notifications", "important": True}
         self.verdicts["[owner/repo] Typo in readme (Issue #10)"] = {"category": "notifications"}
@@ -127,7 +127,7 @@ class TestPush(NewsCase):
 
     def test_old_mail_read_after_a_downtime_stays_quiet(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "anna@example.com", "Ancient")
+        self.inbox.add("home", 2, "anna@example.com", "Ancient")
         with mock.patch.object(mailnews, "MAX_AGE_S", 2 * 3600):
             self.poll()
         self.assertEqual(len(mailbox.recent()), 1)
@@ -142,7 +142,7 @@ class TestPush(NewsCase):
         self.assertEqual(self.pushes, [])
 
     def test_a_sender_a_saved_fact_ignores_stays_quiet(self):
-        db.add_fact("Marcus dislikes the recruiter Sam Placeholder; ignore and never surface messages from him.",
+        db.add_fact("Alex dislikes the recruiter Sam Placeholder; ignore and never surface messages from him.",
                     ["mail", "ignore", "linkedin"])
         db.add_fact("He has already seen the mails from Alex Sample; never bring them up again.", ["mail"])
         self.baseline()
@@ -152,7 +152,7 @@ class TestPush(NewsCase):
         self.mail(4, "Network <messages@network.example>", "Your invoice is ready", category="money",
                   summary="The Network invoice for December is due on the 20th", extra=BULK)
         self.mail(5, "Anna Example <anna@example.com>", "Hi", category="personal")
-        db.add_fact("Marcus does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
+        db.add_fact("Alex does not want to miss any mail from Anna Example; never ignore her.", ["mail"])
         mailnews.reset_for_tests()
         self.poll()
         self.assertEqual(len(self.pushes), 2)
@@ -210,14 +210,14 @@ class TestPush(NewsCase):
 
     def test_non_important_agent_mail_on_the_other_inbox_stays_quiet(self):
         self.baseline()
-        row = {"id": 1, "sender": "jorbis@example.com", "sender_name": "Jorbis", "category": "albert",
-               "important": 0, "summary": "Jorbis confirms he passed the message on", "trust": "agent"}
+        row = {"id": 1, "sender": "robin@example.com", "sender_name": "Robin", "category": "peer",
+               "important": 0, "summary": "Robin confirms he passed the message on", "trust": "agent"}
         self.assertEqual(mailnews.unimportant(row, {}), "agent logistics")
 
-    def test_jorbis_mail_the_hub_answers_is_not_announced(self):
+    def test_peer_mail_the_hub_answers_is_not_announced(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "jorbis@example.com", "[Agent] Got it")
-        self.verdicts["[Agent] Got it"] = {"category": "albert", "kind": "ack"}
+        self.inbox.add("home", 2, "robin@example.com", "[Agent] Got it")
+        self.verdicts["[Agent] Got it"] = {"category": "peer", "kind": "ack"}
         self.poll()
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 0)
@@ -311,7 +311,7 @@ class TestSpoken(NewsCase):
                   body="Your code: 482913")
         self.poll()
         self.speak()
-        self.inbox.add("gmail", 3, "Example Service <noreply@service.example>", "Your sign-in code",
+        self.inbox.add("home", 3, "Example Service <noreply@service.example>", "Your sign-in code",
                        body="Your code: 771204", msgid="<second-code@example.com>")
         self.poll()
         self.assertEqual(len(self.pushes), 2)

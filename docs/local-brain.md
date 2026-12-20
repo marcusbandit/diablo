@@ -32,7 +32,7 @@ offline snapshot (`GET /v1/offline`, docs/api.md) and keeps it in
 `~/.local/share/diablo/offline.json`, mode 600 (`DIABLO_OFFLINE_SNAPSHOT` moves it). banditshell's
 launcher runs it every 15 minutes while the hub is up. Every new terminal session (`diablo-core
 run`, the TUI, the Neovim panel) opens with the snapshot's `local` part: his character and the facts
-about Marcus, without the fleet's conversation. A client that wants the whole of him for a chat,
+about the owner, without the fleet's conversation. A client that wants the whole of him for a chat,
 like the launcher when the hub is down, starts a session with `POST /sessions` and
 `{"system": <the snapshot's prompt>}`.
 

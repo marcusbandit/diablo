@@ -1,5 +1,5 @@
 """Diablo and Milim talking to each other: the other one answers from her own brain, nothing reaches
-Marcus, both keep the talk, and the loop guards hold."""
+Alex, both keep the talk, and the loop guards hold."""
 
 import asyncio
 import os

@@ -30,15 +30,15 @@ class StoreTest(TasteCase):
         self.assertEqual(outcome, "added")
         row = db.taste(entry["id"])
         self.assertEqual((row["person"], row["category"], row["item"], row["stance"], row["certainty"], row["source"]),
-                         ("Marcus", "food", "Mushrooms", "dislike", "high", "said"))
+                         ("Alex", "food", "Mushrooms", "dislike", "high", "said"))
         self.assertEqual((row["created"], row["updated"]), (100, 100))
 
     def test_other_people_are_second_hand_and_guesses_are_medium(self):
-        done = taste.add([{"item": "sushi", "stance": "love", "person": "alex"},
+        done = taste.add([{"item": "sushi", "stance": "love", "person": "jamie"},
                           {"item": "olives", "stance": "dislike", "inferred": True},
                           {"item": "linen shirts", "stance": "like", "category": "clothes", "certainty": "medium"}])
         rows = [db.taste(entry["id"]) for entry, _ in done]
-        self.assertEqual([(r["person"], r["certainty"]) for r in rows], [("Alex", "low"), ("Marcus", "medium"), ("Marcus", "medium")])
+        self.assertEqual([(r["person"], r["certainty"]) for r in rows], [("Jamie", "low"), ("Alex", "medium"), ("Alex", "medium")])
         self.assertEqual(rows[1]["source"], "inferred")
         self.assertEqual(rows[2]["category"], "clothing")
 
@@ -88,7 +88,7 @@ class StoreTest(TasteCase):
         self.assertEqual(db.taste(entry["id"])["certainty"], "medium")
         changed = taste.update(entry["id"], {"note": "true"}, source="app")
         self.assertEqual((changed["certainty"], changed["source"]), ("high", "app"))
-        other, _ = taste.add([{"item": "sushi", "stance": "love", "person": "Alex"}])[0]
+        other, _ = taste.add([{"item": "sushi", "stance": "love", "person": "Jamie"}])[0]
         self.assertEqual(taste.update(other["id"], {"note": "x"}, source="app")["certainty"], "low")
 
     def test_moving_an_entry_to_someone_else_lowers_its_certainty(self):
@@ -98,11 +98,11 @@ class StoreTest(TasteCase):
 
     def test_entries_filter_and_order(self):
         taste.add([{"item": "jazz", "stance": "love", "category": "music"},
-                   {"item": "sushi", "stance": "love", "person": "Alex"},
+                   {"item": "sushi", "stance": "love", "person": "Jamie"},
                    {"item": "mushrooms", "stance": "dislike"},
                    {"item": "pasta", "stance": "love"}])
         self.assertEqual([r["item"] for r in taste.entries()], ["Pasta", "Mushrooms", "Jazz", "Sushi"])
-        self.assertEqual([r["item"] for r in taste.entries(person="alex")], ["Sushi"])
+        self.assertEqual([r["item"] for r in taste.entries(person="jamie")], ["Sushi"])
         self.assertEqual([r["item"] for r in taste.entries(person="me", category="music")], ["Jazz"])
         self.assertEqual([r["item"] for r in taste.entries(query="mush")], ["Mushrooms"])
 
@@ -111,17 +111,17 @@ class ToolTest(TasteCase):
     def test_add_list_update_remove_through_the_modules(self):
         out = modules.call("taste_add", {"entries": [{"item": "bell peppers", "stance": "dislike"},
                                                      {"item": "potato", "stance": "dislike", "context": "on pizza"},
-                                                     {"item": "sushi", "stance": "love", "person": "Alex"}]})
-        self.assertIn("added Marcus dislikes bell peppers", out)
+                                                     {"item": "sushi", "stance": "love", "person": "Jamie"}]})
+        self.assertIn("added Alex dislikes bell peppers", out)
         self.assertIn("dislikes potato on pizza", out)
         listed = modules.call("taste_list", {})
-        self.assertIn("Marcus, food:", listed)
-        self.assertIn("Alex, food:\n- loves sushi (second hand)", listed)
-        entry_id = db.tastes(category="food", person_key="alex")[0]["id"]
-        self.assertIn("Updated: Alex likes sushi", modules.call("taste_update", {"id": entry_id, "stance": "like"}))
-        self.assertIn("Removed: Alex likes sushi", modules.call("taste_remove", {"id": entry_id}))
+        self.assertIn("Alex, food:", listed)
+        self.assertIn("Jamie, food:\n- loves sushi (second hand)", listed)
+        entry_id = db.tastes(category="food", person_key="jamie")[0]["id"]
+        self.assertIn("Updated: Jamie likes sushi", modules.call("taste_update", {"id": entry_id, "stance": "like"}))
+        self.assertIn("Removed: Jamie likes sushi", modules.call("taste_remove", {"id": entry_id}))
         self.assertTrue(modules.call("taste_remove", {"id": entry_id}).startswith("not done"))
-        self.assertEqual(modules.call("taste_list", {"person": "Alex"}), "Nothing in the taste profile matches.")
+        self.assertEqual(modules.call("taste_list", {"person": "Jamie"}), "Nothing in the taste profile matches.")
 
     def test_one_flat_entry_is_taken_too(self):
         self.assertIn("added", modules.call("taste_add", {"item": "rain", "stance": "love", "category": "other"}))
@@ -137,10 +137,10 @@ class ToolTest(TasteCase):
 
     def test_panel_groups_by_person_then_category(self):
         taste.add([{"item": "jazz", "stance": "love", "category": "music"}, {"item": "mushrooms", "stance": "dislike"},
-                   {"item": "sushi", "stance": "love", "person": "Alex"}])
+                   {"item": "sushi", "stance": "love", "person": "Jamie"}])
         block = taste.panel({})[0]
         self.assertEqual(block["kind"], "taste")
-        self.assertEqual([p["person"] for p in block["people"]], ["Marcus", "Alex"])
+        self.assertEqual([p["person"] for p in block["people"]], ["Alex", "Jamie"])
         self.assertTrue(block["people"][0]["own"])
         self.assertEqual([g["category"] for g in block["people"][0]["groups"]], ["food", "music"])
         self.assertEqual(block["people"][1]["groups"][0]["entries"][0]["certainty"], "low")
@@ -199,7 +199,7 @@ class FilterTest(TasteCase):
         self.assertIsNotNone(taste.avoided("Mushroom pizza", rules, "pizza"))
 
     def test_only_his_own_food_dislikes_count(self):
-        rules = self.rules({"item": "fish", "stance": "hate", "person": "Alex"}, {"item": "jazz", "stance": "hate", "category": "music"},
+        rules = self.rules({"item": "fish", "stance": "hate", "person": "Jamie"}, {"item": "jazz", "stance": "hate", "category": "music"},
                            {"item": "sushi", "stance": "love"})
         self.assertEqual(rules, [])
 

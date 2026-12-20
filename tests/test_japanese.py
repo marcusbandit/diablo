@@ -265,7 +265,7 @@ class TestCharter(unittest.TestCase):
             self.assertIn("at the start, in the middle or at the end", text)
             self.assertIn("only his green words", text)
             self.assertIn("how to say something, or what a word means", text)
-            self.assertFalse(japanese.has_japanese(text[text.index("Marcus is learning Japanese"):text.index("Once an order is done")]))
+            self.assertFalse(japanese.has_japanese(text[text.index("Alex is learning Japanese"):text.index("Once an order is done")]))
             self.assertNotIn("playful Japanese phrase", text)
 
 

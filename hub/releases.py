@@ -1,13 +1,13 @@
 """The newest app releases, looked up on GitHub for apps that cannot read GitHub themselves.
 
 Two feeds. The desktop app asks GET /v1/desktop/release for the newest `desktop-vX.Y.Z` release in
-the archive repo (DIABLO_ARCHIVE_REPO). The phone app asks GET /v1/app/release for the newest
-`app-vX.Y.Z` release in the repo the hub follows (DIABLO_REPO), a release published once and hidden
-again as a draft included, and downloads its APK from the hub with GET /v1/app/apk/<tag>, so the
-phone never needs a GitHub token or a route to GitHub. The hub reads GitHub with its own access:
-github_token in config.toml, else GITHUB_TOKEN, else the token of the logged-in gh CLI. Each list is
-cached for an hour so a fleet of apps costs one API call, and the APK is kept on disk once fetched.
-A feed whose repo is not set has no releases and never asks GitHub.
+the archive repo DIABLO_ARCHIVE_REPO names, and gets none when that is not set. The phone app asks
+GET /v1/app/release for the newest `app-vX.Y.Z` release in the repo DIABLO_REPO names, a release
+published once and hidden again as a draft included, and downloads its APK from the hub with
+GET /v1/app/apk/<tag>, so the phone never needs a GitHub token or a route to GitHub. The hub reads
+GitHub with its own access: github_token in config.toml, else GITHUB_TOKEN, else the token of the
+logged-in gh CLI. Each list is cached for an hour so a fleet of apps costs one API call, and the
+APK is kept on disk once fetched.
 
 The APK of a new release is not on the hub until someone asks, and it takes some twenty seconds to
 come from GitHub, twice as long as the phone's download waits for a byte. So it is
@@ -30,7 +30,9 @@ from .config import get_config
 
 logger = logging.getLogger(__name__)
 
+REPO = localenv.get("DIABLO_ARCHIVE_REPO").strip()
 PREFIX = "desktop-v"
+APP_REPO = localenv.get("DIABLO_REPO").strip()
 APP_PREFIX = "app-v"
 APK_TYPE = "application/vnd.android.package-archive"
 CHANGED = "## What changed"
@@ -82,17 +84,7 @@ def _headers(accept="application/vnd.github+json"):
     return headers
 
 
-def desktop_repo():
-    return localenv.github_repo(localenv.get("DIABLO_ARCHIVE_REPO"))
-
-
-def app_repo():
-    return localenv.github_repo()
-
-
-def fetch(repo):
-    if not repo:
-        return []
+def fetch(repo=REPO):
     r = httpx.get(f"https://api.github.com/repos/{repo}/releases", params={"per_page": 100}, headers=_headers(), timeout=10)
     r.raise_for_status()
     data = r.json()
@@ -112,19 +104,14 @@ def changed(notes):
 
 
 class Feed:
-    """The releases of one repo whose tags start with one prefix, cached. repo may be a function,
-    read on every fetch, so a repo set in local.env needs no new Feed."""
+    """The releases of one repo whose tags start with one prefix, cached."""
 
     def __init__(self, repo, prefix, drafts=False):
-        self._repo = repo
+        self.repo = repo
         self.prefix = prefix
         self.drafts = drafts
         self._lock = threading.Lock()
         self._cache = {"at": 0.0, "value": None, "ok": False}
-
-    @property
-    def repo(self):
-        return self._repo() if callable(self._repo) else self._repo
 
     def counts(self, rel):
         """A published release, or for the app one published once and hidden again as a draft."""
@@ -164,6 +151,8 @@ class Feed:
     def latest(self, include_pre=False, now=None, fetcher=None):
         """The cached answer: {"release": {...} or None, "checked": epoch seconds, "ok": bool}."""
         now = time.time() if now is None else now
+        if not self.repo and fetcher is None:
+            return {"release": None, "checked": now, "ok": True}
         with self._lock:
             ttl = TTL_S if self._cache["ok"] else FAIL_TTL_S
             fresh = self._cache["at"] and now - self._cache["at"] < ttl
@@ -199,8 +188,8 @@ class Feed:
             self._cache.update(at=0.0, value=None, ok=False)
 
 
-DESKTOP = Feed(desktop_repo, PREFIX)
-APP = Feed(app_repo, APP_PREFIX, drafts=True)
+DESKTOP = Feed(REPO, PREFIX)
+APP = Feed(APP_REPO, APP_PREFIX, drafts=True)
 
 
 def pick(releases, include_pre=False):

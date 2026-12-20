@@ -395,10 +395,10 @@ class TellCase(unittest.TestCase):
         from hub import t3settle
 
         red = selftest.fix_prompt(selftest.finding("ci:web", "github", "CI web is red on main", "ci", code=True))
-        self.assertIn("NEEDS MARCUS: <one short question", red)
+        self.assertIn("NEEDS ALEX: <one short question", red)
         self.assertIn(t3settle.OWNS, red)
-        self.assertNotIn("NEEDS MARCUS", selftest.fix_prompt(self.new()[0]))
-        self.assertTrue(t3settle.NEEDS.search("Found it.\nNEEDS MARCUS: Shall I raise the spending limit?"))
+        self.assertNotIn("NEEDS ALEX", selftest.fix_prompt(self.new()[0]))
+        self.assertTrue(t3settle.NEEDS.search("Found it.\nNEEDS ALEX: Shall I raise the spending limit?"))
 
     def test_the_fix_thread_names_its_model(self):
         with mock.patch.object(settings, "get", return_value=None):

@@ -2,15 +2,15 @@
 
 import datetime as dt
 
-from .. import usage
+from .. import owner, usage
 
 ID = "usage"
 TITLE = "Usage"
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "usage_summary",
         "description": (
-            "How much Marcus has used of every paid service behind you this month: Claude Code's daily and weekly limits, "
+            "How much {owner} has used of every paid service behind you this month: Claude Code's daily and weekly limits, "
             "OpenRouter and Fireworks spend, Groq Whisper and Cartesia voice. Each line says whether the number "
             "comes from the provider or is counted by the hub."
         ),
@@ -19,7 +19,7 @@ TOOLS = [
     {
         "name": "usage_set_left",
         "description": (
-            "Set what is left of Cartesia's plan credits, in characters, when Marcus tells you, like 'Cartesia "
+            "Set what is left of Cartesia's plan credits, in characters, when {owner} tells you, like 'Cartesia "
             "has 40000 left'. The hub's estimate goes on from that value; clear true takes it away. Refused while "
             "Cartesia gives the real figure. Only Cartesia: Fish Audio's balance is read from Fish itself and is "
             "never set by hand."
@@ -34,7 +34,7 @@ TOOLS = [
             "required": ["service"],
         },
     },
-]
+])
 WRITES = ("usage_set_left",)
 STATUS = {"ok": "fine", "near": "near the limit", "out": "out", "off": "not set up"}
 

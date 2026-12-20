@@ -23,7 +23,7 @@ Four kinds of question, most of them listening: what a line means, say it after 
 Japanese, and a small question in Japanese to answer in Japanese. Which words come is decided by the
 cards (hub/coach.py): five new or red words at a time, and the others that are due in between.
 
-Marcus asked on 2026-12-13 to guess before he is told anything. So a word he has not learned, any that is not
+The owner asked on 2026-12-13 to guess before he is told anything. So a word he has not learned, any that is not
 green, comes in a line he is to understand. A no gets him one guess, and only a wrong guess, or
 not wanting to guess, gets the meaning. He is first asked to say a word in Japanese, and told how only
 when that did not work. A green word he gets wrong has a hint and a second try before the answer. A right guess after a no
@@ -78,7 +78,7 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, grammar, green, hearing, jev, lang as languages, models, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, grammar, green, hearing, jev, lang as languages, models, owner, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
 from .lang import ja
 
 logger = logging.getLogger("diablo.hub.practice")
@@ -145,8 +145,8 @@ _SAY_IT = re.compile(
     r"(?:say|saying|repeat|repeating|pronounce)\b(?! (?:what|the (?:english|meaning)|(?:it )?in english))", re.I)
 _YOU_SAY = re.compile(r"^you say\b", re.I)
 
-JUDGE = (
-    "You help run a quick spoken Japanese practice for Marcus, a beginner. You get the open question and what he said, through "
+JUDGE = owner.fill(
+    "You help run a quick spoken Japanese practice for {owner}, a beginner. You get the open question and what he said, through "
     "speech to text that mishears him, above all his Japanese. The spelling and the script of his words are the tool's, so never "
     "remark on them: he sees the word as the question has it. Decide at once what his line is and reply with one JSON object and "
     "nothing else: {\"kind\": ..., \"right\": ..., \"say\": ...}.\n"

@@ -206,10 +206,10 @@ class TestGuard(Case):
 
         lockguard.arm("main|side-2", self.LOCKED)
         with mock.patch.object(brains, "new_session", Fake):
-            asyncio.run(brains.run_side("main", "hello", None, None, origin="Diablo, not Marcus", persona=M, under="main|side-2"))
+            asyncio.run(brains.run_side("main", "hello", None, None, origin="Diablo, not Alex", persona=M, under="main|side-2"))
             self.assertTrue(seen["restricted"])
             seen.clear()
-            asyncio.run(brains.run_side("main", "hello", None, None, origin="Diablo, not Marcus", persona=M))
+            asyncio.run(brains.run_side("main", "hello", None, None, origin="Diablo, not Alex", persona=M))
             self.assertFalse(seen["restricted"])
         self.assertEqual(len(list(self.folder.glob("locked-*"))), 1)
 

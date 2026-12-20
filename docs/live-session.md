@@ -491,7 +491,7 @@ Built, in `voice/rolling.py`, for the reflex's plans and for a live session alik
 - Tests: a list of 500 rows, a list that loads more at the end, a list inside a page that scrolls too,
   and a label that is not there.
 
-## What Marcus decided
+## What the owner decided
 
 On 2026-12-16 he read this and said yes.
 

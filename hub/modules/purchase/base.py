@@ -12,7 +12,7 @@ minor units (øre for DKK) in ints, never floats, so a total compares exactly.
     discard(cart)                            drops a cart that will not be bought, best effort
 
 A provider never sees, keeps or sends card data: it pays with what the account at the shop already
-holds. It raises ProviderError with a line Marcus can hear when the shop says no.
+holds. It raises ProviderError with a line the owner can hear when the shop says no.
 """
 
 from dataclasses import dataclass, field

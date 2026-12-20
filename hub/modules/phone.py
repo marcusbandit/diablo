@@ -28,7 +28,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from .. import db, settings
+from .. import db, owner, settings
 from ..fleetview import fmt_age
 from .health import clock
 
@@ -1383,11 +1383,11 @@ def hooks_view(app=None, query=None, limit=None, full=False):
     return overview(audit)
 
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "phone_trip",
         "description": (
-            "Marcus's trip in Google Maps on his phone right now, read from Maps' navigation notification: where "
+            "{owner}'s trip in Google Maps on his phone right now, read from Maps' navigation notification: where "
             "to, when he arrives, how long and how far is left, his next turn, and how fresh that is; or that no "
             "trip runs and when the last one ended. Use it for \"when do I arrive\", \"how long left\", \"how far "
             "is it\", \"what's my next turn\"."
@@ -1397,7 +1397,7 @@ TOOLS = [
     {
         "name": "phone_command",
         "description": (
-            "Make Marcus's phone do something by firing an Android intent there, and say how it went. Built-ins: "
+            "Make {owner}'s phone do something by firing an Android intent there, and say how it went. Built-ins: "
             "navigate {place, mode?: drive|walk|bike|transit|two_wheeler} starts Google Maps navigation and "
             "replaces any trip that runs, so it is also how to change his trip or destination; route {destination, "
             "stops?: [places], origin?, mode?} navigates with stops on the way; alarm {hour, minute, label?, days?: "
@@ -1424,7 +1424,7 @@ TOOLS = [
     {
         "name": "phone_recipe_save",
         "description": (
-            "Save a named intent template for phone_command, so an app on Marcus's phone gets a new action with "
+            "Save a named intent template for phone_command, so an app on {owner}'s phone gets a new action with "
             "no app update. Find the app's deep links and exported components with phone_hooks first. intent is a "
             "spec as phone_command takes it, with {param} placeholders in its text fields; a placeholder inside "
             "data is URL-encoded, elsewhere it goes in as given. Saving a name again replaces it."
@@ -1443,7 +1443,7 @@ TOOLS = [
     },
     {
         "name": "phone_recipes",
-        "description": "List phone_command's built-ins and the recipes saved for apps on Marcus's phone, with their params and intents. app filters by package.",
+        "description": "List phone_command's built-ins and the recipes saved for apps on {owner}'s phone, with their params and intents. app filters by package.",
         "inputSchema": {"type": "object", "properties": {"app": {"type": "string"}}},
     },
     {
@@ -1454,11 +1454,11 @@ TOOLS = [
     {
         "name": "phone_hooks",
         "description": (
-            "The latest audit Marcus's phone uploaded of every installed app's deep links, exported activities, "
+            "The latest audit {owner}'s phone uploaded of every installed app's deep links, exported activities, "
             "services, receivers and providers, shortcuts and App Actions, as JSON. No arguments: an overview of "
             "every app with its counts and link schemes and hosts. app (package or part of its name): that app in "
             "full. query: matching components, links, shortcuts and capabilities across apps. Use it to read what "
-            "an app offers, to suggest ideas, and to build phone_command recipes. When Marcus asks for an app to be added to you, read its hooks here and save recipes for them; that never needs an app change. Only when a hook cannot be reached by a plain intent (a bound service, a special permission, a result you must read back) say so and hand the app change to a T3 thread."
+            "an app offers, to suggest ideas, and to build phone_command recipes. When {owner} asks for an app to be added to you, read its hooks here and save recipes for them; that never needs an app change. Only when a hook cannot be reached by a plain intent (a bound service, a special permission, a result you must read back) say so and hand the app change to a T3 thread."
         ),
         "inputSchema": {
             "type": "object",
@@ -1469,7 +1469,7 @@ TOOLS = [
             },
         },
     },
-]
+])
 
 
 def call(name, arguments):

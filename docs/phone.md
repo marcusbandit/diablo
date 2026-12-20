@@ -45,8 +45,8 @@ Native's own fetch cannot read a response as it streams, and the event stream ne
 
 ## Hubs
 
-The app keeps an ordered list of hubs: any hub a pairing link named first, then the Pi
-(`DIABLO_HUB_URL`, default `http://diablo-pi:8755`), then the standby (`DIABLO_STANDBY_URL`, no
+The app keeps an ordered list of hubs: any hub a pairing link named first, then the main hub
+(`DIABLO_HUB_URL`, no default), then the standby (`DIABLO_STANDBY_URL`, no
 default). Both are read at build time by `app.config.ts`, from the environment first and then
 from `~/.config/diablo/local.env`, and land in `expo.extra.hubs`. Real values never live in the
 repo; a build on a box without them still reaches any hub a pairing link names. Traffic is plain http over the
@@ -54,7 +54,7 @@ tailnet, so cleartext is allowed (expo-build-properties).
 
 Each round of the sync loop pings `/v1/health` on each hub in order and uses the first that
 answers, keeping how fast each one was for settings. The standby answers health only while the
-Pi is down (docs/standby.md), so the phone moves to it and back on its own.
+main hub is down (docs/standby.md), so the phone moves to it and back on its own.
 
 ## Pairing
 

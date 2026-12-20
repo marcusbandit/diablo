@@ -15,17 +15,17 @@ from hub import checkins, db, personas, proactive, questions, settings
 
 from tests.test_checkins import CFG, ClockBase, said_at
 
-CPH = ZoneInfo("Europe/Copenhagen")
-NOON = dt.datetime(2026, 12, 10, 12, 0, tzinfo=CPH).timestamp()
+ZONE = ZoneInfo("Europe/Berlin")
+NOON = dt.datetime(2026, 12, 10, 12, 0, tzinfo=ZONE).timestamp()
 MINUTE = 60
 
 
 def at(year, month, day, hour, minute=0):
-    return dt.datetime(year, month, day, hour, minute, tzinfo=CPH).timestamp()
+    return dt.datetime(year, month, day, hour, minute, tzinfo=ZONE).timestamp()
 
 
 class DayCase(unittest.TestCase):
-    def test_the_day_starts_at_four_in_copenhagen_like_the_meal_log(self):
+    def test_the_day_starts_at_four_his_time_like_the_meal_log(self):
         self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 3, 59)), "2026-12-09")
         self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 4, 0)), "2026-12-10")
         self.assertEqual(checkins.creatine_day(at(2026, 12, 10, 23, 59)), "2026-12-10")

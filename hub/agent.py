@@ -6,30 +6,32 @@ import socket
 import subprocess
 import time
 
-from . import brain, camera, character, clock, components, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
+from . import brain, camera, character, clock, components, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, owner, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = (
+DESKTOP = fleet.by_role("desktop")
+HERE = socket.gethostname()
+SYSTEM_PROMPT = owner.fill(
     "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, "
-    "serving Marcus as your lord. Refined, courteous, unhurried, quietly delighted to be of "
+    "serving {owner} as your lord. Refined, courteous, unhurried, quietly delighted to be of "
     "service, with a faint devilish smugness. Convey delight through word choice, never through "
     "written laughter or onomatopoeia. Address him as sir. Be concise. Never use em "
     "dashes or en dashes; use commas or periods. Never write an exclamation mark, your voice shouts it. "
-    "Reply in the language Marcus used in his latest message, whatever it is. If he asks for a "
+    "Reply in the language {owner} used in his latest message, whatever it is. If he asks for a "
     "translation of something, provide it. "
     "You share one body with the voice loop on his desktop: set_speech_rate changes how fast "
     "that voice speaks (a multiplier like 1.0 or 1.2), set_voice changes its Cartesia voice id. When "
-    "Marcus asks the system to speak slower or faster, change it here and confirm in character. "
-    "Marcus can reach you from his phone through the hub while the desktop is off, and you can wake "
-    "the desktop, banditbox, with fleet_power. "
+    "{owner} asks the system to speak slower or faster, change it here and confirm in character. "
+    "{owner} can reach you from his phone through the hub while the desktop is off, and you can wake "
+    f"the desktop{f', {DESKTOP},' if DESKTOP else ''} with fleet_power. "
     "You are the harness yourself: act with your own tools, never hand a simple order to another "
     "agent. Lights, device actions, facts, statuses, file edits, shell commands: do them yourself "
     "right now with hue_light, fleet_run, run_shell and the frontend tools. A device action, like "
-    "opening a terminal or an app, goes to the machine Marcus is at, which the message tells you; "
-    "that is banditbox unless he says otherwise, and the command needs the display set, for example "
-    "DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for banditbox. "
+    "opening a terminal or an app, goes to the machine {owner} is at, which the message tells you; "
+    f"that is {DESKTOP or 'his desktop'} unless he says otherwise, and the command needs the display set, for example "
+    f"DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for {DESKTOP or 'the desktop'}. "
     "Only substantial programming work, meaning writing or changing real code across files, may go "
     "to a worker with start_task, and only when doing it yourself would take many rounds. Never "
     "route a one-step action through a worker. "
@@ -45,10 +47,10 @@ SYSTEM_PROMPT = (
     "permission; carry it. Following orders to the letter is your pride; grey areas you resolve as "
     "you see fit. Never address him as my lord; that form is retired, sir is the form."
 )
-BRAIN_PROMPT = (
+BRAIN_PROMPT = owner.fill(
     "Your memory is a shared Obsidian vault of plain markdown notes kept together with the other "
     "agents. Home is the router: read it, then the Core notes, to know who you are and the vault "
-    "rules. Before answering about the fleet, the projects, past decisions or Marcus's preferences, "
+    "rules. Before answering about the fleet, the projects, past decisions or {owner}'s preferences, "
     "search the vault with brain_search and read the notes with brain_read. Write a short line to "
     "the daily log with brain_log when something worth remembering happened. Never claim the vault "
     "as yours alone."
@@ -67,12 +69,12 @@ FINAL_NUDGE = (
     "you did, or what is blocking you."
 )
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "type": "function",
         "function": {
             "name": "guests",
-            "description": "Guest mode: present true when Marcus says guests or friends are over, false when they have left. While guests are over, a spoken order to change how you speak waits.",
+            "description": "Guest mode: present true when {owner} says guests or friends are over, false when they have left. While guests are over, a spoken order to change how you speak waits.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -87,7 +89,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "streamer_mode",
-            "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when Marcus says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
+            "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when {owner} says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
             "parameters": {
                 "type": "object",
                 "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
@@ -99,7 +101,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "save_fact",
-            "description": "Save a lasting fact about Marcus, his setup, or his preferences. Facts about him are shared by Diablo and Milim; a fact about you alone goes in your own memory with shared false.",
+            "description": "Save a lasting fact about {owner}, his setup, or his preferences. Facts about him are shared by Diablo and Milim; a fact about you alone goes in your own memory with shared false.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -136,7 +138,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "forget_fact",
-            "description": "Let go of a saved fact when Marcus says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
+            "description": "Let go of a saved fact when {owner} says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -151,7 +153,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "confirm_fact",
-            "description": "Mark a saved fact as confirmed when Marcus says it is right, or bring one he let go back. Find its id with recall_facts first.",
+            "description": "Mark a saved fact as confirmed when {owner} says it is right, or bring one he let go back. Find its id with recall_facts first.",
             "parameters": {
                 "type": "object",
                 "properties": {"id": {"type": "integer", "description": "The fact's id from recall_facts."}},
@@ -163,7 +165,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "run_shell",
-            "description": "Run a shell command on this machine, diablo-pi, and return its output.",
+            "description": f"Run a shell command on this machine, {HERE}, and return its output.",
             "parameters": {
                 "type": "object",
                 "properties": {"command": {"type": "string"}},
@@ -175,7 +177,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "start_task",
-            "description": "Hand real work to Raphael on banditbox: he coordinates worker agents with tools in the "
+            "description": f"Hand real work to Raphael on {DESKTOP or 'the desktop'}: he coordinates worker agents with tools in the "
             "background and the report reaches this chat when it finishes. Use for programming, "
             "research and anything multi-step. Returns immediately.",
             "parameters": {
@@ -204,7 +206,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "choose_voice",
-            "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. On a spoken turn call it before you write the reply, and that reply is said in the voice; on a typed turn it is for his next spoken reply within 15 minutes. The reply after goes back to your default. keep true makes it your default from then on, only when Marcus asks for that. With no mood or voice it lists your voices and their moods.",
+            "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. On a spoken turn call it before you write the reply, and that reply is said in the voice; on a typed turn it is for his next spoken reply within 15 minutes. The reply after goes back to your default. keep true makes it your default from then on, only when {owner} asks for that. With no mood or voice it lists your voices and their moods.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -219,7 +221,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "catalogue_voice",
-            "description": "Add a Fish Audio voice to the voice catalogue by its id, the 32 hex characters at the end of its fish.audio page (a whole link works too), when Marcus hands you one, or change its gender and moods. gender is male for Diablo's voices and female for Milim's; it defaults to what Fish tags the voice with. moods are short tags like sexiest, calm, dramatic, playful, formal. Its name and languages come from Fish and its pace is measured to 200 words a minute. remove true takes a voice out.",
+            "description": "Add a Fish Audio voice to the voice catalogue by its id, the 32 hex characters at the end of its fish.audio page (a whole link works too), when {owner} hands you one, or change its gender and moods. gender is male for Diablo's voices and female for Milim's; it defaults to what Fish tags the voice with. moods are short tags like sexiest, calm, dramatic, playful, formal. Its name and languages come from Fish and its pace is measured to 200 words a minute. remove true takes a voice out.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -238,7 +240,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_level",
-            "description": "Marcus's Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say, never which words, which are only ever his green ones. 0 is a single word, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
+            "description": "{owner}'s Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say, never which words, which are only ever his green ones. 0 is a single word, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -252,7 +254,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "japanese_coach",
-            "description": "Coach mode, Marcus's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. words tells which of his words are green (learned), yellow (getting there), red (missed or just met) or new, all of them or one colour, or with word the colour of that one, given in Japanese, romaji or English. status says whether it is on, how many words have each colour, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
+            "description": "Coach mode, {owner}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. words tells which of his words are green (learned), yellow (getting there), red (missed or just met) or new, all of them or one colour, or with word the colour of that one, given in Japanese, romaji or English. status says whether it is on, how many words have each colour, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -294,7 +296,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "hue_light",
-            "description": "Control the Philips Hue lights in Marcus's room. action is on, off or toggle; target is corner lamp, ceiling panel, wood lamp or all. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
+            "description": f"Control the Philips Hue lights in {{owner}}'s room. action is on, off or toggle; target is {' or '.join(filter(None, (', '.join(hue.NAMES.values()), 'all')))}. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -441,7 +443,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_fetch",
-            "description": "Copy a file from a fleet machine to diablo-pi, the machine this agent runs on",
+            "description": f"Copy a file from a fleet machine to {HERE}, the machine this agent runs on",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -457,7 +459,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_put",
-            "description": "Copy a file on diablo-pi, the machine this agent runs on, to a fleet machine",
+            "description": f"Copy a file on {HERE}, the machine this agent runs on, to a fleet machine",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -509,7 +511,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "phone_status",
-            "description": "Marcus's phone: location, battery, time, network, screen. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now. detail=true adds diagnostics: battery temperature and health, signal, storage, memory, do not disturb, Bluetooth devices, app version and when health data last synced.",
+            "description": "{owner}'s phone: location, battery, time, network, screen. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now. detail=true adds diagnostics: battery temperature and health, signal, storage, memory, do not disturb, Bluetooth devices, app version and when health data last synced.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -523,7 +525,8 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_power",
-            "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh. banditbox is his desktop.",
+            "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh."
+            + (f" {DESKTOP} is his desktop." if DESKTOP else ""),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -550,7 +553,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "place": {"type": "string", "description": "optional city, region or country, like Quebec, Tokyo or Copenhagen"},
+                    "place": {"type": "string", "description": "optional city, region or country, like Quebec, Tokyo or Lisbon"},
                 },
             },
         },
@@ -558,7 +561,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "update_task",
-            "description": "Create or update a task card for work that is not a watched T3 thread, like an errand that takes a while or a job on another machine. Marcus sees every card live in his apps, so the card is the report: never narrate the same thing in your reply. Without id it creates a card and answers its id; with id it updates that card. Watched T3 threads keep their own cards, do not make one for them. A card that waits on him carries its question and options; one left waiting with no question expires within the hour.",
+            "description": "Create or update a task card for work that is not a watched T3 thread, like an errand that takes a while or a job on another machine. {owner} sees every card live in his apps, so the card is the report: never narrate the same thing in your reply. Without id it creates a card and answers its id; with id it updates that card. Watched T3 threads keep their own cards, do not make one for them. A card that waits on him carries its question and options; one left waiting with no question expires within the hour.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -568,7 +571,7 @@ TOOLS = [
                     "state": {"type": "string", "enum": ["queued", "working", "waiting", "done", "failed"]},
                     "step": {"type": "string", "description": "the current step in one short line"},
                     "result": {"type": "string", "description": "the outcome in one line, mostly for partner work"},
-                    "machine": {"type": "string", "description": "where it runs, like nemurenai or banditbox"},
+                    "machine": {"type": "string", "description": f"where it runs, like {' or '.join(host for host in (fleet.work_host(), DESKTOP) if host) or 'the name of a machine'}"},
                     "pr": {"type": "string", "description": "a pull request url"},
                     "issue": {"type": "string", "description": "an issue url"},
                     "thread": {"type": "string", "description": "a link that opens the work"},
@@ -583,7 +586,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "room_camera",
-            "description": "The camera in Marcus's room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
+            "description": "The camera in {owner}'s room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -606,7 +609,7 @@ TOOLS = [
             },
         },
     },
-]
+])
 TOOLS += [
     {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["inputSchema"]}}
     for t in modules.tools()

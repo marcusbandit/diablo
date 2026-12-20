@@ -3,7 +3,7 @@
 Built from the watches (hub/watch.py) of the last half day: each is read from its
 environment, at most every FRESH_S seconds, and only while some app holds the event
 stream. A change to the list publishes {"kind": "t3"}. Only an open watch updates its task
-card: a thread he stopped watching is Marcus's own again, so its runs never put the card back
+card: a thread he stopped watching is the owner's own again, so its runs never put the card back
 to working.
 """
 import asyncio
@@ -40,7 +40,7 @@ def open_link(thread):
 
 def waits_on_itself(thread):
     """T3 says waiting while a thread waits on a background job it awaits or on a child thread:
-    that is still work, not a question for Marcus."""
+    that is still work, not a question for the owner."""
     if str(thread.get("status") or "") != "waiting":
         return False
     jobs = [j for j in thread.get("pendingBackgroundTasks") or [] if isinstance(j, dict) and j.get("awaited") is not False]
@@ -48,7 +48,7 @@ def waits_on_itself(thread):
 
 
 def state_of(thread, run):
-    """waiting only while the thread holds a request for Marcus."""
+    """waiting only while the thread holds a request for the owner."""
     if int(thread.get("pendingRequestCount") or 0):
         return "waiting"
     status = str((run or {}).get("status") or thread.get("status") or "")
@@ -131,7 +131,7 @@ def shape(rows):
 
 
 def chosen(watches):
-    """The ones still open or asking first, so a thread waiting on Marcus is never cut."""
+    """The ones still open or asking first, so a thread waiting on the owner is never cut."""
     return sorted(watches, key=lambda w: (w["state"] not in OPEN, -w["created"]))[:MOST]
 
 
@@ -191,7 +191,7 @@ async def run():
 # stale list is used as it is while a fresh one is fetched behind it.
 VOICE_TTL_S = 30
 VOICE_MAX = 12
-# A host that is off (kangaeru often is) must not hold the list: about 0.1 to 0.4 s is normal.
+# A host that is off (a laptop often is) must not hold the list: about 0.1 to 0.4 s is normal.
 VOICE_HOST_S = 2.5
 VOICE_LINK = re.compile(r"\((t3-thread://[^)]+)\)")
 _voice = {"at": 0.0, "rows": [], "busy": False}

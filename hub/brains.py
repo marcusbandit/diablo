@@ -254,7 +254,7 @@ def host_line():
 
 
 def mail_note(conv, machine, guard):
-    """Important mail Marcus has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
+    """Important mail the owner has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
     may hear it, never on the standby, and never in a turn of its own that a mail started. Each mail is named once,
     ever (hub/mailack.py)."""
     if machine or guard.restricted or str(conv).startswith("mail-") or standby.is_standby():
@@ -624,7 +624,7 @@ class ClaudeSession:
         """Switches the idle process to model and straight back. A fresh claude CLI takes most of a
         second over its first switch to another model and a few ms over every one after (0.7 s and
         3 ms, measured 2026-11-23), so a spare primed for the spoken model pays that while it waits,
-        not while Marcus does. It is left on its own model."""
+        not while the owner does. It is left on its own model."""
         if not model or model == self.model or not self.alive() or self.busy:
             return False
         keep = self.model
@@ -1026,7 +1026,7 @@ class Lanes:
     takes the spare, a process spawned ahead with a fresh session, and is seeded
     with the retrieved context instead of the whole history. The lane it left is
     kept warm only up to threads.keep_recent, then closed: seeding is cheaper than
-    carrying a long transcript, and every process costs the Pi about 340 MB.
+    carrying a long transcript, and every process costs the hub about 340 MB.
     """
 
     def __init__(self, conv):
@@ -1330,7 +1330,7 @@ def parallel_ok():
 
 
 # Words that point back at something: a line with one waits for what is running. Jev alone
-# let "move that program to workspace 3" and "reply to the one from Albert" run beside the
+# let "move that program to workspace 3" and "reply to the one from Sam" run beside the
 # request they need (measured 2026-11-11, 10 pairs).
 POINTS_BACK = re.compile(
     r"\b(it|its|that|those|them|they|there|then|also|too|the one|the other|this one|the result|the same|"
@@ -1467,7 +1467,7 @@ async def keep_warm():
 
 def warm_personas():
     """Whose main session is kept spawned: Diablo's always, Milim's unless milim.keep_warm is off.
-    Each warm process costs the Pi about 340 MB."""
+    Each warm process costs the hub about 340 MB."""
     keep = str(settings.get("milim.keep_warm") or "1").strip().lower() not in ("0", "off", "false", "no")
     return [personas.DIABLO, personas.MILIM] if keep else [personas.DIABLO]
 
@@ -1726,7 +1726,7 @@ async def run_fallback(conv, text, origin, failed, **mine):
 
 
 DIRECT_FAILURES = ("refused", "did not answer", "no hue", "unknown light", "must be")
-SLOTS = {"corner lamp": "left", "ceiling panel": "up", "wood lamp": "right", "all": "all"}
+SLOTS = {**{name: slot for slot, name in hue.NAMES.items()}, "all": "all"}
 STEPS = {"small": 15, "normal": 25, "large": 40}
 DIM_FROM_OFF = {"small": 35, "normal": 25, "large": 15}
 _lamps_cache = [0.0, None]
@@ -1754,7 +1754,7 @@ def jev_answer(text, origin, card="", labels=(), machine=False, extra=None):
 
 
 def run_desktop(conv, text, act):
-    """A desktop command jev picked: the ears run it on banditbox, nothing to think about here."""
+    """A desktop command jev picked: the ears run it on the desktop, nothing to think about here."""
     did = act["did"]
     context.record(conv, text, did, via="direct")
     line = did[0].upper() + did[1:]
@@ -1767,7 +1767,7 @@ def _pct(lamp):
 
 
 def _name(slot):
-    return "all lights" if slot == "all" else "the " + context.LAMP_NAMES.get(slot, slot)
+    return "all lights" if slot == "all" else "the " + hue.NAMES.get(slot, slot)
 
 
 def light_plan(action, slot, lamps, before_event=None):
@@ -1873,7 +1873,7 @@ def light_problems(calls, after):
         slots = list(by_slot) if target == "all" else [target]
         for slot in slots:
             lamp = by_slot.get(slot)
-            name = "the " + context.LAMP_NAMES.get(slot, slot)
+            name = "the " + hue.NAMES.get(slot, slot)
             if lamp is None:
                 problems.append(f"{name} did not report back")
                 retry.append((slot, word, options))
@@ -1994,7 +1994,7 @@ _booting = []
 
 
 async def confirm_boot(conv, origin, said=""):
-    """Waits for the desktop to answer on the tailnet, then tells Marcus in the app whether it came up."""
+    """Waits for the desktop to answer on the tailnet, then tells the owner in the app whether it came up."""
     from . import deliver
 
     try:
@@ -2007,15 +2007,15 @@ async def confirm_boot(conv, origin, said=""):
     try:
         await deliver.deliver(line, kind="report", origin=origin)
     except Exception:
-        logger.exception("could not tell Marcus how the boot went: %s", line)
+        logger.exception("could not tell the owner how the boot went: %s", line)
 
 
 BOOT_REPLIES = {
     "up": ("checked the desktop: already up, sent nothing", "Your PC is already up, sir.", "direct"),
     "no_host": ("could not boot the desktop: no host set", "I do not know which machine your PC is, sir. "
-                "DIABLO_DESKTOP_HOST is missing on the Pi.", DIRECT_FAILED),
+                "DIABLO_DESKTOP_HOST is missing on the hub.", DIRECT_FAILED),
     "no_packet": ("could not send the wake packet to the desktop", "I could not send the wake packet to your PC, sir. "
-                  "The MAC or wakeonlan is missing on the Pi.", DIRECT_FAILED),
+                  "The MAC or wakeonlan is missing on the hub.", DIRECT_FAILED),
     "sent": ("sent the wake packet to the desktop", "Waking your PC, sir. I will say when it answers.", "direct"),
     "waking": ("the desktop is already waking, sent nothing", "Already waking your PC, sir. I will say when it answers.",
                "direct"),
@@ -2023,7 +2023,7 @@ BOOT_REPLIES = {
 
 
 async def run_boot(conv, text, origin=""):
-    """Boots the desktop from the Pi with no model: nothing sent when it already answers or a wake is pending,
+    """Boots the desktop from the hub with no model: nothing sent when it already answers or a wake is pending,
     else the packet and a check. The desk's lock does not apply: a desktop that is up gets nothing sent, and one
     that is off cannot be driven by anyone in the room."""
     state = "waking" if _booting else await asyncio.to_thread(boot.start)
@@ -2335,7 +2335,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         # "A bit more" right after a light change means the lights, not the last desktop act.
         act = None
     if act is not None and (await looking).restricted:
-        # A locked banditbox: a voice in the room drives nothing on it.
+        # A locked desktop: a voice in the room drives nothing on it.
         act = None
     if act is not None:
         turn = run_desktop(conv, text, act)

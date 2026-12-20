@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events, localenv, questions
+from . import db, events, localenv, owner, questions
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,8 @@ MOST = 50
 STEP_CHARS = 120
 RESULT_CHARS = 200
 TITLE_CHARS = 120
+SELF_SLUG = localenv.get("DIABLO_REPO").strip().lower()
+SELF_REPO = f"github.com/{SELF_SLUG}" if SELF_SLUG else ""
 QUEUED = {"queued", "pending", "requested"}
 REWATCH_S = 300
 REWATCH_GRACE_S = 120
@@ -326,12 +328,12 @@ def spoken_listing(state=None, now=None):
         elif task["step"]:
             parts.append(task["step"])
         elif task["state"] == "waiting":
-            parts.append("waits on Marcus")
+            parts.append(f"waits on {owner.called()}")
         parts.append(("took " if task["state"] in FINISHED else "for ") + taken(task, now))
         if task["machine"]:
             parts.append(f"on {task['machine']}")
         rows.append(f"{', '.join(parts)} [{task['id']}]")
-    head = f"{len(needs)} waiting on Marcus" if needs else "nothing waiting on Marcus"
+    head = f"{len(needs)} waiting on {owner.called()}" if needs else f"nothing waiting on {owner.called()}"
     return "\n".join([head, *asks, *rows])
 
 
@@ -358,7 +360,7 @@ def sweep(now=None):
     """Finishes the cards nothing keeps true any more, so none stays working or waiting forever:
     a T3 thread's card whose watch is closed (one that asks him what to do with the thread stays until
     he answers, hub/t3settle.py), a card made with update_task that has had no update
-    for UNTRACKED_S, a card that has waited on Marcus with no question on it for bare_wait_s, and
+    for UNTRACKED_S, a card that has waited on the owner with no question on it for bare_wait_s, and
     an update_task card whose question has gone unanswered for ASKED_KEPT_S. One hub/waiting.py has still to
     ask him stays until then.
     Each card is read again under the write lock, so one rewritten meanwhile (a new watch, a fresh
@@ -454,13 +456,11 @@ def latest_step(items):
 
 
 def kind_of_project(project):
-    """self_improvement for the repo the hub follows (DIABLO_REPO), partner for anything else.
-    A project with no repo of its own counts as it when its checkout folder is named diablo."""
+    """self_improvement for the diablo repo, partner for anything else."""
     project = project or {}
     repo = str(((project.get("repositoryIdentity") or {}).get("canonicalKey")) or "").lower()
     root = str(project.get("workspaceRoot") or "").rstrip("/")
-    own = localenv.github_repo().lower()
-    if own and (repo == f"github.com/{own}" or repo.endswith(f"/{own}")):
+    if SELF_SLUG and (repo == SELF_REPO or repo.endswith(f"/{SELF_SLUG}")):
         return "self_improvement"
     if not repo and root.rsplit("/", 1)[-1] == "diablo":
         return "self_improvement"
@@ -524,7 +524,7 @@ _asks = {}
 
 
 def read_ask(env, thread, timeout=15):
-    """What a thread waiting on Marcus asks him. The pending requests are listed on every call and
+    """What a thread waiting on the owner asks him. The pending requests are listed on every call and
     a request is read once. A request that is not a question (an approval) or that cannot be read
     still gets a question, so a waiting card never shows a bare line."""
     from . import t3link
@@ -553,7 +553,7 @@ def read_ask(env, thread, timeout=15):
 
 def observe(watch, data, step=None, ask=None):
     """Bring a watched thread's task card up to date from a t3_thread_read answer, with what it
-    asks when it waits on Marcus (read here when not given). Returns the task."""
+    asks when it waits on the owner (read here when not given). Returns the task."""
     from .t3threads import newest_pr, open_link
     from .watch import parse_time
 

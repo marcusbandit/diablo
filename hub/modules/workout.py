@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import cardwords, settings
+from .. import cardwords, owner, settings
 from . import exercises
 
 ID = "workout"
@@ -47,7 +47,7 @@ LOG_WHOLE = 8 * 1024 * 1024
 MAX_DAYS = 400
 PLAN_GROUPS = ("push", "legs", "pull", "core")
 PLAN_DEFAULT = {"push": "push-ups", "legs": "squats", "pull": "inverted rows", "core": "dip bar knee raises"}
-PLAN_TASK = "Plan Marcus's next"
+PLAN_TASK = owner.fill("Plan {owner}'s next")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_TYPES = ("push", "pull", "legs", "core", "planche", "lever", "full", "climbing", "gym", "rest")
 VALID_GOALS = ("planche", "front_lever", "core", "climbing", "physique", "legs", "flexibility")
@@ -81,11 +81,11 @@ MUSCLE_PART = {
     "glutes": "legs", "glute medius": "legs", "adductors": "legs", "quads": "legs", "hamstrings": "legs", "calves": "legs", "tibialis": "legs",
 }
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "workout_log",
         "description": (
-            "Log ANY training, set, weight, pain (muscle or tendon), or rest day into Marcus's workout log. "
+            "Log ANY training, set, weight, pain (muscle or tendon), or rest day into {owner}'s workout log. "
             "Never refuse an exercise name: known exercises resolve to their canonical name (including plain-English "
             "descriptions like 'lying leg raises' for lifting straight legs on your back), and any new exercise is "
             "automatically added to his custom library with inferred or provided muscles, tendons, and group. "
@@ -148,7 +148,7 @@ TOOLS = [
     {
         "name": "workout_stats",
         "description": (
-            "Marcus's training right now: today's scheduled day focus and why, active goals, home gear, "
+            "{owner}'s training right now: today's scheduled day focus and why, active goals, home gear, "
             "the muscles and tendons he said hurt, the open session, today's sets "
             "with weights, streak, and last seven days. Answer with the short facts he asked about."
         ),
@@ -207,7 +207,7 @@ TOOLS = [
             },
         },
     },
-]
+])
 
 
 def _dir(key, default):

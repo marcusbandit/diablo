@@ -44,7 +44,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import db, settings
+from .. import db, owner, settings
 from .common import ActFailed
 
 log_ = logging.getLogger(__name__)
@@ -207,11 +207,11 @@ ITEMS_SCHEMA = {
     "required": ["items"],
 }
 
-TOOLS = [
+TOOLS = owner.fill_all([
     {
         "name": "meal_log",
         "description": (
-            "Log what Marcus ate or drank. Call it whenever he says he ate, is eating or just had something, in chat "
+            "Log what {owner} ate or drank. Call it whenever he says he ate, is eating or just had something, in chat "
             "or by voice: \"I just had a sandwich\" is meal_log with text \"a sandwich\". Put his words in text, "
             "amounts included. minutes_ago only when he said when (\"pasta two hours ago\" is 120); left out, "
             "the time is read from his words or taken as now. Calories and nutrients are estimated for you, and so is "
@@ -235,7 +235,7 @@ TOOLS = [
     {
         "name": "meal_status",
         "description": (
-            "Marcus's meals: how long since his last real meal and what it was, any snack or drink since then, when "
+            "{owner}'s meals: how long since his last real meal and what it was, any snack or drink since then, when "
             "he usually eats, from when he may be asked whether he ate, whether today's creatine is taken, today's calories and estimated nutrients "
             "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), his daily target for each "
             "with eaten, left and whether it is hit, what matters most now and the last seven days' average, the same "
@@ -274,7 +274,7 @@ TOOLS = [
             "required": ["id"],
         },
     },
-]
+])
 
 
 class MealError(ValueError):

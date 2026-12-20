@@ -31,7 +31,7 @@ DEFAULTS = {
     "tts_api_key": "",
     "tts_model": "sonic-latest",
     "tts_voice_id": "",
-    "milim.voice_id": "62ae83ad-4f6a-430b-af41-a9bede9286ca",
+    "milim.voice_id": "",
     "kokoro.voice": "bm_george",
     "kokoro.ja_voice": "jm_kumo",
     "milim.kokoro_voice": "af_heart",

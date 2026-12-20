@@ -11,12 +11,12 @@ def fresh(monkeypatch, tmp_path):
 
 
 def test_recent_events_count_without_a_reference():
-    context.record("c", "turn on the corner lamp", "turned corner lamp on", device="left", now=1000)
-    assert [e["said"] for e in context.related("c", "what time is it", now=1060)] == ["turn on the corner lamp"]
+    context.record("c", "turn on the desk lamp", "turned desk lamp on", device="left", now=1000)
+    assert [e["said"] for e in context.related("c", "what time is it", now=1060)] == ["turn on the desk lamp"]
 
 
 def test_older_events_need_a_reference_and_expire():
-    context.record("c", "turn on the corner lamp", "turned corner lamp on", device="left", now=1000)
+    context.record("c", "turn on the desk lamp", "turned desk lamp on", device="left", now=1000)
     assert context.related("c", "how is the weather", now=1300) == []
     assert context.last_device("c", "dim it a bit", now=1300)["device"] == "left"
     assert context.last_device("c", "dim it a bit", now=1000 + 601) is None
@@ -30,10 +30,10 @@ def test_danish_references_count():
 def test_card_stays_small_and_says_how_long_ago():
     for i in range(10):
         context.record("c", "x" * 300, "did " + "y" * 300, device="left", now=1000 + i)
-    lamps = [{"id": "left", "name": "corner lamp", "on": True, "bri": 127}, {"id": "up", "name": "ceiling panel", "on": False, "bri": 1}]
+    lamps = [{"id": "left", "name": "desk lamp", "on": True, "bri": 127}, {"id": "up", "name": "ceiling light", "on": False, "bri": 1}]
     card, labels = context.card(context.recent("c", now=1030), lamps)
     assert len(card) <= context.CARD_LIMIT
-    assert "corner lamp on 50%" in card and "ceiling panel off" in card and "s ago" in card
+    assert "desk lamp on 50%" in card and "ceiling light off" in card and "s ago" in card
     assert labels and labels[0] == "e1" and all(label in card for label in labels)
 
 
@@ -68,17 +68,17 @@ def test_dim_leaves_dark_lamps_dark_while_one_is_lit(monkeypatch):
     from hub import brains
     calls = []
     monkeypatch.setattr(brains.hue, "hue_light", lambda *a, **k: calls.append((a, k)) or "ok")
-    lamps = [{"id": "left", "name": "corner lamp", "on": False, "bri": 200}, {"id": "up", "name": "ceiling panel", "on": True, "bri": 127}]
+    lamps = [{"id": "left", "name": "desk lamp", "on": False, "bri": 200}, {"id": "up", "name": "ceiling light", "on": True, "bri": 127}]
     result, did = brains.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
-    assert calls == [(("on", "up"), {"verify": False, "brightness": 25})] and did == "dimmed the ceiling panel to 25%"
+    assert calls == [(("on", "up"), {"verify": False, "brightness": 25})] and did == "dimmed the ceiling light to 25%"
     calls.clear()
     result, did = brains.apply_light({"action": "dim", "amount": "small"}, "left", lamps)
-    assert calls == [(("on", "left"), {"verify": False, "brightness": 35})] and did == "turned the corner lamp on dimmed to 35%"
+    assert calls == [(("on", "left"), {"verify": False, "brightness": 35})] and did == "turned the desk lamp on dimmed to 35%"
 
 
 def test_pick_event_trusts_jev_and_falls_back_to_the_time_rule():
     from hub import brains
-    context.record("c", "turn on the corner lamp", "turned the corner lamp on", device="left", now=1000)
+    context.record("c", "turn on the desk lamp", "turned the desk lamp on", device="left", now=1000)
     context.record("c", "hi", "answered: hello", now=1010)
     events = context.recent("c", now=1020)
     labels = ["e1", "e2"]

@@ -1,6 +1,6 @@
 """Spoken check-ins: Diablo and Milim speak up at his desk on their own, one short line at a time.
 
-Marcus asked on 2026-12-09: "I'd love for you to audibly ask me things from now on. Have you eaten
+The owner asked on 2026-12-09: "I'd love for you to audibly ask me things from now on. Have you eaten
 today, this thing on GitHub happened, something in T3 needs your input. Make yourself useful
 without me having to call for you."
 
@@ -30,12 +30,12 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             answers it in T3 with t3_pending_request.
     creatine
             Diablo asks once a day whether he took his creatine, checkins.creatine_buffer_min minutes after
-            the desktop's ears first report on that day (days start at 04:00 in Copenhagen, like the meal
+            the desktop's ears first report on that day (days start at 04:00 his time, like the meal
             log's, so a late night counts for the day before). A no sets one real reminder
             checkins.creatine_remind_min minutes on, or as many minutes as he names ("not yet, remind me in
             ten minutes"), which hub/duereminders.py says at the desk like any reminder he set himself.
             Every answer is appended to CREATINE_LOG. The day has one tick (creatine_done): a yes to the
-            card, done on a reminder to take it, creatine in anything logged today, a line where Marcus says
+            card, done on a reminder to take it, creatine in anything logged today, a line where the owner says
             he took it, or a yes to a creatine question from either persona (creatine_evidence). The loop
             looks for it every minute, and the ask, its reminder, meal_status and a due creatine reminder
             (POST /v1/notify and hub/duereminders.py) all read it.
@@ -69,9 +69,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
-from . import personas, proactive, settings
+from . import owner, personas, proactive, settings
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +78,7 @@ TALK_TOPIC = {"meal": "meal", "creatine": "creatine"}
 PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO}
 STATE = Path(os.environ.get("DIABLO_CHECKINS_STATE") or Path.home() / ".local" / "state" / "diablo" / "checkins.json")
 CREATINE_LOG = Path(os.environ.get("DIABLO_CREATINE_LOG") or Path.home() / ".local" / "state" / "diablo" / "creatine.jsonl")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 
 TICK_S = 15
 PROBE_S = 60
@@ -475,18 +473,18 @@ def asks_spent(record, cfg, now, woke=None, ate=()):
 
 
 def creatine_day(now):
-    """The day a moment belongs to for the creatine tick: Copenhagen's date, with the day starting when the
+    """The day a moment belongs to for the creatine tick: his local date, with the day starting when the
     meal log's does, so 01:30 still counts for the day before."""
     from .modules.meals import DAY_ROLL_H
 
-    return (dt.datetime.fromtimestamp(now, COPENHAGEN) - dt.timedelta(hours=DAY_ROLL_H)).date().isoformat()
+    return (dt.datetime.fromtimestamp(now, ZONE) - dt.timedelta(hours=DAY_ROLL_H)).date().isoformat()
 
 
 def creatine_day_start(now):
     from .modules.meals import DAY_ROLL_H
 
     day = dt.date.fromisoformat(creatine_day(now))
-    return dt.datetime.combine(day, dt.time(DAY_ROLL_H), COPENHAGEN).timestamp()
+    return dt.datetime.combine(day, dt.time(DAY_ROLL_H), ZONE).timestamp()
 
 
 def creatine_named(text):

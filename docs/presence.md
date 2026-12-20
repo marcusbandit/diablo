@@ -1,8 +1,8 @@
 # Diablo on the screen
 
-An orb beside the cursor shows what he is doing while Marcus talks to him or a turn of his runs,
+An orb beside the cursor shows what he is doing while the owner talks to him or a turn of his runs,
 and cards show what he answers. Asleep he is gone and the cursor is not asked at all. Waking
-brings him up beside the cursor, and 25 seconds after Marcus last talked to him or his last turn
+brings him up beside the cursor, and 25 seconds after the owner last talked to him or his last turn
 ended (`lingerMs`) he fades out again; until then he follows the cursor with his sleepy face.
 With following off he is docked in one spot (see Docked, below) and goes as soon as he is done. It is its own
 Quickshell instance (`presence/`, run by `diablo-presence.service`), so a crash here never
@@ -11,12 +11,12 @@ his own look by editing those files.
 
 Install once: `cp deploy/diablo-presence.service ~/.config/systemd/user/ && systemctl --user enable --now diablo-presence`.
 
-## He steps aside for what Marcus watches
+## He steps aside for what the owner watches
 
 Once the pointer has rested for 2.5 seconds (`restMs`, about when a media player hides it) he
 gets out of the way: over a fullscreen window he fades out, and over anything else he drifts to
 the bottom right corner. The pointer moving brings him straight back beside it. He never steps
-aside while Marcus needs him: listening, thinking or speaking to him, a card or the central card
+aside while the owner needs him: listening, thinking or speaking to him, a card or the central card
 up, or a passing moment, so a wake word or a reply arriving brings him back as well. Fullscreen
 is the cursor's monitor's workspace as Quickshell's Hyprland module reports it from Hyprland's
 event socket, so it costs no polling; the rest comes from the cursor ticks he already makes,
@@ -39,7 +39,7 @@ a card is up the orb is up too, holding it out with his proud face.
 
 ### The rolling conversation
 
-The cards and Marcus's words are one conversation that rolls (`Roll.qml`, rules in `roll.js`). The
+The cards and the owner's words are one conversation that rolls (`Roll.qml`, rules in `roll.js`). The
 newest bubble hangs from the middle of his face, or stands above it when the pointer is below him
 or there is no room under. A new one rises into place from the bottom and fades in while the ones
 before it glide up. A card that only ran out of time stays as history, drawn a little back.
@@ -65,11 +65,11 @@ bubbles only fade.
 
 Every bubble has its own corners: the one facing whoever is speaking is sharp and the opposite one
 is a little rounder than the rest. With the orb on the left, Diablo's and Milim's are sharp top
-left and round bottom right, and Marcus's own words are the mirror image. On the other side both
+left and round bottom right, and the owner's own words are the mirror image. On the other side both
 flip.
 
 The bubbles are staggered like a text conversation. The column is a little wider than a bubble
-(`Style.cardStagger`): replies stand on the orb's side of it, and Marcus's own words on the other.
+(`Style.cardStagger`): replies stand on the orb's side of it, and the owner's own words on the other.
 
 `presence/preview/shellcheck.py` runs the real `shell.qml` offscreen and checks the order, the
 corners, the history and that the pill never moves a bubble; CI runs it, as it runs
@@ -147,7 +147,7 @@ preview can load them; what needs Quickshell lives in `shell.qml` or a file load
 
 ## Docked: one spot, never the cursor
 
-Following the cursor is for talking back and forth. While Marcus works with his hands the orb, his face, his
+Following the cursor is for talking back and forth. While the owner works with his hands the orb, his face, his
 words and the answer cards sit next to the pointer and cover what he clicks, so there is a second mode: docked.
 Turning off Follow the cursor under On screen in Settings docks him, and a Dock position row appears below it:
 the screen in miniature with a dot at each of the eight places (the four corners and the middle of each edge),
@@ -279,15 +279,15 @@ Three pages:
 
 - **Now**: a card shown big ("Shown"). "Enlarge this" moves the newest card here. Beside it,
   **Tasks** lists every task card the hub holds (`Tasks.qml`, rows worked out in `tasks.js`):
-  title, state, current step and time taken, the ones waiting on Marcus first with what they
+  title, state, current step and time taken, the ones waiting on the owner first with what they
   wait for. Hovering a row says where it runs and when it started or finished; a click opens its
   T3 thread or pull request. It reads the same `tasks` lines from `busy.py` that the moons do, so
   the two never disagree: busy.py keeps every active card, and a finished one for 2 minutes (10
   for a failure), and the list drops it on the same clock. The header beside his name counts the
-  tasks waiting on Marcus ("2 waiting for you", else "Nothing waiting"); a click on it opens
+  tasks waiting on the owner ("2 waiting for you", else "Nothing waiting"); a click on it opens
   Tasks, and so does the Now tab when nothing is shown. `node --test tests/presence/tasks.test.mjs`
   checks the order, the expiry and the times.
-- **History**: everything Marcus said to him on every channel, marked spoken or typed, and every
+- **History**: everything the owner said to him on every channel, marked spoken or typed, and every
   reply, newest at the bottom (`History.qml`). It reads `GET /v1/history` with the `hub_url` and
   `hub_token` that `busy.py` reads from `config.toml` and prints to the shell; scrolling up loads
   the page above, new lines come in every 4 s while it is open (`after`, so a quiet poll is empty),
@@ -349,7 +349,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 
 ## Phone calls
 
-Marcus's phone is paired with the desktop as a Bluetooth hands-free device, so PipeWire's native
+The owner's phone is paired with the desktop as a Bluetooth hands-free device, so PipeWire's native
 backend runs the call: the phone's audio plays on the desk output and the desk microphone goes back
 to the phone. PipeWire publishes the call on the session bus as `org.pipewire.Telephony`, and
 `presence/call.py` reads and drives it: `watch` prints one line per change for `shell.qml`, and
@@ -395,7 +395,7 @@ the colour of what he is doing.
 Only his own running hub turns make him busy (`presence/busy.js`, tested in node by
 `tests/presence/busy.test.mjs`). The moons count what he has in flight while one runs: each
 turn, and each live task card (`GET /v1/tasks` and the `task` event, which `busy.py` follows
-beside the turns), a task waiting on Marcus in blue. A finished card in the feed is for the
+beside the turns), a task waiting on the owner in blue. A finished card in the feed is for the
 Tasks list only and never a moon. A task card on its own never raises him,
 never gives him the busy face and never puts its title in his pill: a watched T3 thread is
 not him, and its step belongs on its card.
@@ -471,10 +471,10 @@ The phone has no aligner. Its mouth follows the loudness in every language, so i
 
 ### The two heads
 
-Each of them is a drawn head, cut into layers of the same names. Milim is Marcus's 35 drawings of her
+Each of them is a drawn head, cut into layers of the same names. Milim is the owner's 35 drawings of her
 face, his hair and his talking mouths (`assets/faces/milim`, cut by `design/brand/faces/milim.py`). Diablo
 has 12 faces, close to each other, where a raised eyebrow does most of the work (`assets/faces/diablo`, cut
-by `design/brand/faces/diablo.py`), and the talking mouths Marcus drew for him in `assets/faces/mouths`. On
+by `design/brand/faces/diablo.py`), and the talking mouths the owner drew for him in `assets/faces/mouths`. On
 the desktop `Head.qml` paints them, on the phone `HeadArt` in `Face.kt`, in the same order from back to
 front. What follows says her, and holds for him:
 
@@ -496,7 +496,7 @@ dictation put a second outline further out.
 its mouth is closed lips. The
 features are drawn leaning already, so only the hair, the glow, the lids of a blink and the talking
 mouth are turned. While she talks only the mouth moves: `talk/<sound>-<take>.png` for the sounds, and
-the mouth Marcus drew for that face just before the first sound, in every pause, and for seven seconds
+the mouth the owner drew for that face just before the first sound, in every pause, and for seven seconds
 after the last. A pause starts where her voice dies away, 140 ms into a last vowel and 80 ms into a last
 consonant, which the aligner writes beside that rest, and counts when it leaves the drawn mouth at least
 280 ms. A drawn mouth that is closed lips also takes the short rests and the sounds that close
@@ -513,7 +513,7 @@ Which face is worn is worked out in `presence/headface.js` from `moments.json`, 
 |---|---|
 | each sentence she says | its expression cue, else Jev in one call beside the speech fetch (`hub/feelings.py`) |
 | just before she speaks | the feeling of her first sentence, the moment it is known (`feeling` in `ears.json`) |
-| while she listens or thinks | what Marcus's line stirred in her for six seconds, then a calm turn through the faces that fit, 3.8 to 6.4 seconds each for her, 5.2 to 9 for him |
+| while she listens or thinks | what the owner's line stirred in her for six seconds, then a calm turn through the faces that fit, 3.8 to 6.4 seconds each for her, 5.2 to 9 for him |
 | after she is done | her last face stays seven seconds, then heavy lids, a yawn, one eye open, asleep; he goes calm, heavy-lidded, eyes closed |
 | a moment the ears send | delighted, sorry and relieved have faces of their own |
 
@@ -566,12 +566,12 @@ began, so the time counts the step and not the whole turn. It follows the newest
 not queued and is gone as soon as no turn runs. The pill itself keeps to his state, such as
 thinking or working. Both stay within the width of his face's column, so a long step wraps.
 
-When Marcus speaks or types to him while a turn of the same conversation is already running, the
+When the owner speaks or types to him while a turn of the same conversation is already running, the
 line shows "Got it, after this step" for five seconds, so he knows he was heard (`turns_line`
 marks the turn that came in behind another one from him, never a watcher's, a schedule's or a
 background run's). The line then goes back to the running step.
 
-What Marcus is saying shows word by word while he says it, in the same bubble a reply is shown in
+What the owner is saying shows word by word while he says it, in the same bubble a reply is shown in
 (`Card.qml` and `Captions.qml`), headed "You" in the listening colour. It takes its place in the
 conversation in the order things were said (`captions.js`, `mine` and `among`), wraps, stops growing at the
 reply's height and then scrolls with the newest words in view. The full transcription takes its
@@ -582,7 +582,7 @@ him. With History floating open in the central card the words are its newest row
 becomes the stored line once it is in the history; on its other pages the bubble stands beside it.
 `busy.py` passes the hub's `live_words` on as its `words` line.
 
-A small blue count on his disc says how much waits on Marcus: the hub's own list of what it will ask
+A small blue count on his disc says how much waits on the owner: the hub's own list of what it will ask
 him aloud (`GET /v1/needs` and the `needs` event, docs/proactive.md, What waits on him), as `busy.py`'s
 `needs` line (`NeedsYou.qml`). It only shows while he is up and never raises him on its own.
 Hovering it lists each ask by name with its question; the count and the list take the pointer,
@@ -726,7 +726,7 @@ Cost, measured on the desktop box: a second Quickshell instance idles at about 9
 
 ## A take, acted out
 
-"Diablo, animate me" (or "Diablo act", "act this out") records Marcus: "Sir, wait for the beep",
+"Diablo, animate me" (or "Diablo act", "act this out") records the owner: "Sir, wait for the beep",
 a beep, and every piece he says is kept until a pause and "I'm done", "dictation done" or
 "recording finished". A second beep, he says the last word heard, and the end phrase is cut
 from the audio where the aligner finds it. The take renders on a thread (`voice/act.py`, the same

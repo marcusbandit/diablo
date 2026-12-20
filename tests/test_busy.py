@@ -42,27 +42,27 @@ class BusyCase(unittest.TestCase):
 
 class TestWords(unittest.TestCase):
     def test_steps_read_as_what_he_is_doing(self):
-        self.assertEqual(busy.words("WebSearch: weather lyngby"), "searching the web")
-        self.assertEqual(busy.words("t3_thread_launch on banditbox: fix the orb"), "launching on banditbox")
-        self.assertEqual(busy.words("create_threads on nemurenai"), "launching on nemurenai")
-        self.assertEqual(busy.words("t3_thread_read on banditbox: abc"), "T3 on banditbox")
+        self.assertEqual(busy.words("WebSearch: weather sometown"), "searching the web")
+        self.assertEqual(busy.words("t3_thread_launch on deskbox: fix the orb"), "launching on deskbox")
+        self.assertEqual(busy.words("create_threads on hubbox"), "launching on hubbox")
+        self.assertEqual(busy.words("t3_thread_read on deskbox: abc"), "T3 on deskbox")
         self.assertEqual(busy.words("hue_light: desk off"), "the lights")
-        self.assertEqual(busy.words("Bash: ssh -p 22 bandit@nemurenai uptime"), "on nemurenai")
+        self.assertEqual(busy.words("Bash: ssh -p 22 user@hubbox uptime"), "on hubbox")
         self.assertEqual(busy.words("Bash: ls"), "running a command")
         self.assertEqual(busy.words("mail_search: invoices"), "checking mail")
         self.assertEqual(busy.words("some_new_tool"), "some new tool")
-        self.assertEqual(busy.words("device_screenshot on banditbox"), "device screenshot")
+        self.assertEqual(busy.words("device_screenshot on deskbox"), "device screenshot")
 
 
 class TestRunning(BusyCase):
     def test_a_turn_is_busy_from_start_to_end_with_its_steps(self):
-        key = busy.start("main", "banditbox desktop app")
+        key = busy.start("main", "deskbox desktop app")
         busy.step(key, "WebSearch: weather")
         self.assertEqual(busy.snapshot()["turns"][0]["words"], "searching the web")
         busy.end(key)
         shots = self.busy_events()
         self.assertEqual([[t["words"] for t in e["turns"]] for e in shots], [["thinking"], ["searching the web"], []])
-        self.assertEqual(shots[0]["turns"][0]["origin"], "banditbox desktop app")
+        self.assertEqual(shots[0]["turns"][0]["origin"], "deskbox desktop app")
 
     def test_a_turn_says_whose_it_is(self):
         busy.start("main", "telegram", "milim")

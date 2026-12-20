@@ -1,4 +1,4 @@
-"""Where a spoken turn's time goes, from the end of Marcus's speech to the first word he hears back.
+"""Where a spoken turn's time goes, from the end of the owner's speech to the first word he hears back.
 
 The ears time each turn on their own clock (voice/timeline.py) and the hub times its own part
 (brains.stage_times). Once a spoken turn is over the ears send both here (POST
