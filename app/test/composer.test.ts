@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { above, BACK, compactRoom, EARLY, MEASURED, tallest } from "../src/composer";
+import { above, BACK, compactRoom, EARLY, heldAbove, MEASURED, tallest } from "../src/composer";
 
 const LETTER = 9;
 const ROOM = 180;
@@ -69,5 +69,35 @@ describe("its measures", () => {
     for (const height of [380, 700, 860, 910, 1400]) expect((tallest(height, 25, 7.5) - 15) % 25).toBe(0);
     expect(tallest(380, 25, 7.5)).toBe(3 * 25 + 15);
     expect(tallest(1400, 25, 7.5)).toBe(6 * 25 + 15);
+  });
+});
+
+describe("the field above the controls", () => {
+  const RISE = 46;
+  const ASIDE = 12;
+  // The holder in a column `width` wide, the field `high` tall, with the field's own ease done (moved back by RISE and ASIDE).
+  const at = (width: number, high: number) => {
+    const h = heldAbove(RISE, ASIDE);
+    const [{ translateX }, { translateY }] = h.transform;
+    const box = { left: h.marginLeft + translateX, top: h.marginTop + translateY, right: width + translateX, bottom: h.marginTop + h.paddingTop + high + translateY };
+    const field = { left: box.left + h.paddingLeft - ASIDE, top: box.top + h.paddingTop - RISE, right: box.right - ASIDE, bottom: box.bottom - RISE };
+    return { h, box, field };
+  };
+
+  test("a tap anywhere in the text lands inside the holder, so Android hands it to the field", () => {
+    for (const high of [40, 90, 200]) {
+      const { box, field } = at(360, high);
+      expect(field).toEqual({ left: 0, top: 0, right: 360, bottom: high });
+      expect(box.left).toBeLessThanOrEqual(field.left);
+      expect(box.top).toBeLessThanOrEqual(field.top);
+      expect(box.right).toBeGreaterThanOrEqual(field.right);
+      expect(box.bottom).toBeGreaterThanOrEqual(field.bottom);
+    }
+  });
+
+  test("it takes the same room as before, a row of controls under the text", () => {
+    const { h } = at(360, 90);
+    expect(h.marginTop + h.paddingTop + h.marginBottom).toBe(RISE);
+    expect(h.marginLeft + h.paddingLeft).toBe(0);
   });
 });

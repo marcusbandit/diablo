@@ -5,7 +5,7 @@ import { ScrollView } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, FadeIn, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
 
 import { assist } from "../../modules/diablo-assist";
-import { above, compactRoom, MEASURED, tallest } from "../composer";
+import { above, compactRoom, heldAbove, MEASURED, tallest } from "../composer";
 import { PER_MESSAGE, sendable, type Tile } from "../drafts";
 import { MAIN } from "../engine/engine";
 import { type Persona, PERSONAS, reveal } from "../persona";
@@ -372,7 +372,7 @@ export function Composer({ section = MAIN, placeholder, place, onSent }: { secti
             collapsable={false}
             style={
               up
-                ? { marginBottom: RISE, transform: [{ translateX: ASIDE }, { translateY: RISE }] }
+                ? heldAbove(RISE, ASIDE)
                 : { marginLeft: ROUND + GAP, marginRight: controls.reduce((sum, w) => sum + w + GAP, 0) }
             }
           >
