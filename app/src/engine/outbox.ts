@@ -22,50 +22,34 @@ export function verdict(status: number, detail = ""): Verdict {
 export function turnMessages(line: Outgoing, reply: ChatReply, now = Date.now() / 1000): Message[] {
   const out: Message[] = [];
   const meta = { section: line.section, client_id: line.clientId };
-  const mine = { ...meta, ...(line.files ? { attachments: line.files } : {}), ...(line.reply ? { reply_to: line.reply } : {}) };
+  const mine = { ...meta, ...(line.files ? { attachments: line.files.map(({ local: _, ...f }) => f) } : {}), ...(line.reply ? { reply_to: line.reply } : {}) };
   if (reply.user_id > 0) out.push({ id: reply.user_id, role: "user", text: line.text, ts: line.created, meta: mine });
   if (reply.id > 0) out.push({ id: reply.id, role: "assistant", text: reply.reply, ts: now, meta: { ...meta, objects: reply.objects } });
   return out;
 }
-
-export type Flushed = { sent: number; failed: number; stopped: "empty" | "wait" | "unpaired" };
 
 const status = (error: unknown) => {
   const s = (error as { status?: unknown } | null)?.status;
   return typeof s === "number" ? s : 0;
 };
 
+/** What an error from the hub means for the line it stopped, and its words. */
+export function judge(error: unknown): { means: Verdict; why: string } {
+  const why = error instanceof Error ? error.message : String(error);
+  return { means: verdict(status(error), why), why };
+}
+
 /**
- * Sends the outbox in the order he wrote it, one line at a time. A line the hub refused is
- * marked failed and the next one goes; a line that could not get through stops the run, and
- * it and everything after it wait for the next one. A line `hold` names waits alone.
+ * Sends the outbox in the order he wrote it, one line at a time: the next goes once the hub has the
+ * one before. `post` takes a line out of the queue, as taken or as failed. A line that could not get
+ * through stops the run, and it and everything after it wait for the next one. A line `hold` names
+ * waits alone.
  */
-export async function flush(
-  store: Store,
-  send: (line: Outgoing) => Promise<ChatReply>,
-  hooks: { started?: (line: Outgoing) => void; finished?: (line: Outgoing, outcome: Verdict | "sent") => void; hold?: (line: Outgoing) => boolean } = {},
-): Promise<Flushed> {
-  let sent = 0;
-  let failed = 0;
+export async function flush(store: Store, post: (line: Outgoing) => Promise<"taken" | Verdict>, hold: (line: Outgoing) => boolean): Promise<"empty" | "wait" | "unpaired"> {
   for (;;) {
-    const line = store.outbox.find((l) => l.state === "queued" && !hooks.hold?.(l));
-    if (!line) return { sent, failed, stopped: "empty" };
-    hooks.started?.(line);
-    let outcome: Verdict | "sent" = "fail";
-    try {
-      const reply = await send(line);
-      store.addMessages(line.section, turnMessages(line, reply));
-      await store.drop(line.clientId);
-      sent += 1;
-      outcome = "sent";
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      outcome = verdict(status(error), message);
-      if (outcome !== "fail") return { sent, failed, stopped: outcome };
-      await store.markFailed(line.clientId, message);
-      failed += 1;
-    } finally {
-      hooks.finished?.(line, outcome);
-    }
+    const line = store.outbox.find((l) => l.state === "queued" && !hold(l));
+    if (!line) return "empty";
+    const out = await post(line);
+    if (out === "wait" || out === "unpaired") return out;
   }
 }

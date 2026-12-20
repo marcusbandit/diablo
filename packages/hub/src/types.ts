@@ -170,6 +170,8 @@ export type UsageSpan = {
   tokens_out?: number;
   cost: number | null;
   failed?: number;
+  /** Calls that went through without a price, so `cost` is short by them. */
+  unpriced?: number;
 };
 
 export type UsageLimit = {
@@ -183,6 +185,10 @@ export type UsageLimit = {
   note?: string;
   /** Credit that tops itself up, so running low is no warning. */
   renews?: boolean;
+  /** A share the hub worked out itself, like Claude's daily one, so nothing stops when it is gone. */
+  derived?: boolean;
+  /** How many of its periods it is overrun by, 1 for one whole day's share. */
+  overuse?: number;
 };
 
 export type UsageModelRow = {
@@ -191,11 +197,27 @@ export type UsageModelRow = {
   units: number;
   tokens: number;
   cost: number | null;
+  unpriced?: number;
 };
 
 export type UsageDay = {
   day: string;
   value: number;
+  calls?: number;
+  cost?: number | null;
+  tokens?: number;
+  /** Calls that day without a known price. */
+  unpriced?: number;
+};
+
+export type UsageHour = {
+  /** Epoch seconds the hour starts. */
+  at: number;
+  calls: number;
+  cost: number | null;
+  tokens: number;
+  /** Calls that hour without a known price. */
+  unpriced?: number;
 };
 
 export type UsageService = {
@@ -218,9 +240,89 @@ export type UsageService = {
   month: UsageSpan;
   /** Since the report's `since`, or null when none was asked for. */
   session?: UsageSpan | null;
+  /** Over the days asked for, or null when none were. */
+  window?: UsageSpan | null;
   history: UsageDay[];
+  /** Today by the hour so far, oldest first. */
+  hours?: UsageHour[];
   history_unit: string;
   models: UsageModelRow[];
+  /** What to show over the days asked for, or null when none were. */
+  shown?: UsageShown | null;
+  figure?: UsageFigure | null;
+  setup?: UsageSetup | null;
+};
+
+export type UsageFigure = {
+  live: boolean;
+  left: number | null;
+  unit: string;
+  since: number | null;
+  set: boolean;
+  editable: boolean;
+};
+
+export type UsageSetup = {
+  code: "no_key" | "key_refused" | "no_permission" | "unreachable";
+  message: string;
+  steps: string[];
+  link: { label: string; url: string } | null;
+};
+
+/** `at least` is short by calls without a price, `unknown` has a null cost, `plan` and `credits` are not money. */
+export type CostState = "exact" | "at least" | "unknown" | "plan" | "credits";
+
+export type UsageLeft = {
+  label: string;
+  /** The share left, 0 to 1. */
+  left: number;
+  /** What is left in `unit`, or null for a plan window. */
+  amount: number | null;
+  unit: string;
+  resets_at: number | null;
+  starts_at: number | null;
+  /** The share that would be left at an even pace since the period began. */
+  even: number | null;
+  renews: boolean;
+  derived: boolean;
+  overuse: number;
+  state: "ok" | "near" | "out";
+};
+
+export type UsageShown = {
+  active: boolean;
+  counts: boolean;
+  cost: number | null;
+  cost_state: CostState;
+  plan_month: number | null;
+  tokens: number;
+  calls: number;
+  call_word: string;
+  unplaced: number;
+  limits: UsageLeft[];
+  balance: { amount: number; unit: string } | null;
+  figure: UsageFigure | null;
+  setup: UsageSetup | null;
+  models: { model: string | null; calls: number; tokens: number; cost: number | null; cost_state: CostState }[];
+};
+
+export type UsageTotal = {
+  cost: number | null;
+  cost_state: CostState;
+  /** The flat plans a month, beside the cost and never in it. */
+  plan_month: number | null;
+  plan_unknown: boolean;
+  tokens: number;
+  calls: number;
+};
+
+/** What each hour of today or each day used, by service id, never a running total. */
+export type UsageChart = {
+  step: "hour" | "day";
+  start: number;
+  end: number;
+  points: { at: number; cost: Record<string, number>; tokens: Record<string, number>; unpriced: string[] }[];
+  unplaced: number;
 };
 
 export type UsageReport = {
@@ -229,4 +331,16 @@ export type UsageReport = {
   generated: number;
   since?: number | null;
   ttl?: number;
+  days?: number | null;
+  total?: UsageTotal | null;
+  chart?: UsageChart | null;
 };
+
+/** How he says a word: last is right or off, problem what was off the last time it was. */
+export type SaidStanding = { right: number; off: number; last: string; problem: string; at: number; streak: number };
+/** A place in a mora, 0 to 1, and a height, 0 the low step and 1 the high one. */
+export type TonePoint = [number, number];
+/** The steps of a phrase, his voice on every mora, how long each was held, and the morae that were off. */
+export type TonePhrase = { moras: [string, 0 | 1][]; drop: boolean; his: TonePoint[][]; held: number[]; off: number[] };
+export type SaidLine = { id: number; at: number; line: string; right: boolean; problem: string; again: number | null; kind: string; phrases: TonePhrase[] };
+export type SaidHistory = { word: string; standing: SaidStanding | null; said: SaidLine[] };

@@ -66,19 +66,22 @@ the score of every 80 ms lands in logcat under DiabloWake.
 4. The done chime (E6 then A5) plays. The audio goes to gvoice for text, then to the hub's
    `POST /v1/chat` with source `voice`: the same brain and conversation as the desktop app,
    so the exchange shows up there too.
-5. He speaks the reply without code or links. The written reply is never cut. A reply over 1200
-   characters (`SPOKEN_CHARS`) is not read out whole: the hub sums it up (`POST /v1/voice/sum-up`,
+5. He speaks the reply without code or links. The written reply is never cut. A reply of at most 1700
+   characters, the limit of 1200 (`SPOKEN_CHARS`) plus a margin of 500 (`SPOKEN_MARGIN_CHARS`), is read
+   to its end. A longer one is not read out whole: the hub sums it up (`POST /v1/voice/sum-up`,
    hub/sumup.py) and he says that instead, an opening that it ran long, worded fresh each time, the
-   gist, and an offer to read the whole thing or open the chat. The mic reopens after it. "Read it
-   out" says the whole reply, "open the chat" opens History on the central card, "that's enough"
+   gist, and an offer to read the whole thing or open the chat. The margin is there so the offer never
+   stands for a line or two. The mic reopens after it. "Read it out" says the whole reply, "open the chat" opens History on the central card, "that's enough"
    sends him away, and anything else is a new turn. The offer holds for 3 minutes (`LONG_KEEP_S`)
    and ends with the next turn. When the hub cannot sum it up, he stops at a sentence end near
-   1200 characters with "the rest is in the chat". Then he sleeps until the next "Diablo". One wake gives one turn, with
+   1200 characters with "the rest is in the chat", which by then is more than 500 characters. Then he
+   sleeps until the next "Diablo". One wake gives one turn, with
    two exceptions that keep the mic open without the name, both for `ears.question_follow_s`
    (12 s) with the same chimes. A reply with any spoken sentence ending in a question mark,
    wherever it sits ("Shall I remind you? That way you aren't relying on your appetite."),
-   reopens the mic once it has been said to the end; while more of the answer is still on
-   its way, the question is kept and the window opens after the rest. A rhetorical question
+   reopens the mic once it has been said to the end; while whoever asked has more on its
+   way, the question is kept and the window opens after the rest. An answer of the other persona
+   waits until the window closes (One conversation floor). A rhetorical question
    costs a window that times out. A question Diablo asked with ask_user always does: the hub
    sends it back as `say`, he reads it with its numbered options, and the mic reopens even
    while other work is still running. "One", "option two" or an option's label then answers
@@ -88,7 +91,114 @@ the score of every 80 ms lands in logcat under DiabloWake.
    its words. Saying the name, dictation or the voice loop spends a question, and one said to
    the end more than 30 s before the next reply began opens nothing; the 30 s count from his
    last word, so a long read-out keeps its question. `quiet tell` lines never open it.
-   `ears.follow_s` is only the switch now: 0 turns both off.
+   `ears.follow_s` is only the switch now: 0 turns both off. On a Discord call, the mic does not
+   reopen when he is already talking as the reply ends: that is to the people on the call, and
+   the name is how he answers then. When he is quiet as the reply ends, the mic reopens as always.
+
+### His words while he says them
+
+From his first words after the name, what he says shows up in the chat word by word, as his own
+message growing: in the launcher, the app, beside the orb and in History. The full transcription then takes
+its place in the same bubble. `record()` hands each block of the turn to a `LiveWords`
+(voice/livewords.py), which has it written down by diablo-livewords (docs/stt.md) and posts the words
+so far to the hub (`POST /v1/ears/words`, docs/api.md).
+
+- The words are for the eye only. They never reach the brain, and nothing is decided
+  on them. The turn's end, its transcription and its request are the same with and without them.
+- Nothing is written down before there is speech in a turn the name, a follow-up window, practice or
+  speech control opened, and nothing is sent before 0.2 s of it is his. Someone else's talk goes in as silence.
+- They correct themselves. Everything he has said so far is read again as a whole while he talks (docs/stt.md), and
+  `livewords.settled` takes it on calmly: the last words follow at once, an earlier one changes when two readings in a
+  row agree on it. Without diablo-stt words only get added (`livewords.grown`).
+- They carry the client id of the chat request, so every screen knows which stored line is the same one.
+  `answer_or_background` hands them over. What he said never goes away unread: a turn that ends any other way (misheard,
+  cancelled, a goodbye, a command done on the desktop) leaves his words on the screens and in the conversation
+  (`server.keep_said`, with `unanswered` in the line's meta). Only noise, somebody else's voice and his bare name are taken down.
+- In speech control only a line said to him by name shows, the same test that decides what reaches Claude.
+  Dictation and "animate me" show nothing.
+
+While he works the computer by voice the same words go straight into the input field on his desk,
+without the trip to the hub (`voice/deskmode.py`, docs/presence.md). In speech control the field shows
+every line, also the ones no other screen gets. A line that did something is kept in History.
+
+### A live session
+
+"Diablo, live" (also "Diablo, go live", "start a live session") opens a session in which the desktop does what he says while he
+says it (docs/live-session.md). The ears keep the mic and run `live_loop`; `voice/livedesk.py` starts `voice/live.py` as a program of
+its own and writes it every new word. It starts only on his own line and never by itself.
+
+- A line's words wait until the voice check passes what was heard of it, and are judged again with every word, so somebody else in the
+  room moves nothing.
+- A line is over after the usual silence and is transcribed on this box only: no cloud reads it when diablo-stt is away.
+- A question, or work for the whole of him, is an ordinary turn whose answer comes as a card, with his name or without. No picture of the
+  screen goes with it, also when it points at the screen.
+- What else the session did nothing with goes on as before: a plain
+  command from a short list (workspaces, windows, tabs, volume, music) runs; anything else is left alone.
+- It ends with "I'm done", "stop live", a "stop" when nothing was moving, Escape twice, the screen lock, or five minutes without a word.
+
+### A line outlives a crash
+
+A crash in the middle of a long line used to take every word of it (#740). Now `voice/caught.py` writes each line, as he says
+it, to `$XDG_RUNTIME_DIR/diablo-ears`: the sound, and beside it who it was for and the words so far. That folder is memory,
+readable by his user alone and gone when he logs out. Without it nothing is kept; a line never goes to the disk instead.
+
+- The files go the moment the line is handled: the hub has the request, or the turn ended any other way. A dictation keeps
+  the text of its closed pieces and lets their sound go.
+- What is there when the ears start was cut off. `ears.recover` checks it is his voice, has it written down on this box,
+  with no cloud behind it, puts the words on a card and asks whether to go on. The question never repeats his words, since
+  others may be in the room. Nothing runs on them by itself.
+- "Yes" or "go on" sends the line as the request it was, under the same locked screen and guest rules as any other. Words
+  that plainly carry the sentence on ("and put it in my notes") are sent with it. "No", "stop" or "don't send it" lets it
+  go, and "wait" or a doubt keeps it waiting. Such a line is kept in the chat with what became of it, never as a line with
+  no answer.
+- Anything else he says is a message of its own and gets an answer of its own: a question ("what was the last thing you
+  heard?"), a new request, or a new wake that ends in "go on with it". The caught words go to the hub beside it
+  (`caught` on `/v1/chat`, which no quick path takes) and the brain gets them in a note (`followup.caught_note`), so it can say what it caught,
+  carry the line out when he says so, or ask. Nothing is ever glued onto the end of the cut off line (2026-12-19).
+- A dictation is typed instead, only on a yes. On a locked screen it is not typed and goes on waiting. Once he asks for
+  something else a dictation is let go and only the card stays.
+- A dictation and a request that were both cut off are asked about one after the other.
+- When nothing could be read of it he is told the line is lost. Speech control talk that was not to him by name is never
+  shown, and a practice answer is shown and asked for again.
+- The line and its card go when he has answered, and after 10 minutes (`caught.KEEP_S`) whatever happens. The card is in
+  `presence.json` like every other card, until then.
+
+### Memory
+
+The ears hold 960 to 1160 MB when warm and may use 2000M (`deploy/diablo-ears.service`). The old cap of 1500M killed them at
+1496 MB, in the middle of a long line. What drove it up, measured away from the desk with the same load, speeded up:
+
+| | Before | Now |
+|---|---|---|
+| Voice check of a 480 s line, at its peak | +479 MB | +163 MB |
+| 240 replies with 300 s lines between them, at the peak | 911 MB | 689 MB |
+| The same run, at its end | 524 MB | 417 MB |
+
+- The voice check ran a whole line through the model at once, after making a Python object of every sample. It now goes in
+  batches (`voiceid._utterance`), with the same voiceprint as a result.
+- Every request to the hub and the dictation daemon built its own TLS setup, several a second. They share one (`voice/tls.py`).
+- The check for a second voice kept the whole line where it reads only the last stretch (`ownvoice.Judge`).
+- The unit caps glibc's arenas, so freed memory goes back instead of staying with each thread.
+
+Measured at the desk on 2026-12-15 with every model loaded, in a copy of the unit's limits: 1060 MB after 160 replies,
+1260 MB at the top of a 481 s line said at real speed, and 1140 MB once it was over. The line's own file is 15 MB of
+that. In the same decimal MB the cap of 2000M is 2097 MB, so the rest is headroom. 480 s is the longest line by default;
+`ears.turn_max_s` goes up to 600 s, which needs more than was measured here.
+
+The ears are not alone in their cgroup: the mouth worker (`voice.mouth --worker`, about 850 MB with its aligner on the
+GPU) and a live session (`voice.live run` and its claude processes, a few hundred MB more) count against the same cap. On
+2026-12-19 a live session that started in the middle of a long line took the ears over it, and the kernel killed the mouth
+worker and then the ears. Every ears crash from 2026-12-11 to 2026-12-19 but one was that cap. Now both helpers run in a scope of their own with a cap
+of their own (`state.own_scope`: `diablo-mouth-*` 1800M, `diablo-live-*` 1500M, no swap), so they no longer count against
+the ears. They also give way (`state.give_way`, oom_score_adj 1000), and the unit has `OOMPolicy=continue`, so a helper
+killed for memory never stops the ears. The mouth follows loudness until its worker is back, and a live session that dies
+ends on its own. Both end once they read the end of the ears' pipe, which takes a live session a few seconds to wrap up.
+
+`MemoryPeak` is no measure of this. Loading the mouth model reads a 1.2 GB file, and the kernel counts that file's cache
+to the ears until something else wants the memory, so the peak after a start is anywhere from 1500 MB to the cap itself. Cache
+goes when the ears need the room and never kills them. What they really hold is `anon`, `shmem` and `kernel` in `memory.stat`
+of their cgroup, in bytes. Run this only while the ears are up: with the unit stopped it reads the whole machine.
+`grep -E '^(anon|shmem|kernel) ' /sys/fs/cgroup$(systemctl --user show diablo-ears -p ControlGroup --value)/memory.stat`.
 
 `~/.local/state/diablo/ears.json` holds the state: asleep, waking, listening, thinking,
 speaking, untrained, training or off. The service also posts it to the hub's
@@ -121,22 +231,33 @@ Practice (docs/voice.md, Coach mode) has turns of its own, with no name, no chim
 send his answer with `practice` set to the question's id, and go on until it ends, he says a name over
 it, or he goes quiet.
 
-- The audio for a right answer and the next question is made while he thinks.
+- The audio for a right answer and the next question is made while he thinks, and again when the hub's tutor has
+  written them anew (`GET /v1/coach/ahead`).
 - A clear answer ends his turn after about a third of a second of quiet, judged by the hub's own
-  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, and 9 s after a
-  line that only repeats the question or hums, so the meaning can still follow. That first unsettled
-  reading goes to `POST /v1/coach/peek`, so the judging is under way by then.
+  matcher. An answer it cannot settle waits 1.5 s, 2.6 s when the sentence trails off, 3 s after a
+  line that only repeats the question, so the meaning can still follow, 0.9 s after a no, and 9 s after a hum. The phone
+  goes by the same rules (docs/stt.md, "An answer said to a phone"). A sentence with another particle or ending than asked for is never settled. That first
+  unsettled reading goes to `POST /v1/coach/peek`, so the tutor's reply is under way by then. Both it and the answer carry
+  every way the line was heard (`heard`, docs/stt.md).
+- Every line of his goes to the hub, which always has something to say to it. Only a window without words
+  is silence. When the tutor takes longer than the wait, the `filler` of the question is said
+  after 0.8 s, so he hears that he was heard.
 - An answer that starts before the question has ended is kept (`Tail`): everything after the ears fell
   silent, and before that an unbroken run of talk louder than what the echo canceller leaves of their own
   voice. Every question window uses it, not only practice.
 - The reply to an order comes first, even when it takes a while, then the question again. When that reply asks something, his answer to
   it comes first too.
 - It runs inside speech control as well. Sending him away, or turning the ears off, ends it.
+- The recording of every line he says in practice goes to the hub after the line itself (`POST /v1/coach/voice`, on a thread of
+  its own), which listens to how he said it (docs/pronunciation.md). When the hub asks him to say a line again and has a recording of it said right, the ears fetch that and
+  play it in the place of the line. `japanese.accent` off sends nothing.
 - `diablo-ears restart` waits for practice to end.
 
 Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
 speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
-settled here, 3.3 to 4.0 s for one Haiku judges. It was about 7.9 s for every answer before.
+settled here, 3.3 to 4.0 s for one a small model judged. It was about 7.9 s for every answer before. With the tutor (2026-12-14) the
+hub's part, on the Pi with lines of a real session, is 0.05 to 0.15 s for a plain right answer, as before, and 1.0 to 1.9 s for
+any other line, where that model took 0.7 to 5.9 s. Without the tutor Jev judges it now, and Opus when he is not sure.
 
 ## Plain commands, no model
 
@@ -288,38 +409,108 @@ An answer not back within 1.5 s stays thinking in the background, and the ears g
 listening for his name. "Diablo, lights off" while he works on something else happens at once,
 since Jev answers it before any lock. The late answer is spoken when it lands, between his turns,
 and he can cut it off with the name as usual. "Never mind", "cancel that" or "stop thinking"
-stops what is still thinking (`POST /v1/turns/stop`) and drops its answer.
+stops what the one he said it to is still thinking on (`POST /v1/turns/stop`) and drops their answers.
 
 A second spoken request that needs Claude while Claude is busy on the main conversation either
-waits its turn or runs at once beside the first:
+goes into the turn already running or runs at once beside the first:
 
-- It waits when it points back at something, with words like it, that, them, there, then, also, the
-  one, or a leading "and" (`hub/brains.py` `POINTS_BACK`): "move that program to workspace 3".
+- It joins the running turn when it points back at something, with words like it, that, them, there, then, also, the
+  one, or a leading "and" (`hub/brains.py` `POINTS_BACK`): "move that program to workspace 3". See "He never hears
+  the same thing twice".
 - It runs beside when Jev, asked in the call it already makes, is sure (`voice.parallel_threshold`,
   0.7) that it is its own thing: "open Spotify" while "open Blender" still runs. It gets its own
   Claude, forked from the busy session with `--fork-session` so it knows the conversation, and
   closed after the one turn. The busy session stays the conversation's session.
-- Unsure means wait. Measured on 10 pairs: the word rule and Jev together got all 10 right.
+- Unsure means it joins. Measured on 18 invented pairs (2026-12-14): Jev alone took 3 corrections for
+  things of their own with the question as it was, and none once it asked about the same matter too.
 
-`voice.parallel` set to 0 makes every second request wait, as before.
+`voice.parallel` set to 0 makes every second request join the first.
 
-## Several things in a row, one reply
+A line to the other persona never waits, spoken or typed: while Diablo works, one to Milim runs at once in a
+fork of her own session, and the other way round (`brains.in_turn`). Her lines stay in order among
+themselves. Each side turn has a lock guard of its own (`lockguard.guard_key`).
 
-He often says several things in a row. A turn that starts while an earlier one is still thinking,
-or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Each turn still goes to
+## He never hears the same thing twice
+
+What he says later only adds to what he heard before (`hub/followup.py`). Until 2026-12-14 a line that corrected
+the one being worked on waited behind it: the first answer was written without it and said, and then the second
+answer said most of it again. Now it depends on how far the first answer got:
+
+- Still being worked on: the new line is written into the running claude turn. The CLI reads it at the next tool
+  result, or as a turn of its own right after, and the hub holds every word until it has, so one answer covers both
+  lines and the work is done once. That answer is stored as the reply to the first line; the second carries
+  `meta.answered_by`, its own request ends with an empty reply, and the ears say the answer the moment it is in. A line
+  from another device or under other screen lock limits never joins, and one whose turn fails or runs out of time
+  gets a turn of its own.
+- Written, but not said yet: the ears name the answers they still hold in `unsaid` with every line. The new turn gets
+  them in its bracket, and `{"covers": [client id]}` on the stream tells the ears to hold them. They are dropped when the
+  new answer is in, told to the hub as never heard, and said after all when the new turn fails. An answer that
+  asks him something is never dropped.
+- Said, or being said: the bracket quotes what he heard of it, up to where he cut it off or only its sum-up, and asks for
+  only what is new. It reaches back `HEARD_S` (5 minutes).
+
+A line about something else still gets a full answer of its own, beside the first. Where Jev was wrong or
+unsure, the note tells the main brain to answer both in full, so nothing is lost.
+
+## Several things in a row
+
+He often says several things in a row. A turn that starts while an earlier one to the same persona is still
+thinking, or its answer is still unsaid, joins that turn's burst (`voice/burst.py`). Diablo and Milim each have
+a burst of their own. Each turn still goes to
 the hub on its own and its reply lands in the chat, but nothing of the burst is spoken while it
 grows: no first lines past the first turn's, no answers in order. Once the newest turn is in and he
-has been quiet for `ears.burst_quiet_s` (2 s), the ears send every answer, oldest first, to
-`POST /v1/voice/merge`, and Haiku (`hub/voicemerge.py`) folds them into one short spoken reply,
-the newest order first and the rest briefly. The merge runs while the ears listen; a turn that
-starts meanwhile puts the burst back and joins it. When the hub cannot merge, the ears say the
-newest answer whole and the first sentence of each earlier one.
+has been quiet for `ears.burst_quiet_s` (2 s), the ears say the answers one after the other, newest first
+(`say_burst`), each in its own words, voice and card, so what he hears is what the chat holds. The newest is
+said whole. The earlier ones share `EARLIER_CHARS` (700): one that does not fit stops at a sentence, one with
+no room left is only in the chat, and "The rest is in the chat." ends the burst. An answer word for word like
+another is said once. The name of the one speaking drops the ones behind it. While practice is on every answer is said
+whole, and one reply may run to `spoken.READ_CHARS` instead of being summed up, and only then comes the next
+question.
+
+Until 2026-12-12 a model folded a burst into one short reply. It retold the answers instead of saying them: asked
+to introduce herself in Japanese behind another request, Milim said that she had done so, and the chat
+held neither what was heard nor a sign that the answer was not (#609).
 
 A turn alone is as before: a quick answer is spoken at once, a slow one says its sentences while
 it works and the rest when it lands. A reply he cuts off with the name stops and is never said
 again, the lines queued behind it included; only what Claude writes after the cut joins the next
 burst. A turn of the
 burst still thinking once nothing started or landed for 6 s is left behind: the answers that are in are spoken, and it speaks alone when it lands.
+
+## One conversation floor
+
+With both in use at once, Diablo and Milim take turns like two people (`voice/floor.py`, `TestTheFourCases` in
+tests/test_floor.py). Until 2026-12-14 both shared one burst, one voice setting and one kept question. An answer that
+landed mid reply switched the voice of the lines after it, a finished answer waited for the other's unfinished
+one, and a "never mind" to one dropped what the other had to say (#690).
+
+- One voice at a time: everything the ears say goes through one turn lock, the voice setup's own speaker too.
+- The voice, the name and the card belong to the turn being answered. The hub's `persona` binds the turn. It
+  changes who he is talking to only while that turn is his newest line, and never the voice while someone speaks.
+- Whoever he spoke to last has the floor. While that one works on an answer, a finished answer of the other waits
+  for at most `ears.floor_wait_s` (20 s) after his line. Measured on 682 spoken turns of one week, half of all answers
+  have begun by 9.5 s, 70% by 20 s and 80% by 26 s, so a longer wait mostly holds a finished answer back for
+  slow work. With nothing on its way from the one who has the floor there is no wait.
+- Between the two there is a pause of 1.2 s (`HANDOVER_S`).
+- After a question the mic opens at once, also when the other one has an answer ready. That waits until the window
+  closes. What he says in it goes to whoever asked, unless a name opens it, and the hub
+  never takes it as the answer to a question of the other one's (`questions.theirs`).
+- "Never mind", "that's all" and the like reach the one he said it to, or both when he names both. Only that one's
+  turns stop, answers drop and cards go. "Stop talking" and "be quiet" also drop the rest of an answer he had just
+  cut off.
+- An answer to an order from before he turned to the other one is late. It opens with a line saying what it is
+  about (the T3 thread's title when that says enough), then says up to `LATE_CHARS` (240) of its own words and the
+  question it ends on, and points at the chat for what is left. It is never streamed while it is being written.
+- An answer he cuts off by calling the other one is kept. The chat marks it "Cut off". Once the floor is free the
+  rest is said, behind a short line that it goes on. It starts at the clause he stopped in, so nothing he heard
+  whole comes twice. A question he was stopped in is asked again whole. The mark goes once he has heard it to its end
+  and every question in it whole, since a yes for a command as root leans on it. It is dropped when the floor
+  has not come free within 3 minutes (`RESUME_S`) of the cut or of the answer's end, whichever is later, or when he
+  talks to that one again, since that turn's bracket already says what he never heard. What a turn still working
+  writes after the cut is said all the same. The name of the one speaking still drops the rest for good.
+- A Japanese practice question gets its answer first. The other one's answer is said before the next question.
+
+With only one of them in use none of this applies, and nothing waits longer than before.
 
 ## He speaks as he writes
 
@@ -334,26 +525,42 @@ the next line comes within 8 s (`FOLLOW_S`) and no tool has started. A tool star
 `{"step"}` line) ends it once the lines in hand are said and no next line came within 1.5 s
 (`WORK_GRACE_S`, so a quick tool still leaves one reply), so the ears go back to listening while the
 work runs instead of sitting in speaking; the lines written after the work are the next reply. Saying his name stops the line playing and drops
-every line behind it. Streamed lines stop quietly before they pass 1200 characters, and the final
-answer never says a sentence a line already said. The lines streamed and the rest of the answer
-share the 1200 characters: a rest that does not fit is summed up by the hub, told what was already
-said so the sum-up covers only what came after. When the sum-up fails, the rest gets what the lines
-left, in whole sentences, and "the rest is in the chat" when not even one fits. List items are said one by one, without their bullets.
+every line behind it. Streamed lines stop quietly before they pass 1200 characters: the ears hold the
+ones after that until the whole answer is in. The final answer never says a sentence a line already
+said. The lines streamed and the rest of the answer count together. Up to 1700 characters in all, the
+held lines and the rest are said. Past that, the hub sums up what was not said, told what was so the
+sum-up covers only what came after. When the sum-up fails, the rest gets what the lines left of the
+1200, in whole sentences, and "the rest is in the chat" when not even one fits. The intro line is no
+part of the reply and does not count towards the 1700. List items are said one by one, without their bullets.
 
 ## The intro line, and the beat when it is late
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
-first thing he hears is the intro line: one short sentence a fast model (Haiku, effort medium, no
-tools) writes from his words the moment they reach the hub, such as "Of course, adding that to the
-settings page now." (hub/intro.py). It is written beside everything else the turn does, the main brain
+first thing he hears is the intro line: one short prepared sentence for the kind of line it is and what it
+is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json). Jev says both in
+the call he already gets for the line, so it costs no call of its own; only a line that answers a question asked aloud is asked about alone. It is chosen beside everything else the turn does, the main brain
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
 alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
 ahead of it. After the intro he hears nothing until the main brain's final message: its words before
 and between tool calls are never said, so the next thing he hears is the outcome, a question for him or
-what went wrong. The main brain gets the intro's exact words in its bracket and never acknowledges again.
+what went wrong. The main brain gets the intro's exact words in its bracket, goes on from them, never
+acknowledges again, and puts it right in a few words when the line misread him.
 
-An intro not written within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
+A line names the subject and never the details, so it cannot promise something he did not ask for. Jev reads
+his words and the last thing the assistant said, when that held a question. Orders, questions that take looking
+something up and his pick between things offered get a line; when he answers or guesses at a question, chats, says how he feels, thinks
+aloud or asks plain general knowledge, nothing is said, no beat plays in its place, and the main brain's reply is the first thing he
+hears (`intro_state` `silent`). When Jev is not sure of the subject the line names none; when he is not sure of the kind, slow or
+off, there is no line and the beat plays. Lines rotate, so the same one does not come twice in a row, and now and then
+the opening word is a Japanese one he has learned (hub/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
+middle, and a quarter came too late (#790). `python -m evals.intro` on the Pi scores the choice on invented lines.
+
+No intro is written for a line said while another answer is on its way: the ears would not say it in a
+burst, and the main brain would be told he heard it. Once the main brain's message goes out without one, an intro
+that comes later is never said.
+
+An intro not there within `voice.intro_budget_ms` (2000 ms from the line's arrival) is dropped, and
 the hub asks for the beat instead: a short line from the phrase bank, "Very well.", "At once.", "Allow
 me.", "Certainly." or "But of course." (`voice/phrases.py` `BEAT`), only for an order. `voice.intro`
 off skips the intro and asks for the beat at once. The clips are cached per voice id under
@@ -397,10 +604,33 @@ have (the same speech to text as the final one, and the words are reused, so a f
 sentence is no slower than before). If the words end a sentence, the turn ends. If they
 trail off, the turn stays open until `ears.silence_open_s` of quiet: a comma, a dash, three
 dots, no full stop, or a last word like and, but, because, or, to, the, uh, um. A full stop
-or question mark after a number, or after "please", ends it. Past 6 s of his talk none of
-that counts: he is telling something at length, so only `ears.silence_long_s` of quiet ends
-the turn, and the words are not read for it. If the check fails, the base quiet decides, or
+or question mark after a number, or after "please", ends it. Past 6 s of his talk he is telling
+something at length, so nothing under `ears.silence_long_s` of quiet ends the turn, and the words
+are read only then. If the check fails, the base quiet decides, or
 the long quiet after long talk; with `ears.adaptive` 0, as in dictation, the base quiet alone.
+
+Whisper ends a half line with a full stop too, and "I was thinking" is as short as "next song",
+so until 2026-12-15 the first waited 2 s and the second 1 s. `endturn.mid_thought` now reads what a
+line leaves open, whatever mark it ends on and however short it is:
+
+| It leaves open | For example |
+|---|---|
+| a clause with no second half | "When I get home.", "Could you", "I was thinking about." |
+| a list he has begun | "First, the lamp flickers.", "I have two questions. What time is it?" |
+| that more is coming | "Here is the short version.", "Let me think.", "There are three things I want to change." |
+| a filler | "Turn it up, um.", "Okay, so" |
+
+Such a line waits `ears.silence_open_s`, or `ears.silence_think_s` after more than 6 s of talk, and
+Jev does not end it early. Seconds of quiet that end a line, before and after:
+
+| Line | Before | After |
+|---|---|---|
+| a command of 4 words or fewer | 1.0 | 1.0 |
+| a whole sentence | 2.0 | 2.0 |
+| 4 words or fewer, mid thought | 1.0 | 4.5 |
+| a full stop, mid thought | 2.0 | 4.5 |
+| over 6 s of talk, whole | 4.5 | 4.5 |
+| over 6 s of talk, mid thought | 4.5 | 7.0 |
 
 While the turn is held open the state stays `listening` and `ears.json`, `GET /v1/ears` and
 `GET /v1/ears/live` carry `"holding": true`; the Voice page then reads "Still listening.
@@ -410,12 +640,14 @@ Take your time." No sound is added.
 |---|---|---|
 | `ears.silence_s` | 2.0 | quiet that ends a short turn whose words are finished |
 | `ears.silence_open_s` | 4.5 | quiet that ends a turn whose words trail off |
-| `ears.silence_long_s` | 4.5 | quiet that ends a turn after more than 6 s of talk, whatever the words read like |
+| `ears.silence_long_s` | 4.5 | quiet that ends a turn after more than 6 s of talk |
+| `ears.silence_think_s` | 7.0 | the same, when the words leave something open |
 | `ears.silence_short_s` | 1.0 | quiet that ends a short command: 4 words or fewer, said in under 1.8 s, not ending on "and", "the" or a comma |
+| `ears.go_on_s` | 5 | seconds after a line is sent in which he can go on without the name, 0 for off (next section) |
 | `ears.turn_max_s` | 480 | longest turn, in seconds |
 | `ears.loop_turn_max_s` | 90 | longest line in speech control, so music cannot hold the mic |
 | `ears.adaptive` | 1 | 0 reads no words and always waits the base quiet |
-| `ears.own_voice_end` | 1 | 0 lets any voice keep a turn open, as before (next section) |
+| `ears.own_voice_end` | 1 | 0 lets any voice keep a turn open, as before ("Only his voice keeps a turn open") |
 
 Change one with `PUT /v1/settings/ears.silence_s` and `{"value": "2.4"}`. The ears reread the
 hub's settings every minute, so it is live within one. The same keys in
@@ -423,6 +655,26 @@ hub's settings every minute, so it is live within one. The same keys in
 when the hub is down. The old `silence_tail_s` only counts when no `ears.silence_s` is set,
 and the hub always sends one, so change the hub setting. A restart of `diablo-ears` is needed once, to
 load this code; the settings need none after that.
+
+## Going on after the line closed
+
+A line still closes on him now and then. The burst joins what he says next, but only when it woke the
+ears with the name again: the mic was drained once a line was sent. For `ears.go_on_s` (5 s) after a
+line goes to the hub, while its answer is on its way, `voice/goeson.py` listens on:
+
+- The answer is held from the moment he talks. With nobody talking it is said as soon as it is in,
+  as before, so this adds no wait.
+- After 1.6 s of speech the voice is checked, and it has to be his for certain, since no name opened
+  this: `ownvoice.surely_his` wants 0.82 against his windows in the line he just said and 0.75 against
+  `talk.npy`. Another voice, talk too short to judge (under 1.2 s) or doubt that lasts 4 s is let go and the
+  answer is said. On the LibriSpeech turns below, 78% of a speaker's own talk was taken within 4 s; of
+  strangers' talk none at the first check and 2% within 4 s.
+- What he says is a line of its own to the same persona, sent with `continues`. The hub never runs it beside
+  the first, as a quick path or as the answer to an open question, so it joins the turn still working or takes
+  over the answer not said yet, and he hears one answer (see "He never hears the same thing twice").
+- The name goes first: "Diablo, lights off" in those seconds is a wake like any other.
+- It is off in speech control, practice and an interview, and talk while he dictates, is on a call or has guests over
+  is not taken.
 
 ## Only his voice keeps a turn open
 
@@ -437,6 +689,12 @@ now judges whose talk it is while he speaks:
   plus 0.06 against `talk.npy`; before that, when it is under `talk_min` less 0.05. On 1.6 s windows strangers in a room scored 0.50 to
   0.70 against `talk.npy`, too close to his 0.66 to 0.90, but against his windows in the same
   turn 95% of theirs sat at 0.66 or under and 99% of his at 0.78 or over.
+- Between his and clearly someone else's a window is unsure: 0.60 to 0.68 against the turn's print, or up to
+  0.06 under the bar of `talk.npy` before there is one. It has no vote, so talk that runs straight on from his own
+  stays his and is neither quiet nor cut (2026-12-15: 2 s of his own talk was called someone else's and closed
+  his line). After a pause of 1 s, after 6.4 s of speech with no window of his, or before any window was his, an
+  unsure window counts as someone else's, as before. The Timeline has `own_unsure`, the unsure windows, and
+  `own_low`, the lowest score against the turn's print.
 - With sound from the speakers during the window, or before the name, `talk.npy` alone never
   calls a window someone else's: his talk over a song scored 0.43, and a song alone 0.44 to
   0.56. The turn's own print still can, with the barge-in slack of 0.1.
@@ -457,6 +715,18 @@ now judges whose talk it is while he speaks:
 - Normal turns, speech control lines and dictation pieces all use it. A dictation piece needs
   1.6 s of speech before it gets a window, so short pieces are as before; a long one ends on
   his own pause, and the room's talk is not typed.
+
+The unsure band was set on 24 LibriSpeech speakers, four turns each, every turn in a simulated room of its
+own and the talk print made from the speaker's other three turns. Share of the windows not sure to be the
+speaker that were called someone else's once the turn had a print:
+
+| Someone else's under | The speaker's own windows | Strangers' windows |
+|---|---|---|
+| 0.68, before | 12.8% | 69% |
+| 0.60, now | 5.0% | 47% |
+
+So more of a stranger's windows are unsure now. That holds the turn only when they start within 1 s of
+him, and for 6.4 s at most. His own recordings have not been measured with the band yet.
 
 Measured with `scripts/ownvoice_eval.py` on 12 of his held out dictations of 5 to 14 s,
 each mixed in a room with a LibriSpeech stranger or a song, cleaned with RNNoise and replayed
@@ -537,8 +807,12 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   hub which lines he heard to the end and which one he stopped (`POST /v1/voice/cut`, by the
   client id the line went with), and every later bracket says beside that turn that he cut it
   off and never heard the rest (hub/cutoffs.py, docs/api.md).
+- A reply that stopped part way keeps its place: cut off, a read aloud he stopped, or a long one summed up.
+  The ears send the words really heard, up to the one he stopped on (`captions.words_heard`,
+  `POST /v1/voice/place`), and the hub finds them in the written reply (hub/heard.py) for the chat to mark.
+  Read to the end, also after "read it all", the mark goes.
 - While he listens, from before the listening chime to the done chime, every MPRIS player
-  that was playing (Spotify, Firefox, AniBeam) is paused, then exactly those resume. A
+  that was playing (Spotify, Firefox, Anibeam) is paused, then exactly those resume. A
   request to pause the music runs after that, so it sticks.
 - While he speaks, other sound is held for the whole reply, by the same mechanism and the
   same crash file (`voice/speakers.py`, `SoundHold`). It is reference counted, so his
@@ -577,6 +851,11 @@ to write), so his master volume is never touched, and it looks again every 0.25 
 song that starts mid-conversation goes down too.
 Diablo's own voice and chimes (`Diablo`, `pw-play`, `diablo-voice`) are never touched, and
 neither is an app his gvoice rules mark "nothing".
+
+Discord in a call is left alone too, by the duck and by the holds: no dim, no mute, no pause, while
+he talks to Diablo and while a reply plays. A Discord client that holds a microphone is in a call.
+Joining one mid-conversation brings a turned down Discord back up at the next look, and without a call it goes
+down like any other app.
 
 - It never writes the volume pactl and the mixer show. WirePlumber saves that one per app and
   hands it to the app's next stream, so ducking through it once left a chat app and the
@@ -627,7 +906,7 @@ with 409 and the reason while he talks to Diablo, dictates, or something else wa
 
 Every line he says at the desk is kept as Opus with the time of every word, under
 `$XDG_DATA_HOME/diablo/spoken` (voice/spoken.py), one file per line and persona, up to 8 GB, the ones heard
-longest ago first to go. A line a local voice
+longest ago first to go. A line another voice
 stood in for is kept apart and never read back. It never leaves the box. `DIABLO_SPOKEN` moves it or turns it off.
 
 `POST /v1/ears/read {"text", "persona", "message"}` on 127.0.0.1:8758 reads a chat message aloud in that
@@ -769,14 +1048,17 @@ kept as wake features and resemblyzer pieces under `wake/dictation/`. The audio 
 stays with gvoice.
 
 A clip is left out when its text says Diablo, when it has under a second of speech or no
-text, or when its voice sits under 0.70 against the average of all his clips. The text
-gvoice writes down misses words, so every usable clip is also scored by a wake model that
-never trained on it, and the 3 s around its five highest moments go back through whisper
-(`double_check`). The first scan, 902 clips and 9.2 h, kept 798 clips and 8.3 h: 43 said
-the name (9 of them only found by listening again), 46 had too little speech, and 15 did
-not sound like him.
+text, or when its voice sits under 0.70 against the average of all his clips. One that says
+Milim is left out for her. The text gvoice writes down misses words, so every usable clip is
+also scored by the name's own model, and the 4 s around its five highest moments go back
+through whisper (`double_check`), once per name. The piece runs 0.8 s past the moment the
+model fired: cut where the name ends, whisper leaves the name out, and a clip that said both
+names counted as two false wakes against Milim's model (2026-12-12). A held out clip a newly
+trained model wakes on is listened to again the same way before it counts.
+The first scan, 902 clips and 9.2 h, kept 798 clips and 8.3 h: 43 said the name (9 of them
+only found by listening again), 46 had too little speech, and 15 did not sound like him.
 
-- Four in five clips train as negatives, a window every 0.32 s. The fifth is held out.
+- Four in five clips train as negatives, a window every 0.16 s. The fifth is held out.
   The threshold must give zero wakes on it too, and `talk_fires` in the metrics counts them.
 - A second voiceprint, `talk.npy`, is the average of up to 20,000 1.6 s pieces of his
   talk. It checks the request he speaks after the chime, before anything goes to speech
@@ -795,15 +1077,21 @@ Everything lives in `~/.local/share/diablo/wake/`:
 | his recordings of the name | `samples/pos/*.wav` |
 | wakes from everyday use | `samples/live-pos`, `samples/live-neg` |
 | his near miss sentences, the room | `samples/speech`, `samples/room` |
-| near misses in the piper voice | `samples/confusable` |
-| 214 h of other audio as features, negatives | `acav_head.bin`, the first 600k rows of openWakeWord's ACAV100M set |
+| near misses in the piper voice, and in many Kokoro voices | `samples/confusable`, `samples/voices` |
+| 850 h of other audio as features, negatives | `acav_head.bin`, 7.4 GB, the first 2.4M rows of openWakeWord's ACAV100M set |
 | 11 h more, never trained on | `validation_set_features.npy` |
 | his dictations, as features | `dictation/*.wake.npy`, `*.voice.npy`, `index.json` |
 | the model and its numbers | `diablo.onnx`, `diablo.json`, `speaker.npy` |
 
 Each recording is placed 60 times into 2 s clips with speed, gain, reverb and room or pink
-noise. The model is a small MLP over 16 openWakeWord embedding frames, trained on the GPU.
-A fifth of the recordings are held out first to measure recall. The threshold is the lowest
-one that never fires on the 11 h validation set or on any hard negative, plus 0.05, so the
+noise. The model is a small network over 16 openWakeWord embedding frames, trained on the GPU.
+Training goes in rounds (`wake._fit_mined`): after the first, the negatives it liked most, out of
+all 850 h and his own talk, go into every batch of the next, twice over. Three of these from
+different seeds are averaged into the one model that is installed, which loses false wakes each
+made by chance.
+A fifth of the recordings are held out first to measure recall, and to pick how many 80 ms
+blocks in a row the score has to hold (`patience`). The threshold is then the lowest one, never
+under 0.97, that never fires on the 11 h validation set or on his held out dictations, with a
+little to spare on the raw score (`wake.quiet_threshold`), so the
 measured false wakes are zero by construction. `diablo-ears status` prints the numbers and
 `diablo-ears meter` shows the live score.

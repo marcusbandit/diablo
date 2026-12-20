@@ -5,10 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
-import android.media.AudioManager
-import android.media.MediaPlayer
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
@@ -16,10 +13,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.marcusrosado.diablo.face.HeadRig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -77,7 +76,12 @@ object Talk {
 
   /** The name he was called by, "diablo" or "milim", when a wake word opened this conversation. */
   @Volatile var persona: String? = null
-    private set
+    private set(value) {
+      if (field == value) return
+      field = value
+      // One head is wider than the other, so whoever draws it makes room before the next state comes.
+      main.post { listeners.toList().forEach { it(now) } }
+    }
 
   private var screen: ScreenRead? = null
   private var shot: String? = null
@@ -88,13 +92,23 @@ object Talk {
   /** True while the line being heard is dictation for the app's field. */
   @Volatile var dictating = false
     private set
+  /** Whether the line being heard may have long pauses in it: an answer in practice, which he thinks through aloud. */
+  @Volatile private var patience = false
+  @Volatile private var patientWait = PATIENT_WAIT_MS
+
+  /** The practice question the line being heard answers, or null outside practice. */
+  @Volatile private var question: Question? = null
+  /** The practice question his last reply left open, and since when. */
+  private var left: Question? = null
+  private var leftAt = 0L
+
   /** Counts dictations, so one that was stopped or replaced never reports. */
   private var dictation = 0
   /**
-   * Takes what dictation heard, on the main thread: the words, empty when nothing was heard, and
-   * why when the microphone itself failed.
+   * Takes what dictation heard, on the main thread: the words, empty when nothing was heard, why
+   * when the microphone itself failed, and for an answer in practice what heard it and when.
    */
-  var dictated: ((String, String?) -> Unit)? = null
+  var dictated: ((String, String?, Timed?) -> Unit)? = null
 
   /** How loud Marcus is right now while he is heard, 0 to 1, for the halo. */
   @Volatile var micLevel = 0f
@@ -104,25 +118,29 @@ object Talk {
   /** The question he is waiting on, kept on the card while the answer is heard. */
   private var asked = ""
   private var envelope: FloatArray? = null
+  /** What the one who is on feels through the reply being said, and about the line it heard or is about to say. */
+  @Volatile private var feelings: List<Pair<Float, String>> = emptyList()
+  @Volatile private var felt: HeadRig.Felt? = null
   @Volatile private var finishRecording = false
 
   /** The phone's own recognizer, fed the clip as it is recorded, only to show his words live. */
   private var recognizer: SpeechRecognizer? = null
+  /** Google's speech model on the phone, which shows them in practice where the phone has it. */
+  private var model: PhoneModel? = null
   @Volatile private var feed: Feeder? = null
   private var source: ParcelFileDescriptor? = null
+  /** What shows his words now, for the hub's log when they have to stand in for the hub's own. */
+  @Volatile private var liveBy = ANDROID
+  /** Everything recorded of this line, so a recognizer that takes over late still hears it from the start. */
+  private var taken = ByteArrayOutputStream()
+  private val feeding = Any()
   /** What the live recognizer has settled so far, and its guess at the piece being said. */
   private var settled = ""
   private var live = ""
   private var wordsAt = 0L
   @Volatile private var recording: Thread? = null
   @Volatile private var stopRecording = false
-  private var player: MediaPlayer? = null
-  private var audio: AudioManager? = null
-  private var focus: AudioFocusRequest? = null
-  private val speech = AudioAttributes.Builder()
-    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-    .build()
+  private val player = Player(AudioAttributes.USAGE_ASSISTANT)
 
   fun listen(fn: (Now) -> Unit) {
     listeners.add(fn)
@@ -171,6 +189,8 @@ object Talk {
   fun hear(context: Context) {
     stopHearing()
     stopSpeaking()
+    patience = false
+    question = left?.takeIf { SystemClock.elapsedRealtime() - leftAt < OPEN_MS }
     if (!micAllowed(context)) {
       set(Now(Phase.TROUBLE, "", "Let me hear you first, sir: allow the microphone in the app."))
       return
@@ -188,17 +208,21 @@ object Talk {
 
   /**
    * Listens for one line the same way, but hands the words to the app's field instead of sending
-   * them. Never over a line he is still thinking about or saying.
+   * them. Never over a line he is still thinking about or saying. answers is the practice question
+   * the line answers, if it does.
    */
-  fun dictate(context: Context) {
+  fun dictate(context: Context, patient: Boolean = false, answers: Question? = null, waitMs: Int = PATIENT_WAIT_MS) {
     if (busy || !micAllowed(context)) {
-      main.post { dictated?.invoke("", null) }
+      main.post { dictated?.invoke("", null, null) }
       return
     }
     stopHearing()
     stopSpeaking()
     dictation++
     dictating = true
+    patience = patient
+    patientWait = waitMs
+    question = answers
     micLevel = 0f
     freshWords(context.applicationContext)
     Chime.play(Chime.Sound.LISTEN)
@@ -206,11 +230,11 @@ object Talk {
   }
 
   /** Ends dictation number `id` with its words, unless it was stopped or replaced since. */
-  private fun dictatedNow(id: Int, text: String, why: String? = null) {
+  private fun dictatedNow(id: Int, text: String, why: String? = null, timed: Timed? = null) {
     if (!dictating || id != dictation) return
     dictating = false
     set(idle())
-    dictated?.invoke(text.trim(), why)
+    dictated?.invoke(text.trim(), why, timed)
   }
 
   /** The field that asked for dictation went away: stop hearing for it, and keep nothing. */
@@ -253,11 +277,65 @@ object Talk {
 
   private fun heardLive() = listOf(settled, live).filter { it.isNotBlank() }.joinToString(" ").trim()
 
+  private fun showLive(context: Context) {
+    val text = heardLive()
+    if (now.phase == Phase.LISTENING && text.isNotEmpty()) set(Now(Phase.LISTENING, words(context).fix(text), asked, asks = asked.isNotEmpty()))
+  }
+
+  private fun close(pipe: Array<ParcelFileDescriptor>) = pipe.forEach {
+    try {
+      it.close()
+    } catch (_: IOException) {
+      // Already closed.
+    }
+  }
+
+  /** Hands what is recorded to whoever shows it. whole: from the start of the line, also what came before. */
+  private fun feedTo(out: ParcelFileDescriptor, whole: Boolean) = synchronized(feeding) {
+    feed = Feeder(ParcelFileDescriptor.AutoCloseOutputStream(out), if (whole) taken.toByteArray() else null)
+  }
+
+  /**
+   * Shows his words in practice in the language the question expects: Google's speech model where the phone
+   * has it, else the phone's own recognizer, which then hears the line from its start.
+   */
+  private fun startShowing(context: Context) {
+    val language = question?.hear ?: return startLive(context)
+    if (!PhoneModel.awake()) return startLive(context)
+    val pipe = try {
+      ParcelFileDescriptor.createPipe()
+    } catch (_: IOException) {
+      return
+    }
+    lateinit var m: PhoneModel
+    m = PhoneModel(context, language, shown = { done, rest ->
+      if (model === m) {
+        settled = done
+        live = rest
+        showLive(context)
+      }
+    }, gone = {
+      if (model === m) {
+        stopLive()
+        // The next one hears the line from its start, so what this one had would come twice.
+        settled = ""
+        live = ""
+        if (now.phase == Phase.LISTENING && recording != null) startLive(context)
+      }
+    })
+    model = m
+    liveBy = PhoneModel.NAME
+    source = pipe[0]
+    feedTo(pipe[1], whole = true)
+    m.start(pipe[0])
+  }
+
   /**
    * Starts the phone's recognizer on a pipe the recording writes into. It only shows words; the
    * line that is sent comes from the hub. When it ends a piece on its own, a fresh one takes over.
    */
-  private fun startLive(context: Context) {
+  private fun startLive(context: Context, again: Boolean = false) {
+    val answering = question
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return
     val pipe = try {
       ParcelFileDescriptor.createPipe()
@@ -267,17 +345,13 @@ object Talk {
     val r = try {
       SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
     } catch (_: Exception) {
-      pipe.forEach { it.close() }
+      close(pipe)
       return
     }
     recognizer = r
+    liveBy = ANDROID
     source = pipe[0]
-    val show = {
-      if (recognizer === r && now.phase == Phase.LISTENING) {
-        val text = heardLive()
-        if (text.isNotEmpty()) set(Now(Phase.LISTENING, words(context).fix(text), asked, asks = asked.isNotEmpty()))
-      }
-    }
+    val show = { if (recognizer === r) showLive(context) }
     val keep = { bundle: Bundle? ->
       val text = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
       if (text.isNotEmpty()) settled = listOf(settled, text).filter { it.isNotBlank() }.joinToString(" ")
@@ -310,7 +384,7 @@ object Talk {
         keep(results)
         show()
         stopLive()
-        if (now.phase == Phase.LISTENING && recording != null) startLive(context)
+        if (now.phase == Phase.LISTENING && recording != null) startLive(context, again = true)
       }
 
       override fun onError(error: Int) {
@@ -318,12 +392,12 @@ object Talk {
         stopLive()
         // A pause with nothing recognised ends this recognizer, not the line: a fresh one goes on.
         val quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-        if (quiet && now.phase == Phase.LISTENING && recording != null) startLive(context)
+        if (quiet && now.phase == Phase.LISTENING && recording != null) startLive(context, again = true)
       }
     })
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
       .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-      .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+      .putExtra(RecognizerIntent.EXTRA_LANGUAGE, answering?.hear ?: "en-US")
       .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
       .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
       .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
@@ -331,8 +405,8 @@ object Talk {
       .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
       .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
     val bias = words(context).rights
-    if (bias.isNotEmpty()) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(bias))
-    feed = Feeder(ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]))
+    if (bias.isNotEmpty() && answering == null) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(bias))
+    feedTo(pipe[1], whole = answering != null && !again)
     try {
       r.startListening(intent)
     } catch (_: Exception) {
@@ -352,6 +426,8 @@ object Talk {
       }
     }
     recognizer = null
+    model?.close()
+    model = null
     try {
       source?.close()
     } catch (_: IOException) {
@@ -370,10 +446,21 @@ object Talk {
     val mine = turn
     val forField = dictating
     val id = dictation
+    val answering = question
+    val early = answering?.let { EarlyRead() }
+    synchronized(feeding) { taken = ByteArrayOutputStream() }
+    if (answering != null) voice.execute {
+      try {
+        HubLink.warm(context)
+        early?.reached()
+      } catch (_: Exception) {
+        // Nothing is read early then, and the whole clip goes to whichever hub answers.
+      }
+    }
     val thread = Thread {
       val me = Thread.currentThread()
       val heard = try {
-        record(me)
+        record(me, context, answering, early)
       } catch (e: Exception) {
         Heard.Broken
       }
@@ -392,8 +479,8 @@ object Talk {
         return@Thread
       }
       if (forField && (!dictating || id != dictation)) return@Thread
-      val wav = when (heard) {
-        is Heard.Clip -> heard.wav
+      val clip = when (heard) {
+        is Heard.Clip -> heard
         Heard.Stopped -> {
           set(idle())
           return@Thread
@@ -404,40 +491,85 @@ object Talk {
       }
       Chime.play(Chime.Sound.DONE)
       val shown = now.heard
+      // In practice the screen may show what the hub read of the first half: only the phone's own words can stand in.
+      val mineAlone = if (answering == null) shown else words(context).fix(heardLive())
       set(Now(Phase.THINKING, shown, "", queued = waiting))
       var heardBy = HubLink.HEARD_BY_HUB
-      val text = try {
-        HubLink.transcribe(context, wav)
+      val own = {
+        heardBy = HubLink.HEARD_BY_DEVICE
+        if (answering != null) keepRecording(context, mineAlone, clip.wav)
+        Read(mineAlone, liveBy)
+      }
+      val read = try {
+        val found = early?.last(clip.stretch, EARLY_WAIT_MS) ?: inPractice(answering, mine) { HubLink.transcribe(context, clip.wav, answering) }
+        // Every speech to text of the hub heard nothing, and the phone did: an answer is never lost.
+        if (answering != null && found.text.isEmpty() && mineAlone.isNotEmpty()) own() else found
       } catch (e: Exception) {
         // The hub could not hear it: what the phone heard itself still goes, if it heard anything,
         // and otherwise the clip waits for a hub that is only restarting.
-        if (shown.isNotEmpty()) {
-          heardBy = HubLink.HEARD_BY_DEVICE
-          shown
-        } else {
+        if (mineAlone.isNotEmpty()) own() else {
           try {
-            if (e !is HubLink.Wait) throw e
-            patiently(mine, System.currentTimeMillis() + CLIP_PATIENCE_MS) { HubLink.transcribe(context, wav) }
+            if (e !is HubLink.Wait && answering == null) throw e
+            patiently(mine, System.currentTimeMillis() + CLIP_PATIENCE_MS) { HubLink.transcribe(context, clip.wav, answering) }
           } catch (e2: Exception) {
             if (forField) main.post { dictatedNow(id, "") } else if (mine == turn) trouble(context, e2)
             return@Thread
           }
         }
       }
+      val text = read.text
+      val at = if (read.at > 0) read.at else System.currentTimeMillis()
+      val timed = if (answering == null || text.isEmpty()) null else Timed(read.by, clip.endedAt, maxOf(0, at - clip.endedAt))
+      timed?.let { Log.i(TAG, "practice: words from ${it.by} ${it.wordsMs} ms after he stopped") }
       if (forField) {
         val fixed = if (text.isEmpty()) "" else words(context).fix(text)
-        main.post { dictatedNow(id, fixed) }
+        main.post { dictatedNow(id, fixed, timed = timed) }
         return@Thread
       }
       if (mine != turn) return@Thread
-      if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text), heardBy) }
+      if (text.isEmpty()) missed(context, "I didn't catch that, sir.") else main.post { if (mine == turn) send(context, words(context).fix(text), heardBy, timed) }
     }
     recording = thread
     thread.start()
-    startLive(context)
+    startShowing(context)
+  }
+
+  /** In practice the hub gets a moment to come back before the phone's own words stand in: they may be tidier than what he said. */
+  private fun inPractice(answering: Question?, mine: Int, call: () -> Read): Read =
+    if (answering == null) call() else patiently(mine, System.currentTimeMillis() + PRACTICE_PATIENCE_MS, call)
+
+  private fun keepRecording(context: Context, text: String, wav: ByteArray) = voice.execute {
+    try {
+      HubLink.recording(context, text, wav)
+    } catch (_: Exception) {
+      // How he said it is looked at another time.
+    }
+  }
+
+  /** Asks the hub for the words so far, off the recording's path, and shows them when they come. */
+  private fun readEarly(context: Context, answering: Question, early: EarlyRead, stretch: Int, wav: ByteArray) = voice.execute {
+    val found = try {
+      HubLink.readEarly(context, wav, answering)
+    } catch (_: Exception) {
+      null
+    }
+    early.came(stretch, found)
+    if (found != null && found.text.isNotEmpty()) main.post {
+      if (now.phase == Phase.LISTENING && question === answering && recording != null) {
+        set(Now(Phase.LISTENING, words(context).fix(found.text), asked, asks = asked.isNotEmpty()))
+      }
+    }
   }
 
   private const val RATE = 16000
+  private const val PATIENT_QUIET_MS = 3_500
+  private const val PATIENT_HOLD_MS = 5_000
+  internal const val PATIENT_WAIT_MS = 12_000
+  private const val ANDROID = "android"
+  /** How long a practice question stays open for a line he says without naming it, as on the hub (practice.OPEN_S). */
+  private const val OPEN_MS = 180_000L
+  private const val EARLY_WAIT_MS = 3_000L
+  private const val PRACTICE_PATIENCE_MS = 3_000L
   private const val TAG = "DiabloTalk"
   private const val WORDS_MS = 10 * 60_000L
 
@@ -445,7 +577,7 @@ object Talk {
 
   /** What one listen ended with: his words as a wav, or why there are none. */
   private sealed class Heard {
-    class Clip(val wav: ByteArray) : Heard()
+    class Clip(val wav: ByteArray, val endedAt: Long, val stretch: Int) : Heard()
     object Stopped : Heard()
     object Unheard : Heard()
     object Silenced : Heard()
@@ -455,20 +587,22 @@ object Talk {
   /**
    * Records 16 kHz mono PCM until Endpoint says the line is over: a second or so of real quiet
    * after he spoke, a little more after a filler, a tap, or minutes on end. The listening chime
-   * is still sounding for the first LISTEN_MS, so it never counts as speech.
+   * is still sounding for the first LISTEN_MS, so it never counts as speech. In practice early has
+   * the hub read what he said so far at every short pause, and what it read says when he is done.
    */
   @Suppress("MissingPermission")
-  private fun record(me: Thread): Heard {
+  private fun record(me: Thread, context: Context, answering: Question?, early: EarlyRead?): Heard {
     val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE / 5)
     val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
     if (rec.state != AudioRecord.STATE_INITIALIZED) {
       rec.release()
       return Heard.Broken
     }
-    val pcm = ByteArrayOutputStream()
+    val pcm = synchronized(feeding) { taken }
     val frame = ShortArray(RATE / 50) // 20 ms
     val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-    val end = Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
+    val end = if (patience) Endpoint(quietMs = PATIENT_QUIET_MS, holdMs = PATIENT_HOLD_MS, waitMs = patientWait, chimeMs = Chime.LISTEN_MS.toInt())
+    else Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
     var wordsBefore = 0
     var why = "stopped"
     var peak = 0
@@ -485,19 +619,27 @@ object Talk {
           if (v != 0) peak = maxOf(peak, kotlin.math.abs(v))
           bytes.putShort(frame[i])
         }
-        pcm.write(bytes.array(), 0, n * 2)
-        feed?.offer(bytes.array().copyOf(n * 2))
+        synchronized(feeding) {
+          pcm.write(bytes.array(), 0, n * 2)
+          feed?.offer(bytes.array().copyOf(n * 2))
+        }
         val rms = sqrt(sum / n)
         micLevel = (rms / 3000.0).toFloat().coerceIn(0f, 1f)
         val heard = heardLive()
-        val count = if (heard.isEmpty()) 0 else heard.split(Regex("\\s+")).size
+        val count = Endpoint.words(heard)
         val step = end.frame(
           rms,
           n * 1000 / RATE,
-          newWords = count > wordsBefore,
+          // Once the hub has read it all, a recognizer that only catches up says nothing new. A word well after the
+          // last loud frame is him, speaking softly.
+          newWords = count > wordsBefore && (early?.holds(end.stretch) == null || end.sinceLoud >= Endpoint.LATE_WORD_MS),
           anyWords = count > 0,
           trailingFiller = count > 0 && Endpoint.endsOnFiller(heard),
+          needed = early?.quiet(end.stretch),
         )
+        if (answering != null && early != null && step == Endpoint.Step.GO && early.due(end.spoke, end.quiet, end.stretch, count)) {
+          readEarly(context, answering, early, end.stretch, wav(pcm.toByteArray()))
+        }
         wordsBefore = maxOf(wordsBefore, count)
         if (step == Endpoint.Step.UNHEARD) return if (peak == 0) Heard.Silenced else Heard.Unheard
         if (finishRecording) {
@@ -520,7 +662,7 @@ object Talk {
     if (stopRecording || recording !== me) return Heard.Stopped
     Log.i(TAG, "heard ${end.totalMs} ms, ${pcm.size()} bytes, ended by $why")
     if (!end.spoke) return if (peak == 0) Heard.Silenced else Heard.Unheard
-    return Heard.Clip(wav(pcm.toByteArray()))
+    return Heard.Clip(wav(pcm.toByteArray()), System.currentTimeMillis() - end.quiet, end.stretch)
   }
 
   /** Nothing came of a listen: say so out loud, with the low note, and show it. */
@@ -539,9 +681,9 @@ object Talk {
 
   /**
    * Sends a line, with the screen if it is the session's first, and shows and speaks the reply.
-   * heardBy names what turned his speech into the words; a typed line has none.
+   * heardBy names what turned his speech into the words; a typed line has none. timed goes with an answer in practice.
    */
-  fun send(context: Context, text: String, heardBy: String? = null) {
+  fun send(context: Context, text: String, heardBy: String? = null, timed: Timed? = null) {
     val line = text.trim()
     if (line.isEmpty()) return
     stopHearing()
@@ -551,9 +693,11 @@ object Talk {
     asked = ""
     val withScreen = if (screenSent) null else screen
     screenSent = true
-    val out = HubLink.line(line, persona, heardBy)
+    val out = HubLink.line(line, persona, heardBy, timed)
     HubLink.hold(app, out)
     set(Now(Phase.THINKING, line, "", queued = waiting))
+    val to = persona
+    voice.execute { hears(app, line, to, mine) }
     work.execute {
       val reply = try {
         patiently(mine, out.created + LINE_PATIENCE_MS) { HubLink.chat(app, out, withScreen) }
@@ -565,8 +709,40 @@ object Talk {
       HubLink.release(app, out.clientId)
       if (mine != turn) return@execute
       reply.persona?.let { persona = it }
+      timed?.let { Log.i(TAG, "practice: reply ${System.currentTimeMillis() - it.endedAt} ms after he stopped") }
+      left = reply.question
+      leftAt = SystemClock.elapsedRealtime()
       main.post { say(app, if (reply.quiet) "" else reply.text.ifBlank { "Done, sir." }, reply.asks, mine, reply.id) }
     }
+  }
+
+  /** The face answers his line while the reply is worked on. A hub that cannot say leaves it as it was. */
+  private fun hears(context: Context, line: String, to: String?, mine: Int) {
+    val who = to ?: "diablo"
+    val feeling = try {
+      HubLink.feeling(context, line, who)
+    } catch (_: Exception) {
+      return
+    }
+    main.post {
+      val still = mine == turn && now.phase == Phase.THINKING && who == (persona ?: "diablo")
+      if (feeling.isNotEmpty() && still) felt = HeadRig.Felt(who, feeling, SystemClock.uptimeMillis(), reply = false)
+    }
+  }
+
+  /** What goes on, as the drawn face sees it. */
+  internal fun signal(): HeadRig.Signal {
+    val (saying, part) = if (now.phase == Phase.SPEAKING) HeadRig.saying(feelings, player.share) else "" to 0
+    return HeadRig.Signal(
+      when (now.phase) {
+        Phase.RESTING -> "asleep"
+        Phase.LISTENING -> "listening"
+        Phase.THINKING -> "thinking"
+        Phase.SPEAKING -> "speaking"
+        Phase.TROUBLE -> "trouble"
+      },
+      saying, "$turn/$part", felt,
+    )
   }
 
   private val waiters = AtomicInteger(0)
@@ -644,7 +820,7 @@ object Talk {
     val app = context.applicationContext
     voice.execute {
       val wav = try {
-        HubLink.speech(app, plain(why), persona, readMs = TROUBLE_SPEECH_MS)
+        HubLink.speech(app, Spoken.plain(why), persona, readMs = TROUBLE_SPEECH_MS)
       } catch (_: Exception) {
         return@execute
       }
@@ -676,7 +852,7 @@ object Talk {
       }
       Unit
     }
-    val words = spoken(plain(reply))
+    val words = spoken(Spoken.plain(reply))
     if (words.isEmpty()) {
       done(false)
       return
@@ -684,8 +860,11 @@ object Talk {
     voice.execute {
       if (mine != turn) return@execute
       val file = try {
-        val wav = HubLink.speech(context, words, persona, message = id)
+        var track = emptyList<Pair<Float, String>>()
+        val wav = HubLink.speech(context, words, persona, message = id) { track = it }
         if (mine != turn) return@execute
+        feelings = track
+        track.firstOrNull()?.let { felt = HeadRig.Felt(persona ?: "diablo", it.second, SystemClock.uptimeMillis(), reply = true) }
         envelope = envelopeOf(wav)
         File(context.cacheDir, "diablo-reply.wav").apply { writeBytes(wav) }
       } catch (e: Exception) {
@@ -704,70 +883,16 @@ object Talk {
     }
   }
 
-  private fun play(context: Context, file: File, started: () -> Unit, done: (Boolean) -> Unit) {
-    stopPlayer()
-    val manager = context.getSystemService(AudioManager::class.java)
-    val p = MediaPlayer()
-    var begun = false
-    var ended = false
-    val finish = { ok: Boolean ->
-      if (!ended) {
-        ended = true
-        if (player === p) stopPlayer()
-        done(ok)
-      }
-    }
-    val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-      .setAudioAttributes(speech)
-      .setOnAudioFocusChangeListener({ change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-          // Cut off before a sound came out, the reply still shows, silently.
-          if (begun) stopSpeaking()
-          finish(false)
-        }
-      }, main)
-      .build()
-    if (manager == null || manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-      p.release()
-      done(false)
-      return
-    }
-    audio = manager
-    focus = request
-    player = p
-    try {
-      p.setAudioAttributes(speech)
-      p.setDataSource(file.path)
-      p.setOnPreparedListener {
-        if (player === p) {
-          it.start()
-          begun = true
-          started()
-        }
-      }
-      p.setOnCompletionListener { finish(true) }
-      p.setOnErrorListener { _, _, _ ->
-        finish(false)
-        true
-      }
-      p.prepareAsync()
-    } catch (e: Exception) {
-      finish(false)
-    }
-  }
+  private fun play(context: Context, file: File, started: () -> Unit, done: (Boolean) -> Unit) =
+    player.play(context, file, started, lost = { stopSpeaking() }, done = done)
 
   /** Whether the reply playing now has a measured loudness for voiceLevel. */
-  fun voiceMeasured(): Boolean = player != null && envelope != null
+  fun voiceMeasured(): Boolean = player.playing && envelope != null
 
   /** How loud his voice is at this moment of the reply, 0 to 1, for the halo and his mouth. */
   fun voiceLevel(): Float {
-    val p = player ?: return 0f
     val env = envelope ?: return 0f
-    val at = try {
-      p.currentPosition
-    } catch (_: IllegalStateException) {
-      return 0f
-    }
+    val at = player.position ?: return 0f
     val i = at / ENV_MS
     return if (i in env.indices) env[i] else 0f
   }
@@ -819,43 +944,25 @@ object Talk {
     return null
   }
 
-  private fun stopPlayer() {
-    player?.let {
-      player = null
-      try {
-        it.stop()
-      } catch (_: IllegalStateException) {
-        // Never started: nothing to stop.
-      }
-      it.release()
-    }
-    focus?.let { audio?.abandonAudioFocusRequest(it) }
-    focus = null
-  }
-
   /** He was sent away: whatever he was hearing, thinking or saying ends here, and a late reply stays unsaid. */
   fun quiet() {
     turn++
     asked = ""
+    left = null
     stopHearing()
     stopSpeaking()
     set(Now(Phase.RESTING, "", ""))
   }
 
   fun stopSpeaking() {
-    stopPlayer()
+    player.stop()
     if (now.phase == Phase.SPEAKING) set(now.copy(phase = Phase.RESTING))
   }
 
   private const val SPOKEN_MAX = 3800
 
   /** The hub renders at most 4000 characters: a longer reply is said up to the last full sentence that fits. */
-  private fun spoken(words: String): String {
-    if (words.length <= SPOKEN_MAX) return words
-    val cut = words.substring(0, SPOKEN_MAX)
-    val end = maxOf(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "), cut.lastIndexOf('\n'))
-    return if (end > SPOKEN_MAX / 2) cut.substring(0, end + 1).trim() else cut.substringBeforeLast(' ').trim()
-  }
+  private fun spoken(words: String): String = Spoken.upTo(words, SPOKEN_MAX)
 
   /**
    * His reply as the card shows it: bold stays bold, the other markdown marks go, links keep
@@ -886,26 +993,21 @@ object Talk {
     }
     return out
   }
-
-  /** Markdown and links read badly aloud. */
-  private fun plain(text: String) = text
-    .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
-    .replace(Regex("https?://\\S+"), "the link")
-    .replace(Regex("[*_`#>]+"), "")
-    .trim()
 }
 
 /**
  * Hands recorded frames to the live recognizer on a thread of its own. When the recognizer falls
- * behind, frames are dropped, so the recording never waits on it.
+ * behind, frames are dropped, so the recording never waits on it. first is what was recorded before,
+ * which it hears at once; then there is room for the half minute it may need to catch up.
  */
-private class Feeder(private val out: OutputStream) {
-  private val frames = ArrayBlockingQueue<ByteArray>(100)
+private class Feeder(private val out: OutputStream, first: ByteArray? = null) {
+  private val frames = ArrayBlockingQueue<ByteArray>(if (first == null) 100 else 1_500)
   @Volatile private var open = true
 
   init {
     Thread {
       try {
+        if (first != null) out.write(first)
         while (open) {
           val frame = frames.take()
           if (frame.isEmpty()) break

@@ -7,11 +7,12 @@ import tempfile
 
 import httpx
 
-from . import cues, fishaudio, personas, pronunciation, saying, settings, speechjoin, usage, voiced, voices
+from . import cues, fishaudio, personas, pronunciation, saying, settings, speechjoin, usage, visuals, voiced, voices
 
 log = logging.getLogger("diablo.tts")
 
 CARTESIA_BASE = "https://api.cartesia.ai"
+GAP_S = 0.35
 
 def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO):
     """(pcm, words) of one request on Cartesia's streaming endpoint, raw 16 bit at
@@ -40,6 +41,7 @@ def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO)
             except httpx.HTTPStatusError as error:
                 if usage.refused_for_credits(error):
                     usage.mark_out("cartesia", origin)
+                    error.credits = True
                 raise
             said = speechjoin.cartesia_events(response.iter_lines())
         ok = True
@@ -190,6 +192,22 @@ def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia", 
     return _wav_of(pcm)
 
 
+def around(before, sound, after, *said):
+    """A line with a recording in its middle, a wav of one go: before and after in the voice of speak(), which gets said. The
+    recording is left out when it does not go at their rate."""
+    found, parts, fmt = _pcm(sound), [], None
+    for text in (before, None, after):
+        if text is None:
+            parts.append(found)
+        elif str(text).strip():
+            parts.append(_pcm(speak(text, *said)))
+            fmt = parts[-1] and parts[-1][0][:16]
+    if fmt is None or None in parts[:1] + parts[2:]:
+        raise RuntimeError("no voice could say the line")
+    still = bytes(int(speechjoin.RATE * GAP_S) * 2)
+    return _wav(fmt, still.join(part[1] for part in parts if part and part[0][:16] == fmt))
+
+
 def available():
     """True when the hub has a cloud voice set up to speak with."""
     return bool(voices.order(settings.get, local=False, keyring=False))
@@ -200,6 +218,10 @@ def speak(text, voice_note=False, language="en", origin="voice note", persona=No
     The cloud voices in tts.order are tried in turn (hub/voices.py); one out of credits is skipped,
     one that fails hands the line to the next. A reply with expression cues (cues.Line) keeps them on
     Fish alone. sent, a list, gets what the voice that spoke was sent (hub/voiced.py)."""
+    if visuals.images_in(text):
+        text = cues.Line(visuals.unspoken(text), visuals.unspoken(cues.expressive(text)))
+    if not saying.calm(text).strip():
+        raise RuntimeError("nothing to say")
     persona = personas.valid(persona) or personas.current()
     names = voices.order(settings.get, local=False, keyring=False)
     if not names:

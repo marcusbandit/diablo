@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.view.WindowManager
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -19,7 +21,13 @@ class DiabloAssistModule : Module() {
 
   private val onTalk: (Talk.Now) -> Unit = { sendEvent("onTalk", talkMap(it)) }
 
-  private val onDictated: (String, String?) -> Unit = { text, why -> sendEvent("onDictated", mapOf("text" to text, "why" to why)) }
+  private val onDictated: (String, String?, Timed?) -> Unit = { text, why, timed ->
+    sendEvent("onDictated", mapOf("text" to text, "why" to why, "by" to timed?.by, "ended" to timed?.endedAt?.toDouble(), "wordsMs" to timed?.wordsMs?.toDouble()))
+  }
+
+  private val onAloud: (Aloud.Phase) -> Unit = { sendEvent("onAloud", mapOf("phase" to it.name.lowercase())) }
+
+  private val onAloudTick: () -> Unit = { sendEvent("onAloudTick") }
 
   private fun talkMap(n: Talk.Now) = mapOf(
     "phase" to n.phase.name.lowercase(),
@@ -33,22 +41,59 @@ class DiabloAssistModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("DiabloAssist")
 
-    Events("onTalk", "onDictated")
+    Events("onTalk", "onDictated", "onAloud", "onAloudTick")
 
     OnStartObserving {
       Talk.listen(onTalk)
       Talk.dictated = onDictated
+      Aloud.listen(onAloud)
+      Aloud.tick = onAloudTick
     }
 
     OnStopObserving {
       Talk.unlisten(onTalk)
       if (Talk.dictated === onDictated) Talk.dictated = null
+      Aloud.unlisten(onAloud)
+      if (Aloud.tick === onAloudTick) Aloud.tick = null
     }
 
     OnDestroy {
       Talk.unlisten(onTalk)
       if (Talk.dictated === onDictated) Talk.dictated = null
+      Aloud.unlisten(onAloud)
+      if (Aloud.tick === onAloudTick) Aloud.tick = null
     }
+
+    Function("screenKeepOn") { on: Boolean ->
+      val activity = appContext.currentActivity
+      if (activity != null) {
+        activity.runOnUiThread {
+          if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+      }
+    }
+
+    // Replies to the app's own lines, read aloud while that switch is on.
+    AsyncFunction("aloudWaiting") { on: Boolean -> Aloud.waiting(context, on) }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudSay") { id: Double, text: String, persona: String?, asked: Double ->
+      Aloud.say(context, Aloud.Reply(id.toLong(), text, persona, (asked * 1000).toLong()))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudReplay") { text: String, persona: String?, promise: Promise ->
+      Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis(), over = { promise.resolve(it.name.lowercase()) }))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudClip") { path: String, promise: Promise ->
+      Aloud.replay(context, Aloud.Reply(0, path, null, System.currentTimeMillis(), over = { promise.resolve(it.name.lowercase()) }, clip = path))
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudStop") { Aloud.stop(context) }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("aloudOff") { Aloud.off(context) }.runOnQueue(Queues.MAIN)
+
+    Function("aloudNow") { Aloud.phase.name.lowercase() }
 
     // Voice in the app itself: the same conversation the assistant holds, shown full screen.
     Function("talkNow") { talkMap(Talk.now) }
@@ -63,8 +108,11 @@ class DiabloAssistModule : Module() {
       Talk.hear(context)
     }.runOnQueue(Queues.MAIN)
 
-    // The composer's mic: one line heard, its words back to the field, nothing sent.
-    AsyncFunction("talkDictate") { Talk.dictate(context) }.runOnQueue(Queues.MAIN)
+    // The composer's mic: one line heard, its words back to the field, nothing sent. On the practice page the
+    // question it answers goes along, and the language the hub expects.
+    AsyncFunction("talkDictate") { patient: Boolean?, item: String?, hear: String?, waitMs: Int? ->
+      Talk.dictate(context, patient == true, Question.of(item, hear), waitMs ?: Talk.PATIENT_WAIT_MS)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("talkStopDictating") { Talk.stopDictating() }.runOnQueue(Queues.MAIN)
 

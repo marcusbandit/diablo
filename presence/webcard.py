@@ -17,6 +17,7 @@ With --snapshot PAGE OUT.png it renders PAGE once at 900x600 and saves a PNG, fo
 import json
 import sys
 import threading
+from pathlib import PurePath
 
 import gi
 
@@ -61,6 +62,11 @@ def settings():
     return s
 
 
+def sealed(path):
+    """A page the brain drew into a chat (voice/visuals.py) never leaves by itself: only his own click opens an address."""
+    return PurePath(path).name.startswith("visual")
+
+
 def read_page(path):
     try:
         with open(path, encoding="utf-8") as handle:
@@ -74,7 +80,7 @@ class Card:
         self.app = app
         self.window = Gtk.Window(application=app)
         Layer.init_for_window(self.window)
-        Layer.set_layer(self.window, Layer.Layer.OVERLAY)
+        Layer.set_layer(self.window, Layer.Layer.TOP)
         Layer.set_namespace(self.window, "diablo-web")
         Layer.set_anchor(self.window, Layer.Edge.TOP, True)
         Layer.set_anchor(self.window, Layer.Edge.LEFT, True)
@@ -82,7 +88,7 @@ class Card:
         Layer.set_keyboard_mode(self.window, Layer.KeyboardMode.ON_DEMAND)
         self.view = WebKit.WebView(settings=settings(), user_content_manager=look())
         clear = Gdk.RGBA()
-        clear.parse("rgba(0,0,0,0)")
+        clear.parse("#0f1114")
         self.view.set_background_color(clear)
         self.view.set_overflow(Gtk.Overflow.HIDDEN)
         # Links open in the browser, never in the card.
@@ -97,6 +103,9 @@ class Card:
         if kind == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
             action = decision.get_navigation_action()
             uri = action.get_request().get_uri() or ""
+            if sealed(self.page) and not action.is_user_gesture() and uri.startswith(("http://", "https://")):
+                decision.ignore()
+                return True
             if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED and uri.startswith("https://"):
                 Gtk.UriLauncher.new(uri).launch(None, None, None, None)
                 decision.ignore()

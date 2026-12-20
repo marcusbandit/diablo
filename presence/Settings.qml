@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Effects
+import "place.js" as Place
 
 // Settings in the central card: a rail of sections on the left and the chosen one beside it,
 // its settings in boxed groups. Your voice comes first: Diablo's name and Milim's, each in that
@@ -17,6 +18,8 @@ Item {
     property string hubToken: ""
     property string facesDir: ""
     property bool followCursor: true
+    // Where the orb is docked while he does not follow the cursor: {x, y}, each 0 to 1 (place.js dockSpot).
+    property var dockPlace: ({ x: 0, y: 1 })
     property bool labelled: false
     property int mouthDelayMs: 0
     // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
@@ -27,6 +30,7 @@ Item {
     property real pageAt: 0
     property string section: "voice"
     signal followChanged(bool on)
+    signal dockPicked(real x, real y)
     signal labelToggled(bool on)
     signal tuneMouthRequested
 
@@ -41,7 +45,8 @@ Item {
         takesKept: "Kept {kept} of {total} takes", takesAll: "Kept all {total} takes", learning: "Learning your voice",
         noOutages: "None", lastContact: "Last contact", labelSwitch: "Label drawings and cards",
         groupActivation: "Activation recordings", groupTraining: "Training recordings", take: "Take {n}",
-        noneYet: "None yet", showMore: "Show {n} more", deleteClip: "Delete" })
+        noneYet: "None yet", showMore: "Show {n} more", deleteClip: "Delete",
+        dockRow: "Dock position", dragged: "Dragged here" })
 
     readonly property var sections: [
         { id: "voice", label: settings.words.railVoice, icon: settings.icons.mic },
@@ -636,6 +641,12 @@ Item {
                     }
 
                     SwitchRow {
+                        label: "Ask about open questions and tasks"
+                        on: settings.proactive?.asks ?? false
+                        onToggled: on => settings.proactiveSet({ asks: on })
+                    }
+
+                    SwitchRow {
                         label: "Ask about creatine"
                         on: settings.proactive?.checkins?.creatine ?? false
                         onToggled: on => settings.proactiveSet({ checkins: { creatine: on } })
@@ -670,6 +681,10 @@ Item {
                         label: "Follow the cursor"
                         on: settings.followCursor
                         onToggled: on => settings.followChanged(on)
+                    }
+
+                    DockRow {
+                        visible: !settings.followCursor
                     }
 
                     SwitchRow {
@@ -918,6 +933,108 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: row.toggled(!row.on)
+        }
+    }
+
+    // The screen in miniature with a dot at each of the eight places he can dock at, and a ring where he sits when
+    // he was dragged to somewhere between them.
+    component DockRow: RowBase {
+        id: dock
+
+        readonly property var spots: [
+            { id: "top-left", label: "Top left" }, { id: "top", label: "Top" }, { id: "top-right", label: "Top right" },
+            { id: "left", label: "Left" }, { id: "right", label: "Right" },
+            { id: "bottom-left", label: "Bottom left" }, { id: "bottom", label: "Bottom" }, { id: "bottom-right", label: "Bottom right" }]
+        readonly property var places: Place.anchors()
+        readonly property string at: Place.dockAnchor(settings.dockPlace)
+        property string tip: ""
+
+        implicitHeight: 112
+        height: implicitHeight
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: settings.words.dockRow
+            color: settings.style.text
+            font.family: settings.style.family
+            font.pixelSize: settings.style.body
+        }
+
+        Rectangle {
+            id: miniature
+
+            readonly property real pad: 14
+
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 140
+            height: 84
+            radius: 8
+            color: settings.style.base
+            border.width: 1
+            border.color: settings.style.line
+
+            Repeater {
+                model: dock.places
+
+                Rectangle {
+                    id: spot
+
+                    required property var modelData
+                    readonly property bool lit: spot.modelData.name === dock.at
+
+                    x: miniature.pad + spot.modelData.x * (miniature.width - 2 * miniature.pad) - width / 2
+                    y: miniature.pad + spot.modelData.y * (miniature.height - 2 * miniature.pad) - height / 2
+                    width: spot.lit ? 18 : 12
+                    height: width
+                    radius: width / 2
+                    color: spot.lit ? settings.style.text : spotMouse.containsMouse ? settings.style.quiet : settings.style.line
+
+                    Behavior on width { NumberAnimation { duration: 120 } }
+
+                    MouseArea {
+                        id: spotMouse
+
+                        anchors.centerIn: parent
+                        width: 28
+                        height: 28
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: settings.dockPicked(spot.modelData.x, spot.modelData.y)
+                        onContainsMouseChanged: dock.tip = containsMouse ? (dock.spots.find(k => k.id === spot.modelData.name)?.label ?? "") : ""
+                    }
+                }
+            }
+
+            Rectangle {
+                id: between
+
+                visible: dock.at === ""
+                x: miniature.pad + settings.dockPlace.x * (miniature.width - 2 * miniature.pad) - width / 2
+                y: miniature.pad + settings.dockPlace.y * (miniature.height - 2 * miniature.pad) - height / 2
+                width: 18
+                height: 18
+                radius: 9
+                color: "transparent"
+                border.width: 2
+                border.color: settings.style.text
+
+                HoverHandler {
+                    onHoveredChanged: dock.tip = hovered ? settings.words.dragged : ""
+                }
+            }
+        }
+
+        Tip {
+            visible: dock.tip !== ""
+            style: settings.style
+            text: dock.tip
+            z: 5
+            anchors.right: miniature.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: miniature.verticalCenter
         }
     }
 

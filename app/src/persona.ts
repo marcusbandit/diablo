@@ -6,7 +6,7 @@ export const PERSONAS: Persona[] = ["diablo", "milim"];
 
 type Said = { id: number | null; role: string; persona: string | null };
 
-const known = (persona: string | null): Persona | null => (persona === "milim" || persona === "diablo" ? persona : null);
+export const known = (persona: string | null): Persona | null => (persona === "milim" || persona === "diablo" ? persona : null);
 
 export function speakers(lines: Said[]): (Persona | null)[] {
   const out: (Persona | null)[] = new Array(lines.length).fill(null);
@@ -29,18 +29,6 @@ export function only<T extends Said>(lines: T[], who: Persona | null): T[] {
   return lines.filter((_, i) => by[i] == null || by[i] === who);
 }
 
-export function labels(lines: Said[]): (Persona | null)[] {
-  const by = speakers(lines);
-  let last: Persona | null = null;
-  return lines.map((l, i) => {
-    if (l.role !== "assistant") return null;
-    const who = by[i];
-    const show = who !== last ? who : null;
-    last = who;
-    return show;
-  });
-}
-
 let chosen: Persona | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
@@ -56,6 +44,12 @@ export function choosePersona(who: Persona | null) {
   listeners.forEach((fn) => fn());
 }
 
+export function reveal(who: Persona | null) {
+  if (who && chosen && who !== chosen) choosePersona(null);
+}
+
+export const chosenPersona = () => chosen;
+
 export function useChosenPersona(): Persona | null {
-  return useSyncExternalStore(subscribe, () => chosen, () => chosen);
+  return useSyncExternalStore(subscribe, chosenPersona, chosenPersona);
 }

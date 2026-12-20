@@ -19,8 +19,7 @@ Japanese word, a lamp scene or a name with -sama, is not him speaking Japanese.
 Not every reply carries Japanese. A turn gets a [japanese] note in its bracket by chance, with the
 green words and a place for one, or always when he used Japanese himself, and then the words he just
 used may be said back too; without the note the reply stays English. The intro line (hub/intro.py)
-gets the same chance of opening with a green word that can open a line (OPENERS), and kept() takes out
-any other Japanese its writer adds.
+now and then opens with a green word that says yes (ASSENTS) in place of its English one.
 japanese.mix off stops both.
 """
 
@@ -30,7 +29,8 @@ import re
 import threading
 import time
 
-from . import cues, furigana, localenv, personas, romaji, settings
+from . import furigana, localenv, personas, romaji, settings
+from .lang import ja
 
 MAX = 5
 TIME_CAP = 2
@@ -48,16 +48,25 @@ LEVELS = (
     "A sentence or two of simple Japanese where the moment makes the meaning clear, and English for the rest.",
     "Whole short replies in simple Japanese when he talks Japanese with you, and English for anything hard or important.",
 )
+# What an ordinary reply sounds like at each level, for the level picker in the practice settings. Invented lines.
+SAMPLES = (
+    "The rain stops around noon, so take your 傘 just in case.",
+    "おはよう. The rain stops around noon, so the walk can wait.",
+    "The rain stops around noon. 傘を持って, just in case.",
+    "雨は昼に止みます。The rain stops around noon.",
+    "雨は昼に止みます。傘を持って行ってください。After that it stays dry all afternoon.",
+    "雨は昼に止みますよ。午後はずっと晴れです。散歩はその後にしましょう。",
+)
 GREEN_SHOWN = 40
 JOINED = 2
 
-OPENERS = frozenset({
-    "はい", "だいじょうぶ", "だいじょうぶです", "いいね", "いいですね", "よし", "すぐに", "もちろん", "もちろんです",
-    "りょうかい", "りょうかいです", "かしこまりました", "わかりました", "わかった", "おまかせください", "すごい",
-    "ありがとう", "ありがとうございます", "どうぞ", "いきましょう",
+ASSENTS = frozenset({
+    "はい", "だいじょうぶ", "だいじょうぶです", "よし", "すぐに", "もちろん", "もちろんです", "りょうかい", "りょうかいです",
+    "かしこまりました", "わかりました", "わかった", "おまかせください",
 })
+_ENGLISH = re.compile(r"(?:Certainly|Of course|Very good|As you wish|Gladly|Sure|Okay|Got it|On it), ")
 
-_SCRIPT = re.compile("[々぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]+")
+_SCRIPT = ja.PROFILE.run
 _KANA_RUN = re.compile("[぀-ゟ]+(?:[ \t]+[぀-ゟ]+)*")
 _HONORIFIC = re.compile(r"\b[A-Za-z]+-(?:sama|san|kun|chan|sensei|senpai|dono)\b", re.IGNORECASE)
 _ASKS = re.compile(
@@ -65,11 +74,7 @@ _ASKS = re.compile(
     r"|\b(?:japanese|nihongo)\b.*\b(?:say|word|phrase|mean|means|translate)\b"
     r"|日本語で|にほんごで|\bnihongo de\b", re.IGNORECASE)
 _MEANS = re.compile(r"\bwhat(?:'s| is| does| do| did)?\b(.*\bmean(?:s\b|\b|ing of\b.*|ing\b))", re.IGNORECASE)
-_LOOSE = re.compile(r"[\s,.!?;:…、。！？-]*")
 USED_SHOWN = 4
-SAID_BACK = 12
-NO_JAPANESE = "(No Japanese in this line.)"
-ASKED = "(When he asks how to say something in Japanese or what a word means, you may say that word. No other Japanese in this line.)"
 _OFF = ("0", "off", "false", "no")
 _lock = threading.Lock()
 
@@ -241,56 +246,14 @@ def note(text, get=settings.get, put=settings.set_setting, rng=random, now=None,
             f"{rng.choice(PLACES)} if it fits, " + allowed + "]")
 
 
-def openers(green):
-    """The green words that can open a spoken line."""
-    return [word["word"] for word in green if furigana.hiragana(word.get("reading") or word["word"]) in OPENERS]
-
-
-def intro_line(text, get=settings.get, rng=random, now=None, green=()):
-    """The note for the intro line, or "": now and then it may open with one green word, or say back a
-    word he just used."""
-    if not mixing(get):
-        return ""
-    if asks(text):
-        return ASKED
-    used = words_in(text)
-    words = list(dict.fromkeys([word for word in used[:USED_SHOWN] if len(word) <= SAID_BACK] + openers(green)))
-    if not words:
-        return NO_JAPANESE
-    if used:
-        return ("(He used some Japanese. You may answer in kind with one of these words and no other Japanese: "
-                + ", ".join(words) + ", in kana or kanji, then English.)")
-    if rng.random() >= INTRO_CHANCES[level(get, now)]:
-        return NO_JAPANESE
-    return ("(You may open this line with one of these words and no other Japanese: " + ", ".join(words)
-            + ", in kana or kanji, then carry on in English.)")
-
-
-def kept(line, text, green=()):
-    """The intro line without Japanese he has not learned. A word of it that opens the line is cut off,
-    and a line with one anywhere else is "". When he asks about Japanese, the line stays as it is."""
-    line = line or ""
-    if asks(text):
+def opened(line, text, get=settings.get, rng=random, now=None, green=()):
+    """The prepared intro line, now and then opening with one of his green words in place of its English one:
+    "Sure, I will see to it." to "もちろん, I will see to it." """
+    english = _ENGLISH.match(line)
+    words = [word["word"] for word in green if furigana.hiragana(word.get("reading") or word["word"]) in ASSENTS]
+    if not english or not words or not mixing(get) or asks(text) or rng.random() >= INTRO_CHANCES[level(get, now)]:
         return line
-    mine = {word["word"] for word in green} | {furigana.hiragana(word.get("reading") or "") for word in green}
-    said = set(_SCRIPT.findall(str(text or ""))) | {part for word in words_in(text) for part in word.split()}
-    allowed = "|".join(re.escape(word) for word in sorted({word for word in mine if len(word) > 1 or furigana.has_kanji(word)} | said,
-                                                            key=len, reverse=True) if word)
-    allowed = re.compile(f"(?:{allowed}|です|[はがをにのともかね])+" if allowed else "(?!)")
-    letters = re.sub("[^a-z]", "", str(text or "").lower())
-
-    def strange(run):
-        kana = furigana.hiragana(furigana.in_kana(run))
-        spelled = re.sub("[^a-z]", "", (romaji.from_kana(kana) or "").lower())
-        return not (allowed.fullmatch(run) or allowed.fullmatch(kana) or len(spelled) > 3 and spelled in letters)
-
-    opening = _SCRIPT.match(line)
-    if opening and strange(opening.group(0)):
-        raw = cues.expressive(line)
-        line = line[_LOOSE.match(line, opening.end()).end():]
-        line = line[:1].upper() + line[1:]
-        line = cues.Line(line, raw[:cues.lead(raw)] + line) if line else ""
-    return "" if any(strange(run) for run in _SCRIPT.findall(line)) else line
+    return f"{rng.choice(words)}, {line[english.end():]}"
 
 
 def tool(arguments, get=settings.get, put=settings.set_setting, now=None):

@@ -7,6 +7,7 @@ Wants=network-online.target
 WorkingDirectory=%h/diablo-hub
 EnvironmentFile=%h/.config/diablo/local.env
 Environment=DIABLO_HUB_CONFIG=%h/diablo-hub/config.toml
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
 ExecStart=%h/diablo-hub/venv/bin/uvicorn hub.server:app --host ${DIABLO_HUB_BIND} --port 8755 --timeout-graceful-shutdown 5
 TimeoutStopSec=20
 Restart=always

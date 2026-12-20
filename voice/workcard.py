@@ -1,5 +1,5 @@
 """The workout card at his desk, run by voice with no model: "start the timer", "pause",
-"resume", "stop", "start the countdown", "snooze this for five minutes".
+"resume", "stop", "start the countdown", "snooze this for five minutes", "remove this exercise".
 
 Only while pushup's card or rest bubble is on screen (pushup/cardctl.py says so), so "pause"
 still pauses the music the rest of the time. The words come from hub/cardwords.py, which the
@@ -38,4 +38,6 @@ def handle(text):
         return None
     cmd, minutes = found
     answer = ctl().run(cmd, minutes)
+    if answer.get("said") == "nothing_undo":
+        return None
     return cardwords.spoken(answer), {"cmd": cmd, **answer}

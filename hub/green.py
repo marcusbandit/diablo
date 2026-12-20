@@ -12,7 +12,12 @@ is green: confirmed, over and over again, that he has learned it. The colour com
 A day runs from four in the morning to four in the morning, so one late evening is one day. A spoken miss from before
 there were cards does not count, since the ears wrote his Japanese down as English; counted() leaves
 those out, and the card's own count of misses says how many there are. Saying a word after the voice is no
-proof that he knows it, right or wrong, so such a try (how ECHO) is kept and moves no colour.
+proof that he knows it, right or wrong, so such a try (how ECHO) is kept and moves no colour. Neither does a
+right guess at a word he first said he did not know (how GUESS), nor a right answer to one whose answer he
+was told moments before (how TOLD by ear, TOLD_SAY when he says it himself).
+
+A word he used rightly in a line of his own (how USED) is stronger proof than the word by itself, so it counts as
+two right tries. Green still takes its separate days.
 
 A word he has met in kana and in kanji is one word: two spellings with one reading and a shared
 meaning, unless they are written with different kanji, which are then different words (home()). It
@@ -26,7 +31,11 @@ from . import furigana, settings
 
 NEW, RED, YELLOW, GREEN = "new", "red", "yellow", "green"
 COLOURS = (GREEN, YELLOW, RED, NEW)
-ECHO = "echo"
+ECHO, GUESS = "echo", "guess"
+TOLD, TOLD_SAY = "told", "told say"
+USED = "used"
+WEIGHT = {USED: 2}
+UNPROVEN = (ECHO, GUESS, TOLD, TOLD_SAY)
 DAYS = 3
 DAY_STARTS_S = 4 * 3600
 _KANJI = re.compile(f"[{furigana.KANJI}]")
@@ -62,9 +71,9 @@ def standing(tries, need=DAYS):
     """(colour, separate days right since the last miss) from the counted tries of a word he has met."""
     run = []
     for one in tries:
-        if one["how"] == ECHO:
+        if one["how"] in UNPROVEN:
             continue
-        run = run + [day(one["at"])] if one["right"] else []
+        run = run + [day(one["at"])] * WEIGHT.get(one["how"], 1) if one["right"] else []
     days = len(set(run))
     if days >= need:
         return GREEN, days

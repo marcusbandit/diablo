@@ -4,73 +4,81 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/place.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const place = new Function(`${source}; return { orbSpot, cardRect, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered };`)();
+const place = new Function(`${source}; return { orbSpot, cardRect, statusSpot, statusWidth, g2Path, panelRect, panelRoom, columnsIn, listColumns, listFit, parsePoint, nearestRect, restSpot, panelPlace, bubbleSide, bubbleRect, makeRoom, covered, holePath, dockSpot, dockPlace, dockSide, dockAnchor, anchors, dockHome };`)();
 
 const screen = { w: 2560, h: 1440 };
 const card = { w: 300, h: 120 };
 
-// His face: centre and radius, and half the pill's height when it shows.
-const face = { cx: 840, cy: 450, r: 25, side: 0 };
+const face = { cx: 840, cy: 450, r: 25 };
 
-test("a card opens beside his face, its top level with his middle", () => {
+test("the conversation opens beside his face, a small constant gap from it", () => {
     const r = place.cardRect(face, card, screen);
-    assert.equal(r.below, true);
-    assert.equal(r.right, true);
-    assert.equal(r.x, 840 + 25 + 12);
-    assert.equal(r.y, 450);
+    assert.deepEqual(r, { x: 840 + 25 + 12, right: true });
 });
 
-test("its square corner and its growth both start at the corner nearest him", () => {
-    const r = place.cardRect(face, card, screen);
-    assert.equal(r.corner, "tl");
-    assert.equal(r.originX, 0);
-    assert.equal(r.originY, 0);
-});
-
-test("with the pill beside him the card starts under it", () => {
-    const r = place.cardRect({ ...face, side: 15 }, card, screen);
-    assert.equal(r.y, 450 + 15 + 12);
-});
-
-test("near the bottom it opens above his middle, square corner at the bottom", () => {
-    const r = place.cardRect({ ...face, cy: 1400 }, card, screen);
-    assert.equal(r.below, false);
-    assert.equal(r.y + card.h, 1400);
-    assert.equal(r.corner, "bl");
-    assert.equal(r.originY, card.h);
+test("nothing he is doing moves it: the status never enters the layout", () => {
+    const busy = { ...face, side: 28, rows: { x: 873, y: 422, w: 170, h: 56 } };
+    assert.deepEqual(place.cardRect(busy, card, screen), place.cardRect(face, card, screen));
 });
 
 test("near the right edge it opens on his left", () => {
     const r = place.cardRect({ ...face, cx: 2400 }, card, screen);
     assert.equal(r.right, false);
     assert.equal(r.x + card.w, 2400 - 25 - 12);
-    assert.equal(r.corner, "tr");
-    assert.equal(r.originX, card.w);
 });
 
-test("the card never leaves the screen", () => {
-    for (const f of [{ cx: 0, cy: 0, r: 25 }, { cx: 2540, cy: 1430, r: 25 }, { cx: -50, cy: 700, r: 25 }, { cx: 1280, cy: 720, r: 25 }]) {
-        const r = place.cardRect(f, card, screen);
+test("it never leaves the screen sideways", () => {
+    for (const cx of [0, -50, 1280, 2540]) {
+        const r = place.cardRect({ cx, r: 25 }, card, screen);
         assert.ok(r.x >= 12 && r.x + card.w <= screen.w - 12, JSON.stringify(r));
-        assert.ok(r.y >= 12 && r.y + card.h <= screen.h - 12, JSON.stringify(r));
     }
 });
 
-test("the card ignores the cursor: only his face moves it", () => {
-    assert.deepEqual(place.cardRect(face, card, screen), place.cardRect({ ...face }, card, screen));
-    assert.equal(place.cardRect({ ...face, cx: 1040 }, card, screen).x, 1040 + 25 + 12);
-});
-
-test("an orb flipped above the cursor puts the card above his middle, off the cursor", () => {
-    const r = place.cardRect(face, card, screen, 12, 12, { y: true });
-    assert.equal(r.below, false);
-    assert.equal(r.y + card.h, face.cy);
-});
-
-test("an orb flipped left of the cursor puts the card on his left", () => {
+test("an orb flipped left of the cursor puts it on his left", () => {
     const r = place.cardRect(face, card, screen, 12, 12, { x: true });
     assert.equal(r.right, false);
     assert.equal(place.cardRect(face, card, screen).right, true, "unflipped it reaches right, over the cursor");
+});
+
+test("with room on neither side it keeps off his face rather than flipping over it", () => {
+    const r = place.cardRect({ cx: 350, r: 25 }, { w: 400 }, { w: 800, h: 900 });
+    assert.equal(r.right, true);
+});
+
+const low = { w: 3413, h: 960 };
+const head = { cx: 500, cy: 300, r: 58 };
+const status = { w: 130, h: 70 };
+
+test("the status is centred under his face", () => {
+    const at = place.statusSpot(head, status, low, 12, 4);
+    assert.equal(at.above, false);
+    assert.equal(at.x + status.w / 2, head.cx);
+    assert.equal(at.y, head.cy + head.r + 4);
+});
+
+test("at the bottom edge it goes above his face, still centred", () => {
+    const at = place.statusSpot({ ...head, cy: 880 }, status, low, 12, 4);
+    assert.equal(at.above, true);
+    assert.equal(at.x + status.w / 2, head.cx);
+    assert.equal(at.y + status.h, 880 - head.r - 4);
+});
+
+test("with the pointer below him it stands above, off the pointer", () => {
+    assert.equal(place.statusSpot(head, status, low, 12, 4, true).above, true);
+});
+
+test("the status never reaches the bubbles on either side of him, wherever he is", () => {
+    const disc = 2 * head.r;
+    const most = place.statusWidth(disc, 12);
+    for (const cx of [90, 500, 1700, low.w - 90]) {
+        for (const cy of [62, 480, low.h - 62]) {
+            const at = place.statusSpot({ cx, cy, r: head.r }, { w: most, h: 90 }, low, 12, 4);
+            const bubbles = place.cardRect({ cx, r: head.r }, { w: 400 }, low);
+            const clear = bubbles.right ? at.x + most <= bubbles.x : at.x >= bubbles.x + 400;
+            assert.ok(clear, JSON.stringify({ cx, cy, at, bubbles, most }));
+            assert.ok(at.y >= 12 && at.y + 90 <= low.h - 12, JSON.stringify({ cy, at }));
+        }
+    }
 });
 
 test("the orb tucks under the pointer: his face's left edge on the cursor", () => {
@@ -98,6 +106,15 @@ test("a G2 outline gives the tail corner a small radius and the rest the full on
     assert.ok(!/NaN|Infinity/.test(place.g2Path(10, 6, 14, "br", 0.5)), "a tiny card still gets a valid path");
 });
 
+test("the corner across from the sharp one is drawn rounder than the rest", () => {
+    const plain = place.g2Path(400, 160, 14, "tl", 0.5);
+    const rounded = place.g2Path(400, 160, 14, "tl", 0.5, 1, 0.3, "br");
+    assert.notEqual(rounded, plain);
+    assert.match(rounded, /L 399\.5 111\.9 /, "the right edge ends sooner, into a longer curve");
+    assert.match(plain, /L 399\.5 131\.5 /);
+    assert.match(rounded, /^M 8\.9 0\.5 /, "the sharp corner is as sharp as before");
+});
+
 test("the central card sits in the middle and fits the screen", () => {
     const p = place.panelRect(screen);
     assert.equal(p.x * 2 + p.w, screen.w);
@@ -105,20 +122,6 @@ test("the central card sits in the middle and fits the screen", () => {
     assert.ok(p.w <= 1240 && p.h <= 900);
     const small = place.panelRect({ w: 800, h: 500 });
     assert.ok(small.w <= 776 && small.h <= 476);
-});
-
-test("a flipped stack too tall for above clamps to the top, never below him over the cursor", () => {
-    const tall = { w: 300, h: 800 };
-    const r = place.cardRect({ ...face, cy: 538 }, tall, screen, 12, 12, { y: true });
-    assert.equal(r.below, false);
-    assert.equal(r.y, 12);
-    assert.equal(r.corner, "", "pushed off his middle, no square corner points at him");
-    assert.equal(r.originY, 538 - 12);
-});
-
-test("a flipped card with no room on the far side still stays on screen", () => {
-    const r = place.cardRect({ cx: 50, cy: 90, r: 25 }, card, screen, 12, 12, { x: true, y: true });
-    assert.ok(r.x >= 12 && r.y >= 12);
 });
 
 test("a cursor written as x,y reads only when both halves are numbers", () => {
@@ -261,17 +264,15 @@ const desk = { w: 1920, h: 1080 };
 const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const bubble = (panel, h, on = desk) => {
     const side = place.bubbleSide(panel, on, 12, 12, 400);
-    return { ...place.bubbleRect(panel, side, h, panel.y + 54, on, 12, 12), w: side.w, h };
+    return { ...place.bubbleRect(panel, side, 12), y: panel.y, w: side.w, h };
 };
 
-test("his words stand on the left of the central card, pointing at his face", () => {
+test("his words stand on the left of the central card", () => {
     const panel = place.panelRect(screen, 12);
     const b = bubble(panel, 200, screen);
     assert.equal(b.right, false);
     assert.equal(b.x + b.w, panel.x - 12);
     assert.equal(b.w, 400);
-    assert.equal(b.y, panel.y + 54);
-    assert.equal(b.corner, "tr");
 });
 
 test("with the card at the left edge his words go to its right", () => {
@@ -280,22 +281,18 @@ test("with the card at the left edge his words go to its right", () => {
     const b = bubble(panel, 200);
     assert.equal(b.right, true);
     assert.equal(b.x, panel.x + panel.w + 12);
-    assert.equal(b.corner, "tl");
 });
 
-test("his words are on screen and never over the card, wherever it is and whatever the monitor", () => {
+test("his words are beside the card and never over it, wherever it is and whatever the monitor", () => {
     for (const on of [screen, desk, { w: 1280, h: 860 }, { w: 1200, h: 1920 }, { w: 5120, h: 1440 }]) {
         for (const want of [null, { w: 4000, h: 4000 }]) {
             for (const x of [0, 0.2, 0.5, 0.8, 1]) {
                 for (const y of [0, 0.5, 1]) {
                     const panel = place.makeRoom(place.panelRect(on, 12, want, { x, y }), on, 12, 12);
-                    for (const h of [80, 500, on.h - 24]) {
-                        const b = bubble(panel, h, on), said = JSON.stringify({ on, want, x, y, panel, b });
-                        assert.ok(!over(b, panel), said);
-                        assert.ok(b.w >= 260 && b.x >= 12 && b.x + b.w <= on.w - 12, said);
-                        assert.ok(b.y >= 12 && b.y + b.h <= on.h - 12, said);
-                        assert.ok(panel.x >= 12 && panel.x + panel.w <= on.w - 12, said);
-                    }
+                    const b = bubble(panel, 80, on), said = JSON.stringify({ on, want, x, y, panel, b });
+                    assert.ok(!over(b, panel), said);
+                    assert.ok(b.w >= 260 && b.x >= 12 && b.x + b.w <= on.w - 12, said);
+                    assert.ok(panel.x >= 12 && panel.x + panel.w <= on.w - 12, said);
                 }
             }
         }
@@ -353,4 +350,64 @@ test("a page over the window hides under whatever covers the window", () => {
     const whole = { ...mine, fullscreen: 2 };
     assert.equal(place.covered(whole, [whole, row("b", { floating: true, at: [450, 450] })], true, ""), false);
     assert.equal(place.covered(whole, [whole, row("b", { floating: true, pinned: true, at: [450, 450] })], true, ""), true);
+});
+
+test("holePath cuts a rectangle out of a filled shape, and nothing for an empty one", () => {
+    assert.equal(place.holePath({ x: 10, y: 20, width: 100, height: 50 }), " M 10 20 L 110 20 L 110 70 L 10 70 Z");
+    assert.equal(place.holePath({ x: 0, y: 0, width: 0, height: 0 }), "");
+    assert.equal(place.holePath(null), "");
+});
+
+const group = { w: 100, h: 90 };
+
+test("the dock places are shares of the room the orb has, so a corner is a corner on any monitor", () => {
+    const corners = { "top-left": [22, 22], "top-right": [2560 - 22 - 100, 22], "bottom-left": [22, 1440 - 22 - 90], "bottom-right": [2560 - 22 - 100, 1440 - 22 - 90] };
+    for (const a of place.anchors()) {
+        const spot = place.dockSpot(a, group, screen, 12);
+        if (corners[a.name])
+            assert.deepEqual([spot.x, spot.y], corners[a.name], a.name);
+    }
+    const small = place.dockSpot({ x: 1, y: 1 }, group, { w: 800, h: 600 }, 12);
+    assert.deepEqual([small.x, small.y], [800 - 22 - 100, 600 - 22 - 90]);
+    const middle = place.dockSpot({ x: 0.5, y: 0 }, group, screen, 12);
+    assert.equal(middle.x, 22 + 0.5 * (2560 - 44 - 100));
+});
+
+test("a dock stays clear of what other layers reserve", () => {
+    const inset = { left: 32, top: 10, right: 10, bottom: 10 };
+    const home = place.dockSpot(place.dockHome(), group, screen, 12, inset);
+    assert.deepEqual([home.x, home.y], [32 + 22, 1440 - 10 - 22 - 90]);
+    const far = place.dockSpot({ x: 1, y: 0 }, group, screen, 12, inset);
+    assert.deepEqual([far.x, far.y], [2560 - 10 - 22 - 100, 10 + 22]);
+});
+
+test("a dragged orb is dropped as the share it stands for, held inside the room", () => {
+    const at = place.dockSpot({ x: 0.3, y: 0.7 }, group, screen, 12);
+    const back = place.dockPlace(at, group, screen, 12);
+    assert.ok(Math.abs(back.x - 0.3) < 1e-9 && Math.abs(back.y - 0.7) < 1e-9, JSON.stringify(back));
+    assert.deepEqual(place.dockPlace({ x: -500, y: 99999 }, group, screen, 12), { x: 0, y: 1 });
+    assert.deepEqual(place.dockPlace({ x: 5, y: 5 }, group, { w: 100, h: 90 }, 12), { x: 0, y: 0 });
+});
+
+test("the cards open toward the middle: the half he is not in", () => {
+    assert.deepEqual(place.dockSide({ x: 1, y: 1 }), { x: true, y: true });
+    assert.deepEqual(place.dockSide({ x: 0, y: 0 }), { x: false, y: false });
+    assert.deepEqual(place.dockSide({ x: 0.5, y: 0.5 }), { x: false, y: false });
+    const right = place.dockSpot({ x: 1, y: 0.5 }, group, screen, 12);
+    const face = { cx: right.x + 50, r: 38 };
+    const flip = place.dockSide({ x: 1, y: 0.5 });
+    const rect = place.cardRect(face, { w: 360 }, screen, 12, 12, { x: flip.x });
+    assert.equal(rect.right, false);
+    assert.ok(rect.x + 360 <= face.cx - face.r);
+    const left = place.dockSpot({ x: 0, y: 0.5 }, group, screen, 12);
+    const onLeft = place.cardRect({ cx: left.x + 50, r: 38 }, { w: 360 }, screen, 12, 12, { x: place.dockSide({ x: 0, y: 0.5 }).x });
+    assert.equal(onLeft.right, true);
+});
+
+test("an anchor is named only when the place is on it", () => {
+    assert.equal(place.dockAnchor({ x: 1, y: 0 }), "top-right");
+    assert.equal(place.dockAnchor({ x: 0.5, y: 1 }), "bottom");
+    assert.equal(place.dockAnchor({ x: 0.3, y: 0.7 }), "");
+    assert.equal(place.dockAnchor(place.dockHome()), "bottom-left");
+    assert.equal(place.anchors().length, 8);
 });

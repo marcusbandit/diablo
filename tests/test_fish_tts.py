@@ -483,10 +483,10 @@ class TestFishUsage(HubCase):
         self.assertIsNone(found["wallet"])
         with mock.patch.dict(usage.FETCHERS, {"fish": lambda: found}):
             fish = self.service("fish", wait=True)
-        limit = fish["limits"][0]
+        limit = fish["watch"][0]
         self.assertEqual((limit["used"], limit["max"]), (4.5, 20.0))
         self.assertIn("monthly", limit["label"])
-        self.assertIsNone(fish["balance"])
+        self.assertEqual((fish["limits"], fish["balance"]), ([], None))
 
     def test_the_desk_reports_fish_bytes_through_the_api(self):
         from fastapi.testclient import TestClient

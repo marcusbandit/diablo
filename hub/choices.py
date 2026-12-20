@@ -8,7 +8,8 @@ marked. Each piece is its own beat of a marks show with `keep`, paced by the lin
 so the cards come in one by one as he says them.
 
 The cards come down by themselves the moment the question is settled in any way: an option picked
-in any app, an answer in his own words, a newer question, cancel_question, or expiry. A line from
+in any app, an answer in his own words, a newer question, cancel_question, or expiry. A question the hub
+asks him at his desk by itself (hub/waiting.py) gets the same cards through show(), each time it is asked. A line from
 him that does not answer it, like "give me a moment" or a question about the options, leaves them
 up: hub/answering.py judges each line while a question is open.
 Each beat carries the question in its item's `source`, so the screen store (hub/onscreen.py) finds
@@ -19,6 +20,7 @@ plan() needs only diagram and pointing, so the preview can lay the sample out wi
 
 import logging
 import threading
+import time
 import uuid
 
 from . import diagram, pointing
@@ -38,9 +40,10 @@ LINE_H = 25
 CHAR = 0.45
 GAP = 40
 SPOKEN = ("One", "Two", "Three", "Four")
+FRESH_S = 20
 
 _lock = threading.Lock()
-_current = {"show": "", "question": "", "conv": ""}
+_current = {"show": "", "question": "", "conv": "", "at": 0.0}
 
 
 def from_desk(question):
@@ -183,10 +186,18 @@ def on_question(question, start=None, publish=None):
         return
     if question.get("action") or not from_desk(question):
         return
+    if not mine(question.get("id")):
+        show(question, start, publish)
+
+
+def show(question, start=None, publish=None):
+    """Draws the cards of a question that is being said to him, unless they went up a moment ago."""
+    if question is None:
+        return
     with _lock:
-        if _current["question"] == question.get("id"):
+        if _current["question"] == question["id"] and time.monotonic() - _current["at"] < FRESH_S:
             return
-        _current.update(question=question["id"], show="", conv=str(question.get("conv") or ""))
+        _current.update(question=question["id"], show="", conv=str(question.get("conv") or ""), at=time.monotonic())
     start = start or (lambda job: threading.Thread(target=job, daemon=True, name="choice-cards").start())
     start(lambda: draw(question, publish=publish))
 

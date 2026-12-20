@@ -8,8 +8,9 @@
 // Asleep he is gone: no orb, nothing polls the cursor. Waking brings him up beside the cursor, and
 // he follows it from monitor to monitor while Marcus is talking to him (listening, thinking,
 // speaking, a voice loop, dictation) or a turn of his runs, then lingers there, sleepy, for
-// lingerMs after the last of those before he fades out. The setting "follow the cursor" off puts
-// him in the bottom right corner of the cursor's monitor instead.
+// lingerMs after the last of those before he fades out. The setting "follow the cursor" off docks
+// him instead: he, his words and his cards stay in one chosen spot (place.js dockSpot, dragged or picked in
+// Settings, kept in presence-settings.json) and open toward the middle of the screen.
 // He steps aside when the pointer rests (restMs): over a fullscreen window, a video whose player
 // hid the pointer, he fades away; over anything else he glides to the bottom right corner. The
 // pointer moving brings him back beside it. Never while Marcus needs him: talking to him, a card
@@ -32,7 +33,10 @@ import Quickshell.Wayland
 import "place.js" as Place
 import "busy.js" as Busy
 import "faceuse.js" as FaceUse
+import "captions.js" as Cap
+import "roll.js" as Rolling
 import "prefs.js" as Prefs
+import "desk.js" as Desk
 
 ShellRoot {
     id: root
@@ -50,12 +54,29 @@ ShellRoot {
     property var cards: []
     property real now: Date.now() / 1000
     property var dismissed: ({})
+    property var unsent: ({})
     // A feeling after something he did, shown for a moment on his face.
     property string moment: ""
 
     // The setting: false keeps the orb in the bottom right corner of the cursor's monitor.
     // Settings in the central card flip it; it is kept in presence-settings.json.
     property bool followCursor: true
+
+    // Docked is following off: the orb, his face, his words and his cards stay in one spot and never move with the
+    // cursor. dockPlace is {screen, x, y} (prefs.js dock; x and y 0 to 1 across the room his orb has, place.js
+    // dockSpot), null for the home corner. The assistants change it through the hub (on_screen place), which
+    // says so in onscreen.json; dockAt is the hub's stamp of the last change taken in or sent.
+    readonly property bool dockMode: !root.followCursor
+    property var dockPlace: null
+    property real dockAt: 0
+    property var hubDock: null
+    readonly property var dockHere: root.dockPlace ?? Place.dockHome()
+    readonly property var dockScreen: root.dockPlace?.screen ? root.screenNamed(root.dockPlace.screen) : null
+    // What other layers reserve on the monitor he is docked on, from Hyprland: [left, top, right, bottom].
+    readonly property var dockInset: {
+        const got = Hyprland.monitorFor(follow.screen)?.lastIpcObject?.reserved;
+        return Array.isArray(got) && got.length >= 4 ? { left: got[0], top: got[1], right: got[2], bottom: got[3] } : { left: 0, top: 0, right: 0, bottom: 0 };
+    }
 
     // Replies shown with the expression cues their voice was sent, on the cards and in History. Kept
     // in presence-settings.json too.
@@ -110,7 +131,8 @@ ShellRoot {
     }
 
     function keepPrefs() {
-        settingsFile.setText(Prefs.write({ follow: root.followCursor, expressive: root.expressive, window: root.panelWindow, place: root.panelPlace }));
+        settingsFile.setText(Prefs.write({ follow: root.followCursor, expressive: root.expressive, window: root.panelWindow, place: root.panelPlace,
+            dock: root.dockPlace, dockAt: root.dockAt }));
     }
 
     function setPanelWindow(on: bool) {
@@ -145,6 +167,70 @@ ShellRoot {
 
     function setFollow(on: bool) {
         root.followCursor = on;
+        if (!on)
+            root.dockPlace = root.dockOn(root.dockHere.x, root.dockHere.y);
+        root.keepPrefs();
+        root.tellHub();
+    }
+
+    // The dock place on a monitor: the one he is docked on, else the one the orb is on now.
+    function dockOn(x: real, y: real): var {
+        return { screen: root.dockPlace?.screen ?? follow.screen?.name ?? Quickshell.screens[0]?.name ?? null, x: x, y: y };
+    }
+
+    // A pick in Settings or a drop of his hand: docked there, remembered, told to the hub.
+    function setDock(x: real, y: real) {
+        root.followCursor = false;
+        root.dockPlace = root.dockOn(x, y);
+        root.keepPrefs();
+        root.tellHub();
+    }
+
+    // The hub keeps the mode and place too, for the assistants to read and change: its answer carries the stamp.
+    // While a send is out, the hub's own echoes of what he just chose are not taken in (they can arrive in any order),
+    // and one that failed is sent again at the next word from the hub, before anything of the hub's is taken in.
+    property int dockSending: 0
+    property bool dockUnsynced: false
+
+    function tellHub() {
+        if (root.hubUrl === "")
+            return;
+        const xhr = new XMLHttpRequest();
+        root.dockSending += 1;
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            root.dockSending -= 1;
+            root.dockUnsynced = xhr.status !== 200 && root.dockSending === 0;
+            if (xhr.status !== 200)
+                return;
+            const at = root.parse(xhr.responseText, {}).at;
+            if (typeof at === "number" && at > root.dockAt) {
+                root.dockAt = at;
+                root.keepPrefs();
+            }
+        };
+        xhr.open("POST", root.hubUrl.replace(/\/$/, "") + "/v1/screen/dock");
+        xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ mode: root.followCursor ? "follow" : "dock", x: root.dockHere.x, y: root.dockHere.y }));
+    }
+
+    // A change the assistants made, as onscreen.json carries it: newer than the last one taken in or sent.
+    function judgeHubDock() {
+        if (!root.prefsKnown || root.dockSending > 0)
+            return;
+        if (root.dockUnsynced) {
+            root.tellHub();
+            return;
+        }
+        const got = Prefs.hubDock(root.hubDock, root.dockAt, root.dockPlace);
+        if (!got)
+            return;
+        root.followCursor = got.follow;
+        root.dockAt = got.at;
+        if (got.dock)
+            root.dockPlace = root.dockOn(got.dock.x, got.dock.y);
         root.keepPrefs();
     }
 
@@ -220,6 +306,213 @@ ShellRoot {
         onLoaded: root.ctrlHeld = ctrlFile.text().trim() === "1"
     }
 
+    // He works the computer by voice (voice/deskmode.py): the orb, his words, the replies beside it and the working
+    // line are all gone, and Field.qml stands in for them. What he has to read still comes as a card, at the
+    // cursor's place right then, and stays there.
+    property var desk: ({})
+    property bool controlling: false
+    readonly property bool liveMode: Desk.isLiveMode(root.desk)
+    readonly property bool faceless: root.liveMode || (root.controlling && !root.floating)
+    property var planted: null
+    property var plantedIds: []
+    property real deskNow: Date.now()
+    onDeskChanged: root.judgeDesk()
+    onAwakeChanged: root.judgeDesk()
+
+    function toggleLiveMute() {
+        const nextMuted = !(root.desk && root.desk.muted);
+        root.desk = Object.assign({}, root.desk, { muted: nextMuted });
+        if (root.testRun)
+            return;
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "http://127.0.0.1:8758/v1/ears/live/mute");
+        xhr.setRequestHeader("X-Diablo-Ears", "1");
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ toggle: true }));
+    }
+
+    function judgeDesk() {
+        root.deskNow = Date.now();
+        root.controlling = Desk.controlling(root.desk, root.deskNow / 1000, root.controlling, root.awake || cards.up);
+    }
+
+    onControllingChanged: {
+        root.planted = null;
+        root.plantedIds = [];
+        cards.refresh();
+        if (!root.controlling) {
+            lingerClock.stop();
+            // What he said in the field is in History; it does not come up beside the orb afterwards.
+            if (root.hubWords?.state === "final")
+                root.wordsDone = true;
+        }
+    }
+
+    onFacelessChanged: {
+        if (!root.faceless) {
+            follow.anchor = root.cursor;
+            follow.pin();
+        }
+    }
+
+    Timer {
+        interval: 200
+        repeat: true
+        running: root.controlling
+        onTriggered: root.judgeDesk()
+    }
+
+    FileView {
+        id: deskFile
+
+        property bool seen: false
+
+        path: root.stateDir + "/control.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: deskFile.reload()
+        onLoaded: {
+            deskFile.seen = true;
+            root.desk = root.parse(deskFile.text(), root.desk);
+        }
+    }
+
+    Field {
+        id: field
+
+        style: theme
+        shown: root.faceless
+        liveMode: root.liveMode
+        muted: !!root.desk?.muted
+        status: Desk.status(root.desk, root.living ? root.live : null, {
+            busy: !root.liveMode && (root.ears.state === "thinking" || root.busy),
+            hearing: root.liveMode && !!root.desk?.hearing
+        })
+        screen: root.screenNamed(Hyprland.focusedMonitor?.name ?? "") ?? root.cursorScreen
+        persona: root.desk?.persona ?? root.ears.persona ?? "diablo"
+        target: root.living ? Desk.target(root.live.ring) : null
+        intro: root.living ? Desk.intro(root.live.intro) : null
+        answer: Desk.answer(root.desk, root.deskNow)
+        taken: Desk.islandTakes(island.showing)
+        still: root.still
+        onToggleMute: root.toggleLiveMute()
+    }
+
+    property var live: ({})
+    readonly property bool living: root.live?.on === true && root.liveAlive && (root.desk?.held === true || root.controlling)
+    property bool liveAlive: true
+
+    FileView {
+        id: livePid
+
+        path: root.live?.on === true && root.live?.pid ? `/proc/${root.live.pid}/stat` : ""
+        printErrors: false
+        onPathChanged: root.liveAlive = true
+        onLoaded: root.liveAlive = true
+        onLoadFailed: root.liveAlive = false
+    }
+
+    Timer {
+        interval: 2000
+        repeat: true
+        running: !root.testRun && livePid.path !== ""
+        onTriggered: livePid.reload()
+    }
+
+    FileView {
+        id: liveFile
+
+        property bool seen: false
+
+        path: root.stateDir + "/live.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: liveFile.reload()
+        onLoaded: {
+            liveFile.seen = true;
+            root.live = root.parse(liveFile.text(), root.live);
+        }
+    }
+
+    Ring {
+        id: ring
+
+        readonly property var shown: root.living && root.live.ring?.box ? root.live.ring : null
+        readonly property var several: root.living ? root.live.ring?.ties ?? [] : []
+
+        onShownChanged: {
+            if (ring.shown?.box)
+                ring.screen = root.screenAt(Qt.point(ring.shown.box[0] + ring.shown.box[2] / 2, ring.shown.box[1] + ring.shown.box[3] / 2));
+            ring.ring = ring.shown;
+        }
+        onSeveralChanged: {
+            if (ring.several.length)
+                ring.screen = root.screenAt(Qt.point(ring.several[0][0], ring.several[0][1]));
+            ring.ties = ring.several;
+        }
+        screen: root.cursorScreen
+        style: theme
+        on: root.living
+        persona: root.desk?.persona ?? "diablo"
+        still: root.still
+    }
+
+    // Whether banditshell's island shows something where the field goes; without banditshell nothing is there.
+    Process {
+        id: island
+
+        property string showing: "hidden"
+
+        command: ["qs", "ipc", "-p", `${Quickshell.env("HOME")}/Projects/banditshell`, "call", "island", "status", field.screen?.name ?? ""]
+        stdout: SplitParser {
+            onRead: line => {
+                const got = /showing=(\w+)/.exec(line);
+                if (got)
+                    island.showing = got[1];
+            }
+        }
+    }
+
+    Timer {
+        interval: 700
+        repeat: true
+        triggeredOnStart: true
+        running: root.faceless && !root.testRun
+        onTriggered: island.running = true
+    }
+
+    Boxes {
+        id: boxes
+
+        where: root.drawn
+        active: !root.testRun
+    }
+
+    // Everything drawn here right now, in Hyprland's global coordinates, for screenshots without it. The central card
+    // is a page he opened to look at, so it stays in them.
+    function drawn(): var {
+        const out = [];
+        const put = (screen, x, y, w, h) => out.push([Math.round((screen?.x ?? 0) + x), Math.round((screen?.y ?? 0) + y), Math.round(w), Math.round(h)]);
+        for (const area of field.areas())
+            put(field.screen, area.x, area.y, area.w, area.h);
+        for (const area of ring.areas())
+            put(ring.screen, area.x, area.y, area.w, area.h);
+        if (follow.visible) {
+            if (group.opacity > 0.01 && !root.floating) {
+                put(follow.screen, group.x, group.y, group.width, group.height);
+                put(follow.screen, status.x, status.y, status.width, status.height);
+                put(follow.screen, needsHit.x, needsHit.y, needsHit.width, needsHit.height);
+            }
+            for (const card of cards.drawn())
+                put(follow.screen, cards.x, card.y, cards.width, card.h);
+        }
+        return out.concat(pointing.areas());
+    }
+
+    function screenNamed(name: string): var {
+        return Quickshell.screens.find(s => s.name === name) ?? null;
+    }
+
     // Awake is only what Marcus started by talking to him: a turn he is listening to, thinking
     // on or answering, a voice loop, dictation. It picks the big orb and the words beside it;
     // everything else is the small grey one, while he is up at all: "waking" comes
@@ -227,6 +520,35 @@ ShellRoot {
     // thinking in the background or a passing moment are not Marcus talking to him.
     readonly property bool awake: ["listening", "thinking", "speaking"].includes(root.ears.state ?? "asleep")
         || !!root.ears.loop || !!root.ears.dictation
+
+    // Voice activity keeps the screen from locking: talking, listening, a voice loop, dictation,
+    // or Japanese coach mode (practice cards up). The holdoff timer keeps the inhibitor on for a
+    // minute after the last voice activity, so brief pauses or switching between turns do not
+    // trigger a lock. Uses systemd-inhibit instead of Wayland IdleInhibitor because the orb window
+    // is hidden when asleep. When the inhibitor is released, a small mouse move resets hypridle's
+    // timer so it counts from now, not from when the mouse last moved.
+    readonly property bool voicePresent: root.awake || root.practising
+    readonly property bool inhibitIdle: root.voicePresent || idleHoldoff.running
+    onVoicePresentChanged: if (root.voicePresent) idleHoldoff.stop(); else idleHoldoff.restart()
+    Timer {
+        id: idleHoldoff
+        interval: 60000
+        onRunningChanged: if (!running && !root.voicePresent) idleReset.running = true
+    }
+
+    Process {
+        id: idleInhibitor
+        command: ["systemd-inhibit", "--what=idle", "--mode=block", "--who=diablo", "--why=voice activity", "cat"]
+        running: root.inhibitIdle
+    }
+
+    // A tiny mouse move when the inhibitor ends resets hypridle's timer, so it counts from now
+    // rather than from when the mouse last moved. Without this, the screen would lock immediately
+    // after a long voice session because the mouse has been still the whole time.
+    Process {
+        id: idleReset
+        command: ["ydotool", "mousemove", "-x", "0", "-y", "0"]
+    }
 
     // The hub's running turns, oldest first, as busy.py last printed them. A line comes at least
     // every ten seconds while the link holds; a feed silent for hubStaleMs counts as gone.
@@ -273,7 +595,7 @@ ShellRoot {
     // Up only while he has a reason: talked to, working, a moment, lingering after those (with
     // following on; the corner goes at once), or showing a card.
     readonly property bool up: root.active || root.moment !== "" || (root.followCursor && lingerClock.running)
-        || root.cardsUp || root.floating
+        || root.cardsUp || root.floating || root.controlling
     // The pointer has not moved for restMs: a media player hides it after about this long.
     readonly property int restMs: 2500
     property bool resting: false
@@ -297,7 +619,7 @@ ShellRoot {
     // Faded out over a fullscreen window until the pointer moves; his layer is unmapped meanwhile.
     readonly property bool tucked: root.up && root.rest === "away"
     // Where the orb is placed: the corner of the monitor, or beside the cursor.
-    readonly property bool cornered: !root.followCursor || root.rest === "corner"
+    readonly property bool cornered: !root.faceless && (root.dockMode || root.rest === "corner")
 
     function hubLine(line: string) {
         const got = root.parse(line, null);
@@ -314,6 +636,13 @@ ShellRoot {
         }
         root.hubSeen = Date.now();
         root.clock = root.hubSeen;
+        if (got.words !== undefined) {
+            if (got.words === null && !got.lost && root.hubWords)
+                root.retracted[`words-${root.hubWords.id}`] = true;
+            root.hubWords = got.words;
+            wordsClock.interval = 1000 * (got.words?.ttl_s ?? 6);
+            wordsClock.restart();
+        }
         if (got.tasks !== undefined)
             root.hubTasks = got.tasks;
         if (got.needs !== undefined)
@@ -336,12 +665,50 @@ ShellRoot {
             onRead: line => root.hubLine(line)
         }
         onExited: {
+            root.wordsLeft();
             root.hubTurns = [];
             root.hubTasks = [];
             root.hubNeeds = [];
             if (!root.testRun)
                 feedAgain.restart();
         }
+    }
+
+    property var hubWords: null
+    property string wordsId: ""
+    property real wordsAt: 0
+    property bool wordsDone: false
+    onHubWordsChanged: {
+        const id = root.hubWords?.id ?? "";
+        if (id !== "" && id !== root.wordsId) {
+            root.wordsId = id;
+            root.wordsAt = Date.now() / 1000;
+        }
+        root.wordsDone = false;
+    }
+
+    // What he said stands for as long as anything comes of it: the thinking, the reply and its card. A
+    // practice card keeps it until he says the next thing.
+    readonly property bool wordsHeld: root.active || root.answers.some(c => c.kind === "reply" && (c.at ?? 0) >= root.wordsAt)
+
+    // Nothing more is heard of words that were still coming: they stay as they are.
+    function wordsLeft() {
+        if (root.hubWords && root.hubWords.state !== "final")
+            root.hubWords = Object.assign({}, root.hubWords, { state: "final" });
+    }
+
+    Timer {
+        id: wordsStand
+
+        interval: 8000
+        running: root.hubWords?.state === "final" && !root.wordsHeld && !root.wordsDone
+        onTriggered: root.wordsDone = true
+    }
+
+    Timer {
+        id: wordsClock
+
+        onTriggered: root.wordsLeft()
     }
 
     Timer {
@@ -477,12 +844,41 @@ ShellRoot {
     // A card whose command runs stays up, also once its file entry is gone or the central card closed.
     readonly property var allCards: root.callCard.concat(root.cards).concat(cardCommands.cards().filter(k => cardCommands.holds(k.id, root.now) && !root.cards.some(c => c?.id === k.id)))
     readonly property string shownBig: Prefs.shownBig(root.panelMode, root.panelState.view ?? "settings", root.panelState.card)
-    readonly property var shown: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
+    readonly property var answers: root.allCards.filter(c => root.alive(c) && !root.waitingForVoice(c) && c.id !== root.shownBig)
+    readonly property var wordsCard: {
+        if (root.faceless)
+            return null;
+        const card = root.wordsDone ? null : Cap.mine(root.hubWords, root.wordsAt);
+        if (root.hubWords?.section === "practice" && root.answers.some(c => c.kind === "practice"))
+            return null;
+        const here = root.active || root.moment !== "" || (root.followCursor && lingerClock.running) || root.floating || root.answers.length > 0
+            || root.wordsShown === root.hubWords?.id;
+        return card && here && !root.inHistory && !root.wasPutAway(card) ? card : null;
+    }
+    property string wordsShown: ""
+    onWordsCardChanged: if (root.wordsCard)
+        Qt.callLater(() => root.wordsShown = root.hubWords?.id ?? "")
+    readonly property var shown: root.faceless ? Desk.cards(root.answers, root.hubNeeds.filter(n => `${n.id}` !== pointing.question && !(`need-${n.id}` in root.dismissed)), root.desk?.since ?? 0, root.now, root.liveMode)
+        : Cap.among(root.answers, root.wordsCard)
+    // A card up in the field's mode waits for his pick: only then does it take the pointer.
+    readonly property bool asked: root.faceless && root.shown.some(c => Desk.waits(c))
+    onShownChanged: {
+        if (root.faceless) {
+            if (Desk.moves(root.plantedIds, root.shown)) {
+                root.planted = root.cursor;
+                follow.snap();
+            }
+            root.plantedIds = root.shown.map(c => c.id);
+        }
+    }
     readonly property bool cardsLive: root.allCards.some(c => root.alive(c))
 
     // Cards the hub took down, {id: when} from presence.json: gone whatever their command does.
     property var dropped: ({})
-    onDroppedChanged: Object.keys(root.dropped).forEach(id => cardCommands.forget(id, root.dropped[id]))
+    onDroppedChanged: {
+        Object.keys(root.dropped).forEach(id => cardCommands.forget(id, root.dropped[id]));
+        cards.refresh();
+    }
 
     function takenDown(c: var): bool {
         return c.id in root.dropped && root.dropped[c.id] >= (c.at ?? 0);
@@ -491,7 +887,7 @@ ShellRoot {
     // A card put away by a click or its close button, kept by when it was shown: the same id
     // shown again later comes up as usual.
     function putAway(id: string) {
-        const c = root.allCards.find(k => k?.id === id);
+        const c = root.wordsCard?.id === id ? root.wordsCard : root.allCards.concat(root.shown).find(k => k?.id === id);
         const next = Object.assign({}, root.dismissed);
         next[id] = c?.at ?? root.now;
         root.dismissed = next;
@@ -504,10 +900,11 @@ ShellRoot {
     // An answer on a card that carries a question (a due reminder): the card goes at once, and comes
     // back when the hub did not take the answer, unless the question is settled already.
     function answerCard(id: string, index: int) {
-        const c = root.allCards.find(k => k?.id === id);
+        const c = root.allCards.concat(root.shown).find(k => k?.id === id);
         if (!c?.question || root.hubUrl === "" || root.wasPutAway(c))
             return;
         root.putAway(id);
+        root.markUnsent(id, false);
         const xhr = new XMLHttpRequest();
         xhr.onreadystatechange = () => {
             if (xhr.readyState !== XMLHttpRequest.DONE || (xhr.status >= 200 && xhr.status < 300))
@@ -518,11 +915,21 @@ ShellRoot {
             const next = Object.assign({}, root.dismissed);
             delete next[id];
             root.dismissed = next;
+            root.markUnsent(id, true);
         };
         xhr.open("POST", `${root.hubUrl.replace(/\/$/, "")}/v1/questions/${encodeURIComponent(c.question)}/answer`);
         xhr.setRequestHeader("X-Diablo-Token", root.hubToken);
         xhr.setRequestHeader("Content-Type", "application/json");
         xhr.send(JSON.stringify({ choices: [index], source: "desktop" }));
+    }
+
+    function markUnsent(id: string, failed: bool) {
+        const next = Object.assign({}, root.unsent);
+        if (failed)
+            next[id] = true;
+        else
+            delete next[id];
+        root.unsent = next;
     }
 
     // Putting a card with a question away is an answer too, the one it names as dismiss.
@@ -569,52 +976,43 @@ ShellRoot {
         return root.cards.find(c => c && c.id === card.id) ?? card;
     }
 
-    // The cards on screen, kept by id: `shown` is a new array on every clock tick, and a
-    // Repeater over it would rebuild every card each time, restarting a playing video.
-    ListModel {
-        id: cardModel
-    }
-
-    onShownChanged: {
-        const ids = root.shown.map(c => c.id);
-        for (let i = cardModel.count - 1; i >= 0; i--) {
-            if (!ids.includes(cardModel.get(i).cid))
-                cardModel.remove(i);
-        }
-        const have = [];
-        for (let i = 0; i < cardModel.count; i++)
-            have.push(cardModel.get(i).cid);
-        for (const c of root.shown) {
-            const json = JSON.stringify(c);
-            const at = have.indexOf(c.id);
-            if (at < 0)
-                cardModel.append({ cid: c.id, json: json });
-            else if (cardModel.get(at).json !== json)
-                cardModel.setProperty(at, "json", json);
-        }
-        for (let i = 0; i < root.shown.length; i++) {
-            let at = -1;
-            for (let j = i; j < cardModel.count; j++) {
-                if (cardModel.get(j).cid === root.shown[i].id) {
-                    at = j;
-                    break;
-                }
-            }
-            if (at > i)
-                cardModel.move(at, i, 1);
-        }
-    }
-
     // The orb's geometry beside the cursor.
     readonly property real orbGap: 26
     readonly property real orbEdge: 12
     readonly property real orbHeight: 100
     // Between his disc and the cards beside it.
     readonly property real cardGap: 12
-    // How far below his middle the cards start: level with it, or under the pill when it shows.
-    readonly property real cardClear: group.sideHeight > 0 ? group.sideHeight / 2 + root.cardGap : 0
 
-    readonly property bool cardsUp: root.shown.length > 0
+    readonly property bool cardsUp: root.shown.length > 0 || cards.up
+    readonly property bool talking: ["listening", "thinking", "speaking"].includes(root.ears.state ?? "asleep")
+        && !(root.ears.loop && root.ears.state === "listening")
+
+    property var away: ({})
+    onAwayChanged: cards.refresh()
+
+    property var retracted: ({})
+    readonly property bool practising: root.answers.some(c => c.kind === "practice")
+    onPractisingChanged: cards.refresh()
+    readonly property bool inHistory: root.floating && (root.panelState.view ?? "settings") === "history"
+    onInHistoryChanged: cards.refresh()
+
+    function gone(c: var): bool {
+        return root.faceless || root.wasPutAway(c) || root.takenDown(c) || c.id === root.shownBig || Rolling.sentAway(c, root.away, root.shown.some(k => k.id === c.id))
+            || (c.kind === "words" && (root.retracted[c.id] === true || (c.section === "practice" && root.practising)));
+    }
+
+    property bool still: false
+    onTalkingChanged: if (root.talking && !cards.up) motion.running = true
+
+    Process {
+        id: motion
+
+        command: ["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => root.still = line.trim() === "false"
+        }
+    }
 
     function parse(text: string, fallback: var): var {
         try {
@@ -671,6 +1069,19 @@ ShellRoot {
         id: web
 
         property string sent: ""
+        // The spot it is drawn over, which the card there cuts out of itself and leaves open to
+        // the pointer, since the view sits on the layer under the orb's.
+        property var covering: null
+
+        function cover(item: var) {
+            if (web.covering === item)
+                return;
+            if (web.covering)
+                web.covering.covered = false;
+            web.covering = item;
+            if (item)
+                item.covered = true;
+        }
 
         function put(t: var) {
             let msg = { page: "" };
@@ -680,6 +1091,8 @@ ShellRoot {
                     monitor: t.monitor };
             }
             const line = JSON.stringify(msg);
+            if (line === web.sent && msg.page !== "")
+                web.cover(t.item);
             if (line === web.sent || (msg.page === "" && web.sent === ""))
                 return;
             // Started on this tick, written on the next one, once it reads its stdin.
@@ -690,11 +1103,15 @@ ShellRoot {
             if (web.running)
                 web.write(line + "\n");
             web.sent = msg.page === "" ? "" : line;
+            web.cover(msg.page === "" ? null : t.item);
         }
 
         command: ["env", "LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so", "python3", Quickshell.shellPath("webcard.py")]
         stdinEnabled: true
-        onExited: web.sent = ""
+        onExited: {
+            web.sent = "";
+            web.cover(null);
+        }
     }
 
     WebPage {
@@ -719,20 +1136,23 @@ ShellRoot {
 
     // The newest card beside him with a page.
     function smallTarget(): var {
-        if (!follow.visible || !cards.showing || grow.xScale < 0.999 || cardColumn.scale < 0.999)
-            return null;
-        for (let i = cardColumn.children.length - 1; i >= 0; i--) {
-            const c = cardColumn.children[i];
-            if (c && c.page && c.visible && c.scale > 0.999)
-                return { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" };
-        }
-        return null;
+        const c = follow.visible ? cards.pageCard() : null;
+        return c ? { page: c.page, item: c.pageSlot, x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
     }
 
-    function sendWeb() {
-        webview.put(root.bigPage ? root.bigTarget() : root.smallTarget());
-        webBeside.put(root.bigPage ? root.smallTarget() : null);
+    // A covered spot is cut out of the orb's input too, except the central card's own window.
+    function inLayer(item: var): var {
+        return item && panel.windowed && item === panel.pageArea ? null : item;
     }
+
+    // A fullscreen window is above the view's layer, so a floating card's page is not put up then.
+    function sendWeb() {
+        const hidden = root.fullscreenHere && !root.windowOpen;
+        webview.put(hidden ? null : root.bigPage ? root.bigTarget() : root.smallTarget());
+        webBeside.put(hidden ? null : root.bigPage ? root.smallTarget() : null);
+    }
+
+    onFullscreenHereChanged: root.sendWeb()
 
     // The name of the special workspace open on a monitor, "" for none.
     function specialOn(monitor: var): string {
@@ -839,7 +1259,13 @@ ShellRoot {
         }
     }
 
-    // How long and how often each eye look, mouth shape and whole-mood face has been on screen,
+    Heads {
+        id: heads
+
+        facesDir: `${Quickshell.shellDir}/../assets/faces`
+    }
+
+    // How long and how often each eye look, mouth shape, drawing of their own heads and whole-mood face has been on screen,
     // per persona: the orb's tally, added to face-usage.json every minute. `diablo-ears faces` reads it.
     property var faceUsage: null
 
@@ -879,9 +1305,17 @@ ShellRoot {
             root.expressive = kept.expressive;
             root.panelWindow = kept.window;
             root.panelPlace = kept.place;
+            root.dockPlace = kept.dock;
+            root.dockAt = kept.dockAt;
+            if (!kept.follow && root.dockPlace && !root.dockPlace.screen)
+                root.dockPlace = root.dockOn(root.dockPlace.x, root.dockPlace.y);
             root.prefsKnown = true;
+            root.judgeHubDock();
         }
-        onLoadFailed: root.prefsKnown = true
+        onLoadFailed: {
+            root.prefsKnown = true;
+            root.judgeHubDock();
+        }
     }
 
     FileView {
@@ -899,6 +1333,7 @@ ShellRoot {
             const got = root.parse(presenceFile.text(), { cards: [] });
             root.cards = (got.cards ?? []).filter(c => !c?.message);
             root.dropped = got.dropped ?? {};
+            root.away = got.away ?? {};
         }
     }
 
@@ -913,13 +1348,16 @@ ShellRoot {
         onFileChanged: onscreenFile.reload()
         onLoaded: {
             onscreenFile.seen = true;
-            root.labelled = root.parse(onscreenFile.text(), { indicator: false }).indicator === true;
+            const kept = root.parse(onscreenFile.text(), { indicator: false });
+            root.labelled = kept.indicator === true;
+            root.hubDock = kept.dock ?? null;
+            root.judgeHubDock();
         }
     }
 
     // A state file that is not there when the shell starts gets no watch, so on a fresh box the
     // ears' first state, a card or the central card would never be read. Ask again until each loads.
-    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile]
+    readonly property var stateFiles: [earsFile, mouthFile, lipsyncFile, panelFile, settingsFile, presenceFile, onscreenFile, deskFile, liveFile]
 
     Timer {
         interval: 2000
@@ -937,7 +1375,7 @@ ShellRoot {
         repeat: true
         running: root.cardsLive
         onTriggered: {
-            if (!cardArea.containsMouse || root.shown.length === 0)
+            if (!cards.hovered || root.shown.length === 0)
                 root.now = Date.now() / 1000;
         }
     }
@@ -1006,7 +1444,7 @@ ShellRoot {
     // the pointer; held still with Control, 30 times a second. The corner only needs the monitor
     // and asks twice a second. Stepped aside, ten times a second notices the pointer moving again.
     Timer {
-        interval: !root.up || root.tucked ? 100 : !root.followCursor ? (pointing.wantsCursor ? 100 : 500) : root.rest !== "follow" ? 100 : root.frozen ? 33 : 8
+        interval: root.faceless ? 33 : !root.up || root.tucked ? 100 : !root.followCursor ? (pointing.wantsCursor ? 100 : 500) : root.rest !== "follow" ? 100 : root.frozen ? 33 : 8
         repeat: true
         triggeredOnStart: true
         running: root.up || pointing.wantsCursor
@@ -1031,6 +1469,47 @@ ShellRoot {
         hubToken: root.hubToken
     }
 
+    // The practice session as the hub sees it, for the practice card, and the player of his takes and the target.
+    Coach {
+        id: coach
+
+        hubUrl: root.hubUrl
+        hubToken: root.hubToken
+        player: (urls, token) => {
+            coachSound.next = { urls: urls, token: token };
+            if (coachSound.running)
+                coachSound.running = false;
+            else
+                coachSound.start();
+        }
+    }
+
+    // Fetches each wav from the hub (the token stays out of the command line), then plays them one after another.
+    // A new play stops the one before: its sh catches TERM and stops the curl or pw-play it waits on, and the new one
+    // starts once the old has exited, in a folder of its own so it never reads the old one's half-written wav.
+    Process {
+        id: coachSound
+
+        property var next: null
+        readonly property string script: 'dir="$1/$$"; shift; mkdir -p "$dir" || exit 1; '
+            + 'trap \'[ -n "$child" ] && kill "$child" 2>/dev/null; rm -rf "$dir"; exit 143\' TERM; '
+            + 'n=0; for url; do n=$((n + 1)); curl -sf --max-time 10 -H "X-Diablo-Token: $DIABLO_COACH_TOKEN" -o "$dir/$n.wav" "$url" & child=$!; wait "$child" || { rm -rf "$dir"; exit 1; }; done; '
+            + 'i=1; while [ "$i" -le "$n" ]; do pw-play "$dir/$i.wav" & child=$!; wait "$child"; i=$((i + 1)); done; rm -rf "$dir"'
+
+        function start() {
+            const one = coachSound.next;
+            coachSound.next = null;
+            if (!one)
+                return;
+            coachSound.environment = { DIABLO_COACH_TOKEN: one.token };
+            coachSound.command = ["sh", "-c", coachSound.script, "coach", `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/diablo-coach`].concat(one.urls);
+            coachSound.running = true;
+        }
+
+        onRunningChanged: if (!coachSound.running)
+            coachSound.start()
+    }
+
     Pointing {
         id: pointing
 
@@ -1038,6 +1517,7 @@ ShellRoot {
         style: theme
         labelled: root.labelled
         cursor: root.cursor
+        passing: boxes.passing
         hubUrl: root.hubUrl
         hubToken: root.hubToken
         locateOrb: function () {
@@ -1058,8 +1538,8 @@ ShellRoot {
 
         // Where he left the central card while it floats, else the monitor the cursor is on.
         readonly property var kept: root.floating && root.panelPlace ? (Quickshell.screens.find(s => s.name === root.panelPlace.screen) ?? null) : null
-        screen: follow.kept ?? root.screenAt(follow.anchor)
-        visible: group.shown || group.opacity > 0.01
+        screen: follow.kept ?? (root.dockMode && !root.faceless ? root.dockScreen ?? root.screenAt(follow.anchor) : root.screenAt(follow.anchor))
+        visible: group.shown || group.opacity > 0.01 || (root.faceless && root.cardsUp)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -1070,10 +1550,24 @@ ShellRoot {
         // clicked. With the central card
         // open the whole screen takes it, so a click outside closes it.
         mask: Region {
-            item: root.floating ? outside : root.reachable ? cards : null
+            item: boxes.passing ? null : root.floating ? outside : root.reachable || root.asked ? cardsHit : null
 
             Region {
-                item: root.reachable ? needsHit : null
+                item: root.reachable && !boxes.passing ? needsHit : null
+            }
+
+            Region {
+                item: root.dockMode && !root.faceless && !root.floating && !boxes.passing && group.shown ? dockHit : null
+            }
+
+            Region {
+                item: root.inLayer(webview.covering)
+                intersection: Intersection.Subtract
+            }
+
+            Region {
+                item: root.inLayer(webBeside.covering)
+                intersection: Intersection.Subtract
             }
         }
 
@@ -1091,35 +1585,46 @@ ShellRoot {
         readonly property real edge: root.orbEdge
         readonly property real localX: follow.anchor.x - (follow.screen?.x ?? 0)
         readonly property real localY: follow.anchor.y - (follow.screen?.y ?? 0)
-        // His disc's width when awake. Smaller states only shrink him in place, so he and his
+        // How wide he is when awake, his hair or Milim's. Smaller states only shrink him in place, so he and his
         // cards are laid out for this one size and never move as he wakes or dozes.
-        readonly property real disc: 56 * 1.35
+        readonly property real disc: orb.reach * 1.35
+        // His place in the central card's bar, a little lower for a head taller than the disc.
+        readonly property real panelTop: 4 + (orb.reach - 56) * 0.25
         // How far he and his cards reach past the cursor: the cards hang beside his face, from
         // its middle down.
         readonly property real reachW: Math.max(follow.disc / 2 - orbBox.width / 2 + group.width,
-            cards.showing ? follow.disc + root.cardGap + cards.width : 0)
-        readonly property real reachH: group.height + (cards.showing ? Math.max(0, root.cardClear + cards.height - group.height / 2) : 0)
+            cards.up ? follow.disc + root.cardGap + cards.width : 0)
+        readonly property real reachH: group.height + (cards.up ? Math.max(0, cards.newestHeight - group.height / 2) : 0)
         readonly property var spot: Place.orbSpot({ x: follow.localX, y: follow.localY }, { w: group.width, h: group.height },
             orbBox.width, follow.disc, follow.gap, { x: follow.flipX, y: follow.flipY })
-        readonly property bool flipX: root.followCursor && follow.localX + follow.reachW > follow.width - follow.edge
-        readonly property bool flipY: root.followCursor && follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
+        readonly property var answer: Place.answerSpot({ x: follow.localX, y: follow.localY }, cards.width, follow.size, follow.edge)
+        readonly property bool flipX: root.dockMode ? !root.faceless && follow.dockSide.x
+            : follow.localX + follow.reachW > follow.width - follow.edge
+        readonly property bool flipY: root.dockMode ? !root.faceless && follow.dockSide.y
+            : follow.localY + follow.gap + follow.reachH > follow.height - follow.edge
+        // Docked: the place under his hand while he drags the orb, else the one kept. The cards open toward the
+        // middle of the screen, the half he is not in.
+        property var dockHeld: null
+        readonly property var dockNow: follow.dockHeld ?? root.dockHere
+        readonly property var dockSide: Place.dockSide(follow.dockNow)
+        readonly property var dockSpot: Place.dockSpot(follow.dockNow, { w: group.width, h: group.height }, follow.size, follow.edge, root.dockInset)
         readonly property var size: ({ w: follow.width, h: follow.height })
         // The central card, where he left it or in the middle, and under his hand while he drags it.
         property var held: null
         readonly property var panelHome: Place.panelRect(follow.size, follow.edge, panel.want, root.panelPlace)
         readonly property var panelSpot: follow.held ? Object.assign({}, follow.panelHome, follow.held) : follow.panelHome
         // It steps aside while his words are up and neither side of it has room for them.
-        property real aside: !follow.held && root.floating && cards.showing
+        property real aside: !follow.held && root.floating && cards.up
             ? Place.makeRoom(follow.panelHome, follow.size, follow.edge, root.cardGap).x - follow.panelHome.x : 0
 
         Behavior on aside { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         // He sits in the card's corner: once there he moves with it, in the same frame.
         property bool docked: false
         readonly property real targetX: root.floating ? panel.x + 18 : Math.max(follow.edge, Math.min(follow.width - group.width - follow.edge,
-            root.cornered ? follow.width - group.width - 22
+            root.dockMode ? follow.dockSpot.x : root.cornered ? follow.width - group.width - 22
             : follow.spot.x))
-        readonly property real targetY: root.floating ? panel.y + 4 : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
-            root.cornered ? follow.height - group.height - 22
+        readonly property real targetY: root.floating ? panel.y + follow.panelTop : Math.max(follow.edge, Math.min(follow.height - group.height - follow.edge,
+            root.dockMode ? follow.dockSpot.y : root.cornered ? follow.height - group.height - 22
             : follow.spot.y))
 
         property bool ready: false
@@ -1134,12 +1639,12 @@ ShellRoot {
         function snap() {
             if (!follow.ready)
                 return;
-            follow.anchor = root.cursor;
+            follow.anchor = root.faceless && root.planted ? root.planted : root.cursor;
             group.x = follow.targetX;
             group.y = follow.targetY;
             follow.docked = root.floating;
             cards.x = cards.spot.x;
-            cards.y = cards.spot.y;
+            cards.faceY = cards.spotY;
         }
 
         Connections {
@@ -1174,7 +1679,7 @@ ShellRoot {
         // anchor moves with it and he and his cards are put there in the same tick, not a frame
         // later.
         function chase() {
-            if (root.floating || root.frozen)
+            if (root.floating || root.frozen || root.faceless)
                 return;
             follow.anchor = root.cursor;
             follow.pin();
@@ -1183,14 +1688,26 @@ ShellRoot {
         // Beside the cursor there is no glide: the orb and the cards go straight to their spots.
         readonly property bool locked: !root.floating && !root.cornered
 
+        // Straight to the target, as while the orb is dragged: no glide.
+        function put() {
+            group.x = follow.targetX;
+            group.y = follow.targetY;
+            if (cards.up) {
+                cards.x = cards.spot.x;
+                cards.faceY = cards.spotY;
+            }
+            if (root.webUp)
+                root.sendWeb();
+        }
+
         function pin() {
             if (!(follow.locked || follow.docked) || !follow.visible)
                 return;
             group.x = follow.targetX;
             group.y = follow.targetY;
-            if (cards.showing) {
+            if (cards.up) {
                 cards.x = cards.spot.x;
-                cards.y = cards.spot.y;
+                cards.faceY = cards.spotY;
             }
             if (root.webUp)
                 root.sendWeb();
@@ -1224,11 +1741,7 @@ ShellRoot {
             }
         }
 
-        // Anything that moves a spot without the cursor moving (a card added, the pill growing,
-        // the monitor's size) is caught up on the next frame. The only glides are stepping aside
-        // to the corner, an unhurried drift, and moving into and out of the central card. A card
-        // on its way out stays put.
-        readonly property bool cardsAway: cards.showing && (Math.abs(cards.x - cards.spot.x) > 0.5 || Math.abs(cards.y - cards.spot.y) > 0.5)
+        readonly property bool cardsAway: cards.up && (Math.abs(cards.x - cards.spot.x) > 0.5 || Math.abs(cards.faceY - cards.spotY) > 0.5)
 
         FrameAnimation {
             running: follow.visible && (Math.abs(group.x - follow.targetX) > 0.5 || Math.abs(group.y - follow.targetY) > 0.5 || follow.cardsAway)
@@ -1242,9 +1755,9 @@ ShellRoot {
                 group.y += (follow.targetY - group.y) * k;
                 if (root.floating && Math.abs(group.x - follow.targetX) <= 1 && Math.abs(group.y - follow.targetY) <= 1)
                     follow.docked = true;
-                if (cards.showing) {
+                if (cards.up) {
                     cards.x = cards.spot.x;
-                    cards.y = cards.spot.y;
+                    cards.faceY = cards.spotY;
                 }
                 if (root.webUp)
                     root.sendWeb();
@@ -1254,12 +1767,9 @@ ShellRoot {
         Item {
             id: group
 
-            // The pill and the live line under it, on the orb's far side from the cursor.
-            readonly property real sideWidth: Math.max(pill.visible ? pill.width : 0, liveLine.visible ? liveLine.width : 0)
-            readonly property real sideHeight: (pill.visible ? pill.height : 0) + (liveLine.visible ? (pill.visible ? 4 : 0) + liveLine.height : 0)
-            width: orbBox.width + (group.sideWidth > 0 ? 8 + group.sideWidth : 0)
+            width: orbBox.width
             height: orbBox.height
-            readonly property bool shown: root.up && !root.tucked
+            readonly property bool shown: root.up && !root.tucked && !root.faceless
 
             opacity: 0
             scale: root.up ? 1 : 0.6
@@ -1282,20 +1792,17 @@ ShellRoot {
             }
             Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutBack } }
 
-            // The orb sits nearest the cursor, its words on the far side.
             Item {
                 id: orbBox
 
-                x: follow.flipX ? group.width - width : 0
-                // One size in every state: dozing only scales the orb down around its centre.
-                width: 100
+                width: 100 + (orb.reach - 56) * 1.2
                 height: root.orbHeight
 
                 Orb {
                     id: orb
 
                     anchors.centerIn: parent
-                    scale: root.awake ? 1.35 : 0.9
+                    scale: root.awake || orb.lingering ? 1.35 : 0.9
                     visible: follow.visible
                     style: theme
                     mood: root.awake ? (root.ears.state ?? "asleep") : "asleep"
@@ -1307,11 +1814,13 @@ ShellRoot {
                     hovered: needsYou.hovered
                     presenting: (root.cardsUp || root.floating) && !root.awake && !root.busy
                     // He looks at the card he holds out: which side of him its middle is on.
-                    cardSide: !cards.showing ? "" : (cards.x + cards.width / 2 < group.x + orbBox.x + orbBox.width / 2 ? "left" : "right")
+                    cardSide: !cards.up ? "" : (cards.x + cards.width / 2 < group.x + orbBox.x + orbBox.width / 2 ? "left" : "right")
                     moment: root.moment
                     mouthTrack: root.mouthTrack
                     mouthDelay: root.mouthDelayMs / 1000
                     facesDir: `${Quickshell.shellDir}/../assets/faces`
+                    heads: heads.all
+                    felt: root.ears.feeling ?? null
 
                     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
@@ -1325,97 +1834,48 @@ ShellRoot {
                 }
             }
 
-            // What he is doing, in words, so the colours never need learning.
-            Rectangle {
-                id: pill
+            // Docked, the orb is dragged by his disc to any spot: the place under the hand is kept on drop.
+            Item {
+                id: dockGrip
 
-                // Words only while he is doing something; holding out a card says it already.
-                visible: (root.awake || root.busy || root.moment !== "") && !root.floating
-                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: (orbBox.height - group.sideHeight) / 2
-                width: label.implicitWidth + 24 + (dots.visible ? dots.width + 6 : 0)
-                height: 30
-                radius: 15
-                color: Qt.rgba(0.06, 0.07, 0.08, 0.92)
-                border.width: 1
-                border.color: Qt.rgba(orb.hue.r, orb.hue.g, orb.hue.b, 0.6)
+                x: orbBox.x + (orbBox.width - follow.disc) / 2
+                y: orbBox.y + (orbBox.height - follow.disc) / 2
+                width: follow.disc
+                height: follow.disc
+                z: 2
+                readonly property bool grabbable: root.dockMode && !root.faceless && !root.floating && group.shown
 
-                Behavior on border.color { ColorAnimation { duration: 200 } }
-
-                // Busy: thinking, a tool step, an answer held back, until the turn is over.
-                readonly property bool working: root.moment === "" && !orb.dictating
-                    && (orb.mood === "thinking" || (orb.mood !== "speaking" && orb.mood !== "listening" && orb.thinkingBehind))
-
-                Text {
-                    id: label
-
-                    x: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: theme.text
-                    font.family: theme.family
-                    font.pixelSize: theme.normal
-                    textFormat: Text.StyledText
-                    // Who is on first, in her or his colour, then what he is doing.
-                    readonly property string who: orb.persona === "milim" ? "Milim" : "Diablo"
-                    text: `<b><font color="${orb.hornHue}">${label.who}</font></b><font color="${theme.faint}"> · </font>${label.doing.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`
-                    readonly property string doing: root.moment !== "" ? root.moment
-                        : orb.dictating ? "dictating"
-                        : orb.mood === "thinking" && root.ears.step ? root.ears.step
-                        : orb.mood === "thinking" ? "thinking"
-                        : orb.control && (orb.mood === "listening" || orb.mood === "asleep") && !root.busy ? "speech control"
-                        : orb.mood === "asleep" && orb.thinkingBehind ? "working"
-                        : orb.mood === "waking" ? "listening"
-                        : orb.mood
+                HoverHandler {
+                    enabled: dockGrip.grabbable
+                    cursorShape: dockDrag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 }
 
-                // Three dots that take turns, so a long step never looks like a stall.
-                Row {
-                    id: dots
+                DragHandler {
+                    id: dockDrag
 
-                    property int lit: 0
+                    property point from: Qt.point(0, 0)
 
-                    x: label.x + label.implicitWidth + 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3
-                    visible: pill.working
-
-                    Repeater {
-                        model: 3
-
-                        Rectangle {
-                            required property int index
-
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: orb.hue
-                            opacity: dots.lit === index ? 1 : 0.3
-
-                            Behavior on opacity { NumberAnimation { duration: 160 } }
+                    target: null
+                    enabled: dockGrip.grabbable
+                    onActiveChanged: {
+                        if (dockDrag.active) {
+                            dockDrag.from = Qt.point(group.x, group.y);
+                            follow.dockHeld = follow.dockNow;
+                        } else if (follow.dockHeld) {
+                            const at = follow.dockHeld;
+                            follow.dockHeld = null;
+                            if (Math.abs(at.x - root.dockHere.x) > 0.0005 || Math.abs(at.y - root.dockHere.y) > 0.0005)
+                                root.setDock(at.x, at.y);
                         }
                     }
-
-                    Timer {
-                        interval: 320
-                        repeat: true
-                        running: dots.visible && follow.visible
-                        onTriggered: dots.lit = (dots.lit + 1) % 3
+                    onTranslationChanged: {
+                        if (!dockDrag.active)
+                            return;
+                        follow.dockHeld = Place.dockPlace({ x: dockDrag.from.x + dockDrag.translation.x, y: dockDrag.from.y + dockDrag.translation.y },
+                            { w: group.width, h: group.height }, follow.size, follow.edge, root.dockInset);
+                        follow.put();
                     }
                 }
-            }
-
-            // What he is doing now and for how long, or the receipt when Marcus spoke mid-turn.
-            LiveLine {
-                id: liveLine
-
-                style: theme
-                words: root.words
-                turns: root.hubTurns
-                live: root.hubLive
-                heard: root.hubHeard
-                visible: liveLine.text !== "" && !root.floating
-                x: follow.flipX ? group.sideWidth - width : orbBox.width + 8
-                y: pill.visible ? pill.y + pill.height + 4 : (orbBox.height - height) / 2
             }
 
             // The count of what waits on Marcus, on his disc; hovering it lists the asks.
@@ -1431,8 +1891,41 @@ ShellRoot {
                 orbX: orbBox.x
                 orbWidth: orbBox.width
                 orbHeight: orbBox.height
-                discSize: (orb.awake || orb.hovered ? 56 : 46) * orb.scale
+                discSize: orb.reach * (orb.lit ? 1 : 46 / 56) * orb.scale
             }
+        }
+
+        Status {
+            id: status
+
+            readonly property var spot: Place.statusSpot({ cx: group.x + orbBox.width / 2, cy: group.y + orbBox.height / 2, r: orb.reach * orb.scale / 2 },
+                { w: status.width, h: status.height }, follow.size, follow.edge, 4, follow.flipY)
+
+            x: status.spot.x
+            y: status.spot.y
+            z: -0.25
+            opacity: group.opacity
+            visible: follow.visible
+            style: theme
+            face: orb
+            words: root.words
+            turns: root.hubTurns
+            live: root.hubLive
+            heard: root.hubHeard
+            moment: root.moment
+            step: root.ears.step ?? ""
+            hidden: root.floating || root.faceless
+            most: Place.statusWidth(follow.disc, root.cardGap)
+        }
+
+        // Where the docked orb takes the pointer, so it can be dragged: his disc and nothing else of him.
+        Item {
+            id: dockHit
+
+            x: group.x + dockGrip.x
+            y: group.y + dockGrip.y
+            width: dockGrip.grabbable ? dockGrip.width : 0
+            height: dockGrip.grabbable ? dockGrip.height : 0
         }
 
         // Where the Needs you count and its list take the pointer, in the layer's own space: the
@@ -1481,6 +1974,7 @@ ShellRoot {
 
             parent: root.panelWindow ? tileHome : floatHome
             windowed: root.panelTiled
+            orbEnd: 136 + orb.reach - 56
             x: root.panelWindow ? 0 : panel.spot.x + (follow.held ? 0 : follow.aside)
             y: root.panelWindow ? 0 : panel.spot.y
             width: root.panelWindow ? tileHome.width : panel.spot.w
@@ -1546,9 +2040,12 @@ ShellRoot {
             base: Place.panelRect({ w: follow.width, h: follow.height }, follow.edge)
             room: Place.panelRoom({ w: follow.width, h: follow.height }, follow.edge)
             onItemToggled: (section, item, done) => root.tick(section, item, done)
+            onOpenWhole: whole => root.setPanel({ open: true, view: "now", card: whole, page: "" })
             page: root.panelState.page ?? ""
             pageAt: root.panelState.page_at ?? 0
             followCursor: root.followCursor
+            dockPlace: root.dockHere
+            onDockPicked: (x, y) => root.setDock(x, y)
             labelled: root.labelled
             onLabelToggled: on => root.setLabelled(on)
             earsUrl: Quickshell.env("DIABLO_EARS_URL") || "http://127.0.0.1:8758"
@@ -1556,6 +2053,7 @@ ShellRoot {
             hubUrl: root.hubUrl
             hubToken: root.hubToken
             readings: furigana
+            spokenWords: root.hubWords
             tasks: root.hubTasks
             hubLoad: root.hubLoad
             focus: root.panelOpen
@@ -1601,124 +2099,72 @@ ShellRoot {
             }
         }
 
-        // The cards, grown out of the orb: their spot is worked out by Place.cardRect from where
-        // the orb is now, on his far side from the cursor, and they scale up from the point
-        // nearest him.
-        Item {
+        Roll {
             id: cards
 
             // Behind him, so a card swinging round to his other side passes behind the orb.
             z: -0.5
 
             // Beside the central card while it floats, on its left when there is room (Place.bubbleSide).
-            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth)
-            readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, Math.max(1, cardColumn.implicitHeight),
-                    panel.y + 4 + orbBox.height / 2, follow.size, follow.edge, root.cardGap)
-                : Place.cardRect({ cx: group.x + orbBox.x + orbBox.width / 2, cy: group.y + orbBox.height / 2,
-                    r: follow.disc / 2, side: group.sideHeight / 2 },
-                { w: cards.width, h: Math.max(1, cardColumn.implicitHeight) }, follow.size,
-                follow.edge, root.cardGap, { x: follow.flipX, y: follow.flipY })
-            readonly property bool onRight: cards.spot.right
-            onOnRightChanged: if (root.floating) cards.pop()
+            readonly property var side: Place.bubbleSide({ x: panel.x, w: panel.width }, follow.size, follow.edge, root.cardGap, theme.cardWidth + theme.cardStagger)
+            readonly property real spotY: root.floating ? panel.y + follow.panelTop + orbBox.height / 2 : root.faceless ? follow.answer.y : group.y + orbBox.height / 2
+            readonly property var spot: root.floating ? Place.bubbleRect({ x: panel.x, w: panel.width }, cards.side, root.cardGap)
+                : root.faceless ? follow.answer : Place.cardRect({ cx: group.x + orbBox.width / 2, r: follow.disc / 2 }, { w: cards.width }, follow.size,
+                follow.edge, root.cardGap, { x: follow.flipX })
+            rightSide: cards.spot.right
+            over: !root.floating && (root.faceless ? follow.answer.over : follow.flipY)
+            onRightSideChanged: if (root.floating) cards.pop()
 
-            // A stack that changes sides grows out of him again there instead of sweeping over the card.
-            function pop() {
-                if (cards.showing)
-                    popUp.restart();
-            }
-
-            width: root.floating ? cards.side.w : theme.cardWidth
-            height: cardColumn.implicitHeight
-            readonly property bool showing: root.cardsUp
-
+            width: root.floating ? cards.side.w : root.faceless ? theme.answerWidth : theme.cardWidth + theme.cardStagger
+            stagger: root.faceless ? 0 : theme.cardStagger
+            size: root.faceless ? theme.read : theme.body
+            closable: !root.faceless || root.asked || root.reachable
+            screenHeight: follow.height
+            edge: follow.edge
             // A stack that appears starts on its spot and grows out of him from there.
-            onShowingChanged: {
-                if (cards.showing && grow.xScale < 0.2) {
+            onUpChanged: {
+                if (cards.up) {
                     cards.x = cards.spot.x;
-                    cards.y = cards.spot.y;
+                    cards.faceY = cards.spotY;
                 }
             }
 
-            visible: cards.showing || grow.xScale > 0.05
-            opacity: cards.showing ? 1 : 0
-
-            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-
-            transform: Scale {
-                id: grow
-
-                origin.x: cards.spot.originX
-                origin.y: cards.spot.originY
-                xScale: cards.showing ? 1 : 0.15
-                yScale: cards.showing ? 1 : 0.15
-
-                Behavior on xScale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-                Behavior on yScale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+            style: theme
+            cards: root.shown
+            off: c => root.gone(c)
+            veiled: c => c.kind === "words" && root.inHistory
+            talking: root.talking
+            pointed: root.reachable && root.webUp && cards.covers(Qt.point(root.cursor.x - (follow.screen?.x ?? 0), root.cursor.y - (follow.screen?.y ?? 0)))
+            still: root.still
+            labelled: root.labelled
+            expressive: root.expressive
+            lipsyncDelay: root.mouthDelayMs / 1000
+            unsent: root.unsent
+            spoken: root.hubWords
+            commands: cardCommands
+            readings: furigana
+            coach: coach
+            onExpressiveToggled: on => root.setExpressive(on)
+            onAct: verb => root.callAct(verb)
+            onClose: id => root.closeCard(id)
+            onPick: (id, index) => root.answerCard(id, index)
+            onOpenWhole: whole => root.setPanel({ open: true, view: "now", card: whole, page: "" })
+            onDismiss: id => {
+                if (cardCommands.running(id))
+                    return;
+                cardCommands.release(id);
+                root.dismissCard(id);
+                root.putAway(id);
             }
+        }
 
-            HoverHandler {
-                id: cardArea
+        Item {
+            id: cardsHit
 
-                readonly property bool containsMouse: hovered
-            }
-
-            Column {
-                id: cardColumn
-
-                width: parent.width
-                spacing: 10
-                transformOrigin: cards.onRight ? Item.TopLeft : Item.TopRight
-
-                ParallelAnimation {
-                    id: popUp
-
-                    NumberAnimation { target: cardColumn; property: "scale"; from: 0.2; to: 1; duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
-                    NumberAnimation { target: cardColumn; property: "opacity"; from: 0; to: 1; duration: 180 }
-                }
-
-                Repeater {
-                    model: cardModel
-
-                    Card {
-                        required property string json
-                        required property int index
-
-                        style: theme
-                        width: cards.width
-                        labelled: root.labelled
-                        expressive: root.expressive
-                        onExpressiveToggled: on => root.setExpressive(on)
-                        lipsyncDelay: root.mouthDelayMs / 1000
-                        info: JSON.parse(json)
-                        commands: cardCommands
-                        readings: furigana
-                        // The card nearest his face points its square corner at him.
-                        tail: index === (cards.spot.below ? 0 : cardModel.count - 1) ? cards.spot.corner : ""
-                        // A card after the first grows out of the stack the same way.
-                        transformOrigin: cards.spot.below ? Item.Top : Item.Bottom
-                        scale: 0.6
-                        opacity: 0
-                        Component.onCompleted: {
-                            scale = 1;
-                            opacity = 1;
-                        }
-
-                        Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutBack } }
-                        Behavior on opacity { NumberAnimation { duration: 180 } }
-
-                        onAct: verb => root.callAct(verb)
-                        onClose: id => root.closeCard(id)
-                        onPick: (id, index) => root.answerCard(id, index)
-                        onDismiss: id => {
-                            if (cardCommands.running(id))
-                                return;
-                            cardCommands.release(id);
-                            root.dismissCard(id);
-                            root.putAway(id);
-                        }
-                    }
-                }
-            }
+            x: cards.x
+            y: cards.upper
+            width: cards.up ? cards.width : 0
+            height: cards.up ? cards.lower - cards.upper : 0
         }
     }
 

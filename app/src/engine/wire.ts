@@ -7,13 +7,15 @@ export type Block = { kind: string; [field: string]: unknown };
 
 /** A file the hub keeps, from `POST /v1/files`. */
 export type Attached = { id: string; name: string; size: number; media_type: string };
+/** A file on its way to the hub: `local` names the app's own copy of it, and `id` is empty until the hub has it. */
+export type Leaving = Attached & { local?: string };
 
 /** A reminder as GET /v1/reminders lists it; `next_due_utc` is ISO 8601 in UTC, null when it will not fire again. */
 export type Reminder = { id: number | string; text: string; kind?: string; repeats?: string; next_local?: string | null; next_due_utc: string | null };
 /** The nearest flight still to leave, from GET /v1/flights/next: the booking, the reply it came in and the leg that is next. */
 export type Trip = { flight: Record<string, unknown>; message: number; section: string; leg: number; departs: number };
 /** The newest build of the app, from `GET /v1/app/release`. The APK comes from `GET /v1/app/apk/<tag>`. */
-export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null } };
+export type AppRelease = { tag: string; version: string; name: string; notes: string; published: string | null; apk: { name: string; size: number | null }; changes: { version: string; lines: string[] }[] };
 
 /**
  * Claude's sign-in on the hub (GET /v1/claude/auth). `needed` while the login ran out and Gemini
@@ -46,6 +48,7 @@ export type Section = {
 export type Message = {
   id: number;
   role: "user" | "assistant" | "system" | string;
+  source?: string;
   text: string;
   /** Unix seconds. */
   ts: number;
@@ -116,7 +119,10 @@ export type Question = Block & {
   answer?: { choices?: number[]; labels?: string[]; text?: string; source?: string; at?: number; always?: boolean; because?: string; rule?: number } | null;
   /** On an approval, what the yes does. */
   approval?: Approval | null;
+  quiet?: number[];
 };
+
+export type Need = { id: string; kind: "question" | "task"; title: string; text: string; since: number; question?: Question; cards?: string[] };
 
 export type TaskState = "queued" | "working" | "waiting" | "done" | "failed";
 
@@ -126,7 +132,7 @@ export type TaskAsk = {
   id: string;
   header: string;
   question: string;
-  options: { label: string; description?: string; recommended?: boolean }[];
+  options: { label: string; description?: string; recommended?: boolean; dismiss?: boolean }[];
   multi: boolean;
   /** How many more questions wait behind this one. */
   more: number;
@@ -217,6 +223,8 @@ export type ChatReply = {
   objects: Block[];
   /** The question this line answered, when it named one of its options. */
   answered?: string;
+  /** Who answered. */
+  persona?: string | null;
 };
 
 export type Paired = { token: string; device: { id: number; name: string }; hub: string; hubs?: string[] };
@@ -272,16 +280,33 @@ export type TurnEvent = {
   source?: string;
 };
 
+/** What he is saying at his desk right now; `final` is the full transcription taking its place. */
+export type LiveWords = {
+  kind: "live_words";
+  id: string;
+  text: string;
+  persona: string;
+  section: string;
+  state: "live" | "final" | "gone";
+  /** Heard nothing more for this long, the words go away on their own. */
+  ttl_s: number;
+  /** Unix seconds. */
+  since: number;
+};
+
 export type HubEvent =
   | { kind: "message"; section: string; id?: number }
   | { kind: "sections" }
+  | { kind: "read"; section: string; id: number }
   | { kind: "panel"; modules: string[] }
   | TurnEvent
   | { kind: "question"; question: Question; message?: number; section?: string }
   | { kind: "task"; change: string; task: Task }
+  | { kind: "needs"; needs: Need[] }
   | { kind: "busy"; turns: BusyTurn[]; at: number }
   | { kind: "memory"; change: string; id: number }
   | { kind: "coach"; state: string }
+  | LiveWords
   | { kind: "claude_auth"; needed: boolean }
   | { kind: "restarting"; reason: string; at: number; back_s?: number }
   | { kind: string; [field: string]: unknown };

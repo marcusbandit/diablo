@@ -1,5 +1,7 @@
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -11,6 +13,54 @@ DEAF_FILE = STATE_DIR / "deaf"
 
 
 _last = ["listening"]
+OOM_FILE = Path("/proc/self/oom_score_adj")
+GIVE_WAY = 1000
+
+
+EARS_UNIT = "diablo-ears.service"
+CGROUP_FILE = Path("/proc/self/cgroup")
+
+
+def in_ears(path=None):
+    """Whether this process runs inside the ears' own unit, under its memory cap."""
+    try:
+        return f"/{EARS_UNIT}" in (path or CGROUP_FILE).read_text()
+    except OSError:
+        return False
+
+
+_scopes = {}
+
+
+def scopes_work():
+    """Whether systemd-run can make a scope from here, asked once: a refused bus or property starts helpers plainly."""
+    if "ok" not in _scopes:
+        try:
+            _scopes["ok"] = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", "true"],
+                                           capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _scopes["ok"] = False
+    return _scopes["ok"]
+
+
+def own_scope(command, name, memory, cgroup=None):
+    """command, run in a scope of its own with its own memory cap when the ears start it, so a helper (the mouth worker,
+    a live session) never counts against the ears' cap and can never take them down. Anywhere else it is unchanged.
+    systemd-run --scope execs the command, so its pid and pipes are the command's own."""
+    if not in_ears(cgroup) or not shutil.which("systemd-run") or not scopes_work():
+        return list(command)
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={name}-{os.getpid()}-{time.monotonic_ns()}",
+            "-p", f"MemoryMax={memory}", "-p", "MemorySwapMax=0", "--", *command]
+
+
+def give_way(path=None):
+    """This process, and whatever it starts, is the first the kernel kills when the ears' memory runs out: a helper the
+    ears run (the mouth worker, a live session) dies before the ears and the line he is saying. True when it took."""
+    try:
+        (path or OOM_FILE).write_text(str(GIVE_WAY))
+        return True
+    except OSError:
+        return False
 
 
 def write_state(stage, detail=""):

@@ -35,8 +35,11 @@ WRITABLE = {
     ("POST", "/v1/messages"),
     ("POST", "/v1/act"),
     ("POST", "/v1/speech"),
+    ("POST", "/v1/feeling"),
     ("POST", "/v1/resolve"),
     ("POST", "/v1/phone/report"),
+    ("POST", "/v1/japanese/words"),
+    ("POST", "/v1/japanese/word"),
 }
 ALWAYS_OPEN = {"/v1/standby/status"}
 
@@ -278,26 +281,36 @@ async def pull(client, force=False):
     headers = _headers()
     if _state.get("etag") and not force:
         headers["If-None-Match"] = _state["etag"]
-    response = await client.get(primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60)
-    if response.status_code == 304:
-        return False
-    if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
-        logger.info("the primary is restarting, the snapshot waits for the next pull")
-        return False
-    response.raise_for_status()
-    expected = response.headers.get(SIZE_HEADER)
-    if expected is not None and len(response.content) != int(expected):
-        raise ValueError(f"snapshot cut short, {len(response.content)} of {expected} bytes")
     incoming = db.path() + ".incoming"
-    with open(incoming, "wb") as handle:
-        handle.write(response.content)
+    written = 0
+    async with client.stream("GET", primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60) as response:
+        if response.status_code == 304:
+            return False
+        if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
+            logger.info("the primary is restarting, the snapshot waits for the next pull")
+            return False
+        response.raise_for_status()
+        expected = response.headers.get(SIZE_HEADER)
+        etag = response.headers.get("etag")
+        try:
+            with open(incoming, "wb") as handle:
+                async for chunk in response.aiter_bytes(1 << 20):
+                    handle.write(chunk)
+                    written += len(chunk)
+        except BaseException:
+            if os.path.exists(incoming):
+                os.unlink(incoming)
+            raise
+    if expected is not None and written != int(expected):
+        os.unlink(incoming)
+        raise ValueError(f"snapshot cut short, {written} of {expected} bytes")
     try:
         await asyncio.to_thread(_verify, incoming)
     except (sqlite3.Error, ValueError):
         os.unlink(incoming)
         raise
     await asyncio.to_thread(db.swap_in, incoming)
-    _state.update(etag=response.headers.get("etag"), snapshot_at=time.time())
+    _state.update(etag=etag, snapshot_at=time.time())
     _save()
     return True
 

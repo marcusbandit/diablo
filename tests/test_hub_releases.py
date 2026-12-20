@@ -147,6 +147,22 @@ class TestAppFeed(ApiCase):
     def test_the_desktop_feed_still_skips_drafts(self):
         self.assertIsNone(releases.DESKTOP.pick([rel("desktop-v3.0.0", hidden=True, assets=["Diablo.AppImage"])]))
 
+    def test_what_changed_comes_from_every_release_that_says_so(self):
+        said = [
+            rel("app-v0.13.0", body="## What changed\n\n- Lamps answer faster\n- Minor UI fixes\n\n## What's Changed\n* feat: a thing by @someone\n- not this",
+                assets=["diablo-next-0.13.0.apk"]),
+            rel("app-v0.9.0", body="## What changed\r\n- Groceries remember the shop\r\n"),
+            rel("app-v0.10.0", body="## What's Changed\n* feat: only for coders"),
+            rel("app-v0.14.0", body="## What changed\n- Not out yet", draft=True),
+            rel("desktop-v1.0.0", body="## What changed\n- Another app"),
+        ]
+        with mock.patch.object(releases, "prefetch"):
+            out = releases.app_latest(fetcher=lambda: said)
+        self.assertEqual(out["changes"], [
+            {"version": "0.13.0", "lines": ["Lamps answer faster", "Minor UI fixes"]},
+            {"version": "0.9.0", "lines": ["Groceries remember the shop"]},
+        ])
+
     def test_a_release_without_an_apk_is_no_release(self):
         with mock.patch.object(releases, "prefetch"):
             self.assertIsNone(releases.app_latest(fetcher=lambda: [rel("app-v1.0.0")])["release"])

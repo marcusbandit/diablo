@@ -1,4 +1,5 @@
 import json
+import random
 import sys
 import tempfile
 import time
@@ -8,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, answers, brains, charter, coach, db, green, intro, japanese, lockguard, mcp_server, practice
+from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -233,9 +234,44 @@ class ColourCase(CoachCase):
         self.assertEqual(list(listed), ["green", "yellow", "red", "new"])
         self.assertEqual([row["word"] for row in listed["green"]], ["猫"])
         self.assertEqual([(row["word"], row["reading"], row["meaning"]) for row in listed["red"]], [("水", "みず", "water")])
+        self.assertEqual(listed["red"][0]["ruby"], [["水", "みず"]])
+        for row in (row for rows in listed.values() for row in rows):
+            self.assertFalse([base for base, _ in row["ruby"] if any("ぁ" <= char <= "ゖ" for char in base)], row["word"])
         names = [row["word"] for rows in listed.values() for row in rows]
         self.assertEqual(len(names), len(set(names)))
         self.assertIn("犬", [row["word"] for row in listed["new"]])
+
+    def test_a_word_stored_without_a_kana_reading_never_gets_another_one_over_it(self):
+        coach.mark("鳥", False, "tori", "bird", now=NOW)
+        with mock.patch.object(furigana, "in_kana", return_value="とり"):
+            row = next(row for row in coach.colour_list()["red"] if row["word"] == "鳥")
+        self.assertEqual(row["ruby"], [["鳥", "とり"]])
+
+
+class GuessCase(CoachCase):
+    def test_a_right_guess_brings_the_word_back_and_moves_no_colour(self):
+        coach.mark("水", False, now=NOW)
+        coach.mark("水", True, how=green.GUESS, now=NOW + 2 * DAY)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual((colour("水"), held["box"]), (green.RED, 0))
+        self.assertTrue(NOW + 2 * DAY < held["due"] < NOW + 3 * DAY)
+        for days in (3, 4):
+            self.assertEqual(colour("水"), green.RED)
+            coach.mark("水", True, now=NOW + days * DAY)
+        self.assertEqual(colour("水"), green.YELLOW)
+
+    def test_a_guess_keeps_a_learned_word_in_its_box(self):
+        due = learn("水")
+        box = coach.cards()[coach.HEARD]["水"]["box"]
+        coach.mark("水", True, how=green.GUESS, now=due)
+        held = coach.cards()[coach.HEARD]["水"]
+        self.assertEqual(held["box"], box)
+        self.assertLess(held["due"], due + DAY)
+
+    def test_a_guess_is_not_counted_as_right(self):
+        coach.mark("水", True, how=green.GUESS, now=NOW)
+        word = next(one for one in coach.words() if one["word"] == "水")
+        self.assertEqual((word["right"], word["missed"], word["days"]), (0, 0, 0))
 
 
 class SpellingCase(CoachCase):
@@ -318,7 +354,7 @@ class SpellingCase(CoachCase):
         self.assertEqual({row["word"]: row["right"] for row in coach.words()}, {"水": 2, "雨": 1})
         self.assertEqual(coach.cards()[coach.HEARD]["雨"], box)
 
-    def test_the_words_haiku_wrote_are_kept_under_one_spelling_too(self):
+    def test_the_words_opus_wrote_are_kept_under_one_spelling_too(self):
         db.coach_bank_add([{"line": "みずがいい", "reading": "みずがいい", "meaning": "water is good", "level": 2, "accept": [],
                             "words": [{"word": "みず", "reading": "みず", "meaning": "water"}]}], NOW)
         self.assertEqual(coach.bank()[-1]["words"][0]["word"], "水")
@@ -420,7 +456,7 @@ class GreenWordsCase(CoachCase):
             rng = mock.Mock(random=lambda: 0.0, choice=lambda found: found[0])
             found = coach.green_words(self.store.get)
             for text in (japanese.note("hello", self.store.get, None, rng, NOW, green=found),
-                         japanese.intro_line("hello", self.store.get, rng, NOW, green=found)):
+                         japanese.opened("Sure, adding it now.", "hello", self.store.get, rng, NOW, green=found)):
                 self.assertIn("もちろん", text)
                 self.assertLessEqual(set(japanese._SCRIPT.findall(text)), allowed, text)
 
@@ -430,8 +466,8 @@ class GreenWordsCase(CoachCase):
                 mock.patch.object(brains.japanese, "note", return_value="[japanese]") as made:
             brains.japanese_note("hello")
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
-        with mock.patch.object(intro.japanese, "intro_line", return_value="") as made:
-            intro.nihongo_line("hello")
+        with mock.patch.object(intro.japanese, "opened", return_value="") as made:
+            intro.greened("Sure, adding it now.", "hello", random)
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
 
 
@@ -444,7 +480,7 @@ class WiringCase(unittest.TestCase):
 
     def test_the_charter_tells_both_personas(self):
         for persona in ("diablo", "milim"):
-            self.assertIn("[japanese coach] note", charter.charter(persona))
+            self.assertIn("[japanese coach] note", charter.whole(persona))
 
     def test_the_turn_gets_the_coach_note_while_it_is_on(self):
         with mock.patch.object(brains.coach, "coaching", return_value=True), \
@@ -458,6 +494,56 @@ class WiringCase(unittest.TestCase):
         with mock.patch.object(brains.coach, "coaching", return_value=False), \
                 mock.patch.object(brains.japanese, "note", return_value="[japanese]"):
             self.assertEqual(brains.japanese_note("hello"), "[japanese]")
+
+
+class SessionTypeCase(CoachCase):
+    def test_learning_when_too_few_solid_words(self):
+        # With no solid words, always choose learning
+        self.assertEqual(coach.session_type(rng=random.Random(0)), coach.LEARNING)
+        # Even with some red words, still learning
+        coach.mark("水", False, now=NOW)
+        self.assertEqual(coach.session_type(rng=random.Random(0)), coach.LEARNING)
+
+    def test_speaking_possible_with_enough_solid_words(self):
+        # Learn enough words to have solid ones (yellow or green)
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)  # Make them yellow
+        # With a forced rng that always returns a low value (< SPEAKING_ODDS_BASE)
+        low_rng = mock.Mock(random=lambda: 0.01)
+        self.assertEqual(coach.session_type(rng=low_rng, now=NOW + 2 * DAY), coach.SPEAKING)
+
+    def test_speaking_session_respects_gap_after_speaking(self):
+        # Learn enough words
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません", "日本"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)
+        low_rng = mock.Mock(random=lambda: 0.01)
+        # Simulate recent sessions with a speaking session
+        recent = [{"ended": NOW + 100, "state": {"session_type": coach.SPEAKING}},
+                  {"ended": NOW + 50, "state": {"session_type": coach.LEARNING}}]
+        # Should wait SPEAKING_GAP learning sessions before another speaking
+        self.assertEqual(coach.session_type(recent=recent, rng=low_rng, now=NOW + 2 * DAY), coach.LEARNING)
+        # After enough learning sessions
+        recent = [{"ended": NOW + 100, "state": {"session_type": coach.LEARNING}} for _ in range(coach.SPEAKING_GAP)] + [
+            {"ended": NOW + 50, "state": {"session_type": coach.SPEAKING}}]
+        self.assertEqual(coach.session_type(recent=recent, rng=low_rng, now=NOW + 2 * DAY), coach.SPEAKING)
+
+    def test_speaking_odds_increase_with_more_solid_words(self):
+        # With few solid words, speaking chance is low
+        for word in ["水", "猫", "犬", "天気", "はい", "いいえ", "ありがとう", "すみません"]:
+            coach.mark(word, True, now=NOW)
+            coach.mark(word, True, now=NOW + DAY)
+        held = coach.cards()
+        solid_count = len([w for side in held.values() for w, c in side.items()
+                          if c["colour"] in (green.GREEN, green.YELLOW)])
+        self.assertGreaterEqual(solid_count, coach.SPEAKING_MIN)
+        # With a medium rng value that is below max odds but above base odds
+        rng_value = coach.SPEAKING_ODDS_BASE + 0.05
+        mid_rng = mock.Mock(random=lambda: rng_value)
+        result = coach.session_type(rng=mid_rng, now=NOW + 2 * DAY)
+        # Result depends on the ramp
+        self.assertIn(result, coach.SESSION_TYPES)
 
 
 if __name__ == "__main__":

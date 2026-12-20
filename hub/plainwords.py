@@ -2,8 +2,9 @@
 
 A field in the app sends what he typed or said; the hub answers with what he most likely meant,
 a few other things he might have meant, and how sure it is. A name the library knows answers at
-once. Anything vaguer goes to one Haiku call through the claude CLI (threads.Quick) with the
-whole exercise list in its fixed system prompt, so the prompt cache holds. When that call fails
+once. Anything vaguer goes to Jev (hub/jev.py), who picks from the exercise list. When he is not sure or
+nothing in the list fits, one Opus call through the claude CLI (threads.Quick) reads it with the
+whole list in its fixed system prompt, and when that fails
 or is slow, the plain name search answers instead. docs/api.md, Plain words.
 """
 
@@ -12,7 +13,7 @@ import json
 import re
 import time
 
-from . import threads
+from . import jev, threads
 from .modules import exercises, workout
 
 KINDS = ("exercise",)
@@ -21,6 +22,8 @@ CACHE_S = 600
 CACHE_MAX = 200
 TEXT_MAX = 200
 ALSO_MAX = 3
+JEV_SURE = 0.7
+NONE = "none"
 
 
 def _catalog():
@@ -132,6 +135,18 @@ def from_model(text, got):
     return answer(text, picked, also, sure, "diablo")
 
 
+def picked(text):
+    """Jev's pick from the library, or None when he is not sure or it holds nothing like it."""
+    means = {row[0]: row[1] + (f" (also {', '.join(row[4][:3])})" if row[4] else "") for row in exercises.LIBRARY}
+    found = jev.choose(f"A person describes an exercise in vague words: \"{text}\"", {"exercise": {
+        "type": "choice", "criteria": {**means, NONE: "none of these"}, "instructions": "Which exercise the words most likely mean"}},
+        origin="jev words")
+    ident = jev.sure(found, "exercise", JEV_SURE)
+    if ident not in means:
+        return None
+    return answer(text, card(ident), [hit["id"] for hit in exercises.search(text, ALSO_MAX + 1) if hit], found["exercise_confidence"], "diablo")
+
+
 def recent_line():
     try:
         have = workout.recent(limit=8)
@@ -156,12 +171,13 @@ async def resolve(kind, text, ask=None, now=None):
     held = _cache.get(key)
     if held and now - held[0] < CACHE_S:
         return held[1]
-    ask = ask or quick().ask
-    try:
-        raw = await asyncio.wait_for(ask(recent_line() + "Their words: " + text), TIMEOUT_S)
-    except Exception:
-        raw = None
-    out = from_model(text, parse(raw)) or searched(text)
+    out = await asyncio.to_thread(picked, text) if ask is None else None
+    if out is None:
+        try:
+            raw = await asyncio.wait_for((ask or quick().ask)(recent_line() + "Their words: " + text), TIMEOUT_S)
+        except Exception:
+            raw = None
+        out = from_model(text, parse(raw)) or searched(text)
     if out["by"] == "diablo":
         if len(_cache) >= CACHE_MAX:
             _cache.pop(next(iter(_cache)))

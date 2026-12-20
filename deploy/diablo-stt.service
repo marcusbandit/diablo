@@ -6,10 +6,11 @@ StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=%h/Projects/diablo
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
 EnvironmentFile=-%h/.config/diablo-stt/env
 ExecStart=/bin/sh -c 'ip="$(tailscale ip -4 | head -n1)"; [ -n "$$ip" ] || exit 1; exec %h/Projects/diablo/.venv-stt/bin/python -m voice.stt_server --host "$$ip" --port 8757'
 Restart=always
-RestartSec=2
+RestartSec=1
 MemoryMax=4G
 MemorySwapMax=0
 CPUQuota=400%

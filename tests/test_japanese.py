@@ -1,4 +1,3 @@
-import asyncio
 import random
 import sys
 import tempfile
@@ -8,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, charter, cues, db, intro, japanese, lockguard, mcp_server, personas
+from hub import agent, charter, db, intro, japanese, lockguard, mcp_server, personas
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -134,7 +133,6 @@ class TestNote(unittest.TestCase):
         for level in range(japanese.MAX + 1):
             store = Store(**{"japanese.level": f"{level}@{NOW}"})
             self.assertEqual(japanese.note("turn on the lights", store.get, store.put, Dice(0.0), NOW), "")
-            self.assertEqual(japanese.intro_line("turn on the lights", store.get, Dice(0.0), NOW), japanese.NO_JAPANESE)
 
     def test_places_vary(self):
         self.assertEqual(set(japanese.PLACES), {"at the start", "in the middle", "at the end"})
@@ -164,7 +162,6 @@ class TestNote(unittest.TestCase):
     def test_mix_off_stops_it(self):
         store = Store(**{"japanese.mix": "off"})
         self.assertEqual(japanese.note("arigatou", store.get, store.put, Dice(0.0), NOW), "")
-        self.assertEqual(japanese.intro_line("arigatou", store.get, Dice(0.0), NOW), "")
         self.assertEqual(store.values, {"japanese.mix": "off"})
 
     def test_every_level_has_words_and_no_dashes(self):
@@ -178,43 +175,36 @@ class TestNote(unittest.TestCase):
 
 
 class TestIntro(unittest.TestCase):
-    def test_now_and_then_the_intro_may_open_with_a_green_word_that_can_open_a_line(self):
-        line = japanese.intro_line("add it", Store().get, Dice(0.0), NOW, green=GREEN)
-        self.assertIn("one of these words and no other Japanese: はい,", line)
-        self.assertNotIn("水", line)
-        self.assertIn("kana or kanji", line)
+    def opened(self, line="Sure, adding it now.", text="add it", roll=0.0, store=None, green=GREEN):
+        return japanese.opened(line, text, (store or Store()).get, Dice(roll), NOW, green)
+
+    def test_now_and_then_the_intro_opens_with_a_green_word_that_says_yes(self):
+        self.assertEqual(self.opened(), "はい, adding it now.")
+        self.assertEqual(self.opened("Of course, I will see to it."), "はい, I will see to it.")
 
     def test_most_intros_stay_english(self):
-        self.assertEqual(japanese.intro_line("add it", Store().get, Dice(0.99), NOW, green=GREEN), "(No Japanese in this line.)")
+        self.assertEqual(self.opened(roll=0.99), "Sure, adding it now.")
 
-    def test_his_japanese_lets_the_intro_answer_in_kind(self):
-        line = japanese.intro_line("arigatou", Store().get, Dice(0.99), NOW)
-        self.assertIn("He used some Japanese", line)
-        self.assertIn("no other Japanese: ありがとう,", line)
+    def test_only_a_green_word_that_says_yes_opens_a_line(self):
+        water = [word for word in GREEN if word["word"] == "水"]
+        self.assertEqual(self.opened(green=water), "Sure, adding it now.")
+        self.assertEqual(self.opened(green=()), "Sure, adding it now.")
 
-    def test_japanese_he_has_not_learned_is_taken_out_of_the_intro(self):
-        for line, text, left in (
-            ("すぐに、 adding it now.", "add it", "Adding it now."),
-            ("はい, adding it now.", "add it", "はい, adding it now."),
-            ("はいすぐに, adding it now.", "add it", "Adding it now."),
-            ("Adding it 了解.", "add it", ""),
-            ("Adding it now.", "add it", "Adding it now."),
-            ("みず, coming up.", "add it", "みず, coming up."),
-            ("おはよう, checking the weather.", "ohayou, weather?", "おはよう, checking the weather."),
-            ("Playing 星空 now.", "play 星空", "Playing 星空 now."),
-            ("Cat is 猫.", "how do you say cat in Japanese", "Cat is 猫."),
-            ("大丈夫, on it.", "daijoubu", "大丈夫, on it."),
-            ("かしこまりました, finding a table.", "book a table at the Japanese restaurant", "Finding a table."),
-            ("すぐに… playing it now.", "play it", "Playing it now."),
-            ("時々, it happens.", "does it fail", "It happens."),
-            ("Playing さくら now.", "play sakura", "Playing さくら now."),
-        ):
-            self.assertEqual(japanese.kept(line, text, GREEN), left, line)
+    def test_a_line_that_opens_with_no_yes_stays(self):
+        self.assertEqual(self.opened("Let me check the weather."), "Let me check the weather.")
+
+    def test_a_question_about_japanese_and_the_switch_keep_it_english(self):
+        self.assertEqual(self.opened(text="how do you say cat in Japanese"), "Sure, adding it now.")
+        self.assertEqual(self.opened(store=Store(**{"japanese.mix": "off"})), "Sure, adding it now.")
+
+    def test_every_prepared_line_that_says_yes_can_open_with_one(self):
+        lines = [line for mine in intro.LINES.values() for kind in ("order", "lookup") for each in mine[kind].values() for line in each]
+        yes = [line for line in lines if line.partition(",")[0] in ("Certainly", "Of course", "Very good", "As you wish", "Gladly", "Sure", "Okay", "Got it", "On it")]
+        self.assertGreater(len(yes), 50)
+        for line in yes:
+            self.assertTrue(self.opened(line).startswith("はい, "), line)
 
     def test_a_question_about_japanese_may_be_answered_with_the_word(self):
-        line = japanese.intro_line("how do you say cat in Japanese", Store().get, Dice(0.0), NOW, green=GREEN)
-        self.assertEqual(line, japanese.ASKED)
-        self.assertFalse(japanese.has_japanese(line))
         for text in ("how do you say cat in Japanese", "what does neko mean", "teach me a Japanese word"):
             line = japanese.note(text, Store().get, Store().put, Dice(0.99), NOW, green=GREEN)
             self.assertIn("say the words he asks for, with their meaning", line, text)
@@ -222,40 +212,9 @@ class TestIntro(unittest.TestCase):
             self.assertFalse(japanese.asks(text), text)
         self.assertEqual(japanese.note("order Japanese food", Store().get, Store().put, Dice(0.99), NOW, green=GREEN), "")
 
-    def test_short_green_words_do_not_add_up_to_another(self):
-        short = [{"word": "木", "reading": "き", "meaning": "tree"}, {"word": "手", "reading": "て", "meaning": "hand"}]
-        self.assertEqual(japanese.kept("きて, I have it.", "show it", short), "I have it.")
-        often = [{"word": "時々", "reading": "ときどき", "meaning": "sometimes"}]
-        self.assertEqual(japanese.kept("時々, it happens.", "does it fail", often), "時々, it happens.")
-
-    def test_the_cue_a_line_opens_with_stays(self):
-        line = japanese.kept(cues.read("[calm] すぐに, adding it now."), "add it", GREEN)
-        self.assertEqual((line, cues.expressive(line)), ("Adding it now.", "[calm] Adding it now."))
-        line = japanese.kept(cues.read("[calm] はい, adding it now."), "add it", GREEN)
-        self.assertEqual((line, cues.expressive(line)), ("はい, adding it now.", "[calm] はい, adding it now."))
-
-    def test_the_writer_is_held_to_it(self):
-        async def ask(_):
-            return "もちろん, adding it now."
-
-        with mock.patch.object(intro, "quick", return_value=mock.Mock(ask=ask)), \
-                mock.patch.object(intro.coach, "green_words", return_value=GREEN):
-            self.assertEqual(asyncio.run(intro.write("add it", personas.DIABLO)), "Adding it now.")
-
-    def test_the_intro_prompt_carries_the_note(self):
-        prompt = intro.prompt("add it", personas.MILIM, sir=False, nihongo="(No Japanese in this line.)")
-        self.assertIn("(No Japanese in this line.)", prompt)
-        prompt = intro.prompt("add it", personas.DIABLO, sir=False, nihongo="")
-        self.assertNotIn("Japanese", prompt)
-
-    def test_the_intro_rules_keep_japanese_to_one_word(self):
-        system = intro.quick(personas.DIABLO).system
-        self.assertIn("one of the words it lists and no other", system)
-        self.assertIn("never a Japanese sentence", system)
-
     def test_a_broken_level_never_breaks_the_intro(self):
-        with mock.patch.object(japanese, "intro_line", side_effect=RuntimeError("x")):
-            self.assertIn("His words: add it", intro.prompt("add it", personas.MILIM, sir=False))
+        with mock.patch.object(intro.coach, "green_words", side_effect=RuntimeError("x")):
+            self.assertEqual(intro.greened("Sure, adding it now.", "add it", Dice(0.0)), "Sure, adding it now.")
 
 
 class TestTool(unittest.TestCase):
@@ -298,7 +257,7 @@ class TestStored(unittest.TestCase):
 class TestCharter(unittest.TestCase):
     def test_both_charters_keep_japanese_simple_and_rare(self):
         for persona in personas.PERSONAS:
-            text = charter.charter(persona) if hasattr(charter, "charter") else ""
+            text = charter.whole(persona) if hasattr(charter, "charter") else ""
             self.assertIn("learning Japanese from close to nothing", text)
             self.assertIn("[japanese] note", text)
             self.assertIn("japanese_level", text)

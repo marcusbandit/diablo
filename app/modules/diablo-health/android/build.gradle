@@ -23,4 +23,6 @@ dependencies {
   implementation 'androidx.health.connect:connect-client:1.1.0'
   // Sends the day's totals to the hub every half hour while the app is closed.
   implementation 'androidx.work:work-runtime-ktx:2.10.0'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
 }

@@ -12,8 +12,9 @@ Training data, all under DATA:
 - samples/live-pos, samples/live-neg: wakes from everyday use, his real calls and misfires,
   labelled by what followed (voice/ears.py wake_label), and near misses he judged himself
   (voice/nearmiss.py)
-- acav_head.bin: about 214 hours of other speech, music and noise as ready features, the
-  first 600k rows of openWakeWord's public ACAV100M set, used as negatives
+- samples/voices: near misses of the name said by many synthetic voices (synth_voices)
+- acav_head.bin: about 850 hours of other speech, music and noise as ready features, the
+  first 2.4M rows of openWakeWord's public ACAV100M set, used as negatives
 - validation_set_features.npy: about 11 hours more of the same, never trained on. The
   threshold is the lowest one that fires zero times across it, plus a margin.
 
@@ -25,12 +26,14 @@ they always have, and Milim's under DATA/milim. The ears run every trained one o
 audio (Detector) and know which name fired. Each name's takes train the other as a near miss.
 """
 
+import io
 import itertools
 import json
 import logging
 import random
 import time
 import wave
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -57,25 +60,45 @@ VALIDATION_URL = (
     "https://huggingface.co/datasets/davidscripka/openwakeword_features/resolve/main/"
     "validation_set_features.npy"
 )
-ACAV_ROWS = 600_000
+ACAV_ROWS = 2_400_000
 # Two frames over the threshold in a row, 160 ms, before a wake counts.
 PATIENCE = 2
 # After a wake, 2 s of frames that cannot wake again.
 REFRACTORY = 25
-MARGIN = 0.05
-# His dictations train as negatives every 4th window, 0.32 s apart.
-TALK_STRIDE = 4
+PATIENCES = (PATIENCE, 3, 4, 5)
+# No model runs under THRESHOLD_MIN. It goes higher when the audio it is checked on needs that: by
+# MARGIN_LOGIT over the highest moment there, on the raw score, which still tells 0.999 from 0.9999.
+THRESHOLD_MIN, THRESHOLD_MAX = 0.97, 0.99999
+MARGIN_LOGIT = 0.15
+# Models averaged into one. What each gets wrong by chance differs, so the average keeps the name
+# and loses most of the false wakes.
+NETS = 3
+# Rounds of hard negatives: train, find the windows it likes most, train again with those weighted in.
+ROUNDS = 2
+MINED_ACAV, MINED_TALK = 10_000, 600
+# His dictations train as negatives every 2nd window, 0.16 s apart.
+TALK_STRIDE = 2
 TALK_PRINT = DATA / "talk.npy"
 TALK_FLOOR = 0.62
 
 CONFUSABLES = [
     "diabolical", "the fable", "Pablo", "Diana", "viable", "dial up", "tableau",
-    "the bubble", "diagram", "Diego", "the able one", "diablo three",
+    "the bubble", "diagram", "Diego", "the able one",
     "dia de los muertos", "deal though", "D A blow", "Fabio", "via blog",
 ]
 MILIM_CONFUSABLES = [
     "Emily", "Millie", "milk", "Melissa", "my limb", "Milan", "Miriam", "the lime", "mellem",
     "Malin", "Selim", "Willem", "film", "mill him", "Mimi", "a limb", "Kim", "medium",
+    "million", "a million", "millions", "William", "Williams", "Miller", "Merlin", "Marilyn", "Marlene",
+    "Mulan", "melon", "Milo", "Mila", "Molly", "slim", "Liam", "helium", "minimum", "minimal",
+    "mini", "milliseconds", "millimeters", "military", "millennium", "middle", "meaning",
+    "mealtime", "my limit", "the limit", "mainly", "mean him", "meet him", "beat him", "kill him",
+    "feel him", "feel them", "fill him in", "tell him", "tell them", "with him", "need him", "meal", "meals",
+    "mail", "mailing list", "mail him", "mail them", "smile", "family", "females", "Salim",
+    "Karim", "malware", "mellow", "Millicent", "my lame", "animal", "animals", "Melanie", "emblem",
+    "problem", "ceiling", "feeling", "healing", "dealing", "mining", "morning", "milling", "building",
+    "willing", "Berlin", "Dublin", "Kremlin", "gremlin", "dream", "cream", "team", "me and him",
+    "really him", "millet", "skillet", "vellum", "asylum", "Colin", "Melvin", "Malcolm", "Malik",
 ]
 
 
@@ -138,11 +161,21 @@ def read_wav(path):
     return audio
 
 
+def wav_bytes(audio, rate=RATE):
+    held = io.BytesIO()
+    _wave_into(held, audio, rate)
+    return held.getvalue()
+
+
 def write_wav(path, audio, rate=RATE):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _wave_into(str(path), audio, rate)
+
+
+def _wave_into(target, audio, rate):
     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
-    with wave.open(str(path), "wb") as handle:
+    with wave.open(target, "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(rate)
@@ -561,7 +594,8 @@ def acav_negatives(rows=ACAV_ROWS):
 
 
 def download(progress=print):
-    """Fetches the negative feature sets once. Ranged, so only the rows we use come down."""
+    """Fetches the negative feature sets once. Ranged, so only the rows we use come down, and a set
+    that grew only fetches the rows it is short of."""
     import httpx
 
     DATA.mkdir(parents=True, exist_ok=True)
@@ -570,17 +604,35 @@ def download(progress=print):
         (ACAV, ACAV_URL, 128 + ACAV_ROWS * FRAMES * 96 * 2),
     ]
     for target, url, size in jobs:
-        if target.exists() and (size is None or target.stat().st_size >= size):
+        have = target.stat().st_size if target.exists() else 0
+        if have and (size is None or have >= size):
             continue
         progress(f"fetching {target.name}")
-        headers = {"Range": f"bytes=0-{size - 1}"} if size else {}
-        tmp = target.with_suffix(".part")
-        with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=120) as response:
-            response.raise_for_status()
-            with open(tmp, "wb") as handle:
-                for block in response.iter_bytes(1 << 20):
-                    handle.write(block)
-        tmp.replace(target)
+        try:
+            _fetch(url, target, have, size)
+        except (httpx.HTTPError, OSError, RuntimeError) as error:
+            if not have:
+                raise
+            # Every reader goes by whole rows, so a set cut off half way is used as it is and
+            # picked up from there next time.
+            progress(f"training on the part of {target.name} already here: {error}")
+
+
+def _fetch(url, target, have, size):
+    """One file up to size, or all of it, written after the first have bytes it already holds."""
+    import httpx
+
+    headers = {"Range": f"bytes={have}-{size - 1}"} if size else {}
+    out = target if have else target.with_suffix(".part")
+    with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=120) as response:
+        response.raise_for_status()
+        if have and response.status_code != 206:
+            raise RuntimeError("the server sent the whole file instead of the missing part")
+        with open(out, "ab" if have else "wb") as handle:
+            for block in response.iter_bytes(1 << 20):
+                handle.write(block)
+    if not have:
+        out.replace(target)
 
 
 # ---------------------------------------------------------------- the model
@@ -625,26 +677,69 @@ def _net():
     return WakeNet()
 
 
+class _Pool:
+    """Many wake windows to draw training batches from: on the GPU when they fit there with room to
+    spare, else left where they are (a memory map for the big public set) and sent over per batch."""
+
+    SPARE = 3 << 30
+
+    def __init__(self, rows, device, weights=None):
+        import torch
+
+        self.rows, self.device = rows, device
+        if device == "cuda" and torch.cuda.mem_get_info()[0] > rows.nbytes + self.SPARE:
+            held = torch.empty(rows.shape, dtype=torch.half if rows.dtype == np.float16 else torch.float32, device=device)
+            for i in range(0, len(rows), 50_000):
+                held[i: i + 50_000] = torch.tensor(np.asarray(rows[i: i + 50_000]), device=device)
+            self.rows = held
+        self.share = None if weights is None else torch.tensor(np.cumsum(weights) / np.sum(weights),
+                                                               dtype=torch.float32, device=device)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def take(self, picks):
+        import torch
+
+        if torch.is_tensor(self.rows):
+            return self.rows[picks].float()
+        picks = np.sort(picks.cpu().numpy())
+        return torch.tensor(np.asarray(self.rows[picks], dtype=np.float32), device=self.device)
+
+    def draw(self, n):
+        import torch
+
+        if self.share is None:
+            return self.take(torch.randint(len(self), (n,), device=self.device))
+        return self.take(torch.searchsorted(self.share, torch.rand(n, device=self.device)).clamp(max=len(self) - 1))
+
+    def hardest(self, net, n):
+        """The n windows a model likes most, as float32 rows."""
+        import torch
+
+        scores = np.concatenate([_score(net, self.rows[i: i + 50_000])
+                                 for i in range(0, len(self), 50_000)])
+        top = np.argsort(scores)[-n:]
+        return self.take(torch.tensor(top, device=self.device)).cpu().numpy()
+
+
+BATCH_POS, BATCH_ACAV = 128, 512
+
+
 def _fit(pos, hard, acav, steps=4000, seed=0, progress=print):
+    """One net. pos and acav are pools, hard a list of (pool, windows of it in every batch)."""
     import torch
 
     torch.manual_seed(seed)
-    rng = np.random.default_rng(seed)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = pos.device
     net = _net().to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-3)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=1e-3, total_steps=steps)
-    pos_t = torch.tensor(pos, device=device)
-    hard_t = torch.tensor(hard, device=device) if len(hard) else None
-    n_pos, n_hard, n_acav = 128, 128 if len(hard) else 0, 512
+    hard = [(pool, n) for pool, n in hard if len(pool)]
     for step in range(steps):
-        rows = np.sort(rng.choice(len(acav), n_acav, replace=False))
-        parts = [pos_t[torch.randint(len(pos_t), (n_pos,), device=device)],
-                 torch.tensor(np.asarray(acav[rows], dtype=np.float32), device=device)]
-        if hard_t is not None:
-            parts.insert(1, hard_t[torch.randint(len(hard_t), (n_hard,), device=device)])
-        x = torch.cat(parts)
-        y = torch.cat([torch.ones(n_pos, device=device), torch.zeros(n_hard + n_acav, device=device)])
+        x = torch.cat([pos.draw(BATCH_POS)] + [pool.draw(n) for pool, n in hard] + [acav.draw(BATCH_ACAV)])
+        y = torch.zeros(len(x), device=device)
+        y[:BATCH_POS] = 1
         # Negatives weigh more as training goes on: early it learns the word, late it learns
         # to keep quiet for everything else.
         neg_weight = 1.0 + 9.0 * min(step / (steps * 0.6), 1.0)
@@ -661,31 +756,65 @@ def _fit(pos, hard, acav, steps=4000, seed=0, progress=print):
         if step % 1000 == 0:
             progress(f"  step {step}/{steps}, loss {loss.item():.4f}")
     net.eval()
-    return net.cpu()
+    return net
 
 
-def _fit_mined(pos, hard, acav, steps, seed, progress=print, keep=3000):
-    """Two passes: train, find the negatives it likes most, train again with them weighted in.
+def _fit_mined(pos, hard, near, talk, acav, steps, seed, progress=print):
+    """Trains, finds the negatives it likes most, and trains again with them weighted in, ROUNDS times.
 
-    Random batches see a near miss in 214 hours only now and then; the second pass sees
-    every one it got wrong in every batch.
+    Random batches see a near miss in 850 hours only now and then; a later round sees every
+    one it got wrong in every batch. His own talk is searched as well.
     """
-    net = _fit(pos, hard, acav, steps=steps, seed=seed, progress=progress)
-    scores = np.concatenate([_score(net, acav[i: i + 50_000]) for i in range(0, len(acav), 50_000)])
-    top = np.sort(np.argsort(scores)[-keep:])
-    progress(f"  {int((scores > 0.1).sum())} negatives scored over 0.1, retraining with the top {keep}")
-    mined = np.asarray(acav[top], dtype=np.float32)
-    hard = np.concatenate([hard, mined]) if len(hard) else mined
-    return _fit(pos, hard, acav, steps=steps, seed=seed + 100, progress=progress)
+    batch = [(hard, 96), (near, 64), (talk, 96)]
+    net = _fit(pos, batch, acav, steps=steps, seed=seed, progress=progress)
+    for turn in range(ROUNDS):
+        progress(f"  learning the negatives it liked most, round {turn + 1} of {ROUNDS}")
+        mined = np.concatenate([pool.hardest(net, n) for pool, n in ((acav, MINED_ACAV), (talk, MINED_TALK)) if len(pool)])
+        net = _fit(pos, batch + [(_Pool(mined, pos.device), 128)], acav, steps=steps,
+                   seed=seed + 100 * (turn + 1), progress=progress)
+    return net
+
+
+def _mean(nets):
+    """Several nets as one: the average of their raw scores."""
+    import torch
+    from torch import nn
+
+    class Mean(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.nets = nn.ModuleList(nets)
+
+        def forward(self, x):
+            return torch.sigmoid(self.logit(x))
+
+        def logit(self, x):
+            return torch.stack([net.logit(x) for net in self.nets]).mean(0)
+
+    return Mean().eval()
+
+
+def _learn(built, talk, acav, steps, seed, progress=print):
+    """The model for what _build made: NETS nets from different seeds, averaged. talk and acav are pools."""
+    pos = _Pool(built["pos"], acav.device, built["weights"])
+    hard, near = _Pool(built["hard"], acav.device), _Pool(built["near"], acav.device)
+    nets = []
+    for k in range(NETS):
+        progress(f"model {k + 1} of {NETS}")
+        nets.append(_fit_mined(pos, hard, near, talk, acav, steps, seed + 10 * k, progress=progress))
+    return _mean(nets)
 
 
 def _score(net, x, batch=8192):
     import torch
 
+    device = next(net.parameters()).device
     out = []
     with torch.no_grad():
         for i in range(0, len(x), batch):
-            out.append(net(torch.tensor(np.asarray(x[i: i + batch], dtype=np.float32))).squeeze(1).numpy())
+            rows = x[i: i + batch]
+            rows = rows.float() if torch.is_tensor(rows) else torch.tensor(np.asarray(rows, dtype=np.float32), device=device)
+            out.append(net(rows).squeeze(1).cpu().numpy())
     return np.concatenate(out) if out else np.zeros(0)
 
 
@@ -729,11 +858,21 @@ def _peak_run(scores, patience=PATIENCE):
     return float(sliding_window_view(scores, patience).min(axis=1).max())
 
 
+def quiet_threshold(streams, patience):
+    """The lowest threshold that keeps these score streams from waking at this patience, with
+    MARGIN_LOGIT to spare, never under THRESHOLD_MIN nor over THRESHOLD_MAX."""
+    peak = max((_peak_run(s, patience) for s in streams), default=0.0)
+    peak = min(max(peak, 1e-6), 1 - 1e-6)
+    logit = np.log(peak / (1 - peak)) + MARGIN_LOGIT
+    return float(min(max(1 / (1 + np.exp(-logit)), THRESHOLD_MIN), THRESHOLD_MAX))
+
+
 def _export(net, path):
     import torch
 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.onnx")
+    net = net.cpu()
     torch.onnx.export(
         net, torch.zeros(1, FRAMES, 96), str(tmp), input_names=["x"], output_names=["score"],
         dynamic_axes={"x": {0: "batch"}, "score": {0: "batch"}}, opset_version=17, dynamo=False,
@@ -756,14 +895,17 @@ def load_samples(word=None):
     from .denoise import ensure_clean
 
     word = word_of(word)
+    listed = {_phrase_id(phrase) for phrase in word.confusables}
 
     def wavs(kind, newest=None, samples=None):
         samples = samples or word.samples
         # Recordings from before the noise filter get cleaned once, so training hears what
-        # the live mic hears. Piper's near misses are synthetic and stay as they are.
-        if kind != "confusable":
+        # the live mic hears. The synthetic near misses are clean already.
+        if kind not in ("confusable", "voices"):
             ensure_clean(samples / kind, read_wav, write_wav)
         files = sorted((samples / kind).glob("*.wav"))
+        if kind in ("confusable", "voices"):
+            files = [path for path in files if path.stem.split("-")[0] in listed]
         out = []
         for path in files[-newest:] if newest else files:
             # The ears keep and prune live wakes while a learning runs: one gone is skipped.
@@ -783,7 +925,12 @@ def load_samples(word=None):
         "other": [clip for other in WORDS.values() if other is not word
                   for clip in wavs("pos", OTHER_USED, samples=other.samples)],
     }
-    return wavs("pos"), mine, wavs("confusable")
+    return wavs("pos"), mine, wavs("confusable") + wavs("voices")
+
+
+def _phrase_id(phrase):
+    """How a near miss is named on disk, so one taken off the list is no longer trained on."""
+    return f"{zlib.crc32(phrase.encode()):08x}"
 
 
 def synth_confusables(piper_dir, progress=print, word=None):
@@ -794,15 +941,66 @@ def synth_confusables(piper_dir, progress=print, word=None):
     piper_dir = Path(piper_dir)
     binary, model = piper_dir / "piper", piper_dir / "voice.onnx"
     target = word.samples / "confusable"
-    if not binary.exists() or not model.exists() or (target.exists() and any(target.glob("*.wav"))):
+    missing = [(phrase, target / f"{_phrase_id(phrase)}.wav") for phrase in word.confusables]
+    missing = [(phrase, out) for phrase, out in missing if not out.exists()]
+    if not binary.exists() or not model.exists() or not missing:
         return
     target.mkdir(parents=True, exist_ok=True)
     progress("speaking near misses in the piper voice")
-    for i, phrase in enumerate(word.confusables):
-        out = target / f"{i:02d}.wav"
+    for phrase, out in missing:
         subprocess.run([str(binary), "--model", str(model), "--output_file", str(out)],
                        input=phrase.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=60, check=False)
+
+
+# Kokoro's English voices, and how many of them say each near miss.
+VOICES = ("af_heart", "af_bella", "af_nicole", "af_sarah", "am_adam", "am_michael", "am_fenrir", "am_puck",
+          "bf_emma", "bf_isabella", "bm_george", "bm_lewis", "bm_fable", "bm_daniel")
+VOICES_EACH = 6
+
+
+def synth_voices(progress=print, word=None, engine=None):
+    """The near misses said by many Kokoro voices, at different speeds, into samples/voices.
+
+    One voice saying "Emily" teaches the model that voice. Files are named by phrase and voice, so
+    a list that grew only speaks the new ones. Without Kokoro here nothing is written."""
+    word = word_of(word)
+    folder = word.samples / "voices"
+    jobs = []
+    for phrase in word.confusables:
+        rng = random.Random(f"{word.name} {phrase}")
+        for voice in rng.sample(VOICES, VOICES_EACH):
+            path = folder / f"{_phrase_id(phrase)}-{voice}.wav"
+            speed = round(rng.uniform(0.85, 1.25), 2)
+            if not path.exists():
+                jobs.append((phrase, voice, speed, path))
+    if not jobs:
+        return 0
+    from . import kokoro
+
+    engine = engine or kokoro.Engine()
+    progress(f"speaking {len(jobs)} near misses in {len(VOICES)} voices")
+    done = 0
+    for phrase, voice, speed, path in jobs:
+        try:
+            pcm, _ = engine.say(f"{phrase}.", voice, speed=speed)
+        except kokoro.Unavailable as error:
+            progress(f"no voices for the near misses: {error}")
+            break
+        except ValueError as error:
+            log.warning("near miss %r not spoken by %s: %s", phrase, voice, error)
+            continue
+        except Exception as error:
+            # The voices help, the learning does not need them.
+            log.exception("the near misses stopped at %r", phrase)
+            progress(f"no more voices for the near misses: {error}")
+            break
+        audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+        part = path.with_suffix(".part")
+        write_wav(part, resample(audio, kokoro.RATE / RATE))
+        part.replace(path)
+        done += 1
+    return done
 
 
 LIVE_COPIES = 8
@@ -835,19 +1033,25 @@ def _embed_live(clips, rng, noise):
 
 
 def _build(pos_words, mine, confusable, rng, per_word=60, weights=None):
+    """The windows to train on: pos with a weight for each, hard (this mic, not the name), near (near
+    misses in other voices) and live_neg, how many rows at the start of hard are misfires."""
     beds = mine["room"] + mine["noise"] + mine["ambient"]
     noise = np.concatenate(beds) if beds else None
     lead = np.concatenate(mine["speech"]) if mine["speech"] else None
     weights = weights or [1] * len(pos_words)
     # Wakes he answered for real go in as they fired, the closest thing to how he calls.
-    pos = np.concatenate([embed([place(w, rng, noise, lead, tail=True)
-                                 for w, n in zip(pos_words, weights) for _ in range(per_word * n)]),
-                          _embed_live(mine.get("live-pos", []), rng, noise)])
+    takes = embed([place(w, rng, noise, lead, tail=True) for w in pos_words for _ in range(per_word)])
+    live = _embed_live(mine.get("live-pos", []), rng, noise)
+    # Every recording counts the same however many copies it has. The live wakes never outweigh the
+    # takes: each is a way of saying the name an older model already knew.
+    total = float(sum(weights))
+    share = min(len(mine.get("live-pos", [])), total) / len(live) if len(live) else 0.0
+    pos_weights = np.concatenate([np.repeat(np.asarray(weights, dtype=np.float64) / per_word, per_word),
+                                  np.full(len(live), share)])
     # Misfires go in the same way, as the most useful negatives there are. They come first in
-    # hard, and the calibration leaves them out: a misfire is only ever a guess from what
-    # followed it, so one wrong guess must not set the threshold.
+    # hard, and the near miss numbers leave them out: a misfire is only ever a guess from what
+    # followed it.
     live_hard = _embed_live(mine.get("live-neg", []), rng, noise)
-    live_neg = len(live_hard)
     hard_clips = []
     for rec in mine["speech"] + mine["room"] + mine["noise"]:
         hard_clips += windows(rec)
@@ -858,10 +1062,6 @@ def _build(pos_words, mine, confusable, rng, per_word=60, weights=None):
         word = judge(rec)["word"]
         if len(word):
             hard_clips += [place(word, rng, noise, lead, tail=True) for _ in range(40)]
-    for rec in confusable:
-        word = trim(rec)
-        if len(word):
-            hard_clips += [place(word, rng, noise, lead, tail=True) for _ in range(20)]
     # The other names in his own voice: "Milim" must never wake Diablo, nor the other way round.
     for rec in mine.get("other", []):
         word = judge(rec)["word"]
@@ -871,8 +1071,14 @@ def _build(pos_words, mine, confusable, rng, per_word=60, weights=None):
     for w in pos_words:
         cut = w[: int(len(w) * rng.uniform(0.35, 0.6))]
         hard_clips += [place(cut, rng, noise, lead, tail=True) for _ in range(4)]
-    hard = np.concatenate([live_hard, embed(hard_clips)])
-    return pos, hard, live_neg
+    near_clips = []
+    for rec in confusable:
+        word = trim(rec)
+        if len(word):
+            near_clips += [place(word, rng, noise, lead, tail=True) for _ in range(5)]
+    return {"pos": np.concatenate([takes, live]), "weights": pos_weights,
+            "hard": np.concatenate([live_hard, embed(hard_clips)]), "near": embed(near_clips),
+            "live_neg": len(live_hard)}
 
 
 # A take the installed model sleeps through is learned this many times as often as one it hears.
@@ -936,18 +1142,21 @@ def train(progress=print, steps=6000, seed=0, word=None):
     if any(missed):
         progress(f"{sum(missed)} takes the last model sleeps through, each learned {MISSED_WEIGHT} times over")
     download(progress)
-    acav = acav_negatives()
+    import torch
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     # His own dictations: most of them train as "not the name", every fifth is kept back
     # to count false wakes on his talk, the case that matters most at this desk.
     from . import dictation
 
-    talk_index = dictation.double_check(dictation.import_new(progress), progress)
+    talk_index = dictation.double_check(dictation.import_new(progress), progress, word=word)
     from hub import personas
 
-    talk_train, talk_held, held_names = dictation.wake_streams(
-        talk_index, names=True, said=None if word.name == "diablo" else personas.SAID[word.name])
-    talk_windows = (np.concatenate([stream_windows(s)[::TALK_STRIDE] for s in talk_train if len(s) >= FRAMES])
-                    if talk_train else np.zeros((0, FRAMES, 96), dtype=np.float32))
+    said = None if word.name == "diablo" else personas.SAID[word.name]
+    talk_train, talk_held, held_names = dictation.wake_streams(talk_index, names=True, said=said)
+    talk_windows = (np.concatenate([stream_windows(s)[::TALK_STRIDE].astype(np.float16)
+                                    for s in talk_train if len(s) >= FRAMES])
+                    if any(len(s) >= FRAMES for s in talk_train) else np.zeros((0, FRAMES, 96), dtype=np.float16))
     progress(f"{len(talk_train)} dictations to learn from, {len(talk_held)} kept back to check on")
     order = rng.permutation(len(pos_words))
     held = [pos_words[i] for i in order[: max(len(pos_words) // 5, 2)]]
@@ -956,39 +1165,51 @@ def train(progress=print, steps=6000, seed=0, word=None):
 
     progress(f"{len(pos_words)} takes of the name; from this mic: " + ", ".join(f"{len(v)} {k}" for k, v in mine.items()))
     progress("checking on recordings held out of training")
-    pos, hard, _ = _build(kept, mine, confusable, rng, weights=[weights[i] for i in kept_at])
-    hard = np.concatenate([hard, talk_windows])
-    net = _fit_mined(pos, hard, acav, steps=steps, seed=seed, progress=progress)
+    acav, talk = _Pool(acav_negatives(), device), _Pool(talk_windows, device)
+    trial = _learn(_build(kept, mine, confusable, rng, weights=[weights[i] for i in kept_at]),
+                   talk, acav, steps=steps, seed=seed, progress=progress)
     beds = mine["room"] + mine["noise"] + mine["ambient"]
     noise = np.concatenate(beds) if beds else None
-    held_clean = _held_peaks(net, held, rng, None, quiet=True)
-    held_noisy = _held_peaks(net, held, rng, noise)
+    held_clean = _held_peaks(trial, held, rng, None, quiet=True)
+    held_noisy = _held_peaks(trial, held, rng, noise)
 
     progress("training on every recording")
-    pos, hard, live_neg = _build(pos_words, mine, confusable, rng, weights=weights)
-    hard = np.concatenate([hard, talk_windows])
-    net = _fit_mined(pos, hard, acav, steps=steps, seed=seed + 1, progress=progress)
+    built = _build(pos_words, mine, confusable, rng, weights=weights)
+    net = _learn(built, talk, acav, steps=steps, seed=seed + 1000, progress=progress)
+    del acav, talk
 
     progress("calibrating on 11 hours it never heard")
-    val = np.load(VALIDATION, mmap_mode="r")
-    val_scores = _score(net, stream_windows(np.asarray(val, dtype=np.float32)))
-    # Hard negatives are separate clips, so the highest single score is the bar to clear.
-    # The talk windows are left out here: one stray high window in hours of his talk would
-    # lift the floor with no patience applied. His held out talk has its own check below.
-    near = hard[live_neg: len(hard) - len(talk_windows)]
-    hard_peak = float(_score(net, near).max()) if len(near) else 0.0
-    # The lowest threshold with zero wakes on the 11 hours, at the shortest patience that
-    # gets there under the cap. A model that cannot is marked not ready.
+    # A held out dictation it wakes on may really say the name, missed by the text and by the last
+    # model's double check. Those are listened to again before they count against it.
+    talk_index = dictation.double_check(talk_index, progress, word=word, clips=held_names, floor=THRESHOLD_MIN,
+                                        score=lambda rows: np.maximum(_score(net, rows), _score(trial, rows)))
+    _, talk_held, held_names = dictation.wake_streams(talk_index, names=True, said=said)
+    val = stream_windows(np.asarray(np.load(VALIDATION, mmap_mode="r"), dtype=np.float32))
     long_enough = [(n, s) for n, s in zip(held_names, talk_held) if len(s) >= FRAMES]
-    talk_scores = [_score(net, stream_windows(s)) for _, s in long_enough]
+    quiet = [val] + [stream_windows(s) for _, s in long_enough]
+    trial_scores, (val_scores, *talk_scores) = [_score(trial, x) for x in quiet], [_score(net, x) for x in quiet]
     talk_hours = sum(len(s) for s in talk_held) * 0.08 / 3600
-    for patience in (PATIENCE, 3, 4, 5):
-        talk_peak = max((_peak_run(t, patience) for t in talk_scores), default=0.0)
-        floor = max(_peak_run(val_scores, patience), hard_peak, talk_peak)
-        threshold = float(min(max(floor + MARGIN, 0.5), 0.97))
+    near = np.concatenate([built["hard"][built["live_neg"]:], built["near"]])
+    hard_peak = float(_score(net, near).max()) if len(near) else 0.0
+    # How long a score has to hold is picked on the takes held out: each patience at the threshold
+    # that keeps that model quiet, the one that hears most of them first. The installed model then
+    # gets the lowest threshold that keeps it quiet at that patience. One that cannot be kept quiet
+    # is marked not ready.
+    heard = {p: _recall(held_clean, quiet_threshold(trial_scores, p), p)
+             + _recall(held_noisy, quiet_threshold(trial_scores, p), p) for p in PATIENCES}
+    for patience in sorted(PATIENCES, key=lambda p: (-heard[p], -p)):
+        threshold = quiet_threshold([val_scores, *talk_scores], patience)
         if count_fires(val_scores, threshold, patience) == 0 and not _talk_fires(talk_scores, threshold, patience):
             break
-    hours = len(val) * 0.08 / 3600
+    else:
+        # None stays quiet: the one that woke least, so a first model is never the worst of them.
+        def fires(p):
+            at = quiet_threshold([val_scores, *talk_scores], p)
+            return count_fires(val_scores, at, p) + _talk_fires(talk_scores, at, p)
+
+        patience = min(PATIENCES, key=lambda p: (fires(p), -p))
+        threshold = quiet_threshold([val_scores, *talk_scores], patience)
+    hours = (len(val) + FRAMES - 1) * 0.08 / 3600
     metrics = {
         "word": word.name,
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -1002,6 +1223,8 @@ def train(progress=print, steps=6000, seed=0, word=None):
         "held_out": len(held),
         "held_out_recall_clean": _recall(held_clean, threshold, patience),
         "held_out_recall_noisy": _recall(held_noisy, threshold, patience),
+        # The same takes at the threshold of the model that held them out, not the installed one's.
+        "held_out_recall_own": heard[patience] / 2,
         "validation_hours": round(hours, 1),
         "validation_fires": count_fires(val_scores, threshold, patience),
         "validation_peak": float(_peak_run(val_scores, patience)),
@@ -1010,7 +1233,7 @@ def train(progress=print, steps=6000, seed=0, word=None):
         "talk_fires": _talk_fires(talk_scores, threshold, patience),
         # Where each of those wakes was, so the Voice page can play it back.
         "talk_fire_clips": [
-            {"clip": name, "end_s": fire_end_s(i)}
+            {"clip": name, "end_s": dictation.end_s(i)}
             for (name, _), t in zip(long_enough, talk_scores)
             for i in fire_frames(t, threshold, patience)
         ][:20],
@@ -1018,7 +1241,7 @@ def train(progress=print, steps=6000, seed=0, word=None):
         "dictation": dictation.summary(talk_index),
         "mine": {k: len(v) for k, v in mine.items()},
         "live": {"pos": len(mine.get("live-pos", [])), "neg": len(mine.get("live-neg", []))},
-        "live_neg_quiet": _share_under(net, hard[:live_neg], threshold),
+        "live_neg_quiet": _share_under(net, built["hard"][:built["live_neg"]], threshold),
         "seconds": round(time.time() - started, 1),
     }
     metrics["ready"] = (metrics["validation_fires"] == 0 and metrics["talk_fires"] == 0
@@ -1079,13 +1302,11 @@ def _recall(streams, threshold, patience):
 
 # ---------------------------------------------------------------- speaker check
 
-def _voice_embed(audio, timeout=None):
-    from resemblyzer import preprocess_wav
-
+def _voice_embed(audio, timeout=None, wav=None):
     encoder = voiceid._load_encoder()
     if encoder is None:
         return None
-    wav = preprocess_wav(audio.astype(np.float32), source_sr=RATE)
+    wav = voiceid.speech(audio, RATE) if wav is None else wav
     if len(wav) < RATE // 4:
         return None
     try:
@@ -1177,11 +1398,10 @@ def talk_embedding(audio):
     TALK_MIN_S of speech, or the voiceprint thread held up."""
     if not TALK_PRINT.exists():
         return None
-    from resemblyzer import preprocess_wav
-
-    if len(preprocess_wav(audio.astype(np.float32), source_sr=RATE)) < TALK_MIN_S * RATE:
+    wav = voiceid.speech(audio, RATE)
+    if len(wav) < TALK_MIN_S * RATE:
         return None
-    emb = _voice_embed(audio, timeout=voiceid.LIVE_TIMEOUT_S)
+    emb = _voice_embed(audio, timeout=voiceid.LIVE_TIMEOUT_S, wav=wav)
     if emb is None:
         return None
     return emb / (np.linalg.norm(emb) + 1e-9)

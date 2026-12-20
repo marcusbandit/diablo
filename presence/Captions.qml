@@ -9,7 +9,7 @@ Item {
     id: root
 
     required property var style
-    property var lines: []        // [{text, at, words: [[start, end], ...]}], `at` on the wall clock
+    property var lines: []        // [{text, at, words: [[start, end], ...], parts}], `at` on the wall clock
     property real until: 0        // when he stopped following the reply, 0 while he still is
     property real delay: 0        // seconds, from lipsync.json
     property real lead: 0.3       // a line shows this long before its first word
@@ -19,6 +19,8 @@ Item {
     property bool following: true
     property bool expressive: false   // the expression cues the voice was sent, between the words
     property var readings: null   // Furigana.qml: a line with kanji reads along with their readings over them
+    property bool practised: true // his practice words underlined, in a reply (not in his own words)
+    property color arrival: style.listening   // the tint new letters come up in, before they settle
 
     readonly property int count: Cap.shownCount(root.lines, root.clock, root.lead)
     readonly property int current: root.count - 1
@@ -51,16 +53,18 @@ Item {
     function sync() {
         const lines = root.lines ?? [];
         let same = 0;
-        while (same < rows.count && same < lines.length && rows.get(same).text === lines[same].text
-            && rows.get(same).at === lines[same].at)
+        while (same < rows.count && same < lines.length && rows.get(same).at === lines[same].at
+            && (rows.get(same).text === lines[same].text || lines[same].growing === true)) {
+            rows.setProperty(same, "text", String(lines[same].text ?? ""));
             same += 1;
+        }
         if (same === 0 && rows.count > 0)
             root.following = true;
         while (rows.count > same)
             rows.remove(rows.count - 1);
         for (let i = same; i < lines.length; i++)
             rows.append({ text: String(lines[i].text ?? ""), at: Number(lines[i].at ?? 0), words: JSON.stringify(lines[i].words ?? []),
-                cues: JSON.stringify(lines[i].cues ?? []) });
+                split: JSON.stringify(lines[i].parts ?? []), cues: JSON.stringify(lines[i].cues ?? []) });
     }
 
     onLinesChanged: root.sync()
@@ -111,20 +115,25 @@ Item {
                     required property string text
                     required property real at
                     required property string words
+                    required property string split
                     required property string cues
                     readonly property var info: ({ at: line.at, words: JSON.parse(line.words) })
                     readonly property bool shown: line.index < root.count
+                    readonly property real bornAt: Date.now()
                     readonly property bool inFocus: line.index === root.current
                     readonly property bool acted: root.expressive && line.cues !== "[]"
-                    readonly property var tokens: Cap.acted(line.text.split(" ").filter(t => t.length > 0), JSON.parse(line.cues), line.acted)
+                    readonly property var tokens: Cap.acted(Cap.tokens(line.text, JSON.parse(line.split)), JSON.parse(line.cues), line.acted)
                     property var parts: []
                     readonly property int firstPart: line.word < 0 ? -1 : line.parts.findIndex(p => p.word === line.word)
                     readonly property int word: line.inFocus ? Cap.wordAt(line.info, root.clock, root.until) : -1
                     readonly property bool lit: ruby.lit && !line.acted
+                    readonly property bool whole: line.words === "[]" && !line.acted
 
                     // Laid out again only when the cut changes, so a resize that moves no cut
                     // keeps the words on screen and the mark on its word.
                     function cut() {
+                        if (line.whole)
+                            return;
                         const next = Cap.pieces(line.tokens, t => metrics.advanceWidth(t), Math.floor(flow.width) - 1);
                         if (JSON.stringify(next) !== JSON.stringify(line.parts))
                             line.parts = next;
@@ -134,7 +143,7 @@ Item {
                     Component.onCompleted: line.cut()
 
                     width: column.width
-                    height: (line.lit ? ruby.implicitHeight : flow.implicitHeight) + 6
+                    height: (line.lit || line.whole ? ruby.implicitHeight : flow.implicitHeight) + 6
                     visible: line.shown
                     opacity: line.shown ? (line.inFocus ? 1 : 0.42) : 0
 
@@ -145,10 +154,15 @@ Item {
 
                         width: parent.width
                         visible: !line.acted
-                        plain: false
+                        plain: line.whole
+                        arrive: !line.acted
+                        accent: root.arrival
                         text: line.text
                         readings: root.readings
+                        practised: root.practised
+                        style: root.style
                         marked: line.word
+                        parts: JSON.parse(line.split)
                         markColor: root.style.speaking
                         color: line.inFocus ? root.style.strong : root.style.text
                         family: root.style.family
@@ -159,7 +173,7 @@ Item {
                         id: flow
 
                         width: parent.width
-                        visible: !line.lit
+                        visible: !line.lit && !line.whole
                         onWidthChanged: line.cut()
 
                         Repeater {
@@ -175,6 +189,46 @@ Item {
 
                                 required property var modelData
                                 required property int index
+
+                                // A word comes up with its line: a little late for each word before it, rising
+                                // into place. A line that has been up a while and is only laid out again (a
+                                // resize) shows its words as they are.
+                                property real born: 0
+                                readonly property bool fresh: Date.now() - line.bornAt < 800
+
+                                function rise() {
+                                    if (part.born < 1)
+                                        entrance.restart();
+                                }
+
+                                opacity: part.born
+                                scale: 0.97 + 0.03 * part.born
+                                transformOrigin: Item.BottomLeft
+                                transform: Translate { y: (1 - part.born) * 7 }
+                                Component.onCompleted: {
+                                    if (!line.shown)
+                                        return;
+                                    if (part.fresh)
+                                        part.rise();
+                                    else
+                                        part.born = 1;
+                                }
+
+                                Connections {
+                                    target: line
+
+                                    function onShownChanged() {
+                                        if (line.shown)
+                                            part.rise();
+                                    }
+                                }
+
+                                SequentialAnimation {
+                                    id: entrance
+
+                                    PauseAnimation { duration: Math.min(part.index * 34, 520) }
+                                    NumberAnimation { target: part; property: "born"; from: 0; to: 1; duration: 440; easing.type: Easing.OutCubic }
+                                }
 
                                 text: part.modelData.text
                                 width: Math.min(part.implicitWidth, flow.width + part.rightPadding)

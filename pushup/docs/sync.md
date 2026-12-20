@@ -27,7 +27,8 @@ nemurenai while banditbox is off. The Diablo hub writes its own inbox file,
 One JSON object a line, appended by pushup on banditbox only. Never edit it from elsewhere.
 
 - A card's set: `{"ts", "exercise", "reps", "did", "result"}`, plus `session_id` and `set_no` when
-  the card is a session of several sets. `reps` is the goal, `did` what got done;
+  the card is a session of several sets, and `swapped`, the moves he tabbed past on that card.
+  A few lines from December 2026 carry a `circuit` id, from when moves shared a session. `reps` is the goal, `did` what got done;
   `result` is `done`, `skip`, `pass` (a rest day or bonus card let go, never held against you) or `lost`
   (the card died). Holds count seconds.
 - A set logged by hand: `{"ts", "exercise", "did", "result": "manual", "source"}`.
@@ -46,16 +47,25 @@ Rewritten after every log line and every 15 minutes by the daemon, so a reader n
 pushup's rules. `schema` goes up when a field changes meaning.
 
 - `schema`: 1. `generated`: unix time. `day`: the date the day counts as; a day runs until 07:00.
-- `mode`: `mixed` or `challenge`.
+- `mode`: `mixed` or `challenge`. `day_ends` is the hour the day's cards stop, `earliest` the time (`12:00`) they start.
 - `today`: `sets`, `line` (the day in words: "10 sets: 99 push-ups in 7 sets, ..."), `trained` (sessions).
 - `streak`: days in a row with a set or training. `last`: the last set, `{ts, exercise, did}`.
 - `week`: the last seven days on the body. `work` and `stretch` are 0 to 1 per muscle, `work_raw` in
-  push-up equivalents, `stretch_raw` in seconds held, `neglected` the three muscles that got least.
+  push-up equivalents, `stretch_raw` in seconds held, `neglected` the three muscles that got least. The abs
+  are `upper abs` and `lower abs`; an overview from before December 2026 has one `abs`.
 - `timeline`: four weeks by muscle group. `first` is the first date, `days` the count. `work` and `sets`
   hold a list per group (`push`, `pull`, `legs`, `core`), one number a day. A set counts for the groups
   it mainly works. `sessions` is `[{day, what, groups}]` with `day` an index into those lists, `moves`
   the move behind most of each group's sets, `recent` the last seven days newest first as
   `{date, sets, lines}`.
+- `plan`: today from the weekly split. `focus`, `label`, `reason`, `rest`, `gentle`, `moves` (the day's own, one from each
+  family, what it still owes first), `round` (the same split into `done` and `left`, and `next`, the next card's move; null
+  on a rest day), `list` (every move that takes turns, `[{id, group, family, daily, needs}]` with `daily` true when the family comes
+  up every day and `needs` the gear it lacks), `families` (the family of every move pushup knows), `daily_families`, `stretches`, `needs` (the gear
+  every other move lacks), `week` (the same by date for the next seven
+  days), and `hurting_muscles` and `hurting_tendons`, the spots he said hurt. `recovery` is the config's
+  setting: `reported`, or `estimated`, the only one where `sore_parts` and `sore_tendons` (guessed
+  from the log) are ever filled.
 - `challenge`: null outside the challenge, otherwise `day`, `days`, `start`, `done` and `target` (push-ups),
   `left`, `deadline` (unix time), `bss` and `rows` (`sets` of `cap` today, `goal`), `feet_up`,
   `stretching`, `history` (`[{day, done, target, trained}]`), `trained` (today's sessions that count as
@@ -64,8 +74,9 @@ pushup's rules. `schema` goes up when a field changes meaning.
 ## The inbox
 
 Each writer keeps its own file, `~/.local/state/pushup-inbox/<writer>.jsonl` on nemurenai, and only
-appends to it. pushup reads every file there as part of its log: the cards steer around muscles a
-session tired, a heavy session makes a rest day, and the receipts and the overview count it all.
+appends to it. pushup reads every file there as part of its log: a real session makes the rest of its day a rest
+day, and the receipts and the overview count it all. With `recovery = "estimated"` the cards also
+steer around muscles a session tired.
 
     {"id": "hc-7f3a", "ts": 1793900000, "result": "session", "activity": "climbing", "minutes": 90, "effort": "hard", "source": "health-connect"}
     {"id": "ph-0912", "ts": 1793903600, "result": "manual", "exercise": "inverted rows", "did": 10, "source": "phone"}
@@ -116,3 +127,12 @@ would run into the night (from `workout.day_ends`, 3, to 07:00):
   card. A set logged on that card rests again, until `sets` are done. A newer `rest_timer` takes
   over from one still running, so saying the next set early starts that rest instead.
 - It never counts as training: `read_inbox` leaves it out of the entries.
+
+Settings changed by voice (workout_config) are config lines. Every one newer than the last applied is applied, oldest
+first, within seconds of syncing in:
+
+    {"id": "diablo-3c4d5e6f7a8b", "ts": 1793903800, "logged": 1793903800, "result": "config", "add": ["wall sit"], "remove": ["dips"], "source": "diablo"}
+
+- `add` and `remove` change the list, or the stretches for a stretch. The last move left stays.
+- `split`, `goals` and `gear` replace those settings; a partial `split` only changes the days it names.
+- `earliest` (`"12:00"`) is the time of day before which no card comes up by itself.

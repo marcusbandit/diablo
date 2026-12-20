@@ -77,7 +77,7 @@ class Kept(unittest.TestCase):
         speaker = tts.Speaker({}, mock.Mock(), spawn=mock.Mock())
         speaker.reading = True
         with mock.patch.object(speaker, "_fetch", side_effect=AssertionError("fetched")), \
-                mock.patch.object(tts.eyes, "tag_soon", return_value=lambda wait: None):
+                mock.patch.object(tts.feelings, "tag_soon", return_value=lambda wait: None):
             wav, face = speaker.fetch_face("Good evening.", {})
         self.assertEqual(face["caption"]["text"], "Good evening.")
         self.assertEqual(wav.words[0][0], "Good")

@@ -5,6 +5,7 @@ After=graphical-session.target
 
 [Service]
 ExecStart=%h/.local/bin/pushup daemon
+ExecStopPost=-%h/.local/bin/pushup thaw
 Restart=on-failure
 RestartSec=10
 

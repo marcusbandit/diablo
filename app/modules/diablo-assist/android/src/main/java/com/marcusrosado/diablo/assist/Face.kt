@@ -2,6 +2,8 @@ package com.marcusrosado.diablo.assist
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,15 +15,19 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import android.util.LruCache
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
 import com.marcusrosado.diablo.face.FaceMood
 import com.marcusrosado.diablo.face.BobClock
 import com.marcusrosado.diablo.face.FaceRig
+import com.marcusrosado.diablo.face.HeadRig
+import com.marcusrosado.diablo.face.HeadTable
 import com.marcusrosado.diablo.face.OrbLook
 import com.marcusrosado.diablo.face.OrbMotion
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** The drawings for a FaceRig, tinted in the ink each draw asks for. */
@@ -75,13 +81,124 @@ internal class FaceArt(private val context: Context) {
 }
 
 /**
- * The desktop orb, drawn the way presence/Orb.qml draws it: a glow in the colour of what he is
- * doing, the dark disc, his face in that colour lightened, the horns over it in who is on, and a
+ * The drawn head of Milim or Diablo, the layers presence/Head.qml lays from back to front: the glow
+ * around the outline, the hair behind and the skin, the eyes and the mouth, the hair in front, what
+ * floats around the head, the eyes again faintly where hair covers them, and the eyebrows over everything.
+ */
+internal class HeadArt(private val context: Context) {
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+  private val filters = HashMap<Int, PorterDuffColorFilter>()
+  private val box = RectF()
+
+  // Each part is kept at the size it is drawn, not the 512 px it is stored at.
+  private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+  }
+
+  fun draw(canvas: Canvas, own: HeadRig, frame: Int, take: Int, motion: OrbMotion, cx: Float, cy: Float, unit: Float) {
+    val drawn = own.drawn ?: return
+    val size = motion.disc * unit * OrbLook.FACE_SCALE
+    val full = (OrbLook.DISC_AWAKE * unit * OrbLook.FACE_SCALE).roundToInt()
+    val hair = HeadRig.boil(frame, 3)
+    fun part(name: String, turn: Float, nudge: FloatArray = STILL, ink: Int? = null, alpha: Float = 1f, grown: Float = 1f) {
+      val bitmap = bitmap(own.who, name, if (ink != null) (full * GLOW).roundToInt() else full) ?: return
+      layer(canvas, bitmap, cx, cy, size, turn, nudge, ink, alpha, grown)
+    }
+    val blink = own.lidded
+    val gazing = if (blink) own.lids else drawn
+    fun feature(name: String, of: HeadTable.Drawn? = drawn) = of?.part(name)?.let { "${name}_${it.replace('-', '_')}" }
+
+    val haze = OrbLook.haze(motion.around)
+    val breath = 1f - (1f - OrbLook.HAZE_LOW) * motion.breath
+    part("haze", own.lean, hair, haze, breath, GLOW)
+    part("haze", own.lean, hair, haze, breath * (OrbLook.HAZE_STRENGTH - 1f), GLOW)
+    part("rim", own.lean, hair, OrbLook.lighter(motion.around, OrbLook.RIM_LIGHT), 1f, GLOW)
+
+    val eyeTurn = if (blink) own.lean else own.swung
+    val eyeBoil = HeadRig.boil(frame, 0)
+    part("back", own.lean, hair)
+    feature("eyes", gazing)?.let { part(it, eyeTurn, eyeBoil) }
+    val mouth = HeadRig.boil(frame, 2)
+    if (own.mouth != "") part("talk_${own.mouth}_$take", own.lean, mouth) else feature("mouths")?.let { part(it, own.swung, mouth) }
+    part("front", own.lean, hair)
+    feature("addons")?.let { part(it, own.swung, alpha = own.arrived.coerceAtMost(1f), grown = 0.9f + 0.1f * own.arrived) }
+    feature("through", gazing)?.let { part(it, eyeTurn, eyeBoil) }
+    feature("brows")?.let { part(it, own.swung, HeadRig.boil(frame, 1)) }
+  }
+
+  private fun layer(canvas: Canvas, bitmap: Bitmap, cx: Float, cy: Float, size: Float, turn: Float, nudge: FloatArray, ink: Int?, alpha: Float, grown: Float) {
+    val half = size * grown / 2f
+    if (filters.size > 64) filters.clear()
+    paint.colorFilter = ink?.let { filters.getOrPut(it) { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) } }
+    paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+    box.set(cx - half, cy - half, cx + half, cy + half)
+    canvas.save()
+    canvas.translate(nudge[0] * size / DRAWING, nudge[1] * size / DRAWING)
+    canvas.rotate(turn + nudge[2], cx, cy)
+    canvas.drawBitmap(bitmap, null, box, paint)
+    canvas.restore()
+  }
+
+  @SuppressLint("DiscouragedApi")
+  private fun bitmap(who: String, name: String, px: Int): Bitmap? {
+    val key = "${who}_$name"
+    cache.get(key)?.let { return it }
+    val res = context.resources
+    val id = res.getIdentifier("diablo_head_$key", "drawable", context.packageName)
+    if (id == 0 || px <= 0) return null
+    var now = BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false }) ?: return null
+    // Halved first when it shrinks by more than two, so the thin lines stay smooth.
+    while (now.width / 2 >= px) now = Bitmap.createScaledBitmap(now, now.width / 2, now.height / 2, true)
+    return Bitmap.createScaledBitmap(now, px, px, true).also { cache.put(key, it) }
+  }
+
+  private companion object {
+    const val DRAWING = 512f
+    /** The glow's canvas is 44 px wider than the drawings on every side. */
+    const val GLOW = 600f / 512f
+    /** Room for both heads, a few faces and every take of the talking mouths on a dense screen. */
+    const val CACHE_BYTES = 48 * 1024 * 1024
+    val STILL = floatArrayOf(0f, 0f, 0f)
+  }
+}
+
+/** The head of whoever is on, one for every orb on the phone, so they all wear the same face. Main thread only. */
+internal object Heads {
+  private val tables = HashMap<String, HeadTable?>()
+  private val rigs = HashMap<String, HeadRig>()
+
+  /** The head that is on, or null when the app came without its drawings: then the orb is the brush face. */
+  fun of(context: Context): HeadRig? = table(context)?.let { table -> rigs.getOrPut(table.who) { HeadRig(table) } }
+
+  /** How wide the orb is, in its own units. */
+  fun reach(context: Context): Float = table(context)?.reach ?: OrbLook.DISC_AWAKE
+
+  private fun table(context: Context): HeadTable? {
+    val who = if (Talk.persona == "milim") "milim" else "diablo"
+    return tables.getOrPut(who) {
+      val faces = read(context, "diablo_head_${who}_faces")
+      val moments = read(context, "diablo_head_${who}_moments")
+      if (faces == null || moments == null) null else HeadTable.parse(who, faces, moments)
+    }
+  }
+
+  @SuppressLint("DiscouragedApi")
+  private fun read(context: Context, name: String): String? {
+    val res = context.resources
+    val id = res.getIdentifier(name, "raw", context.packageName)
+    return if (id == 0) null else res.openRawResource(id).use { it.readBytes().toString(Charsets.UTF_8) }
+  }
+}
+
+/**
+ * The desktop orb, drawn the way presence/Orb.qml draws it: the drawn head of whoever is on (HeadArt).
+ * Without its drawings it is the brush face: a glow in the colour of what he is doing, the dark disc, his face in that colour lightened, the horns over it in who is on, and a
  * ring around the disc with a thin gap where the horns cross it. Asleep he is the smaller, paler
  * disc with a hairline rim and his sleeping face, and no glow. `unit` is pixels per desk pixel.
  */
 internal class OrbArt(context: Context) {
   private val art = FaceArt(context)
+  private val heads = HeadArt(context)
   private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
   private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
   private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -91,7 +208,11 @@ internal class OrbArt(context: Context) {
   private var glowShader: RadialGradient? = null
   private val band = RectF()
 
-  fun draw(canvas: Canvas, rig: FaceRig, motion: OrbMotion, mood: FaceMood, persona: String?, cx: Float, cy: Float, unit: Float) {
+  fun draw(canvas: Canvas, rig: FaceRig, motion: OrbMotion, mood: FaceMood, persona: String?, cx: Float, cy: Float, unit: Float, own: HeadRig? = null) {
+    if (own != null) {
+      heads.draw(canvas, own, rig.frame, rig.take, motion, cx, cy, unit)
+      return
+    }
     val hue = OrbLook.hue(mood)
     val awake = OrbLook.awake(mood)
     val assembled = rig.whole == null
@@ -183,13 +304,15 @@ internal class OrbView(context: Context, private val disc: Float, private val bo
   override fun onDraw(canvas: Canvas) {
     val now = SystemClock.uptimeMillis()
     val mood = phase.mood()
-    val moving = motion.step(now, mood)
+    val own = Heads.of(context)
+    val level = voiceFor(phase)
+    val next = rig.step(now, mood, level).let { mine -> own?.let { minOf(mine, it.step(now, Talk.signal(), rig, level)) } ?: mine }
+    val moving = motion.step(now, mood, OrbLook.awake(mood) || own?.lingering == true)
     val still = !OrbLook.awake(mood) && !moving && now - stirred >= STILL_MS
     val live = (now - born) / 1000f
     val unit = disc * density / OrbLook.DISC_AWAKE
     val bob = if (bobs) OrbLook.bob(clock.at(live, still)) * density else 0f
-    val next = rig.step(now, mood, voiceFor(phase))
-    art.draw(canvas, rig, motion, mood, Talk.persona, width / 2f, height / 2f + bob, unit)
+    art.draw(canvas, rig, motion, mood, Talk.persona, width / 2f, height / 2f + bob, unit, own)
     if (!isShown) return
     if (!still && (bobs || moving)) postInvalidateOnAnimation() else postInvalidateDelayed(next - now)
   }

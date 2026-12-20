@@ -1,10 +1,11 @@
 """Everything he has said at this desk, kept to be heard again (docs/ears.md, Reading a message aloud).
 
 One Opus file per line under $XDG_DATA_HOME/diablo/spoken, named by the persona and the line's words,
-with a json beside it holding the text, when it was said and the time of every word. A line the local
+with a json beside it holding the text, when it was said and the time of every word. A line another
 voice stood in for is kept as `-local` and never read back, so an outage is not replayed. Nothing here
 leaves the box. Past CAP_BYTES the lines heard longest ago go first. DIABLO_SPOKEN moves it (a path)
-or turns it off (`off`).
+or turns it off (`off`). A line is named by the words the voice was sent, its exclamation marks calmed
+(hub/saying.py), so audio made while a ! still reached the voice is never read back.
 """
 
 import hashlib
@@ -18,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from hub import personas, sentences
+from hub import personas, saying, sentences, visuals
 
 from . import mouth
 
@@ -52,7 +53,7 @@ def root():
 def name(text, persona):
     if not sentences.key(text):
         return None
-    words = " ".join(_MARKS.sub("", str(text).translate(_QUOTES).lower()).split())
+    words = " ".join(_MARKS.sub("", saying.calm(text).translate(_QUOTES).lower()).split())
     who = personas.valid(persona) or personas.DIABLO
     return f"{who}-{hashlib.sha256(words.encode()).hexdigest()[:32]}"
 
@@ -79,7 +80,7 @@ def keep(text, persona, wav):
     folder, key = root(), name(text, persona)
     if not folder or not key or not wav:
         return False
-    if getattr(wav, "local", False):
+    if getattr(wav, "local", False) or getattr(wav, "standin", False):
         key += "-local"
     sound = _ffmpeg(["-i", "pipe:0", "-c:a", "libopus", "-b:a", BITRATE, "-f", "ogg", "pipe:1"], bytes(wav))
     if sound is None or len(sound) < MIN_BYTES:
@@ -143,8 +144,8 @@ def _prune(folder):
 
 
 def bare(text):
-    """A message's Markdown without its marks, the line breaks kept so lists and code still show as such."""
-    return _MARKS.sub("", _URL.sub("", _LINK.sub(r"\1", str(text or ""))))
+    """A message's Markdown without its marks and pictures, the line breaks kept so lists and code still show as such."""
+    return _MARKS.sub("", _URL.sub("", _LINK.sub(r"\1", visuals.unspoken(text))))
 
 
 def lines(text, persona):

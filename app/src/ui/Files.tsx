@@ -1,7 +1,8 @@
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 
 import type { Tile } from "../drafts";
-import type { Attached } from "../engine/wire";
+import { isPicture } from "../engine/vault";
+import type { Leaving } from "../engine/wire";
 import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import { Cross } from "./Icon";
@@ -15,10 +16,8 @@ function size(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-const isPicture = (f: Attached) => ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(f.media_type);
-
-function Photo({ f, wide, still }: { f: Attached; wide: boolean; still: boolean }) {
-  const { source, onLoad } = useStored(f.id);
+function Photo({ f, wide, still }: { f: Leaving; wide: boolean; still: boolean }) {
+  const { source, onLoad } = useStored(f.id || null, f.local);
   const show = useViewer();
   return (
     <Pressable
@@ -34,20 +33,20 @@ function Photo({ f, wide, still }: { f: Attached; wide: boolean; still: boolean 
 }
 
 /** The files that went with a line of his, in its bubble. */
-export function Sent({ files, ink, still = false }: { files: Attached[]; ink: string; still?: boolean }) {
+export function Sent({ files, ink, still = false }: { files: Leaving[]; ink: string; still?: boolean }) {
   const photos = files.filter(isPicture);
   const rest = files.filter((f) => !isPicture(f));
   return (
     <View style={{ gap: space(1.5) }}>
       {photos.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(1), maxWidth: 220 }}>
-          {photos.map((f) => (
-            <Photo key={f.id} f={f} wide={photos.length === 1} still={still} />
+          {photos.map((f, i) => (
+            <Photo key={i} f={f} wide={photos.length === 1} still={still} />
           ))}
         </View>
       ) : null}
       {rest.map((f) => (
-        <View key={f.id} style={{ flexDirection: "row", alignItems: "baseline", gap: space(2) }}>
+        <View key={f.id || f.local} style={{ flexDirection: "row", alignItems: "baseline", gap: space(2) }}>
           <Text numberOfLines={1} ellipsizeMode="middle" style={{ flexShrink: 1, color: ink, fontFamily: font.heavy, ...type.body }}>
             {f.name}
           </Text>

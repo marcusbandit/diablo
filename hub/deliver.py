@@ -11,6 +11,7 @@ a question card, and an answer runs the question's action (answer_action()) inst
 """
 
 import asyncio
+import functools
 import html
 import logging
 import re
@@ -114,6 +115,8 @@ async def _telegram(text, markup, buttons, objects):
         sent = await bot.push_card(text, buttons)
     else:
         sent = await bot.push(text)
+    for card in bot.command_cards(objects) + bot.place_cards(objects) if sent else ():
+        await bot.push_card(card)
     if sent and not buttons and any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or []):
         await bot.push_questions()
     return sent
@@ -146,7 +149,8 @@ async def run_action(question):
         from . import newthread
 
         rows = await asyncio.to_thread(newthread.projects)
-        return await asyncio.to_thread(newthread.answer, question, rows, question.get("conv") or "main")
+        return await asyncio.to_thread(newthread.answer, question, rows, question.get("conv") or "main",
+                                       ask_fn=functools.partial(questions.ask, persona=questions.asked_by(question)))
     if action.get("kind") == "proactive":
         from . import proactive
 
@@ -186,6 +190,42 @@ def answered_before(question, client_id):
     return {"reply": reply["text"], "id": reply["id"], "section": sections.MAIN_ID,
             "user_id": earlier["id"] if earlier else None, "objects": (reply["meta"] or {}).get("objects") or [],
             "answered": question["id"]}
+
+
+def quiet_tap(question, choices, text="", always=False):
+    quiet = questions.quiet_options(question)
+    return bool(choices) and not always and not str(text or "").strip() and all(c in quiet for c in choices)
+
+
+def quieted(question):
+    return {"reply": "", "id": 0, "section": sections.MAIN_ID, "user_id": 0, "objects": [],
+            "answered": question["id"], "quiet": True}
+
+
+async def act_quietly(question, choices, source="fleet", client_id=None):
+    if question.get("state") == "answered" and client_id is not None and question.get("tap") == str(client_id):
+        return quieted(question)
+    answered = questions.choose(question, choices, "", source)
+    try:
+        if answered.get("action"):
+            await run_action(answered)
+        else:
+            await asyncio.to_thread(_clear_card, answered)
+    except Refused as refused:
+        questions.reopen(answered)
+        raise questions.Problem(409, str(refused)) from None
+    except Exception:
+        questions.reopen(answered)
+        raise
+    if client_id is not None:
+        questions.note(answered["id"], tap=str(client_id))
+    return quieted(answered)
+
+
+def _clear_card(question):
+    from . import waiting
+
+    waiting.let_go(question["about"]["task"])
 
 
 async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False, origin=None):

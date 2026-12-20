@@ -1,10 +1,11 @@
 .pragma library
-// What the orb shows and for how long, per persona: each eye look, mouth shape and whole-mood
-// face, with the time it was on screen and how many times it came up. Pure, so
-// tests/presence/faceuse.test.mjs runs the same code in node (it drops the pragma line above).
+// What the orb shows and for how long, per persona: each eye look, mouth shape, whole-mood face
+// and each drawing of Diablo's or Milim's own head (headface.js), with the time it was on
+// screen and how many times it came up. Pure, so tests/presence/faceuse.test.mjs runs the same code
+// in node (it drops the pragma line above).
 // shell.qml keeps the running total in face-usage.json; `diablo-ears faces` reads it.
 
-const PARTS = ["eyes", "mouths", "faces"];
+const PARTS = ["eyes", "mouths", "faces", "drawn"];
 
 function empty() {
     return { version: 1, since: 0, updated: 0, personas: {} };
@@ -15,6 +16,11 @@ function shown(visible, assembled, eyes, mouth, face) {
     if (!visible)
         return { eyes: "", mouths: "", faces: "" };
     return assembled ? { eyes: eyes || "", mouths: mouth || "", faces: "" } : { eyes: "", mouths: "", faces: face || "" };
+}
+
+// What is on screen while one of their own heads is up: the drawing, and the mouth only while it talks.
+function worn(visible, face, mouth) {
+    return visible ? { eyes: "", mouths: mouth || "", faces: "", drawn: face || "" } : shown(false);
 }
 
 function who(persona) {
@@ -76,6 +82,9 @@ function merge(base, delta, now) {
                 s.shows += names[name].shows;
             }
         }
+        // A date for the whole tally is from when only Milim had drawings.
+        if (Object.keys(delta.personas[persona].drawn || {}).length > 0)
+            out.personas[persona].drawnSince = out.personas[persona].drawnSince || (persona === "milim" && out.drawnSince) || now;
     }
     return out;
 }

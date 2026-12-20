@@ -1,0 +1,12 @@
+#!/bin/sh
+# The reader's GPU runtime lives in a venv of its own over the system Python, since AT-SPI comes
+# from the system. `setup` makes it; without it the system's own onnxruntime or tesseract reads.
+repo="$(dirname "$(readlink -f "$0")")/.."
+venv="$HOME/.local/share/diablo/reflex/venv"
+if [ "${1:-}" = setup ]; then
+  [ -x "$venv/bin/python" ] || uv venv -q --system-site-packages -p /usr/bin/python3 "$venv" >&2 || exit 1
+  uv pip install -q --python "$venv/bin/python" "onnxruntime-gpu[cuda,cudnn]==1.32.0" >&2 || exit 1
+fi
+py="$venv/bin/python"
+[ -x "$py" ] || py=/usr/bin/python3
+PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}" exec "$py" -P -m voice.reflex "$@"

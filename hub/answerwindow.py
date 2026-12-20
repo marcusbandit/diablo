@@ -226,19 +226,3 @@ def note(asked, text):
         line += ". It came through speech to text, which mishears names; the names you offered were " + \
             ", ".join(asked.options)
     return line + ".)"
-
-
-def intro_note(asked, text):
-    """The line under his words in the intro's prompt (hub/intro.py)."""
-    if asked is None:
-        return ""
-    if asked.named:
-        return (f'You just asked him aloud: "{asked.question}". He opened these words with a name, so they may be '
-                "a new request: acknowledge them as he means them.")
-    line = f'He is answering the question you just asked him aloud: "{asked.question}".'
-    if asked.options:
-        line += " Names in it: " + ", ".join(asked.options) + "."
-    found = meaning(asked, text)
-    if found:
-        line += f" Speech to text misheard a name: {found}."
-    return line

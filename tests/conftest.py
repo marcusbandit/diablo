@@ -4,6 +4,8 @@ from pathlib import Path
 
 # Tests never read this box's own values: no local.env, a made-up tailnet and home subnet.
 os.environ["DIABLO_LOCAL_ENV"] = "/nonexistent/diablo-local.env"
+os.environ["DIABLO_HUB_CONFIG"] = "/nonexistent/hub.toml"
+os.environ["DIABLO_HEARING"] = "/nonexistent/diablo-hearing.txt"
 os.environ["DIABLO_TAILNET"] = "tailnet.example.ts.net"
 os.environ["DIABLO_HOME_SUBNET"] = "192.168.1.0/24"
 os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@example.com"
@@ -11,9 +13,13 @@ os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
 os.environ["DIABLO_SPOKEN"] = "off"
+# Tests never ask the Whisper of diablo-stt to read a line.
+os.environ["DIABLO_STT_URL"] = "http://127.0.0.1:9"
 # Tests never find this box's Fish Audio key in the keyring or the environment.
 os.environ["DIABLO_KEYRING"] = "off"
 os.environ.pop("FISH_API_KEY", None)
+# Tests never ask the claude CLI for the plan windows.
+os.environ["DIABLO_CLAUDE_USAGE"] = "off"
 
 import pytest
 
@@ -56,10 +62,26 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
 
     monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
     monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
+    from hub import waiting
+
+    monkeypatch.setattr(waiting, "STATE", tmp_path / "waiting.json")
+    monkeypatch.setitem(waiting._shown, "needs", None)
     from hub import t3settle
 
     monkeypatch.setattr(t3settle, "STATE", tmp_path / "t3-finish.json")
     monkeypatch.setattr(t3settle, "_revived", [0.0])
+    monkeypatch.setattr(t3settle, "_cleared", [0.0])
+
+
+@pytest.fixture(autouse=True)
+def live_session_out_of_reach(tmp_path, monkeypatch):
+    """No test writes the ring or the log of a real live session, or reads his mouse and keyboard."""
+    try:
+        from voice import handwatch, live
+    except ImportError:
+        return
+    monkeypatch.setattr(live, "STATE_DIR", tmp_path / "live")
+    monkeypatch.setattr(handwatch, "start", lambda *a, **k: None)
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +97,15 @@ def github_out_of_reach(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_haiku_in_tests(monkeypatch):
+def jev_out_of_reach(monkeypatch):
+    """No test asks Jev over the network by accident: choose() has no answer. Tests about it patch it or jev.ask."""
+    from hub import jev
+
+    monkeypatch.setattr(jev, "choose", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def no_claude_in_tests(monkeypatch):
     monkeypatch.setenv("DIABLO_AUTOSHIP", "0")
     monkeypatch.setenv("DIABLO_SELFTEST", "0")
     monkeypatch.setenv("DIABLO_SPENDWATCH", "0")
@@ -93,6 +123,17 @@ def no_haiku_in_tests(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_whole_reading(monkeypatch):
+    """A test that wants a reading of the whole line patches voice.whole._post itself."""
+    try:
+        from voice import whole
+    except ImportError:
+        return
+    monkeypatch.setitem(whole._state, "until", 0.0)
+    monkeypatch.setattr(whole, "warm", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def mouth_off_the_live_orb(tmp_path, monkeypatch):
     """Speech in tests writes its mouth track to a temp file, never the one the orb watches,
     and follows loudness instead of loading the aligner model."""
@@ -106,9 +147,19 @@ def mouth_off_the_live_orb(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def caught_lines_off_the_live_ears(tmp_path, monkeypatch):
+    """What the ears keep of a line while he says it goes to a temp folder, never beside the lines of this box."""
+    try:
+        from voice import caught
+    except ImportError:
+        return
+    monkeypatch.setattr(caught, "folder", lambda: tmp_path / "diablo-ears")
+
+
+@pytest.fixture(autouse=True)
 def ears_state_off_the_live_orb(tmp_path, monkeypatch):
     """The ears' state file in tests is a temp one, never the ears.json the orb reads, and who
-    is on (STICKY persona) starts as Diablo in every test."""
+    is on (STICKY persona) and who he speaks to (ADDRESSED, CALLED, the floor) start the same in every test."""
     try:
         from voice import ears
     except ImportError:
@@ -117,7 +168,38 @@ def ears_state_off_the_live_orb(tmp_path, monkeypatch):
     monkeypatch.setattr(ears, "STATE_FILE", tmp_path / "ears.json")
     monkeypatch.setattr(ears, "STATE_DIR", tmp_path)
     monkeypatch.setitem(ears.STICKY, "persona", "diablo")
+    monkeypatch.setitem(ears.ADDRESSED, "persona", "diablo")
+    monkeypatch.setitem(ears.CALLED, "persona", None)
+    monkeypatch.setattr(ears.PENDING, "floor", type(ears.PENDING.floor)(ears.PENDING.clock))
     yield
+
+
+@pytest.fixture(autouse=True)
+def input_field_off_the_desk(tmp_path, monkeypatch):
+    """Words and acts in a test never put the input field up on this box's screen, nor reach the orb's program."""
+    from voice import clean, deskmode
+
+    monkeypatch.setattr(clean, "REAL", "grim")
+    monkeypatch.setattr(deskmode, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(deskmode, "FILE", tmp_path / "control.json")
+    monkeypatch.setattr(deskmode, "EARS", tmp_path / "ears.json")
+    monkeypatch.setenv("DIABLO_PRESENCE_SOCKET", str(tmp_path / "no-presence.sock"))
+
+
+@pytest.fixture(autouse=True)
+def workout_card_off_the_desk(tmp_path, monkeypatch):
+    """A "stop" in a test never reaches the workout card up on this box: it once ended a real set,
+    and the test failed on the card's answer."""
+    from voice import workcard
+
+    monkeypatch.setattr(workcard.ctl(), "CARD", tmp_path / "workout-card.json")
+    monkeypatch.setattr(workcard.ctl(), "CONTROL", tmp_path / "workout-control")
+
+
+@pytest.fixture(autouse=True)
+def live_words_off_the_real_service(tmp_path, monkeypatch):
+    """A turn in a test never has its audio written down by this box's diablo-livewords."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
 
 
 @pytest.fixture(autouse=True)
@@ -160,3 +242,21 @@ def hub_serving():
     closing.reset()
     yield
     closing.reset()
+
+
+@pytest.fixture(autouse=True)
+def every_voice_up():
+    """Which voices are left alone for a while is process state; each test starts with all of them up and
+    every place at Fish free."""
+    from hub import fishaudio
+
+    def fresh():
+        fishaudio._paid["refused_until"] = 0.0
+        fishaudio.PLACES = type(fishaudio.PLACES)(fishaudio.PLACES.size)
+        tts = sys.modules.get("voice.tts")
+        if tts is not None:
+            tts._out["until"] = tts._fish_out["until"] = 0.0
+
+    fresh()
+    yield
+    fresh()

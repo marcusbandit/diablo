@@ -8,9 +8,9 @@ comes from his tries alone (hub/green.py).
 
 The schedule is a Leitner box: a card he gets right moves up a box and comes back after DAYS[box - 1]
 days, a card he misses drops to box 0 and comes back after MISSED_S, the next day or so; a right answer
-before a card is due leaves it where it is. Practice
-(hub/practice.py) asks the due cards first and then new words, as fast as pace() allows for how he is
-doing. How long and how hard a line may be follows from his green words (reach()). Every
+before a card is due leaves it where it is. Practice (hub/practice.py) works on WORKING new or red words at
+a time (working()), reviews the other words that are due in between, and brings new words in as fast as pace()
+allows for how he is doing. How long and how hard a line may be follows from his green words (reach()). Every
 try is a row in japanese_tries, every card a row in japanese_cards and every word's reading and
 meaning a row in japanese_words. settle() makes one word, with all its tries, of a word met in kana
 and in kanji, and once per database plays every try again, so that words practised before there were
@@ -33,7 +33,7 @@ import re
 import threading
 import time
 
-from . import db, furigana, green, japanese, practice_words, romaji, settings
+from . import db, furigana, green, japanese, lang, practice_words, romaji, settings
 
 logger = logging.getLogger("diablo.hub.coach")
 
@@ -49,9 +49,21 @@ WORDS_TOLD = 60
 RECENT = 20
 REACH = (8, 25, 50)
 MANY_LEARNING = 15
+WORKING = 5
 GLUE = re.compile("です|[はがをにのともかでね。、？！]")
 _ON = ("on", "1", "true", "yes")
 _lock = threading.RLock()
+
+# Session types: the coach picks one when a session starts.
+LEARNING = "learning"  # new words plus review (like now)
+SPEAKING = "speaking"  # almost no new words, questions from known words asked English to Japanese
+SESSION_TYPES = (LEARNING, SPEAKING)
+SPEAKING_MIN = 8  # at least this many yellow/green words to run a speaking session
+SPEAKING_ODDS_BASE = 0.15  # base chance of a speaking session
+SPEAKING_ODDS_MAX = 0.5  # max chance once he has many solid words
+SPEAKING_RAMP = 30  # how many solid words until max odds
+SPEAKING_GAP = 2  # wait this many learning sessions before another speaking session
+RECENT_SESSIONS = 10  # how many past sessions to check for recent mix
 
 
 def coaching(get=settings.get):
@@ -66,8 +78,24 @@ def schedule(box, right, now):
     return box, now + DAYS[box - 1] * 86400
 
 
+def moved(box, due, how, right, now):
+    """(box, due) of a card after a try. A right answer before it is due leaves it. A right guess at a word
+    he said he did not know, or a right answer moments after he was told it, keeps the box and brings the word
+    back the next day or so. A word used rightly in a line of his own goes up two boxes."""
+    if how in (green.GUESS, green.TOLD, green.TOLD_SAY) and right:
+        return box, min(due, now + MISSED_S) if due > now else now + MISSED_S
+    if right and due > now:
+        return box, due
+    return schedule(min(box + 1, len(DAYS) - 1) if right and how == green.USED else box, right, now)
+
+
 def truthy(value):
     return value is True or str(value).strip().lower() in ("true", "1", "yes")
+
+
+def _side(how):
+    """Which of a word's two cards a try goes to."""
+    return SAID if how in (SAID, green.ECHO, green.TOLD_SAY, green.USED) else HEARD
 
 
 def from_tries(word, tries, said_wrong=0):
@@ -75,11 +103,10 @@ def from_tries(word, tries, said_wrong=0):
     card for saying it knows of; the ones before those do not count (hub/green.py)."""
     cards = {}
     for one in green.counted(tries, said_wrong):
-        how, right = SAID if one["how"] in (SAID, green.ECHO) else HEARD, bool(one["right"])
+        how, right = _side(one["how"]), bool(one["right"])
         card = cards.setdefault(how, {"word": word["word"], "how": how, "box": 0, "due": 0.0, "right_count": 0,
                                       "wrong_count": 0, "last_right": None, "last_wrong": None})
-        if not right or card["due"] <= one["at"]:
-            card["box"], card["due"] = schedule(card["box"], right, one["at"])
+        card["box"], card["due"] = moved(card["box"], card["due"], one["how"], right, one["at"])
         side = "right" if right else "wrong"
         card[f"{side}_count"] += 1
         card[f"last_{side}"] = one["at"]
@@ -131,15 +158,22 @@ def _merged(group, kept):
     return out
 
 
+def language():
+    """The code of the language practised now (hub/lang): every word, try and card is kept under it."""
+    return lang.active().code
+
+
 def settle():
     """Makes one word of a word's spellings, and the first time on a database gives every word its cards.
-    Looks only when a word has come in since it last did. Returns {spelling: the spelling it went to}."""
+    Looks only when a word has come in since it last did. Returns {spelling: the spelling it went to}.
+    Only the language practised now is rewritten."""
     with _lock:
+        code = language()
         first = not db.get_setting(SETTLED)
-        at = db.japanese_mark()
+        at = db.japanese_mark(code)
         if not first and _settled["at"] == at:
             return {}
-        rows = db.japanese_history()
+        rows = db.japanese_history(code)
         moved = green.homes(rows["words"], BANK_WORDS)
         if not first and not moved:
             _settled["at"] = at
@@ -169,7 +203,7 @@ def settle():
                 cards += from_tries(row, mine, sum(said_wrong.get(name, 0) for name in names))
             else:
                 cards += {card["how"]: dict(card, word=kept) for card in old}.values()
-        db.japanese_settle(words, cards, moved, SETTLED, "1")
+        db.japanese_settle(words, cards, moved, SETTLED, "1", code)
         return moved
 
 
@@ -178,17 +212,19 @@ def cards(get=settings.get):
     settle()
     colours = {row["word"]: row["colour"] for row in words(get)}
     out = {HEARD: {}, SAID: {}}
-    for card in db.japanese_cards():
+    for card in db.japanese_cards(language()):
         out.setdefault(card["how"], {})[card["word"]] = dict(card, colour=colours.get(card["word"], green.RED))
     return out
 
 
-def words(get=settings.get):
+def words(get=settings.get, settled=True):
     """Every word he has been asked, oldest first: {word, reading, meaning, colour, days, right, missed,
     last}. days is on how many separate days he has been right since he last missed it. Words he only
-    said after the voice count as asked, not as right."""
-    settle()
-    rows = db.japanese_history()
+    said after the voice, or only guessed, count as asked, not as right. settled False reads the words as they are
+    kept, for a lookup that may write nothing."""
+    if settled:
+        settle()
+    rows = db.japanese_history(language())
     tries, said_wrong = {}, {}
     for one in rows["tries"]:
         tries.setdefault(one["word"], []).append(one)
@@ -200,45 +236,74 @@ def words(get=settings.get):
         mine = green.counted(tries.get(row["word"], []), said_wrong.get(row["word"], 0))
         colour, days = green.standing(mine, need)
         last = mine[-1]["at"] if mine else None
-        mine = [one for one in mine if one["how"] != green.ECHO]
+        mine = [one for one in mine if one["how"] not in green.UNPROVEN]
         out.append({"word": row["word"], "reading": row["reading"], "meaning": row["meaning"], "colour": colour, "days": days,
                     "right": sum(bool(one["right"]) for one in mine), "missed": sum(not one["right"] for one in mine),
                     "last": last})
     return out
 
 
+def colour_of(word, held=None):
+    """The colour of a word as it stands now."""
+    held = held or cards()
+    card = held[HEARD].get(word) or held[SAID].get(word)
+    return card["colour"] if card else green.NEW
+
+
+def add_word(word, reading="", meaning="", now=None):
+    """Puts a word he met outside practice into it as a new word, a line of the bank of its own (#825), and answers its
+    colour. A word he has met already, or one a line already brings in, stays as it is. A reading left out is read from the
+    word by the language's profile. ValueError when it is not written in the language practised now, has no meaning, or its
+    reading is not one (kanji or Latin letters where Japanese wants kana)."""
+    profile = lang.active()
+    word, reading, meaning = (str(value or "").strip() for value in (word, reading, meaning))
+    if not word or len(word) > 24 or not profile.written(word) or not meaning:
+        raise ValueError("a word in the language practised now, with its meaning")
+    held = cards()
+    colour = colour_of(word, held)
+    if colour != green.NEW or any(word == one["word"] for item in bank() for one in item["words"]):
+        return colour
+    reading = profile.read(reading or word)
+    if not reading:
+        raise ValueError("a reading in the language's own letters")
+    accept = [part.strip() for part in re.split(r"[,;/]|\bor\b", re.sub(r"\([^)]*\)", "", meaning)) if part.strip()] or [meaning]
+    db.coach_bank_add([{"line": word, "reading": reading, "meaning": accept[0], "level": 0, "accept": accept[:20],
+                        "words": [{"word": word, "reading": reading, "meaning": meaning}]}], time.time() if now is None else now)
+    return green.NEW
+
+
 def spelling(word, reading="", meaning=""):
     """The spelling a word is kept under."""
-    rows = db.japanese_words()
+    rows = db.japanese_words(language())
     if any(row["word"] == word for row in (*rows, *BANK_WORDS)):
         return word
     return green.home({"word": word, "reading": reading, "meaning": meaning}, green.by_reading([*BANK_WORDS, *rows]))
 
 
 def mark(word, right, reading="", meaning="", how=HEARD, now=None):
-    """Records one try at a word. how is HEARD, SAID or green.ECHO, said after the voice, which moves the
-    card for saying it and never the word's colour."""
+    """Records one try at a word. how is HEARD, SAID, green.ECHO, said after the voice, which moves the
+    card for saying it, green.GUESS, a right guess after he said he did not know it, or green.TOLD and
+    green.TOLD_SAY, right moments after he was told, or green.USED, used in a line of his own. The unproven ones
+    (green.UNPROVEN) do not move the word's colour."""
     now = time.time() if now is None else now
     right = truthy(right)
     word = str(word or "").strip()
     if not word:
         raise ValueError("word is empty")
     reading, meaning = str(reading or "").strip(), str(meaning or "").strip()
-    how = how if how in (HEARD, SAID, green.ECHO) else HEARD
-    side = SAID if how == green.ECHO else how
+    how = how if how in (HEARD, SAID, green.USED, *green.UNPROVEN) else HEARD
+    side = _side(how)
     settle()
+    code = language()
     with _lock:
         kept = spelling(word, reading, meaning)
         if kept != word:
             reading, meaning = "", ""
-            if kept not in {row["word"] for row in db.japanese_words()}:
+            if kept not in {row["word"] for row in db.japanese_words(code)}:
                 reading, meaning = next((one["reading"], one["meaning"].split(", ")[0]) for one in BANK_WORDS if one["word"] == kept)
-        current = db.japanese_card(kept, side)
-        if right and current and current["due"] > now:
-            box, due = current["box"], current["due"]
-        else:
-            box, due = schedule(current["box"] if current else 0, right, now)
-        return db.japanese_try(kept, reading, meaning, right, how, side, box, due, now)
+        current = db.japanese_card(kept, side, code)
+        box, due = moved(current["box"] if current else 0, current["due"] if current else 0.0, how, right, now)
+        return db.japanese_try(kept, reading, meaning, right, how, side, box, due, now, code)
 
 
 def due_cards(now, how=HEARD, held=None):
@@ -261,11 +326,12 @@ def fits(item, held, most):
 
 
 def bank():
-    """The practice lines: those that ship with the hub, and Haiku's, whose words are spelled as the hub keeps them."""
-    at = db.japanese_mark()
+    """The practice lines: those that ship with the hub, and those Opus wrote, whose words are spelled as the hub keeps them."""
+    code = language()
+    at = db.japanese_mark(code)
     with _lock:
         if _lines["at"] != at:
-            written, known = db.coach_bank(), [*BANK_WORDS, *db.japanese_words()]
+            written, known = db.coach_bank(), [*BANK_WORDS, *db.japanese_words(code)]
             names, readings = {word["word"] for word in known}, green.by_reading(known)
             for item in written:
                 item["words"] = [word if word["word"] in names else dict(word, word=green.home(word, readings)) for word in item["words"]]
@@ -282,11 +348,35 @@ def new_items(held=None, limit=NEW_SHOWN, skip=()):
     return sorted(fresh, key=lambda item: item["level"])[:limit]
 
 
+def new_target(item, held):
+    """The word a practice line brings in."""
+    return next(word["word"] for word in item["words"] if word["word"] not in held[HEARD])
+
+
+def working(held, pool=(), done=(), now=0.0, size=WORKING):
+    """The few words that are not yellow or green he works on at a time: those of pool that still are not
+    and are not done for this session, then red ones that are due, the last asked first, then red ones that are
+    not due yet and new ones, the new ones first while he has few red."""
+    reds = {}
+    for side in held.values():
+        for word, card in side.items():
+            if card["colour"] == green.RED:
+                due, last = reds.get(word, (False, 0.0))
+                reds[word] = (due or card["due"] <= now, max(last, card["last_right"] or 0.0, card["last_wrong"] or 0.0))
+    order = sorted(reds, key=lambda word: (not reds[word][0], -reds[word][1]))
+    fresh = [new_target(item, held) for item in new_items(held, limit=size * 3)]
+    met = {word for side in held.values() for word in side}
+    fresh = [*(word for word in pool if word not in met), *fresh]
+    order = [*(word for word in pool if word in reds), *(word for word in order if reds[word][0]),
+             *(fresh if len(reds) < MANY_LEARNING else []), *order, *fresh]
+    return [word for word in dict.fromkeys(order) if word not in done][:size]
+
+
 def pace(held=None):
     """How many lines go by for each new word: more when he is missing a lot or has many words still
     on the way, fewer when it goes well."""
-    tries = db.japanese_recent(RECENT)
-    right = sum(one["right"] for one in tries) / len(tries) if tries else 1.0
+    tries = db.japanese_recent(RECENT, language())
+    right = sum(one["right"] and one["how"] not in (green.GUESS, green.TOLD, green.TOLD_SAY) for one in tries) / len(tries) if tries else 1.0
     gap = 2 if right >= 0.8 else 3 if right >= 0.6 else 5
     learning = sum(card["colour"] != green.GREEN for card in (held or cards())[HEARD].values())
     return gap * 2 if learning >= MANY_LEARNING else gap
@@ -294,6 +384,55 @@ def pace(held=None):
 
 def _green(held):
     return list(dict.fromkeys(word for side in held.values() for word, card in side.items() if card["colour"] == green.GREEN))
+
+
+def _solid(held):
+    """Words solid enough to speak from: yellow or green."""
+    return list(dict.fromkeys(word for side in held.values() for word, card in side.items()
+                              if card["colour"] in (green.GREEN, green.YELLOW)))
+
+
+def session_type(held=None, recent=None, rng=None, now=None):
+    """The session type to start: LEARNING or SPEAKING. Decides from how many words are solid enough to say,
+    how many said cards are due, and the recent mix of sessions.
+
+    Early on (few solid words) it mostly chooses learning with a short speaking session now and then.
+    As his known list grows, speaking sessions become more likely. After a speaking session, wait at
+    least SPEAKING_GAP learning sessions before another. A speaking session needs at least SPEAKING_MIN
+    eligible words to fill it without repeating heavily."""
+    import random
+    rng = rng or random
+    now = time.time() if now is None else now
+    held = held or cards()
+
+    solid = _solid(held)
+    if len(solid) < SPEAKING_MIN:
+        return LEARNING
+
+    # Count recent sessions of each type
+    recent = recent if recent is not None else db.coach_sessions(RECENT_SESSIONS)
+    types = [row["state"].get("session_type", LEARNING) for row in recent if row.get("ended")]
+
+    # Wait at least SPEAKING_GAP learning sessions after a speaking session
+    # (but allow speaking if there have been no sessions yet)
+    if types:
+        since_speaking = next((i for i, t in enumerate(types) if t == SPEAKING), len(types))
+        if since_speaking < SPEAKING_GAP:
+            return LEARNING
+
+    # How many said cards are due? More due = more reason for a speaking session
+    said_due = len(due_cards(now, SAID, held))
+
+    # Odds ramp up as he learns more words
+    solid_count = len(solid)
+    ramp = min(1.0, solid_count / SPEAKING_RAMP)
+    odds = SPEAKING_ODDS_BASE + (SPEAKING_ODDS_MAX - SPEAKING_ODDS_BASE) * ramp
+
+    # Boost odds when many said cards are due
+    if said_due >= 5:
+        odds = min(SPEAKING_ODDS_MAX + 0.1, odds + 0.1)
+
+    return SPEAKING if rng.random() < odds else LEARNING
 
 
 def green_words(get=settings.get):
@@ -314,17 +453,19 @@ def green_words(get=settings.get):
 
 
 def colour_list(get=settings.get):
-    """Every word by colour for a screen, {colour: [word]}, the practice words he has not met under new."""
+    """Every word by colour for a screen, {colour: [word]}, the practice words he has not met under new.
+    ruby holds the [kanji, reading] pairs of the word, so a screen puts nothing over its kana."""
     found = words(get)
     out = {colour: [] for colour in green.COLOURS}
     for row in sorted(found, key=lambda row: -(row["last"] or 0)):
-        out[row["colour"]].append(row)
+        out[row["colour"]].append({**row, "ruby": furigana.align(row["word"], green.reading_of(row["word"], row["reading"]))})
     met = {row["word"] for row in found}
     for item in bank():
         for word in item["words"]:
             if word["word"] not in met:
                 met.add(word["word"])
                 out[green.NEW].append({**{key: word[key] for key in ("word", "reading", "meaning")}, "colour": green.NEW,
+                                       "ruby": furigana.align(word["word"], green.reading_of(word["word"], word["reading"])),
                                        "days": 0, "right": 0, "missed": 0, "last": None})
     return out
 
@@ -411,7 +552,8 @@ def note(text, get=settings.get, put=settings.set_setting, now=None):
     now = time.time() if now is None else now
     _, used = japanese.track(text, get, put, now)
     parts = ["[japanese coach on: practice runs by itself beside this chat and asks its next question after your "
-             "reply, so answer only what he asks here, in English, and ask no practice question yourself.", words_note(now)]
+             "reply, so answer only what he asks here, in English, and ask no practice question yourself. He guesses each of "
+             "these words before he is told it, so never give the meaning of one unless he asks for that word.", words_note(now)]
     if used:
         parts.append("He used some Japanese himself (" + ", ".join(used[:4]) + ").")
     return " ".join(parts) + "]"

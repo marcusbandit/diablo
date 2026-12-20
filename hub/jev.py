@@ -203,7 +203,7 @@ DESKTOP_CRITERIA = {
     "focus_right": "go right, the window to the right, next window",
     "focus_up": "go up, the window above",
     "focus_down": "go down, the window below",
-    "fullscreen": "fullscreen this window, or leave fullscreen",
+    "fullscreen": "fullscreen the video or window, or leave fullscreen",
     "new_window": "a new window of this app",
     "terminal": "open a terminal, new terminal",
     "enter": "press enter, send it, submit, confirm",
@@ -309,19 +309,20 @@ RUNNING_MAX = 4
 
 
 def after_question(running):
-    """For a line said while Diablo is still on earlier requests: does it build on one of them
-    and so wait for it, or is it its own thing that can start at once ("separate")?"""
+    """For a line said while Diablo is still on earlier requests: does it build on one of them, correct it or
+    ask about the same matter, or is it its own thing that can start at once ("separate")?"""
     running = [" ".join(str(r).split())[:160] for r in running if str(r).strip()][-RUNNING_MAX:]
     if not running:
         return None
-    criteria = {"separate": ("a new thing of its own that does not need any of these to finish first, "
+    criteria = {"separate": ("a new thing of its own about something else, that does not need any of these to finish first, "
                              "even if it is the same kind of task, like opening a different program")}
     for index, said in enumerate(running):
-        criteria[f"r{index + 1}"] = (f"builds on or points back to this one, which is still running: \"{said}\". "
-                                     "It, that, there, the program, the result: it has to wait for this one")
+        criteria[f"r{index + 1}"] = (f"builds on, corrects, narrows, repeats or points back to this one, which is still running, "
+                                     f"or is about the same matter: \"{said}\". It, that, there, the program, the result: one "
+                                     "answer has to cover both")
     return {"after": {"type": "choice", "criteria": criteria, "instructions": (
-        "Diablo is still working on earlier requests. Must the new line wait for one of them, "
-        "or can it start at once")}}
+        "Diablo is still working on earlier requests. Does the new line go with one of them, "
+        "or can it start at once on its own")}}
 
 
 def control(text, desktop, timeout=None):
@@ -369,6 +370,19 @@ def ask(state, questions, key, timeout=None, origin="jev"):
         out[name] = str(answer.get("choice") or "")
         out[f"{name}_confidence"] = float(answer.get("confidence") or 0.0)
     return out
+
+
+def choose(state, questions, timeout=None, origin="jev"):
+    """ask() with the stored key, or None when Jev is turned off, has no key, fails or is slow."""
+    if str(settings.get("jev.enabled") or "on").strip().lower() in ("0", "off", "false", "no"):
+        return None
+    key = _key()
+    return ask(state, questions, key, timeout, origin=origin) if key else None
+
+
+def sure(answer, name, least):
+    """The choice for one question when Jev is at least this sure of it, else ""."""
+    return answer.get(name) or "" if answer and float(answer.get(f"{name}_confidence") or 0) >= least else ""
 
 
 def decide(text, card="", labels=(), timeout=None, extra=None):

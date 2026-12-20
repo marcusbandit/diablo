@@ -6,14 +6,38 @@ says it (hub/voices.py). The default order is `fish,cartesia,openai,kokoro,piper
 
 - A cloud voice takes part only when it is set up. Fish Audio once a key is found, Cartesia or
   OpenAI when `tts_provider` names it. With no Fish key the order is what it was before Fish.
-- A voice that fails hands the line to the next one. One that refuses for want of credits (a 402)
-  is skipped for ten minutes at a time, on the desk and on the hub, and the hub tells Marcus once.
+- A voice that fails for good hands the line to the next one. One that refuses for want of credits (a
+  402) is skipped on the desk and on the hub, Fish for ten minutes at a time and Cartesia, whose plan
+  renews once a month, for six hours. The hub tells Marcus once.
+- At the desk a reply is said in one voice (below, One voice for one reply).
 - On the desk the local voices always come after the cloud ones, whatever their place in
   `tts.order`: Kokoro when it is installed and the order names it, then Piper, always last. The
   hub has no local voice, so when every cloud voice fails the phone and Telegram get text.
 - The acknowledgement bank (voice/phrases.py) and the lip sync tuner are made in the first set up
   cloud voice. Fish voices are kept apart from Cartesia ones (`fish-<voice id>` folders), so a
   switch never mixes two voices.
+
+## One voice for one reply
+
+On 2026-12-14 single pieces of coach replies came out in Kokoro between pieces in Milim's own voice.
+Opening a question asked Fish for every line kept ready for it and for the question itself, 5 to 7
+requests at once. Fish takes 5 at a time on pay as you go (`ratelimit-limit-concurrency`), answers the
+rest with a 429 and names no time to come back, and each refused piece went to the next voice alone.
+
+- Every spoken line takes one of four places at Fish first (`fishaudio.PLACES`, hub/slots.py). The fifth is
+  left to the other box that speaks with the same key. A line made ahead (`keep_ready`, the
+  acknowledgement bank) uses at most three of them and waits while a spoken line does, so the line asked
+  for now starts now. One kept ready that is asked for before its turn came moves to the front, and one
+  whose question is over is not asked for any more.
+- A 429, a 5xx or a broken connection is tried again in the same voice, after 0.15 s, 0.3 s, 0.6 s and
+  so on, for up to 6 s when Fish is full and 2 s when it fails. A Retry-After holds every line until
+  then, unless it is longer than that. A request silent for 15 s counts as failed.
+- Only then does the next voice take the line, and the rest of the reply with it (`tts.Reply`), even when
+  Fish is back before the end. Fish is left alone for a minute after that, so the next part of the same
+  answer does not switch back. A reply takes a Fish voice picked for its own turn, and keeps it when a
+  newer turn begins while it is said.
+- A line made ahead is made in the voice in front or not at all, and it is only used in a reply that is in
+  that voice. What another voice said is never kept as the chosen one (voice/spoken.py).
 
 ## Clips at the desk never sit under a reply
 
@@ -102,8 +126,8 @@ added or taken from a persona in one place. Diablo has no laughing cue; Milim ma
   have neither.
 
 At the desk the ears keep the cues through the stream, the follow-on lines and the rest of the answer.
-The reply card, the mouth and the eyes work from the normal words. A reply cut to its first sentences,
-one summed up, and several answers merged into one are said without cues. After each part of a reply the
+The reply card, the mouth and the eyes work from the normal words. A reply cut to its first sentences
+and one summed up are said without cues. After each part of a reply the
 ears report what each clip was sent (`Speaker.sent`, `POST /v1/voice/sent`).
 
 On the desktop, Voice cues on a spoken card and in History switches both to the expressive text, kept in
@@ -112,6 +136,36 @@ mark follows, and names the voice. "Cues not spoken" means a backup voice said t
 
 The quick intro line may open with one cue. Lines the hub writes itself, such as reminders and the
 acknowledgement bank, carry none.
+
+`[excited]` belongs to nobody and is left out before Fish, because it strains the voice as much as an
+exclamation mark does. `[shouting]` and `<forceful>` still work but are not in the charters' lists: they
+are for when he asks for a shout.
+
+### Exclamation marks
+No voice is sent one. A voice takes the mark as an order to raise itself, so `saying.calm` (hub/saying.py)
+turns it into calm punctuation right before every engine, at the desk and on the hub: a full stop at the
+end of a sentence, a comma where the sentence goes on, a question mark for `?!`, and one mark for a run of
+them. Japanese gets `。` and `？`. A `!` that is code, such as `!=`, stays. No word comes or goes, so word
+times, captions and the mouth line up as before, the screens show the line as written, and `voiced` holds
+what the voice got. The charters and the other prompts ask for none in the first place.
+
+Audio in `voice/spoken.py` is named by the calmed words, so a clip made from a shouted line is never read
+back.
+
+Measured on Fish S3 Pro on 2026-12-13, 396 takes of three English and three Japanese lines in both voices.
+Each cell is the median pitch in Hz and the level in dB.
+
+| Line ends with | Diablo en | Diablo ja | Milim en | Milim ja |
+|---|---|---|---|---|
+| `!` | 261, -15.8 | 253, -15.3 | 339, -16.1 | 308, -14.9 |
+| `.` | 218, -16.8 | 139, -20.1 | 253, -17.5 | 218, -17.6 |
+| `[calm]` and `.` | 167, -20.2 | 149, -24.3 | 224, -19.9 | 204, -19.1 |
+| `[happy]` and `.` | 267, -16.8 | 192, -18.5 | 305, -17.2 | 305, -16.1 |
+| `[excited]` and `.` | 290, -15.4 | 173, -17.9 | 344, -16.0 | 300, -14.5 |
+| `[shouting]` and `.` | 302, -13.2 | 188, -17.7 | 420, -14.5 | 351, -13.6 |
+
+The full stop alone brings both voices down, so no line gets `[calm]` by itself, practice lines apart
+(Coach mode).
 
 ### Pace
 
@@ -249,7 +303,7 @@ much of it and in what shape (hub/japanese.py).
 | green | right the last time, and on `japanese.green_days` (3) separate days since the last miss |
 
 Neither a level nor time passing makes a word green, any number of right answers on one day counts as one
-day, saying a word after the voice proves nothing either way, and a green word he misses, by ear or
+day, saying a word after the voice proves nothing either way, nor does a right guess after he said he did not know it or a right answer moments after he was told, and a green word he misses, by ear or
 saying it himself, is red until it has earned green again. Outside
 practice the two use green words only, in replies and in the intro line, and the phrases of
 hub/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
@@ -295,29 +349,188 @@ and the practice question is asked again after the reply.
 There are four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese.
 
-**Judged here, with no model.** What counts as right is known before a question is asked: the lines in
+**It is a talk, not a test** (hub/tutor.py, #656). What he says to a question gets a reply to what he said: a whole sentence is
+understood, a joke is played along with, a question is answered, a complaint is owned and something changes. One
+model turn reads the last lines of the session, the open question, the word that comes next, how the word stands,
+words he has, and every way the recognisers wrote down his line. It gives what he most likely said, whether that
+answers the question (`right`, `wrong`, `unclear`, `none`, `stop`, `other`), the words he used rightly, the reply and the
+next question. Code keeps the rest: which word is next, when it comes back, what is recorded, and when practice
+ends.
+
+- A long answer that mixes both languages gets more time (`tutor.within`), up to 7.5 s, and the tutor is told to take up every part
+  of it. A line nobody could make out gets the same question again, word for word.
+- A wrong word he was helped out of is `corrected`: no right answer and no miss, and it comes back for him to say by himself.
+  Nothing counts as right unless one of the ways he was heard holds the word.
+- "No, that's wrong" is about what the coach said. He is asked what was wrong with it, and the question stays open.
+- The tutor is told what he has done with the open word before and which colour his screen shows for it, so what it says
+  and what he sees agree.
+- A plain right answer needs no turn. Its reply and the next question are written by the tutor while he thinks
+  (`ahead`), so they are as quick as before.
+- What the model says is made fit to be said (`tutor.usable`): no romaji, no dash, no shouting, not long. Its question is
+  used only when it can be asked (`tutor.opens`): one for a meaning holds the word, and one for the Japanese never holds
+  the answer. Otherwise the scene made beforehand is asked.
+- When it does not answer in time (4.5 s for a short line), or there is no key, practice goes on by its own rules, described below, with
+  Jev for what the matcher cannot settle and Opus where Jev is not sure or words are needed.
+
+**The model** is the setting `japanese.tutor`, `<provider>|<model>|<effort>` (providers `fireworks`, `openrouter`, `groq`,
+and `claude` for the CLI). It was picked on 2026-12-14 on the Pi, by 22 lines of practice with what should come of
+each:
+
+| Model | Effort | Right | Median | Nine in ten within |
+| --- | --- | --- | --- | --- |
+| DeepSeek V4.1 Flash, ultrafast router | medium | 22 of 22 | 0.76 s | 1.13 s |
+| DeepSeek V4.1 Flash, ultrafast router | high | 20 | 1.21 s | |
+| Kimi K3.1 Pro, ultrafast router | none | 21 | 1.01 s | |
+| GLM 5.3, fast router | medium | 18 | 0.70 s | |
+| Qwen4 Max | none | 17 | 1.19 s | |
+| Opus 5.5, the CLI | medium | 19 | 4.12 s | |
+| Haiku 5.5 | none | 15 | 1.21 s | |
+| GPT OSS 120B on Groq | | 17 | 5.28 s | |
+
+Opus writes the best replies and is too slow for talk. `python -m evals.tutor` on the Pi scores a model on invented
+lines of the same kinds, with `--model` to try another. With the harder lines of 2026-12-14 the default got 79 of 81, median 0.70 s,
+nine in ten within 1.5 s.
+
+**Every question has a scene** (hub/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
+the word has one clear form there. A bare word whose form hangs on what is counted or who is spoken to is never asked
+for. The scenes a word has had are kept for the session, and it gets another one the next time. Any answer right for the question as asked counts, another word for the same too, which marks nothing.
+
+**Using a word is the best proof that he has it.** The word in a sentence of his own, inflected or negated, is kept as
+`used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its
+separate days. Other words he has met that he uses in it are credited too, unless they stood in the question.
+
+**The small words are explained until he has them** (hub/grammar.py, setting `japanese.grammar`, `on` unless he takes it back, by
+voice too). For each of は, を, に and the rest the hub keeps when it was explained and when he showed he understands it. A new one
+is explained in a clause, one at a time; one he was told gets a few words; after three times of showing it, on more than one day or
+ten minutes after it was last explained, nothing more is said about it.
+
+**A miss needs a word that was heard.** It is one when the readings agree on another word (`answers.clearly_other`),
+whatever the model calls it, or he says he does not know it: in so many words, or inside a longer line when the tutor
+names the word as missed too, since "I don't know if the microphone works" is about something else (`answers.gives_up`). Anything that sounds a little like the
+answer, or like nothing, marks nothing. The second time a word cannot be made out he gets the benefit of the doubt and
+the next word comes; after two such rounds it has peace until the next session. Talk about a word is no try at
+it: four tries or unclear lines, or eight questions and remarks, and the tutor tells him and goes on.
+
+**While a question is open, what he says is his answer.** A word or two is always a guess, whatever
+the model makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
+media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
+asking for a moment or for the word in a sentence, ending practice in words that say so ("stop", "end coach
+mode"), a name (Diablo or Milim), or a whole request of its own.
+
+**Ending it is understood when misheard.** Speech to text writes coach mode as code mode, couch mode, coat mode
+and more, so `answers.ends()` takes any of those beside a word for ending, in either order and with other
+words around it: "code mode end", "okay so please end the couch mode now", also when it comes with an answer.
+"Don't end coach mode" and "when does practice end" do not. A line that names coach mode and nothing else that can be
+made out is asked again. None of them is ever graded.
+
+**No line is shouted.** Every line practice says, in both voices, goes to Fish with `[calm]` in front
+(`practice_lines.calmly`), at the desk and through `POST /v1/speech`. The cue is in no text he reads and
+no other voice gets it. Measured on Fish on 2026-12-13, five practice lines, two takes each, median pitch
+and level:
+
+| Voice | Plain | `[calm]` | `[soft tone]` |
+| --- | --- | --- | --- |
+| Diablo | 160 Hz, -18.5 dB | 130 Hz, -21.3 dB | 132 Hz, -23.7 dB |
+| Milim | 215 Hz, -17.9 dB | 193 Hz, -19.9 dB | 192 Hz, -20.7 dB |
+
+`[soft tone]` calms no more than `[calm]` and is much quieter, so `[calm]` it is.
+
+**A plain answer is judged here, with no model.** What counts as right is known before a question is asked: the lines in
 hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
 fillers around them, near spellings and what speech to text makes of them. Japanese he says is
 matched by its sound. The reply to a right answer and the next question are made with the question
-itself (`ahead`), so the ears have their audio before he answers. Haiku 5.5 (effort medium) is asked
-only about what the matcher cannot settle: a new synonym, a wrong answer that needs a hint, a
-question about the word. It starts as soon as the ears have an unsettled line, while they still
-wait to hear whether he goes on. Opus takes no part.
+itself (`ahead`), so the ears have their audio before he answers. The tutor's turn on anything else starts as
+soon as the ears have the line, while they still wait to hear whether he goes on.
 
-**Thinking aloud is not an answer.** While a question asks what a line means, a line that only repeats it
-or part of it, in Japanese, in romaji or as whatever English it sounds like, and fillers, are kept
-by the ears: nothing is sent, said or marked, and the mic stays open. Said together with a meaning,
-only the meaning is judged. Where he is asked to speak Japanese, his Japanese is the answer. "I
-don't know", "again" and "a hint" are taken at once. A hint is never offered up front, only after a
-first miss; a second miss gets the answer, and the word comes back a few questions later.
+What follows, up to the colour of the word, is how practice goes by rule, when the tutor does not answer. Which words
+come back, and what is recorded for them, is the same for both.
+
+**A likely mishearing is asked again.** English that has the sound of an accepted answer without being it, "ready"
+for "right" or "care well soon" for "get well soon", is neither right nor wrong (`answers.sounds_like()`): he is
+asked to say it again, with the verdict `unclear` and nothing marked. What another practice word means
+is a guess in earnest, so "water" for "weather" is wrong. When it comes out that way a second time, the judge says
+whether it is right; if not, he gets the answer as a near miss, still with nothing marked.
+
+**A missed word is taught.** After "not quite, it actually means" he hears something to remember the word by and
+a short sentence with it. Asked for a sentence, he always gets one: while the
+question is open it is the Japanese alone, or the English alone when the Japanese is asked for, so it never holds the
+answer, and after that both. A word he is asked to repeat always comes with its meaning. The aids are made
+ahead, so none of this waits for a model (hub/teaching.py): those of the everyday words are in
+hub/practice_aids.py, Opus writes those of any other word he has met in the background and the hub keeps
+them in `coach_aids`, and until it has, a practice line with the word in it or a plain frame stands in.
+
+**A missed word comes back** after a minute and a half, and when he has it then, once more five minutes later
+(`RETURN_S` is 90 s, then 300 s), always with three other questions in between. A word comes up four times in a session at most. A right answer within 150 s of being told the word proves nothing and is kept as `told` (`told say` when he
+says it): it moves neither the colour nor the box. A right one after that is the recall that counts, and the word
+is done for the session. The return is announced as one from earlier, and on the recall that counts he hears
+that the word has stuck (`KEPT_IT`). What did not stick opens the next session.
+
+**He guesses first.** Nothing tells him what a word means before he has had a try at it, not the question, the
+card, the app nor a hint:
+
+| He says | What happens |
+|---|---|
+| the meaning, with or without a yes | right |
+| yes, and nothing more | he is asked what it means |
+| no, or that he does not know | he is asked for one guess, and nothing is marked |
+| then a right guess | right, and the word comes back later in the session and the next day |
+| then a wrong guess, or a wrong answer at once | "not quite, it actually means", and on to the next |
+| no again, or "just tell me" at any time | the meaning, taught like a miss, and on to the next |
+
+A right guess after a no is kept as a try of its own (`guess` in `japanese_tries`): it leaves the word's colour
+and its box as they were, since it proves nothing yet. Something to say in Japanese goes the same way: "I
+don't know" gets the first sound and a try before the answer, and a right one after that is kept as said after the
+voice, which moves no colour either. Only a word he could not say the last time is said to
+him to repeat. A no at the desk waits 0.9 s, so a guess may follow in the same breath.
+
+**The colour of the word** (the table below) stands beside the question on
+the desk card and in the app by dot and name. It is not said. An answer that changes it shows the new one. Where the name of
+the colour is the answer, 新しい while it is new or 赤 while it is red, it is left out. When the line holds more
+than the word the colour is of, that word stands next to it.
+
+**The pitch accent** of the line stands beside it as a staircase, one step for each kana, high or low, with a
+short step down at the end when the voice falls after the last one, as in 犬. Standard Japanese has those two
+heights and no middle one. hub/pitch.py gets them from Open JTalk and its NAIST and UniDic based dictionary
+(`pyopenjtalk-plus`, MIT, the dictionary BSD), which joins words into accent phrases by rule. No model guesses
+any of it: a line it does not know, or reads another way than the practice line, has no staircase. The dictionary takes
+170 MB of memory, so it runs in a process of its own for a second or two when new words came in, and the answers stay in
+`pitch.json` beside the database. A line he is to say in Japanese shows its staircase only after his answer.
+
+**How he says it** is measured while the lesson goes on, and at a gap between two questions he may hear one thing that was
+off, how to put it right and the line said right, and is asked to say it once more: docs/pronunciation.md. It marks no word,
+and no question waits for it.
+
+**Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
+the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
+quiet, a return from another topic. One that the tutor wrote without naming the language gets "In English." or "In Japanese." after it. A bare word with a question mark sounds the same for both, so there is none.
+
+**Every line he says gets something said back.** A repeat of the line to a meaning question, in Japanese, in
+romaji or as whatever English it sounds like, with "shall I say it again" or not, is told that the English is
+wanted. It is no wrong answer and marks nothing. Said together with a meaning, only the meaning is judged.
+Where he is asked to speak Japanese, his Japanese is the answer. A question he puts after an answer ("犬. Is
+that the kanji for it?") leaves the answer an answer and gets a short reply before the next question. Hints are
+made here, not by a model, and point at what is asked for: the first letter of the English, or the first sound
+of the Japanese. None is offered up front, only when he asks or after a first miss on a green word, which has a
+second try.
+
+**No word goes on for long.** A second try that did not get there, a wrong answer or a repeat, gets the answer
+and the next question, and so does a fourth round of anything else: a hum, a moment to think, a line nothing
+could be made of. The word comes back later; it is
+marked as missed only when he gave a wrong answer or said he does not know it.
 
 **Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
 hearing it and one for saying it (`japanese_cards`): when it is due, and how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
-2, 4, 8, 16, 32 and then 64 days; a missed one drops to the first box and comes back after 20 hours.
-Due words come first, then a new one every second to fifth question, slower
+2, 4, 8, 16, 32 and then 64 days, two boxes when he used the word in a sentence of his own; a missed one drops to the first box and comes back after 20 hours.
+He works on five new or red words at a time (`coach.working()`), red ones that are due first, and the next one joins when
+one of them is right on a spaced recall. The set is kept from one session to the next. Every third question
+or so is another word that is due. New words join every second to fifth question, slower
 while he misses many, at half that pace while 15 or more are not green yet. Lines grow longer
 and harder as the number of green words grows, whatever the level above says. Words practised
 before there were cards got theirs from their own tries (`japanese_tries`).
+
+**A session ends with the words, not a score**: up to three that stuck and up to three that did not yet,
+each with its meaning. A word stuck when he got it on a spaced recall, or at once without being told. The main
+conversation gets one line with both lists.
 
 The ears' side, quick turns, answers that start early, and the card on the desk, is in docs/ears.md.
 

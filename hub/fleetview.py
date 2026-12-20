@@ -263,22 +263,27 @@ def _stored_phone():
     return json.loads(raw), received
 
 
-def phone_status(fresh=False, detail=False):
-    """The phone posts its reports to the hub; fresh asks it over /api/events and waits a few seconds.
-    A phone that has never reported gets a short wait, so a quick turn is not held for 8 s."""
+def ask_phone(wait=8):
+    """Asks the phone for a new report over /api/events and waits a few seconds for it: (report, received),
+    the last stored one when none came. A phone that has never reported gets a short wait, so a quick turn
+    is not held for long."""
     report, received = _stored_phone()
-    if fresh:
-        try:
-            urllib.request.urlopen(urllib.request.Request(HUB_URL + "/api/phone/request", data=b""), timeout=5).read()
-        except OSError:
-            pass
-        deadline = time.time() + (8 if report is not None else 3)
-        while time.time() < deadline:
-            time.sleep(0.5)
-            newer, at = _stored_phone()
-            if at > received:
-                report, received = newer, at
-                break
+    try:
+        urllib.request.urlopen(urllib.request.Request(HUB_URL + "/api/phone/request", data=b""), timeout=5).read()
+    except OSError:
+        pass
+    deadline = time.time() + (wait if report is not None else 3)
+    while time.time() < deadline:
+        time.sleep(0.5)
+        newer, at = _stored_phone()
+        if at > received:
+            return newer, at
+    return report, received
+
+
+def phone_status(fresh=False, detail=False):
+    """The phone posts its reports to the hub; fresh asks it for a new one first."""
+    report, received = ask_phone() if fresh else _stored_phone()
     if report is None:
         text = "the phone has not reported to the hub yet"
     else:

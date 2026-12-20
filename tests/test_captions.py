@@ -90,6 +90,62 @@ class TestLines(unittest.TestCase):
         self.assertEqual(got, [("on it", 0.0, [[0.0, 0.2], [0.2, 0.4]])])
 
 
+class TestJapanese(unittest.TestCase):
+    """Japanese has no spaces: a sentence was one word to the card and was underlined whole."""
+
+    text = "夏、川で泳ぐと、水が冷たい。なんだか楽しい！"
+    words = ["夏、", "川で", "泳ぐと、", "水が", "冷たい。", "なんだか", "楽しい！"]
+    starts = [0.0, 0.5, 0.8, 1.4, 1.7, 2.4, 2.8]
+
+    def test_every_word_of_a_sentence_has_its_own_time(self):
+        got = captions.timed(self.text, 3.4, self.starts)
+        self.assertEqual([word for word, _, _ in got["parts"]], self.words)
+        self.assertEqual([start for _, start, _ in got["parts"]], self.starts)
+        self.assertEqual([end for _, _, end in got["parts"]][:-1], self.starts[1:])
+        self.assertEqual(got["words"], [[0.0, got["parts"][-1][2]]])
+
+    def test_a_clip_nobody_measured_takes_the_times_of_the_service(self):
+        service = [("夏", 0.0, 0.3), ("川", 0.5, 0.6), ("で", 0.6, 0.8), ("泳", 0.8, 1.0), ("ぐと", 1.0, 1.2), ("水が", 1.4, 1.7),
+                   ("冷たい", 1.7, 2.2), ("なん", 2.4, 2.6), ("だか", 2.6, 2.8), ("楽しい", 2.8, 3.2)]
+        got = captions.timed(self.text, 3.4, None, service)
+        self.assertEqual((got["source"], [start for _, start, _ in got["parts"]]), ("service", self.starts))
+
+    def test_it_splits_into_sentences_without_spaces(self):
+        got = captions.said_lines({"text": self.text, **captions.timed(self.text, 3.4, self.starts)}, 100.0)
+        self.assertEqual([line["text"] for line in got], ["夏、川で泳ぐと、水が冷たい。", "なんだか楽しい！"])
+        self.assertEqual([line["at"] for line in got], [100.0, 102.4])
+        self.assertEqual(got[1]["parts"], ["なんだか", "楽しい！"])
+        self.assertEqual(got[1]["words"][1][0], 0.4)
+        self.assertTrue(all(len(line["parts"]) == len(line["words"]) for line in got))
+
+    def test_a_mixed_line_marks_each_word_in_both(self):
+        text = "Try 川で泳ぐ today, sir."
+        got = captions.timed(text, 2.0, [0.0, 0.3, 0.7, 1.1, 1.5])
+        self.assertEqual([word for word, _, _ in got["parts"]], ["Try ", "川で", "泳ぐ ", "today, ", "sir."])
+        self.assertEqual([start for start, _ in got["words"]], [0.0, 0.3, 1.1, 1.5])
+        [line] = captions.said_lines({"text": text, **got}, 0.0)
+        self.assertEqual("".join(line["parts"]), text)
+
+    def test_an_english_line_has_no_parts(self):
+        got = captions.timed("Good evening, sir.", 1.0, [0.0, 0.3, 0.6])
+        self.assertEqual((got["words"], got["source"]), captions.timings("Good evening, sir.", 1.0, [0.0, 0.3, 0.6]))
+        self.assertNotIn("parts", got)
+
+    def test_a_cue_keeps_its_place_among_the_parts(self):
+        text = "Try 川で泳ぐ today, sir."
+        caption = {"text": text, **captions.timed(text, 2.0, [0.0, 0.3, 0.7, 1.1, 1.5]), "cues": [[1, "[calm]"], [2, "[break]"], [4, "</soft>"]]}
+        said = captions.said_lines(caption, 0.0)
+        captions.place_cues(said, captions._by_part(caption))
+        self.assertEqual(said[0]["cues"], [[1, "[calm]"], [3, "[break]"], [5, "</soft>"]])
+
+    def test_what_was_heard_before_a_cut_stops_on_the_word(self):
+        with mock.patch.dict(captions._heard, {"lines": [], "over": None}), mock.patch.object(presence, "take_voiced", return_value=None), \
+                mock.patch.dict(captions._bound, {"id": None, "lines": 0}):
+            captions.heard({"text": self.text, **captions.timed(self.text, 3.4, self.starts)}, 100.0)
+            captions.over(101.0)
+            self.assertEqual(captions.words_heard(), ["夏、川で泳ぐと、"])
+
+
 class StateDir(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -344,7 +400,7 @@ class TestFetchCaption(unittest.TestCase):
         wav.words = [("Hello", 0.05, 0.4), ("sir.", 0.4, 0.9)]
         speaker = tts.Speaker({}, None, spawn=lambda path: None)
         speaker._cloud_wav = lambda text, cfg: wav
-        with mock.patch("voice.eyes.tag_soon", return_value=lambda wait: []), \
+        with mock.patch("hub.feelings.tag_soon", return_value=lambda wait: []), \
                 mock.patch("voice.mouth.face_for", return_value={"mouth": [], "eyes": [], "starts": None}):
             _, face = speaker.fetch_face("Hello sir.", {})
         self.assertEqual(face["caption"]["text"], "Hello sir.")

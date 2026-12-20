@@ -166,8 +166,8 @@ everything else.
 
 ## In the apps
 
-Camera, one tap from Home: the button beside the listening pill in `app/` (a row in the drawer and
-the overview too) and the camera button on the den in `phone/`. The page reads the hub's stream
+Camera, one tap from Home: the button beside the listening pill in `app/`, and
+in the overview's header when split, and the camera button on the den in `phone/`. The page reads the hub's stream
 with a fetch whose body streams (expo/fetch on a phone). Each frame is drawn behind the one on show
 and takes its place once drawn; a frame that arrives while one is still being drawn replaces the
 one waiting, so the picture is never behind. Leaving the page or the app closes its stream; the

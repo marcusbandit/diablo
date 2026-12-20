@@ -24,6 +24,7 @@ Rectangle {
     property string page: ""
     property real pageAt: 0
     property bool followCursor: true
+    property var dockPlace: ({ x: 0, y: 1 })
     property bool labelled: false
     property bool expressive: false        // replies with their expression cues (cues.js)
     property string earsUrl: "http://127.0.0.1:8758"
@@ -31,6 +32,7 @@ Rectangle {
     property string hubUrl: ""
     property string hubToken: ""
     property var readings: null            // Furigana.qml, the readings over any kanji
+    property var spokenWords: null         // what Marcus is saying right now, for History
     // The task cards from busy.py, the feed the moons read too.
     property var tasks: []
     // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
@@ -46,6 +48,8 @@ Rectangle {
     readonly property alias pageArea: pageArea
     // Its usual size and the most of the screen it may take (Place.panelRect, Place.panelRoom).
     // A list asks for what it needs between the two in `want`, which shell.qml sizes it by.
+    // Where the words of the bar start, clear of the orb in its left end.
+    property real orbEnd: 136
     property var base: ({ w: 1240, h: 900 })
     property var room: ({ w: 1240, h: 900 })
     readonly property bool listing: (panel.card?.sections ?? []).length > 0
@@ -56,9 +60,11 @@ Rectangle {
     readonly property var want: panel.view !== "now" || panel.windowed ? null : panel.coding ? { w: 0, h: panel.chrome + nowPage.below + codeColumn.implicitHeight }
         : panel.listing ? { w: listGrid.implicitWidth + 2 * panel.nowSide, h: panel.chrome + nowPage.below + listGrid.implicitHeight } : null
     signal itemToggled(int section, int item, bool done)
+    signal openWhole(var whole)
     signal closeRequested
     signal viewRequested(string view)
     signal followChanged(bool on)
+    signal dockPicked(real x, real y)
     signal labelToggled(bool on)
     signal expressiveToggled(bool on)
     property int mouthDelayMs: 0
@@ -83,11 +89,34 @@ Rectangle {
     }
     readonly property color accent: panel.card?.persona ? panel.style.speakerColor(panel.card.persona) : panel.style.accent("", panel.turn)
 
-    color: panel.windowed ? panel.style.base : Qt.rgba(0.06, 0.07, 0.08, 0.99)
+    // While its page is shown by the web view on the layer under this one, the card is drawn by
+    // the shape below, with the page's spot cut out of it; the orb stays above both.
+    readonly property bool holed: !panel.windowed && pageArea.covered
+    readonly property rect hole: panel.holed ? Qt.rect(nowPage.x, nowPage.y + pageArea.y, nowPage.width, pageArea.height) : Qt.rect(0, 0, 0, 0)
+    readonly property color fill: Qt.rgba(0.06, 0.07, 0.08, 0.99)
+
+    color: panel.windowed ? panel.style.base : panel.holed ? "transparent" : panel.fill
     radius: panel.windowed ? 0 : 20
     border.width: panel.windowed ? 0 : 1
     border.color: panel.style.line
     clip: true
+
+    Shape {
+        z: -2
+        anchors.fill: parent
+        visible: panel.holed
+
+        ShapePath {
+            fillColor: panel.fill
+            fillRule: ShapePath.OddEvenFill
+            strokeWidth: -1
+
+            PathSvg {
+                path: `M 20 0 L ${panel.width - 20} 0 A 20 20 0 0 1 ${panel.width} 20 L ${panel.width} ${panel.height - 20} A 20 20 0 0 1 ${panel.width - 20} ${panel.height} L 20 ${panel.height} A 20 20 0 0 1 0 ${panel.height - 20} L 0 20 A 20 20 0 0 1 20 0 Z`
+                    + Place.holePath(panel.hole)
+            }
+        }
+    }
 
     function historySearch(text: string) {
         historyPage.searchFor(text);
@@ -163,7 +192,7 @@ Rectangle {
     Item {
         id: header
 
-        readonly property real start: panel.windowed ? panel.nowSide : 136
+        readonly property real start: panel.windowed ? panel.nowSide : panel.orbEnd
         readonly property real room: panel.width - header.start - (panel.windowed ? panel.nowSide - 10 : 22)
         // Floating, the card is sized by its content below this bar, so the bar goes by the least
         // width the card has, never by the width that comes out.
@@ -417,7 +446,8 @@ Rectangle {
         readonly property int foot: 28
         // His text scrolls on its own, and with a list or code that a short window leaves no room for.
         readonly property bool page: (panel.card?.page ?? "") !== ""
-        readonly property bool flows: !nowPage.page && (!(panel.listing || panel.coding) || nowPage.height - nowPage.below < 220)
+        readonly property bool placing: !!panel.card?.places
+        readonly property bool flows: !nowPage.page && !nowPage.placing && (!(panel.listing || panel.coding) || nowPage.height - nowPage.below < 220)
 
         x: panel.nowSide
         y: 124 + header.drop
@@ -429,7 +459,7 @@ Rectangle {
             id: nowText
 
             parent: nowPage.flows ? listView.contentItem : nowPage
-            readonly property bool hasText: !!(panel.card?.title || panel.card?.big || (panel.card?.lines ?? []).length)
+            readonly property bool hasText: !!(panel.card?.title || panel.card?.big || (panel.card?.lines ?? []).length || (panel.card?.visuals ?? []).length)
 
             // Over a list it keeps the card's usual width, so the lines wrap the same however
             // wide the list makes the card.
@@ -520,12 +550,23 @@ Rectangle {
                         width: parent.width - x - (shownLine.marked ? 14 : 0)
                         text: shownLine.modelData
                         readings: panel.readings
+                        practised: !!panel.card?.persona
+                        style: panel.style
                         color: panel.style.text
                         family: panel.style.family
                         size: 22
                         format: Text.AutoText
                     }
                 }
+            }
+
+            Visuals {
+                width: nowText.width
+                style: panel.style
+                items: panel.card?.visuals ?? []
+                owner: panel.card?.id ?? ""
+                imageMost: 520
+                onOpen: whole => panel.openWhole(whole)
             }
         }
 
@@ -538,7 +579,7 @@ Rectangle {
             y: nowPage.flows ? 0 : nowPage.below
             width: parent.width
             height: parent.height - y
-            visible: !nowPage.page
+            visible: !nowPage.page && !nowPage.placing
             contentWidth: width
             contentHeight: listView.above + (panel.coding ? codeColumn.implicitHeight : listGrid.implicitHeight)
             interactive: contentHeight > height
@@ -606,10 +647,26 @@ Rectangle {
             }
         }
 
+        Loader {
+            y: nowPage.below
+            width: parent.width
+            height: parent.height - y
+            active: nowPage.placing && panel.view === "now"
+            visible: active
+
+            sourceComponent: Places {
+                style: panel.style
+                visual: panel.card?.places ?? null
+                backdrop: panel.color
+                big: true
+            }
+        }
+
         // An HTML page fills what is left; the web view is drawn over this spot.
         Rectangle {
             id: pageArea
 
+            property bool covered: false
             readonly property bool wanted: panel.view === "now" && (panel.card?.page ?? "") !== ""
 
             y: nowPage.below
@@ -617,7 +674,7 @@ Rectangle {
             height: parent.height - y
             visible: pageArea.wanted
             radius: 12
-            color: panel.style.base
+            color: pageArea.covered && !panel.windowed ? "transparent" : panel.style.base
         }
 
         Text {
@@ -649,6 +706,7 @@ Rectangle {
         hubUrl: panel.hubUrl
         hubToken: panel.hubToken
         readings: panel.readings
+        words: panel.spokenWords
     }
 
     // ---- Settings: a rail of sections and the one open ---------------------------------------
@@ -667,12 +725,14 @@ Rectangle {
         hubToken: panel.hubToken
         facesDir: panel.facesDir
         followCursor: panel.followCursor
+        dockPlace: panel.dockPlace
         labelled: panel.labelled
         mouthDelayMs: panel.mouthDelayMs
         hubLoad: panel.hubLoad
         page: panel.view === "settings" ? panel.page : ""
         pageAt: panel.pageAt
         onFollowChanged: on => panel.followChanged(on)
+        onDockPicked: (x, y) => panel.dockPicked(x, y)
         onLabelToggled: on => panel.labelToggled(on)
         onTuneMouthRequested: panel.tuneMouthRequested()
     }

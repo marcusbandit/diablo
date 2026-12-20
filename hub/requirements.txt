@@ -6,3 +6,4 @@ aiosqlite
 uvloop
 sudachipy
 sudachidict_core
+pyopenjtalk-plus

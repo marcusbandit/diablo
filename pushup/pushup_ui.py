@@ -18,6 +18,7 @@ import cardctl
 import catalog
 import figure
 import musclemap
+import rounds
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -108,6 +109,30 @@ STRETCH_LINES = {
 REST_LINES = ["You trained hard. Just stretch.", "Rest day. Loosen up what you used.",
               "Nothing heavy today. Breathe and hold."]
 
+GENTLE_FOR = {"hurt": "hurt", "rest": "rest", "training": "recovery", "extra": "extra", "after": "after"}
+GENTLE_DAY = {"recovery": "recovery day", "hurt": "a gentle day", "rest": "a rest day", "extra": "an extra set", "after": "an extra set"}
+GENTLE_PASS = {
+    "recovery": "Recovering from heavy training. A pass doesn't count against you.",
+    "hurt": "Something hurts today. A pass doesn't count against you.",
+    "rest": "It's a rest day. A pass doesn't count against you.",
+    "extra": "Today's exercises are done. A pass here costs nothing.",
+    "after": "A pass here costs nothing.",
+}
+
+LOG_TRAINING = "Log any training from the card or the receipts"
+TRAINING_COUNTS = {
+    "reported": {
+        "title": "You say when you're sore",
+        "rows": (LOG_TRAINING, "Press \"It hurts\" and that spot gets a break", "Trained today? Stretches only"),
+        "example": "Climbing 2h hard. Stretches only the rest of the day",
+    },
+    "estimated": {
+        "title": "It knows when you're tired",
+        "rows": (LOG_TRAINING, "Tired muscles sit out or ask for less", "After a heavy day, stretches only"),
+        "example": "Climbing 2h hard. Stretches only until tomorrow 14:20",
+    },
+}
+
 # Past the day's target every card is a bonus: it still asks, it doesn't press.
 BONUS_LINES = {
     "mild": ["Target's in. Another {set} if you feel like it.", "Bonus set. {set}, or pass. Both are fine.",
@@ -171,6 +196,23 @@ WORDS = {
     "snoozed_brow": "SNOOZED",
     "snoozed_now": "Open now",
     "snoozed_end": "Dismiss",
+    "pause_it": "Hold up, I'll pause it",
+    "in_match": "I'm in a match, wait {n} min",
+    "frozen": "{what} {are} paused until you're done",
+    "running": "{game} looks online, so it is still running",
+    "unsure": "{game} could not be paused safely, so it is still running",
+    "aside_brow": "SET WAITING",
+    "aside_go": "Bring it back",
+    "remove": "Remove",
+    "add": "Add exercises",
+    "undo": "Undo",
+    "toast_off": "{name} removed from your list",
+    "last_one": "Keep at least one exercise on your list",
+    "list_title": "Your exercises",
+    "list_done": "Done",
+    "start_stretch": "Start stretch",
+    "work_chart": "Estimated muscle work",
+    "stretch_chart": "Estimated stretch",
 }
 HOLD_W = 420  # the Log it button's width: 360 plus its padding
 PAIN_SCALE = 6  # the body map you click when it hurts: big enough to hit a forearm
@@ -239,6 +281,10 @@ window.pushup {{ background-color: transparent; }}
 .meta {{ color: {s['fg8']}; font-size: 16px; }}
 .meta.big {{ color: {s['fg9']}; font-size: 18px; }}
 .hint {{ color: {s['fg9']}; font-size: 16px; }}
+.how {{ color: {s['fg10']}; font-size: 20px; }}
+.coach {{ color: {s['fg8']}; font-size: 16px; }}
+.reaction {{ color: {s['fg10']}; font-size: 24px; font-weight: 600; }}
+.reaction.red {{ color: {RED}; }}
 .keycap {{
     color: {s['fg10']};
     font-size: 14px;
@@ -349,6 +395,14 @@ button.side {{
     font-size: 18px;
     font-weight: 600;
 }}
+button.aside {{
+    background-color: {s['bg3']};
+    border: 2px solid {s['fg6']};
+    border-radius: 16px;
+    padding: 12px 16px 12px 22px;
+    color: {s['fg10']};
+}}
+button.aside:hover {{ background-color: {s['bg5']}; border-color: {s['fg8']}; }}
 button.side:hover {{ background-color: alpha({accent}, 0.12); border-color: alpha({accent}, 0.8); color: {s['fg10']}; }}
 button.pill.first {{ background-color: alpha({accent}, 0.30); color: {s['fg10']}; }}
 button.pill:hover {{ background-color: alpha({s['dim']}, 0.26); color: {s['fg10']}; }}
@@ -365,6 +419,11 @@ button.tile-btn:hover {{ border-color: {s['dim']}; }}
 button.tile-btn:active {{ background-color: alpha({s['mid']}, 0.14); }}
 button.tile-btn.picked {{ border-color: {s['bg5']}; }}
 button.tile-btn.off {{ opacity: 0.3; background-color: transparent; border-color: {s['bg3']}; }}
+button.tile-btn.mine {{ border-color: {accent}; background-color: alpha({accent}, 0.12); }}
+button.tile-btn.mine .tile-name {{ color: {s['fg10']}; }}
+.list button.tile-btn {{ padding: 6px 2px 10px 2px; }}
+.toast {{ padding-right: 8px; }}
+.toast button.pill {{ padding: 5px 8px 5px 14px; }}
 .tile-name {{ color: {s['fg9']}; font-size: 16px; font-weight: 600; }}
 .tile-need {{ color: {s['fg8']}; font-size: 13px; }}
 button.tile-btn:disabled {{ opacity: 0.55; background-color: transparent; border: 2px dashed {s['bg4']}; }}
@@ -574,6 +633,10 @@ class FigureView(Gtk.DrawingArea):
 TILE_CROP = (24, 16, 144, 112)
 STAGE_CROP = (42, 0, 200, 192)
 SMALL_CROP = (34, 22, 124, 102)
+TILE_CROPS = {"bouldering": (34, 4, 124, 102)}
+LIST_TABS = {"push": "Push", "pull": "Pull", "core": "Core", "legs": "Legs", "stretches": "Stretches"}
+LIST_COLS = 6
+TOAST_MS = 12000
 GEAR_LABELS = {"chair": "Chair", "bar": "Pull-up bar", "table": "Sturdy table", "chairs": "Two chairs", "parallettes": "Parallettes", "gym": "Gym"}
 
 
@@ -590,9 +653,10 @@ def muscles_of(name):
     """(work, stretch) for one move or activity, as body map input."""
     if name in catalog.ACTIVITIES:
         a = catalog.ACTIVITIES[name]
-        return a["muscles"], a.get("stretch", {})
+        return catalog.on_map(a["muscles"]), a.get("stretch", {})
     x = catalog.info(name)
-    return ({}, x.get("muscles", {})) if x.get("stretch") else (x.get("muscles", {}), {})
+    worked = catalog.on_map(x.get("muscles", {}))
+    return ({}, worked) if x.get("stretch") else (worked, {})
 
 
 def tint_for(name):
@@ -600,19 +664,132 @@ def tint_for(name):
 
 
 class MuscleView(Gtk.DrawingArea):
-    """The body map, front and back."""
+    """The body map, front and back. With on_hover it lights the muscle under the pointer, on both sides of
+    the body, and says which: on_hover(whether the pointer is on the map, the muscle or None)."""
 
-    def __init__(self, work=None, stretch=None, scale=2):
+    def __init__(self, work=None, stretch=None, scale=2, on_hover=None):
         super().__init__()
         self.work, self.stretch, self.scale = work or {}, stretch or {}, scale
+        self.hot, self.on_hover, self.came_in = None, on_hover, None
         w, h = musclemap.size(scale)
         self.set_content_width(w)
         self.set_content_height(h)
-        self.set_draw_func(lambda _a, cr, _w, _h: musclemap.draw(cr, self.work, self.stretch, self.scale))
+        self.set_draw_func(self.draw)
+        if on_hover:
+            motion = Gtk.EventControllerMotion()
+            motion.connect("enter", lambda _c, x, y: setattr(self, "came_in", (x, y)))
+            motion.connect("motion", self.moved)
+            motion.connect("leave", lambda *_: self.left())
+            self.add_controller(motion)
+
+    def draw(self, _area, cr, _w, _h):
+        lit = musclemap.hovered(self.work.get(self.hot, 0), self.stretch.get(self.hot, 0))
+        marks = {(self.hot, side): lit for side in ("left", "right")} if self.hot else None
+        musclemap.draw(cr, self.work, self.stretch, self.scale, marks=marks)
+
+    def moved(self, _c, x, y):
+        # A card that opens under a pointer lying still keeps its number: only a real move counts.
+        if self.came_in and math.hypot(x - self.came_in[0], y - self.came_in[1]) < 3:
+            return
+        self.came_in = None
+        spot = musclemap.hit(x / self.scale, y / self.scale)
+        self.hover(spot[0] if spot else None)
+
+    def hover(self, muscle):
+        self.hot = muscle
+        self.queue_draw()
+        self.on_hover(True, muscle)
+
+    def left(self):
+        self.hot, self.came_in = None, None
+        self.queue_draw()
+        self.on_hover(False, None)
 
     def show(self, work, stretch):
         self.work, self.stretch = work or {}, stretch or {}
         self.queue_draw()
+
+
+class HitsChart(Gtk.DrawingArea):
+    """How hard a move works each muscle, hardest first. The muscle under the pointer is the bright row, and
+    one the move leaves alone gets a row of its own at the bottom, so every region says its name. MOST rows are
+    as tall as the body map; the muscle under the pointer takes the last one when it would not fit."""
+
+    WIDTH, ROW, BAR, TOP, SHARE, MOST = 320, 20, 10, 32, 46, 11
+
+    def __init__(self):
+        super().__init__()
+        self.rows, self.hot, self.title, self.color, self.left = [], None, "", WORKED, 96
+        self.set_content_width(self.WIDTH)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_halign(Gtk.Align.CENTER)
+        self.set_can_target(False)
+        self.set_draw_func(self.draw)
+
+    def set_move(self, name):
+        self.rows = catalog.hits(name)
+        # The bars start clear of the longest name in bold, so they hold still as the pointer moves between muscles.
+        self.left = min(170, 12 + max([84, *(self.name_width(row[1]) for row in self.rows)]))
+        self.color = tint_for(name)
+        self.title = WORDS["stretch_chart" if catalog.is_stretch(name) else "work_chart"]
+        self.set_content_height(self.TOP + self.ROW * min(self.MOST, len(self.rows) + 1))
+        self.queue_draw()
+
+    def name_width(self, name):
+        layout = self.create_pango_layout(name)
+        desc = Pango.FontDescription.from_string(f"{SANS} Bold")
+        desc.set_absolute_size(14 * Pango.SCALE)
+        layout.set_font_description(desc)
+        return layout.get_pixel_size()[0]
+
+    def mark(self, muscle):
+        self.hot = muscle
+        self.queue_draw()
+
+    def draw(self, _area, cr, _w, _h):
+        rows = self.rows[:self.MOST]
+        if self.hot and self.hot not in [m for m, _, _ in rows]:
+            own = next((row for row in self.rows if row[0] == self.hot), (self.hot, catalog.spot_label(self.hot), 0))
+            rows = [*rows[:self.MOST - 1], own]
+        text_at(cr, self.title, 0, 0, SLATE["fg8"], 15, align=0)
+        for i, (muscle, name, share) in enumerate(rows):
+            y, on = self.TOP + i * self.ROW, muscle == self.hot
+            color = SLATE["fg10" if on else "fg7" if self.hot else "fg9"]
+            text_at(cr, name, 0, y, color, 14, align=0, bold=on)
+            text_at(cr, f"{round(share * 100)}%", self.WIDTH, y, color, 14, align=1, bold=on)
+        left, full = self.left, self.WIDTH - self.left - self.SHARE
+        for i, (muscle, _, share) in enumerate(rows):
+            top, faint = self.TOP + i * self.ROW + 4, self.hot and muscle != self.hot
+            cr.set_source_rgb(*rgb(SLATE["bg4"]))
+            cr.rectangle(left, top, full, self.BAR)
+            cr.fill()
+            if share:
+                cr.set_source_rgba(*rgb(self.color), 0.5 if faint else 1)
+                cr.rectangle(left, top, max(2, round(full * share)), self.BAR)
+                cr.fill()
+
+
+def with_chart(column, scale=3, busy=lambda: False):
+    """The body map and the column beside it, joined: pointing at the map lays the chart over the column,
+    which keeps its size and place, so nothing on the card moves. A column that is counting a hold or
+    showing the result stays in sight. Returns (map, chart, column)."""
+    chart = HitsChart()
+    chart.set_opacity(0)
+    over = Gtk.Overlay()
+    over.set_child(column)
+    over.add_overlay(chart)
+    over.set_hexpand(True)
+
+    def point(on, muscle):
+        on = on and bool(chart.rows) and not busy()
+        chart.mark(muscle)
+        chart.set_opacity(1 if on else 0)
+        column.set_opacity(0 if on else 1)
+
+    view = MuscleView(scale=scale, on_hover=point)
+    view.set_valign(Gtk.Align.CENTER)
+    view.set_margin_end(10)
+    return view, chart, over
 
 
 class PainMap(Gtk.DrawingArea):
@@ -687,7 +864,7 @@ class PainMap(Gtk.DrawingArea):
             else:
                 inf = catalog.spot_info(name)
                 base = inf.get("base", name) if inf else name
-                marks[(base, side)] = musclemap.PAIN
+                marks.update({(m, side): musclemap.PAIN for m in catalog.SPLIT.get(base, (base,))})
         if self.hot:
             name, side, kind = self.hot[0], self.hot[1], self.hot[2] if len(self.hot) > 2 else "muscle"
             if kind == "tendon":
@@ -1009,6 +1186,11 @@ def headline(text, color=SLATE["fg10"]):
     pt = PixelText("", 27, color)
     set_headline(pt, text)
     return pt
+
+
+def name_size(text):
+    """The biggest crisp size that still fits the exercise's name on the card."""
+    return 54 if len(text) <= 22 else 45 if len(text) <= 27 else 36 if len(text) <= 34 else 27
 
 
 def set_headline(pt, text):
@@ -1554,6 +1736,7 @@ class Card:
         self.result = ""
         self.armed = []
         self.ready = False
+        self.came, self.seen = time.monotonic(), False
         self.closing = False
         self.level = None
         self.spice = args.spice if args.spice in INSULTS else "spicy"
@@ -1564,13 +1747,22 @@ class Card:
         for o in self.offer:
             if isinstance(o, dict) and isinstance(o.get("exercise"), str):
                 o["exercise"] = catalog.current(o["exercise"])
+        self.game = json.loads(args.game) if self.reminder_mode and getattr(args, "game", "") else {}
+        self.aside_row = None
         self.at = 0
+        self.passed = []
+        self.all_offers = list(self.offer)
+        self.cut = []
+        self.resaid = False
+        self.off_list = set()
+        self.toast_src = None
         self.calm = bool(args.calm)
         # The day's push-ups are in: the card is a bonus, passing it is free and quick.
         self.bonus = bool(self.reminder_mode and self.challenge and self.challenge.get("left", 1) <= 0)
         self.stretching = bool(self.offer and self.offer[0].get("stretch"))
         # Its first move leans on a part you said hurts: the card asks for less and never holds a pass against you.
         self.easy = (self.offer[0].get("easy") or "") if self.offer and not (self.calm or self.bonus) else ""
+        self.extra = bool(self.offer and self.offer[0].get("gentle_for") in ("extra", "after"))
         self.timer = None
         self.timer_state = None
         self.lead = None  # the get-ready countdown before a hold
@@ -1580,7 +1772,7 @@ class Card:
         self.born = time.time()
         self.control_seen = None
         self.last_ack = {}
-        self.tier = min(args.skips, len(RAGE) - 1) if self.reminder_mode and not (args.calm or self.bonus or self.easy) else 0
+        self.tier = min(args.skips, len(RAGE) - 1) if self.reminder_mode and not (args.calm or self.bonus or self.easy or self.extra) else 0
         # Stretch cards wear the stretch colour everywhere, so the eyebrow isn't fighting a blue button.
         self.accent = STRETCHED if self.stretching or self.resting else RAGE[self.tier]
         self.history = [int(x) for x in args.history.split(",") if x.strip().isdigit()] if args.history else []
@@ -1671,7 +1863,10 @@ class Card:
             if not self.below:
                 self.below = label("nothing paused", "chip below")
                 self.below.set_opacity(0)
-            column.append(self.below)
+            column.append(self.under_card())
+            if self.aside_ways():
+                self.aside_row = self.game_row()
+                column.prepend(self.aside_row)
         column.set_halign(Gtk.Align.CENTER)
         column.set_valign(Gtk.Align.CENTER)
         column.set_hexpand(True)
@@ -1714,10 +1909,24 @@ class Card:
         if self.reminder_mode and self.args.swap:
             for _ in range(self.args.swap):
                 self.swap()
+        if self.reminder_mode and self.args.swapped:
+            self.passed = json.loads(self.args.swapped)
         if self.args.value is not None and self.reminder_mode:
             self.adj.set_value(self.args.value)
+        if self.reminder_mode and self.args.hover:
+            self.muscles.left = lambda: None
+            self.muscles.hover(self.args.hover if self.args.hover != "map" else None)
         if self.reminder_mode and self.args.hurt:
             self.say_hurt()
+        if self.reminder_mode and self.args.remove:
+            self.ready = True
+            self.remove_move()
+        if self.reminder_mode and self.args.list_tab:
+            self.ready = True
+            self.open_list(self.args.list_tab)
+        # The half second in which a key is still the game's counts from when the card takes the keyboard.
+        for signal in ("map", "notify::is-active"):
+            win.connect(signal, self.arrived)
         win.present()
         if self.resting and self.spot is not None:
             GLib.timeout_add(50, lambda: self.settle_spot(win))
@@ -1769,6 +1978,11 @@ class Card:
                 win.set_default_size(1600, 1000)
                 win.maximize()
 
+    def arrived(self, win, *_):
+        if not self.seen:
+            self.came = time.monotonic()
+            self.seen = win.is_active()
+
     def arm(self):
         for b in self.armed:
             b.set_sensitive(True)
@@ -1782,6 +1996,12 @@ class Card:
                 self.finish(self.pending)
             elif self.with_receipts and self.key_released and name in ("r", "R"):
                 self.open_receipts()
+            return True
+        if name in ("p", "P", "m", "M") and self.game:
+            # Before the card is armed, since every second behind it counts. Nobody reads a card in half a
+            # second though: a press that early was meant for the game.
+            if time.monotonic() - self.came > 0.6:
+                self.step_aside("pause" if name in "pP" else "match")
             return True
         if not self.ready:
             return True
@@ -1833,8 +2053,16 @@ class Card:
                 else:
                     self.where_back()
             return True
+        if self.list_box.get_visible():
+            return self.list_key(name)
         step = {"Left": -1, "Right": 1, "Down": -5, "Up": 5, "Page_Down": -5, "Page_Up": 5}.get(name)
-        if name in ("Tab", "ISO_Left_Tab"):
+        if name in ("x", "X"):
+            self.remove_move()
+        elif name in ("a", "A"):
+            self.open_list()
+        elif name in ("z", "Z"):
+            self.undo_cut()
+        elif name in ("Tab", "ISO_Left_Tab"):
             self.swap(-1 if name == "ISO_Left_Tab" else 1)
         elif name in ("t", "T") and not self.calm:
             self.finish(json.dumps({"result": "trained"}))
@@ -1872,17 +2100,17 @@ class Card:
         total = max(1.0, float(a.rest_for))
         self.rest_ends = time.time() + total
         self.rest_ring = RestRing(total)
-        brow = PixelText(WORDS["snoozed_brow"] if a.snoozed else "REST", 18, STRETCHED, spacing=4, align=Pango.Alignment.LEFT)
+        brow = PixelText(WORDS["aside_brow"] if a.aside else WORDS["snoozed_brow"] if a.snoozed else "REST", 18, STRETCHED, spacing=4, align=Pango.Alignment.LEFT)
         brow.set_halign(Gtk.Align.START)
         nxt = label(a.next or "", "bubble-next", xalign=0)
         words = vbox(6, brow, nxt)
         words.set_valign(Gtk.Align.CENTER)
-        go = button(WORDS["snoozed_now"] if a.snoozed else "Start next set", "primary bubble-go",
+        go = button(WORDS["aside_go"] if a.aside else WORDS["snoozed_now"] if a.snoozed else WORDS["start_stretch"] if a.about in catalog.STRETCHES else "Start next set", "primary bubble-go",
                     lambda: self.finish(json.dumps({"result": "rested", "early": True})))
         end = button(WORDS["snoozed_end"] if a.snoozed else "End session", "pill bubble-end",
                      lambda: self.finish(json.dumps({"result": "end"})))
         self.armed += [go, end]
-        actions = hbox(8, go, end)
+        actions = hbox(8, go) if a.aside else hbox(8, go, end)
         actions.set_valign(Gtk.Align.CENTER)
         card = hbox(18, self.rest_ring, words, actions, center=False)
         if self.spot is not None:
@@ -2069,6 +2297,7 @@ class Card:
     def reminder(self):
         a = self.args
         first = self.offer[0]
+        self.had = self.his_list()
         n = first["goal"]
         self.goal = n
         self.exercise = first["exercise"]
@@ -2108,24 +2337,19 @@ class Card:
         brow = self.session_brow(first)
 
         self.eyebrow = PixelText(brow, 18, brow_color, spacing=4)
-        # The headline always gets room for two lines, so every card is the same height.
-        self.line = headline(text)
-        self.line.set_valign(Gtk.Align.CENTER)
-        self.line.set_hexpand(True)
-        line_slot = Gtk.Box()
-        line_slot.set_size_request(-1, 27 * 2 + 9)
-        line_slot.append(self.line)
-        line_slot.set_margin_top(16)
+        # The move's name is the headline, how to do it right under it, and the coach's line small below.
+        self.name = PixelText(" ", 54, SLATE["fg10"])
+        self.name.set_margin_top(18)
+        self.how = label(" ", "how", wrap=True, width=92)
+        self.how.set_margin_top(12)
+        self.line = label(text, "coach", wrap=True, width=92)
+        self.line.set_margin_top(8)
+        self.line_slot = line_slot = vbox(0, self.name, self.how, self.line)
+        line_slot.set_size_request(-1, 136)
 
         # The move and the muscles it hits on the left, how many on the right.
         self.figure = FigureView(move_for(self.exercise), tint_for(self.exercise), crop=STAGE_CROP)
-        self.muscles = MuscleView(*muscles_of(self.exercise), scale=3)
-        self.muscles.set_valign(Gtk.Align.CENTER)
-        self.muscles.set_margin_end(10)
         self.figure.set_valign(Gtk.Align.END)
-        stage = hbox(0, self.figure, self.muscles)
-        stage.add_css_class("stage")
-        stage.set_valign(Gtk.Align.CENTER)
         self.hero = PixelText(str(n), 144, SLATE["fg10"])
         self.unit = PixelText("", 27, SLATE["fg9"])
         self.unit.set_margin_top(10)
@@ -2135,29 +2359,34 @@ class Card:
         self.progress = label(" ", "meta", wrap=True, width=38)
         self.progress.set_justify(Gtk.Justification.CENTER)
         self.progress.set_margin_top(10)
-        self.hits_label = label(" ", "meta", wrap=True, width=42)
+        self.hits_label = label(" ", "legend", wrap=True, width=42)
         self.hits_label.set_justify(Gtk.Justification.CENTER)
         self.hits_label.set_margin_top(6)
-        self.point_label = label(" ", "legend", wrap=True, width=42)
-        self.point_label.set_justify(Gtk.Justification.CENTER)
-        self.point_label.set_margin_top(4)
-        count = vbox(0, self.hero, self.unit, self.side, self.progress, self.hits_label, self.point_label)
+        count = vbox(0, self.hero, self.unit, self.side, self.progress, self.hits_label)
         count.set_valign(Gtk.Align.CENTER)
         count.set_hexpand(True)
         count.set_size_request(320, -1)
-        self.stage_row = stage_row = hbox(24, stage, count)
+        self.muscles, self.chart, beside = with_chart(count, busy=lambda: self.timer or self.lead or self.closing)
+        stage = hbox(0, self.figure, self.muscles)
+        stage.add_css_class("stage")
+        stage.set_valign(Gtk.Align.CENTER)
+        self.stage_row = stage_row = hbox(24, stage, beside)
         stage_row.set_margin_top(18)
 
         self.swap_btn = keyed("Another stretch" if self.stretching else "Another exercise", "Tab", "pill",
                               lambda: self.swap())
         trained = keyed("I trained today", "T", "pill", lambda: self.finish(json.dumps({"result": "trained"})))
         rest_btn = keyed("Rest day", "R", "pill", lambda: self.finish(json.dumps({"result": "rest"})))
-        self.armed += [self.swap_btn, trained, rest_btn]
-        pills = hbox(12, self.swap_btn, *([] if self.calm else [trained, rest_btn]))
+        self.cut_btn = keyed(WORDS["remove"], "X", "pill", self.remove_move)
+        self.more_btn = keyed(WORDS["add"], "A", "pill", self.open_list)
+        self.armed += [self.swap_btn, self.cut_btn, self.more_btn, trained, rest_btn]
+        self.pills = pills = hbox(36, hbox(10, self.swap_btn, self.cut_btn, self.more_btn),
+                                  *([] if self.calm else [hbox(10, trained, rest_btn)]))
         pills.set_margin_top(14)
+        self.more_btn.set_visible(not self.challenge)
         self.swap_btn.set_visible(len(self.offer) > 1)
         card = vbox(0, self.eyebrow, line_slot, stage_row, pills)
-        card.set_size_request(900, -1)
+        card.set_size_request(980, -1)
         # The pill sits under the card, on the dimmed screen, so it never changes the card: why the
         # goal is low tonight, and what got paused.
         self.below = label("", "chip below", wrap=True, width=64)
@@ -2181,7 +2410,7 @@ class Card:
         self.hold_fill.add_css_class("hold-fill")
         self.hold_fill.set_halign(Gtk.Align.START)
         self.hold_fill.set_size_request(0, -1)
-        self.skip_word = "Hold to pass" if self.calm or self.bonus or self.easy else SKIP_HOLD[self.tier]
+        self.skip_word = "Hold to pass" if self.calm or self.bonus or self.easy or self.extra else SKIP_HOLD[self.tier]
         self.hold_label = label(self.skip_word, "hold-label")
         frame = Gtk.Box()
         frame.add_css_class("hold")
@@ -2225,8 +2454,11 @@ class Card:
         # The body map takes the place of the move, the slider and the buttons while you pick.
         self.where_box = self.where_page()
         self.where_box.set_visible(False)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.list_box.set_visible(False)
         card.append(self.foot)
         card.append(self.where_box)
+        card.append(self.list_box)
         self.adj.connect("value-changed", self.on_slide)
         self.show_offer()
         return card
@@ -2246,16 +2478,16 @@ class Card:
         self.timer_stop()
         o = self.offer[self.at]
         self.exercise, self.goal = o["exercise"], o["goal"]
+        self.show_name()
+        self.cut_btn.set_visible(self.can_cut())
         if not self.stretching and getattr(self, "base_brow", None) is not None:
             self.eyebrow.set_text(self.session_brow(o))
         self.figure.set_move(move_for(self.exercise))
         self.muscles.show(*muscles_of(self.exercise))
-        hits = o.get("muscles_text") or catalog.muscle_summary(self.exercise)
-        pt = o.get("point") or catalog.point_of(self.exercise)
+        self.chart.set_move(self.exercise)
+        hits = catalog.muscle_summary(self.exercise)
         self.hits_label.set_label(f"Hits: {hits}" if hits else " ")
         self.hits_label.set_visible(bool(hits))
-        self.point_label.set_label(pt or " ")
-        self.point_label.set_visible(bool(pt))
         if self.stretching:
             self.eyebrow.set_text(("REST DAY: " if self.calm else "STRETCH: ")
                                   + catalog.GOALS[catalog.STRETCHES[self.exercise]["goal"]].upper())
@@ -2265,16 +2497,68 @@ class Card:
         self.on_slide(self.adj)
         self.slider.queue_draw()
         why = o.get("why") if not (self.stretching and not self.calm) else ""
-        notes = ([why] if why else []) + (
-            [f"{self.args.paused} is paused until you're done"] if self.args.paused else [])
+        notes = ([why] if why else []) + self.paused_notes()
         self.below.set_label(". ".join(notes) or "nothing paused")
-        if self.said and self.at:
-            set_headline(self.line, self.said[0].format(**self.said[1], **self.words(self.goal)))
+        if self.said and self.exercise != self.all_offers[0]["exercise"]:
+            self.resaid = True
+        if self.said and self.resaid:
+            self.line.set_label(self.said[0].format(**self.said[1], **self.words(self.goal)))
         hurts = not (self.calm or self.stretching or o.get("easy"))
         self.hurt_btn.set_visible(hurts)
         self.hold_w = HOLD_W - HURT_W - 12 if hurts else HOLD_W
         self.hold_frame.set_size_request(self.hold_w, 58)
         self.below.set_opacity(1 if notes else 0)
+
+    def show_name(self):
+        name = title_case(self.exercise)
+        size = name_size(name)
+        self.name.set_text(balance(name, 46) if size == 27 else name, size)
+        how = catalog.how(self.exercise)
+        self.how.set_label(how or " ")
+        self.how.set_visible(bool(how))
+
+    def react_line(self, text, color=None):
+        """An ending's line: the how-to has done its job, so the coach gets its place, larger."""
+        self.how.set_visible(False)
+        self.line.remove_css_class("coach")
+        self.line.add_css_class("reaction")
+        if color == RED:
+            self.line.add_css_class("red")
+        self.line.set_label(text)
+
+    # A game behind the card. Its row only shows while a game is in front: one press and the card steps
+    # aside, so he can pause the game himself, or play a match out. The daemon brings the same set back.
+
+    def paused_notes(self):
+        g = self.game
+        stopped = [w for w in (self.args.paused or "").split(", ") if w]
+        if g.get("state") == "frozen":
+            stopped.append(g["name"])
+        notes = []
+        if stopped:
+            what = " and ".join(filter(None, (", ".join(stopped[:-1]), stopped[-1])))
+            notes.append(WORDS["frozen"].format(what=what, are="are" if len(stopped) > 1 else "is"))
+        if g and g.get("state") != "frozen":
+            notes.append(WORDS["running" if g.get("state") == "online" else "unsure"].format(game=g["name"]))
+        return notes
+
+    def aside_ways(self):
+        """The ways left to step aside on this set: pause it himself, and for a game still running, a match."""
+        g = self.game
+        ways = ["pause"] if g.get("pauses", 0) > 0 else []
+        return ways + (["match"] if g.get("state") != "frozen" and g.get("matches", 0) > 0 else [])
+
+    def game_row(self):
+        words = {"pause": (WORDS["pause_it"], "P"),
+                 "match": (WORDS["in_match"].format(n=self.game.get("match_minutes", 5)), "M")}
+        return hbox(12, *(keyed(*words[way], "aside", lambda way=way: self.step_aside(way)) for way in self.aside_ways()))
+
+    def step_aside(self, way):
+        """Nothing is logged and nothing is skipped: the daemon wakes the game, waits, and shows this card again."""
+        if self.closing or self.result or way not in self.aside_ways():
+            return
+        self.finish(json.dumps({"result": "aside", "way": way, "exercise": self.exercise, "at": self.at, "swapped": self.passed,
+                                "value": round(self.adj.get_value())}))
 
     def words(self, n):
         go, get = catalog.place(self.exercise)
@@ -2283,11 +2567,11 @@ class Card:
 
     def easy_now(self):
         o = self.offer[self.at] if self.offer else {}
-        if self.calm or self.bonus or o.get("stretch"):
+        if self.calm or self.bonus or o.get("stretch") and not o.get("gentle"):
             return ""
         if o.get("easy"):
             return o["easy"]
-        return "recovery" if o.get("gentle") else ""
+        return GENTLE_FOR.get(o.get("gentle_for"), "recovery") if o.get("gentle") else ""
 
     def where_page(self):
         self.pain_zoom_region = None
@@ -2485,18 +2769,23 @@ class Card:
             self.pain.start()
             self.pain_view("front")
         self.pain_changed()
-        self.swap_btn.get_parent().set_visible(False)
+        self.pills.set_visible(False)
         self.stage_row.set_visible(False)
-        self.was_said = (self.line.text, self.line.size, self.eyebrow.text)
-        set_headline(self.line, "Where does it hurt?")
+        self.was_said = self.eyebrow.text
+        self.name.set_text("Where does it hurt?", 36)
+        self.line_slot.set_size_request(-1, 70)
+        self.how.set_visible(False)
+        self.line.set_visible(False)
         self.eyebrow.set_text("IT HURTS")
         self.foot.set_visible(False)
         self.where_box.set_visible(True)
 
     def where_back(self):
-        self.line.set_text(*self.was_said[:2])
-        self.eyebrow.set_text(self.was_said[2])
-        self.swap_btn.get_parent().set_visible(True)
+        self.show_name()
+        self.line_slot.set_size_request(-1, 136)
+        self.line.set_visible(True)
+        self.eyebrow.set_text(self.was_said)
+        self.pills.set_visible(True)
         self.stage_row.set_visible(True)
         self.where_box.set_visible(False)
         self.foot.set_visible(True)
@@ -2511,29 +2800,208 @@ class Card:
     def swap(self, step=1):
         if self.closing or len(self.offer) < 2:
             return
+        self.passed = [name for name in self.passed if name != self.exercise] + [self.exercise]
         self.at = (self.at + step) % len(self.offer)
         self.show_offer()
+
+    # His list, edited where the question comes up: take this move off, put it back, or open the whole list.
+
+    def under_card(self):
+        """The slot under the card: why the goal is what it is, or for a moment what just left his list."""
+        self.toast_text = label(" ", "")
+        self.undo_btn = keyed(WORDS["undo"], "Z", "pill", self.undo_cut)
+        self.toast = hbox(14, self.toast_text, self.undo_btn)
+        for c in ("chip", "below", "toast"):
+            self.toast.add_css_class(c)
+        self.under = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
+        self.under.set_hhomogeneous(False)
+        self.under.set_halign(Gtk.Align.CENTER)
+        self.below.set_valign(Gtk.Align.START)
+        self.under.add_named(self.below, "why")
+        self.under.add_named(self.toast, "toast")
+        return self.under
+
+    def say_cut(self, text, undo=True):
+        if self.toast_src:
+            GLib.source_remove(self.toast_src)
+        self.toast_text.set_label(text)
+        self.undo_btn.set_visible(undo)
+        self.under.set_visible_child_name("toast")
+        self.toast_src = GLib.timeout_add(TOAST_MS, self.toast_gone)
+
+    def toast_gone(self):
+        self.toast_src = None
+        self.under.set_visible_child_name("why")
+        return False
+
+    def toast_clear(self):
+        if self.toast_src:
+            GLib.source_remove(self.toast_src)
+            self.toast_gone()
+
+    def edit_list(self, **change):
+        return self.args.edit_list(**change) if getattr(self.args, "edit_list", None) else {"added": [], "removed": []}
+
+    def his_list(self):
+        if not getattr(self.args, "load_config", None):
+            return {o["exercise"] for o in self.all_offers}
+        cfg = self.args.load_config()
+        return {*cfg["exercises"], *cfg["stretches"]}
+
+    def on_list(self, name):
+        return name not in self.off_list
+
+    def can_cut(self):
+        return not self.challenge and self.exercise in self.had and self.on_list(self.exercise)
+
+    def sync_offers(self, go=None):
+        """The card only offers moves that are on his list; the one on screen stays when none is left."""
+        self.off_list = self.had - self.his_list()
+        was, at = self.exercise, self.at
+        self.offer = [o for o in self.all_offers if self.on_list(o["exercise"])] or [self.offer[self.at]]
+        names = [o["exercise"] for o in self.offer]
+        self.at = names.index(go) if go in names else names.index(was) if was in names else at % len(names)
+        self.swap_btn.set_visible(len(self.offer) > 1)
+        self.cut_btn.set_visible(self.can_cut())
+        if names[self.at] != was:
+            self.show_offer()
+        elif not (self.timer or self.lead):
+            self.progress.set_label(self.progress_text(round(self.adj.get_value())))
+
+    def remove_move(self):
+        """Take the move on the card off his list. Returns what happened, for the voice."""
+        if self.closing:
+            return "ending"
+        name = self.exercise
+        if not self.can_cut():
+            return "removed" if name in self.cut else "no_move"
+        if name not in self.edit_list(remove=[name])["removed"]:
+            self.say_cut(WORDS["last_one"], undo=False)
+            return "last_one"
+        self.hold_stop()
+        self.cut.append(name)
+        self.sync_offers()
+        self.say_cut(WORDS["toast_off"].format(name=title_case(name)))
+        self.publish()
+        return "removed"
+
+    def undo_cut(self):
+        """Put the last removed move back, and the card back on it. Returns its name, None when there is none."""
+        if self.closing or not self.cut:
+            return None
+        name = self.cut.pop()
+        self.edit_list(add=[name])
+        self.sync_offers(go=name)
+        self.toast_clear()
+        self.publish()
+        return name
+
+    def list_page(self):
+        groups = {}
+        for name in catalog.EXERCISES:
+            groups.setdefault(rounds.group(name), []).append(name)
+        groups["stretches"] = list(catalog.STRETCHES)
+        cfg = self.args.load_config() if getattr(self.args, "load_config", None) else {"gear": list(catalog.TOOLS), "exercises": []}
+        for name in cfg["exercises"]:
+            if name not in catalog.EXERCISES:
+                groups[rounds.group(name)].append(name)
+        self.list_tabs, self.list_tiles = {}, {}
+        self.list_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=140)
+        self.list_stack.set_margin_top(18)
+        self.list_stack.add_css_class("list")
+        bar = hbox(6)
+        for i, (key, text) in enumerate(LIST_TABS.items(), 1):
+            tab = keyed(text, str(i), "tab", lambda k=key: self.list_tab(k))
+            self.list_tabs[key] = tab
+            bar.append(tab)
+            grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+            grid.set_halign(Gtk.Align.CENTER)
+            grid.set_valign(Gtk.Align.START)
+            names = [n for n in groups[key] if catalog.can_do(n, cfg["gear"])]
+            for at, name in enumerate(names):
+                t = self.tile(name, title_case(name), lambda n=name: self.toggle_listed(n), tint_for(name), crop=SMALL_CROP)
+                self.list_tiles[name] = t
+                grid.attach(t, at % LIST_COLS, at // LIST_COLS, 1, 1)
+            self.list_stack.add_named(grid, key)
+        done = button(WORDS["list_done"], "primary huge", self.close_list)
+        done.set_halign(Gtk.Align.CENTER)
+        done.set_margin_top(24)
+        return vbox(0, bar, self.list_stack, done)
+
+    def open_list(self, tab=None):
+        if self.closing or self.where_box.get_visible() or self.list_box.get_visible():
+            return
+        self.hold_stop()
+        self.timer_stop()
+        self.toast_clear()
+        if not self.list_box.get_first_child():
+            self.list_box.append(self.list_page())
+        self.mark_listed()
+        self.list_tab(tab if tab in self.list_tabs else "stretches" if self.stretching else rounds.group(self.exercise))
+        self.eyebrow.set_visible(False)
+        self.name.set_text(WORDS["list_title"], 36)
+        self.line_slot.set_size_request(-1, 70)
+        self.under.set_opacity(0)
+        for w in (self.pills, self.stage_row, self.how, self.line, self.foot):
+            w.set_visible(False)
+        self.list_box.set_visible(True)
+
+    def close_list(self):
+        self.list_box.set_visible(False)
+        self.line_slot.set_size_request(-1, 136)
+        self.eyebrow.set_visible(True)
+        for w in (self.pills, self.stage_row, self.line, self.foot):
+            w.set_visible(True)
+        self.under.set_opacity(1)
+        self.show_name()
+        self.sync_offers()
+        self.cut = [name for name in self.cut if not self.on_list(name)]
+        self.publish()
+
+    def list_tab(self, key):
+        self.list_stack.set_visible_child_name(key)
+        for k, t in self.list_tabs.items():
+            (t.add_css_class if k == key else t.remove_css_class)("on")
+
+    def mark_listed(self):
+        mine = self.his_list()
+        for name, t in self.list_tiles.items():
+            (t.add_css_class if name in mine else t.remove_css_class)("mine")
+
+    def toggle_listed(self, name):
+        self.edit_list(**{"remove" if name in self.his_list() else "add": [name]})
+        self.mark_listed()
+
+    def list_key(self, name):
+        keys = list(LIST_TABS)
+        if name in ("Return", "KP_Enter", "Escape", "BackSpace"):
+            self.close_list()
+        elif name.isdigit() and 1 <= int(name) <= len(keys):
+            self.list_tab(keys[int(name) - 1])
+        elif name in ("Tab", "ISO_Left_Tab"):
+            at = keys.index(self.list_stack.get_visible_child_name())
+            self.list_tab(keys[(at + (-1 if name == "ISO_Left_Tab" else 1)) % len(keys)])
+        return True
 
     def unit_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("hard") and e.get("sets", 1) > 1:
-            return f"{catalog.unit(self.exercise, v)}, {e['sets']} sets"
+            return f"{catalog.count_word(self.exercise, v, not e.get('sided'))}, {e['sets']} sets"
         per = not catalog.each_side(self.exercise)
-        return (catalog.unit(self.exercise, v, per) if v == self.goal
-                else f"of {self.goal} {catalog.unit(self.exercise, self.goal, per)}")
+        return (catalog.count_word(self.exercise, v, per) if v == self.goal
+                else f"of {self.goal} {catalog.count_word(self.exercise, self.goal, per)}")
 
     def side_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("stretch"):
-            # A stretch card says which stretch, how it's split up, and nothing about totals.
-            return self.exercise.upper() if e.get("hard") else " "
+            return "EACH SIDE" if e.get("sided") else " "
         side = catalog.each_side(self.exercise)
         return f"EACH {side.upper()}: {2 * v} IN TOTAL" if side else " "
 
     def progress_text(self, v):
         e = catalog.info(self.exercise)
         if e.get("hard"):
-            return e["cue"] + (". Sink in, squeeze, then go deeper" if e.get("pnf") else "")
+            return "Sink in, squeeze, then go deeper" if e.get("pnf") else " "
         c = self.challenge
         if not c:
             return " "
@@ -2542,7 +3010,7 @@ class Card:
             return f"Bulgarians: set {b['sets'] + 1} of {b['cap']} today"
         if self.exercise == "inverted rows" and c.get("rows", {}).get("cap"):
             r = c["rows"]
-            return f"Rows: set {r['sets'] + 1} of {r['cap']} today, chest to the edge"
+            return f"Rows: set {r['sets'] + 1} of {r['cap']} today, hands beside your chest"
         if self.exercise not in ("push-ups", "decline push-ups"):
             return " "
         total = c["done"] + v
@@ -2573,7 +3041,7 @@ class Card:
         if self.holding or self.closing or not self.ready:
             return
         # Past the target a pass is free, so it only needs to be more than a stray keypress.
-        need = 0.6 if self.bonus else 1.2 + 0.4 * self.tier
+        need = 0.6 if self.bonus or self.extra else 1.2 + 0.4 * self.tier
         start = time.monotonic()
 
         def tick():
@@ -2615,10 +3083,12 @@ class Card:
     def answer(self, result):
         """What the card prints for the daemon: JSON with the exercise it was about."""
         gentle = self.calm or self.bonus or self.easy_now()
+        passed = [name for name in self.passed if name != self.exercise]
+        about = {"exercise": self.exercise, **({"swapped": passed} if passed else {})}
         if result == "skip" or (result == "done 0" and gentle):
-            return json.dumps({"result": "pass" if gentle else "skip", "exercise": self.exercise})
+            return json.dumps({"result": "pass" if gentle else "skip", **about})
         if result.startswith("done "):
-            return json.dumps({"result": "done", "did": int(result.split()[1]), "exercise": self.exercise})
+            return json.dumps({"result": "done", "did": int(result.split()[1]), **about})
         return result
 
     # The hold timer, for stretches: counts the hold down, each side in turn, then logs it.
@@ -2720,6 +3190,7 @@ class Card:
             enter(state["phase"] + 1)
         tick()
         self.timer = GLib.timeout_add(100, tick)
+        self.muscles.left()
         self.publish()
 
     def chime(self, sound="/usr/share/sounds/freedesktop/stereo/complete.oga"):
@@ -2767,6 +3238,7 @@ class Card:
             return
         lead = {"end": time.monotonic() + n - skip, "shown": None, "total": n, "brow": self.eyebrow.text}
         self.lead = lead
+        self.muscles.left()  # the count takes the chart's place, pointer or not
         self.eyebrow.set_text(WORDS["countdown_brow"])
         self.unit.set_text(WORDS["countdown_unit"], 18)
         self.hero.set_color(SLATE["fg10"])
@@ -2862,7 +3334,7 @@ class Card:
     def publish(self):
         if not (self.reminder_mode or self.resting):
             return
-        exercise = None if self.resting else getattr(self, "exercise", None)
+        exercise = (self.args.about or None) if self.resting else getattr(self, "exercise", None)
         state = {"kind": "rest" if self.resting else "card", "phase": self.phase(), "exercise": exercise,
                  "name": title_case(exercise) if exercise else "", "stretching": self.stretching,
                  "snoozed": bool(getattr(self.args, "snoozed", False)), **self.last_ack}
@@ -2876,6 +3348,8 @@ class Card:
             self.control_seen = order["id"]
             said, extra = self.obey(order)
             close, close_with = extra.pop("close", False), extra.pop("close_with", "")
+            if "name" in extra:
+                extra["about"] = extra.pop("name")
             self.last_ack = {"ack": order["id"], "said": said, **extra}
             self.publish()
             if close:
@@ -2883,10 +3357,30 @@ class Card:
                 return False
         return True
 
+    def edit_about(self, cmd):
+        """Remove or undo said over a rest or an ending: the list changes, the screen stays as it is."""
+        if cmd == "undo":
+            if not self.cut:
+                return "nothing_undo", {}
+            name = self.cut.pop()
+            self.edit_list(add=[name])
+            return "undone", {"name": name}
+        name = self.args.about if self.resting else self.exercise
+        if name in self.cut:
+            return "removed", {"name": name}
+        if self.challenge or name not in self.his_list():
+            return "no_move", {}
+        if name not in self.edit_list(remove=[name])["removed"]:
+            return "last_one", {"name": name}
+        self.cut.append(name)
+        return "removed", {"name": name}
+
     def obey(self, order):
         """Carry out one command. Returns the answer's code and its numbers; a "close" in them ends
         the card a moment later, so the answer is written before the card goes."""
         cmd = order["cmd"]
+        if cmd in ("remove", "undo") and (self.resting or self.closing):
+            return self.edit_about(cmd)
         if self.closing:
             return "ending", {}
         if not self.ready:
@@ -2896,7 +3390,8 @@ class Card:
             out = {"result": "snooze", "minutes": m}
             if not self.resting:
                 out["exercise"] = self.exercise
-            return "snoozed", {"m": m, "close": True, "close_with": json.dumps(out)}
+            at = self.args.back_at(m) if hasattr(self.args, "back_at") else ""
+            return "snoozed", {"m": m, **({"back_at": at} if at else {}), "close": True, "close_with": json.dumps(out)}
         if self.resting:
             if cmd == "pause":
                 if not self.rest_paused:
@@ -2908,11 +3403,19 @@ class Card:
                 return "resumed", {}
             if cmd == "resume":
                 return "not_paused", {}
-            if cmd == "stop":
+            if cmd == "stop" and not self.args.aside:
                 return ("let_go" if self.args.snoozed else "session_ended"), {"close": True, "close_with": json.dumps({"result": "end"})}
-            return ("back" if self.args.snoozed else "next_set"), {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
+            return ("back" if self.args.snoozed or self.args.aside else "next_set"), {"close": True, "close_with": json.dumps({"result": "rested", "early": True})}
         if self.where_box.get_visible():
             self.where_back()
+        if self.list_box.get_visible():
+            self.close_list()
+        if cmd == "remove":
+            name = self.exercise
+            return self.remove_move(), {"name": name}
+        if cmd == "undo":
+            name = self.undo_cut()
+            return ("undone", {"name": name}) if name else ("nothing_undo", {})
         if not self.stretching:
             return "no_timer", {}
         if cmd == "start":
@@ -2961,7 +3464,7 @@ class Card:
             # Past the target nothing is short: it's all extra.
             pool = [f"{did} extra. Every one counts.", "Bonus reps are still reps. Logged."]
         elif self.easy_now() and did < n:
-            part_txt = "recovery day" if self.easy_now() == "recovery" else f"sore {catalog.PART_NAMES.get(self.easy_now(), 'muscles')}"
+            part_txt = GENTLE_DAY.get(self.easy_now()) or f"sore {catalog.PART_NAMES.get(self.easy_now(), 'muscles')}"
             pool = [f"{did} on {part_txt}. That counts.", f"{did}. Gentle is fine today. Logged."]
         elif did > n:
             pool = [f"{did}? Hell yes. Above the ask.", f"{did} when I asked for {n}. That's how it's done."] if spicy \
@@ -2986,16 +3489,22 @@ class Card:
         if self.closing:
             return
         self.closing = close
+        if close and self.reminder_mode:
+            self.muscles.left()  # the result shows, not the chart
         if close and self.card_off is not None:
             self.card.set_cursor_from_name("default")  # the ending screen holds still
         self.key_released = False
         self.hold_stop()
+        if self.aside_row:
+            self.aside_row.set_opacity(0)
+            self.aside_row.set_sensitive(False)
         self.lead = None  # its tick sees it gone and stops, so no tick or bell over the ending
         self.paused = False
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None
-        self.swap_btn.get_parent().set_visible(False)
+        self.pills.set_visible(False)
+        self.toast_clear()
         did = int(result.split()[1]) if result.startswith("done") else 0
         if self.challenge and self.exercise in PUSH:
             self.progress.set_label(" ")  # the ending's count says it again, right below
@@ -3014,7 +3523,7 @@ class Card:
             else:
                 self.eyebrow.set_text("BONUS LOGGED" if self.bonus and not self.stretching else "LOGGED. SHORT.")
                 self.eyebrow.set_color(SLATE["fg8"])
-            set_headline(self.line, self.reaction_text(did))
+            self.react_line(self.reaction_text(did))
             if self.stretching:
                 # A stretch adds no reps: its ending is the hold and what it loosened.
                 # The hero already says how long; the ending says where the hold is going.
@@ -3058,17 +3567,19 @@ class Card:
             mood = "short"
             self.eyebrow.set_text("PASSED")
             self.eyebrow.set_color(SLATE["fg8"])
-            if self.easy_now() and not (self.calm or self.bonus):
-                set_headline(self.line, random.choice(HURT_PASSES))
-                why_msg = ("Recovering from heavy training. A pass doesn't count against you."
-                           if self.easy_now() == "recovery"
-                           else f"Your {catalog.PART_NAMES.get(self.easy_now(), 'muscles')} hurt. A pass doesn't count against you.")
+            if self.easy_now() in ("extra", "after"):
+                self.react_line("Sure. Rest up, you earned it.")
+                self.after.append(label(GENTLE_PASS[self.easy_now()], "meta big"))
+            elif self.easy_now() and not (self.calm or self.bonus):
+                self.react_line(random.choice(HURT_PASSES))
+                why_msg = (GENTLE_PASS.get(self.easy_now())
+                           or f"Your {catalog.PART_NAMES.get(self.easy_now(), 'muscles')} hurt. A pass doesn't count against you.")
                 self.after.append(label(why_msg, "meta big"))
             elif self.calm:
-                set_headline(self.line, "Fine. Rest up, then.")
+                self.react_line("Fine. Rest up, then.")
                 self.after.append(label("Rest days don't count against you.", "meta big"))
             else:
-                set_headline(self.line, random.choice(BONUS_PASSES[self.spice]))
+                self.react_line(random.choice(BONUS_PASSES[self.spice]))
                 c = self.challenge
                 why = ("The push-ups are in." if self.stretching
                        else f"{c['done']} push-ups today, {c['done'] - c['target']} past the target.")
@@ -3080,11 +3591,10 @@ class Card:
             self.eyebrow.set_text("SKIPPED" if result == "skip" else "ZERO")
             self.eyebrow.set_color(RED)
             text = SKIP_REACTIONS[self.spice][min(self.args.skips, 4)] if result == "skip" else "Zero is a skip. Next one, do something."
-            set_headline(self.line, text)
-            self.line.set_color(RED)
+            self.react_line(text, RED)
             self.hero.set_text(str(self.goal))
             self.hero.set_color(SLATE["fg6"], strike=RED)
-            self.unit.set_text(f"{catalog.unit(self.exercise, self.goal)}, not done", 18)
+            self.unit.set_text(f"{catalog.count_word(self.exercise, self.goal)}, not done", 18)
             self.unit.set_color(SLATE["fg7"])
             # Where the chart would be: the shame.
             skips = self.args.skips + 1
@@ -3621,20 +4131,15 @@ class Card:
 
         # Training counts: what you did elsewhere buys you rest.
         rest_rows = vbox(10)
-        for title, body in (
-            ("Log it in a few clicks", "\"I trained today\" on the card, or Log training on the receipts. Climbing, weights, a run, "
-                                       "anything, with how long and how hard."),
-            ("Sore parts get a break", "Climbed yesterday? Back and core exercises sit out, and push-ups ask for less."),
-            ("A heavy day means stretches only", "After two hard hours the cards turn into calm stretches, "
-                                                 "and passing one costs nothing."),
-        ):
-            text = vbox(3, label(title, "row-title", xalign=0), label(body, "row-body", wrap=True, xalign=0, width=40))
+        counts = TRAINING_COUNTS[self.args.recovery]
+        for title in counts["rows"]:
+            text = vbox(0, label(title, "row-title", wrap=True, xalign=0, width=40))
             text.set_hexpand(True)
             row = vbox(0, text, cls="row")
             rest_rows.append(row)
-        climb = vbox(0, FigureView(figure.TRAINING["climbing"], WORKED, scale=3, crop=(96, 0, 156, 192)), cls="stage")
+        climb = vbox(0, FigureView(figure.TRAINING["climbing"], WORKED, scale=3, crop=(72, 0, 156, 192)), cls="stage")
         climb.set_valign(Gtk.Align.START)
-        pill = label("Climbing 2h hard. Stretches only until tomorrow 14:20", "rest-pill", wrap=True, width=30)
+        pill = label(counts["example"], "rest-pill", wrap=True, width=30)
         pill.set_margin_top(12)
         side = vbox(0, climb, pill)
         side.set_size_request(220, -1)
@@ -3643,7 +4148,7 @@ class Card:
         self.stack.add_named(vbox(
             12,
             PixelText("TRAINING COUNTS", 18, EYEBROW_COLOR[0], spacing=4),
-            PixelText("It knows when you're tired", 36, SLATE["fg10"]),
+            PixelText(counts["title"], 36, SLATE["fg10"]),
             body,
         ), "7")
 
@@ -3720,8 +4225,8 @@ class Card:
             ("bulgarian split squats", "Bulgarians, each leg",
              f"Taken easy: {c['bss']['cap']} sets a day to start, {c['bss']['goal']} on each leg. A leg number is always "
              "per leg, and the card says the total."),
-            *([("inverted rows", "Rows at the table edge, the pull",
-                f"{c['rows']['cap']} sets a day: lie under a sturdy table, knees bent and head past the edge, and pull your chest up to it. "
+            *([("inverted rows", "Rows between the dip bars, the pull",
+                f"{c['rows']['cap']} sets a day: lie between your dip bars, one hand on each rail, hips up, and pull until your hands are beside your chest. "
                 "Push-ups all month need a pull to match.")] if (c.get("rows") or {}).get("cap") else []),
             *([("PNF pancake", "David's stretches, once the push-ups are in",
                 "His split work, not the easy stuff: two 30 second sets you want to quit before the end, never "
@@ -3808,7 +4313,7 @@ class Card:
     def tile(self, name, title, on_click, accent, crop=TILE_CROP):
         """A clickable tile with the move playing in it."""
         b = clickable(Gtk.Button())
-        name_label = label(title, "tile-name", wrap=True, width=14)
+        name_label = label(title.replace("-", "\u2011"), "tile-name", wrap=True, width=12)
         name_label.set_size_request(crop[2], -1)
         b.need_label = label("", "tile-need", wrap=True, width=16)
         b.need_label.set_visible(False)
@@ -3884,15 +4389,12 @@ class Card:
             for i, name in enumerate(names):
                 title = catalog.ACTIVITIES[name]["name"] if key == "training" else title_case(name)
                 grid.attach(self.tile(name, title, lambda n=name, k=key: self.add_pick(k, n), tint_for(name),
-                                      crop=SMALL_CROP), i % cols, i // cols, 1, 1)
+                                      crop=TILE_CROPS.get(name, SMALL_CROP)), i % cols, i // cols, 1, 1)
             self.add_stack.add_named(grid, key)
         self.add_stack.set_margin_top(18)
 
         # The detail: the move big on the left, how much on the right.
         self.add_figure = FigureView(figure.TRAINING["other"], WORKED, crop=STAGE_CROP)
-        self.add_muscles = MuscleView(scale=3)
-        self.add_muscles.set_valign(Gtk.Align.CENTER)
-        self.add_muscles.set_margin_end(10)
         self.add_figure.set_valign(Gtk.Align.END)
         self.add_amount = PixelText("60", 108, SLATE["fg10"])
         self.add_amount.set_halign(Gtk.Align.START)
@@ -3925,9 +4427,10 @@ class Card:
         self.add_unit.set_margin_bottom(14)
         info_col.set_valign(Gtk.Align.CENTER)
         info_col.set_hexpand(True)
+        self.add_muscles, self.add_chart, beside = with_chart(info_col)
         stage = hbox(0, self.add_figure, self.add_muscles)
         stage.add_css_class("stage")
-        top = hbox(28, stage, info_col, center=False)
+        top = hbox(28, stage, beside, center=False)
         self.log_button = button("Log it", "primary huge", self.add_log)
         log = self.log_button
         log.set_halign(Gtk.Align.CENTER)
@@ -3967,6 +4470,7 @@ class Card:
         self.add_figure.set_move(move_for(name))
         self.add_figure.accent = tint_for(name)
         self.add_muscles.show(*muscles_of(name))
+        self.add_chart.set_move(name)
         training = kind == "training"
         self.add_head.set_text(catalog.ACTIVITIES[name]["name"] if training else title_case(name))
         if training:

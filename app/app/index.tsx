@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -16,7 +16,7 @@ import { liveLine } from "../src/live";
 import { mood } from "../src/mood";
 import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
-import { assistIntro, bedtimeIntro, callsIntro, healthIntro, tripIntro, welcome } from "../src/platform";
+import { assistIntro, bedtimeIntro, callsIntro, healthIntro, mealsIntro, tripIntro, welcome } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
@@ -26,11 +26,12 @@ import { EarsToggle } from "../src/ui/Ears";
 import { Camera, Menu } from "../src/ui/Icon";
 import { Overview, useAssistLeft } from "../src/ui/Overview";
 import { TalkPane } from "../src/ui/TalkPane";
-import { offered, UpdateOffer } from "../src/ui/Update";
+import { offered, UpdateOffer, WhatChanged } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
 import { useDraft } from "../src/useDraft";
 import { useNow } from "../src/useNow";
 import { useUpdate } from "../src/useUpdate";
+import { useWhatChanged } from "../src/useWhatChanged";
 import { useReducedMotion } from "react-native-reanimated";
 
 /** Whether the assistant's introduction or the welcome was opened in this run of the app. */
@@ -44,6 +45,8 @@ let tripOpened = false;
 let callsOpened = false;
 /** Whether the bedtime introduction was opened in this run of the app. */
 let bedtimeOpened = false;
+/** Whether the Google Health introduction was opened in this run of the app. */
+let mealsOpened = false;
 
 /** The top of the conversation: the menu, his name with what he is doing, and his face. */
 function Top({ onMenu }: { onMenu: () => void }) {
@@ -99,11 +102,12 @@ function Top({ onMenu }: { onMenu: () => void }) {
   );
 }
 
-/** What waits above the field: an update, Claude's sign-in, a pairing to confirm, and how many asks need you. */
+/** What waits above the field: an update or what the last one changed, Claude's sign-in, a pairing to confirm, and how many asks need you. */
 function Notices() {
   const s = useEngine((x) => x);
   const asks = useAsks();
   const update = useUpdate();
+  const changed = useWhatChanged();
   const assistLeft = useAssistLeft();
   const card = { marginHorizontal: space(3), marginBottom: space(2), padding: space(4), borderRadius: radius.card, backgroundColor: color.raised, gap: space(3) } as const;
   return (
@@ -111,6 +115,10 @@ function Notices() {
       {offered(update) ? (
         <View style={card}>
           <UpdateOffer u={update} later />
+        </View>
+      ) : changed.length ? (
+        <View style={card}>
+          <WhatChanged lines={changed} />
         </View>
       ) : null}
       {claudeOut(s.claude) ? (
@@ -167,6 +175,7 @@ export default function Home() {
   const link = useEngine((s) => s.link);
   const assistLeft = useAssistLeft();
   const [open, setOpen] = useState(false);
+  const focused = useIsFocused();
   const onOpen = useCallback(() => setOpen(true), []);
   const onClose = useCallback(() => setOpen(false), []);
   // Split there is no drawer; a fold back to the phone starts with it shut.
@@ -260,6 +269,25 @@ export default function Home() {
     }).catch(() => undefined);
   }, [link]);
 
+  // Google Health opens once by itself, on a launch where none of the others still waits for its turn.
+  // Skipped, the Meals room keeps the way back.
+  useEffect(() => {
+    if (link !== "online" || !health.available || introOpened || mealsOpened) return;
+    const others = [assistIntro, healthIntro, tripIntro, callsIntro, bedtimeIntro];
+    void Promise.all([mealsIntro.seen(), health.status(), ...others.map((x) => x.seen())]).then(([seen, st, assistSeen, healthSeen, tripSeen, callsSeen, bedtimeSeen]) => {
+      const a = assist.status();
+      const trips = phone.tripStatus().access;
+      const waits =
+        (assist.available && !(a.mic && (a.wake || a.wakeChosen) && a.assistant && a.overlay) && !assistSeen) ||
+        (st.kinds.length === 0 && st.location === "none" && !healthSeen) ||
+        (phone.available && ((!trips && !tripSeen) || (!phone.callStatus().contacts && !callsSeen) || (!(phone.usageAccess() && trips) && !bedtimeSeen)));
+      if (seen || waits || st.sdk !== "available" || (st.mealsWrite && st.mealsRead)) return;
+      if (mealsOpened || bedtimeOpened || callsOpened || tripOpened || healthOpened || introOpened) return;
+      mealsOpened = true;
+      router.push("/mealsync");
+    }).catch(() => undefined);
+  }, [link]);
+
   const go = useCallback((href: string) => {
     setOpen(false);
     router.push(href as never);
@@ -270,7 +298,7 @@ export default function Home() {
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style="light" />
       <Drawer open={open} onOpen={onOpen} onClose={onClose} drawer={<Overview variant="drawer" go={go} open={open} close={onClose} />}>
-        <TalkPane band={false} header={<Top onMenu={onOpen} />} notices={<Notices />} />
+        <TalkPane band={false} open={focused} seeing={!open} header={<Top onMenu={onOpen} />} notices={<Notices />} />
       </Drawer>
     </View>
   );

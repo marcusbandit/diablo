@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, personas, questions, settings, skillbook, t3link, talk, tasks, tts, voicebook
+from . import agent, character, db, deliver, devices, lockguard, memory, modules, onscreen, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -30,14 +30,14 @@ SHARED = (
 # to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
 ALWAYS_LOADED = (
     "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
-    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now", "phone_trip",
-    "room_camera", "desk_call", "choose_voice", "japanese_coach",
+    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
+    "choose_voice", "japanese_coach", "load_pack",
 )
 LOADED_META = {"anthropic/alwaysLoad": True}
 EXTRA = [
     {
         "name": "show_on_screen",
-        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him.",
+        "description": "Show something on Marcus's desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command Marcus has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him. The central card floats or is a window on his grid, his choice with the button in its bar, and he can drag the floating one anywhere; your words stay beside it.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -91,6 +91,11 @@ EXTRA = [
         },
     },
     {
+        "name": "calendar_show",
+        "description": "Open Marcus's Diablo calendar in the big central card on his desktop: his study plan term by term with the ECTS, and the dated items in it. Use it when he asks to see his study plan, his terms or his calendar on screen, from any channel; study_plan answers questions about it.",
+        "inputSchema": {"type": "object", "properties": {"variant": {"type": "string", "description": "a what-if of the study plan to show, by name; left out, the real plan"}}},
+    },
+    {
         "name": "keep_sound_up",
         "description": "While Marcus talks with you by voice at his desk, other sound (a video, music) is turned down so you can hear him. Call this when he says not to turn it down, or that he wants to hear the video or music while you talk: it keeps the sound up for the rest of this spoken conversation. on false turns it down again.",
         "inputSchema": {
@@ -111,8 +116,17 @@ EXTRA = [
         },
     },
     {
+        "name": "streamer_mode",
+        "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when Marcus says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
+            "required": ["state"],
+        },
+    },
+    {
         "name": "focus_window",
-        "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. It switches workspace if needed and moves his cursor to the window. It never stages, centers or resizes anything.",
+        "description": "Focus a window on Marcus's desktop by its app name or part of its title, when he says focus, switch to or go to an app. Uses real workspace keybinds and smooth pointer motion only (never hyprctl dispatch). It never stages, centers or resizes anything.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]},
     },
     {
@@ -141,7 +155,7 @@ EXTRA = [
     },
     {
         "name": "review_wake_clips",
-        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again.",
+        "description": "Go through the low-confidence recordings of Marcus's wake words with him, by voice at his desk: moments that sounded a little like Diablo or Milim but woke neither of you. Each call plays one clip on his desk speakers, the most promising first, and your spoken reply waits until it is over. next starts, or carries on where he left off. Then ask him in one short line whether that was him saying the name the answer gives, and end your turn. His answer decides and nothing else does: yes keeps the clip as training for that name, no keeps it as an example of what is not the name, skip leaves it for later; each needs the id of the clip he just heard, files it and plays the next one in the same call. again plays the same clip once more, stop ends for now, status says how many wait without playing anything. Only file yes or no when he said so about that clip; when his answer is unclear, ask again. Never bring the recordings up unasked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -153,7 +167,7 @@ EXTRA = [
     },
     {
         "name": "stage_window",
-        "description": "Put a window on the stage on Marcus's desktop, the centerpiece of his layout, exactly as his Super+Shift+Enter does, when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window. It focuses the window and moves his cursor to it too.",
+        "description": "Put a window on the stage on Marcus's desktop by focusing it with real input and pressing Super+Shift+Enter (never hyprctl eval), when he says center or stage and an app (\"center T3 Code\"). Leave target out for \"stage it\" or \"center this\": the focused window.",
         "inputSchema": {"type": "object", "properties": {"target": {"type": "string", "description": "app name or part of the title; leave out for the focused window"}}},
     },
     {
@@ -212,7 +226,7 @@ EXTRA = [
     },
     {
         "name": "restart_self",
-        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, Marcus neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks. After a restart you get a turn to tell Marcus in one line.",
+        "description": "Restart the hub, which is your own body, when a change needs it and it is safe. The hub checks first: no turn running anywhere, Marcus neither speaking nor being listened to, no reply or approval waiting for him, no watched T3 thread waiting on an answer. If it is safe the restart follows once this reply is finished and the warm session resumes. If not it lists the reasons and the watched T3 threads that are running, so you can ask them with t3_thread_send whether a quick restart is fine, and try again later. dry_run only checks, so call it first. Wait for the threads' answers before you go on. When it refuses, say nothing to him about it and try again later; when it passes, call it with a reason and end your turn. Only the hub restarts: T3 Code keeps running, your watches and session carry on. After a restart you get a turn to tell Marcus in one line. Never restart twice within a few minutes, never to look busy, and never stop or restart the unit by hand with systemctl.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -224,7 +238,7 @@ EXTRA = [
     },
     {
         "name": "watch_t3_thread",
-        "description": "Ask the hub to watch a T3 Code thread you launched or messaged. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread. Call it right after every t3_thread_launch and t3_thread_send, however short the work.",
+        "description": "Watch a T3 Code thread, or change the title or kind of one that is watched. Every thread you launch or message with the T3 tools is watched already, so that needs no call. The hub keeps its task card live for Marcus from then on, with no turn from you. You get a new turn when it waits on an approval or a question, when it fails, when only Marcus can say how it ends, and when partner work finishes; finished self-improvement work only updates its card. The hub then carries the thread to its end: it has an open pull request finished and settles the thread.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -300,7 +314,7 @@ def talk_to(name, arguments, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     body = {"persona": caller, "text": text[:4000], "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
-            "turn": turn_stamp()}
+            "turn": turn_stamp(), "guard": guard_conv()}
     try:
         response = post(f"{devices.public_url()}/v1/personas/talk", headers={"X-Diablo-Token": token}, json=body,
                         timeout=talk.TIMEOUT_S + 30)
@@ -327,7 +341,7 @@ def tools():
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
     return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool
-            for tool in listed + EXTRA + [TALK[me()]] + skillbook.TOOLS]
+            for tool in listed + EXTRA + [packs.TOOL, TALK[me()]] + skillbook.TOOLS]
 
 
 def turn_origin():
@@ -337,6 +351,16 @@ def turn_origin():
     if path:
         return lockguard.turn_origin(path)
     return str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+
+
+def guard_conv():
+    """The conversation as the lock guard knows this session: a turn beside another has a guard of its own."""
+    return os.environ.get("DIABLO_GUARD") or os.environ.get("DIABLO_CONVERSATION") or "main"
+
+
+def asker():
+    """Whose question it is and the turn whose reply carries it."""
+    return {"turn": os.environ.get("DIABLO_TURN") or "", "persona": os.environ.get("DIABLO_PERSONA") or ""}
 
 
 def turn_message():
@@ -534,7 +558,7 @@ def ask_through_hub(name, arguments, conv, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     if name == "ask_user":
-        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin())
+        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), **asker())
     else:
         url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id")}
     try:
@@ -565,7 +589,7 @@ def hub_question(card, conv, ttl_s=None, post=None):
     hear of it at once. The stored question, or None when it may not have been asked."""
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
-    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s)
+    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, **asker())
     try:
         response = post(f"{devices.public_url()}/v1/questions", headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
@@ -665,6 +689,17 @@ def show_on_screen(arguments):
         return numbered("shown on his desktop.", got)
     size = "large" if body.get("sections") else body.get("size") or "small"
     return numbered("shown in the central card." if size == "large" else "shown beside the orb; he can say enlarge this.", got)
+
+
+def calendar_show(arguments):
+    try:
+        card = modules.calendar.screen(arguments.get("variant"))
+    except modules.calendar.PlanError as error:
+        return f"not shown: {error}"
+    failed, reply = screen_call("/v1/screen", {**card, "item": {"source": dict(card)}})
+    if failed:
+        return failed if failed.startswith("could not") else f"not shown: {failed}"
+    return numbered("the calendar is open in the central card.", {"id": reply.get("item")})
 
 
 def open_settings(arguments):
@@ -898,7 +933,7 @@ HANDS = [
     },
     {
         "name": "act_on_desktop",
-        "description": "Do a whole task on Marcus's desktop in one call: steps run in order and stop at the first that fails. Act on the words you can see with click_text; never screenshot or read the window first. Put the whole task in one call, not one call per step. The result already holds the front window and a fresh list of its controls and text, so never read the window again afterwards. Steps: {do: focus} brings the window forward; {do: click_text, text, near?, button?, double?} clicks visible words, near picks the match closest to other words; {do: click, id, name?} a control id from read_window; {do: click_at, x, y}; {do: fill, field?, text} puts text in the field named field (or the focused one) and reads it back; {do: type, text}; {do: key, key} such as ctrl+l, Return or ctrl+shift+t; {do: scroll, direction, amount?}; {do: open, target} an address, file or app, the way to visit a URL (never type it into an address bar); {do: wait, seconds} up to 5. A click on words like delete, remove, pay, buy, send, sign out, uninstall or transfer, or Enter where the window title, the focused control or the default button says one, comes back as needs_confirm: ask Marcus, then run that step again with confirmed true. Nothing runs while the screen is locked.",
+        "description": "Do a task on Marcus's desktop using real user input only (smooth visible mouse movement, clicks, wheel scroll, and keyboard events; never hyprctl dispatch, xdg-open, playerctl, or accessibility actions). Steps run in order and stop at the first failure. The result holds the front window, controls, text and recorded input events. Steps: {do: focus} brings the window forward via real keys/mouse; {do: click_text, text, near?, button?, double?} moves the mouse visibly to visible words and clicks; {do: click, id, name?} moves the mouse visibly to a control from read_window and clicks; {do: click_at, x, y}; {do: fill, field?, text} clicks the field, selects all and types; {do: type, text}; {do: key, key} such as ctrl+t, ctrl+l, Return or super+1; {do: scroll, direction, amount?}; {do: open, target} opens a URL in the browser via Ctrl+T/Ctrl+L/typing/Return or an app via the launcher keybind; {do: wait, seconds} up to 5. To play a video or open a site, finish the whole flow through the UI (pick a sensible video and click play, never stop at a channel page). Risky clicks (delete, remove, pay, buy, send, sign out, uninstall, transfer) return needs_confirm until Marcus says yes. Nothing runs while the screen is locked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -932,14 +967,29 @@ HANDS = [
             "required": ["steps"],
         },
     },
+    {
+        "name": "computer_audit",
+        "description": "Read recent local computer-control audit records (partials, final transcript, transcript gaps, understood goal, timed actions with real input events, checked end state, and done/partly_done/failed verdict).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "last": {"type": "integer", "description": "how many recent records to return, default 10"},
+            },
+        },
+    },
 ]
 EXTRA += HANDS
-HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act"}
+HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act", "computer_audit": "audit"}
 
 
 def hands_argv(name, arguments):
     """The diablo-hands command line for one hands tool call."""
     command = HANDS_COMMANDS[name]
+    if command == "audit":
+        argv = ["audit"]
+        if arguments.get("last"):
+            argv += ["--last", str(int(arguments["last"]))]
+        return argv
     target = " ".join(str(arguments.get("window") or "").split())
     argv = [command] + (["--window", target] if target and command != "front" else [])
     if command == "ui" and arguments.get("max"):
@@ -1239,17 +1289,26 @@ ON_SCREEN_TOOL = {
         "take everything down. edit: change one and it redraws at once; source is the whole new input in the shape of "
         "the tool that made it (draw_diagram's arguments for a diagram, show_timeline's for a timeline, show_on_screen's "
         "for a card), so get it first and change what he asked. indicator: on true labels everything you drew with its "
-        "kind and number on his screen, the same switch as Label drawings and cards in your Settings. When he says take "
-        "that down or remove it, hide it; when you are done with something you put up, hide it."
+        "kind and number on his screen, the same switch as Label drawings and cards in your Settings. place: where your "
+        "orb, face, his words and your answer cards sit on his desktop. mode follow keeps them beside his cursor; mode dock "
+        "keeps them still in one spot and never moves them with the cursor, the cards growing toward the middle of the screen, "
+        "so they stop covering what he clicks while he works with his hands. anchor is one of top-left, top, top-right, left, "
+        "right, bottom-left, bottom, bottom-right; with no mode it docks you there. Without mode or anchor it says where you "
+        "are now. It is the same switch as Follow the cursor and Dock position in your Settings, and he can drag you to any "
+        "other spot himself. When he says take that down or remove it, hide it; when you are done with something you put up, "
+        "hide it."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator"]},
+            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator", "place"]},
             "id": {"type": "integer", "description": "the item's number, for get, show, hide and edit"},
             "seconds": {"type": "number", "description": "show and edit: how long it stays up, 1 to 600"},
             "source": {"type": "object", "description": "edit: the whole new input of the tool that made it"},
             "on": {"type": "boolean", "description": "indicator: labels on or off"},
+            "mode": {"type": "string", "enum": ["follow", "dock"], "description": "place: follow his cursor, or dock in one spot"},
+            "anchor": {"type": "string", "enum": ["top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right"],
+                       "description": "place: where to dock"},
         },
         "required": ["action"],
     },
@@ -1287,6 +1346,20 @@ def edit_body(item, source, screen=None):
     return f"a {kind} cannot be edited; draw it again instead"
 
 
+def still_open(question_id):
+    """A reminder's card taken off his screen still waits on him, which the answer has to say."""
+    return (f"its reminder is still open as question {question_id}: cancel_question {question_id} if he has dealt with it, "
+            "otherwise it keeps counting as waiting on him")
+
+
+def place_line(dock):
+    """Where the orb is, in the words the tool answers with."""
+    if dock.get("mode") != "dock":
+        return "your orb follows his cursor"
+    anchor = dock.get("anchor")
+    return f"your orb is docked at {anchor}" if anchor else "your orb is docked where he dragged it"
+
+
 def on_screen(arguments, screen=None):
     action = str(arguments.get("action") or "list")
     if action in ("list", "history"):
@@ -1295,6 +1368,8 @@ def on_screen(arguments, screen=None):
             return failed
         rows = reply.get("items") or []
         labels = "labels on" if reply.get("indicator") else "labels off"
+        if reply.get("dock"):
+            labels += "; " + place_line(reply["dock"])
         if not rows:
             return f"nothing of yours is on his screen ({labels})" if action == "list" else "nothing drawn yet"
         return f"{labels}\n" + "\n".join(item_line(row) for row in rows)
@@ -1303,7 +1378,16 @@ def on_screen(arguments, screen=None):
         if failed:
             return failed
         hidden = reply.get("hidden") or []
-        return "took down " + ", ".join(f"#{n}" for n in hidden) if hidden else "nothing was up"
+        took = "took down " + ", ".join(f"#{n}" for n in hidden) if hidden else "nothing was up"
+        return "\n".join([took] + [still_open(q) for q in reply.get("open_questions") or []])
+    if action == "place":
+        body = {key: arguments[key] for key in ("mode", "anchor") if arguments.get(key)}
+        if body:
+            failed, reply = screen_call("/v1/screen/dock", body)
+        else:
+            failed, reply = screen_call("/v1/screen/items", method="GET")
+            reply = reply.get("dock") or {}
+        return failed or place_line(reply)
     if action == "indicator":
         failed, reply = screen_call("/v1/screen/indicator", {"on": bool(arguments.get("on"))})
         return failed or ("labels on: everything you drew shows its kind and number" if reply.get("indicator") else "labels off")
@@ -1316,7 +1400,7 @@ def on_screen(arguments, screen=None):
         return failed or json.dumps(reply, ensure_ascii=False)[:12000]
     if action in ("show", "hide"):
         failed, reply = screen_call(f"/v1/screen/items/{item_id}", {"action": action, "seconds": float(arguments.get("seconds") or 0)})
-        return failed or item_line(reply)
+        return failed or "\n".join([item_line(reply)] + [still_open(q) for q in [reply.get("open_question")] if q])
     if action == "edit":
         source = arguments.get("source")
         if not isinstance(source, dict):
@@ -1375,11 +1459,14 @@ def wake(arguments):
 
 def call(name, arguments):
     conv = os.environ.get("DIABLO_CONVERSATION") or "main"
-    refused = lockguard.refusal(name, conv, "mcp", arguments) or character.refusal(name, conv, arguments, "mcp")
+    refused = (lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
+               or streamer.refusal(name, guard_conv(), arguments, "mcp"))
     if refused:
         return refused
     if name == "t3_where":
         return t3link.where()
+    if name == "load_pack":
+        return packs.tool(arguments)
     if name == "pair_device":
         return devices.pair_text(devices.mint())
     if name == "list_devices":
@@ -1394,13 +1481,17 @@ def call(name, arguments):
         return notify(arguments.get("text"))
     if name == "show_on_screen":
         return show_on_screen(arguments)
+    if name == "calendar_show":
+        return calendar_show(arguments)
     if name == "open_settings":
         return open_settings(arguments)
     if name == "keep_sound_up":
         return keep_sound_up(arguments)
     if name == "guests":
         return character.guest_order(arguments.get("present", True), arguments.get("hours"),
-                                     os.environ.get("DIABLO_CONVERSATION") or "main")
+                                     guard_conv())
+    if name == "streamer_mode":
+        return streamer.order(arguments.get("state"), guard_conv())
     if name == "desk_call":
         return desk_call(arguments)
     if name == "play_at_desk":
@@ -1444,7 +1535,7 @@ def call(name, arguments):
     if name in memory.TOOLS:
         return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
     if name == "choose_voice":
-        spoken = bool(lockguard.armed(conv).get("spoken"))
+        spoken = bool(lockguard.armed(guard_conv()).get("spoken"))
         return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
     if name == "catalogue_voice":
         return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))

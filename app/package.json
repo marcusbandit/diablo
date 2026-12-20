@@ -1,8 +1,8 @@
 {
   "name": "diablo-app",
-  "version": "0.49.0",
+  "version": "0.79.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc --noEmit",

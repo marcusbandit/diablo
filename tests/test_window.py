@@ -10,7 +10,7 @@ from voice import apps, commands, window
 
 
 class FakeHyprland:
-    """Two windows on one workspace in the stage layout; 0x2 holds the stage."""
+    """Two windows on one workspace in the stage layout; 0x2 holds the stage. Driven by real mouse/key input only."""
 
     def __init__(self, layout_on=True):
         self.clients = [
@@ -21,65 +21,77 @@ class FakeHyprland:
         ]
         self.active, self.stage, self.layout_on = "0x2", "0x2", layout_on
         self.calls = []
+        self.moves = []
+        self.keys = []
 
     def run(self, cmd, **kwargs):
         self.calls.append(cmd)
         if cmd[:3] == ["hyprctl", "-j", "clients"]:
             return self.done(json.dumps(self.clients))
         if cmd[:3] == ["hyprctl", "-j", "activewindow"]:
-            return self.done(json.dumps({"address": self.active}))
-        verb, arg = cmd[1], cmd[2]
-        if verb == "dispatch" and "hl.dsp.focus" in arg:
-            self.active = arg.split("address:")[1].split('"')[0]
-        elif verb == "eval" and "put_on_stage" in arg:
+            cur = next((c for c in self.clients if c["address"] == self.active), {"address": self.active})
+            return self.done(json.dumps(cur))
+        if cmd[:3] == ["hyprctl", "-j", "activeworkspace"]:
+            return self.done(json.dumps({"id": 1}))
+        raise AssertionError(f"forbidden non-read hyprctl call: {cmd}")
+
+    def move(self, x, y, **kwargs):
+        self.moves.append((int(x), int(y)))
+        for c in self.clients:
+            cx, cy = c["at"]
+            cw, ch = c["size"]
+            if cx <= x <= cx + cw and cy <= y <= cy + ch:
+                self.active = c["address"]
+                break
+        return "ok"
+
+    def key(self, combo):
+        self.keys.append(combo)
+        if combo == window.STAGE_KEY:
             if not self.layout_on:
-                return self.done('error: [string "..."]:1: stage layout off', 1)
+                return "ok"
             old = next(c for c in self.clients if c["address"] == self.stage)
             new = next(c for c in self.clients if c["address"] == self.active)
             old["at"], new["at"], old["size"], new["size"] = new["at"], old["at"], new["size"], old["size"]
             self.stage = self.active
-        elif verb == "eval" and "holder=" in arg:
-            return self.done(f'error: [string "..."]:1: holder={self.stage if self.layout_on else "nil"}', 1)
-        elif verb == "eval" and "put_on_stage" in arg:
-            pass
-        return self.done("ok")
+        return "ok"
 
     @staticmethod
     def done(out, code=0):
         return subprocess.CompletedProcess([], code, stdout=out, stderr="")
 
-    def dispatched(self, word):
-        return [c[2] for c in self.calls if c[1] in ("dispatch", "eval") and word in c[2]]
-
 
 class TestVerbs(unittest.TestCase):
     def setUp(self):
         self.hypr = FakeHyprland()
-        patch = mock.patch("voice.window.subprocess.run", side_effect=self.hypr.run)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (
+            mock.patch("voice.window.subprocess.run", side_effect=self.hypr.run),
+            mock.patch("voice.window.desktop.mouse_move_smooth", side_effect=self.hypr.move),
+            mock.patch("voice.window.desktop.press_key", side_effect=self.hypr.key),
+            mock.patch.object(window, "FOCUS_WAIT_S", 0.0),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def test_focus_only_focuses_and_warps_to_the_middle(self):
+    def test_focus_only_focuses_and_moves_cursor_smoothly_to_the_middle(self):
         self.assertEqual(window.focus("0x1"), (True, ""))
         self.assertEqual((self.hypr.active, self.hypr.stage), ("0x1", "0x2"))
-        self.assertEqual(self.hypr.dispatched("put_on_stage"), [])
-        self.assertEqual(self.hypr.dispatched("cursor.move"), ["hl.dsp.cursor.move({ x = 500, y = 500 })"])
+        self.assertNotIn(window.STAGE_KEY, self.hypr.keys)
+        self.assertEqual(self.hypr.moves[-1], (500, 500))
 
-    def test_stage_calls_the_binds_own_function_and_warps_to_the_stage(self):
+    def test_stage_presses_super_shift_enter_and_moves_cursor_to_the_stage(self):
         self.assertEqual(window.stage("0x1"), (True, ""))
         self.assertEqual((self.hypr.active, self.hypr.stage), ("0x1", "0x1"))
-        self.assertEqual(len(self.hypr.dispatched("put_on_stage")), 1)
-        self.assertIn('require("lua.stage")', self.hypr.dispatched("put_on_stage")[0])
-        self.assertEqual(self.hypr.dispatched("cursor.move"), ["hl.dsp.cursor.move({ x = 2500, y = 500 })"])
+        self.assertEqual(self.hypr.keys.count(window.STAGE_KEY), 1)
+        self.assertEqual(self.hypr.moves[-1], (2500, 500))
 
     def test_stage_leaves_a_window_already_on_stage(self):
         self.assertEqual(window.stage("0x2"), (True, ""))
-        self.assertEqual(self.hypr.dispatched("put_on_stage"), [])
+        self.assertEqual(self.hypr.keys, [])
 
     def test_stage_says_so_when_the_layout_is_not_the_stage(self):
         self.hypr.layout_on = False
         self.assertEqual(window.stage("0x1"), (False, "the stage layout is not on here"))
-        self.assertEqual(self.hypr.dispatched("cursor.move"), [])
 
     def test_find_matches_spoken_names(self):
         self.assertEqual(window.find("T3 Code")[0]["address"], "0x1")
@@ -89,19 +101,13 @@ class TestVerbs(unittest.TestCase):
     def test_it_means_the_focused_window(self):
         self.assertEqual(window.find("it")[0]["address"], "0x2")
         self.assertEqual(window.find("")[0]["address"], "0x2")
-        with mock.patch("builtins.print") as said:
+        with mock.patch("builtins.print"):
             self.assertEqual(window.main(["stage"]), 0)
         self.assertEqual(self.hypr.stage, "0x2")
 
     def test_a_failed_warp_still_reports_the_focus(self):
-        real = self.hypr.run
-
-        def no_cursor(cmd, **kwargs):
-            if "cursor.move" in " ".join(cmd):
-                return self.hypr.done("error: rejected", 1)
-            return real(cmd, **kwargs)
-
-        with mock.patch("voice.window.subprocess.run", side_effect=no_cursor):
+        self.hypr.active = "0x1"
+        with mock.patch("voice.window.desktop.mouse_move_smooth", return_value="ydotool failed"):
             self.assertEqual(window.focus("0x1"), (True, ""))
 
     def test_undo_gives_the_stage_back(self):

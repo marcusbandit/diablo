@@ -187,7 +187,7 @@ def title(rec):
 
 def record(caller, source, *, client="", host="", input_mode="", kind="", spoken=False, context=None,
            images=0, where=None, attached=None, desktop=None, transcript="", phone_device=False, now=None,
-           machine="", window=""):
+           machine="", window="", aloud=False):
     """The origin of one line, ready to store on the message.
 
     caller is the token's owner (a paired device names the device), host the box whose ears heard
@@ -195,7 +195,8 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
     phone_device says the caller is the phone that posts the phone report, whose last place may go
     on its line. machine is the computer the client says it runs on, used only when no paired device
     names one, and window whether the launcher sent the line attached or detached. Both are words to
-    show: the lock guard reads devices.origin_for, which never sees them.
+    show: the lock guard reads devices.origin_for, which never sees them. aloud says the phone reads the
+    reply out by itself; it is never a sign that he spoke.
     """
     from . import devices
 
@@ -212,6 +213,8 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
     window = window_of(client, window)
     if window:
         rec["window"] = window
+    if aloud:
+        rec["aloud"] = True
     things = []
     lines = [_plain(line, VALUE_CHARS) for line in (context or [])]
     lines = [line for line in lines if line]
@@ -281,6 +284,10 @@ def bracket(trusted, rec):
     return f"detached {named}" if rec.get("window") == "detached" else named
 
 
+READ_ALOUD = ("Write it as a spoken reply: a few plain sentences, with no table, list, heading, code or link in them, "
+              "and your voice may act, so cues are welcome. Read his own words as written, not as a transcript")
+
+
 def reply_line(rec):
     """One line for the turn bracket: where the line came from and where his answer goes."""
     if not isinstance(rec, dict) or not rec.get("client"):
@@ -297,6 +304,8 @@ def reply_line(rec):
         back = f"is shown on the small round screen of the watch{on} and read aloud there, so keep it short"
     elif rec["client"] == "telegram":
         back = "goes back to the Telegram chat"
+    elif rec.get("aloud"):
+        back = f"shows in the {client}{on} as text and is also read aloud to him there. {READ_ALOUD}"
     else:
         back = f"goes back to the {client}{on}, as text"
     via = "Telegram" if rec["client"] == "telegram" else f"the {client}{on}"
