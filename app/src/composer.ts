@@ -29,6 +29,18 @@ export function compactRoom(inner: number, plus: number, controls: number[], gap
   return inner - plus - controls.reduce((sum, w) => sum + w + gap, gap) - pad * 2;
 }
 
+/**
+ * The style of the field's holder once the text stands above the controls. It is drawn `aside` to
+ * the right and `rise` lower, so the switch lands where the text was, and the field inside eases
+ * back by the same amount. Android hands a touch only to a view whose own moved box holds it, so
+ * the holder reaches back by as much as it moves: its box then covers the whole field at rest, and
+ * a tap on any line puts the cursor there. It takes the same room as without the reach.
+ */
+export function heldAbove(rise: number, aside: number) {
+  const transform: [{ translateX: number }, { translateY: number }] = [{ translateX: aside }, { translateY: rise }];
+  return { marginTop: -rise, paddingTop: rise, marginLeft: -aside, paddingLeft: aside, marginBottom: rise, transform };
+}
+
 /** The tallest the text gets before it scrolls: always whole lines, so none is cut at rest. */
 export function tallest(windowHeight: number, line: number, pad: number): number {
   const lines = Math.min(MOST, Math.max(FEWEST, Math.floor((windowHeight * SHARE) / line)));
