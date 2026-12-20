@@ -20,6 +20,7 @@ _diablo_setup_steps() {
     'values:every other setting from local.env.example'
     'status:where each step stands'
     'steps:list the steps'
+    'components:what the hub runs and what each part still needs'
   )
   _describe -t steps 'setup step' steps
 }

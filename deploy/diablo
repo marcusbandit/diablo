@@ -22,7 +22,8 @@ whole screen as your hands-on agent. Subcommands when you want a specific blade:
                         checks with his own tools while you watch, /new and /brain inside
   diablo messages       login (telegram, once), check, read <chat>; his eyes on your chats
   diablo setup          set this machine up, step by step; diablo setup <step> for one step,
-                        diablo setup status for where things stand, diablo setup steps lists them
+                        diablo setup status for where things stand, diablo setup steps lists them,
+                        diablo setup components for what the hub runs and what each part needs
 """
 
 import json

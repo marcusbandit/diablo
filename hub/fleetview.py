@@ -4,10 +4,11 @@ import time
 import urllib.error
 import urllib.request
 
+from . import fleet
+
 DEFAULT_URL = "http://127.0.0.1:8790"
 ACTIONS = ("wake", "shutdown", "reboot")
 NO_REPORT = "no phone report yet, the phone has not checked in with the fleet viewer"
-DESKTOP = "banditbox"
 LOW_BATTERY = 15
 HOT_BATTERY_C = 42
 STALE_LOCATION_S = 30 * 60
@@ -202,19 +203,20 @@ def where_summary(seat, state):
     devices = [d for d in state.get("devices") or [] if isinstance(d, dict)]
     rtt = state.get("rtt") or {}
     me = state.get("self") if isinstance(state.get("self"), dict) else {}
-    desktop = next((d for d in devices if d.get("name") == DESKTOP), None)
-    if desktop is None and me.get("name") == DESKTOP:
-        desktop = {"name": DESKTOP, "self": True}
-    if desktop is None:
-        line += f". {DESKTOP} is not in the fleet list"
-    elif desktop.get("self"):
-        line += f". {DESKTOP} is this very machine"
-    elif desktop.get("online"):
-        ms = rtt.get(DESKTOP)
-        line += f". {DESKTOP} is reachable" + (f" ({float(ms):.0f} ms)" if ms is not None else "")
-    else:
-        line += f". {DESKTOP} is down"
-    peers = [d for d in devices if d.get("name") and not d.get("self") and d.get("name") != DESKTOP]
+    named = fleet.by_role("desktop")
+    desktop = next((d for d in devices if named and d.get("name") == named), None)
+    if desktop is None and named and me.get("name") == named:
+        desktop = {"name": named, "self": True}
+    if named and desktop is None:
+        line += f". {named} is not in the fleet list"
+    elif named and desktop.get("self"):
+        line += f". {named} is this very machine"
+    elif named and desktop.get("online"):
+        ms = rtt.get(named)
+        line += f". {named} is reachable" + (f" ({float(ms):.0f} ms)" if ms is not None else "")
+    elif named:
+        line += f". {named} is down"
+    peers = [d for d in devices if d.get("name") and not d.get("self") and d.get("name") != named]
     online = list(dict.fromkeys(d["name"] for d in peers if d.get("online")))
     offline = list(dict.fromkeys(d["name"] for d in peers if not d.get("online")))
     line += ". Online: " + (", ".join(online) if online else "nobody")
@@ -250,7 +252,7 @@ def _request(path, body=None, timeout=8, parse_error=False):
             return {"ok": False, "detail": f"http {error.code}: {raw[:200]}"}
 
 
-HUB_URL = os.environ.get("DIABLO_HUB_URL", "http://diablo-pi:8755").rstrip("/")
+HUB_URL = (os.environ.get("DIABLO_HUB_URL") or f"http://{os.environ.get('DIABLO_HUB_BIND') or '127.0.0.1'}:8755").rstrip("/")
 
 
 def _stored_phone():

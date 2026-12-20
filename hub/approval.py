@@ -257,7 +257,7 @@ def elsewhere(said, host, command=()):
     itself names, such as the target of a ping, says nothing about where it runs."""
     from . import fleet
 
-    for other in fleet.FLEET:
+    for other in fleet.hosts():
         if other.lower() not in (host.lower(), *(() if host else {name.lower() for name in fleet.LOCAL})) and spoken(other, said):
             if not spoken(other, words(" ".join(command))):
                 return other
@@ -355,7 +355,7 @@ def reads(text, runs, asked=""):
 def machines():
     from . import fleet
 
-    return (*fleet.FLEET, *fleet.LOCAL)
+    return (*fleet.hosts(), *fleet.LOCAL)
 
 
 def strange(text, runs):

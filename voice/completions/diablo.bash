@@ -1,6 +1,6 @@
 _diablo() {
   local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}
-  local steps="welcome network hub brain talk voice phone orb hue mail reminders camera t3 standby values status steps"
+  local steps="welcome network hub brain talk voice phone orb hue mail reminders camera t3 standby values status steps components"
   if (( COMP_CWORD == 1 )); then
     COMPREPLY=($(compgen -W "setup train reset rename test tasks talk agent messages -c -r" -- "$cur"))
     return

@@ -12,6 +12,8 @@ os.environ["DIABLO_MAIL_ACCOUNTS"] = "gmail=marcus@example.com,rosado=rosado@exa
 os.environ["DIABLO_MAIL_AGENT"] = "jorbis@example.com"
 os.environ.pop("DIABLO_REPO", None)
 os.environ.pop("DIABLO_ARCHIVE_REPO", None)
+# Tests know an invented fleet, never this box's own.
+os.environ["DIABLO_FLEET"] = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
 # Tests never reuse a clip a real voice made on this box; the cache tests point it at their own dir.
 os.environ["DIABLO_SPEECH_CACHE"] = "off"
 os.environ["DIABLO_SPOKEN"] = "off"
@@ -28,6 +30,22 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import lockguard
+
+
+@pytest.fixture(autouse=True)
+def every_component_on(request, monkeypatch):
+    """Tests run with every component on, the way a fully set up hub has them. tests/test_components.py
+    sets REAL_COMPONENTS and reads the real state."""
+    from hub import components
+
+    if getattr(request.module, "REAL_COMPONENTS", False):
+        components.forget()
+        yield
+        components.forget()
+        return
+    monkeypatch.setattr(components, "on", lambda cid: cid in components.BY_ID)
+    monkeypatch.setattr(components, "active", lambda: list(components.BY_ID))
+    yield
 
 
 @pytest.fixture(autouse=True)

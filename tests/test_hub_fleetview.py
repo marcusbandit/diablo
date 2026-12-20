@@ -114,59 +114,59 @@ class TestWhereSummary(unittest.TestCase):
     def state(self, desktop_online=True):
         return {
             "devices": [
-                {"name": "homehub", "role": "hub", "online": True, "self": True},
-                {"name": "banditbox", "role": "desktop", "online": desktop_online, "self": False},
-                {"name": "kangaeru", "role": "laptop", "online": True, "self": False},
+                {"name": "nasbox", "role": "hub", "online": True, "self": True},
+                {"name": "deskbox", "role": "desktop", "online": desktop_online, "self": False},
+                {"name": "lapbox", "role": "laptop", "online": True, "self": False},
                 {"name": "computer", "role": "other", "online": False, "self": False},
             ],
-            "rtt": {"banditbox": 3.6, "kangaeru": 41.2},
+            "rtt": {"deskbox": 3.6, "lapbox": 41.2},
         }
 
     def test_desktop_up(self):
-        seat = {"mode": "desktop", "at": "banditbox", "reason": "voice loop active"}
+        seat = {"mode": "desktop", "at": "deskbox", "reason": "voice loop active"}
         self.assertEqual(
             fleetview.where_summary(seat, self.state()),
-            "Diablo attends at banditbox (desktop, voice loop active). banditbox is reachable (4 ms). "
-            "Online: kangaeru; offline: computer.",
+            "Diablo attends at deskbox (desktop, voice loop active). deskbox is reachable (4 ms). "
+            "Online: lapbox; offline: computer.",
         )
 
     def test_desktop_down_and_no_seat(self):
         text = fleetview.where_summary({}, self.state(desktop_online=False))
         self.assertEqual(
             text,
-            "The fleet viewer does not report where Diablo attends. banditbox is down. "
-            "Online: kangaeru; offline: computer.",
+            "The fleet viewer does not report where Diablo attends. deskbox is down. "
+            "Online: lapbox; offline: computer.",
         )
 
     def test_desktop_is_self(self):
-        state = {"devices": [{"name": "banditbox", "online": True, "self": True}]}
-        text = fleetview.where_summary({"mode": "desktop", "at": "banditbox"}, state)
-        self.assertEqual(text, "Diablo attends at banditbox (desktop). banditbox is this very machine. Online: nobody.")
+        state = {"devices": [{"name": "deskbox", "online": True, "self": True}]}
+        text = fleetview.where_summary({"mode": "desktop", "at": "deskbox"}, state)
+        self.assertEqual(text, "Diablo attends at deskbox (desktop). deskbox is this very machine. Online: nobody.")
 
     def test_desktop_reports_itself_under_self(self):
         state = {
-            "self": {"name": "banditbox", "ip": "100.64.0.5"},
-            "devices": [{"name": "homehub", "online": True}, {"name": "shared", "online": False}, {"name": "shared", "online": False}],
+            "self": {"name": "deskbox", "ip": "100.64.0.5"},
+            "devices": [{"name": "nasbox", "online": True}, {"name": "shared", "online": False}, {"name": "shared", "online": False}],
         }
-        text = fleetview.where_summary({"mode": "auto", "at": "banditbox", "reason": "voice loop here"}, state)
+        text = fleetview.where_summary({"mode": "auto", "at": "deskbox", "reason": "voice loop here"}, state)
         self.assertEqual(
             text,
-            "Diablo attends at banditbox (auto, voice loop here). banditbox is this very machine. "
-            "Online: homehub; offline: shared.",
+            "Diablo attends at deskbox (auto, voice loop here). deskbox is this very machine. "
+            "Online: nasbox; offline: shared.",
         )
 
     def test_garbage_in(self):
         self.assertEqual(
             fleetview.where_summary("nope", None),
-            "The fleet viewer does not report where Diablo attends. banditbox is not in the fleet list. Online: nobody.",
+            "The fleet viewer does not report where Diablo attends. deskbox is not in the fleet list. Online: nobody.",
         )
 
 
 class TestPowerLine(unittest.TestCase):
     def test_sent_and_failed(self):
-        self.assertEqual(fleetview.power_line("banditbox", "wake", {"ok": True, "detail": "magic packet sent"}), "wake sent to banditbox: magic packet sent")
-        self.assertEqual(fleetview.power_line("homehub", "shutdown", {"ok": True}), "shutdown sent to homehub")
-        self.assertEqual(fleetview.power_line("kangaeru", "reboot", {"ok": False, "detail": "no ssh"}), "reboot for kangaeru failed: no ssh")
+        self.assertEqual(fleetview.power_line("deskbox", "wake", {"ok": True, "detail": "magic packet sent"}), "wake sent to deskbox: magic packet sent")
+        self.assertEqual(fleetview.power_line("nasbox", "shutdown", {"ok": True}), "shutdown sent to nasbox")
+        self.assertEqual(fleetview.power_line("lapbox", "reboot", {"ok": False, "detail": "no ssh"}), "reboot for lapbox failed: no ssh")
         self.assertEqual(fleetview.power_line("x", "wake", None), "wake for x failed")
 
 
@@ -179,7 +179,7 @@ class TestGuards(unittest.TestCase):
     def test_power_refuses_bad_input_without_a_request(self):
         with mock.patch.object(fleetview, "_request") as request:
             self.assertEqual(fleetview.fleet_power("", "wake"), "which host?")
-            self.assertEqual(fleetview.fleet_power("banditbox", "explode"), "action must be wake, shutdown or reboot")
+            self.assertEqual(fleetview.fleet_power("deskbox", "explode"), "action must be wake, shutdown or reboot")
             request.assert_not_called()
 
     def test_unreachable_viewer_is_a_sentence(self):
@@ -187,7 +187,7 @@ class TestGuards(unittest.TestCase):
             self.assertEqual(fleetview.fleet_url(), "http://127.0.0.1:1")
             self.assertEqual(fleetview.phone_status(), "the phone has not reported to the hub yet")
             self.assertTrue(fleetview.fleet_where().startswith("the fleet viewer at http://127.0.0.1:1 did not answer"))
-            self.assertTrue(fleetview.fleet_power("banditbox", "wake").startswith("the fleet viewer at http://127.0.0.1:1 did not answer"))
+            self.assertTrue(fleetview.fleet_power("deskbox", "wake").startswith("the fleet viewer at http://127.0.0.1:1 did not answer"))
 
     def test_tools_route_through_the_module(self):
         from hub import agent
@@ -195,7 +195,7 @@ class TestGuards(unittest.TestCase):
         with mock.patch.object(fleetview, "_request", return_value={"report": None, "age": None}):
             self.assertEqual(agent._call_tool("phone_status", {}), "the phone has not reported to the hub yet")
         with mock.patch.object(fleetview, "_request", return_value={"ok": True, "detail": "sent"}):
-            self.assertEqual(agent._call_tool("fleet_power", {"host": "banditbox", "action": "wake"}), "wake sent to banditbox: sent")
+            self.assertEqual(agent._call_tool("fleet_power", {"host": "deskbox", "action": "wake"}), "wake sent to deskbox: sent")
         names = [tool["function"]["name"] for tool in agent.TOOLS]
         for name in ("phone_status", "fleet_power", "fleet_where"):
             self.assertIn(name, names)

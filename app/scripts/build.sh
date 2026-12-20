@@ -12,7 +12,10 @@ export NODE_ENV="${NODE_ENV:-development}"
 
 variant=debug
 case "${1:-}" in debug|release) variant="$1"; shift ;; esac
-[ "$variant" = release ] && export NODE_ENV=production
+if [ "$variant" = release ]; then
+  export NODE_ENV=production
+  unset EXPO_PUBLIC_DIABLO_HUBS
+fi
 
 stamp=android/.prebuild-stamp
 stale=0

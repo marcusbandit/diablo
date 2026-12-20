@@ -11,6 +11,7 @@ import { BarButton } from "../src/MoodBlock";
 import { welcome } from "../src/platform";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
+import { Chip } from "../src/ui/Ask";
 import { Cross } from "../src/ui/Icon";
 import { VoiceDots } from "../src/ui/VoiceDots";
 import { engine, useEngine } from "../src/useEngine";
@@ -70,13 +71,22 @@ function Pair() {
   return (
     <View style={{ width: "100%", maxWidth: 360, gap: space(3) }}>
       <Image source={face("expectant")} style={{ width: 72, height: 72, tintColor: color.hisLine, alignSelf: "center", marginBottom: space(4) }} accessibilityIgnoresInvertColors />
+      {s.pairing.confirm ? (
+        <View style={{ gap: space(3), alignItems: "center" }}>
+          <Text style={{ color: color.text, fontFamily: font.body, ...type.body, textAlign: "center" }}>{S.pairing.ask(s.pairing.confirm.host)}</Text>
+          <View style={{ flexDirection: "row", gap: space(3) }}>
+            <Chip label={S.pairing.yes} strong onPress={() => void engine.confirmHost(true)} />
+            <Chip label={S.pairing.no} onPress={() => void engine.confirmHost(false)} />
+          </View>
+        </View>
+      ) : null}
       <TextInput
         value={code}
-        onChangeText={(t) => setCode(t.toUpperCase())}
+        onChangeText={(t) => setCode(/[:/]/.test(t) ? t : t.toUpperCase())}
         placeholder={S.welcome.code}
         placeholderTextColor={color.dim}
         accessibilityLabel={S.welcome.pair}
-        autoCapitalize="characters"
+        autoCapitalize={/[:/]/.test(code) ? "none" : "characters"}
         autoCorrect={false}
         onSubmitEditing={() => code.trim() && void engine.pairFrom(code.trim())}
         style={{ height: 56, borderRadius: radius.field, backgroundColor: color.raised, borderWidth: 1, borderColor: color.line, paddingHorizontal: space(4), color: color.text, fontFamily: font.body, fontSize: 20, letterSpacing: 2, textAlign: "center" }}

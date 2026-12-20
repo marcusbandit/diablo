@@ -7,6 +7,7 @@ onboarding. Run it on each machine, from a clone of this repo:
     diablo setup <step>            one step, any time (the first run links `diablo` into ~/.local/bin)
     diablo setup status            where each step stands
     diablo setup steps             the steps in order
+    diablo setup components        what the hub runs, and what each part still needs (docs/components.md)
 
 `scripts/setup-local.sh` and `deploy/hub-install.sh` are kept as thin wrappers: the first runs the
 whole setup, the second the hub step on the machine it runs on.

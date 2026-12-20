@@ -1,11 +1,12 @@
-"""Locked mode: while banditbox's screen is locked, turns from it may only do harmless things.
+"""Locked mode: while the desktop's screen is locked, turns from it may only do harmless things.
 
 Nobody is verified at the keyboard while the screen is locked, and the room microphone turns noise
 and other voices into commands. So a turn spoken at his desk, or sent from the desktop app on
-banditbox, runs with a short allowlist of tools while the lock is up. Phone and Telegram are
-separate trusted channels and never restricted here.
+the desktop box, runs with a short allowlist of tools while the lock is up. Phone and Telegram are
+separate trusted channels and never restricted here. The desktop box is the lock.host setting, else
+the desktop in DIABLO_FLEET (hub/fleet.py); a hub with neither has no desk to lock.
 
-The lock state comes from banditbox itself over ssh, two signals in one call:
+The lock state comes from the desktop box itself over ssh, two signals in one call:
 
     hyprctl -i 0 locked     the compositor's own answer, true while a session lock surface is up
     loginctl LockedHint     set by banditshell's lock screen once the lock is secure
@@ -77,7 +78,7 @@ class Guard:
     def line(self):
         if not self.kind:
             return ""
-        where = self.host or "banditbox"
+        where = self.host or host() or "the desktop"
         if self.screen == "unknown" and self.restricted:
             return f"[{where} screen: unknown, treated as locked]"
         return f"[{where} screen: {self.screen}]"
@@ -107,19 +108,25 @@ def enabled():
 
 
 def host():
-    from . import settings
+    """The box whose lock is read: the lock.host setting, else the desktop in DIABLO_FLEET, else none."""
+    from . import fleet
 
     try:
-        return str(settings.get("lock.host") or "banditbox").strip() or "banditbox"
+        from . import settings
+
+        chosen = str(settings.get("lock.host") or "").strip()
     except Exception:
-        return "banditbox"
+        chosen = ""
+    return chosen or fleet.by_role("desktop")
 
 
 def probe(run=subprocess.run, target=None):
-    """Ask the box now, banditbox unless another is named. Never raises; a failure is unknown."""
+    """Ask the box now, the lock host unless another is named. Never raises; a failure is unknown."""
     import socket
 
     target = target or host()
+    if not target:
+        return "unknown"
     if socket.gethostname() == target:
         argv = ["bash", "-c", PROBE]
     else:
@@ -173,12 +180,12 @@ def kind_of(origin):
     from .devices import KINDS
 
     text = " ".join(str(origin or "").split())
-    if text.startswith(KINDS["voice"]) or spoken_on().match(text):
+    if text.startswith(KINDS["voice"].split(",")[0]) or spoken_on().match(text):
         return "voice"
     for desktop in (KINDS["desktop"], KINDS["launcher"]):
         if text.startswith(desktop):
             named = text.startswith(desktop + " on ")
-            return "desktop" if not named or host().lower() in text.lower() else ""
+            return "desktop" if not named or (host() and host().lower() in text.lower()) else ""
     return ""
 
 
@@ -212,6 +219,8 @@ def for_turn(origin, look=None):
         if not kind:
             return Guard(origin=origin)
         where = host_of(origin) if kind == "voice" else host()
+        if not where:
+            return Guard(kind=kind, screen="unknown", restricted=True, origin=origin) if kind == "voice" else Guard(origin=origin)
         try:
             found = look() if look else screen(target=where)
         except Exception:
@@ -362,9 +371,9 @@ def allowed(name, arguments=None):
     return True
 
 
-def reason(name, screen="locked", where="banditbox"):
+def reason(name, screen="locked", where=""):
     shown = "locked" if screen != "unknown" else "of unknown state, so it counts as locked"
-    return (f"refused: {where or 'banditbox'}'s screen is {shown}, and turns from it may not use {name} until Marcus unlocks it. "
+    return (f"refused: {where or host() or 'the desktop'}'s screen is {shown}, and turns from it may not use {name} until Marcus unlocks it. "
             "Tell him in a line that he needs to unlock first, or to ask from his phone or Telegram.")
 
 
@@ -386,7 +395,7 @@ def refusal(name, conv, where="hub", arguments=None):
     if not state.get("restricted") or allowed(name, arguments):
         return None
     log(name, state, where)
-    return reason(name, state.get("screen") or "locked", state.get("host") or "banditbox")
+    return reason(name, state.get("screen") or "locked", state.get("host") or "")
 
 
 def hook_command(conv, root=None, python=None):
@@ -427,7 +436,7 @@ def hook(conv, stdin=sys.stdin, stderr=sys.stderr):
             return 0
         text = refusal(name or "this tool", conv, "claude hook", arguments) or reason(name or "this tool")
     except Exception as error:
-        text = f"refused: the lock guard failed ({error}), so nothing runs from a possibly locked banditbox"
+        text = f"refused: the lock guard failed ({error}), so nothing runs from a possibly locked desktop"
     print(text, file=stderr, flush=True)
     return 2
 

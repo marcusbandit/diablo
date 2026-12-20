@@ -106,12 +106,8 @@ jobs:
         if: steps.v.outputs.build == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
-          STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
         run: |
           [ -n "$KEYSTORE_B64" ] || { echo "::error::the ANDROID_KEYSTORE_B64 secret is missing"; exit 1; }
-          # Without them app.config.ts falls back to the default hub and no standby, and the phone loses its failover.
-          [ -n "$HUB_URL" ] && [ -n "$STANDBY_URL" ] || { echo "::error::the DIABLO_HUB_URL or DIABLO_STANDBY_URL secret is missing"; exit 1; }
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
       - name: build the release APK
@@ -122,8 +118,6 @@ jobs:
           DIABLO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DIABLO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           DIABLO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          DIABLO_HUB_URL: ${{ secrets.DIABLO_HUB_URL }}
-          DIABLO_STANDBY_URL: ${{ secrets.DIABLO_STANDBY_URL }}
         run: scripts/build.sh release
 
       - name: check the APK

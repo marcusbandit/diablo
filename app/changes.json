@@ -1,4 +1,8 @@
 {
+  "0.79.0": [
+    "The app learns its hubs when it pairs or connects",
+    "You can paste a pairing link to set up a new phone"
+  ],
   "0.78.0": [
     "New Hands free switch for Japanese practice, on by default",
     "Spoken answers send by themselves, with a moment to cancel",

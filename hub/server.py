@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import confirmwords, cues
 from . import streamer
 from . import visuals
@@ -870,7 +870,7 @@ def pair(body: PairIn, request: Request):
         raise HTTPException(status_code=403, detail="that code is wrong, used or expired")
     token, device_id, name = paired
     publish({"kind": "devices"})
-    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name()}
+    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name(), "hubs": devices.hubs()}
 
 
 @app.post("/v1/pair/ask")
@@ -903,7 +903,7 @@ def pair_tailnet(body: DoorIn, request: Request, tailscale_user_login: Optional[
         raise HTTPException(status_code=429, detail="too many new browsers this hour; try again later")
     token, device_id, name = admitted
     publish({"kind": "devices"})
-    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name()}
+    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name(), "hubs": devices.hubs()}
 
 
 @app.get("/", include_in_schema=False)
@@ -914,7 +914,7 @@ def root():
 @app.get("/v1/whoami")
 def whoami(caller: dict = Depends(require_token)):
     device = caller.get("device")
-    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name()}
+    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name(), "hubs": devices.hubs()}
 
 
 @app.get("/v1/devices")
@@ -2394,9 +2394,17 @@ def section_panel(section_id: str, _: None = Depends(require_token)):
 @app.get("/v1/modules")
 def list_modules(_: None = Depends(require_token)):
     return {"modules": [
-        {"id": m.ID, "title": m.TITLE, "tools": [t["name"] for t in getattr(m, "TOOLS", ())], "acts": hasattr(m, "act")}
+        {"id": m.ID, "title": m.TITLE, "tools": [t["name"] for t in getattr(m, "TOOLS", ())], "acts": hasattr(m, "act"),
+         "on": modules.module_on(m)}
         for m in modules.ORDER
     ]}
+
+
+@app.get("/v1/components")
+def list_components(_: None = Depends(require_token)):
+    """Every component of the hub, whether it is on, and what one that is off still needs (docs/components.md)."""
+    rows = components.listing()
+    return {"components": rows, "on": [row["id"] for row in rows if row["on"]]}
 
 
 @app.get("/v1/reminders")
@@ -4051,7 +4059,11 @@ async def on_startup():
         app.mount("/app", StaticFiles(directory=web_dir, html=True), name="app")
     if devices.weak_master():
         logger.warning("hub_token is shorter than 32 characters; replace it with a long random value")
-    if selfrestart.under_systemd() and os.environ.get("DIABLO_AUTOSHIP", "1") != "0":
+    on = components.on
+    logger.info("components on: %s", ", ".join(components.active()))
+    if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
+        logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
+    if selfrestart.under_systemd() and on("autoship"):
         asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
@@ -4066,38 +4078,46 @@ async def on_startup():
         questions.listeners.append(duereminders.on_question)
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
-    asyncio.create_task(watch.keep_links())
     asyncio.create_task(watch.run(deliver))
+    if on("t3"):
+        asyncio.create_task(watch.keep_links())
+        asyncio.create_task(t3threads.run())
     asyncio.create_task(selfrestart.announce(deliver))
-    asyncio.create_task(t3threads.run())
     asyncio.create_task(sweep_questions())
-    asyncio.create_task(proactive.run())
-    asyncio.create_task(checkins.run())
-    asyncio.create_task(modules.meals.sorter())
-    asyncio.create_task(modules.mealsync.run())
-    asyncio.create_task(duereminders.run(phone_send))
-    asyncio.create_task(bedtime.run(phone_send))
-    asyncio.create_task(wakeup.run(phone_send, _release_held))
-    asyncio.create_task(interview.run())
-    asyncio.create_task(practice.run())
-    asyncio.create_task(purchase.run())
-    if os.environ.get("DIABLO_SELFTEST", "1") != "0":
+    if on("desktop"):
+        asyncio.create_task(proactive.run())
+        asyncio.create_task(interview.run())
+        asyncio.create_task(checkins.run())
+    if on("meals"):
+        asyncio.create_task(modules.meals.sorter())
+    if on("health"):
+        asyncio.create_task(modules.mealsync.run())
+    if on("reminders"):
+        asyncio.create_task(duereminders.run(phone_send))
+    if on("phone"):
+        asyncio.create_task(bedtime.run(phone_send))
+        asyncio.create_task(wakeup.run(phone_send, _release_held))
+    if on("practice"):
+        asyncio.create_task(practice.run())
+    if on("purchases"):
+        asyncio.create_task(purchase.run())
+    if on("selftest"):
         from . import selftest
 
         asyncio.create_task(selftest.run(delivery.deliver))
-    if os.environ.get("DIABLO_SPENDWATCH", "1") != "0":
+    if on("spendwatch"):
         from . import spendwatch
 
         asyncio.create_task(spendwatch.run(delivery.deliver))
-    if os.environ.get("DIABLO_MAIL", "1") != "0":
+    if on("mail"):
         from . import mailbox, mailnews
 
         mailbox.start()
         asyncio.create_task(mailnews.run())
     cfg = get_config()
     token = app_settings.get("telegram_bot_token") or str(cfg.get("telegram_bot_token") or "")
-    if token in PLACEHOLDER_TOKENS:
-        logger.warning("no telegram bot token, running api only")
+    if token in PLACEHOLDER_TOKENS or not on("telegram"):
+        logger.warning("no telegram bot, running api only")
         return
     asyncio.create_task(_run_bot(cfg, token))
 

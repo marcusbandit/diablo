@@ -5,7 +5,7 @@ import type { Disk, Secrets } from "./disk";
 import { Hub, HubError, type Fetch, type HookNaming, type HookRecipe, type HookRecipeBody } from "./hub";
 import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarting, type HubWatch } from "./hubload";
 import { flush, judge, turnMessages, type Verdict } from "./outbox";
-import { readPairing } from "./pair";
+import { hubList, hubUrl, readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
 import { S } from "../strings";
 import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
@@ -78,6 +78,7 @@ export type EngineState = {
   link: LinkState;
   /** The hub answering right now, or null. */
   hub: string | null;
+  hubs: string[];
   device: Device | null;
   sections: Section[];
   /** Each section's lines, oldest first. */
@@ -131,8 +132,9 @@ export type EngineOptions = {
   disk: Disk;
   secrets: Secrets;
   fetch: Fetch;
-  /** The hubs the build knows, in order of preference: the Pi, then the standby. */
+  /** Hubs to try after the ones pairing named: Metro's development hubs, or the browser's own origin. */
   hubs: string[];
+  learnHubs?: boolean;
   /** How this device is named on the hub. */
   deviceName: string;
   /** How the hub names where a line came from: `phone`, `web`. */
@@ -241,6 +243,9 @@ export class Engine {
   private wipes = 0;
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
+  private hubsFrom: string | null = null;
+  /** Bumped by every pairing and unpairing, so a whoami from before it names no hubs. */
+  private pairings = 0;
   private flushTries = 0;
   /** The device was told a reply is on its way that will be read aloud. */
   private awaited = false;
@@ -267,6 +272,7 @@ export class Engine {
     ready: false,
     link: "starting",
     hub: null,
+    hubs: [],
     device: null,
     sections: [],
     conversations: {},
@@ -289,7 +295,7 @@ export class Engine {
   };
 
   constructor(options: EngineOptions) {
-    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, stuckMs: STUCK_MS, ...options };
+    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, stuckMs: STUCK_MS, learnHubs: false, ...options };
   }
 
   subscribe = (fn: () => void) => {
@@ -321,6 +327,7 @@ export class Engine {
     this.markOpen();
     this.set({
       ready: true,
+      hubs: this.hubs(),
       answered: store.answered.map((a) => a.key),
       device: token ? store.device : null,
       sections: store.sections,
@@ -1226,7 +1233,8 @@ export class Engine {
       this.set({ pairing: { working: false, error: "That is not a pairing code. It looks like ABCD-EFGH.", confirm: null } });
       return;
     }
-    if (link.host && !this.hubs().includes(link.host)) {
+    const known = this.hubs();
+    if (link.host && !known.includes(link.host) && (opened || known.length)) {
       this.set({ pairing: { working: false, error: null, confirm: link as { host: string; code: string } } });
       return;
     }
@@ -1246,9 +1254,14 @@ export class Engine {
 
   private async pair(code: string, host: string | null): Promise<void> {
     if (this.state.pairing.working) return;
+    const bases = host ? [host] : this.hubs();
+    if (!bases.length) {
+      this.set({ pairing: { working: false, error: "This phone doesn't know your hub yet. Paste the whole pairing link instead.", confirm: null } });
+      return;
+    }
     this.set({ pairing: { working: true, error: null, confirm: null } });
     let why = "No hub answered. Is Tailscale on?";
-    for (const base of host ? [host] : this.hubs()) {
+    for (const base of bases) {
       let paired;
       try {
         paired = await new Hub(base, null, this.o.fetch).pair(code, this.o.deviceName);
@@ -1275,9 +1288,9 @@ export class Engine {
         this.store.forgetHub();
         await empty(this.o.vault.seen).catch(() => undefined);
       }
-      // Only the hub that paired is kept beside the build's own: a token never goes to a hub
-      // that an older pairing named.
-      this.store.setExtraHubs(this.o.hubs.includes(base) ? [] : [base]);
+      this.store.setHubs(this.o.learnHubs ? hubList(paired.hubs) : this.o.hubs.includes(base) ? [] : [base]);
+      this.hubsFrom = null;
+      this.pairings += 1;
       await this.o.secrets.set(paired.token);
       this.token = paired.token;
       const device: Device = { id: paired.device.id, name: paired.device.name, hub: base };
@@ -1287,7 +1300,7 @@ export class Engine {
       // The old pairing goes, so the hub keeps one device per phone.
       if (before && oldToken && before.id !== device.id) void new Hub(before.hub, oldToken, this.o.fetch).revokeDevice(before.id).catch(() => undefined);
       this.stopStream();
-      this.set({ device, link: "starting", sections: this.store.sections, pairing: { working: false, error: null, confirm: null } });
+      this.set({ device, hubs: this.hubs(), link: "starting", sections: this.store.sections, pairing: { working: false, error: null, confirm: null } });
       this.showAll();
       this.kick();
       return;
@@ -1311,10 +1324,12 @@ export class Engine {
     for (const p of this.posts.values()) p.gone = true;
     this.dropInflight();
     this.hub = null;
+    if (device && this.o.learnHubs) this.store.setHubs(unique([...this.store.hubs, device.hub]));
+    this.pairings += 1;
     this.stopStream();
     await this.store.forgetAll();
     await this.forget(true);
-    this.set({ device: null, link: "unpaired", answered: [] });
+    this.set({ device: null, hubs: this.hubs(), link: "unpaired", answered: [] });
     this.tellLater();
     if (this.awaited) {
       this.awaited = false;
@@ -1352,7 +1367,8 @@ export class Engine {
   // ---- rounds ---------------------------------------------------------------------------
 
   private hubs(): string[] {
-    return unique([...(this.store?.extraHubs ?? []), ...this.o.hubs]);
+    const paired = this.store?.device ? [this.store.device.hub] : [];
+    return unique([...(this.store?.hubs ?? []), ...paired, ...this.o.hubs]);
   }
 
   private async round() {
@@ -1377,13 +1393,16 @@ export class Engine {
 
   /** The first hub that answers, in order. */
   private async pick(): Promise<Hub | null> {
-    for (const base of this.hubs()) {
-      const hub = new Hub(base, this.token, this.o.fetch);
+    const bases = this.hubs();
+    for (let i = 0; i < bases.length; i++) {
+      const hub = new Hub(bases[i], this.token, this.o.fetch);
       try {
         await hub.ping();
         return hub;
-      } catch {
-        // the next one
+      } catch (error) {
+        if (!this.o.learnHubs || !(error instanceof HubError) || error.status !== 503 || bases[i] !== this.store.device?.hub) continue;
+        const primary = hubUrl((await hub.standbyStatus().catch(() => null))?.primary);
+        if (primary && !bases.includes(primary)) bases.push(primary);
       }
     }
     return null;
@@ -1409,6 +1428,13 @@ export class Engine {
   }
 
   private async sync() {
+    if (!this.hubs().length) {
+      this.dropInflight();
+      this.hub = null;
+      this.stopStream();
+      this.set({ link: "unpaired", hub: null });
+      return;
+    }
     const away = this.away;
     const hub = await this.pick();
     if (!hub) {
@@ -1447,6 +1473,7 @@ export class Engine {
       this.shareSoon();
       await this.syncDen(hub);
       void this.syncClaude(hub);
+      void this.learnHubs(hub);
       if (this.token) void this.syncLoad(hub, back);
       this.set({ link: "online", hub: hub.base, pairing: this.state.pairing.error ? { ...this.state.pairing, error: null } : this.state.pairing });
       this.listen(hub);
@@ -1490,6 +1517,23 @@ export class Engine {
     return () => {
       if (gone && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
     };
+  }
+
+  private async learnHubs(hub: Hub) {
+    if (!this.o.learnHubs || this.hubsFrom === hub.base) return;
+    this.hubsFrom = hub.base;
+    const pairing = this.pairings;
+    const named = await hub.whoami().then((me) => hubList(me.hubs), () => null);
+    if (pairing !== this.pairings) return;
+    if (named === null || this.hub?.base !== hub.base) {
+      if (this.hubsFrom === hub.base) this.hubsFrom = null;
+      return;
+    }
+    const hubs = unique([...named, ...this.store.hubs]);
+    if (hubs.join(" ") === this.store.hubs.join(" ")) return;
+    this.store.setHubs(hubs);
+    this.saveSoon();
+    this.set({ hubs: this.hubs() });
   }
 
   /** A hub from before Claude's sign-in has no such route: there is nothing to show. */

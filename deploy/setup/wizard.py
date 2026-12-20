@@ -40,7 +40,7 @@ STEPS = [
     Step("values", steps.values),
 ]
 BY_NAME = {step.name: step for step in STEPS}
-COMMANDS = ("status", "steps")
+COMMANDS = ("status", "steps", "components")
 
 
 def parser():
@@ -116,6 +116,26 @@ def summary(ctx):
     return later
 
 
+def components(ctx):
+    """What the hub runs: each component on, switched off, or what it still needs (GET /v1/components)."""
+    ui = ctx.ui
+    ui.title(t("components.title"))
+    reply = ctx.api("GET", "/v1/components")
+    if not reply or not reply.ok:
+        ui.warn(t("components.unreachable"))
+        return 1
+    data = reply.data if isinstance(reply.data, dict) else {}
+    for row in data.get("components") or []:
+        needs = "; ".join(need["needs"] for need in row.get("needs") or [] if not need.get("met"))
+        if row.get("on"):
+            ui.ok(t("components.on", title=row["title"]))
+        elif not row.get("enabled"):
+            ui.note(t("components.off", title=row["title"]))
+        else:
+            ui.warn(t("components.needs", title=row["title"], needs=needs))
+    return 0
+
+
 def load_answers(path):
     text = Path(path).read_text()
     data = json.loads(text)
@@ -153,6 +173,8 @@ def main(argv=None, system=None, console=None, paths=None):
     if commands == ["status"]:
         summary(ctx)
         return 0
+    if commands == ["components"]:
+        return components(ctx)
     if not ctx.sections:
         ui.warn(t("example.missing", path=paths.example))
     if ctx.state.first_run and not names:

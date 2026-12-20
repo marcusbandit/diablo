@@ -32,7 +32,7 @@ _scheduled = {"conv": None, "task": None}
 
 
 def report_ears(state, detail="", host=""):
-    """banditbox's ears fill the one slot the safety check has always read; ears on any other box
+    """The desk box's ears fill the one slot the safety check has always read; ears on any other box
     get their own, which only counts while it is fresh, so a laptop that went to sleep never blocks."""
     entry = dict(state=str(state or "").strip().lower() or None, detail=str(detail or "")[:120], at=time.time())
     host = devices.clean_host(host)
@@ -94,8 +94,11 @@ def under_systemd():
 
 
 def desktop_down():
+    from . import fleet
+
+    desktop = fleet.by_role("desktop")
     try:
-        return not t3link.is_up("banditbox")
+        return bool(desktop) and desktop in t3link.environments() and not t3link.is_up(desktop)
     except Exception:
         return False
 

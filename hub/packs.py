@@ -29,6 +29,11 @@ import re
 from . import settings
 
 T3_OTHER = "t3-other"
+ALWAYS_LOADED = (
+    "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
+    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
+    "choose_voice", "japanese_coach", "load_pack",
+)
 INDEX = {
     "t3": "handing code or project work to T3 Code, and following or steering its threads",
     "mail": "his mail, calendar, Drive, bookings and flights",
@@ -144,6 +149,13 @@ def enabled():
     return str(settings.get("packs.enabled") or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
+def index():
+    """The packs whose components are on (hub/components.py), each with what it is for."""
+    from . import components
+
+    return {name: what for name, what in INDEX.items() if components.pack_on(name)}
+
+
 def questions(live=None):
     """What Jev is asked beside the rest of the line: yes or no for each pack, and which part of T3.
     Tools T3 added that nobody filed here are one more part of it, named by their own descriptions."""
@@ -152,11 +164,14 @@ def questions(live=None):
     live = t3link.known_tools() if live is None else live
     new = [f"{tool}: {' '.join(str(live[tool] or '').split())[:NEW_CHARS]}" for tool in grouped(live)[T3_OTHER][:NEW_TOOLS]]
     parts = {**T3_WHEN, T3_OTHER: "; ".join(new)} if new else T3_WHEN
+    on = index()
     asked = {
         PREFIX + name: {"type": "choice", "instructions": f"Does answering the new line need this: {INDEX[name]}",
                         "criteria": {YES: when, "no": "it does not"}}
-        for name, when in WHEN.items()
+        for name, when in WHEN.items() if name in on
     }
+    if "t3" not in on:
+        return asked
     asked[T3_QUESTION] = {"type": "choice", "instructions": "Which part of T3 Code, the coding agent app, the new line names",
                           "criteria": {**parts, NONE: "none of these, or not about T3 Code at all"}}
     return asked
@@ -166,10 +181,11 @@ def picked(answer):
     """The packs Jev picked, [] when he gave no answer."""
     if not answer:
         return []
-    names = [name for name in WHEN if answer.get(PREFIX + name) == YES
+    on = index()
+    names = [name for name in WHEN if name in on and answer.get(PREFIX + name) == YES
              and float(answer.get(f"{PREFIX}{name}_confidence") or 0) >= CONFIDENCE]
     group = answer.get(T3_QUESTION)
-    if (group in T3_WHEN or group == T3_OTHER) and float(answer.get(f"{T3_QUESTION}_confidence") or 0) >= CONFIDENCE:
+    if "t3" in on and (group in T3_WHEN or group == T3_OTHER) and float(answer.get(f"{T3_QUESTION}_confidence") or 0) >= CONFIDENCE:
         if group in T3_WORK and "t3" not in names:
             names.append("t3")
         names.append(group)
@@ -188,7 +204,8 @@ def forced(text="", nihongo="", coaching=False, training=False, handoff=False, m
         names.append("health")
     if not machine and ATE.search(str(text)):
         names.append("food")
-    return names
+    on = index()
+    return [name for name in names if name in on]
 
 
 def grouped(live):
@@ -212,7 +229,7 @@ def render(name, live=None):
     """One pack as it goes into a turn, or "" for a name nobody knows."""
     from . import charter, t3link
 
-    if name not in INDEX:
+    if name not in index():
         return ""
     if name.startswith("t3-"):
         live = t3link.known_tools() if live is None else live
@@ -226,13 +243,14 @@ def render(name, live=None):
         return "\n".join(lines) + ")"
     tools = house_tools(name) + list(CONNECTED.get(name, ()))
     load = f"\nIts tools, in one tool search: select:{','.join(tools)}" if tools else ""
-    return f"(Pack {name}, part of your standing rules and it holds for the rest of this session.\n{charter.PACKED.get(name, '')}{load})"
+    return f"(Pack {name}, part of your standing rules and it holds for the rest of this session.\n{charter.packed().get(name, '')}{load})"
 
 
 def for_turn(names, seen=()):
     """(text, keys) for a turn: the named packs this session was not given yet, and what to note in
     its seen (hub/rolling.py carried) once the turn ran."""
-    fresh = [name for name in dict.fromkeys(names) if name in INDEX and ("pack", name) not in seen]
+    on = index()
+    fresh = [name for name in dict.fromkeys(names) if name in on and ("pack", name) not in seen]
     return "\n".join(render(name) for name in fresh), [("pack", name) for name in fresh]
 
 
@@ -244,11 +262,11 @@ def named(arguments):
 
 def tool(arguments):
     """load_pack: the packs he asks for himself."""
-    names = named(arguments)
-    unknown = [name for name in names if name not in INDEX]
-    parts = [render(name) for name in names if name in INDEX]
+    names, on = named(arguments), index()
+    unknown = [name for name in names if name not in on]
+    parts = [render(name) for name in names if name in on]
     if unknown or not parts:
-        parts.append(f"No pack called {', '.join(unknown) or 'that'}. There are: {', '.join(INDEX)}.")
+        parts.append(f"No pack called {', '.join(unknown) or 'that'}. There are: {', '.join(on)}.")
     return "\n".join(parts)
 
 
@@ -261,3 +279,10 @@ TOOL = {
         "required": ["names"],
     },
 }
+
+
+def tool_spec():
+    """load_pack as offered now: only the packs whose components are on."""
+    names = list(index())
+    return dict(TOOL, inputSchema={"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string", "enum": names}}},
+                                   "required": ["names"]})
