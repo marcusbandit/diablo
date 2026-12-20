@@ -58,9 +58,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
-from . import proactive, reminderfit, settings
+from . import owner, proactive, reminderfit, settings
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +66,7 @@ STATE = Path(os.environ.get("DIABLO_DUE_REMINDERS_STATE") or Path.home() / ".loc
 CONV = "reminders"
 KIND = "reminder"
 CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)$")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 
 TICK_S = 10
 PROBE_S = 20
@@ -382,7 +380,7 @@ def only_up(text):
 
 def gets_up(found):
     """A wake-up: only_up, and due in the hours he wakes, so a "get up" break later in the day stays."""
-    return only_up(found.get("text")) and dt.datetime.fromtimestamp(float(found.get("at") or 0), COPENHAGEN).hour in UP_HOURS
+    return only_up(found.get("text")) and dt.datetime.fromtimestamp(float(found.get("at") or 0), ZONE).hour in UP_HOURS
 
 
 def still_in_bed(text):
@@ -505,7 +503,7 @@ def delivered(found, said, now, look=None):
 
 
 def day_of(at):
-    return dt.datetime.fromtimestamp(float(at), COPENHAGEN).date()
+    return dt.datetime.fromtimestamp(float(at), ZONE).date()
 
 
 async def push(client_id, send, path=None):
@@ -1015,7 +1013,7 @@ def settle_creatine(text, now, due):
 
 
 def local_time(at):
-    return dt.datetime.fromtimestamp(float(at), COPENHAGEN).strftime("%H:%M")
+    return dt.datetime.fromtimestamp(float(at), ZONE).strftime("%H:%M")
 
 
 def outcome(found):

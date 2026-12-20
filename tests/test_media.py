@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from voice import media
 
-WPCTL = """PipeWire 'pipewire-0' [1.4.2, bandit@banditbox, cookie:1]
+WPCTL = """PipeWire 'pipewire-0' [1.4.2, bandit@deskbox, cookie:1]
  └─ Clients:
 Audio
  ├─ Devices:

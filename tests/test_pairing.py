@@ -235,7 +235,7 @@ class TestTailnetDoor(PairCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def knock(self, login=OWNER, name="Firefox on banditbox"):
+    def knock(self, login=OWNER, name="Firefox on deskbox"):
         headers = {"Tailscale-User-Login": login} if login else {}
         return self.client.post("/v1/pair/tailnet", json={"name": name}, headers=headers)
 
@@ -246,7 +246,7 @@ class TestTailnetDoor(PairCase):
         token = response.json()["token"]
         me = self.client.get("/v1/whoami", headers={"X-Diablo-Token": token})
         self.assertEqual(me.status_code, 200)
-        self.assertEqual(response.json()["device"]["name"], "Firefox on banditbox")
+        self.assertEqual(response.json()["device"]["name"], "Firefox on deskbox")
 
     def test_login_is_matched_without_case(self):
         self.door()

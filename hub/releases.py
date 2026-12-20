@@ -1,12 +1,13 @@
 """The newest app releases, looked up on GitHub for apps that cannot read GitHub themselves.
 
 Two feeds. The desktop app asks GET /v1/desktop/release for the newest `desktop-vX.Y.Z` release in
-the private archive. The phone app asks GET /v1/app/release for the newest `app-vX.Y.Z` release in
-this repo, a release published once and hidden again as a draft included, and downloads its APK
-from the hub with GET /v1/app/apk/<tag>, so the phone never needs a GitHub token or a route to
-GitHub. The hub reads GitHub with its own access: github_token in config.toml, else GITHUB_TOKEN,
-else the token of the logged-in gh CLI. Each list is cached for an
-hour so a fleet of apps costs one API call, and the APK is kept on disk once fetched.
+the archive repo DIABLO_ARCHIVE_REPO names, and gets none when that is not set. The phone app asks
+GET /v1/app/release for the newest `app-vX.Y.Z` release in the repo DIABLO_REPO names, a release
+published once and hidden again as a draft included, and downloads its APK from the hub with
+GET /v1/app/apk/<tag>, so the phone never needs a GitHub token or a route to GitHub. The hub reads
+GitHub with its own access: github_token in config.toml, else GITHUB_TOKEN, else the token of the
+logged-in gh CLI. Each list is cached for an hour so a fleet of apps costs one API call, and the
+APK is kept on disk once fetched.
 
 The APK of a new release is not on the hub until someone asks, and it takes some twenty seconds to
 come from GitHub, twice as long as the phone's download waits for a byte. So it is
@@ -24,13 +25,14 @@ from pathlib import Path
 
 import httpx
 
+from . import localenv
 from .config import get_config
 
 logger = logging.getLogger(__name__)
 
-REPO = "marcusbandit/diablo-archive"  # the Qt desktop app and its releases stayed in the private archive
+REPO = localenv.get("DIABLO_ARCHIVE_REPO").strip()
 PREFIX = "desktop-v"
-APP_REPO = "marcusbandit/diablo"
+APP_REPO = localenv.get("DIABLO_REPO").strip()
 APP_PREFIX = "app-v"
 APK_TYPE = "application/vnd.android.package-archive"
 CHANGED = "## What changed"
@@ -149,6 +151,8 @@ class Feed:
     def latest(self, include_pre=False, now=None, fetcher=None):
         """The cached answer: {"release": {...} or None, "checked": epoch seconds, "ok": bool}."""
         now = time.time() if now is None else now
+        if not self.repo and fetcher is None:
+            return {"release": None, "checked": now, "ok": True}
         with self._lock:
             ttl = TTL_S if self._cache["ok"] else FAIL_TTL_S
             fresh = self._cache["at"] and now - self._cache["at"] < ttl

@@ -15,7 +15,7 @@ from hub import db, devices, server, settings, standby, wakeup
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-CPH = ZoneInfo("Europe/Copenhagen")
+ZONE = ZoneInfo("Europe/Berlin")
 CFG = {"enabled": True, "time": "", "min_sleep_h": 7.5, "latest": "14:00", "escalate_min": 15, "recheck_min": 5,
        "look_min": 10, "still_min": 45, "night_from": "21:00", "lights_off": True, "hold": True, "playlist": ""}
 WAKE_TEXT = "Good morning! It's 11:00, time to get up. Open the curtains and tell me if you woke up by yourself."
@@ -23,7 +23,7 @@ LIGHTS_TEXT = "Lights out. Finish the chapter and put the phone down, so you wak
 
 
 def at(day, hour, minute=0):
-    return dt.datetime(2026, 12, day, hour, minute, tzinfo=CPH)
+    return dt.datetime(2026, 12, day, hour, minute, tzinfo=ZONE)
 
 
 def ts(day, hour, minute=0):

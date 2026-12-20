@@ -30,7 +30,7 @@ TOOLS = [
                 "text": {"type": "string", "description": "what to remind him of, written as you want him to read it"},
                 "due": {
                     "type": "string",
-                    "description": "when, as local Copenhagen time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h",
+                    "description": "when, as his local time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h",
                 },
                 "recurrence": {"type": "string", "enum": ["none", "daily", "weekly", "weekdays"], "description": "defaults to none"},
                 "task": {

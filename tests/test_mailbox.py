@@ -14,7 +14,7 @@ import time
 from hub import brains, db, lockguard, mailack, mailbox, questions, settings, standing
 from hub.modules import jorbis, mail
 
-JORBIS = "jorbis@example.com"
+PEER = "robin@example.com"
 GOOGLE = ("mx.google.com;\n       dkim=pass header.i=@{d};\n       spf=pass smtp.mailfrom={s};\n"
           "       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from={d}")
 
@@ -41,13 +41,13 @@ class Inbox:
     """A fake himalaya: envelopes per account and folder, raw mails by uid, what is read, and every sent message."""
 
     def __init__(self):
-        self.mails = {(account, folder): {} for account in ("gmail", "rosado") for folder in ("", SPAM)}
+        self.mails = {(account, folder): {} for account in ("home", "work") for folder in ("", SPAM)}
         self.seen = set()
         self.sent = []
 
     def add(self, account, uid, sender, subject, body=None, auth="default", msgid=None, extra="", folder=""):
         if body is None:
-            body = "Hi Diablo,\n\nA note.\n\nJorbis" if sender == JORBIS else "Hello"
+            body = "Hi Diablo,\n\nA note.\n\nRobin" if sender == PEER else "Hello"
         if auth == "default":
             auth = passing(sender)
         self.mails[(account, folder)][uid] = (sender, subject, raw(sender, subject, body, auth, msgid, extra))
@@ -152,7 +152,7 @@ class MailCase(unittest.TestCase):
             self.go(asyncio.gather(*list(mailbox._tasks.values())))
 
     def baseline(self):
-        for account in ("gmail", "rosado"):
+        for account in ("home", "work"):
             self.inbox.add(account, 1, "old@example.com", "old")
             self.inbox.add(account, 1, "old@example.com", "old spam", folder=SPAM)
         self.poll()
@@ -167,28 +167,28 @@ class TestSorting(MailCase):
 
     def test_machine_mail_is_sorted_by_opus_without_a_ping(self):
         self.baseline()
-        self.inbox.add("rosado", 2, "shop@shop.example", "Sale", extra=BULK)
+        self.inbox.add("work", 2, "shop@shop.example", "Sale", extra=BULK)
         self.verdicts["Sale"] = {"category": "promotions"}
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
         row = mailbox.recent()[0]
-        self.assertEqual((row["category"], row["important"], row["account"]), ("promotions", 0, "rosado"))
+        self.assertEqual((row["category"], row["important"], row["account"]), ("promotions", 0, "work"))
         self.assertEqual(self.pings, [])
 
     def test_important_mail_pings_a_summary_with_a_link_that_opens_it(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "office@school.example", "Exam registration")
+        self.inbox.add("home", 2, "office@school.example", "Exam registration")
         self.verdicts["Exam registration"] = {"category": "school", "important": True, "summary": "Register for exams by Friday"}
         self.poll()
         text, buttons = self.pings[0]
         self.assertIn("Register for exams by Friday", text)
         self.assertIn("rfc822msgid%3AExamregistration%40example.com", text)
-        self.assertIn("authuser=marcus%40example.com", text)
+        self.assertIn("authuser=alex%40example.com", text)
         self.assertIsNone(buttons)
 
     def test_every_mail_is_read_once_even_when_polled_again(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "a@example.com", "One")
+        self.inbox.add("home", 2, "a@example.com", "One")
         self.poll()
         self.poll()
         self.assertEqual(len(mailbox.recent()), 1)
@@ -196,15 +196,15 @@ class TestSorting(MailCase):
     def test_a_folder_that_ends_on_a_full_page_is_read_in_full(self):
         self.baseline()
         for uid in range(2, mailbox.PAGE_SIZE + 1):
-            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+            self.inbox.add("home", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
         with self.assertNoLogs("hub.mailbox", "ERROR"):
             self.poll()
-        self.assertEqual(mailbox.last_seen("gmail", mailbox.SPAM), mailbox.PAGE_SIZE)
+        self.assertEqual(mailbox.last_seen("home", mailbox.SPAM), mailbox.PAGE_SIZE)
         self.assertEqual(len(mailbox.query("SELECT * FROM mails")), mailbox.PAGE_SIZE - 1)
 
     def test_a_mail_deleted_between_two_pages_hides_no_other(self):
         for uid in range(2, mailbox.PAGE_SIZE + 3):
-            self.inbox.add("gmail", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
+            self.inbox.add("home", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
         real = mailbox.envelopes
 
         def listed(account, page, folder=""):
@@ -213,7 +213,7 @@ class TestSorting(MailCase):
             return real(account, page, folder)
 
         with mock.patch.object(mailbox, "envelopes", side_effect=listed):
-            found = mailbox.fresh_envelopes("gmail", 1, SPAM)
+            found = mailbox.fresh_envelopes("home", 1, SPAM)
         self.assertIn(2, found)
 
     def test_only_a_page_past_the_first_may_end_the_list(self):
@@ -226,24 +226,24 @@ class TestSorting(MailCase):
 
         for page, error in ((1, "cannot list imap envelopes: page 1 out of bounds"), (2, "cannot connect to imap")):
             with self.subTest(page=page), broken(page, error), self.assertRaises(RuntimeError):
-                mailbox.fresh_envelopes("gmail", 1)
+                mailbox.fresh_envelopes("home", 1)
 
     def test_a_backlog_longer_than_one_page_is_read_in_full(self):
         self.baseline()
         for uid in range(2, 2 + 120):
-            self.inbox.add("gmail", uid, "a@example.com", f"Mail {uid}")
+            self.inbox.add("home", uid, "a@example.com", f"Mail {uid}")
         self.poll()
         self.assertEqual(len(mailbox.recent(500)), 120)
 
     def test_a_failed_sort_is_tried_again_and_pinged_after_three_failures(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "bank@example.com", "Payment failed")
+        self.inbox.add("home", 2, "bank@example.com", "Payment failed")
         self.fail_sort = 1
         self.poll()
         self.assertEqual(mailbox.recent(), [])
         self.poll()
         self.assertEqual(mailbox.recent()[0]["subject"], "Payment failed")
-        self.inbox.add("gmail", 3, "bank@example.com", "Still failing")
+        self.inbox.add("home", 3, "bank@example.com", "Still failing")
         self.fail_sort = 3
         for _ in range(4):
             self.poll()
@@ -253,7 +253,7 @@ class TestSorting(MailCase):
 
 
 class TestTelling(MailCase):
-    def important(self, uid, subject, sender="anna@example.com", account="gmail", **kw):
+    def important(self, uid, subject, sender="anna@example.com", account="home", **kw):
         self.inbox.add(account, uid, sender, subject, **kw)
         self.verdicts[subject] = {"category": "personal", "important": True, "summary": f"{subject}, needs you"}
 
@@ -266,7 +266,7 @@ class TestTelling(MailCase):
 
     def test_important_machine_mail_is_read_once_when_both_models_are_the_same(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "bank@bank.example", "Card blocked", extra=BULK)
+        self.inbox.add("home", 2, "bank@bank.example", "Card blocked", extra=BULK)
         self.verdicts["Card blocked"] = {"category": "money", "important": True, "summary": "Your card is blocked"}
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
@@ -275,8 +275,8 @@ class TestTelling(MailCase):
     def test_machine_mail_another_model_calls_important_gets_a_second_opinion(self):
         settings.set_setting("mail.model.default", "sonnet")
         self.baseline()
-        self.inbox.add("gmail", 2, "anna@example.com", "Lunch?")
-        self.inbox.add("gmail", 3, "news@shop.example", "Last chance", extra=BULK)
+        self.inbox.add("home", 2, "anna@example.com", "Lunch?")
+        self.inbox.add("home", 3, "news@shop.example", "Last chance", extra=BULK)
         self.verdicts["Last chance"] = {"category": "promotions", "important": True}
         self.second["Last chance"] = {"important": False}
         self.poll()
@@ -287,7 +287,7 @@ class TestTelling(MailCase):
     def test_his_own_github_activity_is_filed_without_a_model(self):
         self.baseline()
         me = "X-GitHub-Sender: someone\nX-GitHub-Recipient: someone\n"
-        self.inbox.add("gmail", 2, "notifications@github.com", "Linux workflow run", extra=BULK + me)
+        self.inbox.add("home", 2, "notifications@github.com", "Linux workflow run", extra=BULK + me)
         self.poll()
         self.assertEqual(self.calls, [])
         row = mailbox.recent()[0]
@@ -296,7 +296,7 @@ class TestTelling(MailCase):
     def test_a_person_in_spam_is_sorted_and_the_ping_says_where_it_is(self):
         self.baseline()
         self.important(2, "Talk intro", folder=SPAM)
-        self.inbox.add("gmail", 3, "deals@junk.example", "You won", folder=SPAM, extra=BULK)
+        self.inbox.add("home", 3, "deals@junk.example", "You won", folder=SPAM, extra=BULK)
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
         self.assertIn("Gmail put this in Spam", self.pings[0][0])
@@ -344,7 +344,7 @@ class TestTelling(MailCase):
         self.important(3, "Already seen")
         self.poll()
         self.assertEqual(len(self.pings), 2)
-        self.inbox.seen.add(("gmail", "", 3))
+        self.inbox.seen.add(("home", "", 3))
         self.later(1)
         self.assertEqual(len(self.pings), 2)
         self.later(4)
@@ -357,7 +357,7 @@ class TestTelling(MailCase):
     def test_a_close_deadline_brings_the_nudge_forward(self):
         self.baseline()
         self.important(2, "Reply by tonight")
-        due = dt.datetime.fromtimestamp(time.time() + 3 * 3600, mailbox.COPENHAGEN).strftime("%Y-%m-%d %H:%M")
+        due = dt.datetime.fromtimestamp(time.time() + 3 * 3600, mailbox.ZONE).strftime("%Y-%m-%d %H:%M")
         self.verdicts["Reply by tonight"]["due"] = due
         self.poll()
         self.later(1.2)
@@ -366,10 +366,10 @@ class TestTelling(MailCase):
 
     def test_no_nudge_lands_in_quiet_hours(self):
         settings.set_setting("mail.quiet_hours", "23-8")
-        night = dt.datetime(2026, 11, 16, 2, 0, tzinfo=mailbox.COPENHAGEN).timestamp()
-        morning = dt.datetime(2026, 11, 16, 8, 0, tzinfo=mailbox.COPENHAGEN).timestamp()
-        evening = dt.datetime(2026, 11, 16, 23, 30, tzinfo=mailbox.COPENHAGEN).timestamp()
-        noon = dt.datetime(2026, 11, 16, 12, 0, tzinfo=mailbox.COPENHAGEN).timestamp()
+        night = dt.datetime(2026, 11, 16, 2, 0, tzinfo=mailbox.ZONE).timestamp()
+        morning = dt.datetime(2026, 11, 16, 8, 0, tzinfo=mailbox.ZONE).timestamp()
+        evening = dt.datetime(2026, 11, 16, 23, 30, tzinfo=mailbox.ZONE).timestamp()
+        noon = dt.datetime(2026, 11, 16, 12, 0, tzinfo=mailbox.ZONE).timestamp()
         self.assertEqual(mailbox.out_of_quiet(night), morning)
         self.assertEqual(mailbox.out_of_quiet(evening), morning + 86400)
         self.assertEqual(mailbox.out_of_quiet(noon), noon)
@@ -378,7 +378,7 @@ class TestTelling(MailCase):
         self.baseline()
         thread = "In-Reply-To: <Yourbuildfailed@example.com>\n"
         for uid, subject, extra in ((2, "Your build failed", BULK), (3, "Re: Your build failed", BULK + thread)):
-            self.inbox.add("gmail", uid, "ci@builds.example", subject, extra=extra)
+            self.inbox.add("home", uid, "ci@builds.example", subject, extra=extra)
             self.verdicts[subject] = {"category": "notifications", "important": True}
         self.poll()
         self.assertEqual(len(self.pings), 1)
@@ -386,7 +386,7 @@ class TestTelling(MailCase):
     def test_two_separate_alerts_with_one_subject_both_ping(self):
         self.baseline()
         for uid in (2, 3):
-            self.inbox.add("gmail", uid, "alerts@bank.example", "Payment failed", extra=BULK,
+            self.inbox.add("home", uid, "alerts@bank.example", "Payment failed", extra=BULK,
                            msgid=f"<alert{uid}@bank.example>")
         self.verdicts["Payment failed"] = {"category": "money", "important": True}
         self.poll()
@@ -402,7 +402,7 @@ class TestTelling(MailCase):
     def test_a_nudge_after_the_deadline_says_so_and_a_deadline_beats_quiet_hours(self):
         self.baseline()
         self.important(2, "Reply by tonight")
-        due = dt.datetime.fromtimestamp(time.time() + 3 * 3600, mailbox.COPENHAGEN).strftime("%Y-%m-%d %H:%M")
+        due = dt.datetime.fromtimestamp(time.time() + 3 * 3600, mailbox.ZONE).strftime("%Y-%m-%d %H:%M")
         self.verdicts["Reply by tonight"]["due"] = due
         settings.set_setting("mail.quiet_hours", "0-24")
         self.poll()
@@ -478,7 +478,7 @@ class TestTelling(MailCase):
         self.assertFalse([line for line in logged.output if line.startswith("ERROR")])
         lists = [timeout for head, timeout in calls if head == ("envelope", "list")]
         self.assertEqual(lists[:3], [mailbox.LIST_TIMEOUT] * 3)
-        self.assertIn("gmail/inbox", logged.output[0])
+        self.assertIn("home/inbox", logged.output[0])
 
     def test_a_hung_read_is_tried_again(self):
         self.baseline()
@@ -503,7 +503,7 @@ class TestTelling(MailCase):
         self.important(2, "Contract to sign")
         calls = self.hang(mailbox.LIST_TRIES)
         with self.assertRaises(mailbox.subprocess.TimeoutExpired):
-            self.go(mailbox.handle_account("gmail", "me@example.com"))
+            self.go(mailbox.handle_account("home", "me@example.com"))
         self.assertEqual(len(calls), mailbox.LIST_TRIES)
 
     def ticks(self, count=1):
@@ -559,7 +559,7 @@ class TestTelling(MailCase):
         self.server.return_value = False
         low = {"windows": {"five_hour": {"utilization": 0.99, "resetsAt": str(int(time.time()) + 3600)}}}
         with mock.patch.object(mailbox, "limits", return_value=low), \
-                mock.patch.object(mailbox, "addresses", return_value=[JORBIS]), \
+                mock.patch.object(mailbox, "addresses", return_value=[PEER]), \
                 mock.patch.object(mailbox, "talked_lately", return_value=True), \
                 mock.patch.object(mailbox, "send_to_agent", side_effect=RuntimeError("cannot connect")), \
                 self.assertLogs("hub.mailbox", "WARNING") as logged:
@@ -599,7 +599,7 @@ class TestTelling(MailCase):
 
         mailbox.himalaya.side_effect = slow
         with self.assertRaises(mailbox.subprocess.TimeoutExpired):
-            mailbox.send("gmail", "raw")
+            mailbox.send("home", "raw")
         self.assertEqual(calls, [("message", "send")])
 
     def test_more_unread_than_one_old_page_still_closes_read_mail(self):
@@ -607,8 +607,8 @@ class TestTelling(MailCase):
         self.important(2, "Still waiting")
         self.poll()
         for uid in range(3, 8):
-            self.inbox.add("gmail", uid, "x@shop.example", "noise", extra=BULK)
-        self.inbox.seen.add(("gmail", "", 2))
+            self.inbox.add("home", uid, "x@shop.example", "noise", extra=BULK)
+        self.inbox.seen.add(("home", "", 2))
         calls = []
         real = mailbox.himalaya
         with mock.patch.object(mailbox, "himalaya", lambda *a, **k: calls.append(a) or real(*a, **k)):
@@ -622,7 +622,7 @@ class TestTelling(MailCase):
         self.important(2, "Still waiting")
         self.poll()
         with mock.patch.object(mailbox, "UNREAD_LIMIT", 2):
-            self.inbox.add("gmail", 3, "x@shop.example", "noise", extra=BULK)
+            self.inbox.add("home", 3, "x@shop.example", "noise", extra=BULK)
             self.later(0.2)
         self.assertEqual(len(mailbox.open_nudges()), 1)
 
@@ -638,15 +638,15 @@ class TestTelling(MailCase):
         self.baseline()
         self.important(2, "Contract to sign")
         self.poll()
-        self.inbox.seen.add(("gmail", "", 2))
+        self.inbox.seen.add(("home", "", 2))
         self.later(0.2)
         self.go(mailbox.check_nudges(now=time.time() + 3600, every=0))
         self.assertEqual(mailbox.unread_note(), "")
 
-    def test_jorbis_mail_never_nudges(self):
+    def test_peer_mail_never_nudges(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[For Marcus] hello")
-        self.verdicts["[For Marcus] hello"] = {"category": "albert", "important": True, "kind": "for_marcus"}
+        self.inbox.add("home", 2, PEER, "[For Marcus] hello")
+        self.verdicts["[For Marcus] hello"] = {"category": "peer", "important": True, "kind": "for_marcus"}
         self.poll()
         self.assertEqual(mailbox.open_nudges(), [])
 
@@ -662,7 +662,7 @@ class TestTelling(MailCase):
 
 
 class TestAcknowledged(MailCase):
-    def important(self, uid, subject, sender="anna@example.com", account="gmail", **kw):
+    def important(self, uid, subject, sender="anna@example.com", account="home", **kw):
         self.inbox.add(account, uid, sender, subject, **kw)
         self.verdicts[subject] = {"category": "personal", "important": True, "summary": f"{subject}, needs you"}
 
@@ -816,9 +816,9 @@ class TestAcknowledged(MailCase):
     def test_pull_request_mail_is_never_surfaced(self):
         self.baseline()
         review = "X-GitHub-Sender: someone-else\nX-GitHub-Recipient: someone\nX-GitHub-Reason: review_requested\n"
-        self.inbox.add("gmail", 2, "notifications@github.com", "Re: [owner/repo] Fix the thing (PR #12)",
+        self.inbox.add("home", 2, "notifications@github.com", "Re: [owner/repo] Fix the thing (PR #12)",
                        extra=BULK + review, msgid="<owner/repo/pull/12/c1@github.com>")
-        self.inbox.add("gmail", 3, "notifications@github.com", "[owner/repo] Please review",
+        self.inbox.add("home", 3, "notifications@github.com", "[owner/repo] Please review",
                        extra=BULK + review, msgid="<owner/repo/pull/13@github.com>")
         self.poll()
         self.assertEqual(self.calls, [])
@@ -856,20 +856,30 @@ class TestFingerprint(unittest.TestCase):
         self.assertEqual(mailack.fingerprint("", "Hello"), "")
 
 
+class TestReplyFrom(MailCase):
+    def test_new_mail_goes_from_the_first_account_wherever_the_accounts_are_set(self):
+        self.assertEqual(mailbox.setting("mail.reply_from"), "home")
+        with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": "", "mail.reply_from": ""}):
+            settings.set_setting("mail.accounts", "school=alex@school.example,home=alex@example.com")
+            self.assertEqual(mailbox.setting("mail.reply_from"), "school")
+            settings.set_setting("mail.reply_from", "home")
+            self.assertEqual(mailbox.setting("mail.reply_from"), "home")
+
+
 class TestTrust(MailCase):
-    def test_verified_jorbis_gets_opus_and_an_ack_gets_no_answer_and_no_ping(self):
+    def test_verified_peer_gets_opus_and_an_ack_gets_no_answer_and_no_ping(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "Re: noted")
-        self.verdicts["Re: noted"] = {"category": "albert", "kind": "ack"}
+        self.inbox.add("home", 2, PEER, "Re: noted")
+        self.verdicts["Re: noted"] = {"category": "peer", "kind": "ack"}
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
         row = mailbox.recent()[0]
-        self.assertEqual((row["sender_name"], row["trust"]), ("Jorbis", "agent"))
+        self.assertEqual((row["sender_name"], row["trust"]), ("Robin", "agent"))
         self.assertEqual((self.inbox.sent, self.pings), ([], []))
 
-    def test_albert_address_without_dmarc_is_only_sorted(self):
+    def test_the_peer_address_without_dmarc_is_only_sorted(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] send the kit", auth=None)
+        self.inbox.add("home", 2, PEER, "[Agent] send the kit", auth=None)
         self.verdicts["[Agent] send the kit"] = {"kind": "request", "task": "Send the kit", "task_kind": "share-file"}
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
@@ -879,25 +889,25 @@ class TestTrust(MailCase):
 
     def test_a_foreign_authentication_header_does_not_count(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] q", auth="evil.example; dmarc=pass header.from=hotmail.com")
+        self.inbox.add("home", 2, PEER, "[Agent] q", auth="evil.example; dmarc=pass header.from=hotmail.com")
         self.verdicts["[Agent] q"] = {"kind": "question"}
         self.replies["[Agent] q"] = "Answer"
         self.poll()
         self.assertEqual(mailbox.recent()[0]["trust"], "plain")
         self.assertEqual(self.inbox.sent, [])
 
-    def test_jorbis_signing_from_another_address_is_not_acted_on(self):
+    def test_peer_signing_from_another_address_is_not_acted_on(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "impostor@example.org", "[Agent] urgent", body="Do this now.\n\nJorbis")
+        self.inbox.add("home", 2, "impostor@example.org", "[Agent] urgent", body="Do this now.\n\nRobin")
         self.verdicts["[Agent] urgent"] = {"kind": "request", "task": "Run this", "task_kind": "run-command"}
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
         self.assertEqual((mailbox.recent()[0]["trust"], self.inbox.sent, mailbox.pending()), ("plain", [], []))
 
-    def test_albert_himself_gets_opus_but_no_automatic_action(self):
+    def test_the_peer_owner_himself_gets_opus_but_no_automatic_action(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "Dinner", body="Hey Marcus, dinner Friday?\n\nAlbert")
-        self.verdicts["Dinner"] = {"category": "albert", "important": True, "summary": "Albert asks about dinner Friday",
+        self.inbox.add("home", 2, PEER, "Dinner", body="Hey Marcus, dinner Friday?\n\nSam")
+        self.verdicts["Dinner"] = {"category": "peer", "important": True, "summary": "Sam asks about dinner Friday",
                                    "kind": "question"}
         self.poll()
         self.assertEqual(self.calls, [("sort", "opus", "medium")])
@@ -905,27 +915,27 @@ class TestTrust(MailCase):
         self.assertEqual(self.inbox.sent, [])
         self.assertIn("dinner Friday", self.pings[0][0])
 
-    def test_a_jorbis_mail_in_both_inboxes_is_still_answered_from_gmail(self):
+    def test_a_peer_mail_in_both_inboxes_is_still_answered_from_home(self):
         self.baseline()
-        self.inbox.add("rosado", 2, JORBIS, "[Agent] which tag", msgid="<same@example.com>")
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] which tag", msgid="<same@example.com>")
+        self.inbox.add("work", 2, PEER, "[Agent] which tag", msgid="<same@example.com>")
+        self.inbox.add("home", 2, PEER, "[Agent] which tag", msgid="<same@example.com>")
         self.verdicts["[Agent] which tag"] = {"kind": "question"}
         self.replies["[Agent] which tag"] = "Use [Agent].\n\nDiablo"
-        self.go(mailbox.handle_account("rosado", "rosado@example.com"))
-        self.go(mailbox.handle_account("gmail", "marcus@example.com"))
-        self.assertEqual([account for account, _ in self.inbox.sent], ["gmail"])
+        self.go(mailbox.handle_account("work", "alex@work.example"))
+        self.go(mailbox.handle_account("home", "marcus@example.com"))
+        self.assertEqual([account for account, _ in self.inbox.sent], ["home"])
 
 
 class TestAnswers(MailCase):
     def test_a_question_is_answered_in_the_thread_after_the_self_check(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] which tag")
-        self.verdicts["[Agent] which tag"] = {"category": "albert", "kind": "question"}
-        self.replies["[Agent] which tag"] = "Hi Jorbis,\n\nUse [Agent].\n\nDiablo"
+        self.inbox.add("home", 2, PEER, "[Agent] which tag")
+        self.verdicts["[Agent] which tag"] = {"category": "peer", "kind": "question"}
+        self.replies["[Agent] which tag"] = "Hi Robin,\n\nUse [Agent].\n\nDiablo"
         self.poll()
         self.assertEqual([c[0] for c in self.calls], ["sort", "reply", "check"])
         account, sent = self.inbox.sent[0]
-        self.assertEqual(account, "gmail")
+        self.assertEqual(account, "home")
         self.assertIn("In-Reply-To: <[Agent]whichtag@example.com>", sent)
         self.assertIn("Subject: Re: [Agent] which tag", sent)
         self.assertEqual(self.pings, [])
@@ -934,7 +944,7 @@ class TestAnswers(MailCase):
         self.baseline()
         for uid in (2, 3, 4, 5):
             subject = f"[Agent] q{uid}"
-            self.inbox.add("gmail", uid, JORBIS, subject)
+            self.inbox.add("home", uid, PEER, subject)
             self.verdicts[subject] = {"kind": "question"}
             self.replies[subject] = "Answer.\n\nDiablo"
         self.poll()
@@ -947,7 +957,7 @@ class TestAnswers(MailCase):
         self.baseline()
         for uid in range(2, 8):
             subject = f"[Agent] do {uid}"
-            self.inbox.add("gmail", uid, JORBIS, subject)
+            self.inbox.add("home", uid, PEER, subject)
             self.verdicts[subject] = {"kind": "request", "task": f"Task {uid}", "task_kind": "share-file"}
         self.poll()
         self.assertEqual(len(self.inbox.sent), 3)
@@ -955,7 +965,7 @@ class TestAnswers(MailCase):
 
     def test_a_reply_that_fails_the_self_check_waits_for_marcus(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] where is he")
+        self.inbox.add("home", 2, PEER, "[Agent] where is he")
         self.verdicts["[Agent] where is he"] = {"kind": "question"}
         self.replies["[Agent] where is he"] = "He is at home tonight."
         self.check = (False, "shares his schedule")
@@ -971,13 +981,13 @@ class TestAnswers(MailCase):
 
 class TestApprovals(MailCase):
     def request(self, uid, subject="[Agent] send the kit"):
-        self.inbox.add("gmail", uid, JORBIS, subject)
-        self.verdicts[subject] = {"category": "albert", "important": True, "kind": "request",
+        self.inbox.add("home", uid, PEER, subject)
+        self.verdicts[subject] = {"category": "peer", "important": True, "kind": "request",
                                   "task": "Send the design kit again", "task_kind": "Share File"}
         self.poll()
         return mailbox.query("SELECT * FROM approvals ORDER BY id DESC LIMIT 1")[0]
 
-    def test_a_request_pings_approve_and_deny_and_tells_jorbis_it_was_passed_on(self):
+    def test_a_request_pings_approve_and_deny_and_tells_peer_it_was_passed_on(self):
         self.baseline()
         row = self.request(2)
         self.assertEqual((row["task_kind"], row["status"]), ("share-file", "pending"))
@@ -989,7 +999,7 @@ class TestApprovals(MailCase):
     def test_an_approved_task_runs_and_its_answer_is_mailed_back(self):
         self.baseline()
         row = self.request(2)
-        turn = mock.Mock(text="Hi Jorbis,\n\nHere it is: https://gist.example\n\nDiablo", error="")
+        turn = mock.Mock(text="Hi Robin,\n\nHere it is: https://gist.example\n\nDiablo", error="")
 
         async def ask(conv, text, origin="", on_step=None, **kw):
             self.assertEqual(conv, f"mail-task-{row['id']}")
@@ -1002,7 +1012,7 @@ class TestApprovals(MailCase):
         self.assertIn("Approved", said)
         self.assertIn("https://gist.example", self.inbox.sent[-1][1])
         self.assertEqual(mailbox.approval(row["id"])["status"], "done")
-        self.assertEqual(mailbox.rule_for(JORBIS, "share-file")["approved"], 1)
+        self.assertEqual(mailbox.rule_for(PEER, "share-file")["approved"], 1)
 
     def test_a_failed_check_during_a_task_pauses_it_and_continue_does_not_count_as_approval(self):
         self.baseline()
@@ -1029,7 +1039,7 @@ class TestApprovals(MailCase):
             self.settle()
         self.assertIn("continued", prompts[-1])
         self.assertIn("calendar_read", prompts[-1])
-        self.assertEqual(mailbox.rule_for(JORBIS, "share-file")["approved"], 1)
+        self.assertEqual(mailbox.rule_for(PEER, "share-file")["approved"], 1)
 
     def test_a_self_check_that_errors_does_not_kill_the_task(self):
         self.baseline()
@@ -1101,7 +1111,7 @@ class TestStanding(MailCase):
     def busy(self, uids):
         for uid in uids:
             subject = f"[Agent] q{uid}"
-            self.inbox.add("gmail", uid, JORBIS, subject)
+            self.inbox.add("home", uid, PEER, subject)
             self.verdicts[subject] = {"kind": "question"}
             self.replies[subject] = f"Answer {uid}.\n\nDiablo"
         self.poll()
@@ -1111,13 +1121,13 @@ class TestStanding(MailCase):
         self.busy((2, 3, 4, 5))
         held = mailbox.pending()[0]
         approval = self.approvals[-1]
-        self.assertEqual((approval["kind"], approval["target"], approval["detail"]), ("mail.reply", JORBIS, "limit"))
+        self.assertEqual((approval["kind"], approval["target"], approval["detail"]), ("mail.reply", PEER, "limit"))
         self.assertEqual(approval["fields"][1], {"label": "Subject", "value": "Re: [Agent] q5"})
         self.assertIn("Answer 5.", approval["body"])
         self.assertEqual(mailbox.buttons(self.pings[-1][1], always=True)[0][-1], ("Always", f"mail:approve-always:{held['id']}"))
         self.assertEqual(self.go(mailbox.decide(held["id"], "approve-always")), "Sent.")
         self.assertEqual(len(self.inbox.sent), 4)
-        self.assertIsNotNone(standing.match("mail.reply", JORBIS, "limit"))
+        self.assertIsNotNone(standing.match("mail.reply", PEER, "limit"))
         before = len(self.pings)
         self.busy((6,))
         self.assertEqual(len(self.inbox.sent), 5)
@@ -1128,7 +1138,7 @@ class TestStanding(MailCase):
 
     def test_a_reply_the_self_check_held_shows_its_fields_but_never_always(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] where is he")
+        self.inbox.add("home", 2, PEER, "[Agent] where is he")
         self.verdicts["[Agent] where is he"] = {"kind": "question"}
         self.replies["[Agent] where is he"] = "He is at home tonight."
         self.check = (False, "shares his schedule")
@@ -1163,11 +1173,11 @@ class TestStanding(MailCase):
 
     def test_an_older_always_rule_no_standing_rule_can_hold_keeps_working(self):
         self.baseline()
-        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'all', 3, 1)", (JORBIS,))
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'all', 3, 1)", (PEER,))
         self.go(mailbox.recover())
         self.assertEqual(standing.listing(), [])
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] everything")
-        self.verdicts["[Agent] everything"] = {"category": "albert", "important": True, "kind": "request",
+        self.inbox.add("home", 2, PEER, "[Agent] everything")
+        self.verdicts["[Agent] everything"] = {"category": "peer", "important": True, "kind": "request",
                                                "task": "Do it all", "task_kind": "all"}
         before = len(self.pings)
         with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=mock.Mock(text="Done.\n\nDiablo", error=""))):
@@ -1178,29 +1188,29 @@ class TestStanding(MailCase):
         self.assertEqual(len(self.pings), before)
 
     def test_a_revoked_rule_lets_the_always_offer_come_back(self):
-        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always, offered) VALUES (?, 'share-file', 3, 1, 3)", (JORBIS,))
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always, offered) VALUES (?, 'share-file', 3, 1, 3)", (PEER,))
         self.go(mailbox.recover())
-        self.assertTrue(mailbox.approved_always(JORBIS, "share-file"))
+        self.assertTrue(mailbox.approved_always(PEER, "share-file"))
         standing.revoke(standing.listing()[0]["id"])
-        self.assertFalse(mailbox.approved_always(JORBIS, "share-file"))
+        self.assertFalse(mailbox.approved_always(PEER, "share-file"))
 
     def test_older_always_rules_are_taken_over_once_and_stay_revoked(self):
-        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'share-file', 3, 1)", (JORBIS,))
+        mailbox.write("INSERT INTO rules (sender, task_kind, approved, always) VALUES (?, 'share-file', 3, 1)", (PEER,))
         self.go(mailbox.recover())
         rules = standing.listing()
-        self.assertEqual([(r["kind"], r["target"], r["detail"]) for r in rules], [("mail.task", JORBIS, "share-file")])
+        self.assertEqual([(r["kind"], r["target"], r["detail"]) for r in rules], [("mail.task", PEER, "share-file")])
         standing.revoke(rules[0]["id"])
         self.go(mailbox.recover())
         self.assertEqual(standing.listing(), [])
-        self.assertIsNone(mailbox.always_rule(JORBIS, "share-file"))
+        self.assertIsNone(mailbox.always_rule(PEER, "share-file"))
 
 
 class TestPanel(MailCase):
     def test_the_panel_shows_waiting_requests_with_buttons_and_important_mail(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "boss@example.com", "Deadline")
+        self.inbox.add("home", 2, "boss@example.com", "Deadline")
         self.verdicts["Deadline"] = {"category": "work", "important": True, "summary": "Report due tomorrow"}
-        self.inbox.add("gmail", 3, JORBIS, "[Agent] send the kit")
+        self.inbox.add("home", 3, PEER, "[Agent] send the kit")
         self.verdicts["[Agent] send the kit"] = {"kind": "request", "task": "Send the kit", "task_kind": "share-file"}
         self.poll()
         blocks = mail.panel({"id": "mail"})
@@ -1219,7 +1229,7 @@ class TestPanel(MailCase):
 
     def test_a_reply_that_waits_names_the_person_and_asks_in_plain_verbs(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "boss@example.com", "Deadline")
+        self.inbox.add("home", 2, "boss@example.com", "Deadline")
         self.verdicts["Deadline"] = {"category": "work", "important": False, "summary": "Report due tomorrow"}
         self.poll()
         mail_id = mailbox.recent(1)[0]["id"]
@@ -1233,7 +1243,7 @@ class TestPanel(MailCase):
 
     def test_every_waiting_request_is_listed_and_a_held_reply_only_offers_deny(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "boss@example.com", "Deadline")
+        self.inbox.add("home", 2, "boss@example.com", "Deadline")
         self.verdicts["Deadline"] = {"category": "work", "important": False, "summary": "Report due tomorrow"}
         self.poll()
         mail_id = mailbox.recent(1)[0]["id"]
@@ -1248,9 +1258,9 @@ class TestPanel(MailCase):
 
     def test_ordinary_mail_is_listed_under_recent(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "shop@example.com", "Your order")
+        self.inbox.add("home", 2, "shop@example.com", "Your order")
         self.verdicts["Your order"] = {"category": "shopping", "important": False, "summary": "Order shipped"}
-        self.inbox.add("gmail", 3, "boss@example.com", "Deadline")
+        self.inbox.add("home", 3, "boss@example.com", "Deadline")
         self.verdicts["Deadline"] = {"category": "work", "important": True, "summary": "Report due tomorrow"}
         self.poll()
         blocks = mail.panel({"id": "mail"})
@@ -1260,7 +1270,7 @@ class TestPanel(MailCase):
 
     def test_a_mail_row_carries_what_its_expanded_view_shows(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "boss@example.com", "Deadline")
+        self.inbox.add("home", 2, "boss@example.com", "Deadline")
         self.verdicts["Deadline"] = {"category": "work", "important": True, "summary": "Report due tomorrow"}
         self.poll()
         row = next(b for b in mail.panel({"id": "mail"}) if b.get("title") == "Important")["items"][0]
@@ -1273,14 +1283,14 @@ class TestPanel(MailCase):
         self.assertTrue(row["reply"].startswith("Draft a reply to "))
         self.assertIn('"Deadline"', row["reply"])
 
-    def test_jorbis_mail_stays_out_of_every_mail_block_and_the_important_count(self):
+    def test_peer_mail_stays_out_of_every_mail_block_and_the_important_count(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "boss@example.com", "Deadline")
+        self.inbox.add("home", 2, "boss@example.com", "Deadline")
         self.verdicts["Deadline"] = {"category": "work", "important": True, "summary": "Report due tomorrow"}
-        self.inbox.add("gmail", 3, JORBIS, "[Agent] big news")
-        self.verdicts["[Agent] big news"] = {"category": "albert", "important": True, "summary": "Jorbis has big news"}
-        self.inbox.add("gmail", 4, JORBIS.upper(), "[Agent] hello")
-        self.verdicts["[Agent] hello"] = {"category": "albert", "important": False, "summary": "Jorbis says hello"}
+        self.inbox.add("home", 3, PEER, "[Agent] big news")
+        self.verdicts["[Agent] big news"] = {"category": "peer", "important": True, "summary": "Robin has big news"}
+        self.inbox.add("home", 4, PEER.upper(), "[Agent] hello")
+        self.verdicts["[Agent] hello"] = {"category": "peer", "important": False, "summary": "Robin says hello"}
         self.poll()
         blocks = mail.panel({"id": "mail"})
         shown = [item["title"] for b in blocks if b.get("kind") == "list" for item in b["items"]]
@@ -1289,12 +1299,12 @@ class TestPanel(MailCase):
         self.assertEqual([(i["label"], i["value"]) for i in sorted_today["items"]], [("Work", 1)])
         self.assertEqual(mail.summary()["value"], "1")
         self.assertEqual(len(mailbox.recent(10)), 3)
-        self.assertEqual(len(mailbox.recent(10, exclude={JORBIS})), 1)
+        self.assertEqual(len(mailbox.recent(10, exclude={PEER})), 1)
 
-    def test_a_mailbox_with_only_jorbis_mail_looks_empty_in_the_mail_section(self):
+    def test_a_mailbox_with_only_peer_mail_looks_empty_in_the_mail_section(self):
         self.baseline()
-        self.inbox.add("gmail", 2, JORBIS, "[Agent] hello")
-        self.verdicts["[Agent] hello"] = {"category": "albert", "important": True, "summary": "Jorbis says hello"}
+        self.inbox.add("home", 2, PEER, "[Agent] hello")
+        self.verdicts["[Agent] hello"] = {"category": "peer", "important": True, "summary": "Robin says hello"}
         self.poll()
         blocks = mail.panel({"id": "mail"})
         self.assertEqual([b["kind"] for b in blocks], ["notice"])
@@ -1309,10 +1319,10 @@ class TestPanel(MailCase):
 
 
 
-class TestJorbisPanel(MailCase):
+class TestPeerPanel(MailCase):
     def request(self, uid, subject="[Agent] send the kit"):
-        self.inbox.add("gmail", uid, JORBIS, subject)
-        self.verdicts[subject] = {"category": "albert", "important": True, "kind": "request",
+        self.inbox.add("home", uid, PEER, subject)
+        self.verdicts[subject] = {"category": "peer", "important": True, "kind": "request",
                                   "task": "Send the design kit again", "task_kind": "Share File"}
         self.poll()
         return mailbox.query("SELECT * FROM approvals ORDER BY id DESC LIMIT 1")[0]
@@ -1324,7 +1334,7 @@ class TestJorbisPanel(MailCase):
         asks = blocks[0]
         self.assertEqual(asks["kind"], "asks")
         item = asks["items"][0]
-        self.assertEqual((item["title"], item["from"], item["status"]), ("Send the design kit again", "Jorbis", "asks"))
+        self.assertEqual((item["title"], item["from"], item["status"]), ("Send the design kit again", "Robin", "asks"))
         self.assertEqual([a["label"] for a in item["actions"]], ["Allow", "Deny"])
         self.assertEqual(item["actions"][0]["act"], {"module": "jorbis", "action": "approve", "args": {"id": row["id"]}})
         self.assertTrue(item["actions"][0]["primary"])
@@ -1338,7 +1348,7 @@ class TestJorbisPanel(MailCase):
 
     def test_the_protocol_tags_stay_out_of_every_topic(self):
         self.assertEqual(mailbox.topic("[Agent] Usage heads up"), "Usage heads up")
-        self.assertEqual(mailbox.topic("Re: [Agent] [For Albert] Hello"), "Hello")
+        self.assertEqual(mailbox.topic("Re: [Agent] [For Sam] Hello"), "Hello")
         self.assertEqual(mailbox.topic("[agent]"), "[agent]")
         self.assertEqual(mailbox.topic("Plain subject"), "Plain subject")
         self.assertEqual(mailbox.topic(None), "")

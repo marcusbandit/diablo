@@ -26,14 +26,13 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from . import events, localenv, settings
+from . import events, localenv, owner, settings
 
 log = logging.getLogger(__name__)
 
 STATE = Path.home() / ".local" / "state" / "diablo"
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 
 DEFAULTS = {
     "parcels.enabled": "1",
@@ -431,7 +430,7 @@ def record(carrier, value, shop="", state="shipped", detail="", source="mail", a
 
 
 async def on_mail(row, headers, body, verified, in_spam=False, now=None):
-    """A sorted mail from either inbox: record every parcel it names and tell Marcus about the ones that moved."""
+    """A sorted mail from any inbox: record every parcel it names and tell Marcus about the ones that moved."""
     if not on() or in_spam or row.get("category") in ("spam", "promotions", "newsletters"):
         return []
     if not verified and row.get("category") != "orders":
@@ -576,8 +575,8 @@ def shop_name(row):
 
 
 def when(ts, now=None):
-    moment = dt.datetime.fromtimestamp(ts, COPENHAGEN)
-    today = dt.datetime.fromtimestamp(now or time.time(), COPENHAGEN).date()
+    moment = dt.datetime.fromtimestamp(ts, ZONE)
+    today = dt.datetime.fromtimestamp(now or time.time(), ZONE).date()
     if moment.date() == today:
         return moment.strftime("%H:%M")
     return f"{moment.strftime('%a')} {moment.day} {moment.strftime('%b')}, {moment.strftime('%H:%M')}"

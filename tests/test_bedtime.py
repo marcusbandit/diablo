@@ -18,13 +18,13 @@ from hub.modules import phone
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-CPH = ZoneInfo("Europe/Copenhagen")
+ZONE = ZoneInfo("Europe/Berlin")
 CFG = {"enabled": True, "browsers": True, "after_min": 15, "again_min": 20, "poll_min": 3, "idle_min": 10,
        "never": "11:00-02:00", "lights_out": "03:15"}
 
 
 def at(day, hour, minute=0):
-    return dt.datetime(2026, 12, day, hour, minute, tzinfo=CPH)
+    return dt.datetime(2026, 12, day, hour, minute, tzinfo=ZONE)
 
 
 def ts(day, hour, minute=0):

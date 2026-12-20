@@ -289,7 +289,7 @@ class TestDictate(unittest.TestCase):
     def test_pieces_until_the_end_phrase_are_typed_once(self):
         from voice import timeline
 
-        pieces = iter(["Dear Albert,", "the build is green. Dictation done."])
+        pieces = iter(["Dear Sam,", "the build is green. Dictation done."])
         heard = ears.Heard(np.ones(16000, dtype=np.float32), True)
         typed = []
         with mock.patch.object(ears, "record", return_value=heard), \
@@ -302,7 +302,7 @@ class TestDictate(unittest.TestCase):
             settings = mock.Mock(get=mock.Mock(return_value={}))
             words = ears.dictate(None, settings, None, timeline.Timeline())
         self.assertEqual(words, "")
-        self.assertEqual(typed, ["Dear Albert, the build is green."])
+        self.assertEqual(typed, ["Dear Sam, the build is green."])
 
 
 class TestControlEndpoint(unittest.TestCase):
@@ -328,7 +328,7 @@ class TestQueueOrBeside(unittest.TestCase):
         sure = {"after": "separate", "after_confidence": 0.96}
         with mock.patch.object(brains.settings, "get", return_value=""):
             self.assertTrue(brains.runs_beside(sure, "Can you please open Spotify?"))
-            for line in ("Can you move that program to workspace 3?", "And book it.", "Reply to the one from Albert.",
+            for line in ("Can you move that program to workspace 3?", "And book it.", "Reply to the one from Sam.",
                          "Put the music one on workspace 2.", "Also restart it if it isn't."):
                 self.assertFalse(brains.runs_beside(sure, line), line)
             self.assertFalse(brains.runs_beside({"after": "separate", "after_confidence": 0.5}, "Open Spotify"))
@@ -510,13 +510,13 @@ class TestFeedbackAndReopen(unittest.TestCase):
         with mock.patch.object(commands, "HISTORY", commands.collections.deque(maxlen=30)), \
                 mock.patch.object(commands, "_save_history"):
             self.assertFalse(commands.reopen()[0])
-            commands.remember("close_window", "closed AniBeam", closed={
-                "class": "com.marcusrosado.AniBeam", "initial": "com.marcusrosado.AniBeam", "title": "Home",
+            commands.remember("close_window", "closed Anibeam", closed={
+                "class": "com.example.Anibeam", "initial": "com.example.Anibeam", "title": "Home",
                 "cmd": ["/usr/bin/anibeam"]})
-            with mock.patch.object(commands.apps, "find_app", return_value={"id": "anibeam.desktop", "name": "AniBeam"}), \
+            with mock.patch.object(commands.apps, "find_app", return_value={"id": "anibeam.desktop", "name": "Anibeam"}), \
                     mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")) as launch:
-                self.assertEqual(commands.reopen(), (True, "reopened AniBeam"))
-            launch.assert_called_once_with("AniBeam")
+                self.assertEqual(commands.reopen(), (True, "reopened Anibeam"))
+            launch.assert_called_once_with("Anibeam")
             self.assertFalse(commands.reopen()[0])
 
     def test_reopen_is_a_jev_choice_and_an_act(self):
@@ -615,7 +615,7 @@ class TestThreads(unittest.TestCase):
             {"title": "/code-review", "status": "idle", "link": "[x](t3-thread://v2/env1/def)", "parentThreadId": "abc"},
             {"title": "Done", "status": "completed", "link": "[Done](t3-thread://v2/env1/ghi)", "settled": True},
             {"title": "Plain", "status": "completed", "link": "https://app.t3.codes/threads/env2/jkl"}]}
-        rows = t3threads._voice_rows("banditbox", data)
+        rows = t3threads._voice_rows("deskbox", data)
         self.assertEqual([r["title"] for r in rows], ["Mine", "Plain"])
         self.assertEqual(rows[1]["open"], "t3code://threads/env2/jkl")
         self.assertEqual(rows[0]["open"], "t3code://threads/env1/abc")
@@ -890,7 +890,7 @@ class TestHeardOverMusic(unittest.TestCase):
 
     def test_a_spoken_turn_gives_jev_the_note(self):
         desktop = {**DESKTOP, "status": {"spotify": "paused"}}
-        origin = "spoken aloud at his desk on banditbox, transcribed by Whisper, the reply is spoken aloud"
+        origin = "spoken aloud at his desk on deskbox, transcribed by Whisper, the reply is spoken aloud"
         with mock.patch.object(brains, "backend", return_value="claude"), \
                 mock.patch.object(brains.lockguard, "for_turn", return_value=mock.Mock(line="", restricted=False)), \
                 mock.patch.object(brains.context, "recent", return_value=[]), \

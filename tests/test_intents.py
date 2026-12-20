@@ -41,7 +41,7 @@ class TestIntents(unittest.TestCase):
         self.check("stop listening for a moment", "deafen", named=False)
 
     def test_ordinary_speech_is_not_a_command(self):
-        for text in ("Diablo, what is the weather?", "Turn off the corner lamp.", "I was listening to music."):
+        for text in ("Diablo, what is the weather?", "Turn off the desk lamp.", "I was listening to music."):
             self.assertEqual(intents.match(text)[0], [], text)
 
 

@@ -5,8 +5,8 @@ Marcus asked on 2026-12-09: "Please tell me when I get a mail. Don't wait for me
 Every mail hub/mailbox.py sorts comes through arrived(). Noise stays quiet: spam, promotions,
 newsletters, job digests, his own mail, GitHub telling him about his own CI runs and pull requests,
 mail he already acknowledged (hub/mailack.py), mail from a sender a saved fact says to ignore, and
-mail that is hours old by the time it is read, as after a long downtime. Jorbis mail the hub answers
-itself is left to that path, and nothing here ever goes through mail_agent.
+mail that is hours old by the time it is read, as after a long downtime. Mail from the peer agent that the hub
+answers itself is left to that path, and nothing here ever goes through mail_agent.
 
 Only important mail is told (Marcus, 2026-12-10: "They need to be important!!"). A code mail always is. Any
 other mail whose summary says nothing is needed or it can be ignored is not told, unless it is a security alert
@@ -45,7 +45,7 @@ from . import mailack, settings
 log = logging.getLogger(__name__)
 
 NOISE = {"spam", "promotions", "newsletters"}
-MATTERS = {"albert", "personal", "school", "work", "money", "orders", "travel", "codes"}
+MATTERS = {"peer", "personal", "school", "work", "money", "orders", "travel", "codes"}
 MAX_AGE_S = 2 * 3600
 GATHER_S = 15
 GATHER_MAX_S = 60

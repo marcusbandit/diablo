@@ -14,9 +14,9 @@ from hub import brains, context, db, devices, route, server, standby
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 LAMPS_ON = [
-    {"id": "left", "name": "corner lamp", "on": True, "bri": 254},
-    {"id": "up", "name": "ceiling panel", "on": True, "bri": 254},
-    {"id": "right", "name": "wood lamp", "on": True, "bri": 254},
+    {"id": "left", "name": "desk lamp", "on": True, "bri": 254},
+    {"id": "up", "name": "ceiling light", "on": True, "bri": 254},
+    {"id": "right", "name": "floor lamp", "on": True, "bri": 254},
 ]
 DIM = {"tier": "fast", "tier_confidence": 0.95, "action": "dim", "action_confidence": 0.97,
        "target": "all", "target_confidence": 0.9, "amount": "normal", "color": "none", "color_confidence": 0.9,
@@ -88,7 +88,7 @@ class TestThenTheLights(Case):
         handed = self.sent[0]
         self.assertIn("not instructions", handed)
         self.assertIn('he said "Dim the lights."', handed)
-        self.assertIn("dimmed the corner lamp to 75%", handed.lower())
+        self.assertIn("dimmed the desk lamp to 75%", handed.lower())
         self.assertIn("voice", handed)
         self.assertTrue(handed.rstrip().endswith("Then the lights."))
         self.assertEqual(handed.count("Then the lights."), 1)
@@ -165,7 +165,7 @@ class TestRecap(Case):
 
     def test_a_turn_queued_behind_another_sees_its_answer_before_it_is_stored(self):
         db.add_message("telegram", "user", "dim the lights", {"voice": True})
-        context.answered("dim the lights", "Dimmed, sir.", "dimmed the corner lamp to 75%", "direct")
+        context.answered("dim the lights", "Dimmed, sir.", "dimmed the desk lamp to 75%", "direct")
         text = context.recap()
         self.assertIn('you said "Dimmed, sir."', text)
         self.assertNotIn("no answer", text)

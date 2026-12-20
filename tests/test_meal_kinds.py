@@ -543,7 +543,7 @@ class DayCase(StoreBase):
 
 
 def cph(day, hour, minute=0):
-    return dt.datetime(2026, 12, day, hour, minute, tzinfo=checkins.COPENHAGEN).timestamp()
+    return dt.datetime(2026, 12, day, hour, minute, tzinfo=checkins.ZONE).timestamp()
 
 
 class CreatineTickCase(StoreBase):

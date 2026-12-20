@@ -120,7 +120,7 @@ class ParseCase(unittest.TestCase):
 
 
 class NextTimeCase(Base):
-    EVENING = dt.datetime(2026, 12, 14, 23, 30, tzinfo=duereminders.COPENHAGEN).timestamp()
+    EVENING = dt.datetime(2026, 12, 14, 23, 30, tzinfo=duereminders.ZONE).timestamp()
     CLOSED = SAID + "\n\nI shall remind you again tomorrow."
 
     def words(self, later, said=CLOSED):
@@ -426,7 +426,7 @@ class ClearedCase(Base):
         self.assertEqual((found["answer"], found["state"]), ("cleared", "settled"))
 
 
-MORNING = dt.datetime(2030, 1, 7, 9, 0, tzinfo=duereminders.COPENHAGEN).timestamp()
+MORNING = dt.datetime(2030, 1, 7, 9, 0, tzinfo=duereminders.ZONE).timestamp()
 
 
 class SettledCase(Base):

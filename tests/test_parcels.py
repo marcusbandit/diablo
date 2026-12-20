@@ -129,7 +129,7 @@ class ParcelCase(MailCase):
         if event.get("kind") == "screen":
             self.screens.append(event)
 
-    def gls_mail(self, account="gmail", uid=2, number="029400000001", subject=GLS_SUBJECT, body=None):
+    def gls_mail(self, account="home", uid=2, number="029400000001", subject=GLS_SUBJECT, body=None):
         self.inbox.add(account, uid, GLS_SENDER, subject, body or GLS_BODY.replace("029400000001", number),
                        auth=passing("noreply@gls-group.eu"), msgid=f"<gls{account}{uid}@example.com>", extra="List-Unsubscribe: <https://gls.example/u>\n")
         self.verdicts[subject] = {"category": "orders", "summary": "A parcel is on its way"}
@@ -138,8 +138,8 @@ class ParcelCase(MailCase):
 class TestFromMail(ParcelCase):
     def test_a_shipping_mail_in_either_inbox_records_the_parcel_and_tells_marcus_once(self):
         self.baseline()
-        self.gls_mail("gmail", 2)
-        self.inbox.add("rosado", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT,
+        self.gls_mail("home", 2)
+        self.inbox.add("work", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT,
                        SHOP_BODY.replace("029400000002", "029400000001"), auth=passing("info@shop.example"))
         self.verdicts[SHOP_SUBJECT] = {"category": "orders", "summary": "Order shipped"}
         self.poll()
@@ -159,22 +159,22 @@ class TestFromMail(ParcelCase):
 
     def test_two_parcels_in_one_order_are_two_parcels(self):
         self.baseline()
-        self.gls_mail("gmail", 2, "029400000001")
-        self.gls_mail("gmail", 3, "029400000002")
+        self.gls_mail("home", 2, "029400000001")
+        self.gls_mail("home", 3, "029400000002")
         self.poll()
         self.assertEqual([r["number"] for r in parcels.query("SELECT number FROM parcels ORDER BY id")],
                          ["029400000001", "029400000002"])
 
     def test_mail_in_spam_or_promotions_never_makes_a_parcel(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT, SHOP_BODY, auth=passing("info@shop.example"))
+        self.inbox.add("home", 2, "Example Shop <info@shop.example>", SHOP_SUBJECT, SHOP_BODY, auth=passing("info@shop.example"))
         self.verdicts[SHOP_SUBJECT] = {"category": "promotions"}
         self.poll()
         self.assertEqual(parcels.query("SELECT * FROM parcels"), [])
 
     def test_a_parcel_mail_that_fails_never_breaks_the_mail(self):
         self.baseline()
-        self.gls_mail("gmail", 2)
+        self.gls_mail("home", 2)
         with mock.patch.object(parcels, "detect", side_effect=RuntimeError("bad regex")):
             self.poll()
         self.assertEqual(len(mailbox.recent()), 1)
@@ -328,9 +328,9 @@ class TestVoiceAndDesk(ParcelCase):
         self.assertEqual(len(parcels.recent(now=self.now)), 1)
         self.assertIn({"kind": "panel", "modules": ["mail", "parcels"]}, self.published)
 
-    def test_times_are_copenhagen_time(self):
+    def test_times_are_local_time(self):
         import datetime as dt
-        moment = dt.datetime(2026, 11, 30, 9, 30, tzinfo=parcels.COPENHAGEN).timestamp()
+        moment = dt.datetime(2026, 11, 30, 9, 30, tzinfo=parcels.ZONE).timestamp()
         self.assertEqual(parcels.when(moment, moment), "09:30")
 
     def test_a_parcel_he_is_done_with_never_comes_up_again(self):
@@ -343,7 +343,7 @@ class TestVoiceAndDesk(ParcelCase):
 class TestImportantMailOnTheDesk(ParcelCase):
     def test_important_mail_shows_beside_the_orb_and_seen_mail_does_not(self):
         self.baseline()
-        self.inbox.add("gmail", 2, "office@school.example", "Exam registration")
+        self.inbox.add("home", 2, "office@school.example", "Exam registration")
         self.verdicts["Exam registration"] = {"category": "school", "important": True, "summary": "Register for exams by Friday"}
         self.poll()
         card = self.screens[-1]["card"]

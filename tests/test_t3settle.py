@@ -15,7 +15,7 @@ import httpx
 from hub import brains, db, devices, events, lockguard, mcp_server, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
 
 REPO = "example/app"
-HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/marcusbandit/diablo"}}
+HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/example/diablo"}}
 APP = {"id": "p2", "title": "App", "repositoryIdentity": {"canonicalKey": "github.com/example/app"}}
 W = t3settle.WORDS
 HOUR = 3600

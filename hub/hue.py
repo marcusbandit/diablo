@@ -6,15 +6,43 @@ import time
 
 import httpx
 
-from . import settings
+from . import localenv, settings
 
 log = logging.getLogger("diablo.hue")
+GENERIC = {"lamp", "light", "bulb", "panel", "the"}
 
-TARGETS = {
-    "left": "left", "corner": "left", "corner lamp": "left", "the corner": "left",
-    "up": "up", "panel": "up", "ceiling": "up", "surimu": "up", "room": "up",
-    "right": "right", "wood": "right", "wood lamp": "right",
-}
+
+def _parse(raw):
+    names, aliases = {}, {}
+    for item in str(raw or "").split(","):
+        slot, _, rest = item.partition("=")
+        slot = slot.strip()
+        if not slot:
+            continue
+        words = [word.strip().lower() for word in rest.split("|") if word.strip()]
+        names[slot] = words[0] if words else slot
+        aliases[slot] = words[1:]
+    return names, aliases
+
+
+def _targets(names, aliases=None):
+    found = {slot: slot for slot in names}
+    for slot, name in names.items():
+        found.setdefault(name, slot)
+        found.setdefault(f"the {name}", slot)
+        words = [word for word in name.split() if word not in GENERIC]
+        if words:
+            found.setdefault(words[0], slot)
+            found.setdefault(f"the {words[0]}", slot)
+    for slot, extra in (aliases or {}).items():
+        for word in extra:
+            found.setdefault(word, slot)
+            found.setdefault(f"the {word}", slot)
+    return found
+
+
+NAMES, ALIASES = _parse(localenv.get("DIABLO_HUE_NAMES") or "left,up,right")
+TARGETS = _targets(NAMES, ALIASES)
 
 COLOR_NAMES = {
     "red": (255, 0, 0), "orange": (255, 128, 0), "yellow": (255, 200, 0),
@@ -69,7 +97,6 @@ def _mired(value, cap_min, cap_max):
     return max(cap_min, min(cap_max, round(1_000_000 / kelvin)))
 
 
-NAMES = {"left": "corner lamp", "up": "ceiling panel", "right": "wood lamp"}
 SETTLE_S = 1.5
 BRI_SLACK = 8
 UNREACHABLE = "not reachable, the bridge cannot switch it"
@@ -125,9 +152,9 @@ def _chosen(lamps, target):
         return list(lamps.items()), None
     chosen = []
     for word in wanted:
-        slot = TARGETS.get(word, word if word in NAMES else None)
-        if slot is None or slot not in lamps:
-            return None, f"unknown light {word}; known: corner lamp, ceiling panel, wood lamp"
+        slot = TARGETS.get(word, word)
+        if slot not in lamps:
+            return None, f"unknown light {word}; known: {', '.join(NAMES.get(slot, slot) for slot in lamps)}"
         if slot not in dict(chosen):
             chosen.append((slot, lamps[slot]))
     return chosen, None
@@ -360,7 +387,7 @@ def lamp_states():
     if not isinstance(every, dict):
         return []
     out = []
-    for slot in ("left", "up", "right"):
+    for slot in list(NAMES) + [slot for slot in lamps if slot not in NAMES]:
         info = every.get(str(lamps.get(slot)))
         if not isinstance(info, dict):
             continue

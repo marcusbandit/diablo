@@ -9,10 +9,10 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
 | His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx; SenseVoice small in coach mode, told the speech is Japanese where a question asks for it; all of it read again as a whole by diablo-stt |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |
-| gvoice dictation itself | in process on banditbox | the same, two copies |
-| Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on banditbox, or Groq when it is not up |
-| Wake word (voice/wake.py) | in process on banditbox | openWakeWord features and diablo.onnx, no transcript |
-| Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on banditbox, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
+| gvoice dictation itself | in process on the desktop box | the same, two copies |
+| Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on the desktop box, or Groq when it is not up |
+| Wake word (voice/wake.py) | in process on the desktop box | openWakeWord features and diablo.onnx, no transcript |
+| Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on the desktop box, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
 | Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | `transcription.phone.backends`, then the desk's order |
 | An answer in practice said to the phone (the same, and the practice page) | the hub, while he still talks and again at the end ("An answer said to a phone" below); Google's speech model on the phone, or Android's recognizer, shows the words live in the language the question expects | Whisper on the desk box, Whisper at Groq, then ElevenLabs |
 | Phone and desktop app screens | they send text | none |
@@ -234,14 +234,14 @@ turn a backend off by leaving its name out of `transcription.backends`, and its 
 `off`.
 
 A backend with health on is asked `GET <base_url>/health` first, 0.8 s timeout, answer cached for
-5 s, so a sleeping banditbox costs under a second. A request that fails on the network, times out, has its key refused or gets a 502 to 504 marks that
+5 s, so a sleeping desktop costs under a second. A request that fails on the network, times out, has its key refused or gets a 502 to 504 marks that
 backend down, and so does a second failure in a row of any other kind, so one bad clip does not.
 The wait starts at 5 s and doubles with every failure in a row, up to 5 minutes, and a served
 request resets it, per backend and URL. An empty transcript lets the next backend try the clip, and
 empty comes back only when every backend heard nothing. Each request logs one line,
 `stt served by local (large-v3-turbo) in 0.32s`, naming the model the server says it ran, with what was skipped. `GET /v1/health` names the
 active backend and `GET /v1/stt` (token) gives the detail, both from the cached health, refreshed
-in the background so neither waits on a sleeping banditbox; `healthy` is null until the first
+in the background so neither waits on a sleeping desktop; `healthy` is null until the first
 check. The POST connects within 2 s, so a box that fell asleep inside the cache window is skipped
 quickly.
 
@@ -282,10 +282,10 @@ The desk ears hear through gvoice, which has its own vocabulary in the dictation
 (`~/Projects/voice`), in the same line form. A place name it gets wrong goes there and in
 `hearing.txt`.
 
-A new tier, such as a smaller model on nemurenai, is settings only: add its name to
+A new tier, such as a smaller model on the standby box, is settings only: add its name to
 `transcription.backends` and set its keys.
 
-## diablo-stt on banditbox
+## diablo-stt on the desktop box
 
 voice/stt_server.py, run by deploy/diablo-stt.service from .venv-stt. OpenAI compatible
 `POST /v1/audio/transcriptions`, `POST /v1/read` (bare 16 kHz samples, with the prompt in `X-Prompt`, so no log of the address holds it, for the live words) and `GET /v1/health` on the tailnet address, port 8757, behind
@@ -305,8 +305,8 @@ Install or update: `deploy/stt-install.sh`.
 
 ## Ears on another box
 
-A laptop runs the same diablo-ears as banditbox, with `stt_via = "hub"` and the hub's machine token in
+A laptop runs the same diablo-ears as the desktop box, with `stt_via = "hub"` and the hub's machine token in
 ~/.config/diablo/config.toml. The wake word, the recording, the reply and any desktop act stay on that
-box; only the clip goes to the hub, which hands it to diablo-stt on banditbox the way it does a voice
-note, so a sleeping banditbox costs a Groq call, not a failed turn. The turn names the box (`host`),
+box; only the clip goes to the hub, which hands it to diablo-stt on the desktop box the way it does a voice
+note, so a sleeping desktop costs a Groq call, not a failed turn. The turn names the box (`host`),
 so the brain knows where he was heard and the lock guard checks that box's screen.

@@ -256,7 +256,7 @@ it, or he goes quiet.
 Measured on 2026-12-12 with made up speech played into the real ears code in real time, with the real
 speech to text and voice: from the end of his answer to the first sound 0.8 to 1.2 s for an answer
 settled here, 3.3 to 4.0 s for one a small model judged. It was about 7.9 s for every answer before. With the tutor (2026-12-14) the
-hub's part, on the Pi with lines of a real session, is 0.05 to 0.15 s for a plain right answer, as before, and 1.0 to 1.9 s for
+hub's part, on a Raspberry Pi hub with lines of a real session, is 0.05 to 0.15 s for a plain right answer, as before, and 1.0 to 1.9 s for
 any other line, where that model took 0.7 to 5.9 s. Without the tutor Jev judges it now, and Opus when he is not sure.
 
 ## Plain commands, no model
@@ -278,7 +278,7 @@ light change, tries once more on a lamp that did not take (off, wrong brightness
 the lamp's gamut tolerance, wrong temperature, unreachable) and then says which lamp failed.
 "Boot my PC" (English or Danish, or Jev's `boot_pc` on a short line naming the machine) runs on
 the hub with no model: nothing is sent when the desktop already answers a tailnet ping, else the
-Pi sends wake-on-LAN (`hub/boot.py`, `DIABLO_DESKTOP_HOST` and `DIABLO_WOL_MAC` in local.env) and
+hub sends wake-on-LAN (`hub/boot.py`, `DIABLO_DESKTOP_HOST` and `DIABLO_WOL_MAC` in local.env) and
 pings for `boot.timeout_s` (120 s), then says in the app whether it came up. Measured on 24 lines against the live Jev: about 0.25 to 0.3 s a
 decision, with no wrong action. Unsure lines ("show me T3 Code", "close it") went to Claude.
 
@@ -554,7 +554,7 @@ aloud or asks plain general knowledge, nothing is said, no beat plays in its pla
 hears (`intro_state` `silent`). When Jev is not sure of the subject the line names none; when he is not sure of the kind, slow or
 off, there is no line and the beat plays. Lines rotate, so the same one does not come twice in a row, and now and then
 the opening word is a Japanese one he has learned (hub/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
-middle, and a quarter came too late (#790). `python -m evals.intro` on the Pi scores the choice on invented lines.
+middle, and a quarter came too late (#790). `python -m evals.intro` on the hub scores the choice on invented lines.
 
 No intro is written for a line said while another answer is on its way: the ears would not say it in a
 burst, and the main brain would be told he heard it. Once the main brain's message goes out without one, an intro
@@ -753,7 +753,7 @@ song the print abstains, so nothing changes there.
 
 ## He never answers the speakers
 
-The mic hears the room, and banditbox has no echo canceller, so `voice/speakers.py` listens
+The mic hears the room, and the desktop box has no echo canceller, so `voice/speakers.py` listens
 to the default sink's monitor, the exact audio going out, through `parec`.
 
 - A second wake detector runs on that audio. A mic wake within 1.5 s of the speakers
