@@ -191,7 +191,7 @@ async def run():
 # stale list is used as it is while a fresh one is fetched behind it.
 VOICE_TTL_S = 30
 VOICE_MAX = 12
-# A host that is off (kangaeru often is) must not hold the list: about 0.1 to 0.4 s is normal.
+# A host that is off (a laptop often is) must not hold the list: about 0.1 to 0.4 s is normal.
 VOICE_HOST_S = 2.5
 VOICE_LINK = re.compile(r"\((t3-thread://[^)]+)\)")
 _voice = {"at": 0.0, "rows": [], "busy": False}

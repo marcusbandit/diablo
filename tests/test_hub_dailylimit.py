@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, claudeusage, dailylimit, db, settings, spendwatch, usage
 
-ZONE = ZoneInfo("Europe/Copenhagen")
+ZONE = ZoneInfo("Europe/Berlin")
 
 
 def at(month, day, hour=5, minute=0):

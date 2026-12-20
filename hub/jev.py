@@ -3,7 +3,7 @@ import threading
 
 import httpx
 
-from . import settings, usage
+from . import hue, settings, usage
 
 # One kept-open connection for every Jev call: a fresh one per call cost about 80 ms of
 # handshake (median 274 ms against 195 ms kept, 8 calls each, 2026-11-11).
@@ -158,9 +158,8 @@ ACTION_CRITERIA = {
 }
 TARGET_CRITERIA = {
     "all": "all the lights, or the room as a whole",
-    "corner lamp": "the corner lamp, the left lamp",
-    "ceiling panel": "the ceiling panel, the top light, the room light",
-    "wood lamp": "the wood lamp, the right lamp",
+    **{name: ", ".join([f"the {word}" for word in (name, *hue.ALIASES.get(slot, ()))]
+                       + ([f"the {slot} lamp"] if slot != name else [])) for slot, name in hue.NAMES.items()},
     "last": "it, that, the one just used: the lamp in the most recent event",
 }
 AMOUNT_CRITERIA = {
@@ -179,7 +178,7 @@ WORK_CRITERIA = {
 COLOR_CRITERIA = {name: name for name in ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "magenta", "white")}
 COLOR_CRITERIA["none"] = "no color named"
 
-# Voice from banditbox carries the desktop as it was at the wake, so jev can pick a plain
+# Voice from the desktop carries the desktop as it was at the wake, so jev can pick a plain
 # desktop command in the same call and the ears run it there, with no model in between.
 DESKTOP_CRITERIA = {
     "none": "anything else: a question, the lights, several things at once, or more than one plain desktop command",
@@ -242,7 +241,7 @@ PLAYERS_MAX = 8
 
 
 def desktop_questions(desktop):
-    """The extra jev questions for a line spoken at banditbox: the command and its target.
+    """The extra jev questions for a line spoken at the desktop: the command and its target.
 
     desktop is what the ears saw at the wake: {"windows": [{address, class, title,
     workspace, focused}], "players": [names]}. Window choices are w1, w2, ... in order.

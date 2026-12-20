@@ -147,10 +147,10 @@ def test_a_boot_that_cannot_send_is_a_failure_the_ears_speak(monkeypatch):
 
 
 LAMPS = [
-    {"id": "left", "name": "corner lamp", "on": True, "bri": 254, "reachable": True,
+    {"id": "left", "name": "desk lamp", "on": True, "bri": 254, "reachable": True,
      "caps": {"color": True, "ct": [2000, 6500]}, "xy": [0.3227, 0.329], "ct": 4000,
      "gamut": [[0.6915, 0.3083], [0.17, 0.7], [0.1532, 0.0475]]},
-    {"id": "right", "name": "wood lamp", "on": True, "bri": 254, "reachable": True,
+    {"id": "right", "name": "floor lamp", "on": True, "bri": 254, "reachable": True,
      "caps": {"color": False, "ct": [2200, 6500]}, "ct": 4000},
 ]
 
@@ -165,18 +165,18 @@ def lamps(**changes):
 def test_light_problems_reads_each_lamp_against_what_was_asked():
     assert brains.light_problems([("all", "on", {})], lamps()) == ([], [])
     problems, retry = brains.light_problems([("all", "off", {})], lamps(left={"on": False}))
-    assert problems == ["the wood lamp did not turn off"] and retry == [("right", "off", {})]
+    assert problems == ["the floor lamp did not turn off"] and retry == [("right", "off", {})]
     problems, _ = brains.light_problems([("left", "on", {"brightness": 50})], lamps())
-    assert problems == ["the corner lamp is at 100%, not 50%"]
+    assert problems == ["the desk lamp is at 100%, not 50%"]
     assert brains.light_problems([("left", "on", {"brightness": 50})], lamps(left={"bri": 128}))[0] == []
     problems, _ = brains.light_problems([("all", "on", {})], lamps(right={"reachable": False}))
-    assert problems == ["the wood lamp is not reachable"]
+    assert problems == ["the floor lamp is not reachable"]
 
 
 def test_a_colour_is_checked_within_the_lamps_gamut_and_skipped_without_colour():
     assert brains.light_problems([("left", "on", {"color": "white"})], lamps())[0] == []
     problems, _ = brains.light_problems([("left", "on", {"color": "red"})], lamps())
-    assert problems == ["the corner lamp did not take the colour"]
+    assert problems == ["the desk lamp did not take the colour"]
     assert brains.light_problems([("left", "on", {"color": "red"})], lamps(left={"xy": [0.6915, 0.3083]}))[0] == []
     assert brains.light_problems([("right", "on", {"color": "red"})], lamps())[0] == []
 
@@ -184,7 +184,7 @@ def test_a_colour_is_checked_within_the_lamps_gamut_and_skipped_without_colour()
 def test_a_temperature_is_checked_after_the_lamps_own_range():
     assert brains.light_problems([("right", "on", {"temperature": 2000})], lamps(right={"ct": 2200}))[0] == []
     problems, _ = brains.light_problems([("right", "on", {"temperature": 2600})], lamps())
-    assert problems == ["the wood lamp is at 4000 K, not 2600 K"]
+    assert problems == ["the floor lamp is at 4000 K, not 2600 K"]
 
 
 def test_checked_lights_retries_once_then_reports_what_still_failed(monkeypatch):
@@ -198,7 +198,7 @@ def test_checked_lights_retries_once_then_reports_what_still_failed(monkeypatch)
     stuck = lamps(right={"reachable": False}, left={"on": False})
     monkeypatch.setattr(brains, "lamps_now", lambda age=3.0: stuck)
     result, problems = brains.checked_lights([("all", "off", {})])
-    assert problems == ["the wood lamp is not reachable"] and sent == [("off", "all"), ("off", "right")]
+    assert problems == ["the floor lamp is not reachable"] and sent == [("off", "all"), ("off", "right")]
 
 
 def test_run_direct_says_plainly_when_a_light_did_not_take(monkeypatch):
@@ -208,7 +208,7 @@ def test_run_direct_says_plainly_when_a_light_did_not_take(monkeypatch):
     decision.direct = {"kind": "hue", "action": "lights_on", "target": "all", "amount": "normal", "color": "none"}
     turn = asyncio.run(brains.run_direct("main", "lights on", decision))
     assert turn.backend == brains.DIRECT_FAILED
-    assert turn.text == "That did not take, sir: the corner lamp is not reachable; the wood lamp is not reachable."
+    assert turn.text == "That did not take, sir: the desk lamp is not reachable; the floor lamp is not reachable."
 
 
 class Desk:
@@ -304,7 +304,7 @@ def test_a_partly_failed_change_names_what_did_change(monkeypatch):
     decision = route.Decision(subject="home_control", tier="fast", reason="", path=[])
     decision.direct = {"kind": "hue", "action": "lights_on", "target": "all", "amount": "normal", "color": "none"}
     turn = asyncio.run(brains.run_direct("main", "lights on", decision))
-    assert turn.text == "Turned all lights on, except: the wood lamp is not reachable, sir."
+    assert turn.text == "Turned all lights on, except: the floor lamp is not reachable, sir."
 
 
 def test_a_second_boot_while_one_is_waking_sends_nothing(monkeypatch):

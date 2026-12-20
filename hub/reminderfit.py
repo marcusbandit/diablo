@@ -75,7 +75,7 @@ SENTENCE_RE = re.compile(r"[^.!?]+[.!?]*")
 
 VIDEO_TITLE_RE = re.compile(r"youtube|twitch|netflix|crunchyroll|disney\+|prime video|vimeo|jellyfin|plex|hbo max", re.I)
 VIDEO_CLASSES = re.compile(r"^(?:mpv|vlc|celluloid|haruna|io\.github\.celluloid_player\.celluloid|org\.jellyfin\.\w+|"
-                           r"com\.marcusrosado\.anibeam(?:\.dev)?|anibeam|totem|smplayer|freetube)$", re.I)
+                           r"(?:[\w-]+\.)*anibeam(?:\.dev)?|totem|smplayer|freetube)$", re.I)
 GAME_CLASSES = re.compile(r"^(?:steam_app_\d+|gamescope|.*\.exe|minecraft.*|retroarch|dolphin-emu|pcsx2.*|rpcs3|yuzu|ryujinx)$", re.I)
 VIDEO_APPS = re.compile(r"youtube|netflix|twitch|crunchyroll|disney|primevideo|vimeo|jellyfin|plex|\bmx\b|vlc|mpv", re.I)
 

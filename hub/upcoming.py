@@ -35,11 +35,11 @@ import time
 import urllib.request
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import localenv, proactive, settings
+from . import localenv, owner, proactive, settings
 
 logger = logging.getLogger(__name__)
 
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 FEED_KEY = "DIABLO_CALENDAR_ICS"
 FEED_S = 900
 ROWS_S = 120
@@ -80,7 +80,7 @@ def clip(text, limit=TITLE_MOST):
 def item(at, title, source, once=True, day=None, repeats=None):
     """One planned thing. at is an aware datetime, or None for one that takes its whole day. once is false for
     a repeating reminder, which is routine; a repeating calendar event is a plan and only says it repeats."""
-    return {"at": at, "day": day or (at.astimezone(COPENHAGEN).date() if at else None), "title": clip(title),
+    return {"at": at, "day": day or (at.astimezone(ZONE).date() if at else None), "title": clip(title),
             "source": source, "once": once, "repeats": (not once) if repeats is None else repeats}
 
 
@@ -108,7 +108,7 @@ def from_calendar(entries):
         title = f"{kind}: {entry.get('title')}" if kind != "event" else entry.get("title")
         clock = re.fullmatch(r"(\d{2}):(\d{2})", str(entry.get("at") or ""))
         if clock:
-            at = dt.datetime(day.year, day.month, day.day, int(clock[1]), int(clock[2]), tzinfo=COPENHAGEN)
+            at = dt.datetime(day.year, day.month, day.day, int(clock[1]), int(clock[2]), tzinfo=ZONE)
             out.append(item(at, title, "calendar"))
             continue
         try:
@@ -145,9 +145,9 @@ def ics_time(params, value):
     if value.endswith("Z"):
         return moment.replace(tzinfo=dt.timezone.utc), None
     try:
-        zone = ZoneInfo(params["TZID"]) if params.get("TZID") else COPENHAGEN
+        zone = ZoneInfo(params["TZID"]) if params.get("TZID") else ZONE
     except (ZoneInfoNotFoundError, ValueError):
-        zone = COPENHAGEN
+        zone = ZONE
     return moment.replace(tzinfo=zone), None
 
 
@@ -214,7 +214,7 @@ def occurrences(event, last_day):
     until = None
     if rule.get("UNTIL"):
         until_at, until_day = ics_time({}, rule["UNTIL"])
-        until = until_day or until_at.astimezone(at.tzinfo if at is not None else COPENHAGEN).date()
+        until = until_day or until_at.astimezone(at.tzinfo if at is not None else ZONE).date()
     out, made, step = [], 0, 0
     while step < STEPS_MOST:
         if rule["FREQ"] == "DAILY":
@@ -236,8 +236,8 @@ def occurrences(event, last_day):
 def expand(events, now, horizon):
     """(items, whether every event could be read) for the window from now. A repeating event gives each of
     its occurrences, less its exceptions and the ones moved by another event of the same uid."""
-    first_day = dt.datetime.fromtimestamp(now, COPENHAGEN).date() - dt.timedelta(days=1)
-    last_day = dt.datetime.fromtimestamp(now + horizon, COPENHAGEN).date() + dt.timedelta(days=1)
+    first_day = dt.datetime.fromtimestamp(now, ZONE).date() - dt.timedelta(days=1)
+    last_day = dt.datetime.fromtimestamp(now + horizon, ZONE).date() + dt.timedelta(days=1)
     moved = {}
     for event in events:
         if event["moved"] is not None and event["uid"]:
@@ -401,8 +401,8 @@ def gather(now=None, rows=None, entries=None, google=False):
     """(items, what could not be read, as UNREAD keys). rows and entries stand in for the reminders and the
     calendar; google=False reads the feed, else it is the feed's (items, whole) or None for none."""
     now = time.time() if now is None else now
-    today = dt.datetime.fromtimestamp(now, COPENHAGEN).date()
-    last = dt.datetime.fromtimestamp(now + horizon_s(), COPENHAGEN).date()
+    today = dt.datetime.fromtimestamp(now, ZONE).date()
+    last = dt.datetime.fromtimestamp(now + horizon_s(), ZONE).date()
     found, unread = [], []
     try:
         rows = _reminder_rows() if rows is None else rows
@@ -438,7 +438,7 @@ def choose(found, now):
     end = start + dt.timedelta(seconds=horizon_s())
     timed = sorted((f for f in found if f["at"] is not None and start < f["at"] <= end), key=lambda f: f["at"])
     timed = [f for i, f in enumerate(timed) if f["once"] or i == 0]
-    today, last = start.astimezone(COPENHAGEN).date(), end.astimezone(COPENHAGEN).date()
+    today, last = start.astimezone(ZONE).date(), end.astimezone(ZONE).date()
     whole = [f for f in found if f["at"] is None and f["day"] <= last and f.get("last", f["day"]) >= today]
     seen, out = set(), []
     for f in timed + sorted(whole, key=lambda f: f["day"]):
@@ -450,7 +450,7 @@ def choose(found, now):
 
 
 def day_word(day, now):
-    today = dt.datetime.fromtimestamp(now, COPENHAGEN).date()
+    today = dt.datetime.fromtimestamp(now, ZONE).date()
     if day == today:
         return "today"
     if day == today + dt.timedelta(days=1):
@@ -468,11 +468,11 @@ def until_words(seconds):
 
 def described(found, now):
     if found["at"] is None:
-        shown = max(found["day"], dt.datetime.fromtimestamp(now, COPENHAGEN).date())
+        shown = max(found["day"], dt.datetime.fromtimestamp(now, ZONE).date())
         last = found.get("last", found["day"])
         span = f" until {last.isoformat()}" if last > shown else ""
         return f"{day_word(shown, now)} all day{span}: {found['title']} ({found['source']})"
-    local = found["at"].astimezone(COPENHAGEN)
+    local = found["at"].astimezone(ZONE)
     repeats = ", repeating" if found.get("repeats") else ""
     return (f"{day_word(local.date(), now)} {local:%H:%M}, in {until_words(found['at'].timestamp() - now)}: "
             f"{found['title']} ({found['source']}{repeats})")
@@ -480,7 +480,7 @@ def described(found, now):
 
 def line(found, unread, now):
     hours = int(round(horizon_s() / 3600))
-    head = f"[upcoming in the next {hours} h, Copenhagen time"
+    head = f"[upcoming in the next {hours} h, local time"
     tail = "".join(" " + UNREAD[key] for key in unread)
     if not found:
         return f"{head}: {'nothing found' if unread else 'nothing planned'}.{tail}]"
@@ -545,7 +545,7 @@ def sleep_words(now=None, **sources):
         return None
     if found is None:
         return "" if known else None
-    local = found["at"].astimezone(COPENHAGEN)
+    local = found["at"].astimezone(ZONE)
     if day_word(local.date(), now) == "tomorrow":
         when = "tomorrow"
     else:

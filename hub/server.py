@@ -26,7 +26,7 @@ from . import voicebook
 from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
-from . import confirmwords, cues
+from . import confirmwords, cues, fleet
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -121,7 +121,7 @@ class ChatIn(BaseModel):
     # the intro line, one {"say": ...} for each sentence of the final answer, {"step": ...} each
     # time a tool starts, then {"done": <the usual reply>} or {"error": ...} at the end.
     stream: bool = False
-    # The box whose ears heard a spoken turn; banditbox when left out.
+    # The box whose ears heard a spoken turn; the desktop when left out.
     # On any other line, the short hostname of the computer the client runs on: only shown, never
     # read by the lock guard.
     host: str = ""
@@ -592,8 +592,8 @@ def voice_host(caller, host):
 
 @app.post("/v1/stt")
 async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
-    """A clip from ears on another box, transcribed the way voice notes are: diablo-stt on banditbox
-    first, Groq when it is not up. The body is the audio itself, a wav unless X-Filename says otherwise.
+    """A clip from ears on another box, transcribed the way voice notes are: diablo-stt on the desktop
+    box first, Groq when it is not up. The body is the audio itself, a wav unless X-Filename says otherwise.
     X-Stt-Skip lists backends to try last, local when the desk's own Whisper just failed. X-Stt-For
     names the caller, phone, whose own transcription.<caller>.backends order applies when set.
 
@@ -1056,7 +1056,7 @@ async def chat_lines(body, caller):
 
 
 async def may_answer(question, origin):
-    """Whether an answer from this origin counts: a locked banditbox only answers harmless questions."""
+    """Whether an answer from this origin counts: a locked desktop only answers harmless questions."""
     if question.get("harmless"):
         return True
     guard = await asyncio.to_thread(lockguard.for_turn, origin)
@@ -2052,7 +2052,7 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
         raise HTTPException(status_code=409, detail="he answers this one in his own words, in the chat")
     source = body.source.strip() or "fleet"
     if (found["state"] == "pending" or parked) and not await may_answer(found, devices.origin_for(caller, source)):
-        raise HTTPException(status_code=423, detail="banditbox is locked: unlock it to answer this, or answer from your phone or Telegram")
+        raise HTTPException(status_code=423, detail=f"{fleet.by_role('desktop') or 'the desktop'} is locked: unlock it to answer this, or answer from your phone or Telegram")
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
     choices = [found["approval"]["approve"]] if body.always and not body.choices else body.choices

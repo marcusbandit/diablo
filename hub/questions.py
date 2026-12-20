@@ -47,7 +47,7 @@ import secrets
 import shlex
 import time
 
-from . import db, events, personas, settings, standing
+from . import db, events, fleet, mailbox, personas, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -1340,7 +1340,7 @@ ASK_TOOL = {
             "recommended": {"type": "integer", "description": "the number of the option you would pick, from 1"},
             "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
             "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
-            "harmless": {"type": "boolean", "description": "true only when every option is safe to take from a locked banditbox, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
+            "harmless": {"type": "boolean", "description": f"true only when every option is safe to take from a locked {fleet.by_role('desktop') or 'desktop'}, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
             "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"},
             "approval": {
                 "type": "object",
@@ -1358,7 +1358,8 @@ ASK_TOOL = {
                     "fields": {
                         "type": "array",
                         "maxItems": FIELDS_MAX,
-                        "description": "what will be done, label and value: From (gmail or rosado), To, Subject for a mail; Repo, Pull request, Title for a merge",
+                        "description": (f"what will be done, label and value: From ({' or '.join(mailbox.ACCOUNT_NAMES) or 'his account'}), "
+                                        "To, Subject for a mail; Repo, Pull request, Title for a merge"),
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},
                     },

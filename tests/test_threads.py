@@ -88,7 +88,7 @@ class TestPick(Case):
         self.assertEqual(self.pick("then the lights", self.lights).attach, [self.lights])
 
     def test_jev_can_start_a_thread(self):
-        result = self.pick("what is the weather in Copenhagen", threads.NEW_STRAND)
+        result = self.pick("what is the weather in Berlin", threads.NEW_STRAND)
         self.assertEqual((len(result.attach), result.source), (1, "jev"))
         self.assertNotIn(result.attach[0], (self.ttml, self.lights, self.shell))
         self.assertIn("weather", db.get_thread(result.attach[0])["title"].lower())
@@ -119,7 +119,7 @@ class TestPick(Case):
         self.assertEqual(result.attach, [self.ttml])
 
     def test_t3_threads_and_plain_about_are_not_commands(self):
-        for line in ("start a new thread on banditbox to fix the login bug", "tell me about the new project",
+        for line in ("start a new thread on deskbox to fix the login bug", "tell me about the new project",
                      "I was thinking about the whole thing", "launch another thread for the docs"):
             self.assertIsNone(threads.command(line), line)
         self.assertEqual(threads.command("Diablo, new chat about the bus app")[0], "new")
@@ -205,7 +205,7 @@ class TestAssemble(Case):
     def test_minimal_turns_get_only_the_state(self):
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
         result = threads.Pick(relevant=[self.lights], attach=[self.lights], minimal=True, source="jev")
-        text = threads.assemble(result, said="lights on", lamps_line="Room now: corner lamp off.")
+        text = threads.assemble(result, said="lights on", lamps_line="Room now: desk lamp off.")
         self.assertIn("Room now", text)
         self.assertNotIn("Off, sir", text)
 

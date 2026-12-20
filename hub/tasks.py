@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events, questions
+from . import db, events, localenv, questions
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,8 @@ MOST = 50
 STEP_CHARS = 120
 RESULT_CHARS = 200
 TITLE_CHARS = 120
-SELF_REPO = "github.com/marcusbandit/diablo"
+SELF_SLUG = localenv.get("DIABLO_REPO").strip().lower()
+SELF_REPO = f"github.com/{SELF_SLUG}" if SELF_SLUG else ""
 QUEUED = {"queued", "pending", "requested"}
 REWATCH_S = 300
 REWATCH_GRACE_S = 120
@@ -459,7 +460,7 @@ def kind_of_project(project):
     project = project or {}
     repo = str(((project.get("repositoryIdentity") or {}).get("canonicalKey")) or "").lower()
     root = str(project.get("workspaceRoot") or "").rstrip("/")
-    if repo == SELF_REPO or repo.endswith("/marcusbandit/diablo"):
+    if SELF_SLUG and (repo == SELF_REPO or repo.endswith(f"/{SELF_SLUG}")):
         return "self_improvement"
     if not repo and root.rsplit("/", 1)[-1] == "diablo":
         return "self_improvement"

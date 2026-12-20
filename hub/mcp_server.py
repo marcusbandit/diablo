@@ -239,7 +239,7 @@ EXTRA = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "environment": {"type": "string", "description": "the T3 environment, like nemurenai or banditbox"},
+                "environment": {"type": "string", "description": f"the T3 environment, like {' or '.join(fleet.t3_hosts()[:2]) or 'the name of a T3 box'}"},
                 "thread_id": {"type": "string"},
                 "title": {"type": "string", "description": "a few words naming the work, shown on its task card"},
                 "kind": {"type": "string", "enum": list(tasks.KINDS), "description": "self_improvement for work on yourself (the diablo repo, or anything you started for yourself), partner for his other projects or anything he asked for. Leave it out to decide from the thread's project"},

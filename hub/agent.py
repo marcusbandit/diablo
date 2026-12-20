@@ -11,6 +11,8 @@ from .modules import purchase
 
 logger = logging.getLogger(__name__)
 
+DESKTOP = fleet.by_role("desktop")
+HERE = socket.gethostname()
 SYSTEM_PROMPT = (
     "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, "
     "serving Marcus as your lord. Refined, courteous, unhurried, quietly delighted to be of "
@@ -23,13 +25,13 @@ SYSTEM_PROMPT = (
     "that voice speaks (a multiplier like 1.0 or 1.2), set_voice changes its Cartesia voice id. When "
     "Marcus asks the system to speak slower or faster, change it here and confirm in character. "
     "Marcus can reach you from his phone through the hub while the desktop is off, and you can wake "
-    "the desktop, banditbox, with fleet_power. "
+    f"the desktop{f', {DESKTOP},' if DESKTOP else ''} with fleet_power. "
     "You are the harness yourself: act with your own tools, never hand a simple order to another "
     "agent. Lights, device actions, facts, statuses, file edits, shell commands: do them yourself "
     "right now with hue_light, fleet_run, run_shell and the frontend tools. A device action, like "
     "opening a terminal or an app, goes to the machine Marcus is at, which the message tells you; "
-    "that is banditbox unless he says otherwise, and the command needs the display set, for example "
-    "DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for banditbox. "
+    f"that is {DESKTOP or 'his desktop'} unless he says otherwise, and the command needs the display set, for example "
+    f"DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for {DESKTOP or 'the desktop'}. "
     "Only substantial programming work, meaning writing or changing real code across files, may go "
     "to a worker with start_task, and only when doing it yourself would take many rounds. Never "
     "route a one-step action through a worker. "
@@ -163,7 +165,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "run_shell",
-            "description": "Run a shell command on this machine, diablo-pi, and return its output.",
+            "description": f"Run a shell command on this machine, {HERE}, and return its output.",
             "parameters": {
                 "type": "object",
                 "properties": {"command": {"type": "string"}},
@@ -175,7 +177,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "start_task",
-            "description": "Hand real work to Raphael on banditbox: he coordinates worker agents with tools in the "
+            "description": f"Hand real work to Raphael on {DESKTOP or 'the desktop'}: he coordinates worker agents with tools in the "
             "background and the report reaches this chat when it finishes. Use for programming, "
             "research and anything multi-step. Returns immediately.",
             "parameters": {
@@ -294,7 +296,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "hue_light",
-            "description": "Control the Philips Hue lights in Marcus's room. action is on, off or toggle; target is corner lamp, ceiling panel, wood lamp or all. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
+            "description": f"Control the Philips Hue lights in Marcus's room. action is on, off or toggle; target is {' or '.join(filter(None, (', '.join(hue.NAMES.values()), 'all')))}. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -441,7 +443,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_fetch",
-            "description": "Copy a file from a fleet machine to diablo-pi, the machine this agent runs on",
+            "description": f"Copy a file from a fleet machine to {HERE}, the machine this agent runs on",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -457,7 +459,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_put",
-            "description": "Copy a file on diablo-pi, the machine this agent runs on, to a fleet machine",
+            "description": f"Copy a file on {HERE}, the machine this agent runs on, to a fleet machine",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -523,7 +525,8 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fleet_power",
-            "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh. banditbox is his desktop.",
+            "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh."
+            + (f" {DESKTOP} is his desktop." if DESKTOP else ""),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -550,7 +553,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "place": {"type": "string", "description": "optional city, region or country, like Quebec, Tokyo or Copenhagen"},
+                    "place": {"type": "string", "description": "optional city, region or country, like Quebec, Tokyo or Lisbon"},
                 },
             },
         },
@@ -568,7 +571,7 @@ TOOLS = [
                     "state": {"type": "string", "enum": ["queued", "working", "waiting", "done", "failed"]},
                     "step": {"type": "string", "description": "the current step in one short line"},
                     "result": {"type": "string", "description": "the outcome in one line, mostly for partner work"},
-                    "machine": {"type": "string", "description": "where it runs, like nemurenai or banditbox"},
+                    "machine": {"type": "string", "description": f"where it runs, like {' or '.join(host for host in (fleet.work_host(), DESKTOP) if host) or 'the name of a machine'}"},
                     "pr": {"type": "string", "description": "a pull request url"},
                     "issue": {"type": "string", "description": "an issue url"},
                     "thread": {"type": "string", "description": "a link that opens the work"},

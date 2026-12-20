@@ -13,16 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, db, personas, settings, upcoming
 
-CPH = ZoneInfo("Europe/Copenhagen")
+ZONE = ZoneInfo("Europe/Berlin")
 FEED = "https://calendar.example.com/private.ics"
 
 
 def ts(day, hour, minute=0):
-    return dt.datetime(2026, 12, day, hour, minute, tzinfo=CPH).timestamp()
+    return dt.datetime(2026, 12, day, hour, minute, tzinfo=ZONE).timestamp()
 
 
 def utc(day, hour, minute=0):
-    return dt.datetime(2026, 12, day, hour, minute, tzinfo=CPH).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.datetime(2026, 12, day, hour, minute, tzinfo=ZONE).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def reminder(text, day, hour, minute=0, recurrence="none", kind="remind", status="active"):
@@ -45,10 +45,10 @@ ROWS = [
     reminder("Water the plants", 21, 9, 0),
 ]
 ICS = ics(
-    ["DTSTART;TZID=Europe/Copenhagen:20261219T130000", "SUMMARY:Dentist\\, Example Street 12"],
+    ["DTSTART;TZID=Europe/Berlin:20261219T130000", "SUMMARY:Dentist\\, Example Street 12"],
     ["DTSTART:20261219T150000Z", "SUMMARY:Coffee with Alex Exa", " mple"],
-    ["UID:lecture", "DTSTART;TZID=Europe/Copenhagen:20261205T100000", "RRULE:FREQ=WEEKLY;BYDAY=SA", "SUMMARY:Lecture"],
-    ["DTSTART;TZID=Europe/Copenhagen:20261219T110000", "STATUS:CANCELLED", "SUMMARY:Cancelled lunch"],
+    ["UID:lecture", "DTSTART;TZID=Europe/Berlin:20261205T100000", "RRULE:FREQ=WEEKLY;BYDAY=SA", "SUMMARY:Lecture"],
+    ["DTSTART;TZID=Europe/Berlin:20261219T110000", "STATUS:CANCELLED", "SUMMARY:Cancelled lunch"],
     ["DTSTART;VALUE=DATE:20261217", "DTEND;VALUE=DATE:20261224", "SUMMARY:Holiday"],
 )
 
@@ -82,7 +82,7 @@ class SourcesCase(Base):
             {"kind": "event", "title": "Bad", "day": "soon", "at": "", "until": ""},
         ])
         self.assertEqual(found[0]["title"], "exam: Algorithms")
-        self.assertEqual(found[0]["at"], dt.datetime(2026, 12, 19, 14, 0, tzinfo=CPH))
+        self.assertEqual(found[0]["at"], dt.datetime(2026, 12, 19, 14, 0, tzinfo=ZONE))
         self.assertIsNone(found[1]["at"])
         self.assertEqual(found[1]["last"], dt.date(2026, 12, 20))
         self.assertEqual(len(found), 2)
@@ -95,31 +95,31 @@ class SourcesCase(Base):
         self.assertIn("Coffee with Alex Example", titles)
         self.assertNotIn("Cancelled lunch", titles)
         lecture = [f for f in found if f["title"] == "Lecture"]
-        self.assertEqual([f["at"] for f in lecture], [dt.datetime(2026, 12, 19, 10, 0, tzinfo=CPH)])
+        self.assertEqual([f["at"] for f in lecture], [dt.datetime(2026, 12, 19, 10, 0, tzinfo=ZONE)])
         self.assertTrue(lecture[0]["once"] and lecture[0]["repeats"])
         coffee = next(f for f in found if f["title"].startswith("Coffee"))
-        self.assertEqual(coffee["at"].astimezone(CPH).hour, 16)
+        self.assertEqual(coffee["at"].astimezone(ZONE).hour, 16)
         holiday = next(f for f in found if f["title"] == "Holiday")
         self.assertEqual((holiday["day"], holiday["last"]), (dt.date(2026, 12, 17), dt.date(2026, 12, 23)))
 
     def test_repeats_honour_exceptions_moves_intervals_and_ends(self):
         text = ics(
-            ["UID:standup", "DTSTART;TZID=Europe/Copenhagen:20261201T090000", "RRULE:FREQ=DAILY",
-             "EXDATE;TZID=Europe/Copenhagen:20261219T090000", "SUMMARY:Standup"],
-            ["UID:gym", "DTSTART;TZID=Europe/Copenhagen:20261201T070000", "RRULE:FREQ=DAILY", "SUMMARY:Gym"],
-            ["UID:gym", "RECURRENCE-ID;TZID=Europe/Copenhagen:20261219T070000",
-             "DTSTART;TZID=Europe/Copenhagen:20261219T120000", "SUMMARY:Gym"],
-            ["UID:club", "DTSTART;TZID=Europe/Copenhagen:20261205T180000", "RRULE:FREQ=WEEKLY;INTERVAL=2", "SUMMARY:Club"],
-            ["UID:old", "DTSTART;TZID=Europe/Copenhagen:20261201T080000", "RRULE:FREQ=DAILY;UNTIL=20261210T000000Z",
+            ["UID:standup", "DTSTART;TZID=Europe/Berlin:20261201T090000", "RRULE:FREQ=DAILY",
+             "EXDATE;TZID=Europe/Berlin:20261219T090000", "SUMMARY:Standup"],
+            ["UID:gym", "DTSTART;TZID=Europe/Berlin:20261201T070000", "RRULE:FREQ=DAILY", "SUMMARY:Gym"],
+            ["UID:gym", "RECURRENCE-ID;TZID=Europe/Berlin:20261219T070000",
+             "DTSTART;TZID=Europe/Berlin:20261219T120000", "SUMMARY:Gym"],
+            ["UID:club", "DTSTART;TZID=Europe/Berlin:20261205T180000", "RRULE:FREQ=WEEKLY;INTERVAL=2", "SUMMARY:Club"],
+            ["UID:old", "DTSTART;TZID=Europe/Berlin:20261201T080000", "RRULE:FREQ=DAILY;UNTIL=20261210T000000Z",
              "SUMMARY:Old course"],
-            ["UID:few", "DTSTART;TZID=Europe/Copenhagen:20261216T080000", "RRULE:FREQ=DAILY;COUNT=3", "SUMMARY:Short course"],
+            ["UID:few", "DTSTART;TZID=Europe/Berlin:20261216T080000", "RRULE:FREQ=DAILY;COUNT=3", "SUMMARY:Short course"],
         )
         found, whole = google(text)
         self.assertTrue(whole)
         window = [f for f in upcoming.choose(found, NIGHT)]
-        names = [(f["title"], f["at"].astimezone(CPH).strftime("%d %H:%M")) for f in window]
+        names = [(f["title"], f["at"].astimezone(ZONE).strftime("%d %H:%M")) for f in window]
         self.assertNotIn(("Standup", "19 09:00"), names)
-        later = [(f["title"], f["at"].astimezone(CPH).strftime("%d %H:%M")) for f in upcoming.choose(found, ts(19, 12, 0))]
+        later = [(f["title"], f["at"].astimezone(ZONE).strftime("%d %H:%M")) for f in upcoming.choose(found, ts(19, 12, 0))]
         self.assertIn(("Standup", "20 09:00"), later)
         self.assertNotIn(("Gym", "19 07:00"), names)
         self.assertIn(("Gym", "19 12:00"), names)
@@ -128,7 +128,7 @@ class SourcesCase(Base):
         self.assertNotIn("Short course", [n for n, _ in names])
 
     def test_a_rule_it_cannot_expand_says_so(self):
-        found, whole = google(ics(["DTSTART;TZID=Europe/Copenhagen:20261119T080000", "RRULE:FREQ=MONTHLY", "SUMMARY:Rent"]))
+        found, whole = google(ics(["DTSTART;TZID=Europe/Berlin:20261119T080000", "RRULE:FREQ=MONTHLY", "SUMMARY:Rent"]))
         self.assertFalse(whole)
         self.assertEqual(found, [])
 
@@ -252,7 +252,7 @@ class LineCase(Base):
 
     def test_the_morning_call_is_on_the_line_at_night(self):
         line = self.note()
-        self.assertTrue(line.startswith("[upcoming in the next 24 h, Copenhagen time: "), line)
+        self.assertTrue(line.startswith("[upcoming in the next 24 h, local time: "), line)
         self.assertIn("today 08:15, in 5 h 45 min: Call the bank about the card. Have the papers ready. (reminder)", line)
         self.assertTrue(line.endswith("His Google Calendar is not read here.]"), line)
 
@@ -283,12 +283,12 @@ class LineCase(Base):
         self.assertIn("tomorrow 08:15, in 10 h 15 min: Call the bank", line)
 
     def test_nothing_planned_says_so(self):
-        self.assertEqual(self.note(rows=[], google=([], True)), "[upcoming in the next 24 h, Copenhagen time: nothing planned.]")
+        self.assertEqual(self.note(rows=[], google=([], True)), "[upcoming in the next 24 h, local time: nothing planned.]")
 
     def test_an_unread_source_is_never_a_free_morning(self):
         with mock.patch.object(upcoming, "_reminder_rows", return_value=None):
             line = upcoming.note(NIGHT, entries=[], google=([], True))
-        self.assertEqual(line, "[upcoming in the next 24 h, Copenhagen time: nothing found. His reminders could not be read.]")
+        self.assertEqual(line, "[upcoming in the next 24 h, local time: nothing found. His reminders could not be read.]")
         with mock.patch.object(upcoming, "_calendar_rows", side_effect=RuntimeError("db gone")):
             line = upcoming.note(NIGHT, rows=[], google=([], True))
         self.assertIn("His Diablo calendar could not be read.", line)

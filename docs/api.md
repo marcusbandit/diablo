@@ -1,11 +1,11 @@
 # The hub API for apps
 
-Every face of Diablo talks to the hub on diablo-pi over this API: the phone app today, a desktop
+Every face of Diablo talks to the always-on hub over this API: the phone app today, a desktop
 app later. Nothing in it is phone specific. A new client needs a token, the calls below and a
 renderer for the block kinds at the end.
 
-Base URL: `http://diablo-pi:8755` on the tailnet (the Pi's Tailscale address, `DIABLO_HUB_URL` in local.env). The standby hub on nemurenai answers the same
-API when the Pi is down; see docs/standby.md.
+Base URL: `http://hubbox:8755` on the tailnet (the hub box's Tailscale address, `DIABLO_HUB_URL` in local.env). The standby hub answers the same
+API when the main hub is down; see docs/standby.md.
 
 ## Auth
 
@@ -43,7 +43,7 @@ A watch pairs with no typing, by one of two paths:
   and ten are made an hour across all callers; past either the ask answers 429 with the reason.
   Requests live in the hub's memory, so a restart loses them and a tap on a lost one says so.
   Telegram does not get these questions; the phone, web and desktop apps do. A standby hub
-  refuses the ask with 503, as it does `POST /v1/pair`, so a watch pairs only with the Pi.
+  refuses the ask with 503, as it does `POST /v1/pair`, so a watch pairs only with the main hub.
 
 ## Health
 
@@ -59,7 +59,7 @@ thread in hub/load.py samples /proc every 10 s and the request copies that sampl
 `{"at", "level", "why", "role", "up_s", "sampled", "lag_ms", "threads", "hub", "box"}`. `level` is
 `calm`, `busy` or `overloaded` and `why` names what tipped it (`cpu_pressure`, `load_per_core`,
 `memory`, `memory_pressure`, `io_pressure`, `swap_rate`, `lag_ms`, `turns`); the marks are
-`load.BUSY` and `load.OVERLOADED`, measured on the Pi. `hub` holds `turns`, `sessions` (warm
+`load.BUSY` and `load.OVERLOADED`, measured on the hub's box. `hub` holds `turns`, `sessions` (warm
 claude sessions), `subagents` (turns in a Task or Agent step), `watched_threads`, what the hub
 started (`processes`, `memory_mb`, `claude`, `mcp`), `box_processes` and `restarts` (`day`,
 `last_at`, `last_reason`). `box` holds `cores`, `load`, the pressure figures, memory and swap in MB
@@ -121,9 +121,9 @@ The journal shows each split as `speech in N runs: ...`, with the text of every 
 reply's language.
 
 Spoken turns carry `host` in `POST /v1/chat` and `POST /v1/voice/control`, the box whose ears heard
-them. Left out or `banditbox`, the origin stays his desk; any other box is named in the origin, and the
+them. Left out or the desktop box, the origin stays his desk; any other box is named in the origin, and the
 lock guard asks that box whether its screen is locked. `POST /v1/ears/report` carries `host` too:
-banditbox's ears fill the slot the restart check always read, ears elsewhere count only while their
+the desktop's ears fill the slot the restart check always read, ears elsewhere count only while their
 last report is under a minute old.
 
 `POST /v1/voice/sum-up` turns a reply too long to read aloud, over 1700 characters for both the desk's
@@ -308,7 +308,7 @@ focused}], "players": [...]}`. Jev then also decides whether the line is one pla
 makes anyway. When it is sure enough (`route.desktop_threshold` 0.8 to close a window, a tab or press enter,
 `route.desktop_light_threshold` 0.6 for the rest), no model runs and the reply carries
 `"act": {"kind": "desktop", "action", "did", ...}` with `window`, `workspace` or `player` as the
-action needs. The ears run it on banditbox. Anything else goes on to Claude as before.
+action needs. The ears run it on the desktop box. Anything else goes on to Claude as before.
 
 "New thread", "new thread in Anibeam" and the like, spoken or typed, never reach a model
 (hub/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
@@ -635,7 +635,7 @@ Diablo asks Marcus a question with choices through the `ask_user` tool, the way 
 a `header` of a few words, the `question`, two to four `options` (`label`, `description`), the
 option he `recommended` (an index from 0, or null), whether more than one may be picked (`multi`),
 whether Marcus may answer in his own words (`allow_text`), and whether it is `harmless` enough to
-answer from a locked banditbox. The hub keeps it with an `id` (`q` and eight hex digits).
+answer from a locked desktop. The hub keeps it with an `id` (`q` and eight hex digits).
 
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
@@ -651,7 +651,7 @@ to date, so a client that fetches the message later sees the current state.
   and thread with the line `[answer to question <id>: <label>]`, then answers like `POST /v1/chat`.
   404 for an unknown id, 409 when it is already answered, cancelled or superseded, 410 when it
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
-  only options count, 423 when it comes from a locked banditbox and the question is not harmless.
+  only options count, 423 when it comes from a locked desktop and the question is not harmless.
   A failed turn puts the question back to pending.
 - A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
   minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
@@ -837,7 +837,7 @@ The standby hub does not mirror them and refuses uploads while it serves.
 
 ## Scheduled tasks
 
-`POST /v1/scheduled {"text", "client_id"}` is for the reminder service on the Pi: it runs `text` as
+`POST /v1/scheduled {"text", "client_id"}` is for the reminder service on the main hub: it runs `text` as
 a brain turn in the main conversation in the background and delivers the result to the app (see
 Messages he sends on his own). Each `client_id` runs once; a repeat answers
 `{"ok": true, "queued": false}`.
@@ -889,8 +889,8 @@ offer, and the chat answer names the persona that asked (`persona`), Milim for m
 `GET /v1/creatine?days=30` answers `{"answers": [{"day", "at", "answer", "reminder"}]}`, oldest first:
 every answer to the daily creatine question, `answer` being `yes`, `no`, `unanswered` (the card expired or was replaced) or `withdrawn` (it was taken back before he answered: he said something else while it was open, or dismissed it; with `source` `meal`, the logged entry that had ticked the day was taken off), and `reminder`
 true for the answer to the reminder after a no. A `yes` the check found on its own, before asking, carries
-`source`: `meal` when a meal logged that day names creatine, `said` when he told either persona. `day` is the asking day, which starts at 04:00 in
-Copenhagen, like the meal log.
+`source`: `meal` when a meal logged that day names creatine, `said` when he told either persona. `day` is the asking day, which starts at 04:00 his
+time, like the meal log.
 
 ## Restarting himself
 
@@ -898,7 +898,7 @@ Copenhagen, like the meal log.
 `{"safe", "reasons": [...], "threads": [...], "restarting", "dry_run"}`. Both calls here need the hub token, not a paired device's. `reason` is needed unless `dry_run`. `reasons` is empty when safe.
 Unsafe means any of: a turn running in another conversation or a second message waiting in `conv`,
 the ears neither asleep, untrained nor off (listening, thinking, speaking, waking, training), no ears
-report in the last 60 s while they were not off and banditbox's T3 still answers (a banditbox that is down has no ears to disturb), an approval pending, held or running, a watched T3
+report in the last 60 s while they were not off and the desktop's T3 still answers (a desktop that is down has no ears to disturb), an approval pending, held or running, a watched T3
 thread waiting on an approval or question, a restart less than `restart.min_interval_s` ago (default
 300), `restart.allowed` set to off, or a hub that does not run under systemd. `threads` lists every
 watched T3 thread with its `status`, `running` or `waiting on an approval or question`; the running
@@ -923,14 +923,14 @@ packages back when it does not), keeps the live
 `hub/` and `web/` as `*.bak-<stamp>` (newest 5) and swaps the new ones in. Then it asks for a restart
 with the reason `merged on main: <commit title>`, so the turn after the restart names the PR. A
 failure leaves the running code alone and tells Marcus once per commit; a failed download is tried
-again next time. The Pi's venv has neither uv nor pip, so there a requirements change is refused:
+again next time. On a hub whose venv has neither uv nor pip, a requirements change is refused:
 install the packages into ~/diablo-hub/venv by hand, then run `deploy/ship-hub.sh`. A restart that
 gets cancelled after the swap (he started speaking) is asked for again until it happens. The standby follows the
 primary's `/v1/health` `revision` the same way while it is not serving, and restarts without asking.
 `autoship.enabled` off stops both; `DIABLO_AUTOSHIP=0` keeps it from starting. Each step is appended
 to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until the next merge.
 
-`POST /v1/ears/report {"state", "detail"}` is how the ears on banditbox tell the hub their state
+`POST /v1/ears/report {"state", "detail"}` is how the ears on the desktop box tell the hub their state
 (`asleep`, `waking`, `listening`, `thinking`, `speaking`, `untrained`, `training`, `off`), every 15 s and
 on each change, and `off` when they stop. The answer carries `guests`, whether guest mode is on, which
 stops the ears keeping near misses (docs/ears.md, "Near misses, judged by him").
@@ -1151,7 +1151,7 @@ The hub keeps the latest report per day for 60 days (the `activity` table) and a
 `GET /v1/activity` answers `{"report": {..., "received"} | null, "eaten_kcal", "meals"}`. The brain
 reads it through `health_status` (burned, steps, exercise, freshness, eaten minus burned), and
 `meal_status` adds a burned line while today's report is in. The standby refuses the write, so the
-phone sends it to the Pi.
+phone sends it to the main hub.
 
 `POST /v1/health/records` (device token) takes every other Health Connect record the phone reads:
 `{"records": [{kind, id, start, end, off?, origin?, ...fields}], "deleted": [id, ...], "kinds": [...]}`.
@@ -1295,7 +1295,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   `state` is `thinking` when the brain takes it, `doing` for each tool step, then `done` (with
   the reply's `id`) or `failed`. A `doing` event carries `step`, the step as the brain wrote it
   (`hue_light: desk lamp`), and `tool`, the same in a word or two (`lights`, `mail`,
-  `T3 on nemurenai`, `ssh diablo-pi`). `source` says where the message came from. A client
+  `T3 on sparebox`, `ssh hubbox`). `source` says where the message came from. A client
   that only wants the reply can keep waiting for `message`.
 - `live_words`: what he is saying at his desk right now, word by word, for a screen to show as his own
   growing message. `{"kind": "live_words", "id", "text", "persona", "section", "state", "ttl_s",
@@ -1323,7 +1323,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.
   `persona` is whose turn it is, `diablo` or `milim`.
   `words` is what it is doing in a word or two (`thinking`, `searching the web`,
-  `launching on banditbox`). `GET /v1/busy` returns the same snapshot for a client that just
+  `launching on deskbox`). `GET /v1/busy` returns the same snapshot for a client that just
   connected. A turn older than 30 minutes is left out, so nothing reads as busy forever. The orb
   beside the cursor (presence/busy.py) follows this.
 
@@ -1380,7 +1380,7 @@ entry per service, in this order: `claude`, `openrouter`, `fireworks`, `groq`, `
 
 Claude reports no daily window, so the hub works one out from the weekly one (hub/dailylimit.py), the
 way banditshell's AI limits widget does. Each day gets a seventh of the week and turns over at 05:00
-Copenhagen time. What a day leaves unused is there the next day, and what it overruns is taken from
+his time. What a day leaves unused is there the next day, and what it overruns is taken from
 the days after. `used` is the percent of today's share that is gone, `overuse` how many days' shares
 it is over by, and `resets_at` the next 05:00. It counts from the provider's whole percent, the figure
 the widget sees. There is no daily limit while the weekly reading or its reset time is missing.
@@ -1474,7 +1474,7 @@ ones waiting on Marcus at the top. `{"threads": [...], "now": <hub time>}`, each
 
 | field | what |
 | --- | --- |
-| `id`, `env` | the thread id, and the machine it runs on (`nemurenai`, `banditbox`, `diablo-pi`, `kangaeru`) |
+| `id`, `env` | the thread id, and the machine it runs on (`sparebox`, `deskbox`, `hubbox`, `lapbox`) |
 | `title` | the thread's title in T3 |
 | `state` | `working`, `waiting` (an approval or a question for Marcus), `finished`, `failed`, `stopped`, or `unknown` when it has never been read. A thread T3 calls waiting while it waits on a background job it awaits or on a child thread, with no request for Marcus, is `working` |
 | `pending` | how many requests wait on Marcus |
@@ -1515,7 +1515,7 @@ it from GitHub once, keeps only the newest on disk under `~/.local/state/diablo/
 and answers 404 for any tag but the newest, so no phone is ever handed an older build. A release
 check starts that fetch in the background. A phone that asks while the APK is still coming from
 GitHub shares that one fetch and is sent the bytes as they land, with the full `Content-Length`,
-instead of waiting for the whole file: the fetch takes about 20 s on the Pi and the phone's download
+instead of waiting for the whole file: the fetch takes about 20 s on a Raspberry Pi hub and the phone's download
 gives up after 10 s without a byte (#349).
 
 ## Wake models
@@ -1548,7 +1548,7 @@ deleted.
 | `id` | the T3 thread id, or `task-<hex>` for a card made with `update_task`. It can hold colons |
 | `title` | a few words naming the work |
 | `kind` | `self_improvement` (work on Diablo himself, the diablo repo) or `partner` (Marcus's other projects, or anything he asked for) |
-| `machine` | where it runs: `banditbox`, `nemurenai`, `diablo-pi`, `kangaeru`, or empty |
+| `machine` | where it runs: `deskbox`, `sparebox`, `hubbox`, `lapbox`, or empty |
 | `state` | `queued`, `working`, `waiting` (an approval or a question for Marcus), `done` or `failed`. A stopped T3 run is `done` with the step `Stopped` |
 | `step` | the current step in one line of at most 120 characters, or empty |
 | `started_at`, `finished_at` | unix times; `finished_at` is null until `done` or `failed` |
@@ -1690,7 +1690,7 @@ it does not know, so adding a kind never breaks an older client.
 | `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about |
 | `places` | `title?, origin?: {lat, lon, label?}, places: [{name, lat?, lon?, address?, kind_label?, note?, price?, hours?, url?, maps_url, distance_m?, walk_min?}]` | where to go, drawn as one map with a card per place, tied together (hub/places.py). The brain gives `name` and, for a pin, `lat` and `lon`; `note` is one line on why it fits, `price` a rough cost, `hours` how long it is open, `url` the place's own https page. `origin` is where he is or where he asked about: the map draws a you are here pin and the hub fills `distance_m` and `walk_min` (a walk at 80 m a minute with a quarter added for corners). The hub always adds `maps_url`, a Google Maps search link (name and address, else coordinates, else name). At most 12 places, a place without a name is dropped, and an object with none left is refused. Older objects with only `name, lat, lon, address, kind_label` still draw, the clients making the link themselves. Clients draw numbered pins on dark map tiles and a card per place, a carousel under the map when narrow and a list beside it when wide; Telegram gets the same as one text message with a link per place (`hub/places.py text_html`) |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
-| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in Copenhagen time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
+| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |

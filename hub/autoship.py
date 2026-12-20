@@ -1,6 +1,6 @@
 """A merged PR reaches the running hub by itself.
 
-The primary hub (diablo-pi) asks GitHub every few minutes for the head of main. When that commit
+The primary hub asks GitHub every few minutes for the head of main. When that commit
 changes hub/ or web/ against the REVISION it runs, it waits until restart_self would call a restart
 safe, fetches the commit's tarball and the web app CI built from it (.github/workflows/web.yml,
 since web/ in the tree is React source), installs a changed requirements.txt, checks that the new hub

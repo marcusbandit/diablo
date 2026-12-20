@@ -142,14 +142,14 @@ class TestOrdering(SttCase):
         self.assertEqual(stt.transcribe(b"ogg", "voice.ogg")[0], "from groq")
 
     def test_a_third_tier_needs_only_settings(self):
-        middle = self.fake("from nemurenai")
-        settings.set_setting("transcription.backends", "local,nemurenai,cloud")
-        settings.set_setting("transcription.nemurenai.base_url", middle.url)
-        settings.set_setting("transcription.nemurenai.model", "small")
-        settings.set_setting("transcription.nemurenai.api_key", "k")
-        settings.set_setting("transcription.nemurenai.health", "on")
+        middle = self.fake("from sparebox")
+        settings.set_setting("transcription.backends", "local,sparebox,cloud")
+        settings.set_setting("transcription.sparebox.base_url", middle.url)
+        settings.set_setting("transcription.sparebox.model", "small")
+        settings.set_setting("transcription.sparebox.api_key", "k")
+        settings.set_setting("transcription.sparebox.health", "on")
         self.local.health_status = 503
-        self.assertEqual(stt.transcribe(b"ogg", "voice.ogg")[0], "from nemurenai")
+        self.assertEqual(stt.transcribe(b"ogg", "voice.ogg")[0], "from sparebox")
 
     def test_nothing_set_up(self):
         settings.set_setting("transcription.local.api_key", "")
@@ -261,7 +261,7 @@ class TestFallback(SttCase):
         self.assertLess(time.monotonic() - start, 1.5)
 
     def test_a_malformed_url_falls_back(self):
-        settings.set_setting("transcription.local.base_url", "http://banditbox:875x/v1")
+        settings.set_setting("transcription.local.base_url", "http://deskbox:875x/v1")
         self.assertEqual(stt.transcribe(b"ogg", "voice.ogg")[0], "from groq")
         settings.set_setting("transcription.local.health", "off")
         self.assertEqual(stt.transcribe(b"ogg", "voice.ogg")[0], "from groq")

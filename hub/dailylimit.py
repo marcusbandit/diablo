@@ -1,16 +1,17 @@
 """Claude's daily limit, worked out from its weekly window.
 
 Claude reports no daily window, so each day gets an equal share of the week and turns over at 05:00
-Copenhagen time. What a day leaves unused is there the next day, and what it overruns is taken from
+his time. What a day leaves unused is there the next day, and what it overruns is taken from
 the days after. The rule and its rounding are those of banditshell's AI limits widget
 (`dailyWindowFromWeekly` in its services/agent-limits.js), so both show the same number.
 """
 
 import datetime
 import math
-from zoneinfo import ZoneInfo
 
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+from . import owner
+
+ZONE = owner.zone()
 TURNS_AT = 5
 DAY_S = 86400
 WEEK_MINUTES = 7 * 24 * 60
@@ -23,9 +24,9 @@ def whole(value):
 
 def next_reset(now):
     """The next 05:00 after `now`, as unix time."""
-    day = datetime.datetime.fromtimestamp(now, COPENHAGEN).date()
+    day = datetime.datetime.fromtimestamp(now, ZONE).date()
     for date in (day, day + datetime.timedelta(days=1)):
-        reset = datetime.datetime.combine(date, datetime.time(TURNS_AT), COPENHAGEN).timestamp()
+        reset = datetime.datetime.combine(date, datetime.time(TURNS_AT), ZONE).timestamp()
         if reset > now:
             break
     return reset

@@ -64,14 +64,12 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
-from . import bedtime, proactive, settings
+from . import bedtime, owner, proactive, settings
 
 logger = logging.getLogger(__name__)
 
 STATE = Path(os.environ.get("DIABLO_WAKE_STATE") or Path.home() / ".local" / "state" / "diablo" / "wake.json")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 ASLEEP, AWAKE, AWAY, UNKNOWN = "asleep", "awake", "away", "unknown"
 TICK_S = 60
 AFTER_CAP_S = 2 * 3600
@@ -364,7 +362,7 @@ def opened(answer):
 
 def alarm_moment(now):
     """The minute the soft alarm rings: at least a minute ahead, so the phone never sets it for tomorrow."""
-    return dt.datetime.fromtimestamp(now + 120, COPENHAGEN).replace(second=0, microsecond=0)
+    return dt.datetime.fromtimestamp(now + 120, ZONE).replace(second=0, microsecond=0)
 
 
 def alarm_spec(now):
@@ -420,7 +418,7 @@ class Loop:
         known = self.reminders(now)
         wake = _clock(cfg["time"]) or known["wake"] or DEFAULT_WAKE
         lights_out = known["lights_out"] or _clock(settings.get("bedtime.lights_out"))
-        return span(dt.datetime.fromtimestamp(now, COPENHAGEN), wake, cfg, lights_out), known["wake_id"]
+        return span(dt.datetime.fromtimestamp(now, ZONE), wake, cfg, lights_out), known["wake_id"]
 
     def state(self):
         with self.lock:
@@ -539,7 +537,7 @@ class Loop:
         if step in ("on_own", "woken"):
             woke = look["onset"] or now
             morning.update(done=True, woke_at=woke, on_own=step == "on_own")
-            logger.info("wake: he is up at %s, %s", dt.datetime.fromtimestamp(woke, COPENHAGEN).strftime("%H:%M"),
+            logger.info("wake: he is up at %s, %s", dt.datetime.fromtimestamp(woke, ZONE).strftime("%H:%M"),
                         "on his own" if step == "on_own" else "after the wake routine")
             self.last = "up on his own" if step == "on_own" else "woken"
             return

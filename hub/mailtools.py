@@ -1,10 +1,10 @@
-"""Marcus's mail for the brain: search both accounts, read one mail, send or answer one, all through Himalaya.
+"""Marcus's mail for the brain: search all his accounts, read one mail, send or answer one, all through Himalaya.
 
 The mail_search, mail_read and mail_send tools of hub/modules/mail.py, built on hub/mailbox.py. The
 claude.ai Gmail connector reaches only one of his accounts, so the hub's sessions leave it out
 (footprint.CONNECTORS_LEFT_OUT), and hook_entry() refuses it when it still shows up, with a pointer here.
 
-A mail is named by one id, account/box/number, like gmail/all/45140. The number is its IMAP uid in that
+A mail is named by one id, account/box/number, like home/all/45140. The number is its IMAP uid in that
 box only, so an id always comes from a search or from mail_recent.
 
 Gmail matches whole words, and Himalaya 1.2 cannot put a word with letters like æ, ø or å in an IMAP
@@ -29,7 +29,7 @@ from . import mailbox, questions, standing
 
 CONNECTOR = "mcp__claude_ai_Gmail__"
 POINTER = ("refused: his mail never goes through the claude.ai Gmail connector. Use the mail tools of the diablo server, "
-           "which reach both his accounts through Himalaya: mcp__diablo__mail_search to find mail, mcp__diablo__mail_read "
+           "which reach all his accounts through Himalaya: mcp__diablo__mail_search to find mail, mcp__diablo__mail_read "
            "to read one, mcp__diablo__mail_send to send or answer one. Load them with tool search and carry on with "
            "them in this same turn.")
 
@@ -97,7 +97,8 @@ def located(value):
     """(account, box, uid, folder) of a mail id."""
     found = ID_RE.match(str(value or "").strip().strip("[]"))
     if found is None:
-        raise LookupError(f"{value} is no mail id; take one from mail_search or mail_recent, like gmail/all/123")
+        raise LookupError(f"{value} is no mail id; take one from mail_search or mail_recent, like "
+                          f"{next(iter(mailbox.accounts()), 'home')}/all/123")
     account, box, uid = account_named(found[1]), found[2], found[3]
     box, folder = place(account, box)
     if box != found[2]:
@@ -206,7 +207,7 @@ def why(error):
 
 def result_line(row):
     at = moment(row)
-    when = dt.datetime.fromtimestamp(at, mailbox.COPENHAGEN).strftime("%a %d %b %Y %H:%M") if at else "no date"
+    when = dt.datetime.fromtimestamp(at, mailbox.ZONE).strftime("%a %d %b %Y %H:%M") if at else "no date"
     flags = {str(flag).lower() for flag in row.get("flags") or []}
     marks = ("" if "seen" in flags else ", unread") + (", attachment" if row.get("has_attachment") else "")
     side = "to" if row["box"] == "sent" or address_in(person(row.get("from"))) in own_addresses() else "from"
@@ -216,7 +217,7 @@ def result_line(row):
 
 
 def search(arguments):
-    """Both accounts at once, or the one named. An account that fails is named, the other's mail still comes."""
+    """Every account at once, or the one named. An account that fails is named, the others' mail still comes."""
     box = str(arguments.get("box") or "all").strip().lower()
     if box not in BOXES:
         raise ValueError(f"box is one of {', '.join(BOXES)}")

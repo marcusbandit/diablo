@@ -131,7 +131,7 @@ all on).
   without a question card of its own, so the two never compete.
 
 - Creatine, as Diablo. Once a day he asks "Sir, did you remember to take your creatine today?" with a yes
-  or no card. The day starts at 04:00 in Copenhagen, like the meal log, so a session past midnight still counts for the day
+  or no card. The day starts at 04:00 his time, like the meal log, so a session past midnight still counts for the day
   before. It is timed from the first look on that day that finds the desktop's ears reporting (they report
   every 15 seconds while the desktop is up), plus `checkins.creatine_buffer_min` (4) minutes, and then waits
   for the gate below, so a locked screen holds it until he unlocks. A yes gets one short line; a no gets
@@ -325,7 +325,7 @@ is already there. It is kept with the reminder, so it holds for every repeat and
 
 When one comes due, the hub asks his phone for a new report before anything is stored, shown, said or pinged
 (hub/athome.py), waits up to 15 seconds in a worker thread, and measures the distance to `DIABLO_HOME_AT`
-in the Pi's local.env:
+in the hub's local.env:
 
 - Home is within 200 m, plus what the fix says its own error may be. It is then delivered like any other.
 - Away is farther than that. The hub answers `held`, and nothing shows anywhere.

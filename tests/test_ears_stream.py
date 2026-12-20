@@ -923,7 +923,7 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(ears.follow_up({"ears.follow_s": "0"}), 0.0)
 
     def test_an_ask_user_question_always_reopens_the_mic(self):
-        say = "Which lamp? One, corner lamp. Two, ceiling panel. I would pick one."
+        say = "Which lamp? One, desk lamp. Two, ceiling light. I would pick one."
         ears.asking(say)
         ears.LAST_LINE["text"] = "Let me ask. " + say
         ears.REPLIED.set()
@@ -933,7 +933,7 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(ears.again(False, {}), (False, 0.0))
 
     def test_a_question_said_on_an_earlier_turn_opens_nothing_later(self):
-        ears.asking("Which lamp? One, corner lamp. Two, ceiling panel.")
+        ears.asking("Which lamp? One, desk lamp. Two, ceiling light.")
         self.said("Done, the lights are on.")
         ears.REPLIED.set()
         with mock.patch.object(ears.PENDING, "thinking", return_value=0), \

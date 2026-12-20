@@ -49,10 +49,10 @@ class TestTasks(unittest.TestCase):
 
 class TestLightsAndUnknown(unittest.TestCase):
     def test_light_success_is_an_act(self):
-        with mock.patch("voice.skills.hue.hue_light", return_value="corner lamp: off"):
+        with mock.patch("voice.skills.hue.hue_light", return_value="desk lamp: off"):
             self.assertEqual(
                 skills.run("set_light", {"action": "off", "target": "corner"}, {"cfg": {}}),
-                ("act", True, "corner lamp: off"),
+                ("act", True, "desk lamp: off"),
             )
 
     def test_light_refusal_fails(self):

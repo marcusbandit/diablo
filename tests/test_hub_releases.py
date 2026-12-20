@@ -18,7 +18,7 @@ def rel(tag, draft=False, body="notes", assets=(), hidden=False):
         "draft": draft or hidden,
         "name": f"Diablo desktop {tag}",
         "body": body,
-        "html_url": f"https://github.com/marcusbandit/diablo/releases/tag/{tag}",
+        "html_url": f"https://github.com/example/diablo-archive/releases/tag/{tag}",
         "published_at": None if draft else "2026-11-10T12:00:00Z",
         "assets": [
             {"name": a, "browser_download_url": f"https://example/{a}", "url": f"https://api.example/assets/{a}", "size": 4}
@@ -83,6 +83,16 @@ class TestEndpoint(ApiCase):
     def setUp(self):
         super().setUp()
         releases.reset()
+        archive = mock.patch.object(releases.DESKTOP, "repo", "example/diablo-archive")
+        archive.start()
+        self.addCleanup(archive.stop)
+
+    def test_no_archive_repo_asks_github_nothing(self):
+        with mock.patch.object(releases.DESKTOP, "repo", ""), \
+                mock.patch.object(releases, "fetch", side_effect=AssertionError("asked GitHub")):
+            r = self.client.get("/v1/desktop/release", headers=HEADERS)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual((r.json()["release"], r.json()["ok"]), (None, True))
 
     def test_needs_a_token(self):
         self.assertEqual(self.client.get("/v1/desktop/release").status_code, 403)

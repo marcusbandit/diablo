@@ -1,12 +1,12 @@
 # Parcels
 
-Diablo follows every parcel that shipping mail in either inbox names, and tells Marcus when one moves.
+Diablo follows every parcel that shipping mail in any inbox names, and tells Marcus when one moves.
 Code: `hub/parcels.py` (the store, the detector, the carriers, the telling), `hub/modules/parcels.py` (brain
 tools and the panel rows). Issue #190.
 
 ## Found in mail
 
-The mail handler (docs/mail.md) hands every sorted mail to `parcels.on_mail`, in both inboxes, the moment it is
+The mail handler (docs/mail.md) hands every sorted mail to `parcels.on_mail`, in every inbox, the moment it is
 sorted. Mail in Spam and mail sorted as promotions or newsletters is skipped.
 
 - A carrier's own mail (GLS, PostNord, DHL, DAO, Bring, by the From domain) counts only when Gmail saw DMARC pass,

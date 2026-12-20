@@ -39,14 +39,12 @@ import re
 import threading
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
-
-from . import personas, proactive, settings, upcoming
+from . import owner, personas, proactive, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
 STATE = Path(os.environ.get("DIABLO_BEDTIME_STATE") or Path.home() / ".local" / "state" / "diablo" / "bedtime.json")
-COPENHAGEN = ZoneInfo("Europe/Copenhagen")
+ZONE = owner.zone()
 KIND = "bedtime"
 TICK_S = 30
 LIGHTS_TTL_S = 900
@@ -257,7 +255,7 @@ class Loop:
             self.last = "off"
             return self.last
         lights = await asyncio.to_thread(self.lights_out, cfg, now)
-        moment = dt.datetime.fromtimestamp(now, COPENHAGEN)
+        moment = dt.datetime.fromtimestamp(now, ZONE)
         night = window(moment, lights, cfg["never"])
         if night is None:
             self.last = "not the night"
