@@ -18,7 +18,6 @@ from . import localenv, settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ENVIRONMENTS = "nemurenai,banditbox,diablo-pi,kangaeru"
 CLIENT_NAME = "Diablo"
 REDIRECT_URI = "http://127.0.0.1:8799/callback"
 ACCESS = "full-access"
@@ -37,7 +36,13 @@ def store_path():
 
 
 def environments():
-    raw = str(settings.get("t3.environments") or DEFAULT_ENVIRONMENTS)
+    """The T3 boxes: the t3.environments setting, else the machines with t3 in DIABLO_FLEET. None while
+    the T3 component is off."""
+    from . import components, fleet
+
+    if not components.on("t3"):
+        return []
+    raw = str(settings.get("t3.environments") or ",".join(fleet.t3_hosts()))
     return [name.strip() for name in raw.split(",") if name.strip()]
 
 

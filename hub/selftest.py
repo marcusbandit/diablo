@@ -96,7 +96,7 @@ def config():
 def hosts():
     from . import fleet
 
-    return list(fleet.FLEET)
+    return fleet.hosts()
 
 
 def units():

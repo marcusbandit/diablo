@@ -11,13 +11,14 @@ A module is a Python module in this package with:
 - CACHES: the Cache objects that Try again empties, so the next panel reads its source again
 - act(action, args) -> str: a tap in the app, like a lamp switch; raises ActFailed when it did nothing
 
-Register a new one by adding it to ORDER.
+Register a new one by adding it to ORDER, and give it to its component in hub/components.py when
+it needs anything set up: a module of a component that is off shows no panel and offers no tools.
 """
 
 import logging
 import time
 
-from .. import events
+from .. import components, events
 from . import calendar, food, groceries, health, jorbis, lights, machines, mail, meals, mealsync, network, parcels, people, phone, reminders, purchase, selftest, taste, today, usage, workout
 from .common import ActFailed, notice, unavailable
 
@@ -29,6 +30,20 @@ BY_ID = {module.ID: module for module in ORDER}
 
 class ModuleError(LookupError):
     pass
+
+
+def module_on(module):
+    return components.module_on(module.ID)
+
+
+def active():
+    return [module for module in ORDER if module_on(module)]
+
+
+def module_enabled(tool_name):
+    """False for a tool of a module whose component is off; True for every other tool."""
+    module = owner(tool_name)
+    return module is None or module_on(module)
 
 
 def tools():
@@ -51,6 +66,8 @@ def call(name, arguments):
     if module is None:
         raise ModuleError(name)
     short = name.rsplit("__", 1)[-1]
+    if not module_on(module):
+        return components.why_off(short)
     result = module.call(short, arguments or {})
     if short in getattr(module, "WRITES", ()):
         events.publish({"kind": "panel", "modules": [module.ID, "today"]})
@@ -66,7 +83,7 @@ def retry(module):
 
 def panel(module_id, section):
     module = BY_ID.get(module_id)
-    if module is None:
+    if module is None or not module_on(module):
         return []
     try:
         blocks = module.panel(section)
@@ -87,7 +104,7 @@ def act(module_id, action, args):
     module = BY_ID.get(module_id)
     if module is not None and action == "retry":
         return retry(module)
-    if module is None or not hasattr(module, "act"):
+    if module is None or not hasattr(module, "act") or not module_on(module):
         raise ModuleError(module_id)
     return module.act(str(action or ""), args or {})
 

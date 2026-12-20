@@ -1,0 +1,288 @@
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient
+
+from hub import agent, charter, components, db, devices, fleet, mcp_server, modules, packs, server, settings, skillbook
+
+REAL_COMPONENTS = True
+FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
+REACHING = {"fleet_run", "fleet_fetch", "fleet_put", "fleet_where", "fleet_power", "wake_desktop", "t3_where",
+            "watch_t3_thread", "start_task", "show_on_screen", "act_on_desktop", "hue_light", "mail_agent",
+            "room_camera", "people_show"}
+TOKEN = "test-token"
+
+FRESH = """
+import json
+from hub import agent, charter, components, mcp_server, packs
+print(json.dumps({
+    "on": components.active(),
+    "mcp": [tool["name"] for tool in mcp_server.tools()],
+    "api": [entry["function"]["name"] for entry in agent.tools()],
+    "packs": list(packs.index()),
+    "charter": charter.charter(),
+}))
+"""
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        env = mock.patch.dict(os.environ, {"DIABLO_FLEET": FLEET})
+        env.start()
+        self.addCleanup(env.stop)
+        components.forget()
+        self.addCleanup(components.forget)
+
+    def state(self, cid):
+        components.forget()
+        return components.states()[cid]
+
+
+class TestFleet(unittest.TestCase):
+    def test_entries_carry_roles_t3_and_a_wake_address(self):
+        boxes = fleet.parse("hubbox hub t3; deskbox desktop t3 wake=00:11:22:33:44:55; nasbox")
+        self.assertEqual([box.host for box in boxes], ["hubbox", "deskbox", "nasbox"])
+        self.assertEqual(boxes[1].roles, ("desktop",))
+        self.assertTrue(boxes[1].t3)
+        self.assertEqual(boxes[1].mac, "00:11:22:33:44:55")
+        self.assertEqual(boxes[2].roles, ("other",))
+        self.assertFalse(boxes[2].t3)
+
+    def test_code_asks_for_a_box_by_its_role(self):
+        with mock.patch.dict(os.environ, {"DIABLO_FLEET": FLEET}):
+            self.assertEqual(fleet.by_role("desktop"), "deskbox")
+            self.assertEqual(fleet.with_role("laptop"), ["lapbox"])
+            self.assertEqual(fleet.t3_hosts(), ["hubbox", "sparebox", "deskbox", "lapbox"])
+            self.assertEqual(fleet.work_host(), "sparebox")
+            self.assertEqual(fleet.mac("DESKBOX"), "00:11:22:33:44:55")
+            self.assertEqual(fleet.roles("nasbox"), ("other",))
+
+    def test_the_older_keys_still_make_a_fleet(self):
+        older = {"DIABLO_DESKTOP_HOST": "deskbox", "DIABLO_WOL_MAC": "00:11:22:33:44:55", "DIABLO_LAPTOPS": "lapbox",
+                 "DIABLO_FLEET_EXTRA": "nasbox"}
+        with mock.patch.dict(os.environ, older):
+            os.environ.pop("DIABLO_FLEET")
+            self.assertEqual(fleet.by_role("desktop"), "deskbox")
+            self.assertEqual(fleet.mac("deskbox"), "00:11:22:33:44:55")
+            self.assertEqual(fleet.with_role("laptop"), ["lapbox"])
+            self.assertIn("nasbox", fleet.hosts())
+
+    def test_extras_are_reached_but_never_named_in_the_fleet_list(self):
+        with mock.patch.dict(os.environ, {"DIABLO_FLEET": FLEET, "DIABLO_FLEET_EXTRA": "workbox"}):
+            self.assertIn("workbox", fleet.hosts())
+            self.assertNotIn("workbox", [box.host for box in fleet.listed()])
+
+    def test_no_fleet_means_no_machines(self):
+        with mock.patch.dict(os.environ, {}):
+            for key in ("DIABLO_FLEET", "DIABLO_DESKTOP_HOST", "DIABLO_LAPTOPS", "DIABLO_FLEET_EXTRA"):
+                os.environ.pop(key, None)
+            self.assertEqual(fleet.hosts(), [])
+            self.assertEqual(fleet.by_role("desktop"), "")
+            self.assertIn("set DIABLO_FLEET", fleet.fleet_run("deskbox", "true"))
+
+
+class TestStates(Case):
+    def test_a_fleet_turns_on_the_desk_t3_and_wake(self):
+        for cid in ("desktop", "t3", "wake"):
+            self.assertTrue(self.state(cid)["on"], cid)
+
+    def test_wake_needs_a_wake_address_on_the_desktop(self):
+        with mock.patch.dict(os.environ, {"DIABLO_FLEET": "hubbox hub t3; deskbox desktop t3"}):
+            found = self.state("wake")
+        self.assertFalse(found["on"])
+        self.assertIn("wake=MAC", found["needs"][0]["needs"])
+
+    def test_hue_is_on_once_the_bridge_is_paired(self):
+        self.assertFalse(self.state("hue")["on"])
+        settings.set_setting("hue_bridge_ip", "198.51.100.7")
+        settings.set_setting("hue_app_key", "invented-key")
+        self.assertTrue(self.state("hue")["on"])
+
+    def test_a_component_can_be_switched_off(self):
+        settings.set_setting("hue_bridge_ip", "198.51.100.7")
+        settings.set_setting("hue_app_key", "invented-key")
+        settings.set_setting("components.hue", "off")
+        found = self.state("hue")
+        self.assertTrue(found["configured"])
+        self.assertFalse(found["enabled"])
+        self.assertFalse(found["on"])
+        self.assertIn("components.hue", components.why_off("hue_light"))
+
+    def test_the_old_switches_still_turn_theirs_off(self):
+        with mock.patch.dict(os.environ, {"DIABLO_MAIL": "0", "DIABLO_SPENDWATCH": "0"}):
+            self.assertFalse(self.state("mail")["enabled"])
+            self.assertFalse(self.state("spendwatch")["on"])
+        with mock.patch.dict(os.environ, {"DIABLO_SPENDWATCH": "1"}):
+            self.assertTrue(self.state("spendwatch")["on"])
+
+    def test_a_component_follows_the_one_it_needs(self):
+        with mock.patch.dict(os.environ, {"DIABLO_HIMALAYA": "/nonexistent/himalaya"}):
+            self.assertFalse(self.state("mail")["on"])
+            self.assertFalse(self.state("peer")["on"])
+            self.assertFalse(self.state("parcels")["on"])
+
+    def test_the_core_is_always_on(self):
+        with mock.patch.object(components, "_brain", return_value=False):
+            components.forget()
+            self.assertTrue(components.on("brain"))
+
+    def test_an_off_tool_says_which_component_and_what_it_lacks(self):
+        line = components.why_off("mcp__diablo__hue_light")
+        self.assertIn("Hue lights", line)
+        self.assertIn("hue_bridge_ip", line)
+        self.assertEqual(components.why_off("save_fact"), "")
+
+    def test_every_tool_and_module_named_exists(self):
+        names = {entry["function"]["name"] for entry in agent.TOOLS} | {tool["name"] for tool in mcp_server.EXTRA}
+        names |= {tool["name"] for tool in (*modules.tools(), *mcp_server.TALK.values(), *skillbook.TOOLS)} | {packs.TOOL["name"]}
+        for comp in components.COMPONENTS:
+            for tool in comp.tools:
+                self.assertIn(tool, names, comp.id)
+            for module in comp.modules:
+                self.assertIn(module, modules.BY_ID, comp.id)
+            for pack in comp.packs:
+                self.assertTrue(any(name == pack or name.startswith(pack.rstrip("*")) for name in packs.INDEX), pack)
+
+    def test_the_report_says_what_is_missing(self):
+        text = components.report()
+        self.assertIn("hue", text)
+        self.assertIn("the hue_bridge_ip setting", text)
+
+
+class TestWhatTheBrainGets(Case):
+    def names(self):
+        components.forget()
+        return {tool["name"] for tool in mcp_server.tools()}
+
+    def test_tools_follow_their_component(self):
+        self.assertNotIn("hue_light", self.names())
+        settings.set_setting("hue_bridge_ip", "198.51.100.7")
+        settings.set_setting("hue_app_key", "invented-key")
+        self.assertIn("hue_light", self.names())
+
+    def test_a_call_to_an_off_tool_is_answered_with_why(self):
+        self.assertIn("Hue lights", mcp_server.call("hue_light", {"lamps": ["left"], "on": True}))
+
+    def test_the_api_brain_gets_the_same_cut(self):
+        components.forget()
+        names = {entry["function"]["name"] for entry in agent.tools()}
+        self.assertNotIn("hue_light", names)
+        self.assertIn("save_fact", names)
+
+    def test_a_module_that_is_off_has_no_panel(self):
+        self.assertEqual(modules.panel("lights", {"id": "home"}), [])
+        with self.assertRaises(modules.ModuleError):
+            modules.act("lights", "scene", {"name": "off"})
+
+    def test_a_module_tool_that_is_off_is_answered_with_why(self):
+        settings.set_setting("components.people", "off")
+        components.forget()
+        self.assertIn("components.people", modules.call("people_list", {}))
+        self.assertNotIn("people_list", {tool["name"] for tool in mcp_server.tools()})
+
+    def test_load_pack_offers_only_the_packs_that_are_on(self):
+        components.forget()
+        offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+        self.assertIn("t3", offered)
+        self.assertNotIn("phone", offered)
+        with mock.patch.object(components, "on", lambda cid: cid != "t3"):
+            offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+        self.assertNotIn("t3", offered)
+
+
+class TestCharter(unittest.TestCase):
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {"DIABLO_FLEET": FLEET})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_text_stays_only_while_its_component_is_on(self):
+        body = "a\n@if t3\nb\n@endif\n@if !t3\nc\n@endif\nd"
+        self.assertEqual(charter.keep(body, lambda name: True), "a\nb\nd")
+        self.assertEqual(charter.keep(body, lambda name: False), "a\nc\nd")
+
+    def test_every_block_names_a_component(self):
+        names = re.findall(r"^@if !?([\w-]+)$", charter.BODY, re.M)
+        self.assertTrue(names)
+        for name in names:
+            self.assertIn(name, components.BY_ID)
+
+    def test_blocks_nest(self):
+        body = "@if desktop\na\n@if wake\nb\n@endif\n@endif\nc"
+        self.assertEqual(charter.keep(body, lambda name: name == "wake"), "c")
+        self.assertEqual(charter.keep(body, lambda name: name == "desktop"), "a\nc")
+
+    def test_without_t3_the_charter_has_no_t3_section(self):
+        whole, _, packed = charter.build(lambda name: name != "t3")
+        self.assertNotIn("# T3 Code", whole)
+        self.assertNotIn("t3", packed)
+        whole, _, packed = charter.build()
+        self.assertIn("# T3 Code", whole)
+        self.assertIn("t3", packed)
+
+    def test_machines_are_named_from_their_roles(self):
+        text = charter.build()[0]
+        self.assertIn("- t3-deskbox: his desktop", text)
+        self.assertIn("wake_desktop", text)
+        self.assertIn("- t3-sparebox:", text)
+        self.assertIn(charter.WORK, text)
+
+    def test_no_box_name_is_left_as_a_token(self):
+        for text in (*charter.build()[:2], *charter.build()[2].values()):
+            for token in ("@t3machines", "@where", "@desktop", "@work", "@loaded", "@if ", "@endif"):
+                self.assertNotIn(token, text)
+
+    def test_the_same_components_give_the_same_bytes(self):
+        self.assertEqual(charter._built(frozenset({"brain", "t3"})), charter._built(frozenset({"t3", "brain"})))
+
+
+class TestRoute(Case):
+    def test_the_hub_lists_every_component(self):
+        with mock.patch.object(server, "get_config", return_value={"hub_token": TOKEN}), \
+                mock.patch.object(devices, "get_config", return_value={"hub_token": TOKEN}):
+            reply = TestClient(server.app).get("/v1/components", headers={"X-Diablo-Token": TOKEN})
+        self.assertEqual(reply.status_code, 200)
+        data = reply.json()
+        self.assertEqual([row["id"] for row in data["components"]], [comp.id for comp in components.COMPONENTS])
+        self.assertIn("brain", data["on"])
+        hue = next(row for row in data["components"] if row["id"] == "hue")
+        self.assertEqual([need["met"] for need in hue["needs"]], [False, False])
+
+
+class TestFreshHub(unittest.TestCase):
+    def test_a_hub_with_only_the_core_reaches_no_machine(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {key: value for key, value in os.environ.items() if not key.startswith("DIABLO_")}
+            env.update(HOME=home, DIABLO_LOCAL_ENV="/nonexistent/local.env", DIABLO_HUB_CONFIG="/nonexistent/hub.toml",
+                       DIABLO_HUB_DB=str(Path(home) / "diablo.db"), DIABLO_KEYRING="off", DIABLO_CLAUDE_USAGE="off",
+                       PYTHONPATH=str(ROOT))
+            env.pop("FISH_API_KEY", None)
+            done = subprocess.run([sys.executable, "-c", FRESH], env=env, cwd=home, capture_output=True, text=True,
+                                  timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        found = json.loads(done.stdout.strip().splitlines()[-1])
+        for cid in ("fleet", "fleetview", "desktop", "wake", "t3", "hue", "mail", "peer", "camera", "people"):
+            self.assertNotIn(cid, found["on"])
+        self.assertFalse(REACHING & set(found["mcp"]), REACHING & set(found["mcp"]))
+        self.assertFalse(REACHING & set(found["api"]), REACHING & set(found["api"]))
+        self.assertIn("save_fact", found["mcp"])
+        self.assertNotIn("t3", found["packs"])
+        self.assertNotIn("# T3 Code", found["charter"])
+        self.assertNotIn("@", "".join(line for line in found["charter"].splitlines() if line.startswith("@")))
+
+
+if __name__ == "__main__":
+    unittest.main()

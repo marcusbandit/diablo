@@ -18,7 +18,6 @@ CODE_TTL_S = 600
 MAX_FAILURES = 20
 GLOBAL_FAILURES = 200
 TOUCH_EVERY_S = 60
-DEFAULT_URL = "http://diablo-pi:8755"
 PLACEHOLDERS = {"", "CHANGE_ME", "..."}
 
 _failures = {}
@@ -38,7 +37,8 @@ def pretty(code):
 
 
 def public_url():
-    url = os.environ.get("DIABLO_HUB_URL") or str(get_config().get("hub_url") or "") or DEFAULT_URL
+    url = (os.environ.get("DIABLO_HUB_URL") or str(get_config().get("hub_url") or "")
+           or f"http://{os.environ.get('DIABLO_HUB_BIND') or '127.0.0.1'}:8755")
     return url.rstrip("/")
 
 
@@ -96,7 +96,7 @@ KINDS = {
     "watch": "watch app",
     # The ears speak the reply, so the brain should answer in a few plain spoken sentences.
     # The words are a Whisper transcript, so the brain must read them as heard speech.
-    "voice": "spoken aloud at his desk on banditbox, transcribed by Whisper, the reply is spoken aloud",
+    "voice": "spoken aloud at his desk, transcribed by Whisper, the reply is spoken aloud",
 }
 
 
@@ -111,7 +111,7 @@ def clean_host(host):
 def desk_host():
     from . import lockguard
 
-    return clean_host(lockguard.host()) or "banditbox"
+    return clean_host(lockguard.host())
 
 
 def voice_kind(host=""):
