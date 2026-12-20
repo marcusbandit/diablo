@@ -1,0 +1,156 @@
+{
+  "0.78.0": [
+    "New Hands free switch for Japanese practice, on by default",
+    "Spoken answers send by themselves, with a moment to cancel",
+    "Say confirming to send now, never part of the answer",
+    "The screen stays on while a hands free session runs"
+  ],
+  "0.77.0": [
+    "Practice cards wear the word's colour, a dot per question",
+    "A word moving up a colour gets its own chip",
+    "Hear your try next to the model, and tap a kana to hear it",
+    "A recap after each session, and a Practice settings page",
+    "Your words are underlined in chat, and can be added there"
+  ],
+  "0.76.0": [
+    "Places now come as a map with a card for each one",
+    "Tap a card or a pin and the other lights up",
+    "Every card opens the place in Google Maps",
+    "Walking time shows when I know where you are"
+  ],
+  "0.75.0": [
+    "Japanese questions are answered on the practice page",
+    "With Speaking on, the mic opens by itself on your turn",
+    "It waits while you think, and silence never counts",
+    "New practice layout, with answering and asking at the bottom"
+  ],
+  "0.74.0": [
+    "Hear coach phrases again in Japanese practice"
+  ],
+  "0.73.0": [
+    "Spoken Japanese practice takes a clear answer right away",
+    "Your words show as you talk, in Japanese when asked for it",
+    "The coach notices slips like a wrong particle or verb ending"
+  ],
+  "0.72.0": [
+    "Send messages and photos without a connection",
+    "They wait faded and send in order, even with the app closed",
+    "You can remove a waiting message",
+    "Recent chat and its pictures open without a connection"
+  ],
+  "0.71.0": [
+    "Usage shows Claude's daily limit instead of the 5 hour one",
+    "Over today's share, the Daily bar shows a red minus percent"
+  ],
+  "0.70.0": [
+    "Open the camera from the plus menu to attach a photo",
+    "Long messages now use the full width above the buttons",
+    "The agent picker shows the name as you write long messages"
+  ],
+  "0.69.0": [
+    "Usage shows Claude's 5 hour limit beside the weekly one",
+    "Usage bars now wear the colour of their service"
+  ],
+  "0.68.0": [
+    "Pick Diablo or Milim from the dot beside the mic",
+    "The plus menu now opens right above the message box",
+    "The plus and mic icons no longer have circles"
+  ],
+  "0.67.0": [
+    "Listening and Speaking switches at the top of practice",
+    "Answer out loud with the microphone and take your time",
+    "Tap any Japanese word to see how it sounds",
+    "Reveal its meaning only when you want it",
+    "One answer field, also when the phone is unfolded"
+  ],
+  "0.66.0": [
+    "Japanese practice now listens to how you say the words",
+    "See your voice drawn over how the word should sound",
+    "Hear one thing to fix, then try it again",
+    "Words you said wrong come back to be said again"
+  ],
+  "0.65.0": [
+    "Slightly longer replies are now read to the end"
+  ],
+  "0.64.0": [
+    "Diablo now has a drawn head with wild black hair and horns",
+    "12 subtle faces match his words while only his mouth moves",
+    "He reacts to what you say as he thinks of an answer"
+  ],
+  "0.63.0": [
+    "Milim's expressions stay up longer",
+    "Her mouth moves in a livelier way as she talks",
+    "Her question mark now stands out on her hair"
+  ],
+  "0.62.0": [
+    "A daily target for every nutrient in Meals",
+    "See what you hit, missed or have left",
+    "Tap a nutrient to see why or change its target",
+    "Eaten against burned and an estimated fat loss pace"
+  ],
+  "0.61.0": [
+    "Milim now has 35 hand-drawn faces, from a pout to a yawn",
+    "Her face matches each sentence while only her mouth moves",
+    "She reacts to what you say as she thinks of an answer",
+    "She has her pink hair now, with a glow all the way around it"
+  ],
+  "0.60.0": [
+    "Needs you only shows what still needs you",
+    "Done, snooze and dismiss no longer add to the chat",
+    "Reminder notifications now have their own buttons"
+  ],
+  "0.59.0": [
+    "Usage says why a balance can't be read and how to fix it",
+    "You can set what is left on Cartesia",
+    "Each balance says if it is live or estimated"
+  ],
+  "0.58.0": [
+    "A Usage page with cost, tokens and limits for every service",
+    "See today hour by hour, or daily over 7, 30 and 90 days",
+    "Today's cost appears in the menu and on the overview"
+  ],
+  "0.57.0": [
+    "Meals and Workout by day, week or month",
+    "Calories, nutrients and eaten against burned in Meals",
+    "Sets, muscle groups and training time in Workout",
+    "Follow each exercise's best set over twelve weeks"
+  ],
+  "0.56.0": [
+    "What needs you now stands out at the top of Work",
+    "You can answer questions right there with one tap",
+    "Running, failed and done jobs have their own groups",
+    "Work tells you when Diablo can't be reached"
+  ],
+  "0.55.0": [
+    "A Calendar room with your study plan, term by term",
+    "See what you have passed and what is still missing",
+    "Try an extra year without changing the real plan",
+    "Exams and deadlines listed with their dates"
+  ],
+  "0.54.0": [
+    "Option to read every reply aloud, even for typed messages"
+  ],
+  "0.53.0": [
+    "Messages sent close together share one name and time",
+    "Every group shows when its first message came",
+    "A line with the full date marks each new day",
+    "A New line marks where you left off",
+    "Reading on one device clears the New line on the others"
+  ],
+  "0.52.0": [
+    "Meals you log with Diablo show up in Google Health",
+    "Food you log in Google Health counts in Meals",
+    "Meals in both places are marked as possible duplicates"
+  ],
+  "0.51.0": [
+    "The coach lets you guess a word before telling its meaning",
+    "The practice word shows its colour",
+    "The practice word shows its pitch, step by step"
+  ],
+  "0.50.0": [
+    "Kana readings sit only above kanji, not the whole word",
+    "Tidier, grouped sidebar with an icon on every entry",
+    "Taste moved to Meals and Voice cues to Settings",
+    "Every app update now tells you what changed"
+  ]
+}

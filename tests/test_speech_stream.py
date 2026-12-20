@@ -161,7 +161,7 @@ class TestPartialEvents(unittest.TestCase):
                 mock.patch.object(brains.lockguard, "hook_settings", return_value="{}"), \
                 mock.patch.object(brains.charter, "charter", return_value=""), \
                 mock.patch.object(brains.asyncio, "create_subprocess_exec", side_effect=spawn):
-            asyncio.run(session.spawn("haiku", "high", None))
+            asyncio.run(session.spawn("opus", "high", None))
         self.assertIn("--include-partial-messages", captured["argv"])
 
     def test_the_recorded_stream_says_only_the_final_message(self):
@@ -378,25 +378,26 @@ class TestBrainLine(BrainLineCase):
 
 
 class TestIntroLine(BrainLineCase):
-    """With voice.intro on, a fast model's line goes out first and the main brain is told it."""
+    """With voice.intro on, the intro line goes out first and the main brain is told it."""
 
     def setUp(self):
         super().setUp()
         db.set_setting("voice.intro", "on")
         db.set_setting("voice.intro_budget_ms", "1500")
-        self.written = []
+        self.written, self.before = [], []
         unlocked = brains.lockguard.Guard(kind="voice", screen="unlocked", restricted=False, origin="voice")
         patch = mock.patch.object(brains.lockguard, "for_turn", return_value=unlocked)
         patch.start()
         self.addCleanup(patch.stop)
 
     def writing(self, line, delay=0.0):
-        async def write(text, persona):
+        async def write(text, persona, asked=None, before=None):
             self.written.append((text, persona))
+            self.before.append(before)
             await asyncio.sleep(delay)
             return line
 
-        return mock.patch.object(intro, "write", side_effect=write)
+        return mock.patch.object(intro.Gate, "_write", side_effect=write)
 
     def test_the_intro_goes_out_first_and_the_main_brain_hears_its_words(self):
         with self.writing("Of course, a poem about the lamp coming up."):
@@ -420,6 +421,14 @@ class TestIntroLine(BrainLineCase):
         self.assertIn("intro_ms", done["timing"])
         self.assertEqual(db.get_message(done["id"])["meta"]["intro"], "Of course, a poem about the lamp coming up.")
 
+    def test_what_jev_says_of_the_line_picks_the_prepared_one(self):
+        heard = {"tier": "fast", "ms": 100, "intro": "order", "intro_confidence": 0.9, "intro_topic": "mail", "intro_topic_confidence": 0.9}
+        lines = self.lines("Check my mail and tell me what is urgent.", jev=heard)
+        done = lines[-1]["done"]
+        self.assertEqual(done["timing"]["intro_state"], "spoken")
+        said = next(line["say"] for line in lines if line.get("intro"))
+        self.assertIn(said.removesuffix(", sir.").removesuffix("."), " ".join(intro.LINES[done["persona"]]["order"]["mail"]))
+
     def test_an_intro_too_slow_is_dropped_for_the_beat(self):
         db.set_setting("voice.intro_budget_ms", "300")
         with self.writing("Checking your mail now.", delay=2.0):
@@ -432,6 +441,24 @@ class TestIntroLine(BrainLineCase):
         self.assertNotIn("intro", done)
         self.assertEqual(done["timing"]["intro_state"], "dropped: too slow")
         self.assertLess(done["timing"]["intro_wait_ms"], 1000)
+
+    def test_an_intro_that_chose_silence_plays_no_beat_even_for_an_order(self):
+        with self.writing(intro.SILENT):
+            lines = self.lines("Check my mail and tell me what is urgent.")
+        self.assertEqual([line["beat"] for line in lines if "brain" in line], [False, False])
+        self.assertEqual([line["intro_s"] for line in lines if "brain" in line][1], 0)
+        self.assertFalse(any(line.get("intro") for line in lines))
+        self.assertNotIn("Already said aloud", self.sent[0])
+        self.assertIn("Nothing has been said aloud", self.sent[0])
+        done = lines[-1]["done"]
+        self.assertNotIn("intro", done)
+        self.assertEqual(done["timing"]["intro_state"], "silent")
+        self.assertNotIn("intro", db.get_message(done["id"])["meta"])
+
+    def test_the_intro_reads_the_conversation_up_to_his_line(self):
+        with self.writing("Of course, a poem about the lamp coming up."):
+            lines = self.lines("Write me a poem about the lamp.")
+        self.assertEqual(self.before, [lines[-1]["done"]["user_id"]])
 
     def test_a_failed_intro_on_a_question_plays_nothing(self):
         with self.writing(""):

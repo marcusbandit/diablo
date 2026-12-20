@@ -16,8 +16,10 @@ the last JSON line it prints. Standard library only, so it runs on the system py
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
 DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers ok and says nothing.
 
-probe prints {"cursor", "window", "fullscreen", "sound", "call", "dictating", "ears"}: the pointer
-and the focused window, which the hub compares between polls to tell he is at the desk; the apps
+probe prints {"cursor", "window", "fullscreen", "title", "visible", "sound", "call", "dictating", "ears"}:
+the pointer and the focused window, which the hub compares between polls to tell he is at the desk; the
+focused window's title and the windows on the workspaces in view, which word a due reminder for what he
+is doing (hub/reminderfit.py) and never count as moving; the apps
 playing sound right now; the app holding a microphone for a call; whether gvoice is recording;
 and the ears' own state. A part that could not be read is null, never a guess.
 """
@@ -37,6 +39,9 @@ EARS_STATE = STATE / "ears.json"
 EARS_URL = "http://127.0.0.1:8758"
 EARS_STALE_S = 15 * 60
 GVOICE_STALE_S = 600
+TITLE_MOST = 120
+UNREAD = object()
+VISIBLE_MOST = 6
 OWN = ("diablo", "pw-play", "pw-cat", "paplay", "speech-dispatcher")
 CALL_APPS = ("discord", "vesktop", "legcord", "armcord", "webcord", "equibop", "dissent", "zoom", "teams", "slack",
              "signal", "telegram", "skype", "whatsapp", "element", "jitsi", "mumble", "zen", "firefox", "chrom",
@@ -142,18 +147,38 @@ def spotify_running():
         for c in clients)
 
 
-def window():
-    """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
-    the window's address and class, never its title, which many apps change on their own."""
-    out = hypr("-j", "activewindow")
+def read_hypr(*args):
+    """One hyprctl -j answer, parsed, or None."""
     try:
-        found = json.loads(out) if out else None
+        return json.loads(hypr("-j", *args) or "null")
     except ValueError:
-        found = None
+        return None
+
+
+def window(found=UNREAD):
+    """(focused window key, fullscreen) from Hyprland, (None, None) when it did not answer. The key is
+    the window's address and class, never its title, which many apps change on their own. found is
+    Hyprland's activewindow answer when it was already read."""
+    found = read_hypr("activewindow") if found is UNREAD else found
     if not isinstance(found, dict):
         return None, None
     key = f"{found.get('address') or ''} {found.get('class') or ''}".strip()
     return key, fullscreen(found)
+
+
+def in_view(active=UNREAD):
+    """(focused window title, [{"class", "title"}] of the windows on the workspaces in view), each None when
+    Hyprland did not answer. active is Hyprland's activewindow answer when it was already read."""
+    active = read_hypr("activewindow") if active is UNREAD else active
+    clients, monitors = read_hypr("clients"), read_hypr("monitors")
+    title = " ".join(str(active.get("title") or "").split())[:TITLE_MOST] if isinstance(active, dict) else None
+    if not isinstance(clients, list) or not isinstance(monitors, list):
+        return title, None
+    shown = {(m.get("activeWorkspace") or {}).get("id") for m in monitors if isinstance(m, dict)}
+    visible = [{"class": str(c.get("class") or ""), "title": " ".join(str(c.get("title") or "").split())[:TITLE_MOST]}
+               for c in clients
+               if isinstance(c, dict) and c.get("mapped", True) and (c.get("workspace") or {}).get("id") in shown]
+    return title, visible[:VISIBLE_MOST]
 
 
 def fullscreen(found):
@@ -207,14 +232,17 @@ def ears(now=None, path=EARS_STATE):
 
 
 def probe():
-    key, full = window()
+    active = read_hypr("activewindow")
+    key, full = window(active)
+    title, visible = in_view(active)
     nodes = streams()
     playing = sound(nodes)
     status = players()
     if playing is not None and status:
         known = {name.lower() for name in playing}
         playing += [name for name, state in status.items() if state == "Playing" and name.lower() not in known]
-    return {"cursor": hypr("cursorpos"), "window": key, "fullscreen": full, "sound": playing,
+    return {"cursor": hypr("cursorpos"), "window": key, "fullscreen": full, "title": title, "visible": visible,
+            "sound": playing,
             "call": call(nodes), "dictating": dictating(), "ears": ears()}
 
 
@@ -271,18 +299,16 @@ def _ears_post(path, body, opener, timeout=5, whole=False):
 
 
 def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
-    """Resumes Spotify where he left it. Not running at all: start it. Either way, wait for its
-    player before pressing play. A Spotify that is already up is never launched again: the second
-    launch raises its window, and Hyprland's focus_on_activate pulls special:music over his work."""
+    """Resumes Spotify where he left it using real user input only."""
+    from . import desktop, hands, window
+
     found = players() or {}
     how = "resumed"
     if SPOTIFY not in found:
         if not spotify_running():
-            if run(["hyprctl", "-i", "0", "dispatch", "exec", SPOTIFY]) is None:
-                try:
-                    subprocess.Popen([SPOTIFY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-                except OSError as error:
-                    return {"ok": False, "why": f"could not start Spotify: {error}"}
+            ok, why = hands.open_app_via_launcher("Spotify")
+            if not ok:
+                return {"ok": False, "why": f"could not start Spotify: {why}"}
             how = "started"
         until = clock() + wait_s
         while SPOTIFY not in (players() or {}):
@@ -290,8 +316,12 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
                 return {"ok": False, "why": "Spotify did not come up"}
             sleep(0.5)
         sleep(1.0)
-    if run(["playerctl", "-p", SPOTIFY, "play"]) is None:
-        return {"ok": False, "why": "Spotify would not play"}
+    if (run(["playerctl", "-p", SPOTIFY, "status"]) or "").strip() != "Playing":
+        sp_win, _ = window.find(SPOTIFY)
+        if sp_win is not None:
+            window.bring(sp_win["address"])
+        if desktop.press_key("playpause") != "ok":
+            return {"ok": False, "why": "Spotify would not play"}
     until = clock() + PLAYING_WAIT_S
     while (run(["playerctl", "-p", SPOTIFY, "status"]) or "").strip() != "Playing":
         if clock() >= until:

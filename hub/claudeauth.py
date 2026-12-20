@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import events, settings
+from . import events, models, settings
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +62,9 @@ def save_token(value):
 
 
 def env(base=None):
-    """The environment a claude process starts with: the saved token, when there is one, wins over ~/.claude."""
-    out = dict(os.environ if base is None else base)
+    """The environment a claude process starts with: the saved token, when there is one, wins over ~/.claude,
+    and Opus where Claude Code would pick a smaller model by itself (hub/models.py)."""
+    out = {**(os.environ if base is None else base), **models.ENV}
     saved = token()
     if saved:
         out["CLAUDE_CODE_OAUTH_TOKEN"] = saved
@@ -294,7 +295,7 @@ def check(binary, value, timeout=90):
     run_env["CLAUDE_CODE_OAUTH_TOKEN"] = value
     try:
         done = subprocess.run(
-            [binary, "-p", "--model", "claude-haiku-5-5", "--tools", "", "--strict-mcp-config",
+            [binary, "-p", "--model", models.OPUS, "--effort", models.EFFORT, "--tools", "", "--strict-mcp-config",
              "--no-session-persistence", "--setting-sources", "", "--output-format", "json"],
             input="Reply with the single word ok.", capture_output=True, text=True, timeout=timeout,
             cwd=str(Path.home()), env=run_env,

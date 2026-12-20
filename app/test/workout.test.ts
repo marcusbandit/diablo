@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { Engine } from "../src/engine/engine";
 import { memoryDisk, memorySecrets } from "../src/engine/disk";
-import { amount, type Exercise, logAct, readBars, readLogger, searchExercises, type Session, suggestNext, vague } from "../src/workout";
+import { amount, type Exercise, logAct, readLogger, searchExercises, type Session, suggestNext, vague } from "../src/workout";
 import { FakeHub, until } from "./fakehub";
 import library from "./exercises.json";
 
@@ -140,16 +140,12 @@ describe("the next session", () => {
     expect(suggestNext([past([6], "normal", { weightKg: 60, weightKind: "total" })], false).weight).toBe("60");
   });
 
-  test("the hub's history, next sessions and chart are read", () => {
+  test("the hub's history, and next sessions are read", () => {
     const hub = new FakeHub();
     try {
       const logger = readLogger(hub.workoutPanel())!;
       expect(logger.next[0]).toMatchObject({ exercise: "pull-ups", sets: 3, reps: 6 });
       expect(logger.history["pull-ups"][0]).toMatchObject({ sets: [6, 6, 5], effort: "hard", weightKind: "added" });
-      const bars = readBars(hub.workoutPanel())!;
-      expect(bars.series.map((x) => x.name)).toEqual(["push", "pull", "legs", "core"]);
-      expect(bars.labels.length).toBe(14);
-      expect(readBars([{ kind: "bars", labels: ["01"], series: [{ name: "push", values: [0] }] }])).toBeNull();
     } finally {
       hub.stop();
     }

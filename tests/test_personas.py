@@ -220,7 +220,7 @@ class TestEars(unittest.TestCase):
             def json(self):
                 return {"reply": "ok", "persona": bodies[-1].get("persona")}
 
-        def stream(method, url, headers, json, timeout):
+        def stream(method, url, headers, json, timeout, **more):
             bodies.append(json)
             return Stream()
 
@@ -259,6 +259,7 @@ class TestVoiceAfterBackground(unittest.TestCase):
         group = mock.Mock()
         group.take_early.return_value = []
         group.take.return_value = ([{"tl": old, "early": [], "words": "Done.", "said": "x"}], None)
+        group.take_covered.return_value = []
         group.jobs = []
         group.size.return_value = 0
         with mock.patch.object(ears, "PENDING", group), mock.patch.object(ears, "say_answer", side_effect=say), \
@@ -272,6 +273,7 @@ class TestVoiceAfterBackground(unittest.TestCase):
 
         tl = timeline.Timeline("follow-up")
         tl.note(persona="diablo")
+        ears.PENDING.floor.turn(tl)
         with mock.patch.object(ears, "ask", side_effect=ValueError("down")):
             ears.answer_words({}, "Milim, what should I cook tonight", None, None, None, tl)
         self.assertEqual(tl.info["persona"], "milim")

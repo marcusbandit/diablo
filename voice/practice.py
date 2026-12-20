@@ -7,9 +7,10 @@ name over it, or goes quiet.
 
 What makes it quick: the audio for a right answer and the next question is made while he still thinks,
 and a clear answer ends his turn after a third of a second of quiet, judged by the same matcher the hub
-uses (hub/answers.py). What gives him time: while he only repeats the line to himself or hums, nothing is
-sent and the mic stays open, so the meaning can follow in the same go, and an answer the matcher cannot
-settle waits for a longer quiet. An answer that starts before the question has ended is not lost either:
+uses (hub/answers.py). What gives him time: after a repeat of the line the mic stays open for ECHO_S of
+quiet, so the meaning can follow in the same go, and an answer the matcher cannot settle waits for a
+longer quiet. Every line of his goes to the hub, which always has something to say to it; only a window
+without words is told as silence. When the hub has to think about a line, a filler is said after FILL_S. An answer that starts before the question has ended is not lost either:
 the ears pass on what the mic held, with their own voice taken out (Tail).
 """
 
@@ -20,17 +21,15 @@ import time
 import numpy as np
 
 from hub import answers
+from hub.answers import CLOSE_S, ECHO_S, THINKING_S, UNSURE_S
 
 from . import endturn
 
 log = logging.getLogger("diablo.ears.practice")
 
-SETTLED = (answers.RIGHT, answers.GIVE_UP, answers.REPEAT, answers.STOP, answers.HINT)
 LISTEN_S = 12.0
-CLOSE_S = 0.9
-UNSURE_S = 1.5
 TRAILING_S = 2.6
-THINKING_S = 9.0
+FILL_S = 0.8
 TALK_MAX_S = 40
 EARLY_TALK_S = 30.0
 REFUSED_MAX = 3
@@ -68,6 +67,12 @@ class Waiting:
                 self.found = {"item": item, "say": [item["question"]], "was": None, "later": False}
                 self.kept_at = time.monotonic()
 
+    def hold(self, found):
+        """Keeps what was taken, word for word, for after the answer of the other one that goes first."""
+        with self.lock:
+            if self.found is None:
+                self.found, self.kept_at = found, time.monotonic()
+
     def later(self):
         return bool(self.found and self.found["later"])
 
@@ -79,6 +84,10 @@ class Waiting:
             if later:
                 self.found["later"] = False
             return later
+
+    def on(self):
+        """Whether practice goes on: its question is being asked, or waits for the replies before it."""
+        return self.item is not None and (self.running or self.found is not None)
 
     def drop(self):
         """He sent the assistant away. True when there was a practice to end."""
@@ -115,23 +124,16 @@ def verdict(item, text):
 
 def settled(item, text):
     """The verdict when his words so far already answer the question, else None."""
-    found = verdict(item, text) if str(text or "").strip() else None
-    return found if found in SETTLED else None
+    return answers.settled(text, item)
 
 
 def ends(item, quiet, text):
-    """Whether the quiet after these words ends his turn: at once after a clear answer, after a while
-    when he only said the line to himself, and in between for anything else."""
+    """Whether the quiet after these words ends his turn: at once after a clear answer, later when he
+    only said the line to himself, last when he only hums, and in between for anything else."""
     if text is None:
         return quiet >= TRAILING_S
-    found = verdict(item, text) if text.strip() else answers.ECHO
-    if found in SETTLED:
-        return True
-    if found in (answers.ECHO, answers.WAIT):
-        return quiet >= THINKING_S
-    if found == answers.CLOSE:
-        return quiet >= CLOSE_S
-    return quiet >= (TRAILING_S if endturn.trails_off(text) else UNSURE_S)
+    needed = answers.quiet_s(text, item)
+    return quiet >= (TRAILING_S if needed == UNSURE_S and endturn.trails_off(text) else needed)
 
 
 class Tail:
@@ -183,15 +185,20 @@ class Tail:
 
 def run(desk):
     """Practice from the question that waits until it ends. True when his name cut it off, so a turn of
-    its own follows, else False. desk is the ears' side: may, say, prepare, listen, send, silence."""
+    its own follows, else False. desk is the ears' side: may, say, prepare, listen, send, silence, other. An
+    answer of the one he is not practising with waits until a question is answered, and goes before the next."""
     WAITING.running = True
-    refused = 0
+    refused, asked = 0, False
     try:
         while True:
             found = WAITING.take()
             if found is None:
                 return False
             item = found["item"]
+            if asked and desk.other(item):
+                WAITING.hold(found)
+                return False
+            asked = True
             if item:
                 desk.prepare(item)
             desk.show(item if item and item.get("status") == "asking" else None, found["was"])
@@ -217,8 +224,8 @@ def run(desk):
                     continue
                 break
             refused = 0
-            if heard.why or verdict(item, heard.text) in (answers.ECHO, answers.WAIT):
-                desk.silence(item)
+            if heard.why or not heard.text.strip():
+                desk.silence(item, spoke=heard.why in ("", "failed"))
             else:
                 sent = desk.send(item, heard)
                 if sent == CUT:
@@ -235,5 +242,5 @@ class Answer:
     """What a listen gave: his words, or why there are none ("silence", "not him", "failed", "other" when
     an answer of the main conversation is ready to be said)."""
 
-    def __init__(self, text="", why="", tl=None):
-        self.text, self.why, self.tl = text, why, tl
+    def __init__(self, text="", why="", tl=None, readings=()):
+        self.text, self.why, self.tl, self.readings = text, why, tl, readings

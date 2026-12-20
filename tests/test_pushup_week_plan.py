@@ -42,6 +42,16 @@ class TestWeekPlan(unittest.TestCase):
         late = self.m.day_end_ts(self.m.day_of(now)) + 60
         self.assertTrue(self.m.challenge_quiet(self.cfg, late, entries=[]))
 
+    def test_the_challenge_only_asks_for_rows_with_dip_bars(self):
+        for gear, command, offered in ((["chair", "table"], "gear on parallettes", False), (["parallettes"], "", True)):
+            with self.subTest(gear=gear):
+                self.challenge(False)
+                self.cfg["gear"] = gear
+                offers, c = self.m.challenge_offer(self.cfg, [], sunday_noon())
+                self.assertEqual("inverted rows" in [o["exercise"] for o in offers], offered)
+                self.assertEqual(c["rows"]["cap"] > 0, offered)
+                self.assertEqual(self.m.needs_bars(self.cfg), command)
+
     def test_a_challenge_rest_day_card_is_a_stretch(self):
         self.challenge(True)
         self.m.save_config(self.cfg)

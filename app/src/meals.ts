@@ -11,8 +11,9 @@ export const REST = ["fibre_g", "sugar_g", "saturated_fat_g", "salt_g", "potassi
 const KCAL_PER_G: Record<(typeof MACROS)[number], number> = { protein_g: 4, carbs_g: 4, fat_g: 9 };
 
 export type Food = { name: string; grams: number | null; kcal: number | null; n: Amounts | null; confidence?: "high" | "medium" | "low" };
-/** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. */
-export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null };
+/** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. `app` is the app it came from
+ * through Health Connect, and `twin` the entry logged here that may be the same food. */
+export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null; app: string | null; twin: number | null };
 export type Sums = { kcal: number; meals: number; nutrients: Amounts; withNutrients: number; withoutNutrients: number };
 export type Meals = { dayStart: number; today: Sums; meals: Meal[]; now: number };
 /** What the hub saw on a photo, before it is logged. */
@@ -62,7 +63,20 @@ function meal(v: unknown): Meal | null {
     estimated: o.estimated === true,
     partial: o.partial === true,
     photo: typeof o.photo === "string" && o.photo ? o.photo : null,
+    app: typeof o.app === "string" && o.app ? o.app : null,
+    twin: num(o.twin),
   };
+}
+
+export const readMealList = (v: unknown): Meal[] => arr(v).map(meal).filter((x): x is Meal => x !== null);
+
+/** How the log and Health Connect stand, from GET /v1/health/meals. */
+export type MealSync = { logged: number; written: number; waiting: number; read: number; maybeTwice: number };
+
+export function readMealSync(v: unknown): MealSync | null {
+  const o = obj(v);
+  if (!o || num(o.logged) === null || num(o.written) === null) return null;
+  return { logged: num(o.logged) ?? 0, written: num(o.written) ?? 0, waiting: num(o.waiting) ?? 0, read: num(o.read) ?? 0, maybeTwice: num(o.maybe_twice) ?? 0 };
 }
 
 export function readMeals(blocks: Block[] | null): Meals | null {
@@ -72,7 +86,7 @@ export function readMeals(blocks: Block[] | null): Meals | null {
   return {
     dayStart: num(b.day_start) ?? 0,
     now: num(b.now) ?? Date.now() / 1000,
-    meals: arr(b.meals).map(meal).filter((x): x is Meal => x !== null),
+    meals: readMealList(b.meals),
     today: {
       kcal: num(t.kcal) ?? 0,
       meals: num(t.meals) ?? 0,
@@ -113,11 +127,12 @@ export function gramsOf(line: Line): number | null {
   return Number.isFinite(g) && g > 0 && g <= 5000 ? g : null;
 }
 
-/** What a line weighs in now: its base scaled while the name is the base's, else unknown until the hub estimates it. */
+/** What a line weighs in now: its base, scaled when the weight is known, while the name is the base's, else unknown until the hub estimates it. */
 export function lineFood(line: Line): Food {
   const grams = gramsOf(line);
   const base = line.base;
   if (base && base.grams && nameKey(base.name) === nameKey(line.name) && nameKey(line.name)) return scale({ ...base, name: line.name.trim() }, grams ?? base.grams);
+  if (base && !base.grams && !grams && nameKey(base.name) === nameKey(line.name)) return { ...base, name: line.name.trim() };
   return { name: line.name.trim(), grams, kcal: null, n: null };
 }
 
@@ -150,6 +165,7 @@ export const logItemsAct = (lines: Line[], what: string, photo: string | null, c
 });
 export const editAct = (id: number, lines: Line[], what: string) => ({ module: "meals", action: "edit", args: { id, items: itemsArg(lines), what: what.trim() } });
 export const removeAct = (id: number) => ({ module: "meals", action: "remove", args: { id } });
+export const keepAct = (id: number) => ({ module: "meals", action: "keep", args: { id } });
 export const reestimateAct = (id: number) => ({ module: "meals", action: "reestimate", args: { id } });
 
 /** How much of the day's energy came from each macro, each 0 to 1, or null with nothing known. */
@@ -166,23 +182,4 @@ export const unitOf = (k: Key) => (k.endsWith("_mg") ? "mg" : "g");
 export function amount(v: number | undefined): string {
   if (v === undefined) return "";
   return v >= 10 ? String(Math.round(v)) : String(round1(v));
-}
-
-/**
- * The meals by the day they count for, newest day first. The hub names each meal's day by its own
- * 04:00 roll in local time; rounding the gap in days keeps a 23 or 25 hour day around a clock change
- * whole. A meal without a day falls back to its own time.
- */
-export function byDay(meals: Meal[], dayStart: number): { offset: number; start: number; meals: Meal[] }[] {
-  const out: { offset: number; start: number; meals: Meal[] }[] = [];
-  for (const m of meals) {
-    const offset = Math.max(0, m.day !== null ? Math.round((dayStart - m.day) / 86400) : Math.ceil((dayStart - m.ts) / 86400));
-    let day = out.find((d) => d.offset === offset);
-    if (!day) {
-      day = { offset, start: dayStart - offset * 86400, meals: [] };
-      out.push(day);
-    }
-    day.meals.push(m);
-  }
-  return out.sort((a, b) => a.offset - b.offset);
 }

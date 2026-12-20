@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
+from hub import autoship, brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
 from hub.modules import meals
 
 TOKEN = "test-token"
@@ -23,7 +23,8 @@ EVENING = dt.datetime(2026, 12, 7, 20, 30).timestamp()
 NIGHT = dt.datetime(2026, 12, 8, 2, 0).timestamp()
 T0 = time.time()
 CFG = {"meal": True, "github": True, "t3": True, "creatine": True, "meal_usual": "19:00", "meal_grace_min": 60,
-       "meal_gap_h": 12, "meal_again_min": 120, "meal_daily_cap": 3, "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00", "creatine_buffer_min": 4,
+       "meal_gap_h": 12, "meal_long_h": 16, "meal_wake": "12:00", "meal_wake_h": 4, "meal_settle_h": 2, "meal_rest_h": 3,
+       "meal_two_by": "13:00", "meal_second_h": 6, "meal_again_min": 120, "meal_daily_cap": 3, "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00", "creatine_buffer_min": 4,
        "creatine_remind_min": 30}
 
 
@@ -140,13 +141,14 @@ class MealDueCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
 
-    def test_quiet_until_past_the_usual_time(self):
+    def test_quiet_until_a_long_time_or_the_usual_one(self):
         yesterday = EVENING - 25 * 3600
-        self.assertEqual(checkins.meal_due(yesterday, {}, CFG, NOON), "no ask before Mon 20:00")
-        self.assertEqual(checkins.meal_due(None, {}, CFG, NOON), "no ask before Mon 20:00")
+        self.assertEqual(checkins.meal_due(yesterday, {}, CFG, NOON), "no ask before Mon 16:00")
+        self.assertEqual(checkins.meal_due(None, {}, CFG, NOON), "no ask before Mon 16:00")
+        self.assertEqual(checkins.meal_due(NOON - 8 * 3600, {}, CFG, NOON), "no ask before Mon 20:00")
         self.assertIsNone(checkins.meal_due(yesterday, {}, CFG, EVENING))
         self.assertIsNone(checkins.meal_due(None, {}, CFG, EVENING))
-        self.assertEqual(checkins.meal_due(EVENING - 3600, {}, CFG, EVENING), "no ask before Tue 20:00")
+        self.assertEqual(checkins.meal_due(EVENING - 3600, {}, CFG, EVENING), "no ask before Tue 16:00")
 
     def test_cooldown_cap_and_open_ask(self):
         self.assertEqual(checkins.meal_due(None, {"asked_at": EVENING - 600}, CFG, EVENING), "asked a short while ago")
@@ -165,17 +167,6 @@ class MealDueCase(unittest.TestCase):
 
 
 class ReplyCase(unittest.TestCase):
-    def test_t3_offer(self):
-        for text in ("tell me", "just tell me", "read it out", "take it here", "yes please", "Diablo, read it", "no, read it"):
-            with self.subTest(text=text):
-                self.assertEqual(checkins.t3_choice(text), 0)
-        for text in ("I'll look myself", "later", "no", "I will look at it myself", "leave it"):
-            with self.subTest(text=text):
-                self.assertEqual(checkins.t3_choice(text), 1)
-        for text in ("what's the weather like", ""):
-            with self.subTest(text=text):
-                self.assertIsNone(checkins.t3_choice(text))
-
     def test_picks(self):
         labels = ["Ship it now", "Wait for CI", "Cancel"]
         for text, want in (("option one", 0), ("pick option one", 0), ("the second one", 1), ("two", 1),
@@ -199,7 +190,7 @@ class ReplyCase(unittest.TestCase):
 ME = "someone-example"
 
 
-def fake_github(now, reviews=(), issues=(), runs=None):
+def fake_github(now, reviews=(), issues=(), runs=None, repos=(f"{ME}/hub",)):
     def get(path, params=None):
         if path == "/user":
             return {"login": ME}
@@ -208,7 +199,7 @@ def fake_github(now, reviews=(), issues=(), runs=None):
             return {"items": list(items)}
         if path == "/user/repos":
             pushed = dt.datetime.fromtimestamp(now - 600, dt.timezone.utc).isoformat()
-            return [{"full_name": f"{ME}/hub", "default_branch": "main", "pushed_at": pushed},
+            return [*({"full_name": name, "default_branch": "main", "pushed_at": pushed} for name in repos),
                     {"full_name": f"{ME}/old-fork", "fork": True, "default_branch": "main", "pushed_at": pushed}]
         if path.endswith("/actions/runs"):
             return {"workflow_runs": list(runs or [])}
@@ -245,9 +236,22 @@ class GitHubCase(unittest.TestCase):
         self.assertEqual(checkins.github_events(ME, get, NOON), [])
 
 
+    def test_a_failed_run_in_diablos_own_repo_is_never_news(self):
+        own = f"{ME}/Own-Repo"
+        get = fake_github(NOON, runs=[run(3, "failure")], repos=(own, f"{ME}/hub"))
+        with mock.patch.object(autoship, "REPO", own.lower()):
+            self.assertEqual([e["line"] for e in checkins.github_events(ME, get, NOON)], ["CI failed on main in hub."])
+
+    def test_other_news_from_diablos_own_repo_still_counts(self):
+        get = fake_github(NOON, issues=[item("sam-example", "Crash on start")], runs=[run(3, "failure")])
+        with mock.patch.object(autoship, "REPO", f"{ME}/hub"):
+            self.assertEqual([e["line"] for e in checkins.github_events(ME, get, NOON)],
+                             ["sam-example opened an issue on hub, Crash on start."])
+
+
 class LoopBase(unittest.TestCase):
-    """A desk and a hub for the loop. The meal tests run on the real clock, so his usual time counts as
-    having just passed whatever hour it is; a case on a fixed clock turns USUAL_IS_NOW off."""
+    """A desk and a hub for the loop. His usual time counts as having just passed at every tick, whatever
+    hour it is; a case about when he usually eats turns USUAL_IS_NOW off."""
     USUAL_IS_NOW = True
 
     def setUp(self):
@@ -264,7 +268,8 @@ class LoopBase(unittest.TestCase):
         settings.set_setting("proactive.night", "off")
         settings.set_setting("checkins.meal_gap_h", "4")
         if self.USUAL_IS_NOW:
-            patch = mock.patch.object(checkins, "usual_minutes", return_value=(T0 - meals.day_start(T0)) / 60 - 61)
+            patch = mock.patch.object(checkins, "usual_minutes",
+                                      side_effect=lambda cfg, now: (now - meals.day_start(now)) / 60 - 61)
             patch.start()
             self.addCleanup(patch.stop)
         self.said = []
@@ -327,10 +332,10 @@ class ClockBase(LoopBase):
             loop.tick = tick
 
 
-class MealLoopCase(LoopBase):
+class MealLoopCase(ClockBase):
     def test_milim_asks_aloud_once_then_waits(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
-        out, loop = self.ticks([T0 + i * 60 for i in range(5)])
+        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        out, loop = self.ticks([EVENING + i * 60 for i in range(5)])
         self.assertEqual(out.count("meal"), 1)
         self.assertEqual(out.index("meal"), 1)
         verb, line, persona = self.said[0]
@@ -338,22 +343,22 @@ class MealLoopCase(LoopBase):
         self.assertIn("six hours", line)
         card = proactive.pending_offer()
         self.assertEqual(card["action"]["checkin"], "meal")
-        self.assertEqual(checkins.meal_asked_at(self.state), T0 + 60)
+        self.assertEqual(checkins.meal_asked_at(self.state), EVENING + 60)
         stored = db.get_messages(5)[-1]
         self.assertEqual((stored["text"], stored["meta"]["persona"]), (line, personas.MILIM))
 
     def test_no_ask_when_he_ate_or_is_away(self):
-        db.add_meal(T0 - 3600, "lunch", 600, {}, "app")
-        out, _ = self.ticks([T0 + i * 60 for i in range(3)])
+        db.add_meal(EVENING - 3600, "lunch", 600, {}, "app")
+        out, _ = self.ticks([EVENING + i * 60 for i in range(3)])
         self.assertEqual(out, [None, None, None])
-        db.add_meal(T0 - 9 * 3600, "old", 600, {}, "app")
+        db.add_meal(EVENING - 9 * 3600, "old", 600, {}, "app")
         with self.subTest("locked"):
-            out, _ = self.ticks([T0 + 6 * 3600 + i * 60 for i in range(3)], screen="locked")
+            out, _ = self.ticks([EVENING + 6 * 3600 + i * 60 for i in range(3)], screen="locked")
             self.assertEqual(self.said, [])
 
     def test_a_no_ends_the_card_and_a_yes_asks_what_he_had(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
-        self.ticks([T0, T0 + 60])
+        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([EVENING, EVENING + 60])
         card = proactive.pending_offer()
         answered = questions.choose(card, [1], "", "voice")
         with mock.patch.object(checkins, "STATE", self.state):
@@ -361,53 +366,35 @@ class MealLoopCase(LoopBase):
         self.assertNotIn("question", json.loads(self.state.read_text())["meal"])
 
 
-class MealTalkLoopCase(LoopBase):
+class MealTalkLoopCase(ClockBase):
     def test_no_meal_nudge_right_after_a_food_conversation(self):
-        db.add_meal(T0 - 13 * 3600, "toast", 300, {}, "app")
-        said_at(T0 - 120, "user", "Milim, when did I last eat?", {"persona": "milim"})
-        said_at(T0 - 10, "assistant", "It has been 13 hours, go eat your porridge!",
+        db.add_meal(EVENING - 13 * 3600, "toast", 300, {}, "app")
+        said_at(EVENING - 120, "user", "Milim, when did I last eat?", {"persona": "milim"})
+        said_at(EVENING - 10, "assistant", "It has been 13 hours, go eat your porridge!",
                 {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
-        out, loop = self.ticks([T0 + i * 60 for i in range(0, 80, 5)])
+        out, loop = self.ticks([EVENING + i * 60 for i in range(0, 80, 5)])
         self.assertEqual(out, [None] * 16)
         self.assertEqual(self.said, [])
         self.assertIn("meals came up in the conversation lately", loop.last["held"]["meal"])
 
     def test_no_meal_nudge_within_minutes_of_any_turn(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
-        said_at(T0 - 30, "user", "Turn the desk lamp on", {"persona": "diablo"}, source="api")
-        out, loop = self.ticks([T0, T0 + 60, T0 + 120])
+        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        said_at(EVENING - 30, "user", "Turn the desk lamp on", {"persona": "diablo"}, source="api")
+        out, loop = self.ticks([EVENING, EVENING + 60, EVENING + 120])
         self.assertEqual(out, [None, None, None])
         self.assertTrue(any(why.startswith("he spoke with us") for why in loop.last["held"]["meal"]))
 
     def test_the_meal_nudge_still_comes_after_a_long_quiet_gap(self):
-        db.add_meal(T0 - 13 * 3600, "toast", 300, {}, "app")
-        said_at(T0 - 2 * 3600, "user", "When did I last eat?", {"persona": "milim"})
-        said_at(T0 - 2 * 3600 + 5, "assistant", "Hours ago, go eat.",
+        db.add_meal(EVENING - 13 * 3600, "toast", 300, {}, "app")
+        said_at(EVENING - 2 * 3600, "user", "When did I last eat?", {"persona": "milim"})
+        said_at(EVENING - 2 * 3600 + 5, "assistant", "Hours ago, go eat.",
                 {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
-        out, _ = self.ticks([T0, T0 + 60])
+        out, _ = self.ticks([EVENING, EVENING + 60])
         self.assertIn("meal", out)
         self.assertEqual(self.said[0][2], personas.MILIM)
 
 
 class T3LoopCase(LoopBase):
-    def test_t3_wait_is_said_over_a_video_and_dropped_once_answered(self):
-        settings.set_setting("checkins.meal", "off")
-        checkins.t3_waiting({"thread_id": "thread-1", "env": "box", "title": "Fix the parser"}, now=T0, path=self.state)
-        with mock.patch.object(checkins, "still_waiting", return_value=True):
-            out, _ = self.ticks([T0 + 15], fullscreen=True)
-        self.assertEqual(out, ["t3"])
-        verb, line, persona = self.said[0]
-        self.assertEqual((verb, persona), ("say", personas.DIABLO))
-        self.assertIn("Fix the parser", line)
-        self.assertEqual(json.loads(self.state.read_text())["t3"]["queue"], [])
-
-        checkins.t3_waiting({"thread_id": "thread-2", "env": "box", "title": "Other"}, now=T0, path=self.state)
-        questions.cancel(proactive.CONV)
-        with mock.patch.object(checkins, "still_waiting", return_value=False):
-            out, _ = self.ticks([T0 + 400])
-        self.assertEqual(out, [None])
-        self.assertEqual(json.loads(self.state.read_text())["t3"]["queue"], [])
-
     def test_read_out_then_pick_answers_in_t3(self):
         calls = []
         request = {"requestId": "req-1", "questions": [
@@ -422,11 +409,10 @@ class T3LoopCase(LoopBase):
                 return request
             return {"sequence": 1}
 
-        offer = questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                              action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                                      "title": "Fix", "decisions": ["read", "look"]})
         with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
-            line, block = checkins.answer(questions.choose(offer, [0], "", "voice"))
+            request_id, found = checkins.read_request("box", "thread-1")
+            line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
+                                               "questions": found, "answers": {}}, 0)
             self.assertEqual(line, "It asks: Ship it? Option one, Ship now. Option two, Wait for CI, recommended. Which shall it be?")
             pick = questions.get(block["id"])
             self.assertEqual(checkins.reply_choice(pick, "option two"), 1)
@@ -436,21 +422,8 @@ class T3LoopCase(LoopBase):
         self.assertEqual(calls[-1], ("t3_pending_request", {"action": "respond", "threadId": "thread-1", "requestId": "req-1",
                                                             "answers": {"Ship it?": "Wait for CI (recommended)"}}))
 
-    def test_an_approval_cannot_be_given_by_voice(self):
-        offer = questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                              action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                                      "decisions": ["read", "look"]})
-        with mock.patch("hub.t3link.call_tool", return_value={"requestIds": []}), \
-                mock.patch.object(checkins, "still_waiting", return_value=True):
-            self.assertEqual(checkins.answer(questions.choose(offer, [0], "", "voice")), checkins.LINES["t3_approval"])
-
 
 class MoreT3Case(LoopBase):
-    def offer(self):
-        return questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                             action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                                     "decisions": ["read", "look"]})
-
     def tool(self, question):
         def call_tool(env, name, args, timeout):
             self.calls.append(args)
@@ -466,7 +439,9 @@ class MoreT3Case(LoopBase):
         long = "Use the existing worker pool and add a retry queue for the jobs that time out (Recommended)"
         question = {"id": "q", "question": "How?", "options": [{"label": "Start over"}, {"label": long}]}
         with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
-            line, block = checkins.answer(questions.choose(self.offer(), [0], "", "voice"))
+            request_id, found = checkins.read_request("box", "thread-1")
+            line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
+                                               "questions": found, "answers": {}}, 0)
             self.assertIn("recommended", line)
             self.assertNotIn("(Recommended)", line)
             checkins.answer(questions.choose(questions.get(block["id"]), [1], "", "voice"))
@@ -475,44 +450,19 @@ class MoreT3Case(LoopBase):
     def test_a_multi_pick_question_stays_in_t3(self):
         question = {"id": "q", "question": "Which?", "multiSelect": True, "options": [{"label": "A"}, {"label": "B"}]}
         with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
-            self.assertEqual(checkins.answer(questions.choose(self.offer(), [0], "", "voice")), checkins.LINES["t3_multi"])
-
-    def test_refused_lines_wait_before_the_next_try(self):
-        settings.set_setting("checkins.meal", "off")
-        checkins.t3_waiting({"thread_id": "thread-1", "env": "box", "title": "Fix"}, now=T0, path=self.state)
-        tries = []
-
-        def desk(args, timeout=0, persona=None):
-            if args[0] == "probe":
-                return {"cursor": "1, 0", "window": "w", "call": None, "dictating": False, "fullscreen": False}
-            tries.append(args[1])
-            return {"ok": False, "why": "busy (thinking)"}
-
-        loop = checkins.Loop(path=self.state, get=self.github)
-        with mock.patch.object(proactive, "desk_call", side_effect=desk), \
-                mock.patch.object(checkins, "still_waiting", return_value=True), \
-                mock.patch("hub.lockguard.screen", return_value="unlocked"), \
-                mock.patch("hub.selfrestart.ears_view", return_value={"state": "asleep", "age": 3}), \
-                mock.patch("hub.character.guests", return_value=False), \
-                mock.patch("hub.brains.any_busy", return_value=False):
-            for n in range(6):
-                loop.tick(T0 + n * 15)
-            self.assertEqual(len(tries), 1)
-            loop.tick(T0 + checkins.RETRY_S + 1)
-        self.assertEqual(len(tries), 2)
-        self.assertIsNone(questions.pending(proactive.CONV) or None)
+            self.assertEqual(checkins.read_request("box", "thread-1"), (None, "multi"))
 
 
-class MealYesCase(LoopBase):
+class MealYesCase(ClockBase):
     def test_a_bare_yes_counts_as_a_meal(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
-        self.ticks([T0, T0 + 60])
+        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([EVENING, EVENING + 60])
         card = proactive.pending_offer()
-        checkins.answer(questions.choose(card, [0], "", "voice"), now=T0 + 90, path=self.state)
+        checkins.answer(questions.choose(card, [0], "", "voice"), now=EVENING + 90, path=self.state)
         record = json.loads(self.state.read_text())["meal"]
-        self.assertEqual(checkins.meal_last(record, T0 + 3 * 3600), T0 + 90)
-        self.assertEqual(checkins.meal_said_at(self.state), T0 + 90)
-        self.assertGreater(checkins.meal_ask_from(T0 + 3 * 3600, self.state), T0 + 12 * 3600)
+        self.assertEqual(checkins.meal_last(record, EVENING + 3 * 3600), EVENING + 90)
+        self.assertEqual(checkins.meal_said_at(self.state), EVENING + 90)
+        self.assertGreater(checkins.meal_ask_from(EVENING + 3 * 3600, self.state), EVENING + 12 * 3600)
 
 
 class GitHubLoopCase(LoopBase):
@@ -532,6 +482,32 @@ class GitHubLoopCase(LoopBase):
         out, _ = self.ticks([T0 + 400, T0 + 460], loop=loop)
         self.assertEqual(out, [None, "github"])
         self.assertEqual(self.said, [("tell", "alex-example opened an issue on hub, New crash.", personas.DIABLO)])
+
+
+    def test_a_notice_queued_by_an_older_hub_is_dropped_and_another_repos_is_told(self):
+        settings.set_setting("checkins.github", "on")
+        settings.set_setting("checkins.meal", "off")
+        own = checkins.repo_name(autoship.REPO)
+        queue = [{"key": "ci:1", "line": f"ci failed on main in {own}.", "at": T0 - 60},
+                 {"key": "ci:2", "line": f"ci failed on main in not-{own}.", "at": T0 - 60}]
+        self.state.write_text(json.dumps({"github": {"queue": queue, "seen": ["ci:1", "ci:2"], "seeded": True, "polled_at": T0}}))
+        self.ticks([T0, T0 + 60, T0 + 200, T0 + 400])
+        self.assertEqual(self.said, [("tell", f"ci failed on main in not-{own}.", personas.DIABLO)])
+        self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [])
+
+
+class DayRollCase(LoopBase):
+    def asked(self, *times):
+        roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
+        db.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
+        self.ticks([roll + at for at in times])
+        return checkins.meal_asked_at(self.state) - roll
+
+    def test_the_usual_time_has_just_passed_before_the_day_rolls(self):
+        self.assertEqual(self.asked(-90, -30), -30)
+
+    def test_the_usual_time_has_just_passed_when_the_day_rolls_between_two_looks(self):
+        self.assertEqual(self.asked(-30, 30), 30)
 
 
 class ServerCase(LoopBase):
@@ -576,25 +552,6 @@ class ServerCase(LoopBase):
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "option two", "source": "voice"})
         tool.assert_not_called()
         ask.assert_called_once()
-
-    def test_a_spoken_read_out_carries_its_question_card(self):
-        # The ears reopen the mic after a reply that holds a question card (2026-12-09).
-        questions.ask(proactive.CONV, {"question": "Read it?", "options": [{"label": "Read"}, {"label": "Look"}]},
-                      action={"kind": proactive.KIND, "checkin": "t3", "env": "box", "thread_id": "thread-1",
-                              "title": "Fix", "decisions": ["read", "look"]})
-        request = {"questions": [{"id": "q", "question": "Free space?",
-                                  "options": [{"label": "Clear the cache (recommended)"}, {"label": "Touch nothing"}]}]}
-
-        def call_tool(env, name, args, timeout):
-            return {"requestIds": ["req-1"]} if args["action"] == "list" else request
-
-        with mock.patch.object(server.brains, "ask", mock.AsyncMock()) as ask, mock.patch.object(server, "publish"), \
-                mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
-                mock.patch("hub.t3link.call_tool", side_effect=call_tool):
-            body = self.client.post("/v1/chat", headers=HEADERS, json={"text": "read it out", "source": "voice"}).json()
-        ask.assert_not_called()
-        self.assertTrue(body["reply"].endswith(checkins.LINES["t3_which"]))
-        self.assertEqual([o["kind"] for o in body["objects"]], ["question"])
 
     def test_switches_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()

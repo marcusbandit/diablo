@@ -168,7 +168,7 @@ def measure(wav, segments, pinned=None):
         if face["mouth"]:
             face["mouth"].append((round(begin, 3), "rest"))
         for key in ("mouth", "eyes"):
-            face[key] += [(round(at + begin, 3), value) for at, value in part[key]]
+            face[key] += [(round(at + begin, 3), value, *(round(gone + begin, 3) for gone in rest)) for at, value, *rest in part[key]]
         looks += picked
         texts.append(text)
         say(f"{lang}: " + ", ".join(f"{look} ({clause})" for (clause, _), look in zip(eyes.clauses(text), picked)))

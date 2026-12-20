@@ -168,18 +168,23 @@ class Camera:
         self.jpeg = None
         self.wanted = None
         self.readers = 0
+        self.waiting = 0
         self.state = "idle"
         self.detail = ""
         self.proc = None
         self.parking = False
+        self.failures = 0
         self.last_frame = 0.0
         self.errors = collections.deque(maxlen=5)
         self.vision = None
         self.vision_seq = 0
         self.vision_at = 0.0
         self.off = self._read_power()
-        threading.Thread(target=self._supervise, name="camera", daemon=True).start()
-        threading.Thread(target=self._reap, name="camera-reaper", daemon=True).start()
+        self.stopped = threading.Event()
+        self.loops = [threading.Thread(target=self._supervise, name="camera", daemon=True),
+                      threading.Thread(target=self._reap, name="camera-reaper", daemon=True)]
+        for loop in self.loops:
+            loop.start()
 
     def present(self):
         return Path(self.s.device).exists()
@@ -225,7 +230,11 @@ class Camera:
             self.cond.notify_all()
 
     def _idle(self):
-        return self.off or self.readers == 0 and (self.wanted is None or self.clock() - self.wanted > self.s.idle_s)
+        if self.off:
+            return True
+        if self.readers or self.waiting:
+            return False
+        return self.wanted is None or self.clock() - self.wanted > self.s.idle_s
 
     def status(self):
         with self.cond:
@@ -275,25 +284,34 @@ class Camera:
             return self.vision
 
     def frame(self, after=None, timeout=6.0):
-        """The first frame newer than `after` (the current one when None), or None in time."""
+        """The first frame newer than `after` (the current one when None), or None in time.
+
+        A capture that broke once is tried again within the same wait; two in a row end it early.
+        The camera is never idle while a request waits here, however short `idle_s` is.
+        """
         if self.off:
             return None
-        self.want()
         started = self.clock()
         end = started + timeout
         with self.cond:
             floor = self.seq if after is None else after
-            while self.seq <= floor or self.jpeg is None:
-                if self.off:
-                    return None
-                if self.state in ("no_camera", "failed") and self.clock() - started > 2:
-                    return None
-                left = end - self.clock()
-                if left <= 0:
-                    return None
-                self.cond.wait(min(left, 0.5))
+            self.waiting += 1
+            self.want()
+            try:
+                while self.seq <= floor or self.jpeg is None:
+                    if self.off:
+                        return None
+                    broken = self.state == "no_camera" or self.state == "failed" and self.failures > 1
+                    if broken and self.clock() - started > 2:
+                        return None
+                    left = end - self.clock()
+                    if left <= 0:
+                        return None
+                    self.cond.wait(min(left, 0.5))
+                return self.seq, self.jpeg
+            finally:
+                self.waiting -= 1
                 self.wanted = self.clock()
-            return self.seq, self.jpeg
 
     def reading(self, delta):
         with self.cond:
@@ -304,19 +322,33 @@ class Camera:
     def _set(self, state, detail=""):
         with self.cond:
             self.state, self.detail = state, detail
+            if state == "failed":
+                self.failures += 1
             if state not in ("live", "starting"):
                 self.jpeg = None
             self.cond.notify_all()
 
+    def close(self):
+        """Stops both loops and lets the device go: the service never needs it, a test that made one does."""
+        self.stopped.set()
+        with self.cond:
+            self.cond.notify_all()
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+
     def _supervise(self):
-        while True:
+        while not self.stopped.is_set():
             with self.cond:
-                while self._idle():
+                while self._idle() and not self.stopped.is_set():
+                    self.failures = 0
                     self.cond.wait(1.0)
+            if self.stopped.is_set():
+                return
             try:
                 if not self.present():
                     self._set("no_camera", f"{self.s.device} is not there")
-                    time.sleep(2)
+                    self.stopped.wait(2)
                     continue
                 self._capture()
             except Exception as error:
@@ -326,10 +358,10 @@ class Camera:
                     proc.kill()
                 self._set("failed", f"capture broke: {error}"[:200])
             if not self._idle():
-                time.sleep(1)
+                self.stopped.wait(1)
 
     def _capture(self):
-        self._set("starting")
+        self._set("starting", self.detail if self.failures else "")
         self._controls()
         try:
             proc = subprocess.Popen(ffmpeg_args(self.s), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -348,6 +380,7 @@ class Camera:
                 if self.off:
                     continue
                 self.seq += 1
+                self.failures = 0
                 self.jpeg = jpeg
                 self.last_frame = self.clock()
                 self.state, self.detail = "live", ""
@@ -383,8 +416,7 @@ class Camera:
                 log.warning("ffmpeg: %s", text)
 
     def _reap(self):
-        while True:
-            time.sleep(1)
+        while not self.stopped.wait(1):
             proc = self.proc
             if proc is None or proc.poll() is not None:
                 continue

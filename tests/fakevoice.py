@@ -41,7 +41,7 @@ class Voice:
         self.sent = []
         self.refuse, self.error, self.timed = set(refuse), set(error), timed
 
-    def stream(self, method, url, headers=None, json=None, timeout=None):
+    def stream(self, method, url, headers=None, json=None, timeout=None, **more):
         body = dict(json)
         self.sent.append(body)
         voice = self

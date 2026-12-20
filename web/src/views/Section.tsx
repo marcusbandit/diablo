@@ -1,10 +1,11 @@
 import type { Block, BrainInfo, HubEvent, Message, Pending as PendingAsk, Section } from "@diablo/hub";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import restingFace from "../../../assets/faces/resting/1.png";
 import { BlockContext, Blocks, knownBlocks, type BlockCtx } from "../blocks";
 import { asksIn, questionHeader, questionText } from "../lib/asks";
 import { clock, day, fullDate, sameDay } from "../lib/format";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
-import { blocksOf, clientIdOf, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../lib/messages";
+import { blocksOf, clientIdOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf, type Spoken } from "../lib/messages";
 import { readDraft, writeDraft } from "../lib/theme";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
@@ -55,11 +56,15 @@ function Attachments({ meta }: { meta: Message["meta"] }) {
 function Entry({ message }: { message: Message }) {
   const blocks = blocksOf(message);
   const role = message.role === "user" || message.role === "assistant" ? message.role : "system";
+  const milim = role === "assistant" && message.meta?.persona === "milim";
   return (
-    <article className={`msg ${role}`}>
-      <time className="gutter" title={fullDate(message.ts)} dateTime={new Date(message.ts * 1000).toISOString()}>
-        {clock(message.ts)}
-      </time>
+    <article className={`msg ${role}${milim ? " milim" : ""}`}>
+      <div className="gutter">
+        {role === "system" ? null : <span className="who">{role === "user" ? "You" : milim ? "Milim" : "Diablo"}</span>}
+        <time title={fullDate(message.ts)} dateTime={new Date(message.ts * 1000).toISOString()}>
+          {clock(message.ts)}
+        </time>
+      </div>
       <div className="msgbody">
         {role === "user" ? (
           <>
@@ -135,6 +140,7 @@ export function SectionView({
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState(false);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [spoken, setSpoken] = useState<Spoken[]>([]);
   const [asks, setAsks] = useState<PendingAsk[]>([]);
   const [panel, setPanel] = useState<Block[]>([]);
   const [showPanel, setShowPanel] = useState(false);
@@ -154,6 +160,7 @@ export function SectionView({
   useEffect(() => {
     setMessages([]);
     setPending([]);
+    setSpoken([]);
     setAsks([]);
     setLoaded(false);
     setMore(false);
@@ -197,6 +204,7 @@ export function SectionView({
       setMessages((have) => mergeMessages(have, fresh));
       const sent = new Set(fresh.map(clientIdOf).filter(Boolean));
       setPending((p) => p.filter((x) => !sent.has(x.clientId)));
+      setSpoken((s) => s.filter((x) => !sent.has(x.clientId)));
     } catch {
       // the event stream brings it on the next change
     }
@@ -206,12 +214,21 @@ export function SectionView({
   useEffect(() => {
     if (link === "live" && !wasLive.current) refreshNew();
     wasLive.current = link === "live";
+    if (link !== "live") setSpoken([]);
   }, [link, refreshNew]);
+
+  useEffect(() => {
+    if (!spoken.length) return;
+    const next = Math.min(...spoken.map((s) => s.until));
+    const timer = setTimeout(() => setSpoken((all) => all.filter((s) => s.until > Date.now())), Math.max(0, next - Date.now()) + 20);
+    return () => clearTimeout(timer);
+  }, [spoken]);
 
   useHubEvents((e: HubEvent) => {
     // A question gets its section only when the reply that asked it is stored, with no question
     // event of its own, so this section's asks are read again with its messages.
-    if (e.kind === "message" && e.section === id) {
+    if (e.kind === "live_words") setSpoken((have) => hearWords(have, e, id));
+    else if (e.kind === "message" && e.section === id) {
       refreshNew();
       loadAsks();
     } else if (e.kind === "turn" && e.section === id && (e.state === "done" || e.state === "failed")) {
@@ -252,7 +269,7 @@ export function SectionView({
     } else if (stick.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, pending, turn, loaded]);
+  }, [messages, pending, spoken, turn, loaded]);
 
   // Pictures and pages grow after they load; stay at the bottom while he is there.
   useEffect(() => {
@@ -346,6 +363,7 @@ export function SectionView({
   const visible = shown(messages);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   const waiting = pending.filter((p) => !sent.has(p.clientId));
+  const saying = spoken.filter((s) => !sent.has(s.clientId));
 
   return (
     <BlockContext.Provider value={ctx}>
@@ -410,7 +428,10 @@ export function SectionView({
                 })}
                 {waiting.map((p) => (
                   <article key={p.clientId} className={`msg user pending ${p.state}`}>
-                    <span className="gutter">{clock(p.ts)}</span>
+                    <span className="gutter">
+                      <span className="who">You</span>
+                      {clock(p.ts)}
+                    </span>
                     <div className="msgbody">
                       <div className="you">{p.text}</div>
                       {p.state === "failed" ? (
@@ -427,11 +448,22 @@ export function SectionView({
                     </div>
                   </article>
                 ))}
+                {saying.map((s) => (
+                  <article key={s.clientId} className="msg user">
+                    <span className="gutter">
+                      <span className="who">You</span>
+                      {clock(s.ts)}
+                    </span>
+                    <div className="msgbody">
+                      <div className="you">{s.text}</div>
+                    </div>
+                  </article>
+                ))}
                 {turn ? <Working turn={turn} onStop={stop} /> : null}
-                {loaded && !visible.length && !waiting.length && !turn ? (
+                {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
                   <div className="emptystate">
-                    <span className="accent" />
-                    <h2>{section.name}</h2>
+                    <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
+                    <h2>How may I help, sir?</h2>
                   </div>
                 ) : null}
               </div>
@@ -445,7 +477,7 @@ export function SectionView({
               }}
               running={!!turn}
               onStop={stop}
-              placeholder={`Ask Diablo in ${section.name}`}
+              placeholder={id === "diablo" ? "Talk to Diablo" : `Talk about ${section.name}`}
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}

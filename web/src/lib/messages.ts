@@ -1,4 +1,4 @@
-import type { Block, Message } from "@diablo/hub";
+import type { Block, HubEvent, Message } from "@diablo/hub";
 
 /** Both lists together, each id once (the newer copy wins), oldest first. */
 export function mergeMessages(have: Message[], incoming: Message[]): Message[] {
@@ -32,6 +32,19 @@ export function stepsOf(message: Message): Step[] {
 export function clientIdOf(message: Message): string | null {
   const id = message.meta?.client_id;
   return id == null ? null : String(id);
+}
+
+/** What he is saying at his desk right now (the live_words event). Only ever shown. */
+export type Spoken = { clientId: string; text: string; ts: number; until: number };
+
+/** The spoken lines of one section after a live_words event. `now` is in ms. */
+export function hearWords(have: Spoken[], event: HubEvent, section: string, now = Date.now()): Spoken[] {
+  const { id, text, section: where, state, since, ttl_s: ttl } = event as Record<string, unknown>;
+  if (typeof id !== "string" || where !== section) return have;
+  const rest = have.filter((s) => s.clientId !== id);
+  if (state === "gone" || typeof text !== "string" || !text) return rest;
+  const until = now + (typeof ttl === "number" && ttl > 0 ? ttl : 6) * 1000;
+  return [...rest, { clientId: id, text, ts: typeof since === "number" ? since : now / 1000, until }];
 }
 
 export function newClientId(now = Date.now(), random = Math.random()): string {

@@ -1,0 +1,41 @@
+#compdef diablo-reflex
+
+_diablo-reflex_windows() {
+  local -a wins
+  wins=(front ${(f)"$(hyprctl -j clients 2>/dev/null | python3 -c 'import json,sys
+for c in json.load(sys.stdin):
+    if c.get("mapped") and c.get("class"): print(c["class"])' 2>/dev/null)"})
+  compadd -a wins
+}
+
+_diablo-reflex_plans() {
+  compadd -Q -- "'{\"steps\":[{\"do\":\"click\",\"want\":\"\",\"words\":[\"\"],\"expect\":\"\"}]}'" \
+    "'{\"steps\":[{\"do\":\"type\",\"want\":\"\",\"words\":[\"\"],\"text\":\"\"}]}'"
+}
+
+_diablo-reflex() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+  local -a window=('--window[front, an address or part of a class or title]:window:_diablo-reflex_windows')
+  local -a pixels=('--pixels[read the pixels even when the app has an accessibility tree]')
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '1:command:((setup\:"fetch the reader and its models" look\:"what the reflex sees in a window" plan\:"the plan for a goal, not run" run\:"work a plan, dry unless --live"))' \
+    '*::arg:->args'
+  case $state in
+    args)
+      case $words[1] in
+        look) _arguments $window $pixels '--icons[also the shapes that look like icons]' ;;
+        plan) _arguments $window '*:goal:' ;;
+        run)
+          _arguments $window $pixels \
+            '(--plan)--goal[a goal in plain words, planned by Claude]:goal:' \
+            '(--goal)--plan[a plan as JSON]:plan:_diablo-reflex_plans' \
+            '--live[really click and type; needs reflex_enabled in config.toml]'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_diablo-reflex "$@"

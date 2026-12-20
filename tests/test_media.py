@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,11 +32,13 @@ def done(stdout="", stderr="", rc=0):
 
 
 class TestPlayback(unittest.TestCase):
-    def test_toggle_becomes_play_pause_for_the_named_player(self):
-        with mock.patch("voice.media.subprocess.run", return_value=done()) as run:
+    def test_toggle_sends_real_playpause_key_after_readonly_status(self):
+        with mock.patch("voice.media.subprocess.run", return_value=done(stdout="Paused\n")) as run, \
+                mock.patch("voice.desktop.press_key", return_value="ok") as press:
             ok, text = media.media_control({"action": "toggle", "player": "spotify"}, {})
         self.assertTrue(ok)
-        self.assertEqual(run.call_args[0][0], ["playerctl", "-p", "spotify", "play-pause"])
+        self.assertEqual(run.call_args[0][0], ["playerctl", "-p", "spotify", "status"])
+        press.assert_called_once_with("playpause")
         self.assertEqual(text, "toggle sent to spotify")
 
     def test_no_players_fails_plainly(self):
@@ -111,7 +114,9 @@ class TestMemo(unittest.TestCase):
 
         with mock.patch.object(media, "MEMOS", Path(tmp.name)), mock.patch(
             "voice.media.subprocess.Popen", side_effect=popen
-        ) as started, mock.patch("voice.media.time.sleep") as sleep:
+        ) as started, mock.patch.object(media, "time", mock.Mock(wraps=time)) as clock:
+            # Only this module's clock: patching time.sleep itself makes every thread another test left behind spin.
+            clock.sleep = sleep = mock.Mock()
             ok, text = media.record_memo({"seconds": 3}, {})
         self.assertTrue(ok, text)
         cmd = started.call_args[0][0]
@@ -127,7 +132,8 @@ class TestMemo(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         with mock.patch.object(media, "MEMOS", Path(tmp.name)), mock.patch(
             "voice.media.subprocess.Popen", return_value=mock.Mock()
-        ), mock.patch("voice.media.time.sleep") as sleep:
+        ), mock.patch.object(media, "time", mock.Mock(wraps=time)) as clock:
+            clock.sleep = sleep = mock.Mock()
             ok, text = media.record_memo({"seconds": 900}, {})
         self.assertFalse(ok)
         sleep.assert_called_once_with(120)

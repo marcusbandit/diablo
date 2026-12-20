@@ -1,9 +1,9 @@
 import { MAIN } from "./engine/engine";
-import type { Approval, Question, Task } from "./engine/wire";
+import type { Approval, Need, Question, Task } from "./engine/wire";
 import { S } from "./strings";
 
 /** One option of an ask, with whether it is the one he would pick. */
-export type Choice = { label: string; description: string; recommended: boolean };
+export type Choice = { label: string; description: string; recommended: boolean; dismiss?: boolean };
 
 /**
  * Anything that waits on him, in one shape: a question Diablo asked (a mail approval is one too),
@@ -32,6 +32,7 @@ export type Ask = {
   always: number | null;
   q?: Question;
   task?: Task;
+  card?: string;
 };
 
 /** A, B, C: the letter an option goes by. */
@@ -71,7 +72,7 @@ function alwaysOption(q: Question): number | null {
 export function fromTask(t: Task): Ask | null {
   const a = t.ask;
   if (t.state !== "waiting" || !a || !a.question) return null;
-  const options = (a.options ?? []).map((o) => ({ label: o.label, description: o.description ?? "", recommended: !!o.recommended }));
+  const options = (a.options ?? []).map((o) => ({ label: o.label, description: o.description ?? "", recommended: !!o.recommended, ...(o.dismiss ? { dismiss: true } : {}) }));
   const pick = options.findIndex((o) => o.recommended);
   return {
     key: `t:${t.id}:${a.id || a.question}`,
@@ -86,16 +87,49 @@ export function fromTask(t: Task): Ask | null {
     created: t.updated_at ?? t.started_at ?? 0,
     always: null,
     task: t,
+    card: t.id,
   };
 }
 
+function bare(need: Need, task: Task | undefined): Ask | null {
+  const title = task?.title ?? need.title;
+  const own = !String(task?.source ?? "").startsWith("t3:");
+  return {
+    key: `t:${need.id}:bare:${need.since}`,
+    from: "task",
+    kind: S.kind.task(title),
+    question: need.text || task?.step || title,
+    options: own ? [{ label: S.ask.letGo, description: "", recommended: false, dismiss: true }] : [],
+    recommended: null,
+    multi: false,
+    words: true,
+    section: MAIN,
+    created: need.since,
+    always: null,
+    task,
+    card: need.id,
+  };
+}
+
+function needed(need: Need, questions: ReadonlyMap<string, Question>, tasks: ReadonlyMap<string, Task>): Ask | null {
+  if (need.kind === "question") {
+    const q = questions.get(need.id) ?? need.question;
+    return q ? fromQuestion(q) : null;
+  }
+  const task = tasks.get(need.id);
+  return (task && fromTask(task)) ?? bare(need, task);
+}
+
 /**
- * Everything that waits on him, newest first: questions, then the asks of waiting cards. A card
- * whose ask he already answered here stays out until it asks something else.
+ * Everything that waits on him, newest first: what the hub lists as needing him, so finished work,
+ * offers and news are never among it. From a hub without that list, the open questions and the asks
+ * of waiting cards. A card whose ask he already answered here stays out until it asks something else.
  */
-export function collect(questions: Question[], tasks: Task[], answered: ReadonlySet<string> = new Set()): Ask[] {
-  const out = [...questions.map(fromQuestion), ...tasks.map(fromTask).filter((a): a is Ask => a != null)];
-  return out.filter((a) => !answered.has(a.key)).sort((a, b) => b.created - a.created);
+export function collect(needs: Need[] | null, questions: Question[], tasks: Task[], answered: ReadonlySet<string> = new Set()): Ask[] {
+  const all = needs
+    ? needs.map((n) => needed(n, new Map(questions.map((q) => [q.id, q])), new Map(tasks.map((t) => [t.id, t]))))
+    : [...questions.map(fromQuestion), ...tasks.map(fromTask)];
+  return all.filter((a): a is Ask => a != null && !answered.has(a.key)).sort((a, b) => b.created - a.created);
 }
 
 /** One the den can answer with a tap: a single pick among a few short options. */

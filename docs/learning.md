@@ -1,7 +1,7 @@
 # Learning
 
 Diablo gets better with use without slowing a reply. Everything here runs after a reply has
-gone out, as cheap side calls (Haiku through the claude CLI, `threads.Quick`, no tools), and
+gone out, as small side calls (Opus at medium effort through the claude CLI, `threads.Quick`, no tools), and
 waits while any turn is running. The code is hub/learn.py and hub/skillbook.py.
 
 ## Skills he writes himself

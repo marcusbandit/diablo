@@ -6,10 +6,12 @@ from pathlib import Path
 PART_OF = {
     "chest": "push", "shoulders": "push", "triceps": "push",
     "biceps": "pull", "forearms": "pull", "traps": "pull", "lats": "pull",
-    "abs": "core", "obliques": "core", "lower back": "core", "hip flexors": "core",
+    "upper abs": "core", "lower abs": "core", "obliques": "core", "lower back": "core", "hip flexors": "core",
     "glutes": "legs", "adductors": "legs", "quads": "legs", "hamstrings": "legs", "calves": "legs",
 }
 MUSCLES = tuple(PART_OF)
+# One name in old logs and in moves he made himself, two muscles on the map. Read through spread().
+SPLIT = {"abs": ("upper abs", "lower abs")}
 
 SUB_MUSCLES = {
     "upper chest": {"base": "chest", "part": "push", "region": "torso", "label": "Upper chest"},
@@ -28,8 +30,8 @@ SUB_MUSCLES = {
     "mid traps": {"base": "traps", "part": "pull", "region": "torso", "label": "Mid traps & rhomboids"},
     "lats": {"base": "lats", "part": "pull", "region": "torso", "label": "Lats"},
     "serratus": {"base": "chest", "part": "push", "region": "torso", "label": "Serratus"},
-    "upper abs": {"base": "abs", "part": "core", "region": "core", "label": "Upper abs"},
-    "lower abs": {"base": "abs", "part": "core", "region": "core", "label": "Lower abs"},
+    "upper abs": {"base": "upper abs", "part": "core", "region": "core", "label": "Upper abs"},
+    "lower abs": {"base": "lower abs", "part": "core", "region": "core", "label": "Lower abs"},
     "obliques": {"base": "obliques", "part": "core", "region": "core", "label": "Obliques"},
     "lower back": {"base": "lower back", "part": "core", "region": "torso", "label": "Lower back"},
     "hip flexors": {"base": "hip flexors", "part": "core", "region": "core", "label": "Hip flexors"},
@@ -41,6 +43,9 @@ SUB_MUSCLES = {
     "calves": {"base": "calves", "part": "legs", "region": "lower_leg", "label": "Calves"},
     "tibialis": {"base": "calves", "part": "legs", "region": "lower_leg", "label": "Shins (tibialis)"},
 }
+
+# Muscles a move can name that have no place of their own on either body: the map lights what is nearest.
+UNMAPPED = {"foot muscles": {"base": "calves"}}
 
 TENDONS = {
     "finger pulleys": {
@@ -144,38 +149,71 @@ def _m(**kw):
     return {k.replace("_", " "): v for k, v in kw.items()}
 
 
+def base_of(muscle):
+    """The muscle on the body map a name belongs to, None for a name nothing knows."""
+    if muscle in SUB_MUSCLES:
+        return SUB_MUSCLES[muscle]["base"]
+    if muscle in UNMAPPED:
+        return UNMAPPED[muscle]["base"]
+    return muscle if muscle in PART_OF else None
+
+
+def spread(muscles):
+    """Weights with every old name, such as plain abs, put on the muscles it stands for now."""
+    out = {m: w for m, w in muscles.items() if m not in SPLIT}
+    for old, now in SPLIT.items():
+        if old in muscles:
+            for m in now:
+                out.setdefault(m, muscles[old])
+    return out
+
+
+def on_map(muscles):
+    """Weights by muscle on the body map. Parts of one muscle count as the hardest worked of them."""
+    out = {}
+    for m, w in spread(muscles).items():
+        base = base_of(m)
+        if base:
+            out[base] = max(out.get(base, 0), w)
+    return out
+
+
+# How hard each move works each muscle, from 0 to 1 for the hardest. docs/muscles.md says which of these
+# lean on published muscle measurements; every number here is an estimate.
+
+
 EXERCISES = {
     "push-ups": {
         "one": "push-up", "scale": 1,
-        "muscles": _m(chest=1, triceps=0.8, shoulders=0.6, abs=0.4),
+        "muscles": _m(chest=1, triceps=0.8, shoulders=0.6, upper_abs=0.4, lower_abs=0.35),
         "tendons": _m(wrist_tendons=0.4, triceps_tendon=0.4, shoulder_tendon=0.4),
         "goals": ("physique", "climbing", "planche"),
         "point": "Mid chest, triceps, and front shoulders. Balanced horizontal push base.",
     },
     "wide push-ups": {
         "one": "wide push-up", "scale": 1,
-        "muscles": _m(chest=1, shoulders=0.65, triceps=0.45, abs=0.4),
+        "muscles": _m(chest=1, shoulders=0.65, triceps=0.45, upper_abs=0.4, lower_abs=0.35),
         "tendons": _m(shoulder_tendon=0.55, wrist_tendons=0.4),
         "goals": ("physique", "climbing"),
         "point": "Outer chest and front shoulders. Wider hands shift load off triceps onto pecs.",
     },
     "diamond push-ups": {
         "one": "diamond push-up", "scale": 0.8,
-        "muscles": _m(triceps=1, chest=0.8, shoulders=0.65, abs=0.4),
+        "muscles": _m(triceps=1, chest=0.8, shoulders=0.65, upper_abs=0.4, lower_abs=0.35),
         "tendons": _m(triceps_tendon=0.65, wrist_tendons=0.5, shoulder_tendon=0.4),
         "goals": ("physique", "planche", "climbing"),
         "point": "Triceps, inner chest, and front delts. Close hands build lockout strength.",
     },
     "incline push-ups": {
         "one": "incline push-up", "scale": 1.3,
-        "muscles": _m(chest=0.95, triceps=0.65, shoulders=0.45, abs=0.3),
+        "muscles": _m(chest=0.95, triceps=0.65, shoulders=0.45, upper_abs=0.3, lower_abs=0.25),
         "tendons": _m(wrist_tendons=0.25, shoulder_tendon=0.25),
         "goals": ("physique", "climbing"),
         "point": "Lower chest and light triceps. Easier angle for clean volume or recovery days.",
     },
     "decline push-ups": {
         "one": "decline push-up", "scale": 0.8,
-        "muscles": _m(chest=1, shoulders=0.85, triceps=0.8, abs=0.5),
+        "muscles": _m(chest=1, shoulders=0.85, triceps=0.8, upper_abs=0.5, lower_abs=0.45),
         "tendons": _m(shoulder_tendon=0.55, wrist_tendons=0.5, triceps_tendon=0.45),
         "goals": ("physique", "planche", "climbing"),
         "point": "Upper chest and front shoulders. Feet up shifts more bodyweight onto the arms.",
@@ -189,28 +227,28 @@ EXERCISES = {
     },
     "planche lean": {
         "one": "planche lean", "scale": 1.6, "timed": True,
-        "muscles": _m(shoulders=1, chest=0.7, abs=0.7, triceps=0.5, biceps=0.45, forearms=0.45),
+        "muscles": _m(shoulders=1, chest=0.7, upper_abs=0.65, lower_abs=0.7, triceps=0.5, biceps=0.45, forearms=0.45),
         "tendons": _m(wrist_tendons=0.85, biceps_tendon=0.7, shoulder_tendon=0.7),
         "goals": ("planche", "core", "physique"),
         "point": "Front delts, straight-arm biceps tendon, and core. The number one foundation for a planche.",
     },
     "pseudo planche push-ups": {
         "one": "pseudo planche push-up", "scale": 0.55,
-        "muscles": _m(shoulders=1, chest=0.85, triceps=0.75, abs=0.6, biceps=0.4),
+        "muscles": _m(shoulders=1, chest=0.85, triceps=0.75, upper_abs=0.55, lower_abs=0.6, biceps=0.4),
         "tendons": _m(wrist_tendons=0.85, shoulder_tendon=0.75, biceps_tendon=0.55),
         "goals": ("planche", "physique"),
         "point": "Front delts, chest, and core with hands by your hips. Direct strength for planche push-ups.",
     },
     "frog stand": {
         "one": "frog stand", "scale": 1.4, "timed": True,
-        "muscles": _m(shoulders=0.9, forearms=0.8, abs=0.7, triceps=0.6, chest=0.5),
+        "muscles": _m(shoulders=0.9, forearms=0.8, upper_abs=0.6, lower_abs=0.7, triceps=0.6, chest=0.5),
         "tendons": _m(wrist_tendons=0.9, shoulder_tendon=0.5, triceps_tendon=0.45),
         "goals": ("planche", "core"),
         "point": "Balance, wrist strength, and front delts. Teaches holding your feet off the floor.",
     },
     "tuck planche": {
         "one": "tuck planche", "scale": 0.8, "timed": True,
-        "muscles": _m(shoulders=1, chest=0.8, abs=0.85, triceps=0.7, biceps=0.5, forearms=0.6),
+        "muscles": _m(shoulders=1, chest=0.8, upper_abs=0.75, lower_abs=0.85, triceps=0.7, biceps=0.5, forearms=0.6),
         "tendons": _m(wrist_tendons=0.95, biceps_tendon=0.8, shoulder_tendon=0.85),
         "goals": ("planche",),
         "point": "Straight-arm shoulder protraction and tucked core. Your first real feet-off-floor planche hold.",
@@ -224,14 +262,14 @@ EXERCISES = {
     },
     "assisted dips": {
         "one": "assisted dip", "scale": 0.8,
-        "muscles": _m(triceps=1, chest=0.9, shoulders=0.7, abs=0.2),
+        "muscles": _m(triceps=1, chest=0.9, shoulders=0.7, upper_abs=0.2, lower_abs=0.2),
         "tendons": _m(shoulder_tendon=0.65, triceps_tendon=0.6, wrist_tendons=0.4),
         "goals": ("physique", "planche"),
         "point": "Lower chest and triceps. Heavy pushing compound between chairs or bars.",
     },
     "dips": {
         "one": "dip", "scale": 0.6,
-        "muscles": _m(triceps=1, chest=1, shoulders=0.8, abs=0.3),
+        "muscles": _m(triceps=1, chest=1, shoulders=0.8, upper_abs=0.3, lower_abs=0.3),
         "tendons": _m(shoulder_tendon=0.75, triceps_tendon=0.7, wrist_tendons=0.45),
         "goals": ("physique", "planche", "climbing"),
         "point": "Lower chest, triceps, and front shoulders. Full bodyweight on the dip bars.",
@@ -241,7 +279,7 @@ EXERCISES = {
         "muscles": _m(lats=1, traps=0.8, biceps=0.7, forearms=0.55, shoulders=0.4, lower_back=0.2, glutes=0.2),
         "tendons": _m(medial_elbow=0.55, finger_pulleys=0.45, biceps_tendon=0.45),
         "goals": ("front_lever", "physique", "climbing"),
-        "point": "Lats, mid back, and biceps under your table. Horizontal pull that builds front lever strength.",
+        "point": "Lats, mid back, and biceps on your dip bars. Horizontal pull that builds front lever strength.",
     },
     "wide inverted rows": {
         "one": "wide inverted row", "scale": 0.75,
@@ -252,115 +290,129 @@ EXERCISES = {
     },
     "scapular rows": {
         "one": "scapular row", "scale": 1.0,
-        "muscles": _m(traps=1, lats=0.85, forearms=0.5, abs=0.4),
+        "muscles": _m(traps=1, lats=0.85, forearms=0.5, upper_abs=0.4, lower_abs=0.35),
         "tendons": _m(finger_pulleys=0.4, medial_elbow=0.4, shoulder_tendon=0.35),
         "goals": ("front_lever", "climbing"),
         "point": "Straight-arm shoulder blade pull under your table. Builds the exact lat lock for a front lever.",
     },
     "tuck front lever": {
         "one": "tuck front lever", "scale": 1.0, "timed": True,
-        "muscles": _m(lats=1, abs=0.9, traps=0.8, forearms=0.75, biceps=0.5, lower_back=0.4),
+        "muscles": _m(lats=1, upper_abs=0.85, lower_abs=0.9, traps=0.8, forearms=0.75, biceps=0.5, lower_back=0.4),
         "tendons": _m(finger_pulleys=0.7, medial_elbow=0.75, biceps_tendon=0.7, shoulder_tendon=0.55),
         "goals": ("front_lever", "climbing", "core"),
         "point": "Lats and abs holding your body horizontal under the table. Direct front lever progression.",
     },
     "assisted pull-ups": {
         "one": "assisted pull-up", "scale": 0.6,
-        "muscles": _m(lats=1, biceps=0.8, forearms=0.6, traps=0.5, shoulders=0.3, abs=0.2),
+        "muscles": _m(lats=1, biceps=0.8, forearms=0.6, traps=0.5, shoulders=0.3, upper_abs=0.2, lower_abs=0.2),
         "tendons": _m(finger_pulleys=0.65, medial_elbow=0.65, biceps_tendon=0.55),
         "goals": ("front_lever", "climbing", "physique"),
         "point": "Lats, biceps, and grip. Vertical pull for climbing and lever strength.",
     },
     "lying leg raises": {
         "one": "lying leg raise", "scale": 1.0,
-        "muscles": _m(abs=1, hip_flexors=0.85, obliques=0.35, quads=0.25),
-        "tendons": _m(hip_flexor_tendon=0.45),
+        "muscles": _m(hip_flexors=1, lower_abs=0.55, upper_abs=0.35, obliques=0.3, quads=0.35),
+        "tendons": _m(hip_flexor_tendon=0.5),
         "goals": ("core", "front_lever", "planche", "physique"),
-        "point": "Lower abs and hip flexors. Lifting straight legs builds core tension for front lever and climbing.",
+        "point": "Hip flexors first. Lower abs only hold your pelvis still, so they work well behind.",
+    },
+    "dip bar knee raises": {
+        "one": "dip bar knee raise", "scale": 0.8,
+        "muscles": _m(lower_abs=1, upper_abs=0.9, hip_flexors=0.75, obliques=0.45, triceps=0.4, shoulders=0.35, quads=0.2),
+        "tendons": _m(hip_flexor_tendon=0.35, shoulder_tendon=0.35, triceps_tendon=0.3, wrist_tendons=0.35),
+        "goals": ("core", "front_lever", "planche", "climbing", "physique"),
+        "point": "Lower abs, with upper abs close behind. The hip curl at the top is what takes it past the hip flexors.",
+    },
+    "reverse crunches": {
+        "one": "reverse crunch", "scale": 1.2,
+        "muscles": _m(lower_abs=1, upper_abs=0.85, obliques=0.5, hip_flexors=0.35),
+        "tendons": {},
+        "goals": ("core", "physique"),
+        "point": "Lower abs first, upper abs close behind. Hip flexors do little here.",
     },
     "hollow hold": {
         "one": "hollow hold", "scale": 2, "timed": True,
-        "muscles": _m(abs=1, hip_flexors=0.65, obliques=0.45),
+        "muscles": _m(lower_abs=1, upper_abs=0.9, hip_flexors=0.75, obliques=0.45, quads=0.25),
         "tendons": _m(hip_flexor_tendon=0.35),
         "goals": ("core", "planche", "front_lever", "climbing"),
-        "point": "Deep abs and lower back brace. The exact rigid bodyline used in planche and front lever.",
+        "point": "Lower abs, then upper abs, hip flexors working too. The body line of planche and front lever.",
     },
     "hollow rocks": {
         "one": "hollow rock", "scale": 1.3,
-        "muscles": _m(abs=1, hip_flexors=0.7, obliques=0.5),
+        "muscles": _m(lower_abs=1, upper_abs=0.9, hip_flexors=0.75, obliques=0.5, quads=0.25),
         "tendons": _m(hip_flexor_tendon=0.4),
         "goals": ("core", "planche", "front_lever"),
-        "point": "Dynamic abs and bodyline control. Keeps your ribs tucked while moving.",
+        "point": "The hollow hold in motion: lower abs, then upper abs, then hip flexors.",
     },
     "dragon flag negatives": {
         "one": "dragon flag negative", "scale": 0.45,
-        "muscles": _m(abs=1, lats=0.6, hip_flexors=0.75, obliques=0.5, lower_back=0.4),
+        "muscles": _m(lower_abs=1, upper_abs=0.95, lats=0.6, obliques=0.55, hip_flexors=0.5, lower_back=0.4),
         "tendons": _m(hip_flexor_tendon=0.45, shoulder_tendon=0.35),
         "goals": ("front_lever", "core", "physique"),
-        "point": "Full straight-body anti-extension holding a table leg. One of the best home front lever builders.",
+        "point": "Lower and upper abs, and lats. Keeps your whole body straight as you lower.",
     },
     "dead bugs": {
         "one": "dead bug", "scale": 1.5,
-        "muscles": _m(abs=1, obliques=0.5, hip_flexors=0.45),
+        "muscles": _m(lower_abs=1, upper_abs=0.8, obliques=0.5, hip_flexors=0.5),
         "tendons": {},
         "goals": ("core", "climbing"),
-        "point": "Deep core stability with zero tendon strain. Great even on climbing recovery days.",
+        "point": "Lower abs and upper abs. Steady core work that stays easy on the tendons.",
     },
     "flutter kicks": {
         "one": "flutter kick", "scale": 2.0,
-        "muscles": _m(abs=0.9, hip_flexors=1, quads=0.3),
+        "muscles": _m(hip_flexors=1, lower_abs=0.5, quads=0.4, upper_abs=0.35, obliques=0.25),
         "tendons": _m(hip_flexor_tendon=0.45),
         "goals": ("core", "physique"),
-        "point": "Lower abs and hip flexor endurance. Keeps tension under your belly button.",
+        "point": "Hip flexors first, with lower abs holding steady behind them.",
     },
     "v-ups": {
         "one": "v-up", "scale": 0.85,
-        "muscles": _m(abs=1, hip_flexors=0.8, obliques=0.4),
+        "muscles": _m(upper_abs=1, hip_flexors=0.95, lower_abs=0.9, obliques=0.5, quads=0.35),
         "tendons": _m(hip_flexor_tendon=0.45),
         "goals": ("core", "physique", "front_lever"),
-        "point": "Full upper and lower abs folding together. Explosive core compression.",
+        "point": "Upper abs, hip flexors and lower abs close together, folding you in half.",
     },
     "sit-ups": {
         "one": "sit-up", "scale": 1.2,
-        "muscles": _m(abs=1, hip_flexors=0.6, obliques=0.4),
+        "muscles": _m(upper_abs=1, hip_flexors=0.85, lower_abs=0.7, obliques=0.45, quads=0.25),
         "tendons": _m(hip_flexor_tendon=0.35),
         "goals": ("core",),
-        "point": "Upper abs and hip flexors. Classic trunk flexion.",
+        "point": "Upper abs first, with hip flexors close behind. Simple trunk flexion.",
     },
     "plank": {
         "one": "plank", "scale": 3, "timed": True,
-        "muscles": _m(abs=1, obliques=0.5, shoulders=0.4, glutes=0.3),
+        "muscles": _m(upper_abs=1, lower_abs=0.9, obliques=0.5, shoulders=0.4, glutes=0.3),
         "tendons": _m(shoulder_tendon=0.25),
         "goals": ("core", "climbing"),
         "point": "Isometric abs and glute brace. Teaches keeping a straight line from shoulders to heels.",
     },
     "side plank": {
         "one": "side plank", "scale": 2, "timed": True, "per": "each side",
-        "muscles": _m(obliques=1, abs=0.5, shoulders=0.5, glutes=0.4, adductors=0.3),
+        "muscles": _m(obliques=1, shoulders=0.5, lower_abs=0.5, upper_abs=0.45, glutes=0.4, adductors=0.3),
         "tendons": _m(shoulder_tendon=0.35),
         "goals": ("core", "climbing", "physique"),
         "point": "Obliques and lateral hip stability. Helps keep your hips into the climbing wall.",
     },
     "seated pike ups": {
         "one": "seated pike up", "scale": 0.8,
-        "muscles": _m(hip_flexors=1, abs=0.9, quads=0.4, obliques=0.3, triceps=0.3),
+        "muscles": _m(hip_flexors=1, quads=0.55, lower_abs=0.5, upper_abs=0.4, obliques=0.25, triceps=0.25),
         "tendons": _m(hip_flexor_tendon=0.5),
         "goals": ("core", "planche", "flexibility"),
-        "point": "Hip flexors and lower abs compression. Helps tuck legs cleanly for L-sit and planche.",
+        "point": "Hip flexors first, then quads and lower abs. Helps lift your legs for L-sit and planche.",
     },
     "compression hold": {
         "one": "compression hold", "scale": 1.5, "timed": True,
-        "muscles": _m(hip_flexors=1, abs=0.9, quads=0.5, obliques=0.3, triceps=0.3),
+        "muscles": _m(hip_flexors=1, quads=0.6, lower_abs=0.5, upper_abs=0.4, obliques=0.25, triceps=0.25),
         "tendons": _m(hip_flexor_tendon=0.5),
         "goals": ("core", "planche"),
-        "point": "Hip flexors and abs holding straight legs off the floor. Floor-based L-sit strength.",
+        "point": "Hip flexors first, then quads and lower abs. Builds floor L-sit strength.",
     },
     "L-sit": {
         "one": "L-sit", "scale": 1, "timed": True,
-        "muscles": _m(abs=1, hip_flexors=1, triceps=0.6, quads=0.5, shoulders=0.4, traps=0.3, obliques=0.3),
+        "muscles": _m(hip_flexors=1, lower_abs=0.65, triceps=0.6, quads=0.6, upper_abs=0.55, shoulders=0.4, traps=0.3, obliques=0.3),
         "tendons": _m(wrist_tendons=0.55, triceps_tendon=0.4, hip_flexor_tendon=0.45),
         "goals": ("core", "planche"),
-        "point": "Abs, hip flexors, and straight-arm depression. Bridges core and planche work.",
+        "point": "Hip flexors first, then lower abs, with triceps holding you up.",
     },
     "supermen": {
         "one": "superman", "scale": 1,
@@ -385,7 +437,7 @@ EXERCISES = {
     },
     "bulgarian split squats": {
         "one": "bulgarian split squat", "scale": 0.8, "per": "each leg",
-        "muscles": _m(quads=1, glutes=1, hamstrings=0.4, adductors=0.4, hip_flexors=0.3, abs=0.2),
+        "muscles": _m(quads=1, glutes=1, hamstrings=0.4, adductors=0.4, hip_flexors=0.3, upper_abs=0.2, lower_abs=0.2),
         "tendons": _m(patellar_tendon=0.65),
         "goals": ("legs", "physique", "climbing"),
         "point": "Quads, glutes, and balance on one leg. Serious leg strength using just a chair.",
@@ -418,6 +470,13 @@ EXERCISES = {
         "goals": ("legs", "climbing"),
         "point": "Calves and foot stability. Helps stand cleanly on small climbing footholds.",
     },
+    "pogo hops": {
+        "one": "pogo hop", "scale": 2, "timed": True, "cardio": 0.5,
+        "muscles": _m(calves=1, foot_muscles=0.6, quads=0.25),
+        "tendons": _m(achilles_tendon=0.85, patellar_tendon=0.3),
+        "goals": ("legs", "climbing"),
+        "point": "Calves first, then foot muscles and the Achilles tendon. Builds springy ankles.",
+    },
     "wall sit": {
         "one": "wall sit", "scale": 3, "timed": True,
         "muscles": _m(quads=1, glutes=0.4, adductors=0.2),
@@ -434,7 +493,7 @@ EXERCISES = {
     },
     "burpees": {
         "one": "burpee", "scale": 0.5, "cardio": 1,
-        "muscles": _m(quads=0.7, chest=0.6, triceps=0.5, shoulders=0.5, abs=0.5, glutes=0.5, calves=0.4),
+        "muscles": _m(quads=0.7, chest=0.6, triceps=0.5, shoulders=0.5, upper_abs=0.5, lower_abs=0.45, glutes=0.5, calves=0.4),
         "tendons": _m(wrist_tendons=0.5, patellar_tendon=0.55, achilles_tendon=0.5),
         "goals": ("physique",),
         "point": "Full-body conditioning and lungs.",
@@ -448,14 +507,14 @@ EXERCISES = {
     },
     "mountain climbers": {
         "one": "mountain climber", "scale": 2, "cardio": 0.7,
-        "muscles": _m(abs=0.8, hip_flexors=0.6, shoulders=0.5, quads=0.4),
+        "muscles": _m(hip_flexors=0.8, lower_abs=0.65, upper_abs=0.6, shoulders=0.5, quads=0.4),
         "tendons": _m(wrist_tendons=0.4, hip_flexor_tendon=0.4),
         "goals": ("core", "physique"),
-        "point": "Abs, hip flexors, and shoulder endurance at cardio pace.",
+        "point": "Hip flexors, lower abs, and shoulders working at a cardio pace.",
     },
 }
 
-RENAMED = {"body rows": "inverted rows", "leg raises": "lying leg raises"}
+RENAMED = {"body rows": "inverted rows", "leg raises": "lying leg raises", "barefoot pogo hops": "pogo hops"}
 
 
 def current(name):
@@ -480,7 +539,7 @@ ALIASES = {
     "australianpullups": "inverted rows", "australianpullup": "inverted rows", "tablerows": "inverted rows",
     "tablerow": "inverted rows", "widerows": "wide inverted rows", "wideinvertedrow": "wide inverted rows",
     "scaprows": "scapular rows", "scapularrow": "scapular rows",
-    "dip": "dips", "bardips": "dips", "paralleldips": "dips", "parallelbardips": "dips",
+    "dip": "dips", "dipbar": "dips", "dipbars": "dips", "bardips": "dips", "paralleldips": "dips", "parallelbardips": "dips",
     "pikeups": "seated pike ups", "pikes": "pike push-ups",
     "bulgarians": "bulgarian split squats", "bss": "bulgarian split squats",
     "lsits": "L-sit", "lsit": "L-sit",
@@ -488,6 +547,11 @@ ALIASES = {
     "legraises": "lying leg raises", "legraise": "lying leg raises",
     "lyinglegraises": "lying leg raises", "lyinglegraise": "lying leg raises",
     "straightlegraises": "lying leg raises", "floorlegraises": "lying leg raises",
+    "kneeraises": "dip bar knee raises", "kneeraise": "dip bar knee raises",
+    "dipbarkneeraise": "dip bar knee raises", "supportkneeraises": "dip bar knee raises", "supportkneeraise": "dip bar knee raises",
+    "captainschairkneeraises": "dip bar knee raises", "captainschairkneeraise": "dip bar knee raises", "captainschair": "dip bar knee raises",
+    "reversecrunch": "reverse crunches", "lyinghipcurl": "reverse crunches", "lyinghipcurls": "reverse crunches",
+    "pogohop": "pogo hops", "pogos": "pogo hops", "pogojumps": "pogo hops", "barefootpogohops": "pogo hops", "barefootpogohop": "pogo hops",
     "hollowrocks": "hollow rocks", "hollowrock": "hollow rocks", "hollowbodyrocks": "hollow rocks",
     "dragonflag": "dragon flag negatives", "dragonflags": "dragon flag negatives", "dragonflagnegative": "dragon flag negatives",
     "deadbug": "dead bugs", "flutterkick": "flutter kicks", "vups": "v-ups", "vup": "v-ups",
@@ -558,7 +622,7 @@ GEAR = {
     "chair dips": ("chair",),
     "bulgarian split squats": ("chair",),
     "step-ups": ("chair",),
-    "inverted rows": ("table",),
+    "inverted rows": ("parallettes", "gym"),
     "wide inverted rows": ("table",),
     "scapular rows": ("table",),
     "tuck front lever": ("table", "bar"),
@@ -567,9 +631,13 @@ GEAR = {
     "assisted dips": ("parallettes", "chairs"),
     "dips": ("parallettes", "gym"),
     "L-sit": ("parallettes", "chairs"),
+    "dip bar knee raises": ("parallettes", "gym"),
 }
 
-DEFAULT_EXERCISES = tuple(e for e in MIXED_EXERCISES if e not in GEAR or any(t in DEFAULT_GEAR for t in GEAR[e]))
+# Moves that only ever come up once he adds them himself.
+ADD_YOURSELF = {"lying leg raises", "reverse crunches", "pogo hops"}
+DEFAULT_EXERCISES = tuple(e for e in MIXED_EXERCISES
+                          if e not in ADD_YOURSELF and (e not in GEAR or any(t in DEFAULT_GEAR for t in GEAR[e])))
 
 PLACES = {
     "floor": ("Floor.", "get on the floor"),
@@ -581,15 +649,17 @@ PLACES = {
     "chairs": ("Chairs.", "get between the chairs"),
     "parallettes": ("Bars.", "get on the parallettes"),
     "dip bars": ("Bars.", "get on the dip bars"),
+    "between the bars": ("Bars.", "get between the dip bars"),
     "gym": ("Gym.", "at the gym"),
 }
 
 PLACE = {
-    "squats": "feet", "lunges": "feet", "squat jumps": "feet", "calf raises": "feet", "jumping jacks": "feet",
+    "squats": "feet", "lunges": "feet", "squat jumps": "feet", "calf raises": "feet", "pogo hops": "feet", "jumping jacks": "feet",
     "cossack squats": "feet", "bulgarian split squats": "chair", "step-ups": "chair", "chair dips": "chair",
     "incline push-ups": "chair", "decline push-ups": "chair", "wall sit": "wall",
-    "inverted rows": "table", "wide inverted rows": "table", "scapular rows": "table", "tuck front lever": "table",
-    "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "dips": "dip bars", "L-sit": "parallettes",
+    "inverted rows": "between the bars", "wide inverted rows": "table", "scapular rows": "table", "tuck front lever": "table",
+    "dragon flag negatives": "table", "assisted pull-ups": "bar", "assisted dips": "chairs", "dips": "dip bars",
+    "dip bar knee raises": "dip bars", "L-sit": "parallettes",
 }
 
 
@@ -615,12 +685,12 @@ GOALS = {"front split": "front split", "middle split": "side split", "pike": "pi
 ACTIVITIES = {
     "climbing": {
         "name": "Climbing",
-        "muscles": _m(forearms=1, lats=1, biceps=0.85, traps=0.65, shoulders=0.55, abs=0.55, lower_back=0.3, calves=0.3),
+        "muscles": _m(forearms=1, lats=1, biceps=0.85, traps=0.65, shoulders=0.55, upper_abs=0.5, lower_abs=0.55, lower_back=0.3, calves=0.3),
         "tendons": _m(finger_pulleys=1.0, medial_elbow=0.85, lateral_elbow=0.55, biceps_tendon=0.65, wrist_tendons=0.55, shoulder_tendon=0.55),
     },
     "bouldering": {
         "name": "Bouldering",
-        "muscles": _m(forearms=1, lats=0.95, biceps=0.85, shoulders=0.75, abs=0.75, traps=0.65, obliques=0.55, chest=0.35, quads=0.35, calves=0.35),
+        "muscles": _m(forearms=1, lats=0.95, biceps=0.85, shoulders=0.75, upper_abs=0.65, lower_abs=0.75, traps=0.65, obliques=0.55, chest=0.35, quads=0.35, calves=0.35),
         "tendons": _m(finger_pulleys=1.0, medial_elbow=0.9, lateral_elbow=0.6, biceps_tendon=0.7, wrist_tendons=0.65, shoulder_tendon=0.65, achilles_tendon=0.35),
     },
     "weights": {
@@ -645,7 +715,7 @@ ACTIVITIES = {
     },
     "swimming": {
         "name": "Swimming", "cardio": 0.8,
-        "muscles": _m(lats=1, shoulders=0.8, triceps=0.5, chest=0.5, abs=0.3),
+        "muscles": _m(lats=1, shoulders=0.8, triceps=0.5, chest=0.5, upper_abs=0.3, lower_abs=0.3),
         "tendons": _m(shoulder_tendon=0.6),
     },
     "football": {
@@ -655,12 +725,12 @@ ACTIVITIES = {
     },
     "hiit": {
         "name": "HIIT", "cardio": 1,
-        "muscles": _m(quads=0.7, glutes=0.6, chest=0.6, shoulders=0.6, abs=0.6),
+        "muscles": _m(quads=0.7, glutes=0.6, chest=0.6, shoulders=0.6, upper_abs=0.6, lower_abs=0.55),
         "tendons": _m(patellar_tendon=0.5, achilles_tendon=0.5, wrist_tendons=0.4),
     },
     "yoga": {
         "name": "Yoga",
-        "muscles": _m(abs=0.4, shoulders=0.3, glutes=0.3),
+        "muscles": _m(upper_abs=0.4, lower_abs=0.4, shoulders=0.3, glutes=0.3),
         "stretch": _m(hamstrings=0.8, hip_flexors=0.7, lower_back=0.6, shoulders=0.5, adductors=0.5),
         "tendons": _m(wrist_tendons=0.25),
     },
@@ -679,24 +749,22 @@ ACTIVITIES = {
 
 def roll_up(entry):
     parts = {}
-    for m, w in entry.get("muscles", {}).items():
-        base = SUB_MUSCLES[m]["base"] if m in SUB_MUSCLES else m
-        if base in PART_OF:
-            parts[PART_OF[base]] = max(parts.get(PART_OF[base], 0), w)
+    for m, w in on_map(entry.get("muscles", {})).items():
+        parts[PART_OF[m]] = max(parts.get(PART_OF[m], 0), w)
     if entry.get("cardio"):
         parts["cardio"] = entry["cardio"]
     return parts
 
 
 LOGGED = {
-    "archer push-ups": {"scale": 0.5, "muscles": _m(chest=1, triceps=0.8, shoulders=0.7, abs=0.5), "tendons": _m(shoulder_tendon=0.6, wrist_tendons=0.5)},
+    "archer push-ups": {"scale": 0.5, "muscles": _m(chest=1, triceps=0.8, shoulders=0.7, upper_abs=0.5, lower_abs=0.45), "tendons": _m(shoulder_tendon=0.6, wrist_tendons=0.5)},
     "knee push-ups": {"scale": 1.5, "muscles": _m(chest=1, triceps=0.7, shoulders=0.5), "tendons": _m(wrist_tendons=0.3)},
     "handstand push-ups": {"scale": 0.3, "muscles": _m(shoulders=1, triceps=0.9, traps=0.6, chest=0.3), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.8, triceps_tendon=0.6)},
-    "handstand hold": {"scale": 1, "timed": True, "muscles": _m(shoulders=1, triceps=0.6, traps=0.5, abs=0.5, forearms=0.4), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.65)},
+    "handstand hold": {"scale": 1, "timed": True, "muscles": _m(shoulders=1, triceps=0.6, traps=0.5, upper_abs=0.45, lower_abs=0.5, forearms=0.4), "tendons": _m(wrist_tendons=0.75, shoulder_tendon=0.65)},
     "bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, triceps=0.7, shoulders=0.6), "tendons": _m(shoulder_tendon=0.6, triceps_tendon=0.5, wrist_tendons=0.4)},
     "incline bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, shoulders=0.8, triceps=0.7), "tendons": _m(shoulder_tendon=0.65, triceps_tendon=0.5)},
     "dumbbell bench press": {"scale": 0.7, "weighted": True, "muscles": _m(chest=1, triceps=0.6, shoulders=0.6), "tendons": _m(shoulder_tendon=0.55, wrist_tendons=0.4)},
-    "overhead press": {"scale": 0.7, "weighted": True, "muscles": _m(shoulders=1, triceps=0.8, traps=0.5, abs=0.4), "tendons": _m(shoulder_tendon=0.7, triceps_tendon=0.5, wrist_tendons=0.45)},
+    "overhead press": {"scale": 0.7, "weighted": True, "muscles": _m(shoulders=1, triceps=0.8, traps=0.5, upper_abs=0.4, lower_abs=0.35), "tendons": _m(shoulder_tendon=0.7, triceps_tendon=0.5, wrist_tendons=0.45)},
     "dumbbell shoulder press": {"scale": 0.7, "weighted": True, "muscles": _m(shoulders=1, triceps=0.7, traps=0.4), "tendons": _m(shoulder_tendon=0.65, wrist_tendons=0.4)},
     "lateral raises": {"scale": 1.2, "weighted": True, "muscles": _m(shoulders=1, traps=0.4), "tendons": _m(shoulder_tendon=0.5)},
     "front raises": {"scale": 1.2, "weighted": True, "muscles": _m(shoulders=1, chest=0.3), "tendons": _m(shoulder_tendon=0.5)},
@@ -704,8 +772,8 @@ LOGGED = {
     "skull crushers": {"scale": 1, "weighted": True, "muscles": _m(triceps=1, forearms=0.2), "tendons": _m(triceps_tendon=0.75)},
     "triceps pushdowns": {"scale": 1.2, "weighted": True, "muscles": _m(triceps=1), "tendons": _m(triceps_tendon=0.55)},
     "chest flyes": {"scale": 1, "weighted": True, "muscles": _m(chest=1, shoulders=0.4), "tendons": _m(shoulder_tendon=0.55, biceps_tendon=0.4)},
-    "pull-ups": {"scale": 0.4, "muscles": _m(lats=1, biceps=0.7, forearms=0.6, traps=0.5, shoulders=0.3, abs=0.2), "tendons": _m(finger_pulleys=0.7, medial_elbow=0.75, biceps_tendon=0.6)},
-    "chin-ups": {"scale": 0.4, "muscles": _m(lats=1, biceps=0.9, forearms=0.6, traps=0.4, abs=0.2), "tendons": _m(finger_pulleys=0.65, medial_elbow=0.75, biceps_tendon=0.75)},
+    "pull-ups": {"scale": 0.4, "muscles": _m(lats=1, biceps=0.7, forearms=0.6, traps=0.5, shoulders=0.3, upper_abs=0.2, lower_abs=0.2), "tendons": _m(finger_pulleys=0.7, medial_elbow=0.75, biceps_tendon=0.6)},
+    "chin-ups": {"scale": 0.4, "muscles": _m(lats=1, biceps=0.9, forearms=0.6, traps=0.4, upper_abs=0.2, lower_abs=0.2), "tendons": _m(finger_pulleys=0.65, medial_elbow=0.75, biceps_tendon=0.75)},
     "negative pull-ups": {"scale": 0.5, "muscles": _m(lats=1, biceps=0.7, forearms=0.6, traps=0.5), "tendons": _m(finger_pulleys=0.65, medial_elbow=0.75, biceps_tendon=0.65)},
     "scapular pull-ups": {"scale": 1, "muscles": _m(traps=1, lats=0.6, forearms=0.5), "tendons": _m(finger_pulleys=0.5, shoulder_tendon=0.4)},
     "dead hang": {"scale": 2, "timed": True, "muscles": _m(forearms=1, lats=0.5, shoulders=0.3), "tendons": _m(finger_pulleys=0.85, medial_elbow=0.5, shoulder_tendon=0.35)},
@@ -719,9 +787,9 @@ LOGGED = {
     "shrugs": {"scale": 1.2, "weighted": True, "muscles": _m(traps=1, forearms=0.4), "tendons": {}},
     "deadlifts": {"scale": 0.5, "weighted": True, "muscles": _m(hamstrings=1, glutes=1, lower_back=1, traps=0.6, forearms=0.6, quads=0.4, lats=0.4), "tendons": _m(hamstring_tendon=0.65, finger_pulleys=0.45)},
     "back squats": {"scale": 0.7, "weighted": True, "muscles": _m(quads=1, glutes=0.9, adductors=0.5, lower_back=0.4, hamstrings=0.3), "tendons": _m(patellar_tendon=0.75)},
-    "front squats": {"scale": 0.7, "weighted": True, "muscles": _m(quads=1, glutes=0.7, abs=0.4, adductors=0.4), "tendons": _m(patellar_tendon=0.75, wrist_tendons=0.5)},
-    "goblet squats": {"scale": 1, "weighted": True, "muscles": _m(quads=1, glutes=0.8, adductors=0.5, abs=0.3), "tendons": _m(patellar_tendon=0.6)},
-    "pistol squats": {"scale": 0.4, "muscles": _m(quads=1, glutes=0.9, hip_flexors=0.4, calves=0.3, abs=0.3), "tendons": _m(patellar_tendon=0.8, achilles_tendon=0.45)},
+    "front squats": {"scale": 0.7, "weighted": True, "muscles": _m(quads=1, glutes=0.7, upper_abs=0.4, lower_abs=0.35, adductors=0.4), "tendons": _m(patellar_tendon=0.75, wrist_tendons=0.5)},
+    "goblet squats": {"scale": 1, "weighted": True, "muscles": _m(quads=1, glutes=0.8, adductors=0.5, upper_abs=0.3, lower_abs=0.25), "tendons": _m(patellar_tendon=0.6)},
+    "pistol squats": {"scale": 0.4, "muscles": _m(quads=1, glutes=0.9, hip_flexors=0.4, calves=0.3, upper_abs=0.3, lower_abs=0.3), "tendons": _m(patellar_tendon=0.8, achilles_tendon=0.45)},
     "reverse lunges": {"scale": 1.2, "muscles": _m(quads=1, glutes=0.9, hamstrings=0.4, adductors=0.3), "tendons": _m(patellar_tendon=0.45)},
     "walking lunges": {"scale": 1.2, "muscles": _m(quads=1, glutes=0.8, hamstrings=0.4, calves=0.3), "tendons": _m(patellar_tendon=0.55)},
     "box jumps": {"scale": 0.8, "cardio": 0.6, "muscles": _m(quads=1, glutes=0.8, calves=0.8, hamstrings=0.3), "tendons": _m(patellar_tendon=0.8, achilles_tendon=0.85)},
@@ -731,13 +799,13 @@ LOGGED = {
     "leg press": {"scale": 0.8, "weighted": True, "muscles": _m(quads=1, glutes=0.7, adductors=0.3, hamstrings=0.2), "tendons": _m(patellar_tendon=0.65)},
     "leg extensions": {"scale": 1, "weighted": True, "muscles": _m(quads=1), "tendons": _m(patellar_tendon=0.75)},
     "leg curls": {"scale": 1, "weighted": True, "muscles": _m(hamstrings=1, calves=0.3), "tendons": _m(hamstring_tendon=0.65)},
-    "crunches": {"scale": 1.5, "muscles": _m(abs=1, obliques=0.4), "tendons": {}},
-    "bicycle crunches": {"scale": 1.5, "muscles": _m(obliques=1, abs=0.8, hip_flexors=0.4), "tendons": {}},
-    "hanging leg raises": {"scale": 0.6, "muscles": _m(abs=1, hip_flexors=0.9, forearms=0.5, lats=0.3), "tendons": _m(finger_pulleys=0.55, hip_flexor_tendon=0.5)},
-    "hanging knee raises": {"scale": 0.9, "muscles": _m(abs=1, hip_flexors=0.7, forearms=0.5), "tendons": _m(finger_pulleys=0.5)},
-    "russian twists": {"scale": 2, "muscles": _m(obliques=1, abs=0.6), "tendons": {}},
-    "bird dogs": {"scale": 1.5, "muscles": _m(lower_back=1, glutes=0.6, abs=0.4, shoulders=0.2), "tendons": {}},
-    "ab wheel rollouts": {"scale": 0.6, "muscles": _m(abs=1, lats=0.5, shoulders=0.5, hip_flexors=0.3), "tendons": _m(shoulder_tendon=0.45, wrist_tendons=0.35)},
+    "crunches": {"scale": 1.5, "muscles": _m(upper_abs=1, lower_abs=0.7, obliques=0.4), "tendons": {}},
+    "bicycle crunches": {"scale": 1.5, "muscles": _m(obliques=1, upper_abs=0.8, lower_abs=0.7, hip_flexors=0.6), "tendons": {}},
+    "hanging leg raises": {"scale": 0.6, "muscles": _m(hip_flexors=1, lower_abs=0.85, upper_abs=0.7, forearms=0.5, obliques=0.4, quads=0.35, lats=0.3), "tendons": _m(finger_pulleys=0.55, hip_flexor_tendon=0.5)},
+    "hanging knee raises": {"scale": 0.9, "muscles": _m(lower_abs=1, upper_abs=0.9, hip_flexors=0.85, forearms=0.5, obliques=0.45), "tendons": _m(finger_pulleys=0.5)},
+    "russian twists": {"scale": 2, "muscles": _m(obliques=1, upper_abs=0.6, lower_abs=0.5, hip_flexors=0.4), "tendons": {}},
+    "bird dogs": {"scale": 1.5, "muscles": _m(lower_back=1, glutes=0.6, lower_abs=0.4, upper_abs=0.35, shoulders=0.2), "tendons": {}},
+    "ab wheel rollouts": {"scale": 0.6, "muscles": _m(upper_abs=1, lower_abs=0.9, obliques=0.7, lats=0.5, shoulders=0.5, hip_flexors=0.3), "tendons": _m(shoulder_tendon=0.45, wrist_tendons=0.35)},
     "high knees": {"scale": 3, "cardio": 1, "muscles": _m(hip_flexors=0.8, quads=0.5, calves=0.6), "tendons": _m(achilles_tendon=0.5)},
     "kettlebell swings": {"scale": 1, "weighted": True, "cardio": 0.7, "muscles": _m(glutes=1, hamstrings=0.8, lower_back=0.6, shoulders=0.3, forearms=0.4), "tendons": _m(hamstring_tendon=0.5)},
     "jump rope": {"scale": 5, "cardio": 1, "muscles": _m(calves=1, shoulders=0.3, forearms=0.3), "tendons": _m(achilles_tendon=0.75)},
@@ -769,7 +837,7 @@ PART_WORDS = {
     "arms": "push", "arm": "push", "tricep": "push", "pecs": "push", "pec": "push", "shoulder": "push",
     "delt": "push", "delts": "push", "back": "pull", "bicep": "pull", "grip": "pull", "lat": "pull",
     "leg": "legs", "quad": "legs", "hamstring": "legs", "glute": "legs", "calf": "legs",
-    "stomach": "core", "ab": "core", "elbow": "pull", "elbows": "pull", "wrist": "push", "wrists": "push",
+    "stomach": "core", "ab": "core", "abs": "core", "elbow": "pull", "elbows": "pull", "wrist": "push", "wrists": "push",
     "finger": "pull", "fingers": "pull", "knee": "legs", "knees": "legs", "ankle": "legs", "ankles": "legs",
 }
 PART_WORD = {"push": "arms", "pull": "back", "legs": "legs", "core": "core", "cardio": "cardio"}
@@ -797,12 +865,22 @@ def spot_info(name):
         return {"name": raw, "kind": "muscle", "base": s["base"], "part": s["part"], "region": s["region"], "label": s["label"], "recovery_days": 2}
     if raw in PART_OF:
         return {"name": raw, "kind": "muscle", "base": raw, "part": PART_OF[raw], "region": None, "label": raw.capitalize(), "recovery_days": 2}
+    if raw in ("abs", "ab"):
+        return {"name": "abs", "kind": "muscle", "base": "abs", "part": "core", "region": "core", "label": "Abs", "recovery_days": 2}
     if raw + "s" in PART_OF:
         m = raw + "s"
         return {"name": m, "kind": "muscle", "base": m, "part": PART_OF[m], "region": None, "label": m.capitalize(), "recovery_days": 2}
     if raw == "calf":
         return {"name": "calves", "kind": "muscle", "base": "calves", "part": "legs", "region": "lower_leg", "label": "Calves", "recovery_days": 2}
     return None
+
+
+def leans_on(exercise, spot):
+    """How hard a move works one muscle he named, 0 to 1, whatever that muscle was called when he named it."""
+    inf = spot_info(spot)
+    base = inf.get("base", spot) if inf else spot
+    worked = on_map(info(exercise).get("muscles", {}))
+    return max((worked.get(m, 0) for m in SPLIT.get(base, (base,))), default=0)
 
 
 def is_tendon(name):
@@ -850,6 +928,7 @@ HEAVY_HALF_LIFE = 28 * 3600
 LIGHT_HALF_LIFE = 10 * 3600
 TENDON_HALF_LIFE = 36 * 3600
 REST_LOAD = 1.6
+RECOVERY_MODES = ("reported", "estimated")
 SORE_LOAD = 0.7
 TENDON_SORE_LOAD = 0.75
 
@@ -859,10 +938,34 @@ def slider_top(most):
     return -(-(most + step) // step) * step
 
 
+# What a move of his got when its name said nothing, in files from before a guess meant no muscles at all.
+OLD_GUESS = {"chest": 0.8, "shoulders": 0.6, "triceps": 0.6}
+
+
+def hyphened(low):
+    """"push ups" and "pushups" as "push-ups", so one word finds all three."""
+    return re.sub(r"\b(push|press|pull|chin|sit|pike|step|v)[ -]?(ups?)\b", r"\1-\2", low)
+
+
 def infer_exercise(name, group=None, muscles=None, tendons=None, timed=None, point=None):
+    """A move the catalog does not hold, worked out from its name. One whose name says nothing gets no muscles
+    at all, so a guess never lands on the body map as if it were known."""
     low = " ".join(str(name or "").lower().split())
+    muscles = {k: v for k, v in spread(muscles or {}).items() if base_of(k)}
+    said, low = low, hyphened(low)
     if not muscles:
-        if any(w in low for w in ("incline", "bench", "chest", "pec", "fly", "push-up", "pushup", "dip")):
+        # A jumping pull-up or an L-sit pull-up is a pull-up first.
+        arms = re.search(r"\b(push|press|pull|chin)-ups?\b|\brows?\b|\bdips?\b", low)
+        if any(w in low for w in ("knee raise", "reverse crunch", "hip curl")):
+            muscles = _m(lower_abs=1, upper_abs=0.9, hip_flexors=0.7, obliques=0.4)
+        elif any(w in low for w in ("leg raise", "leg lift", "flutter", "pike-up")) \
+                or not arms and any(w in low for w in ("compression", "l-sit")):
+            muscles = _m(hip_flexors=1, lower_abs=0.55, upper_abs=0.4, quads=0.35)
+        elif not arms and re.search(r"\b(hops?|hopping|pogos?|skips?|skipping|jump ?rope)\b", low):
+            muscles = _m(calves=1, foot_muscles=0.5, quads=0.25)
+        elif not arms and re.search(r"\b(jumps?|jumping|bounds?)\b", low):
+            muscles = _m(quads=1, glutes=0.8, calves=0.7)
+        elif any(w in low for w in ("incline", "bench", "chest", "pec", "fly", "push-up", "press-up", "dip")):
             muscles = _m(chest=1, triceps=0.7, shoulders=0.6)
         elif any(w in low for w in ("shoulder", "press", "overhead", "ohp", "delt", "lateral", "planche", "handstand")):
             muscles = _m(shoulders=1, triceps=0.7, chest=0.4)
@@ -880,17 +983,17 @@ def infer_exercise(name, group=None, muscles=None, tendons=None, timed=None, poi
             muscles = _m(hamstrings=0.9, glutes=1, lower_back=0.5)
         elif any(w in low for w in ("calf", "calves", "heel raise")):
             muscles = _m(calves=1)
-        elif any(w in low for w in ("ab", "core", "plank", "hollow", "crunch", "leg raise", "sit-up", "twist", "oblique", "dragon", "dead bug", "flutter", "v-up", "rollout")):
-            muscles = _m(abs=1, hip_flexors=0.6, obliques=0.4)
+        elif re.search(r"\babs?\b|\bcore\b|plank|hollow|crunch|sit-?up|twist|oblique|dragon|dead ?bug|v-?up|rollout", low):
+            muscles = _m(upper_abs=1, lower_abs=0.85, hip_flexors=0.6, obliques=0.4)
         elif group == "pull":
             muscles = _m(lats=1, biceps=0.7, forearms=0.5)
         elif group == "legs":
             muscles = _m(quads=1, glutes=0.8, hamstrings=0.4)
         elif group == "core":
-            muscles = _m(abs=1, obliques=0.5)
+            muscles = _m(upper_abs=1, lower_abs=0.9, obliques=0.5, hip_flexors=0.5)
         elif group == "cardio":
-            muscles = _m(quads=0.6, calves=0.6, abs=0.4)
-        else:
+            muscles = _m(quads=0.6, calves=0.6, upper_abs=0.4, lower_abs=0.4)
+        elif group == "push":
             muscles = _m(chest=0.8, shoulders=0.6, triceps=0.6)
     if tendons is None:
         tendons = {}
@@ -906,16 +1009,22 @@ def infer_exercise(name, group=None, muscles=None, tendons=None, timed=None, poi
     if timed is None:
         timed = any(w in low for w in ("hold", "plank", "hang", "sit", "stand", "lean", "lever"))
     entry = {
-        "one": low.rstrip("s") if low.endswith("s") and not low.endswith("ss") else low,
+        "one": said.rstrip("s") if said.endswith("s") and not said.endswith("ss") else said,
         "scale": 1.5 if timed else 1,
         "timed": bool(timed),
-        "muscles": {k: float(v) for k, v in muscles.items() if k in PART_OF or k in SUB_MUSCLES},
+        "muscles": {k: float(v) for k, v in muscles.items()},
         "tendons": {k: float(v) for k, v in tendons.items() if k in TENDONS},
-        "point": point or f"Targets {', '.join(list(muscles)[:3])}.",
+        "point": point or (f"Targets {', '.join(list(muscles)[:3])}." if muscles else ""),
         "custom": True,
     }
     entry["parts"] = roll_up(entry)
     return entry
+
+
+def listed(name):
+    """Whether the catalog holds a move under this name, or under the name it goes by now."""
+    cur = current(name)
+    return cur in EXERCISES or cur in STRETCHES or cur in LOGGED
 
 
 def load_custom(path):
@@ -932,6 +1041,10 @@ def load_custom(path):
     for name, meta in raw.items():
         if isinstance(name, str) and isinstance(meta, dict):
             key = " ".join(name.lower().split())
+            if listed(key):
+                continue
+            if meta.get("muscles") == OLD_GUESS and not meta.get("group"):
+                meta = {"timed": meta.get("timed")}
             loaded[key] = infer_exercise(
                 key,
                 group=meta.get("group"),
@@ -948,6 +1061,8 @@ def register_custom(name, path=None, group=None, muscles=None, tendons=None, tim
     key = " ".join(str(name or "").lower().split())
     if not key:
         return None
+    if listed(key):
+        return info(key)
     entry = infer_exercise(key, group=group, muscles=muscles, tendons=tendons, timed=timed, point=point)
     CUSTOM[key] = entry
     if path is not None:
@@ -961,6 +1076,7 @@ def register_custom(name, path=None, group=None, muscles=None, tendons=None, tim
         if not isinstance(existing, dict):
             existing = {}
         existing[key] = {
+            **({"group": group} if group else {}),
             "muscles": entry["muscles"],
             "tendons": entry["tendons"],
             "timed": entry["timed"],
@@ -981,10 +1097,95 @@ def info(name, raw_meta=None):
     return infer_exercise(cur)
 
 
+HOW = {
+    "push-ups": "Hands a little wider than your shoulders, elbows 45 degrees out. Chest down, push up.",
+    "wide push-ups": "Hands much wider than your shoulders, elbows further out to the sides. Lower and push up.",
+    "diamond push-ups": "Hands together under your chest, elbows tucked against your body. Lower and push up.",
+    "incline push-ups": "Hands on a chair, just wider than shoulders, elbows 45 degrees out. Chest down, push up.",
+    "decline push-ups": "Feet on a chair, hands just wider than shoulders, elbows 45 degrees out. Down, push up.",
+    "pike push-ups": "Hips high, hands shoulder-width, elbows pointing back. Lower your head and push up.",
+    "planche lean": "Push-up position, arms straight. Lean your shoulders out past your hands and hold.",
+    "pseudo planche push-ups": "Hands by your waist, fingers turned out. Lean forward, elbows tucked. Lower and push up.",
+    "frog stand": "Squat, hands on the floor, knees on the backs of your arms. Tip forward and hold.",
+    "tuck planche": "Hands on the floor, arms straight, knees to your chest. Lift your feet off and hold.",
+    "chair dips": "Hands on the chair edge behind you, elbows straight back. Lower your hips, push up.",
+    "assisted dips": "Hold two bars or chairs, feet on a box to help. Keep elbows back and close to your body.",
+    "dips": "Hold the bars, feet off the floor. Elbows back and close to your body. Go down, push up.",
+    "inverted rows": "Lie between your dip bars, palms in, hips up. Pull, elbows close, hands beside your chest.",
+    "wide inverted rows": "Under a sturdy table, hands wide, elbows out to the sides. Pull your chest to its edge.",
+    "scapular rows": "Hang under a table, arms straight. Squeeze your shoulder blades together, then let go.",
+    "tuck front lever": "Hang under a bar or table, arms straight, knees to your chest. Keep your back flat.",
+    "assisted pull-ups": "Hold the bar, feet on a chair to help. Pull your chin over the bar, then lower.",
+    "lying leg raises": "Lie on your back with straight legs. Lift both straight up, then lower them slowly.",
+    "dip bar knee raises": "Up on the bars, arms straight. Knees high, then curl your hips up. Lower slowly, no swing.",
+    "reverse crunches": "Lie on your back, knees bent. Curl your hips up off the floor, lower slowly, no swinging.",
+    "hollow hold": "Lie on your back, lower back pressed flat. Lift your shoulders and straight legs, hold.",
+    "hollow rocks": "Lie on your back, shoulders and straight legs lifted. Rock back and forth.",
+    "dragon flag negatives": "Lie back, hold a table leg behind your head, legs and hips up. Lower slowly, straight.",
+    "dead bugs": "Lie on your back, arms and knees up. Lower one arm and the opposite leg, then switch.",
+    "flutter kicks": "Lie on your back, straight legs just off the floor. Kick them up and down in turn.",
+    "v-ups": "Lie flat, arms overhead. Lift your hands and straight legs to meet in the middle.",
+    "sit-ups": "Lie on your back, knees bent, feet flat. Sit all the way up, then lower down.",
+    "plank": "Forearms and toes on the floor. Keep your body in one straight line and hold.",
+    "side plank": "Lie on one side, up on one forearm. Lift your hips into a straight line and hold.",
+    "seated pike ups": "Sit with straight legs, hands on the floor by your knees. Lift both legs up and down.",
+    "compression hold": "Sit with straight legs, hands on the floor by your knees. Lift both legs and hold.",
+    "L-sit": "Hands on the bars, arms straight. Lift off and hold your legs straight out in front.",
+    "supermen": "Lie face down, arms out ahead. Lift your arms, chest and legs, then lower them.",
+    "squats": "Feet shoulder-width apart. Sit down low, then stand back up.",
+    "lunges": "Step forward and bend both knees low. Push back up to standing, then switch legs.",
+    "bulgarian split squats": "One foot back on a chair. Bend your front knee until you are low, then stand up.",
+    "cossack squats": "Stand wide. Sit down over one leg, keep the other straight. Stand up and switch.",
+    "step-ups": "Put one foot on a sturdy chair and stand up on it. Step down and switch legs.",
+    "glute bridges": "Lie on your back, knees bent, feet flat. Push your hips up high, then lower.",
+    "calf raises": "Stand tall. Rise up onto your toes, then lower your heels slowly.",
+    "pogo hops": "Small, quick hops on the balls of your feet. Keep knees nearly straight, ankles springy.",
+    "wall sit": "Back flat against a wall. Slide down as if sitting on a chair, and hold.",
+    "squat jumps": "Feet shoulder-width apart. Squat low, jump straight up and land softly.",
+    "burpees": "Hands down, jump your feet back, do a push-up. Jump your feet in, then jump up.",
+    "jumping jacks": "Jump your feet wide with your arms overhead, then jump back together.",
+    "mountain climbers": "Push-up position. Pull one knee to your chest, then switch legs quickly.",
+    "lying hamstring": "Lie on your back. Lift one straight leg and pull it gently toward you.",
+    "seated pike": "Sit with straight legs. Lean forward from your hips toward your toes.",
+    "standing fold": "Stand with straight legs. Bend forward at the hips and let your arms hang.",
+    "hip flexor lunge": "Back knee on the floor, front foot flat. Push your hips forward.",
+    "couch stretch": "Back shin up against a couch or wall, front foot flat. Stand tall.",
+    "half split": "Kneel on one knee, front leg straight out ahead. Fold forward over it.",
+    "pigeon": "Front shin across the floor, back leg straight out behind. Lean forward over your shin.",
+    "front split": "Slide one leg straight ahead and the other straight back, as low as you can.",
+    "butterfly": "Sit with the soles of your feet together. Let your knees drop out wide.",
+    "side lunge": "Stand wide. Bend one knee low and keep the other leg straight.",
+    "deep squat": "Squat all the way down, heels flat, palms together. Push your knees out with your elbows.",
+    "pancake": "Sit with straight legs wide apart. Lean your chest forward toward the floor.",
+    "middle split": "Stand wide. Slide both straight legs out to the sides, as low as you can.",
+    "front split practice": "Chairs or pillows under you, back knee lifted. Lean over your front leg.",
+    "middle split practice": "Slide your straight legs out wide. Turn your knees and toes up as you go.",
+    "PNF pancake": "Sit, legs wide. Tilt forward from your hips, elbows to the floor if you can.",
+    "deep pigeon": "Front shin across the floor, back leg straight. Chest down over your shin.",
+    "lunge with foot grab": "Kneel in a lunge, hips pushed down. Reach back and pull your back foot up.",
+}
+
+
+def how(name):
+    """One plain line on what to do with your body, empty for a move you made yourself."""
+    return HOW.get(current(name), "")
+
+
 def muscle_summary(name, limit=4):
     e = info(name)
     muscles = sorted(e.get("muscles", {}).items(), key=lambda kv: -kv[1])
     return ", ".join(m for m, _ in muscles[:limit])
+
+
+def spot_label(muscle):
+    """A muscle's name as the chart writes it, the same word as on the Hits line."""
+    return muscle[:1].upper() + muscle[1:]
+
+
+def hits(name):
+    """What a move or an activity works, hardest first: (name on the map, its label, 0 to 1)."""
+    muscles = (ACTIVITIES.get(name) or info(name)).get("muscles", {})
+    return [(base_of(m) or m, spot_label(m), w) for m, w in sorted(muscles.items(), key=lambda kv: -kv[1])]
 
 
 def point_of(name):
@@ -998,7 +1199,7 @@ def point_of(name):
 
 
 def squash(text):
-    return re.sub(r"[\s-]+", "", str(text or "").lower())
+    return re.sub(r"[\s'\u2019-]+", "", str(text or "").lower())
 
 
 def candidates(text, known=None):
@@ -1072,6 +1273,13 @@ def unit(exercise, n, per=True):
     return f"{word} {e['per']}" if e.get("per") and per else word
 
 
+def count_word(exercise, n, per=True):
+    """The bare unit, for a card whose headline is the exercise already: reps, seconds each side."""
+    e = info(exercise)
+    word = ("second" if e.get("timed") or e.get("stretch") else "rep") + ("" if n == 1 else "s")
+    return f"{word} {e['per']}" if e.get("per") and per else word
+
+
 def each_side(exercise):
     per = info(exercise).get("per", "")
     return per.split(" ", 1)[1] if per.startswith("each ") else ""
@@ -1109,12 +1317,7 @@ def work_of(e):
         x = info(exercise_of(e), e)
         if not x.get("stretch"):
             wf = weight_factor(e)
-            out = {}
-            for m, w in x.get("muscles", {}).items():
-                base = SUB_MUSCLES[m]["base"] if m in SUB_MUSCLES else m
-                if base in PART_OF:
-                    out[base] = out.get(base, 0.0) + n / x["scale"] * w * wf
-            return out
+            return {m: n / x["scale"] * w * wf for m, w in on_map(x.get("muscles", {})).items()}
     return {}
 
 
@@ -1149,7 +1352,7 @@ def neglected(work, count=3):
 
 
 def balance_weight(name, work):
-    muscles = info(name).get("muscles", {})
+    muscles = on_map(info(name).get("muscles", {}))
     total = sum(muscles.values())
     if not total:
         return 1.0
@@ -1194,10 +1397,8 @@ def muscle_loads(entries, now):
             fade = _decay(age, HEAVY_HALF_LIFE if heavy else LIGHT_HALF_LIFE, 3 if heavy else 2)
             base_units = did(e) / x["scale"] * weight_factor(e)
             set_load = (base_units / 100.0) * (1.2 if heavy else 0.55)
-            for m, w in x.get("muscles", {}).items():
-                base = SUB_MUSCLES[m]["base"] if m in SUB_MUSCLES else m
-                if base in out:
-                    out[base] += set_load * w * fade
+            for m, w in on_map(x.get("muscles", {})).items():
+                out[m] += set_load * w * fade
     return out
 
 
@@ -1240,6 +1441,17 @@ def loads(entries, now):
     return out
 
 
+def recovery_mode(cfg):
+    mode = cfg.get("recovery")
+    return mode if mode in RECOVERY_MODES else RECOVERY_MODES[0]
+
+
+def guessed_loads(cfg, entries, now):
+    if recovery_mode(cfg) == "estimated":
+        return loads(entries, now), tendon_loads(entries, now)
+    return dict.fromkeys(PARTS, 0.0), dict.fromkeys(TENDONS, 0.0)
+
+
 TRAINING_DAY = 0.5
 
 
@@ -1247,8 +1459,8 @@ def training_day(e):
     return session_load(e) * max(ACTIVITIES[e["activity"]]["parts"].values(), default=0) >= TRAINING_DAY
 
 
-def resting(entries, now):
-    load = loads(entries, now)
+def resting(cfg, entries, now):
+    load, _ = guessed_loads(cfg, entries, now)
     part = max(load, key=load.get)
     if load[part] < REST_LOAD:
         return None

@@ -1,0 +1,450 @@
+{
+  "diablo": {
+    "order": {
+      "reminder": [
+        "Certainly, I will see to the reminder.",
+        "I shall attend to that alert at once.",
+        "Very good, tending to your reminders.",
+        "Leave that reminder in my capable hands."
+      ],
+      "calendar": [
+        "Of course, I shall update your calendar.",
+        "As you wish, tending to your schedule.",
+        "Allow me to see to your calendar.",
+        "I will take care of your schedule."
+      ],
+      "list": [
+        "Certainly, I shall update that list.",
+        "Very good, I will amend your list.",
+        "Leave your list in my hands.",
+        "Seeing to that list for you now."
+      ],
+      "note": [
+        "Of course, I will note that down.",
+        "I shall keep a record of that.",
+        "As you wish, recording that for you.",
+        "Allow me to log that at once."
+      ],
+      "lights": [
+        "Certainly, I shall see to the lights.",
+        "Very good, attending to the lamps.",
+        "Leave the lighting to me at once.",
+        "I will adjust the room lights."
+      ],
+      "sound": [
+        "Of course, I will handle the sound.",
+        "As you wish, seeing to the audio.",
+        "I shall tend to the playback.",
+        "Allow me to adjust the media."
+      ],
+      "screen": [
+        "Certainly, I shall tend to your screen.",
+        "Very good, handling your display at once.",
+        "I will see to your desktop.",
+        "Leave your screen in my care."
+      ],
+      "again": [
+        "Of course, let me revisit that answer.",
+        "As you wish, going over that again.",
+        "Allow me to rework that last reply.",
+        "I shall go through that once more."
+      ],
+      "code": [
+        "Certainly, I shall look into that code.",
+        "Very good, turning to that project.",
+        "Leave that software matter to me.",
+        "Allow me to attend to that codebase."
+      ],
+      "machine": [
+        "Of course, I shall tend to the machine.",
+        "As you wish, attending to that system.",
+        "I will see to that machine at once.",
+        "Very good, handling that system for you."
+      ],
+      "mail": [
+        "Certainly, I will attend to your correspondence.",
+        "Of course, seeing to your messages.",
+        "Allow me to handle your mail.",
+        "I shall tend to your inbox."
+      ],
+      "shop": [
+        "Very good, looking into that item.",
+        "As you wish, handling that shopping request.",
+        "I shall see to that product.",
+        "Allow me to tend to your shopping."
+      ],
+      "food": [
+        "Certainly, I shall tend to that meal.",
+        "Of course, seeing to your food details.",
+        "I will handle your meal request.",
+        "Allow me to handle your meals."
+      ],
+      "health": [
+        "Very good, tending to your health details.",
+        "As you wish, handling that health request.",
+        "Allow me to see to your routine.",
+        "I shall attend to your health matters."
+      ],
+      "travel": [
+        "Certainly, I shall attend to your travel.",
+        "Of course, handling those travel details.",
+        "Leave your travel arrangements in my care.",
+        "I will see to your trip details."
+      ],
+      "research": [
+        "Very good, I shall investigate that matter.",
+        "As you wish, looking into that topic.",
+        "Allow me to research that for you.",
+        "Gladly, I will dig into that subject."
+      ],
+      "other": [
+        "Certainly, I shall attend to your request.",
+        "Of course, I will see to that.",
+        "As you wish, turning to that now.",
+        "Leave the whole matter in my care."
+      ]
+    },
+    "lookup": {
+      "calendar": [
+        "Certainly, let me check your calendar.",
+        "I shall look over your schedule.",
+        "Of course, checking your plans for you.",
+        "Allow me to inspect your calendar."
+      ],
+      "list": [
+        "Very good, let me check your list.",
+        "I will look over that list.",
+        "Checking what is on your list.",
+        "Of course, pulling up your list."
+      ],
+      "note": [
+        "Certainly, I shall search your past notes.",
+        "Let me check my records for you.",
+        "As you wish, consulting your notes.",
+        "Looking through what you noted for me."
+      ],
+      "sound": [
+        "Of course, checking what is playing.",
+        "Let me see what audio is on.",
+        "I shall check the current playback.",
+        "Very good, looking at the sound."
+      ],
+      "screen": [
+        "Certainly, let me inspect your screen.",
+        "I shall see what your display shows.",
+        "Allow me to check your screen.",
+        "Looking over your screen for you."
+      ],
+      "code": [
+        "Of course, checking that codebase for you.",
+        "Let me look into that project.",
+        "I shall inspect the code at once.",
+        "Very good, examining that app for you."
+      ],
+      "work": [
+        "Certainly, checking how that work stands.",
+        "I shall look into that active task.",
+        "As you wish, checking on that progress.",
+        "Let me check on that running work."
+      ],
+      "machine": [
+        "Of course, checking on that machine.",
+        "Let me inspect the system status.",
+        "I shall see how that machine fares.",
+        "Very good, checking that system for you."
+      ],
+      "mail": [
+        "Certainly, I shall check your inbox.",
+        "Let me look through your messages.",
+        "Of course, checking your correspondence for you.",
+        "Checking your mail for you at once."
+      ],
+      "shop": [
+        "Very good, checking on that item.",
+        "Let me look up that product.",
+        "I shall find those product details.",
+        "As you wish, checking that listing."
+      ],
+      "weather": [
+        "Certainly, I shall check the weather.",
+        "Let me look up the forecast.",
+        "Of course, checking the conditions for you.",
+        "I will see what the weather holds."
+      ],
+      "time": [
+        "Very good, checking the time and date.",
+        "Let me verify that timing for you.",
+        "I shall look up that date or time.",
+        "Of course, checking the clock and calendar."
+      ],
+      "food": [
+        "Certainly, checking your meal records.",
+        "Let me look up those food details.",
+        "I shall check on your meals.",
+        "As you wish, checking your food notes."
+      ],
+      "health": [
+        "Of course, checking your health records.",
+        "Let me look over your health data.",
+        "I shall check on your wellness details.",
+        "Very good, consulting your health logs."
+      ],
+      "travel": [
+        "Certainly, checking those travel details.",
+        "Let me look into that route or trip.",
+        "I shall check on that travel question.",
+        "As you wish, looking into your travel."
+      ],
+      "research": [
+        "Of course, I shall look that up.",
+        "Let me find that answer for you.",
+        "Gladly, I will search for that.",
+        "Checking what I can find on that."
+      ],
+      "other": [
+        "Certainly, I shall find out for you.",
+        "Let me check on that right away.",
+        "Very good, looking into that for you.",
+        "I will see what I can find."
+      ]
+    },
+    "pick": [
+      "That one it is, then.",
+      "Certainly, I shall go with that one.",
+      "Very good, I will take that option.",
+      "Of course, proceeding with your choice.",
+      "I shall attend to that selection."
+    ],
+    "pick_named": [
+      "{name} it is, then.",
+      "Certainly, I shall proceed with {name}.",
+      "Very good, I will go with {name}.",
+      "As you wish, turning to {name}.",
+      "Of course, taking {name} for you."
+    ]
+  },
+  "milim": {
+    "order": {
+      "reminder": [
+        "Sure, I will handle that reminder.",
+        "On it, taking care of your reminders.",
+        "Okay, getting on that alert right now.",
+        "Let me see to that reminder."
+      ],
+      "calendar": [
+        "Got it, updating your calendar now.",
+        "Sure, taking care of your schedule.",
+        "Let me handle your calendar for you.",
+        "On it, making that calendar update."
+      ],
+      "list": [
+        "Okay, updating that list for you.",
+        "Got it, I will adjust your list.",
+        "Taking care of your list right now.",
+        "Sure, handling that list update."
+      ],
+      "note": [
+        "On it, saving that in your notes.",
+        "Got it, writing that down for you.",
+        "Sure, keeping track of that for you.",
+        "Let me get that noted down."
+      ],
+      "lights": [
+        "Okay, taking care of the lights.",
+        "On it, adjusting the lamps for you.",
+        "Sure, handling the room lights.",
+        "Handling the lighting for you now."
+      ],
+      "sound": [
+        "Got it, handling the sound for you.",
+        "Sure, taking care of the audio.",
+        "Okay, adjusting the playback right now.",
+        "On it, taking care of the media."
+      ],
+      "screen": [
+        "Sure, handling that on your screen.",
+        "On it, taking care of your display.",
+        "Okay, adjusting your desktop for you.",
+        "Let me take care of your screen."
+      ],
+      "again": [
+        "Got it, going over that again.",
+        "Sure, let me run through that again.",
+        "Okay, taking another pass at that.",
+        "Let me rework that last answer."
+      ],
+      "code": [
+        "On it, digging into that code.",
+        "Got it, jumping onto that project.",
+        "Sure, taking a look at that codebase.",
+        "Let me get started on that code."
+      ],
+      "machine": [
+        "Okay, taking care of that machine.",
+        "On it, handling that system for you.",
+        "Got it, jumping onto that box.",
+        "Let me see to that machine."
+      ],
+      "mail": [
+        "Sure, handling your mail for you.",
+        "Okay, taking care of your messages.",
+        "On it, working on your inbox.",
+        "Let me handle that message for you."
+      ],
+      "shop": [
+        "Got it, looking into that item.",
+        "Sure, handling that shopping request.",
+        "Okay, checking out that product for you.",
+        "On it, taking care of your shopping."
+      ],
+      "food": [
+        "Sure, taking care of that meal.",
+        "Got it, handling your food details.",
+        "Okay, working on your meal request.",
+        "Let me handle the food side."
+      ],
+      "health": [
+        "On it, handling your health details.",
+        "Sure, taking care of that health request.",
+        "Okay, working on your health routine.",
+        "Got it, handling that wellness request."
+      ],
+      "travel": [
+        "Sure, working on those travel details.",
+        "On it, handling your travel request.",
+        "Got it, taking care of your travel.",
+        "Let me handle those trip details."
+      ],
+      "research": [
+        "Okay, digging into that for you.",
+        "On it, looking into that topic.",
+        "Sure, I will research that for you.",
+        "Let me read up on that."
+      ],
+      "other": [
+        "Got it, getting right on that.",
+        "Sure, I will take care of that.",
+        "On it, handling your request right now.",
+        "Okay, jumping on that for you."
+      ]
+    },
+    "lookup": {
+      "calendar": [
+        "Checking your calendar for you now.",
+        "Sure, let me look at your plans.",
+        "Okay, pulling up your schedule.",
+        "Let me see what your day holds."
+      ],
+      "list": [
+        "Pulling up your list right now.",
+        "Got it, checking your list for you.",
+        "Sure, seeing what is on your list.",
+        "Let me look over your list."
+      ],
+      "note": [
+        "Checking your notes for you now.",
+        "Okay, looking through your past notes.",
+        "On it, searching what you told me.",
+        "Let me pull up those notes."
+      ],
+      "sound": [
+        "Checking what is playing right now.",
+        "Sure, seeing what audio is on.",
+        "Let me check the playback for you.",
+        "Got it, checking the sound for you."
+      ],
+      "screen": [
+        "Looking at your screen right now.",
+        "Okay, checking what is on your display.",
+        "On it, checking your screen for you.",
+        "Let me see what your screen shows."
+      ],
+      "code": [
+        "Checking that project for you now.",
+        "Sure, looking into that codebase.",
+        "Let me check on that app.",
+        "Got it, peeking into that code."
+      ],
+      "work": [
+        "Checking on that work for you.",
+        "Okay, seeing how that job is going.",
+        "On it, checking where that task stands.",
+        "Let me look up that progress."
+      ],
+      "machine": [
+        "Checking on that machine right now.",
+        "Sure, seeing how that box is doing.",
+        "Let me check the system status.",
+        "Got it, looking at that machine."
+      ],
+      "mail": [
+        "Checking your inbox for you now.",
+        "Okay, looking through your mail.",
+        "On it, checking your messages right now.",
+        "Let me see what came in."
+      ],
+      "shop": [
+        "Looking up that product right now.",
+        "Sure, checking on that item for you.",
+        "Got it, finding those product details.",
+        "Let me check that listing for you."
+      ],
+      "weather": [
+        "Checking the weather for you now.",
+        "Okay, looking up the forecast.",
+        "Sure, seeing how the weather looks.",
+        "Let me check the conditions outside."
+      ],
+      "time": [
+        "Checking the time and date for you.",
+        "Got it, looking up that timing.",
+        "Sure, checking that date or time.",
+        "Let me check the clock and calendar."
+      ],
+      "food": [
+        "Checking your food notes right now.",
+        "Okay, looking up your meal details.",
+        "On it, checking on your meals.",
+        "Let me check your food info."
+      ],
+      "health": [
+        "Checking your health data right now.",
+        "Sure, looking over your health notes.",
+        "Got it, checking your wellness records.",
+        "Let me pull up your health info."
+      ],
+      "travel": [
+        "Checking those travel details right now.",
+        "Okay, looking up that travel info.",
+        "On it, checking on your travel.",
+        "Let me look up that travel question."
+      ],
+      "research": [
+        "Looking that up for you now.",
+        "Sure, searching for that answer.",
+        "Got it, checking the web for you.",
+        "Let me find out about that."
+      ],
+      "other": [
+        "Checking on that for you now.",
+        "Okay, seeing what I can find.",
+        "On it, looking into that now.",
+        "Let me find out for you."
+      ]
+    },
+    "pick": [
+      "Sure, going with that one.",
+      "Got it, I will take that one.",
+      "Okay, picking that option for you.",
+      "That one it is, on it.",
+      "Let me go with that choice."
+    ],
+    "pick_named": [
+      "{name} it is, right away.",
+      "Got it, going with {name}.",
+      "Sure, I will take {name} for you.",
+      "Okay, choosing {name} for you.",
+      "On it, moving ahead with {name}."
+    ]
+  }
+}

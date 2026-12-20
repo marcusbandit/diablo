@@ -40,6 +40,7 @@ DEFAULTS = {
     "bus_toward": "",
     "pizza_url": "",
     "camera_device": "/dev/video0",
+    "reflex_enabled": False,
     "search_url": "https://duckduckgo.com/?q={q}",
 }
 

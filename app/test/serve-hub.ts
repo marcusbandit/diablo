@@ -1,7 +1,8 @@
 // A seeded fake hub on a fixed port, for the app on an emulator: adb reverse the port, then pair
 // with diablo-next://pair?host=http://127.0.0.1:<port>&code=ABCD-EFGH. Every value is invented.
-//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --mail | --milim | --empty | --days]
+//   bun test/serve-hub.ts [port] [--quiet] [--long | --flight | --places | --mail | --work | --milim | --cues | --empty | --days | --groups]
 // --japanese ends it on replies with kanji, for the furigana over them.
+// --cues ends it on replies with expression cues, for the Voice cues switch.
 // --days holds only a conversation from nine days back to now, so the day lines show; --long ends it on a long Markdown reply; --flight on a boarding pass; --empty starts with no conversation, reminders or list at all.
 // POST /fake/busy {"on": false} ends the running turn; POST /fake/quiet clears every ask;
 // POST /fake/fail makes the next line fail; POST /fake/restart {"seconds": 20} restarts it, down that long.
@@ -9,12 +10,15 @@
 // POST /fake/claude {"needed": true} runs it out, {"fail": "why"} fails the next sign-in start.
 // --wake <dir> serves the wake word models in <dir> (melspectrogram.onnx, embedding_model.onnx,
 // diablo.onnx with diablo.json, milim.onnx with milim.json) the way GET /v1/wake does.
-// --heard "words" is what the fake speech to text hears in every clip; speech is a short hum.
-// The hook audit's upload is taken and dropped. Hook names are invented, or with --haiku made by the
-// real hub/hooknames.py with Haiku through this box's claude login and kept in a temporary folder.
+// --heard "words" is what the fake speech to text hears in every clip; speech is a short hum, or one of
+// --hum <seconds>. POST /fake/mute {"on": true} makes every voice fail. POST /fake/reply {"text": "..."}
+// is what the next reply says, and what the app tells of a reply it read aloud is printed.
+// The hook audit's upload is taken and dropped. Hook names are invented, or with --real-names made by the
+// real hub/hooknames.py through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
-import { FakeHub, seed, seedDays, seedFlight, seedJapanese, seedLong, seedMail, seedMilim } from "./fakehub";
+import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedPlaces, seedWork } from "./fakehub";
+import { USAGE_MODES, type UsageMode } from "./fakeusage";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
 const hub = new FakeHub(port + 1);
@@ -22,13 +26,17 @@ hub.chatDelayMs = 9000;
 seed(hub);
 if (process.argv.includes("--long")) seedLong(hub);
 if (process.argv.includes("--milim")) seedMilim(hub);
+if (process.argv.includes("--cues")) seedCues(hub);
 if (process.argv.includes("--japanese")) seedJapanese(hub);
 if (process.argv.includes("--flight")) seedFlight(hub);
+if (process.argv.includes("--places")) seedPlaces(hub);
 if (process.argv.includes("--mail")) seedMail(hub);
+if (process.argv.includes("--work")) seedWork(hub);
 if (process.argv.includes("--claude-out")) hub.claude = { ...hub.claude, needed: true, since: Date.now() / 1000 - 3600 };
 hub.claudeLoginMs = 1500;
 hub.claudeCodeMs = 3000;
 if (process.argv.includes("--days")) seedDays(hub);
+if (process.argv.includes("--groups")) seedGroups(hub);
 if (process.argv.includes("--empty")) {
   hub.messages = [];
   hub.busy = [];
@@ -67,9 +75,9 @@ const arg = (flag: string) => {
   return at < 0 ? null : (process.argv[at + 1] ?? null);
 };
 const wakeDir = arg("--wake");
-const haiku = process.argv.includes("--haiku");
+const realNames = process.argv.includes("--real-names");
 const repo = new URL("../..", import.meta.url).pathname;
-const namesDir = haiku ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
+const namesDir = realNames ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
 const python = process.env.DIABLO_PYTHON ?? `${repo}.venv-voice/bin/python`;
 const NAME_PY = [
   "import asyncio, json, sys",
@@ -83,7 +91,7 @@ const invented: Record<string, Record<string, string>> = {};
 const recipes: { name: string; app: string; hook: string; description: string }[] = [];
 
 async function hookNames(body: { package?: string; hooks?: { id: string; name: string }[] } | null): Promise<unknown> {
-  if (haiku) {
+  if (realNames) {
     const run = Bun.spawn([python, "-c", NAME_PY], { cwd: repo, env: { ...process.env, DIABLO_HUB_PHONE: namesDir }, stdin: new Blob([JSON.stringify(body ?? {})]), stdout: "pipe", stderr: "inherit" });
     return JSON.parse(await new Response(run.stdout).text());
   }
@@ -118,10 +126,13 @@ async function wakeManifest(): Promise<unknown> {
   return { ready, files, words };
 }
 
-/** Half a second of a soft hum at 24 kHz, standing in for his voice. */
+const humS = Number(arg("--hum") ?? 0.5);
+let mute = false;
+
+/** A soft hum at 24 kHz, standing in for his voice. */
 function hum(): ArrayBuffer {
   const rate = 24000;
-  const n = rate / 2;
+  const n = Math.round(rate * humS);
   const out = new DataView(new ArrayBuffer(44 + n * 2));
   const text = (at: number, s: string) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
   text(0, "RIFF");
@@ -188,13 +199,42 @@ Bun.serve({
     if (url.pathname === "/v1/speech" && req.method === "POST") {
       const body = (await req.json()) as { text: string; persona?: string };
       if (process.env.DEBUG_HUB) console.log("speech", body.persona ?? "(whoever)", JSON.stringify(body.text));
+      if (mute) return Response.json({ detail: "no voice answers" }, { status: 502 });
       return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
     }
+    // His take and the model line of a pitch retry, whole or one mora: a hum the phone can play, where the shared fake has a stub.
+    const clip = url.pathname.match(/^\/v1\/coach\/(model|take)\/([^/]+)$/);
+    if (clip && req.headers.get("X-Diablo-Token")) {
+      const mora = url.searchParams.get("mora");
+      console.log("practice clip", clip[1], decodeURIComponent(clip[2]), mora == null ? "whole" : `mora ${mora}`);
+      return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
+    }
+    if (url.pathname === "/v1/voice/sum-up" && req.method === "POST") {
+      const body = (await req.json()) as { text: string; place?: string };
+      console.log("sum up", body.place ?? "", body.text.length, "characters");
+      return Response.json({ say: mute ? "" : "That ran long. The shelf takes three oak boards. The rest is in the chat.", via: "fake", ms: 1 });
+    }
+    if (url.pathname === "/v1/voice/place" && req.method === "POST") {
+      console.log("played", JSON.stringify(await req.json()));
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/fake/mute") {
+      mute = ((await req.json().catch(() => ({}))) as { on?: boolean }).on === true;
+      return Response.json({ mute });
+    }
+    if (url.pathname === "/fake/reply") {
+      hub.replies.push(((await req.json()) as { text: string }).text);
+      return Response.json({ ok: true });
+    }
     if (url.pathname === "/v1/app/release") {
-      if (!offer) return Response.json({ release: null, checked: Date.now() / 1000, ok: true });
+      if (!offer) return Response.json({ release: null, changes: [], checked: Date.now() / 1000, ok: true });
       const size = Bun.file(offer.path).size;
       return Response.json({
         release: { tag: offer.tag, version: offer.version, name: `Diablo next ${offer.version}`, notes: "", published: new Date().toISOString(), apk: { name: offer.name, size } },
+        changes: [
+          { version: offer.version, lines: ["Reminders can repeat every week", "Groceries remember the shop"] },
+          { version: "0.49.5", lines: ["The example card is easier to read"] },
+        ],
         checked: Date.now() / 1000,
         ok: true,
       });
@@ -220,6 +260,19 @@ Bun.serve({
       hub.restart((seconds ?? 20) * 1000);
       return Response.json({ ok: true });
     }
+    if (url.pathname === "/fake/practice") {
+      const { at, paused } = (await req.json().catch(() => ({}))) as { at?: number; paused?: boolean };
+      if (typeof at === "number") Object.assign(hub.coach, { on: at >= 0, at: Math.max(0, at) });
+      if (typeof paused === "boolean") hub.coach.paused = paused;
+      hub.push({ kind: "coach", at: Date.now() / 1000 });
+      return Response.json({ at: hub.coach.at });
+    }
+    if (url.pathname === "/fake/usage") {
+      const { mode } = (await req.json().catch(() => ({}))) as { mode?: UsageMode };
+      if (mode && USAGE_MODES.includes(mode)) hub.usage = mode;
+      return Response.json({ mode: hub.usage });
+    }
+    if (url.pathname === "/fake/say") return fakeSay(hub, req);
     if (url.pathname === "/fake/fail") {
       hub.chatFails.push(400);
       return Response.json({ ok: true });

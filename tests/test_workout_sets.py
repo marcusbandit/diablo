@@ -340,7 +340,7 @@ class TestPlan(SetsCase):
         slot = next(s for s in workout.plan_slots(now=self.MONDAY, days=1) if s["group"] == "push")
         self.assertEqual((slot["exercise"], slot["reps"]), ("push-ups", 15))
         core = next(s for s in workout.plan_slots(now=self.MONDAY, days=2) if s["group"] == "core")
-        self.assertEqual((core["exercise"], core["reps"], core["timed"]), ("lying leg raises", 10, False))
+        self.assertEqual((core["exercise"], core["reps"], core["timed"]), ("dip bar knee raises", 10, False))
 
     def test_a_proposal_sets_nothing_and_schedule_goes_through_add_reminder(self):
         with mock.patch("hub.modules.reminders.call", return_value="set #1") as add:

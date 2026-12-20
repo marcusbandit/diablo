@@ -89,6 +89,18 @@ class TestStore(StoreCase):
         self.assertEqual([g["id"] for g in gone], [r["id"]])
         self.assertEqual(questions.pending("main"), [])
 
+    def test_a_question_that_stops_mattering_is_never_held_past_it(self):
+        q = questions.ask("main", dict(SHIP, moot_after_min=30), now=1000)
+        self.assertEqual(q["expires"], 2800)
+        self.assertEqual(questions.keep(q, 1000 + 36 * 3600, now=1060)["expires"], 2800)
+        self.assertEqual(questions.get(q["id"], now=2801)["state"], "expired")
+
+    def test_a_reminders_card_can_be_withdrawn_from_the_conversation(self):
+        card = questions.ask("reminders-1", SHIP, action={"kind": "reminder"})
+        other = questions.ask("web-x", SHIP)
+        self.assertEqual(questions.cancel("main", card["id"])["state"], "cancelled")
+        self.assertIsNone(questions.cancel("main", other["id"]))
+
     def test_the_ttl_comes_from_settings(self):
         with mock.patch.object(questions.settings, "get", return_value="120"):
             q = questions.ask("main", SHIP, now=0)
@@ -308,7 +320,7 @@ class TestTools(StoreCase):
 
     def test_an_answer_goes_to_the_thread_it_was_asked_in(self):
         thread = threads.create("Shipping the hub", "")
-        picked = asyncio.run(threads.pick("2", hint=[thread]))
+        picked = threads.pick("2", hint=[thread])
         self.assertEqual((picked.attach, picked.source), ([thread], "answer"))
 
 

@@ -1,17 +1,70 @@
+from contextlib import contextmanager
 import json
 import logging
+import math
 import os
 import subprocess
+import threading
+import time
 
 log = logging.getLogger("diablo.desktop")
 
+
+class InputOnlyViolation(RuntimeError):
+    pass
+
+
+_EVENTS = threading.local()
+REACHED_PX = 2
+CORRECTIONS = 14
+STILL_MOST = 4
+SETTLE_S = 0.06
+SETTLE_POLL_S = 0.002
+GAIN_LEAST, GAIN_MOST = 0.1, 8.0
+KEY_GAP_MS = 12
+
+
+@contextmanager
+def record_input():
+    stack = getattr(_EVENTS, "stack", None)
+    if stack is None:
+        stack = _EVENTS.stack = []
+    bucket = []
+    stack.append(bucket)
+    try:
+        yield bucket
+    finally:
+        stack.pop()
+
+
+def _log_event(kind, **fields):
+    stack = getattr(_EVENTS, "stack", None)
+    if not stack:
+        return
+    event = {"kind": kind, "at": time.monotonic(), **fields}
+    for bucket in stack:
+        bucket.append(event)
+
+
+def forbid_non_input(route, detail=""):
+    why = f": {detail}" if detail else ""
+    raise InputOnlyViolation(f"computer control requires real user input only, blocked {route}{why}")
+
+
 KEYCODES = {
-    "super": 125, "ctrl": 29, "leftctrl": 29, "rightctrl": 97,
+    "super": 125, "ctrl": 29, "control": 29, "leftctrl": 29, "rightctrl": 97,
     "alt": 56, "leftalt": 56, "rightalt": 100, "altgr": 100,
     "shift": 42, "leftshift": 42, "rightshift": 54,
     "enter": 28, "return": 28, "esc": 1, "escape": 1, "space": 57, "tab": 15,
     "backspace": 14, "delete": 119, "up": 103, "down": 108, "left": 105, "right": 106,
     "home": 102, "end": 107, "pageup": 104, "pagedown": 109,
+    "grave": 41, "minus": 12, "equal": 13, "slash": 53, "dot": 52, "period": 52,
+    "comma": 51, "semicolon": 39, "apostrophe": 40, "leftbrace": 26, "rightbrace": 27,
+    "backslash": 43,
+    "mute": 113, "volumedown": 114, "volumeup": 115,
+    "xf86audiomute": 113, "xf86audiolowervolume": 114, "xf86audioraisevolume": 115,
+    "nextsong": 163, "playpause": 164, "previoussong": 165, "stopcd": 166,
+    "xf86audionext": 163, "xf86audioplay": 164, "xf86audiopause": 164, "xf86audioprev": 165,
     "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64,
     "f7": 65, "f8": 66, "f9": 67, "f10": 68, "f11": 87, "f12": 88,
     "a": 30, "b": 48, "c": 46, "d": 32, "e": 18, "f": 33, "g": 34, "h": 35,
@@ -42,20 +95,133 @@ def _run(args, timeout=15):
     return "ok"
 
 
+def _cursorpos():
+    try:
+        done = subprocess.run(["hyprctl", "-j", "cursorpos"], capture_output=True, text=True, timeout=3)
+        if done.returncode != 0:
+            return None
+        at = json.loads(done.stdout or "{}")
+        return int(at["x"]), int(at["y"])
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
+
+
+def motion_path(start, end, steps=None):
+    sx, sy = int(round(start[0])), int(round(start[1]))
+    tx, ty = int(round(end[0])), int(round(end[1]))
+    dist = math.hypot(tx - sx, ty - sy)
+    if dist < 1:
+        return [[tx, ty]]
+    count = int(steps) if steps is not None else max(4, min(20, int(round(dist / 35.0)) + 2))
+    count = max(2, count)
+    points = []
+    for i in range(1, count + 1):
+        t = i / count
+        ease = t * t * (3.0 - 2.0 * t)
+        px = int(round(sx + (tx - sx) * ease))
+        py = int(round(sy + (ty - sy) * ease))
+        if not points or points[-1] != [px, py]:
+            points.append([px, py])
+    if points[-1] != [tx, ty]:
+        points.append([tx, ty])
+    if len(points) == 1 and dist >= 2:
+        points.insert(0, [int(round((sx + tx) / 2.0)), int(round((sy + ty) / 2.0))])
+    return points
+
+
+def _settled(before, read, sleep):
+    """Where the pointer is once a motion has arrived. ydotool sends each axis as a motion of its own."""
+    last, until = before, time.monotonic() + SETTLE_S
+    while time.monotonic() < until:
+        at = read()
+        if at is None:
+            return None
+        if at != before and at == last:
+            return at
+        last = at
+        sleep(SETTLE_POLL_S)
+    return last
+
+
+def _learned(gain, sent, moved):
+    """How far the pointer goes for one unit sent, from what the last motion did. A motion the other way, a tiny one or one
+    the edge of the screen swallowed says nothing."""
+    if abs(sent) < 4 or moved == 0 or (sent > 0) != (moved > 0):
+        return gain
+    return max(GAIN_LEAST, min(GAIN_MOST, moved / sent))
+
+
+def mouse_move_smooth(x, y, steps=None, duration=0.12, sleep=time.sleep):
+    """Moves the real pointer to a place on the screens and sees to it that it gets there.
+
+    ydotool has only relative motion: the compositor speeds it up, and its "absolute" one starts from the corner of the
+    outermost monitor. So every motion is sent as a distance, and the pointer is read again after it. Anything but "ok" says where
+    it stopped instead."""
+    target = [int(round(x)), int(round(y))]
+    origin = at = _cursorpos()
+    if at is None:
+        return "the pointer cannot be read, so it was not moved"
+    path = motion_path(origin, target, steps=steps)
+    gap = duration / len(path) if duration else 0.0
+    gain, been = [1.0, 1.0], []
+    points = iter(path[:-1])
+    point, tries, still = next(points, target), 0, 0
+    while max(abs(target[0] - at[0]), abs(target[1] - at[1])) > REACHED_PX and tries < len(path) + CORRECTIONS and still < STILL_MOST:
+        tries += 1
+        while point != target and math.dist(point, target) >= math.dist(at, target):
+            point = next(points, target)
+        left = [point[n] - at[n] for n in (0, 1)]
+        sent = [int(round(left[n] / gain[n])) or (left[n] > 0) - (left[n] < 0) for n in (0, 1)]
+        if any(sent):
+            said = _run(["mousemove", "-x", str(sent[0]), "-y", str(sent[1])])
+            if said != "ok":
+                return said
+            now = _settled(at, _cursorpos, sleep)
+            if now is None:
+                return "the pointer cannot be read any more"
+            gain = [_learned(gain[n], sent[n], now[n] - at[n]) for n in (0, 1)]
+            still = still + 1 if now == at else 0
+            at = now
+            been.append(list(at))
+        point = next(points, target)
+        if gap and point != target:
+            sleep(gap)
+    reached = max(abs(target[0] - at[0]), abs(target[1] - at[1])) <= REACHED_PX
+    _log_event("mouse_move", origin=list(origin), target=target, steps=been, at_end=list(at), reached=reached)
+    return "ok" if reached else f"the pointer stopped at {at[0]},{at[1]} and did not reach {target[0]},{target[1]}"
+
+
 def mouse_move(x, y):
-    return _run(["mousemove", "--absolute", "-x", str(int(x)), "-y", str(int(y))])
+    return mouse_move_smooth(x, y)
 
 
 def mouse_click(button="left", times=1):
     code = BUTTONS.get(button or "left")
     if code is None:
         return f"unknown button {button}"
-    return _run(["click", *([code] * max(1, min(int(times), 3)))])
+    count = max(1, min(int(times), 3))
+    said = _run(["click", *([code] * count)])
+    if said == "ok":
+        _log_event("mouse_click", button=button or "left", times=count)
+    return said
 
 
 def mouse_scroll(clicks):
+    """Positive is down. To the kernel, and so to ydotool, a wheel turned up is the positive one."""
     clicks = max(-15, min(15, int(clicks)))
-    return _run(["mousemove", "--wheel", "-x", "0", "-y", str(clicks)])
+    said = _run(["mousemove", "--wheel", "-x", "0", "-y", str(-clicks)])
+    if said == "ok":
+        _log_event("mouse_scroll", dx=0, dy=clicks)
+    return said
+
+
+def mouse_scroll_xy(dx=0, dy=0):
+    dx = max(-15, min(15, int(dx)))
+    dy = max(-15, min(15, int(dy)))
+    said = _run(["mousemove", "--wheel", "-x", str(dx), "-y", str(-dy)])
+    if said == "ok":
+        _log_event("mouse_scroll", dx=dx, dy=dy)
+    return said
 
 
 def type_text(text):
@@ -64,7 +230,10 @@ def type_text(text):
         return "nothing to type"
     if len(text) > 2000:
         return "too long for one keystroke burst"
-    return _run(["type", "-D", "10", text])
+    said = _run(["type", "-D", "10", text])
+    if said == "ok":
+        _log_event("type", text=text, device="ydotool")
+    return said
 
 
 def press_key(combo):
@@ -86,7 +255,10 @@ def press_key(combo):
     sequence.append(f"{codes[-1]}:0")
     for code in reversed(codes[:-1]):
         sequence.append(f"{code}:0")
-    return _run(["key", "-d", "60", *sequence])
+    said = _run(["key", "-d", str(KEY_GAP_MS), *sequence])
+    if said == "ok":
+        _log_event("key", combo=str(combo).strip())
+    return said
 
 
 def list_windows():

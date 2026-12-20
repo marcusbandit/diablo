@@ -3,12 +3,13 @@ import { type Flight, type Leg, parseFlight } from "./flight";
 import type { Groceries } from "./groceries";
 import { S } from "./strings";
 import type { Stack } from "./tasks";
+import type { Usage } from "./usage";
 
 /** A reminder still to come, with when it fires in unix seconds. */
 export type Upcoming = { id: string; text: string; due: number; repeats: string };
 
 /** What the den's panels draw: null until the hub first answered for that panel. */
-export type Glance = { reminders: Reminder[] | null; groceries: Groceries | null; trip: Trip | null };
+export type Glance = { reminders: Reminder[] | null; groceries: Groceries | null; trip: Trip | null; usage: Usage | null };
 
 /** Reminders still to come, soonest first. One without a time or a text is left out. */
 export function upcoming(rows: Reminder[], now: number): Upcoming[] {

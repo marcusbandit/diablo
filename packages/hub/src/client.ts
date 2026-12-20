@@ -14,6 +14,8 @@ import type {
   PairStatus,
   Paired,
   Pending,
+  SaidHistory,
+  SaidStanding,
   Section,
   Task,
   UploadedFile,
@@ -199,9 +201,29 @@ export class Hub {
     return this.request("POST", "/v1/facts", { text, tags });
   }
 
+  /** How he says each word of Japanese he has practised. */
+  async said(): Promise<Record<string, SaidStanding>> {
+    const out = await this.request<{ said?: Record<string, SaidStanding> }>("GET", "/v1/coach/words");
+    return out.said ?? {};
+  }
+
+  /** Every time he said a word, newest last, with the drawing of each. */
+  async saidHistory(word: string): Promise<SaidHistory> {
+    return this.request("GET", `/v1/coach/said?word=${encodeURIComponent(word)}`);
+  }
+
   async usage(since?: number): Promise<UsageReport> {
     const q = since != null ? `?since=${encodeURIComponent(String(since))}` : "";
     return this.request("GET", `/v1/usage${q}`, undefined, { timeoutMs: 25_000 });
+  }
+
+  async setUsageLeft(service: string, value: number | null): Promise<void> {
+    const path = `/v1/usage/left/${encodeURIComponent(service)}`;
+    await this.request(value === null ? "DELETE" : "PUT", path, value === null ? undefined : { value });
+  }
+
+  async checkUsage(service: string): Promise<void> {
+    await this.request("POST", `/v1/usage/check/${encodeURIComponent(service)}`, undefined, { timeoutMs: 25_000 });
   }
 
   async brain(): Promise<BrainInfo> {

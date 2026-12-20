@@ -1,0 +1,4 @@
+#!/bin/sh
+repo="$(dirname "$(readlink -f "$0")")/.."
+venv="${DIABLO_PEOPLE_VENV:-${XDG_DATA_HOME:-$HOME/.local/share}/diablo/people/venv}"
+PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}" exec "$venv/bin/python" -P -m people "$@"

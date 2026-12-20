@@ -21,10 +21,6 @@ class LanguageTest(unittest.TestCase):
         self.assertEqual([c for c, _ in eyes.clauses(text)], ["こんにちは、", "マーカスさん。", "今日は。"])
         self.assertEqual(mouth.spaced("hej, med dig.", "da"), "hej, med dig.")
 
-    @unittest.skipUnless(__import__("importlib").util.find_spec("pykakasi"), "pykakasi not installed")
-    def test_kanji_read_as_kana(self):
-        self.assertEqual(mouth.kana("作りました"), "つくりました")
-
     def test_danish_and_spanish_sounds_have_mouths(self):
         self.assertEqual(mouth.shape("ø"), "oo")
         self.assertEqual(mouth.shape("y"), "oo")
@@ -50,14 +46,16 @@ class MeasureTest(unittest.TestCase):
         wav = Path(tempfile.mkdtemp()) / "take.wav"
         wav.write_bytes(buf.getvalue())
         # each stretch ends with a closing rest well after its last sound
-        part = {"mouth": [(0.1, "open"), (0.5, "mid"), (2.3, "rest")], "eyes": [(0.0, "happy")]}
+        part = {"mouth": [(0.1, "open"), (0.5, "mid"), (2.3, "rest", 2.2)], "eyes": [(0.0, "happy")]}
         segments = [{"start": 0.0, "end": 2.0, "text": "one", "lang": "en"},
                     {"start": 2.0, "end": 4.0, "text": "two", "lang": "da"}]
         with mock.patch.object(mouth, "face_for", return_value=part) as face_for, \
                 mock.patch.object(act, "tag_eyes", return_value=["happy"]):
             face, looks, text = act.measure(wav, segments)
-        times = [at for at, _ in face["mouth"]]
+        times = [cue[0] for cue in face["mouth"]]
         self.assertEqual(times, sorted(times))
+        begin = times[-1] - 2.3
+        self.assertAlmostEqual(face["mouth"][-1][2], begin + 2.2, places=2)
         self.assertEqual(face_for.call_args_list[1].args[3], "da")
         self.assertEqual(text, "one two")
 

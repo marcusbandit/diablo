@@ -37,7 +37,7 @@ export default function Settings() {
         </Group>
       ) : null}
       <Group>
-        {assist.available ? <Line label={S.settings.voice} value={ears.hearing} warn={ears.trouble} onPress={open("voice")} /> : null}
+        <Line label={S.settings.voice} value={assist.available ? ears.hearing : null} warn={assist.available && ears.trouble} onPress={open("voice")} />
         {phone.available ? <Line label={S.settings.phone} onPress={open("phone")} /> : null}
         {health.available && body ? <Line label={S.health.settings} value={body} onPress={() => router.push("/health")} /> : null}
       </Group>

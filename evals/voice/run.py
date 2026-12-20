@@ -14,7 +14,8 @@ ClaudeSession, so the charter, the claude flags and the sentence splitter that f
 the real ones. What it changes, all in a temp dir: the database, the brain home (with the shipped
 skills), the state files, and the diablo MCP server, which offers the real tool list but answers
 from fixtures (fake_tools.py). The CLI runs with this box's settings and CLAUDE.md files left out,
-only its web and tool search tools, and no T3 servers, so nothing live is touched.
+only its web and tool search tools, and no T3 servers, so nothing live is touched. Jev is off, so no
+turn brings a pack (hub/packs.py): what passes here works when his pick is empty.
 """
 
 import argparse
@@ -155,7 +156,7 @@ class Hub:
         self.calls.setdefault(CURRENT.get(), []).append(short_name(name))
         return self.real_collect(turn, name, arguments)
 
-    def mcp_config(self, conv, turn_key="main", persona=None):
+    def mcp_config(self, conv, turn_key="main", persona=None, asks=None):
         fixture, log, screen = self.servers[conv]
         env = {key: value for key, value in os.environ.items() if key.startswith("DIABLO_")}
         env.update({

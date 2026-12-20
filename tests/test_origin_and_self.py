@@ -245,9 +245,9 @@ class TestSpokenBrain(unittest.TestCase):
                 mock.patch.object(brains.route.settings, "get", side_effect=lambda key, *a: values.get(key)):
             return brains.pick_tier("main", "what is on my calendar", None, origin, machine=machine)
 
-    def test_spoken_work_that_needs_planning_runs_on_haiku_xhigh(self):
+    def test_spoken_work_that_needs_planning_is_marked_as_thinking(self):
         decision = self.decide("spoken aloud at his desk, transcribed by Whisper, the reply is spoken aloud")
-        self.assertEqual((decision.model, decision.effort), ("claude-haiku-5-5", "xhigh"))
+        self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"))
         self.assertTrue(decision.think)
 
     def test_typed_lines_and_voice_notes_keep_the_tier_model(self):
@@ -257,7 +257,7 @@ class TestSpokenBrain(unittest.TestCase):
 
     def test_asking_aloud_for_the_big_brain_sends_it_to_the_background(self):
         decision = self.decide("spoken aloud at his desk", explicit=True)
-        self.assertEqual((decision.model, decision.effort), ("claude-haiku-5-5", "medium"))
+        self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"))
         self.assertEqual(decision.background, ("claude-opus-5-5", "medium"))
         self.assertFalse(decision.think)
 
@@ -265,17 +265,17 @@ class TestSpokenBrain(unittest.TestCase):
         from hub import route
 
         decision = route.Decision(subject="other", tier="deep", reason="", path=["x"], explicit=True)
-        decision.model, decision.effort = "claude-haiku-5-5", "medium"
+        decision.model, decision.effort = "claude-opus-5-5", "medium"
         decision.background, decision.think = ("claude-opus-5-5", "high"), False
         with mock.patch.object(route.settings, "get", return_value=None):
             brains.keep_in_front(decision)
         self.assertEqual(decision.background, ())
-        self.assertEqual((decision.model, decision.effort, decision.think), ("claude-haiku-5-5", "xhigh", True))
+        self.assertEqual((decision.model, decision.effort, decision.think), ("claude-opus-5-5", "medium", True))
 
     def test_a_spoken_line_that_needs_no_planning_runs_at_medium(self):
         for tier in ("fast", "voice", "standard"):
             decision = self.decide("spoken aloud at his desk", tier=tier)
-            self.assertEqual((decision.model, decision.effort), ("claude-haiku-5-5", "medium"), tier)
+            self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"), tier)
             self.assertFalse(decision.think)
 
     def test_a_plain_spoken_line_has_no_background_run(self):
@@ -288,7 +288,7 @@ class TestSpokenBrain(unittest.TestCase):
         decision.background = ("claude-opus-5-5", "high")
         seen = {}
 
-        async def side(conv, text, images, on_step, picked=None, on_say=None, origin=""):
+        async def side(conv, text, images, on_step, picked=None, on_say=None, origin="", guard=None, key=None, recap=None):
             seen.update(model=picked.model, effort=picked.effort, text=text, origin=origin)
             return brains.Turn(text="Here is the deep answer.", did="answered")
 

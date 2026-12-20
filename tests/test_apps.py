@@ -76,28 +76,33 @@ class TestLaunchers(AppsBase):
     def setUp(self):
         super().setUp()
         self.launch = mock.patch("voice.apps._launch", return_value=(True, "")).start()
+        self.open_app = mock.patch("voice.hands.open_app_via_launcher", return_value=(True, "")).start()
+        self.open_url = mock.patch("voice.hands.open_url_in_browser", return_value=(True, "")).start()
         self.addCleanup(mock.patch.stopall)
 
-    def test_open_app_launches_gtk_launch(self):
+    def test_open_app_uses_launcher_input(self):
         self.assertEqual(apps.open_app({"name": "Spotify"}, {"cfg": {}}), (True, "opened Spotify"))
-        self.launch.assert_called_once_with(["gtk-launch", "spotify"])
+        self.open_app.assert_called_once_with("Spotify")
+        self.launch.assert_not_called()
 
     def test_open_unknown_app_names_the_closest(self):
         ok, text = apps.open_app({"name": "signal messenger x"}, {"cfg": {}})
         self.assertFalse(ok)
         self.assertIn("Signal", text)
-        self.launch.assert_not_called()
+        self.open_app.assert_not_called()
 
     def test_open_url_adds_https_and_refuses_files(self):
         self.assertEqual(apps.open_url({"url": "example.org"}, {})[1], "opened https://example.org")
-        self.launch.assert_called_once_with(["xdg-open", "https://example.org"])
+        self.open_url.assert_called_once_with("https://example.org", new_tab=True)
         self.assertFalse(apps.open_url({"url": "file:///etc/passwd"}, {})[0])
-        self.launch.assert_called_once()
+        self.open_url.assert_called_once()
+        self.launch.assert_not_called()
 
     def test_web_search_quotes_into_the_template(self):
         ok, _ = apps.web_search({"query": "hello world & co"}, {"cfg": {"search_url": "https://x.test/s?q={q}"}})
         self.assertTrue(ok)
-        self.launch.assert_called_once_with(["xdg-open", "https://x.test/s?q=hello+world+%26+co"])
+        self.open_url.assert_called_once_with("https://x.test/s?q=hello+world+%26+co", new_tab=True)
+        self.launch.assert_not_called()
 
     def test_power_locks_and_refuses_poweroff(self):
         self.assertEqual(apps.power({"action": "poweroff"}, {}), (False, "I only lock or suspend from here"))
@@ -110,22 +115,31 @@ class TestWindows(unittest.TestCase):
     def hyprctl(self, cmd, **kwargs):
         self.calls.append(cmd)
         if cmd[:3] == ["hyprctl", "-j", "clients"]:
-            return done(json.dumps(CLIENTS))
+            return done(json.dumps([
+                {**CLIENTS[0], "at": [0, 0], "size": [1000, 800]},
+                {**CLIENTS[1], "at": [1000, 0], "size": [1000, 800]},
+                CLIENTS[2],
+            ]))
         if cmd[:3] == ["hyprctl", "-j", "activewindow"]:
-            return done(json.dumps({"address": "0x1"}))
+            return done(json.dumps({"address": "0x1", "at": [0, 0], "size": [1000, 800]}))
+        if cmd[:3] == ["hyprctl", "-j", "activeworkspace"]:
+            return done(json.dumps({"id": 3}))
         return done("ok\n")
 
     def setUp(self):
         self.calls = []
+        self.keys = []
+        self.moves = []
         mock.patch("voice.apps.subprocess.run", side_effect=self.hyprctl).start()
+        mock.patch("voice.window.subprocess.run", side_effect=self.hyprctl).start()
+        mock.patch("voice.desktop.press_key", side_effect=lambda k: self.keys.append(k) or "ok").start()
+        mock.patch("voice.desktop.mouse_move_smooth", side_effect=lambda x, y, **k: self.moves.append((x, y)) or "ok").start()
         self.addCleanup(mock.patch.stopall)
 
-    def test_focus_window_matches_class_and_dispatches_the_address(self):
+    def test_focus_window_matches_class_and_uses_real_input(self):
         self.assertEqual(apps.focus_window({"target": "spotify"}, {}), (True, "focused Spotify"))
-        dispatched = [c[2] for c in self.calls if c[:2] == ["hyprctl", "dispatch"]]
-        self.assertIn("address:0x1", dispatched[0])
-        self.assertIn("cursor.move", dispatched[-1])
-        self.assertFalse(any("put_on_stage" in str(c) for c in self.calls))
+        self.assertEqual(self.moves[-1], (500, 400))
+        self.assertFalse(any(c[:2] == ["hyprctl", "dispatch"] for c in self.calls))
 
     def test_focus_window_misses_list_open_classes(self):
         ok, text = apps.focus_window({"target": "ghost"}, {})
@@ -141,9 +155,9 @@ class TestWindows(unittest.TestCase):
     def test_switch_workspace_rejects_out_of_range(self):
         for bad in (0, 11, "x"):
             self.assertFalse(apps.switch_workspace({"number": bad}, {})[0])
-        self.assertEqual(self.calls, [])
+        self.assertEqual(self.keys, [])
         self.assertTrue(apps.switch_workspace({"number": "4"}, {})[0])
-        self.assertIn("workspace = 4", self.calls[-1][2])
+        self.assertEqual(self.keys[-1], "super+4")
 
 
 class TestClipboardAndTable(unittest.TestCase):

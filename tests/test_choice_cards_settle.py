@@ -109,7 +109,7 @@ class TestLines(Cards):
 
     def test_a_telegram_answer_in_his_own_words_takes_them_down(self):
         question = self.ask()
-        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(return_value='{"verdict": "own"}')):
+        with mock.patch.object(answering.jev, "choose", return_value={"answer": "own", "answer_confidence": 0.95}):
             answered, note = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), OWN_WORDS))
         self.assertEqual(answered["answer"]["text"], OWN_WORDS)
         self.assertIsNone(note)
@@ -142,7 +142,7 @@ class TestSpokenTurn(Cards):
 
     def test_a_spoken_answer_in_his_own_words_answers_and_takes_them_down(self):
         question = self.ask()
-        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(return_value='{"verdict": "own"}')):
+        with mock.patch.object(answering.jev, "choose", return_value={"answer": "own", "answer_confidence": 0.95}):
             ask = self.say(OWN_WORDS)
         self.assertIn("in his own words", ask.call_args.args[1])
         self.assertEqual(questions.get(question["id"])["state"], "answered")
@@ -158,7 +158,7 @@ class TestSpokenTurn(Cards):
 
     def test_a_line_the_judge_could_not_read_leaves_them_up(self):
         question = self.ask()
-        with mock.patch.object(answering.quick, "ask", mock.AsyncMock(side_effect=RuntimeError("down"))):
+        with mock.patch.object(answering.jev, "choose", side_effect=RuntimeError("down")):
             self.say("I was hoping for something in between")
         self.assertEqual(questions.get(question["id"])["state"], "pending")
         self.assertEqual(len(self.up(question["id"])), 1)

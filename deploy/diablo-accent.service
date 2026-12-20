@@ -1,0 +1,18 @@
+[Unit]
+Description=Diablo pronunciation: hears how his Japanese was said, for the hub on the tailnet
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/diablo-accent
+EnvironmentFile=-%h/.config/diablo/local.env
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+ExecStart=%h/.local/share/diablo-accent/venv/bin/python -W ignore -m accent.service
+Restart=always
+RestartSec=3
+MemoryMax=700M
+MemorySwapMax=0
+CPUQuota=150%
+Nice=10
+
+[Install]
+WantedBy=default.target

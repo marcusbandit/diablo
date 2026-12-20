@@ -7,9 +7,11 @@ id, in one conversation, and is in one of these states:
 
     pending      shown and waiting; at most one per conversation, a new one supersedes it
     answered     he picked; the answer is kept on it
-    expired      nobody answered within questions.ttl_s (an hour by default)
+    expired      nobody answered within its time: questions.ttl_s (an hour by default), or waiting.KEEP_S
+                 for a question asked with ask_user, which the hub keeps open and asks again (hub/waiting.py)
     cancelled    Diablo withdrew it (cancel_question), or a client dismissed it
-    superseded   Diablo asked a newer question in the same conversation
+    superseded   Diablo asked a newer question in the same conversation. One of ask_user's that the new one
+                 does not say again is parked: it still waits on him, and put_again brings it back
 
 The turn that asked claims it (claim), so it rides in that reply's meta.objects as a block of
 kind question, and the reply's message id and threads are kept on it (link). Every change
@@ -28,12 +30,21 @@ Subject, Repo, Pull request), the first lines of what will be sent, and which op
 When it also names a kind and target that hub/standing.py knows, he may answer Always: the yes
 option, and a standing rule for that kind on that target. A later approval that a rule covers is
 never asked; ask() stores it answered by the rule, with the because line, so the record shows it.
+An approval keeps its texts whole beside the shortened ones it shows (whole), so a long command can be
+compared in full, and the reply that asked carries a shortened one in full under the card.
+
+A question with a command is the other way to ask: a yes or no in plain words to one command as root, with
+no options and no card anywhere (plain). Diablo says the question in his reply, which carries the whole
+command as a code block, and Marcus's next line settles it (heard): a clear yes lets that command run once,
+anything else closes it. What counts as a clear yes is hub/plainyes.py; hub/approval.py reads the result.
 """
 
+import hashlib
 import json
 import logging
 import re
 import secrets
+import shlex
 import time
 
 from . import db, events, personas, settings, standing
@@ -42,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 STATES = ("pending", "answered", "expired", "cancelled", "superseded")
 TTL_S = 3600
+MOOT_MAX_MIN = 36 * 60
 QUESTION_CHARS = 300
 HEADER_CHARS = 24
 LABEL_CHARS = 48
@@ -52,8 +64,15 @@ REPLY_WORDS = 8
 FIELDS_MAX = 6
 FIELD_LABEL_CHARS = 24
 FIELD_VALUE_CHARS = 200
+COMMAND_CHARS = 8000
+WHOLE_CHARS = 20000
+COMMAND_FIELDS = {"command", "commands", "command line", "run", "kommando"}
 BODY_CHARS = 600
 BODY_LINES = 12
+MAIN = "main"
+ALIKE = 0.7
+ASKED_ALIKE = 0.6
+PARKED_LIMIT = 50
 ALWAYS_SOURCE = "always"
 
 listeners = []
@@ -95,6 +114,8 @@ def _truthy(value):
 def clean(arguments, kinds=standing.ASKED):
     """The question as stored, from ask_user's arguments. Raises ValueError with a reason Diablo can act on."""
     arguments = arguments if isinstance(arguments, dict) else {}
+    if str(arguments.get("command") or "").strip():
+        return clean_command(arguments)
     question = _flat(arguments.get("question"), QUESTION_CHARS)
     if not question:
         raise ValueError("the question is missing")
@@ -131,11 +152,22 @@ def clean(arguments, kinds=standing.ASKED):
         "allow_text": _truthy(arguments.get("allow_text", True)),
         "harmless": _truthy(arguments.get("harmless")),
     }
-    approval = clean_approval(arguments.get("approval"), options, multi, kinds)
+    approval = clean_approval(arguments.get("approval"), options, multi, kinds, " ".join(str(arguments.get("question")).split()))
     if approval:
         out["approval"] = approval
         out["harmless"] = False
+    moot = moot_s(arguments.get("moot_after_min"))
+    if moot:
+        out["moot_s"] = moot
     return out
+
+
+def moot_s(minutes):
+    try:
+        value = float(minutes)
+    except (TypeError, ValueError):
+        return None
+    return min(value, MOOT_MAX_MIN) * 60 if value >= 1 else None
 
 
 def _body(value):
@@ -163,7 +195,76 @@ def _body(value):
     return text, cut
 
 
-def clean_approval(raw, options, multi=False, kinds=standing.ASKED):
+def digest(text):
+    """What a text to approve says, whatever its line breaks and spacing, so a mail can be held against the one he read."""
+    return hashlib.sha256(" ".join(str(text or "").split()).encode()).hexdigest()
+
+
+def clean_command(arguments):
+    """A yes or no question in plain words about one command as root, as stored. Raises ValueError with what
+    stands in the way, so nothing he cannot approve is ever asked."""
+    from . import fleet, risky, shellread
+
+    question = " ".join(str(arguments.get("question") or "").split())
+    if not question:
+        raise ValueError("the question is missing")
+    if len(question) > QUESTION_CHARS:
+        raise ValueError(f"the question is over {QUESTION_CHARS} characters; ask it in one ordinary sentence, the command itself is kept beside it")
+    if arguments.get("options") or arguments.get("approval"):
+        raise ValueError("a question with a command is a plain yes or no: leave options and approval out. When he really has a choice to "
+                         "make, ask that first without command")
+    command = str(arguments["command"]).replace("\r\n", "\n").strip()
+    if len(command) > COMMAND_CHARS:
+        raise ValueError(f"the command is {len(command)} characters and at most {COMMAND_CHARS} can be asked about; put it in a script file, "
+                         "or split it and ask about one part at a time")
+    machine = str(arguments.get("machine") or "").strip().split(".")[0].lower()
+    if machine in {name.lower() for name in fleet.LOCAL}:
+        machine = ""
+    try:
+        actions = risky.found("fleet_run" if machine else "Bash", {"command": command, "host": machine})
+    except (risky.Unclear, shellread.Unreadable) as error:
+        raise ValueError(f"the command cannot be followed ({error}), so no yes could cover it; write it as a plain command")
+    if any(action.kind != "root" for action in actions):
+        raise ValueError("the command also merges a pull request or deletes a T3 project, thread or worktree; ask for that by itself, with options "
+                         "and an approval")
+    if not actions:
+        raise ValueError("nothing in this command runs as root, so it needs no yes here; run it, or ask with options when the choice is his")
+    if any(action.folder and not action.folder.startswith(("/", "~")) for action in actions):
+        raise ValueError("the command names a file by the folder it happens to run in, so a yes could not cover it; write the whole path, "
+                         "or start the line with cd /the/folder &&")
+    question = question if question.endswith("?") else question.rstrip(" .!,;:") + "?"
+    return {"header": "Question", "question": question, "options": [], "recommended": None, "multi": False, "allow_text": True,
+            "harmless": False, "plain": True, "command": command, "machine": machine, "runs": [action.key for action in actions]}
+
+
+def is_command(label):
+    return " ".join(str(label or "").lower().split()) in COMMAND_FIELDS
+
+
+def whole_texts(question, fields, body):
+    """The texts of an approval as they were given when they show something as root, for the check and for him
+    to read; None for any other. Raises ValueError when the command they show could never be approved."""
+    from . import risky, shellread
+
+    out = {"question": question, "fields": fields, "body": body}
+    texts = [question, *(field["value"] for field in fields), body]
+    if not any(risky.AS_ROOT.search(text) for text in texts):
+        return None
+    if sum(map(len, texts)) > WHOLE_CHARS:
+        raise ValueError(f"the approval is over {WHOLE_CHARS} characters, too long to compare a command as root with; put the command in a script "
+                         "file, or split it")
+    placed = any(field["label"].lower() == "folder" and field["value"].startswith(("/", "~")) for field in fields)
+    for text in [field["value"] for field in fields if is_command(field["label"])]:
+        try:
+            actions = [action for action in risky.in_shell(text) if action.kind == "root"]
+        except (risky.Unclear, shellread.Unreadable) as error:
+            raise ValueError(f"the command in the approval cannot be followed ({error}), so no yes could cover it; write it as a plain command")
+        if not placed and any(action.folder and not action.folder.startswith(("/", "~")) for action in actions):
+            raise ValueError("the command in the approval names a file by the folder it runs in; write the whole path, or add a field Folder")
+    return out
+
+
+def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question=""):
     """An approval block from ask_user's approval argument, or None. kinds are the standing kinds it may
     name; the brain may name only standing.ASKED, the hub's own mail handler any of standing.KINDS."""
     if isinstance(raw, str):
@@ -173,25 +274,39 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED):
             raw = None
     if not isinstance(raw, dict):
         return None
-    fields, seen = [], set()
+    fields, seen, given = [], set(), []
     for entry in raw.get("fields") or []:
-        if not isinstance(entry, dict) or len(fields) == FIELDS_MAX:
+        if not isinstance(entry, dict):
             continue
         label = _flat(entry.get("label"), FIELD_LABEL_CHARS)
         value = _flat(entry.get("value"), FIELD_VALUE_CHARS)
-        if label and value and label.lower() not in seen:
+        if label and value and label.lower() not in seen and len(fields) < FIELDS_MAX:
             seen.add(label.lower())
             fields.append({"label": label, "value": value})
+            given.append({"label": label, "value": str(entry["value"]).strip()})
+        elif value and is_command(label):
+            raise ValueError(f"a command in the approval would not be shown: give each field its own label, at most {FIELDS_MAX} of them")
     body, cut = _body(raw.get("body"))
     approve = recommended_index(raw.get("approve"), options) if raw.get("approve") not in (None, "") else 0
     kind = str(raw.get("kind") or "").strip()
     found = standing.scope(kind, raw.get("target"), raw.get("detail") or "") if kind in kinds else None
+    if kind == "send_mail" and not (found and body and "subject" in seen):
+        raise ValueError("an approval to send a mail names one address as target, and shows its Subject in fields and "
+                         "its whole text in body")
     if not (fields or body or found):
         return None
     out = {"fields": fields, "body": body, "cut": cut, "approve": approve, "always": bool(found and approve is not None and not multi)}
+    whole = whole_texts(question, given, str(raw.get("body") or "").strip()) if not found else None
+    if whole:
+        out["whole"] = whole
     if found:
         out.update(kind=found[0], target=found[1], detail=found[2],
                    name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
+    if kind == "send_mail":
+        from . import mailtools
+
+        out["digest"] = digest(raw.get("body"))
+        out["fields"], out["account"] = mailtools.card_fields(fields, out["target"], out["name"])
     return out
 
 
@@ -298,6 +413,129 @@ def pending(conv=None, now=None):
     return found
 
 
+def waits(question):
+    """Whether this is a question ask_user put to him in the main conversation: no action of the hub's own
+    hangs on it, it stands for no task card, nobody gave it a time of its own, and it is no yes or no in plain
+    words, which only his next line answers."""
+    return question.get("conv") == MAIN and not any(question.get(key) for key in ("action", "about", "fixed", "plain"))
+
+
+def stamp(question):
+    """When he was last asked it."""
+    return max(float(question.get("created") or 0), float(question.get("asked_at") or 0))
+
+
+def live(conv=None, now=None):
+    """The pending questions a plain line of his may still answer, newest ask first: one the hub only keeps
+    open needs a fresh ask, or his tap, so a yes hours later never lands on it."""
+    now = time.time() if now is None else now
+    found = [q for q in pending(conv, now) if not q.get("kept") or now - stamp(q) < ttl()]
+    return sorted(found, key=stamp, reverse=True)
+
+
+def unanswered(now=None):
+    """Every question of ask_user's that still waits on him, also the parked ones."""
+    now = time.time() if now is None else now
+    parked = [q for q in listed(("superseded",), MAIN, PARKED_LIMIT) if q.get("parked") and not is_stale(q, now)]
+    return [q for q in pending(MAIN, now) + parked if waits(q)]
+
+
+def keep(question, until, now=None):
+    """Holds a question open until then, once. The question as it stands."""
+    if question.get("kept") or not waits(question):
+        return question
+    kept = dict(question, kept=True, expires=capped(question, max(float(question.get("expires") or 0), until)))
+    if not _put(kept, now, expect=question["state"]):
+        return get(question["id"], now) or question
+    if kept["state"] == "pending":
+        _patch_message(kept)
+        _publish(kept)
+    return kept
+
+
+def capped(question, expires):
+    return min(expires, float(question.get("until") or expires))
+
+
+def put_again(question, now=None):
+    """He is asked this question anew: a parked one is pending again. The question, or None once it was
+    settled meanwhile."""
+    now = time.time() if now is None else now
+    fresh = get(question["id"], now)
+    if fresh is None:
+        return None
+    if fresh["state"] == "pending":
+        fresh["asked_at"] = now
+        return fresh if _put(fresh, now, expect="pending") else None
+    if fresh["state"] != "superseded" or not fresh.get("parked"):
+        return None
+    return _change(fresh, "pending", now, expect="superseded", parked=False, asked_at=now,
+                   expires=capped(fresh, max(float(fresh.get("expires") or 0), now + ttl())))
+
+
+def _said(text):
+    return set(_words(text)) - FILLER
+
+
+def _marks(text):
+    """The numbers and names in a question, which make it another question however alike the rest is."""
+    out = set()
+    for sentence in re.split(r"[.!?:]\s+", str(text or "")):
+        for index, word in enumerate(re.findall(r"[\w'-]+", sentence)):
+            if any(c.isdigit() for c in word) or (index and word[0].isupper() and word.lower() != "i"):
+                out.add(word.lower())
+    return out
+
+
+def alike(one, other):
+    """Whether two questions say the same thing, by the words they share and every number and name in them."""
+    a, b = _said(one), _said(other)
+    return bool(a and b) and len(a & b) / len(a | b) >= ALIKE and _marks(one) == _marks(other)
+
+
+def _labels(question):
+    return {str(o.get("label") if isinstance(o, dict) else o).lower() for o in question.get("options") or []}
+
+
+def repeats(one, other):
+    """Whether one question asks what the other does: the same words, choices and thing to approve."""
+    if not alike(one.get("question"), other.get("question")):
+        return False
+    labels = [_labels(q) for q in (one, other)]
+    if all(labels) and labels[0] != labels[1]:
+        return False
+    if one.get("plain") or other.get("plain"):
+        return one.get("runs") == other.get("runs")
+    approvals = [q.get("approval") or {} for q in (one, other)]
+    return all(approvals[0].get(key) == approvals[1].get(key) for key in ("kind", "target", "fields", "body"))
+
+
+def fits(labels):
+    """Whether these options can be put on one question: two to four, still distinct once cut to length."""
+    short = {_flat(label, LABEL_CHARS).lower() for label in labels} - {""}
+    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX
+
+
+LET_GO = "Let it go"
+
+
+def quiet_options(question):
+    action = question.get("action") or {}
+    options = question.get("options") or []
+    every = list(range(len(options)))
+    let_go = [i for i, option in enumerate(options) if isinstance(option, dict) and option.get("label") == LET_GO]
+    if action.get("kind") == "reminder":
+        return every
+    if action.get("kind") == "proactive":
+        checkin = action.get("checkin")
+        if checkin in ("creatine", "t3_look"):
+            return every
+        if checkin == "t3_held":
+            return let_go
+        return every[1:2] if checkin in (None, "meal") else []
+    return let_go if (question.get("about") or {}).get("let_go") else []
+
+
 def public(question):
     """The block clients draw: kind question."""
     out = {
@@ -314,6 +552,11 @@ def public(question):
         "created": question.get("created"),
         "expires": question.get("expires"),
     }
+    if question.get("plain"):
+        out["plain"] = True
+    quiet = quiet_options(question)
+    if quiet:
+        out["quiet"] = quiet
     approval = question.get("approval")
     if approval:
         out["approval"] = {
@@ -335,15 +578,18 @@ def public(question):
 turns = {}
 
 
-def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED):
-    """Store a new pending question in conv; any pending one there is superseded. Raises ValueError.
+def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
+        about=None):
+    """Store a new pending question in conv; the pending ones there are superseded, except those the other
+    persona asked. Raises ValueError.
 
     turn names the brain turn that asked, so only that turn's reply carries it; in the hub process it
     comes from turns, which the brain fills while a turn holds the conversation. ttl_s overrides
     questions.ttl_s. action, like {"kind": "mail", "id": 4, "decisions": ["approve", "deny"]}, makes an
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
-    standing approval kinds its approval block may name.
+    standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
+    question stands for (hub/waiting.py).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -356,12 +602,24 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
+    persona = personas.valid(persona)
     for old in pending(conv, now):
-        _change(old, "superseded", now, expect="pending")
+        if not (persona and old.get("persona") and old["persona"] != persona):
+            parked = waits(old) and not repeats(old, body)
+            _change(old, "superseded", now, expect="pending", **({"parked": True} if parked else {}))
     question = dict(body, id=new_id(), conv=conv, state="pending", created=now, updated=now, turn=turn,
                     expires=now + (ttl_s or ttl()), claimed=False, message=None, section=None, threads=[])
+    if persona:
+        question["persona"] = persona
     if action:
         question["action"] = action
+    if about:
+        question["about"] = about
+    if ttl_s:
+        question["fixed"] = True
+    moot = question.pop("moot_s", None)
+    if moot:
+        question["expires"] = question["until"] = now + moot
     if origin:
         question["origin"] = str(origin)[:160]
     _put(question, now)
@@ -408,7 +666,7 @@ def note(question_id, **fields):
 def unsent(conv, surface, within=900, now=None):
     """Pending questions in conv asked in the last `within` seconds that `surface` has not shown yet."""
     now = time.time() if now is None else now
-    return [q for q in pending(conv, now) if not q.get(surface) and now - q["created"] <= within]
+    return [q for q in pending(conv, now) if not q.get(surface) and not q.get("plain") and now - q["created"] <= within]
 
 
 def unlinked(conv, within=900, now=None):
@@ -430,8 +688,53 @@ def claim(conv, since, turn=None):
         question["claimed"] = True
         if not _put(question, expect="pending"):
             continue
-        blocks.append(public(question))
+        blocks += reversed(blocks_of(question))
     return list(reversed(blocks))
+
+
+def blocks_of(question):
+    """What the reply that asked carries: the card, or for a question in plain words only its command, and
+    under a card that shows a command as root shortened, the whole of it."""
+    if question.get("plain"):
+        return [code_block(question, full_line(question))]
+    approval = question.get("approval") or {}
+    whole = approval.get("whole") or {}
+    shown = {field["label"]: field["value"] for field in approval.get("fields") or []}
+    texts = [field["value"] for field in whole.get("fields") or [] if is_command(field["label"]) and shown.get(field["label"]) != field["value"]]
+    if approval.get("cut") and whole.get("body"):
+        texts.append(whole["body"])
+    return [public(question), *(code_block(question, text) for text in texts)]
+
+
+def code_block(question, text):
+    return {"kind": "code", "title": WORDS["whole"], "lang": "bash", "code": text, "question": question["id"]}
+
+
+def full_line(question):
+    """The command of a plain question as one line that says which machine it runs on."""
+    return f"ssh {question['machine']} {shlex.quote(question['command'])}" if question.get("machine") else question["command"]
+
+
+def asks(block):
+    """Whether a block in a reply belongs to a question: its card, or the command asked about."""
+    return isinstance(block, dict) and (block.get("kind") == "question" or block.get("kind") == "code" and bool(block.get("question")))
+
+
+def put(reply, blocks):
+    """The reply with the sentence of a plain question at its end, unless the last thing it asks is that."""
+    for block in blocks or []:
+        question = get(block["question"]) if asks(block) and block.get("question") else None
+        if not question or not question.get("plain") or asks_it(reply, question):
+            continue
+        reply = (reply or "") + (" " if reply else "") + question["question"]
+    return reply
+
+
+def asks_it(text, question):
+    """Whether the last question in a text is this one, in about the same words."""
+    asked = [part for part in re.split(r"(?<=[.!?])\s+|\n+", str(text or "")) if part.rstrip(" \"'*)]").endswith("?")]
+    wanted = set(_words(question.get("question")))
+    return bool(asked and wanted) and len(wanted & set(_words(asked[-1]))) / len(wanted) >= ASKED_ALIKE
 
 
 def link(message_id, source, meta):
@@ -439,9 +742,9 @@ def link(message_id, source, meta):
     if not isinstance(meta, dict):
         return
     for obj in meta.get("objects") or []:
-        if not isinstance(obj, dict) or obj.get("kind") != "question" or not obj.get("id"):
+        if not asks(obj):
             continue
-        question = get(obj["id"])
+        question = get(obj.get("question") if obj["kind"] == "code" else obj.get("id"))
         if question is None or question.get("message"):
             continue
         question["message"] = message_id
@@ -462,6 +765,19 @@ def asked_by(question):
         stored = db.get_message(question["message"])
         found = personas.of_message(stored) if stored is not None else None
     return found
+
+
+def whose(question):
+    """The persona a question is from: whoever asked it, or the one its check-in is said by."""
+    from . import checkins
+
+    return asked_by(question) or checkins.persona_of(question)
+
+
+def theirs(question, window):
+    """Whether a line heard in the window after a question of window's may answer this one. window None: the
+    line came some other way, so it may."""
+    return window is None or whose(question) == window
 
 
 def answer_persona(question, text, addressed=None, spoken=False):
@@ -512,7 +828,9 @@ def _patch_message(question):
         db._conn.commit()
 
 
-def _announce(question):
+def _publish(question):
+    if question.get("plain"):
+        return
     event = {"kind": "question", "question": public(question)}
     if question.get("message"):
         event["message"] = question["message"]
@@ -521,6 +839,12 @@ def _announce(question):
         events.publish(event)
     except Exception:
         logger.exception("could not publish the question event")
+
+
+def _announce(question):
+    if question.get("plain"):
+        return
+    _publish(question)
     for listener in list(listeners):
         try:
             listener(question)
@@ -529,19 +853,19 @@ def _announce(question):
 
 
 def cancel(conv=None, question_id=None, now=None):
-    """Withdraw one pending question, or the newest pending one in conv. The question, or None."""
+    """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None."""
     if question_id:
         question = get(question_id, now)
-        if question is None or question["state"] != "pending":
+        if question is None or not (question["state"] == "pending" or question["state"] == "superseded" and question.get("parked")):
             return None
-        if conv and question["conv"] != conv:
+        if conv and question["conv"] != conv and (question.get("action") or {}).get("kind") != "reminder":
             return None
     else:
         found = pending(conv, now)
         if not found:
             return None
         question = found[0]
-    return _change(question, "cancelled", now)
+    return _change(question, "cancelled", now, parked=False) if question.get("parked") else _change(question, "cancelled", now)
 
 
 def sweep(now=None):
@@ -554,28 +878,17 @@ def sweep(now=None):
     return gone
 
 
-def choose(question, choices=None, text="", source="", now=None, always=False):
-    """Record an answer on a pending question. Raises Problem with an HTTP status when it cannot count.
-
-    always answers an approval that allows it with its yes option and keeps a standing rule for its
-    kind and target, so the same approval is never asked again."""
-    now = time.time() if now is None else now
-    if question is None:
-        raise Problem(404, "no such question")
-    if question["state"] == "pending" and is_stale(question, now):
-        question = _change(question, "expired", now)
-    if question["state"] != "pending":
-        raise Problem(410 if question["state"] == "expired" else 409, f"that question is {question['state']}")
+def given(question, choices=None, text="", always=False):
     options = question.get("options") or []
     approval = question.get("approval") or {}
     if always:
         if not approval.get("always"):
             raise Problem(400, "this question cannot be answered always")
         try:
-            given = [int(c) for c in choices or []]
+            said = [int(c) for c in choices or []]
         except (TypeError, ValueError):
             raise Problem(400, "choices are option numbers from 0")
-        if given and given != [approval["approve"]]:
+        if said and said != [approval["approve"]]:
             raise Problem(400, "always goes with the option that says yes")
         choices = [approval["approve"]]
     picked = []
@@ -595,6 +908,24 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
         raise Problem(400, "this question takes one option")
     if not picked and not text:
         raise Problem(400, "pick an option or write an answer")
+    return picked, text
+
+
+def choose(question, choices=None, text="", source="", now=None, always=False):
+    """Record an answer on a pending question. Raises Problem with an HTTP status when it cannot count.
+
+    always answers an approval that allows it with its yes option and keeps a standing rule for its
+    kind and target, so the same approval is never asked again."""
+    now = time.time() if now is None else now
+    if question is None:
+        raise Problem(404, "no such question")
+    if question["state"] == "pending" and is_stale(question, now):
+        question = _change(question, "expired", now)
+    if question["state"] != "pending":
+        raise Problem(410 if question["state"] == "expired" else 409, f"that question is {question['state']}")
+    options = question.get("options") or []
+    approval = question.get("approval") or {}
+    picked, text = given(question, choices, text, always)
     answer = {"choices": picked, "labels": [options[i]["label"] for i in picked], "text": text,
               "source": str(source or ""), "at": now}
     if always:
@@ -613,9 +944,81 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
     return answered
 
 
+def heard(question, text, source="", now=None):
+    """His next line after a plain question settles it: a clear yes or no answers it, any other line closes
+    it with the reason, so no later yes can land on it. The question as it stands then, or None once it was settled meanwhile."""
+    now = time.time() if now is None else now
+    found = hears(question, text)
+    answer = {"choices": [], "labels": [], "text": _flat(text, TEXT_CHARS), "source": str(source or ""), "at": now, "yes": found.said == "yes"}
+    if found.said:
+        return _change(question, "answered", now, expect="pending", answer=answer, **({"why": found.why} if found.why else {}))
+    return _change(question, "cancelled", now, expect="pending", why=found.why)
+
+
+def hears(question, text):
+    """What a line of his says to a plain question (hub/plainyes.py), held against what its command touches."""
+    from . import approval
+
+    return approval.reads(text, [json.loads(key) for key in question.get("runs") or []], question["question"])
+
+
+def astray(question, about="", to=None, skip=None, unheard=(), spoken=False):
+    """Why a line of his cannot be meant for this plain question, or "". about is the text it replies to or
+    the question it was heard after, to the persona he spoke to, skip the id the line is already stored under,
+    unheard the ids of replies that are stored but not said to him yet. A spoken line answers a message the
+    hub sent by itself only when that was said aloud or the line was heard right after it."""
+    from . import approval, followup, heard as listening, proactive
+
+    asker = asked_by(question)
+    reply = db.get_message(question["message"]) if question.get("message") else None
+    if reply is None or not asks_it(reply["text"], question):
+        return "he spoke before the question had reached him"
+    cut = (reply.get("meta") or {}).get("cut_off")
+    if reply["id"] in unheard or isinstance(cut, dict) and not asks_it(" ".join(cut.get("heard") or []), question):
+        return "he spoke before he had heard the question to its end"
+    meta = reply.get("meta") or {}
+    place = meta.get("voice_place") or {}
+    if spoken and listening.aloud(meta) == "part" and place.get("word") and \
+            not asks_it(followup.first_words(reply["text"], int(place["word"])), question):
+        return "only part of that reply was said, and the question was not in it"
+    if spoken and not about and reply.get("source") not in approval.HIS and listening.aloud(reply.get("meta")) in (None, "none"):
+        return "the question was written to him and not said, so his spoken line may be about something else"
+    if to and asker and personas.valid(to) not in (None, asker):
+        return "he was talking to the other one of you"
+    if about and not asks_it(about, question) and " ".join(about.split()) not in " ".join(full_line(question).split()):
+        return "he was answering something else"
+    for message in db.messages_since(float(question["created"])):
+        chat = (message.get("meta") or {}).get("chat")
+        place = f"web-{chat}" if chat and chat not in ("scratch", MAIN) else MAIN
+        if message["id"] <= reply["id"] or message["id"] == skip or place.startswith("web-") and place != question["conv"]:
+            continue
+        if proactive.is_turn(message) or message.get("role") == "assistant" and "?" in str(message.get("text") or ""):
+            return "something else was said after the question, so his line may be about that"
+    return ""
+
+
+def take_back(conv, text, now=None):
+    """A no or a stop of his after he said yes to a plain question takes back what has not run yet."""
+    from . import plainyes
+
+    now = time.time() if now is None else now
+    if not plainyes.takes_back(text):
+        return
+    for question in listed(("answered",), conv):
+        answer = question.get("answer") or {}
+        if question.get("plain") and answer.get("yes") and now - float(answer.get("at") or 0) <= TTL_S:
+            _change(question, "answered", now, expect="answered", answer=dict(answer, yes=False), why=f"he took it back: {plainyes.quoted(text)}")
+
+
+def close(question, why, now=None):
+    """A plain question his line passed by: it is over, and why says so when Diablo tries the command."""
+    return _change(question, "cancelled", now, expect="pending", why=why)
+
+
 def reopen(question, now=None):
     """Put an answer back to pending when the turn that carried it failed, unless its time ran out. An
-    Always that came with it is taken back too."""
+    Always that came with it is taken back too. A question in plain words is over then, since only the line
+    right after it counts."""
     current = get(question["id"], now)
     if current is None or current["state"] != "answered":
         return current
@@ -625,16 +1028,41 @@ def reopen(question, now=None):
         if rule is not None and rule.get("source") == f"question {current['id']}":
             standing.revoke(rule["id"], now)
     current.pop("answer", None)
+    current.pop("why", None)
     forget_answer(current["id"])
+    if current.get("plain"):
+        return _change(current, "cancelled", now, expect="answered", why="the turn that carried his yes failed, so he has to be asked again") or get(question["id"], now)
     state = "expired" if is_stale(current, now) else "pending"
     return _change(current, state, now, expect="answered") or get(question["id"], now)
 
 
 def answer_line(question):
-    """The structured line Diablo gets as the answer turn."""
+    """The structured line Diablo gets as the answer turn. One for a task card says which, since the hub
+    asked it and not he."""
+    about = question.get("about") or {}
+    if not about:
+        return _answer_line(question)
+    return (f"{_answer_line(question)} The hub asked him this about the waiting task card \"{about.get('title') or ''}\" "
+            f"({about.get('task')}): {question.get('question') or ''} Act on his answer and move the card on with update_task.")
+
+
+def run_note(question):
+    """A note for the turn that carries his yes to a plain question, with the command it covers. It goes beside
+    the line and not into it, since the line is also read by the quick router."""
+    if not question or not question.get("plain") or not (question.get("answer") or {}).get("yes"):
+        return []
+    where = f" on {question['machine']}" if question.get("machine") else ""
+    return [f"[his yes covers one run of exactly this command{where}:\n{question['command']}\n]"]
+
+
+def _answer_line(question):
     answer = question.get("answer") or {}
     labels = "; ".join(answer.get("labels") or [])
     text = answer.get("text") or ""
+    if question.get("plain"):
+        if not answer.get("yes"):
+            return f"[answer to question {question['id']}: no, he said: {text}] Do not run that command."
+        return f"[answer to question {question['id']}: yes, he said: {text}] Run that command now, once and unchanged, without asking again."
     if answer.get("always"):
         scope = scope_label(question.get("approval")) or "this"
         return (f"[answer to question {question['id']}: {labels}, always] He said yes for good: from now on the hub "
@@ -710,6 +1138,8 @@ def answer_meta(question):
     """What a message that answers a question adds to its meta: the link and the choice block."""
     if not question:
         return {}
+    if question.get("plain"):
+        return {"answers": question["id"], "objects": []}
     return {"answers": question["id"], "objects": [choice_block(question)]}
 
 
@@ -730,6 +1160,7 @@ WORDS = {
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "say_always": "Or say always, and I won't ask again.",
+    "whole": "The whole command",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())
@@ -845,6 +1276,11 @@ def numbered_text(question):
 
 
 def tool_text(question):
+    if question.get("plain"):
+        return (f"Kept as question {question['id']}, and nothing is shown to him but the whole command under your reply. Now ask him: end this turn with "
+                f"a short reply whose last sentence is the question itself: {question['question']} Ask nothing after it. Only his very next line "
+                "counts. A clear yes comes as a new turn that tells you to run the command, once and unchanged; after anything else it "
+                "stays refused, and you ask again this way when he still wants it.")
     if answered_by_rule(question):
         scope = (question.get("approval") or {}).get("scope") or scope_label(question.get("approval")) or "this"
         return (f"Not asked: he already said always to this ({scope}), so the hub approved it: "
@@ -853,14 +1289,15 @@ def tool_text(question):
     return (f"Asked as question {question['id']}. The hub shows it to him with its options: a card in the apps, "
             "a keyboard on Telegram, read aloud with numbers on a spoken turn. End your turn now with at most one "
             "short line; do not repeat the question or the options. His answer comes as a new turn starting "
-            f"[answer to question {question['id']}: ...]. It expires in {int(ttl() // 60)} minutes.")
+            f"[answer to question {question['id']}: ...]. It stays open until he answers: when he is away the hub asks him "
+            "again once he is back, so never ask it again yourself. Withdraw it with cancel_question when it no longer matters.")
 
 
-def call(name, arguments, conv):
+def call(name, arguments, conv, turn=None, persona=None):
     """ask_user and cancel_question, for the api brain and for the MCP server when the hub is away."""
     if name == "ask_user":
         try:
-            return tool_text(ask(conv, arguments))
+            return tool_text(ask(conv, arguments, turn=turn, persona=persona))
         except ValueError as error:
             return f"not asked: {error}"
     if name == "cancel_question":
@@ -873,17 +1310,20 @@ ASK_TOOL = {
     "name": "ask_user",
     "description": (
         "Ask Marcus one question with two to four choices and wait for his pick, the way a form does, instead of "
-        "asking in prose. Use it when a choice is genuinely his. The hub shows it as buttons in his apps and a "
-        "keyboard on Telegram and reads it aloud on a spoken turn, and on a turn from his desk also draws the options "
-        "on his screen as cards, one per option, the recommended one marked; his answer comes back as a new turn "
-        "[answer to question <id>: <label>]. One question at a time: a new one replaces any still open. After "
-        "calling it, end your turn with at most one short line."
+        "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
+        "a spoken turn; his answer comes back as a new turn "
+        "[answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, "
+        "so never repeat it yourself. A new question goes first and an older open one waits its turn: withdraw what no "
+        "longer matters with cancel_question. After calling it, end your turn with at most one short line. "
+        "For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "the question, one sentence ending in a question mark"},
-            "header": {"type": "string", "description": "a label of one to three words, like Ship it or Model"},
+            "question": {"type": "string", "description": "one sentence ending in a question mark; with command, what it changes and where"},
+            "command": {"type": "string", "description": "a command as root, the whole line as you will run it, with full paths"},
+            "machine": {"type": "string", "description": "with command, the host fleet_run gets"},
+            "header": {"type": "string", "description": "a label of one to three words, like Ship it"},
             "options": {
                 "type": "array",
                 "minItems": 2,
@@ -901,6 +1341,7 @@ ASK_TOOL = {
             "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
             "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
             "harmless": {"type": "boolean", "description": "true only when every option is safe to take from a locked banditbox, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
+            "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"},
             "approval": {
                 "type": "object",
                 "description": (
@@ -917,19 +1358,19 @@ ASK_TOOL = {
                     "fields": {
                         "type": "array",
                         "maxItems": FIELDS_MAX,
-                        "description": "what will be done, label and value: To, Subject for a mail; Repo, Pull request, Title for a merge",
+                        "description": "what will be done, label and value: From (gmail or rosado), To, Subject for a mail; Repo, Pull request, Title for a merge",
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},
                     },
-                    "body": {"type": "string", "description": "the text that will be sent, like the mail itself; he sees its first lines"},
+                    "body": {"type": "string", "description": "the whole text that will be sent, word for word as mail_send gets it; he sees its first lines"},
                 },
             },
         },
-        "required": ["question", "header", "options", "recommended"],
+        "required": ["question"],
     },
 }
 CANCEL_TOOL = {
     "name": "cancel_question",
-    "description": "Withdraw the question you asked with ask_user when it no longer matters, like when he answered it in other words. Leave id out for the newest one.",
+    "description": "Withdraw a question of yours, or a due reminder's card he has dealt with, once it no longer matters, like when he answered or did it in other words. list_tasks gives the ids. Leave id out for your newest question.",
     "parameters": {"type": "object", "properties": {"id": {"type": "string"}}},
 }

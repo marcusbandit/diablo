@@ -195,7 +195,7 @@ def rows(text, prefixed=True):
             out.append({
                 "id": "rows",
                 "title": f"Rows, {r['sets']} of {r['cap']} sets",
-                "subtitle": f"Enter logs {r['goal']} at the table edge",
+                "subtitle": f"Enter logs {r['goal']} between the dip bars",
                 "icon": "rowing",
                 "run": [PUSHUP, "log", str(r["goal"]), "inverted", "rows"],
             })

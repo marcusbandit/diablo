@@ -41,10 +41,10 @@ class FilesCase(unittest.TestCase):
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "Look", "source": source, "client_id": f"{source}{len(attachments)}", "attachments": attachments})
         return ask
 
-    def chat(self, text, attachments, reply="Seen."):
+    def chat(self, text, attachments, reply="Seen.", client_id="c1"):
         ask = mock.AsyncMock(return_value=brains.Turn(text=reply, backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
-            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "desktop", "client_id": "c1", "attachments": attachments})
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "desktop", "client_id": client_id, "attachments": attachments})
         return response, ask
 
 
@@ -88,6 +88,15 @@ class TestUpload(FilesCase):
             got = self.client.get(f"/v1/files/{body['id']}", headers=HEADERS)
             self.assertEqual(got.content, b'{"mine": true}')
 
+    def test_where_a_file_is_kept(self):
+        body = self.upload(PNG, "lamp.png", "image/png").json()
+        got = self.client.get(f"/v1/files/{body['id']}/where", headers=HEADERS)
+        self.assertEqual(got.status_code, 200)
+        self.assertEqual(got.json()["path"], files.get(body["id"])["path"])
+        self.assertTrue(got.json()["host"])
+        self.assertEqual(self.client.get("/v1/files/" + "0" * 24 + "/where", headers=HEADERS).status_code, 404)
+        self.assertEqual(self.client.get(f"/v1/files/{body['id']}/where").status_code, 403)
+
     def test_old_files_are_pruned(self):
         body = self.upload(b"old", "old.txt").json()
         files.prune(now=time.time() + (files.KEEP_DAYS + 1) * 86400)
@@ -110,6 +119,34 @@ class TestChatWithFiles(FilesCase):
         stored = db.get_message(response.json()["user_id"])
         self.assertEqual([a["name"] for a in stored["meta"]["attachments"]], ["lamp.png", "levels.txt"])
         self.assertNotIn("path", stored["meta"]["attachments"][0])
+
+    def test_marks_in_his_words_say_where_each_picture_belongs(self):
+        first = self.upload(PNG, "image.png", "image/png").json()
+        second = self.upload(PNG + b"2", "image-2.png", "image/png").json()
+        _, ask = self.chat("Is [image-2.png] newer than [image.png]?", [first["id"], second["id"]])
+        kwargs = ask.call_args.kwargs
+        self.assertEqual([data for data, _ in kwargs["images"]], [PNG, PNG + b"2"])
+        joined = "\n".join(kwargs["notes"])
+        self.assertIn('the last 2 of them, in this order: "image.png", "image-2.png".', joined)
+        self.assertIn("In his words, [image-2.png], [image.png] stand for the file of that name", joined)
+
+    def test_a_picture_called_after_a_persona_calls_nobody(self):
+        first = self.upload(PNG, "milim.png", "image/png").json()
+        with mock.patch.object(server.questions, "answer_persona", wraps=server.questions.answer_persona) as asked:
+            self.chat("[milim.png] check the server logs", [first["id"]])
+            self.assertEqual(asked.call_args.args[1], "check the server logs")
+            self.chat("[milim.png] Milim, look", [first["id"]], client_id="c2")
+            self.assertEqual(asked.call_args.args[1], "Milim, look")
+
+    def test_a_mark_two_files_share_points_at_neither(self):
+        twins = [self.upload(PNG, "image.png", "image/png").json()["id"] for _ in range(2)]
+        _, ask = self.chat("[image.png] or [image.png]?", twins)
+        self.assertNotIn("In his words", "\n".join(ask.call_args.kwargs["notes"]))
+
+    def test_files_without_marks_are_not_said_to_have_a_place(self):
+        picture = self.upload(PNG, "lamp.png", "image/png").json()
+        _, ask = self.chat("Look at lamp.png", [picture["id"]])
+        self.assertNotIn("In his words", "\n".join(ask.call_args.kwargs["notes"]))
 
     def test_files_alone_get_a_question_of_their_own(self):
         picture = self.upload(PNG, "lamp.png", "image/png").json()

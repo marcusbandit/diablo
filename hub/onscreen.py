@@ -48,6 +48,14 @@ STAGGER_MS = 60
 PIECES = 40
 TITLE_CHARS = 60
 INDICATOR = "screen.indicator"
+DOCK = "screen.dock"
+ANCHORS = {
+    "top-left": (0.0, 0.0), "top": (0.5, 0.0), "top-right": (1.0, 0.0),
+    "left": (0.0, 0.5), "right": (1.0, 0.5),
+    "bottom-left": (0.0, 1.0), "bottom": (0.5, 1.0), "bottom-right": (1.0, 1.0),
+}
+HOME = "bottom-left"
+COLORS = ("blue", "orange", "green", "purple", "yellow", "pink")
 
 _lock = threading.RLock()
 
@@ -442,6 +450,56 @@ def set_indicator(on):
     return indicator()
 
 
+def dock():
+    """Where his orb sits: {mode, x, y, at}. mode is follow (beside the cursor) or dock (still in one spot),
+    x and y are 0 to 1 across the room the desktop gives it (presence/place.js dockSpot), and `at` is the
+    stamp of the last change, which the desktop uses to tell a change made here from one it knows already.
+    The desktop keeps which monitor; nothing here names one."""
+    try:
+        kept = json.loads(str(settings.get(DOCK) or "{}"))
+    except ValueError:
+        kept = {}
+    kept = kept if isinstance(kept, dict) else {}
+    x, y = ANCHORS[HOME]
+    return {
+        "mode": "dock" if kept.get("mode") == "dock" else "follow",
+        "x": _share(kept.get("x"), x), "y": _share(kept.get("y"), y),
+        "anchor": next((name for name, at in ANCHORS.items() if abs(at[0] - _share(kept.get("x"), x)) < 0.02
+                        and abs(at[1] - _share(kept.get("y"), y)) < 0.02), ""),
+        "at": float(kept.get("at") or 0.0),
+    }
+
+
+def _share(value, default):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return default
+    return max(0.0, min(1.0, float(value)))
+
+
+def set_dock(mode=None, anchor=None, x=None, y=None):
+    """Follow the cursor or sit docked, and where: a named anchor, or x and y. A place alone docks him,
+    since a place means nothing while he follows. Raises ValueError, saying what is allowed, on a mode or an
+    anchor that does not exist, so a tool can pass the words on."""
+    with _lock:
+        now = dock()
+        mode = str(mode).lower() if mode else ""
+        if mode and mode not in ("follow", "dock"):
+            raise ValueError("mode is follow or dock")
+        if anchor:
+            if str(anchor).lower() not in ANCHORS:
+                raise ValueError("anchor is one of " + ", ".join(ANCHORS))
+            x, y = ANCHORS[str(anchor).lower()]
+        if x is not None or y is not None:
+            x, y = _share(x, now["x"]), _share(y, now["y"])
+            mode = mode or "dock"
+        stamp = max(time.time(), now["at"] + 0.001)
+        settings.set_setting(DOCK, json.dumps({"mode": mode or now["mode"], "x": now["x"] if x is None else x,
+                                               "y": now["y"] if y is None else y, "at": stamp}))
+        kept = dock()
+    announce()
+    return kept
+
+
 def listing(now=None):
     """What the desktop keeps in onscreen.json: the setting and every item up now, payload included."""
     up = []
@@ -449,7 +507,7 @@ def listing(now=None):
         full = get(row["id"], now)
         if full is not None:
             up.append(full)
-    return {"indicator": indicator(), "items": up}
+    return {"indicator": indicator(), "dock": dock(), "items": up}
 
 
 def announce():

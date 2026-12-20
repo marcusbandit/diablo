@@ -9,18 +9,24 @@ that fails a request is marked down for the same few seconds and the next one in
 takes the request.
 
 A backend's .kind says how it is asked: openai (the default, POST /audio/transcriptions) or
-elevenlabs (POST /speech-to-text with the right forms in hearing.words as keyterms). A caller
-such as the phone can have its own order in transcription.<caller>.backends.
+elevenlabs (POST /speech-to-text with the listed names of hub/hearing.py as keyterms). A caller
+such as the phone can have its own order in transcription.<caller>.backends. While a practice question is
+open every Whisper there is comes before ElevenLabs, whatever the order says: on 2026-12-15 ElevenLabs wrote
+made-up mistakes down as the right form (食べるました as 食べました) where Whisper kept them, and the
+coach has to see his mistakes.
 """
 
+import io
 import logging
 import re
 import threading
 import time
+import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import hearing, settings, usage
+from . import answers, coach, hearing, japanesefirst, settings, usage
 
 log = logging.getLogger("diablo.stt")
 
@@ -42,6 +48,23 @@ _refreshing = False
 _warned = {}
 _fails = {}
 _lock = threading.Lock()
+_pool = ThreadPoolExecutor(4, thread_name_prefix="stt")
+BESIDE_TIMEOUT = 1.0
+WARM_EVERY = 60.0
+_warm = {"at": -WARM_EVERY}
+
+
+def _silence(seconds=0.3):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(16000)
+        clip.writeframes(bytes(int(seconds * 16000) * 2))
+    return out.getvalue()
+
+
+SILENCE = _silence()
 
 
 class TranscriptionError(RuntimeError):
@@ -171,7 +194,8 @@ def _served(b):
 
 
 LANGUAGES = {"eng": "en", "dan": "da", "swe": "sv", "nor": "no", "nob": "no", "deu": "de", "ger": "de",
-             "fra": "fr", "fre": "fr", "spa": "es", "ita": "it", "nld": "nl", "dut": "nl", "por": "pt"}
+             "fra": "fr", "fre": "fr", "spa": "es", "ita": "it", "nld": "nl", "dut": "nl", "por": "pt",
+             "jpn": "ja", "kor": "ko", "zho": "zh", "chi": "zh", "cmn": "zh"}
 
 
 def _language(value):
@@ -190,24 +214,31 @@ def _content_type(filename):
 
 def _keyterms():
     terms = []
-    for rule in hearing.rules():
-        term = re.sub(r"[<>{}\[\]\\]", "", rule["right"]).strip()
+    for right in hearing.terms():
+        term = re.sub(r"[<>{}\[\]\\]", "", right).strip()
         if term and len(term) <= 50 and len(term.split()) <= 5 and term not in terms:
             terms.append(term)
     return terms[:KEYTERMS_MAX]
 
 
-def _request(b, filename):
-    """URL, headers and form fields for one clip, in the backend's own dialect."""
+def _request(b, filename, language="", words=(), prompt=""):
+    """URL, headers and form fields for one clip, in the backend's own dialect. language tells it what
+    is spoken and words what it may hear. prompt is the listed names, for a Whisper backend."""
     if b["kind"] == "elevenlabs":
         fields = [("model_id", b["model"]), ("tag_audio_events", "false")]
-        fields += [("keyterms", term) for term in _keyterms()]
+        fields += [("language_code", language)] if language else []
+        terms = [word for word in words if 0 < len(word) <= 50]
+        fields += [("keyterms", term) for term in [*terms, *_keyterms()][:KEYTERMS_MAX]]
         return f"{b['base_url']}/speech-to-text", {"xi-api-key": b["api_key"]}, fields
-    return f"{b['base_url']}/audio/transcriptions", _auth(b), [("model", b["model"])]
+    fields = [("model", b["model"])]
+    fields += [("language", language)] if language else []
+    prompt = "\u3001".join(words) if words else prompt
+    fields += [("prompt", prompt)] if prompt else []
+    return f"{b['base_url']}/audio/transcriptions", _auth(b), fields
 
 
-def _post(b, data, filename):
-    url, headers, fields = _request(b, filename)
+def _post(b, data, filename, language="", words=(), prompt=""):
+    url, headers, fields = _request(b, filename, language, words, prompt)
     response = httpx.post(
         url,
         headers=headers,
@@ -228,19 +259,84 @@ def _post(b, data, filename):
     return str(body.get("text", "")).strip(), _language(body.get("language") or body.get("language_code")), model
 
 
+def _biased(b, data, filename):
+    """One plain reading, with Whisper told the listed names. Not in coach mode, where a prompt in
+    Latin letters would pull his Japanese away from its own script. A reading with nothing in it
+    but the prompt's words is taken again without it, and that one stands."""
+    told = "" if b.get("kind") == "elevenlabs" or coach.coaching() else hearing.prompt()
+    if not told:
+        return _post(b, data, filename)
+    heard = _post(b, data, filename, prompt=told)
+    return _post(b, data, filename) if hearing.echoes(heard[0], told) else heard
+
+
+def _tidies(b):
+    """Whether a backend may write down what he meant to say instead of what he said."""
+    return b.get("kind") == "elevenlabs"
+
+
+def _quietly(b, data, filename, language="", words=()):
+    """One more reading that nothing depends on, or ""."""
+    try:
+        return _post({**b, "timeout": BESIDE_TIMEOUT}, data, filename, language, words)[0]
+    except ERRORS as error:
+        log.warning("no second reading from %s: %s", b["name"], type(error).__name__)
+        return ""
+
+
+def _heard(b, data, filename, expect, meaning, readings=None, enough=None):
+    """(text, language, model) from one backend. While expect, the Japanese asked for, is open, the
+    clip is heard as Japanese and as English side by side, so what was plainly English stays so. While he is asked for
+    a meaning, a line that is not enough by itself is heard as Japanese too, for the tutor to read beside it."""
+    if not expect:
+        heard = _biased(b, data, filename)
+        if enough is not None and readings is not None and not _tidies(b) and heard[0] and not enough(heard[0]):
+            japanese = _quietly(b, data, filename, "ja")
+            if japanesefirst.believable(japanese) and japanese != heard[0]:
+                readings[:] = [heard[0], japanese]
+        return heard
+
+    def told():
+        try:
+            return _post(b, data, filename, "ja", expect)[0], None
+        except ERRORS as error:
+            log.warning("no reading told the word from %s: %s", b["name"], type(error).__name__)
+            return None
+
+    beside = _pool.submit(_post, b, data, filename, "ja")
+    english = _post(b, data, filename, "en")[0]
+    japanese, _, model = beside.result()
+    text = japanesefirst.pick(english, [lambda: (japanese, None)], expect, biased=None if _tidies(b) else told, meaning=meaning, kept=readings,
+                              referee=lambda: _quietly(b, data, filename))
+    return text, "ja" if answers.SCRIPT.search(text) else "en", model
+
+
 def transcribe(data, filename):
     text, language, _ = transcribe_from(data, filename)
     return text, language
 
 
-def transcribe_from(data, filename, skip=(), caller=""):
+def _practising(backends):
+    """The backends while a practice question is open: Whisper first, the default order's too."""
+    names = [b["name"] for b in backends]
+    return sorted([*backends, *(b for b in configured() if b["name"] not in names)], key=_tidies)
+
+
+def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning="", readings=None, enough=None, own=False):
     """(text, language, backend). skip names backends the caller already knows are likely out,
     the desk's own Whisper after gvoice failed; they are tried last instead of first. caller, such
     as phone, picks transcription.<caller>.backends when that is set, so a paid service can serve
-    the phone while the desk stays on the free ones."""
+    the phone while the desk stays on the free ones. expect is the Japanese an open practice question
+    asks for, meaning its English, and readings a list that gets every way the clip was heard. enough, given
+    while a practice question is open, says whether a text answers it by itself. own asks only a box of his own, never a paid or a counted
+    service, for a clip he may still be in the middle of."""
     skipped = []
     empty = None
     backends = configured(caller=caller)
+    if expect or enough is not None:
+        backends = _practising(backends)
+    if own:
+        backends = [b for b in backends if b["checked"]]
     backends = [b for b in backends if b["name"] not in skip] + [b for b in backends if b["name"] in skip]
     for b in backends:
         if not healthy(b):
@@ -248,7 +344,7 @@ def transcribe_from(data, filename, skip=(), caller=""):
             continue
         start = time.monotonic()
         try:
-            text, language, model = _post(b, data, filename)
+            text, language, model = _heard(b, data, filename, expect, meaning, readings, enough)
         except ERRORS as error:
             _failed(b, error)
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
@@ -276,6 +372,29 @@ def _done(b, text, language, model, took, skipped):
     note = f", after {'; '.join(skipped)}" if skipped else ""
     log.info("stt served by %s (%s) in %.2fs%s", b["name"], model, took, note)
     return hearing.fix(text), language, b["name"]
+
+
+def warm():
+    """Has the Whisper of his own box load its model now, on a thread, for a line that is about to come: it lets go of it after ten
+    minutes without one, and takes 2 to 8 s to load it."""
+    now = time.monotonic()
+    with _lock:
+        if now - _warm["at"] < WARM_EVERY:
+            return
+        _warm["at"] = now
+    threading.Thread(target=_load, name="stt-warm", daemon=True).start()
+
+
+def _load():
+    for b in configured():
+        if not b["checked"] or not healthy(b):
+            continue
+        url, headers, fields = _request(b, "warm.wav", "en")
+        try:
+            httpx.post(url, headers=headers, files=[("file", ("warm.wav", SILENCE, "audio/wav"))] + [(k, (None, v)) for k, v in fields],
+                       timeout=httpx.Timeout(b["timeout"], connect=CONNECT_TIMEOUT)).raise_for_status()
+        except ERRORS as error:
+            log.info("%s was not warmed: %s", b["name"], type(error).__name__)
 
 
 def _known(b):

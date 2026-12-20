@@ -719,7 +719,7 @@ class TestUpdateTaskAsks(DbCase):
 
 class TestCharter(unittest.TestCase):
     def test_work_shows_through_its_card(self):
-        text = charter.CHARTER
+        text = charter.whole()
         self.assertIn("# Task cards", text)
         self.assertIn("The card is the report", text)
         self.assertIn("one short line: done, working, or needs your decision", text)
