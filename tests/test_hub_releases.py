@@ -154,12 +154,14 @@ class TestAppFeed(ApiCase):
             rel("app-v0.9.0", body="## What changed\r\n- Groceries remember the shop\r\n"),
             rel("app-v0.10.0", body="## What's Changed\n* feat: only for coders"),
             rel("app-v0.14.0", body="## What changed\n- Not out yet", draft=True),
+            rel("app-v0.11.0", body="## What changed\n- Hidden but still told", hidden=True),
             rel("desktop-v1.0.0", body="## What changed\n- Another app"),
         ]
         with mock.patch.object(releases, "prefetch"):
             out = releases.app_latest(fetcher=lambda: said)
         self.assertEqual(out["changes"], [
             {"version": "0.13.0", "lines": ["Lamps answer faster", "Minor UI fixes"]},
+            {"version": "0.11.0", "lines": ["Hidden but still told"]},
             {"version": "0.9.0", "lines": ["Groceries remember the shop"]},
         ])
 
