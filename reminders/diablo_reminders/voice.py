@@ -1,6 +1,6 @@
 """Diablo's words for a reminder: a refined, courteous butler. No dashes, ever."""
 
-from . import schedule
+from . import moments, schedule
 
 LATE_AFTER_SECONDS = 120
 
@@ -18,7 +18,8 @@ def is_late(due_at, now):
 
 def render(delivery, now):
     """The Telegram text for one delivery row joined with its reminder."""
-    text = str(delivery["text"]).strip()
+    text = moments.now_words(delivery["text"], delivery["due_at"], now.timestamp(), schedule.TZ)
+    text = moments.capital(text) if text != str(delivery["text"]).strip() else text
     due = schedule.parse_wall(delivery["due_local"])
     if delivery.get("held") and delivery.get("home_only"):
         lines = [f"I kept this one until you were home. {text}"]

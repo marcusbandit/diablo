@@ -237,7 +237,8 @@ class HubSender:
 
 class Fallback:
     """The app through the hub first; Telegram when the hub cannot have it or keeps failing. Only the hub knows
-    whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub."""
+    whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub. So does one
+    whose moment has passed (passed), since only the hub knows when to ask how it went."""
 
     def __init__(self, first, then):
         self.first, self.then = first, then
@@ -246,7 +247,7 @@ class Fallback:
         try:
             return self.first.send(text, meta)
         except HubDown:
-            if (meta or {}).get("home_only"):
+            if (meta or {}).get("home_only") or (meta or {}).get("passed"):
                 raise
             return self.then.send(text, meta)
 

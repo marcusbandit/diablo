@@ -16,6 +16,11 @@ A reminder that is only for when Marcus is home goes to the hub like any other,
 and the hub answers that it is held while his phone says he is out. It stays
 pending and is tried again until schedule.held_until, then it is dropped
 without a word.
+
+A reminder whose moment has passed by the time it can go out (moments.py: a
+meeting that is over, a wake-up from this morning) never goes out with its own
+words. It is dropped, or goes to the hub alone, which keeps the one question it
+leaves ("How was the meeting with Alex?") and asks it at the desk.
 """
 
 import fcntl
@@ -24,7 +29,7 @@ import os
 import signal
 import threading
 import time
-from . import schedule
+from . import moments, schedule
 from . import store as store_mod
 from . import voice
 from .telegram import Held
@@ -53,6 +58,17 @@ def before_limit(delay, until, now):
     return min(delay, last) if last > 0 else delay
 
 
+def out_of_time(row, now):
+    """(whether its moment has passed, the question it leaves or "") for a delivery."""
+    if (row.get("kind") or "remind") == "task":
+        return False, ""
+    due, text = row["due_at"], str(row["text"])
+    if not moments.over(text, due, now.timestamp(), schedule.TZ):
+        return False, ""
+    left = moments.follow_up(text, due, schedule.TZ) if (row.get("recurrence") or "none") == "none" else None
+    return True, left[0] if left else ""
+
+
 def deliver_ready(store, sender, now):
     """Try every delivery whose attempt is due. Returns how many were sent. The ones that are only for when he
     is home go last, since the hub waits for his phone before it answers."""
@@ -64,6 +80,11 @@ def deliver_ready(store, sender, now):
             store.mark_dropped(row["id"])
             log.info("reminder %s dropped: he was not home in time", row["reminder_id"])
             continue
+        gone, question = out_of_time(row, now)
+        if gone and not question:
+            store.mark_dropped(row["id"])
+            log.info("reminder %s dropped: its moment had passed", row["reminder_id"])
+            continue
         if not store.begin_attempt(row["id"], now):
             continue
         attempts = row["attempts"] + 1
@@ -71,12 +92,12 @@ def deliver_ready(store, sender, now):
             kind = row.get("kind") or "remind"
             meta = {"reminder": row["reminder_id"], "delivery": row["id"], "kind": kind,
                     "client_id": f"task-{row['reminder_id']}-{int(row['due_at'])}-{int(row['claimed_at'])}",
-                    **({"home_only": True} if home_only else {})}
+                    **({"home_only": True} if home_only else {}), **({"passed": True} if gone else {})}
             if kind == "task" and now.timestamp() - row["due_at"] > TASK_STALE_AFTER:
                 message = voice.stale_task(row, now)
                 meta["kind"] = "remind"
             else:
-                message = voice.task(row, now) if kind == "task" else voice.render(row, now)
+                message = question or (voice.task(row, now) if kind == "task" else voice.render(row, now))
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
         except Held as held:

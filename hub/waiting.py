@@ -196,8 +196,8 @@ def items(now=None):
         out.append({"key": card_key(card), "id": card["id"], "kind": kind, "switch": OWN if kind == "card" else T3,
                     "title": card.get("title") or "", "text": ask.get("question") or card.get("step") or "",
                     "since": float(card.get("updated_at") or now), "card": card})
-    out += [{"key": f"{duereminders.KIND}:{found['client_id']}", "id": found["question"], "kind": duereminders.KIND, "switch": OWN,
-             "title": duereminders.LINES["header"], "text": found.get("text") or found.get("said") or "",
+    out += [{"key": f"{duereminders.KIND}:{found['client_id']}", "id": found.get("question") or found["client_id"], "kind": duereminders.KIND, "switch": OWN,
+             "title": duereminders.LINES["header"], "text": duereminders.raised(found, now),
              "since": float(found["at"]), "client_id": found["client_id"]} for found in duereminders.bring_back(now)]
     return sorted(out, key=lambda item: (item["since"], item["id"]))
 
@@ -458,21 +458,21 @@ def busy(now=None, path=None):
     from . import duereminders, interview, proactive, questions
 
     return bool(interview.asking() or questions.pending(proactive.CONV, now) or open_ask(now, path)
-                or duereminders.awaiting_reply(now))
+                or duereminders.awaiting_reply(now) or duereminders.just_asked(now))
 
 
 def significant(text):
     return {w for w in WORD_RE.findall(str(text or "").lower()) if len(w) > 3 and w not in COMMON}
 
 
-def just_talked(item, now):
-    """Whether a turn in the last TOPIC_S was about this very thing: it carried the question, or most of the
+def just_talked(item, now, within=TOPIC_S):
+    """Whether a turn in the last TOPIC_S, or within, was about this very thing: it carried the question, or most of the
     words that name it."""
     from . import db, proactive
 
     named = significant(item["title"] if item.get("card") else item["text"])
     enough = max(min(2, len(named)), -(-len(named) // 2))
-    for message in db.messages_since(now - TOPIC_S):
+    for message in db.messages_since(now - within):
         if message.get("ts") is None or message["ts"] > now or not proactive.is_turn(message):
             continue
         carried = (message.get("meta") or {}).get("objects") or []
