@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -104,6 +105,10 @@ class TestMode(Case):
 
 class TestDetails(unittest.TestCase):
     def setUp(self):
+        # A reload another test started in the background would land in the cache mid-test (CI on 846a9cd8).
+        for thread in threading.enumerate():
+            if thread.name == "streamer-details":
+                thread.join(5)
         streamer._details.update(at=0.0, found=[], loading=False, loaded=False)
         self.addCleanup(streamer._details.update, at=0.0, found=[], loading=False, loaded=False)
 
