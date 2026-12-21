@@ -192,6 +192,15 @@ export const Speaker = ({ ink }: { ink: string }) => (
   </Glyph>
 );
 
+/** The loudspeaker with a cross over where its sound would be, for the earpiece. */
+export const SpeakerOff = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4Z" />
+      <Path d="M16 9.500l5 5" />
+      <Path d="M21 9.500l-5 5" />
+  </Glyph>
+);
+
 /** A ring with an exclamation mark, for what needs you. */
 export const Alert = ({ ink }: { ink: string }) => (
   <Glyph ink={ink}>

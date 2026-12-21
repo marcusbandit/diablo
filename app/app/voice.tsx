@@ -10,7 +10,7 @@ import { useSplit } from "../src/layout";
 import { S } from "../src/strings";
 import { color, font, space, state as stateColor, type } from "../src/tokens";
 import { Faded } from "../src/ui/Faded";
-import { Cross, Mic } from "../src/ui/Icon";
+import { Cross, Mic, Speaker, SpeakerOff } from "../src/ui/Icon";
 import { Markdown } from "../src/ui/Markdown";
 import { VoiceDots } from "../src/ui/VoiceDots";
 
@@ -40,6 +40,7 @@ export default function Voice() {
   const level = useSharedValue(0);
   const last = useRef(now.phase);
   const open = useRef(true);
+  const [loud, setLoud] = useState(assist.route.speaker());
 
   useEffect(() => {
     const sub = assist.talk.watch(setNow);
@@ -73,6 +74,12 @@ export default function Voice() {
     if (now.phase === "listening") assist.talk.finish();
     else if (now.phase === "speaking") assist.talk.stopSpeaking();
     else if (now.phase !== "thinking" || queued) void micReady().then((ok) => ok && assist.talk.hear());
+  };
+
+  const flipSpeaker = () => {
+    const next = !loud;
+    setLoud(next);
+    assist.route.setSpeaker(next);
   };
 
   const listening = now.phase === "listening";
@@ -120,6 +127,18 @@ export default function Voice() {
           >
             <Mic ink={listening ? color.bg : color.text} />
           </Pressable>
+          {assist.available ? (
+            <Pressable
+              onPress={flipSpeaker}
+              accessibilityRole="switch"
+              accessibilityLabel={S.voice.speaker}
+              accessibilityState={{ checked: loud }}
+              accessibilityValue={{ text: loud ? S.voice.speakerOn : S.voice.speakerOff }}
+              style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: loud ? stateColor.speaking : color.raised, opacity: pressed ? 0.75 : 1 })}
+            >
+              {loud ? <Speaker ink={color.bg} /> : <SpeakerOff ink={color.text} />}
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={leave}
             accessibilityRole="button"
