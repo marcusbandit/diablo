@@ -291,6 +291,18 @@ def check_t3(hosts_up, is_up=None):
     return out
 
 
+def check_backup(stale=None):
+    """A backup target whose newest copy of the database is older than two days (hub/backup.py)."""
+    from . import backup
+
+    out = []
+    for target, entry in (stale or backup.stale)():
+        why = f": {entry['error']}" if entry.get("error") else ""
+        out.append(finding(f"backup:{target}", target.split(":")[0], f"the nightly copy of the hub database to {target} is overdue{why}",
+                           "backup", detail=json.dumps(entry)[:1500]))
+    return out
+
+
 def check_ci(get=None):
     """A red finished run on main, newest per workflow."""
     from . import autoship
@@ -502,7 +514,8 @@ class Run:
         alive = sorted(set(up) | set(up_before or ()))
         missed = set()
         checks = list(self.extra_checks) if self.extra_checks is not None else [
-            ("t3", lambda: check_t3(alive)), ("ci", check_ci), ("phone", lambda: check_phone(cfg, now))]
+            ("t3", lambda: check_t3(alive)), ("ci", check_ci), ("phone", lambda: check_phone(cfg, now)),
+            ("backup", check_backup)]
         for name, check in checks:
             if only is not None and not any(c == name for c, _ in only):
                 continue

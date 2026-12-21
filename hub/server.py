@@ -26,7 +26,7 @@ from . import voicebook
 from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
-from . import confirmwords, cues, fleet
+from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import streamer
 from . import visuals
@@ -4084,6 +4084,8 @@ async def on_startup():
         questions.listeners.append(duereminders.on_question)
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
+    asyncio.create_task(transcripts.run())
+    asyncio.create_task(backup.run())
     asyncio.create_task(watch.run(deliver))
     if on("t3"):
         asyncio.create_task(watch.keep_links())

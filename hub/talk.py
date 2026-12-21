@@ -9,9 +9,10 @@ which already holds the conversation, so it takes no conversation lock.
     quiet       the turn's origin says it is from the other persona, not from the owner. Nothing it
                 writes is spoken at the desk or sent to his phone; only a tool she chooses to call
                 (notify, send_voice) reaches him.
-    history     every exchange is kept in the personas.talks setting, the newest KEEP. Each
-                persona's bracket carries the newest few she was part of (rolling.py), and
-                thread_history finds older ones, so either can answer "what did you two talk about".
+    history     every exchange is kept whole, for good, in the talks table (hub/history.py), where
+                thread_history finds it, so either can answer "what did you two talk about". The
+                personas.talks setting holds the newest KEEP, clipped, for the brackets: each
+                persona's bracket carries the newest few she was part of (rolling.py).
     loops       one exchange at a time per conversation; the persona being asked cannot ask back
                 while she answers (her reply is the answer); one turn sends the other at most
                 ROUNDS messages; and a conversation holds at most RATE[0] exchanges in RATE[1]
@@ -26,7 +27,7 @@ import re
 import threading
 import time
 
-from . import owner, personas, settings
+from . import history, owner, personas, settings
 
 logger = logging.getLogger(__name__)
 
@@ -106,9 +107,14 @@ def talks():
 
 def record(caller, said, reply, error="", now=None):
     entry = {"at": time.time() if now is None else now, "from": personas.of(caller),
-             "to": personas.other(caller), "said": str(said or "")[:2000], "reply": str(reply or "")[:2000]}
+             "to": personas.other(caller), "said": str(said or ""), "reply": str(reply or "")}
     if error:
         entry["error"] = str(error)[:200]
+    try:
+        history.add_talk(entry)
+    except Exception:
+        logger.exception("could not keep the talk between the personas in the history")
+    entry = dict(entry, said=entry["said"][:2000], reply=entry["reply"][:2000])
     try:
         settings.set_setting(LOG_KEY, json.dumps((talks() + [entry])[-KEEP:]))
     except Exception:
@@ -162,7 +168,7 @@ def head(persona):
     return f"Your recent talks with {other}, the two of you alone, {owner.called()} heard none of it:"
 
 
-WORD = re.compile(r"[a-z0-9æøå']+")
+WORD = re.compile(r"[a-z0-9']+")
 STOP = frozenset((
     "about", "and", "are", "but", "can", "did", "does", "for", "from", "had", "has", "have", "her", "him", "his",
     "how", "said", "say", "says", "she", "talk", "talked", "talking", "talks", "tell", "that", "the", "them",
@@ -176,10 +182,11 @@ def search(query, persona, limit=4, now=None, entries=None):
     match the query's content words; when none match and the query asks about their talks at all
     (names the other one or says talk), the newest few."""
     query = str(query or "").lower()
-    wanted = {w for w in WORD.findall(query) if len(w) > 2 and w not in STOP}
+    wanted = {w for w in WORD.findall(history.fold(query)) if len(w) > 2 and w not in STOP}
     asks_about_talks = bool(personas.SAID[personas.other(persona)].search(query)) or "talk" in query
-    newest = list(reversed(mine(persona, entries)))
-    found = [t for t in newest if wanted & set(WORD.findall(f"{t.get('said', '')} {t.get('reply', '')}".lower()))]
+    kept = history.talks(personas.of(persona)) if entries is None else mine(persona, entries)
+    newest = list(reversed(kept))
+    found = [t for t in newest if wanted & set(WORD.findall(history.fold(f"{t.get('said', '')} {t.get('reply', '')}")))]
     if not found and asks_about_talks:
         found = newest
     return [line(t, persona, now) for t in found[:limit]]

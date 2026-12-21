@@ -249,7 +249,7 @@ EXTRA = owner.fill_all([
     },
     {
         "name": "thread_history",
-        "description": "Look back through the whole conversation with {owner}. Each turn only carries the threads the hub judged relevant; when he points at something you were not given, search for it here by a few words. Returns the best matching thread with its latest turns, and matching messages.",
+        "description": "Search everything ever said with {owner} since the first day: both personas, every client and section, tool calls and their results, and the talks between Diablo and Milim. When he points at something you were not given, search a word or two here before saying it is not there.",
         "inputSchema": {
             "type": "object",
             "properties": {"query": {"type": "string", "description": "a few words naming what he means"}},
