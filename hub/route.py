@@ -20,9 +20,9 @@ Precedence in route():
    route.min_tier (default none).
 
 A line said aloud at his desk then runs on route.spoken_quick (default
-"claude-opus-5-5|medium"), so its first word streams at once: xhigh thought for 8 s on a
+"claude-opus-5-6|medium"), so its first word streams at once: xhigh thought for 8 s on a
 median spoken turn before it said anything. Only a line that has to think first
-(spoken_thinks()) runs on route.spoken (default "claude-opus-5-5|medium"): one that hands work
+(spoken_thinks()) runs on route.spoken (default "claude-opus-5-6|medium"): one that hands work
 to a T3 thread, or work at route.spoken_think_tier (default chat) or above, such as build work,
 mail across several steps or a proof. Thinking cannot be switched off on these models (the claude
 CLI says so and ignores --thinking disabled), so effort is the lever. Off for route.spoken keeps
@@ -49,14 +49,14 @@ from . import fleet, settings
 
 TIERS = ("fast", "voice", "standard", "chat", "deep")
 TIER_DEFAULTS = {
-    "fast": "claude-opus-5-5|medium",
-    "voice": "claude-opus-5-5|medium",
-    "standard": "claude-opus-5-5|medium",
-    "chat": "claude-opus-5-5|medium",
-    "deep": "claude-opus-5-5|high",
+    "fast": "claude-opus-5-6|medium",
+    "voice": "claude-opus-5-6|medium",
+    "standard": "claude-opus-5-6|medium",
+    "chat": "claude-opus-5-6|medium",
+    "deep": "claude-opus-5-6|high",
 }
-SPOKEN_DEFAULT = "claude-opus-5-5|medium"
-SPOKEN_QUICK_DEFAULT = "claude-opus-5-5|medium"
+SPOKEN_DEFAULT = "claude-opus-5-6|medium"
+SPOKEN_QUICK_DEFAULT = "claude-opus-5-6|medium"
 QUICK_WORDS = 12
 SPOKEN_THINK_TIER = "chat"
 STICKY_SECONDS = 900
@@ -828,8 +828,8 @@ WORKER = {
     "small_change": ("claude-sonnet-5-5", "high"),
     "app_update": ("claude-sonnet-5-5", "high"),
     "no_project": ("claude-sonnet-5-5", "high"),
-    "big_work": ("claude-opus-5-5", "high"),
-    "new_project": ("claude-opus-5-5", "high"),
+    "big_work": ("claude-opus-5-6", "high"),
+    "new_project": ("claude-opus-5-6", "high"),
 }
 
 
@@ -853,7 +853,7 @@ def plan_handoff(decision, answer):
         return decision
     model, effort = WORKER[work]
     if decision.explicit or rank(raw_tier) >= rank("deep"):
-        model, effort = "claude-opus-5-5", "high"
+        model, effort = "claude-opus-5-6", "high"
     decision.handoff = {"work": work, "model": model, "effort": effort}
     if decision.tier != "standard":
         decision.adjusted.append(f"handoff to T3 ({work}, {model} {effort}): diablo {decision.tier} -> standard")

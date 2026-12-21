@@ -61,7 +61,7 @@ MIND_S = 5.0
 MIND_ASKS = 60
 MINDS = 2
 REBORN_S = 5.0
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-6"
 ESCAPES_S = 1.0
 LATE_S = 1.6
 # The same while Opus is still at it.

@@ -1124,7 +1124,7 @@ several; a size the store states for its other pizzas; the dish photo, measured;
 size (Neapolitan 31.5 cm, regular and almindelig 30, deep pan 28, large 35, family 45, kids 22). The photo
 is only fetched when the text gives no size, or with `photo: always` as a cross-check.
 
-Measuring a photo: Claude (`food.pizza_model`, default claude-opus-5-5, at `food.pizza_effort`, medium,
+Measuring a photo: Claude (`food.pizza_model`, default claude-opus-5-6, at `food.pizza_effort`, medium,
 through the claude CLI like threads.Quick) marks points on the pizza's rim and on every reference of
 known size, in thousandths of the width and height so its own resizing does not matter: plates,
 cutlery, a soda can, the box, a hand, a bank card, and toppings (pepperoni about 4.5 cm, salami, cherry
@@ -1264,7 +1264,7 @@ The app's audit lists every hook under a plain name, with the raw name under it 
 `POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
 one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
 `action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
-a saved name go to Opus 5.5 at medium effort through the claude CLI, at most 80 a call, two calls
+a saved name go to Opus 5.6 at medium effort through the claude CLI, at most 80 a call, two calls
 at a time across the hub and up to 800 hooks a request, so a huge app is named over a few visits.
 The answer is `{"package", "names": {id: name}, "missing"}`, where `missing` counts the hooks still
 unnamed. Names are kept in `phone/phone-hook-names.json` beside the database, keyed by package and

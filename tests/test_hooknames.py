@@ -186,7 +186,7 @@ class TestTidy(unittest.TestCase):
 class TestQuick(unittest.TestCase):
     def test_opus_at_medium_effort(self):
         argv = hooknames.quick().argv("claude")
-        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-6")
         self.assertEqual(argv[argv.index("--effort") + 1], "medium")
         self.assertEqual(threads.Quick("x").argv("claude").count("--effort"), 1)
 

@@ -4,7 +4,7 @@ export type UsageMode = (typeof USAGE_MODES)[number];
 type Rates = { id: string; name: string; word: string; state: string; cost: number; tokens: number; calls: number; every: number; models: [string, number][] };
 
 const SERVICES: Rates[] = [
-  { id: "claude", name: "Claude Code", word: "turn", state: "plan", cost: 0, tokens: 310_000, calls: 42, every: 1, models: [["claude-opus-5-5", 0.8], ["claude-sonnet-5-5", 0.2]] },
+  { id: "claude", name: "Claude Code", word: "turn", state: "plan", cost: 0, tokens: 310_000, calls: 42, every: 1, models: [["claude-opus-5-6", 0.8], ["claude-sonnet-5-5", 0.2]] },
   { id: "openrouter", name: "OpenRouter", word: "call", state: "exact", cost: 0.021, tokens: 52_000, calls: 190, every: 1, models: [["example/reader-small", 0.9], ["example/reader-large", 0.1]] },
   { id: "fireworks", name: "Fireworks", word: "call", state: "exact", cost: 0.6, tokens: 88_000, calls: 6, every: 5, models: [["example-brain", 1]] },
   { id: "groq", name: "Groq", word: "clip", state: "exact", cost: 0.004, tokens: 0, calls: 3, every: 3, models: [["whisper-large-v3-turbo", 1]] },

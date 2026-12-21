@@ -147,7 +147,7 @@ DEFAULTS = {
     "selftest.phone_stale_h": "24",
     "selftest.fix": "on",
     "selftest.fix_envs": localenv.get("DIABLO_SELFTEST_FIX_ENVS"),
-    "selftest.fix_model": "claude-opus-5-5",
+    "selftest.fix_model": "claude-opus-5-6",
     "selftest.fix_effort": "high",
     "selftest.fix_backoff_h": "6",
     "selftest.fix_attempts": "3",

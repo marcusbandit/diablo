@@ -173,7 +173,7 @@ class TestBrainCommand(BotCase):
     def test_backend_model_alias_and_effort(self):
         changed = bot.apply_brain(["claude", "opus", "high"])
         self.assertEqual(settings.get("brain.backend"), "claude")
-        self.assertEqual(settings.get("brain.claude.model"), "claude-opus-5-5")
+        self.assertEqual(settings.get("brain.claude.model"), "claude-opus-5-6")
         self.assertEqual(settings.get("brain.claude.effort"), "high")
         self.assertEqual(len(changed), 3)
 

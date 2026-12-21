@@ -11,9 +11,9 @@ that too, and hub/claudeauth.py gives it to every claude process the hub starts.
 
 import re
 
-OPUS = "claude-opus-5-5"
+OPUS = "claude-opus-5-6"
 EFFORT = "medium"
-ROUTED = "anthropic/claude-opus-5.5"
+ROUTED = "anthropic/claude-opus-5.6"
 RETIRED = "haiku"
 ENV = {"ANTHROPIC_DEFAULT_HAIKU_MODEL": OPUS, "ANTHROPIC_SMALL_FAST_MODEL": OPUS}
 

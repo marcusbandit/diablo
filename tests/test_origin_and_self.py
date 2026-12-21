@@ -236,7 +236,7 @@ if __name__ == "__main__":
 
 class TestSpokenBrain(unittest.TestCase):
     def decide(self, origin, explicit=False, setting=None, machine=False, tier="chat"):
-        decision = mock.MagicMock(tier=tier, handoff=None, explicit=explicit, model="claude-opus-5-5", effort="medium",
+        decision = mock.MagicMock(tier=tier, handoff=None, explicit=explicit, model="claude-opus-5-6", effort="medium",
                                   background=())
         decision.adjusted = []
         values = {"route.spoken": setting}
@@ -247,35 +247,35 @@ class TestSpokenBrain(unittest.TestCase):
 
     def test_spoken_work_that_needs_planning_is_marked_as_thinking(self):
         decision = self.decide("spoken aloud at his desk, transcribed by Whisper, the reply is spoken aloud")
-        self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"))
+        self.assertEqual((decision.model, decision.effort), ("claude-opus-5-6", "medium"))
         self.assertTrue(decision.think)
 
     def test_typed_lines_and_voice_notes_keep_the_tier_model(self):
         for origin in ("telegram", "desktop app on watcher tablet", "telegram voice note"):
             decision = self.decide(origin)
-            self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"), origin)
+            self.assertEqual((decision.model, decision.effort), ("claude-opus-5-6", "medium"), origin)
 
     def test_asking_aloud_for_the_big_brain_sends_it_to_the_background(self):
         decision = self.decide("spoken aloud at his desk", explicit=True)
-        self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"))
-        self.assertEqual(decision.background, ("claude-opus-5-5", "medium"))
+        self.assertEqual((decision.model, decision.effort), ("claude-opus-5-6", "medium"))
+        self.assertEqual(decision.background, ("claude-opus-5-6", "medium"))
         self.assertFalse(decision.think)
 
     def test_a_locked_desk_keeps_the_asked_for_work_in_front_on_the_thinking_brain(self):
         from hub import route
 
         decision = route.Decision(subject="other", tier="deep", reason="", path=["x"], explicit=True)
-        decision.model, decision.effort = "claude-opus-5-5", "medium"
-        decision.background, decision.think = ("claude-opus-5-5", "high"), False
+        decision.model, decision.effort = "claude-opus-5-6", "medium"
+        decision.background, decision.think = ("claude-opus-5-6", "high"), False
         with mock.patch.object(route.settings, "get", return_value=None):
             brains.keep_in_front(decision)
         self.assertEqual(decision.background, ())
-        self.assertEqual((decision.model, decision.effort, decision.think), ("claude-opus-5-5", "medium", True))
+        self.assertEqual((decision.model, decision.effort, decision.think), ("claude-opus-5-6", "medium", True))
 
     def test_a_spoken_line_that_needs_no_planning_runs_at_medium(self):
         for tier in ("fast", "voice", "standard"):
             decision = self.decide("spoken aloud at his desk", tier=tier)
-            self.assertEqual((decision.model, decision.effort), ("claude-opus-5-5", "medium"), tier)
+            self.assertEqual((decision.model, decision.effort), ("claude-opus-5-6", "medium"), tier)
             self.assertFalse(decision.think)
 
     def test_a_plain_spoken_line_has_no_background_run(self):
@@ -285,7 +285,7 @@ class TestSpokenBrain(unittest.TestCase):
         from hub import route
 
         decision = route.Decision(subject="other", tier="deep", reason="", path=["x"], explicit=True)
-        decision.background = ("claude-opus-5-5", "high")
+        decision.background = ("claude-opus-5-6", "high")
         seen = {}
 
         async def side(conv, text, images, on_step, picked=None, on_say=None, origin="", guard=None, key=None, recap=None):
@@ -293,7 +293,7 @@ class TestSpokenBrain(unittest.TestCase):
             return brains.Turn(text="Here is the deep answer.", did="answered")
 
         deliver, recorded = self.run_deep(decision, side, locked_later=False)
-        self.assertEqual((seen["model"], seen["effort"]), ("claude-opus-5-5", "high"))
+        self.assertEqual((seen["model"], seen["effort"]), ("claude-opus-5-6", "high"))
         self.assertTrue(seen["text"].endswith("prove it"))
         self.assertEqual(deliver.await_args.args[0], "Here is the deep answer.")
         self.assertTrue(deliver.await_args.kwargs["meta"]["deep"])
@@ -303,7 +303,7 @@ class TestSpokenBrain(unittest.TestCase):
         from hub import route
 
         decision = route.Decision(subject="other", tier="deep", reason="", path=["x"], explicit=True)
-        decision.background = ("claude-opus-5-5", "high")
+        decision.background = ("claude-opus-5-6", "high")
         side = mock.AsyncMock()
         deliver, recorded = self.run_deep(decision, side, locked_later=True)
         side.assert_not_called()
@@ -329,8 +329,8 @@ class TestSpokenBrain(unittest.TestCase):
 
     def test_machine_turns_are_never_switched(self):
         decision = self.decide("spoken aloud at his desk", machine=True)
-        self.assertEqual(decision.model, "claude-opus-5-5")
+        self.assertEqual(decision.model, "claude-opus-5-6")
 
     def test_the_setting_picks_or_turns_it_off(self):
         self.assertEqual(self.decide("spoken aloud", setting="claude-sonnet-5-5|high").model, "claude-sonnet-5-5")
-        self.assertEqual(self.decide("spoken aloud", setting="off").model, "claude-opus-5-5")
+        self.assertEqual(self.decide("spoken aloud", setting="off").model, "claude-opus-5-6")

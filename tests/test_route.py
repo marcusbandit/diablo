@@ -4,7 +4,7 @@ import pytest
 
 from hub import route
 
-QUICK = THINKS = ("claude-opus-5-5", "medium")
+QUICK = THINKS = ("claude-opus-5-6", "medium")
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +96,7 @@ def test_tree_dsl_rejects_unknown_features():
 def test_explicit_phrases_win_and_skip_the_ceiling(text):
     decision = route.route(text)
     assert decision.explicit and decision.tier == "deep"
-    assert decision.model == "claude-opus-5-5" and decision.effort == "high"
+    assert decision.model == "claude-opus-5-6" and decision.effort == "high"
 
 
 def test_negated_explicit_is_not_explicit():
@@ -209,8 +209,8 @@ def test_build_work_is_handed_to_t3_with_a_heavy_worker():
     answer = jev("chat")
     answer.update(work="big_work", work_confidence=0.9)
     decision = route.route("add offline sync to anibeam", conv="h1", jev=answer)
-    assert decision.handoff == {"work": "big_work", "model": "claude-opus-5-5", "effort": "high"}
-    assert decision.tier == "standard" and decision.model == "claude-opus-5-5"
+    assert decision.handoff == {"work": "big_work", "model": "claude-opus-5-6", "effort": "high"}
+    assert decision.tier == "standard" and decision.model == "claude-opus-5-6"
 
 
 def test_small_changes_get_a_sonnet_worker():
