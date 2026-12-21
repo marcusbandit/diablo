@@ -24,9 +24,11 @@ export type MealDay = {
   /** How the day stands against each target; empty for a day without food or plainly missing some. */
   marks: Marks;
 };
+/** One day's creatine, all estimates: the powder in ml and grams, what the food held, and both together. */
+export type Creatine = { day: string; ml: number; doses: number; supplementG: number; foodG: number; totalG: number };
 export type MealHistory = {
   today: string; first: string | null; days: MealDay[]; goals: Goal[]; pace: Pace | null; average: Average | null;
-  detail: { day: string; meals: Meal[]; focus: Focus | null } | null;
+  detail: { day: string; meals: Meal[]; focus: Focus | null; creatine: Creatine | null } | null;
 };
 
 type Loose = Record<string, unknown>;
@@ -59,6 +61,12 @@ function readDay(v: unknown): MealDay | null {
   };
 }
 
+function readCreatine(v: unknown): Creatine | null {
+  const o = obj(v);
+  if (!o || !isDay(o.day)) return null;
+  return { day: o.day, ml: num(o.ml) ?? 0, doses: num(o.doses) ?? 0, supplementG: num(o.supplement_g) ?? 0, foodG: num(o.food_g) ?? 0, totalG: num(o.total_g) ?? 0 };
+}
+
 export function readMealHistory(v: unknown): MealHistory | null {
   const o = obj(v);
   if (!o || !isDay(o.today) || !Array.isArray(o.days)) return null;
@@ -70,7 +78,7 @@ export function readMealHistory(v: unknown): MealHistory | null {
     goals: readGoals(o.goals),
     pace: readPace(o.pace),
     average: readAverage(o.average),
-    detail: detail && isDay(detail.day) ? { day: detail.day, meals: readMealList(detail.meals), focus: readFocus(detail.focus) } : null,
+    detail: detail && isDay(detail.day) ? { day: detail.day, meals: readMealList(detail.meals), focus: readFocus(detail.focus), creatine: readCreatine(detail.creatine) } : null,
   };
 }
 

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { Average, Pace } from "../goals";
-import { gapIn, type MealDay, type MealHistory } from "../mealdays";
+import { type Creatine, gapIn, type MealDay, type MealHistory } from "../mealdays";
 import { dateOf, dayTitle, daysIn, type Range, shortDate, type Span, weekdayShort } from "../periods";
 import { S } from "../strings";
 import { color, energy, font, space, type } from "../tokens";
@@ -71,6 +71,22 @@ function EnergyLine({ eaten, burned, open }: { eaten: number; burned: number | n
       </View>
       {burned !== null ? <View style={{ position: "absolute", left: pct(burned), marginLeft: burned >= top ? -2 : -1, width: 2, top: 0, bottom: 0, borderRadius: 1, backgroundColor: color.text }} /> : null}
     </View>
+  );
+}
+
+/** The day's creatine: the powder with its ml, what the food held and the total, all estimates. Nothing to show draws nothing. */
+export function DayCreatine({ c }: { c: Creatine | null }) {
+  const K = T.creatine;
+  if (!c || (!c.ml && !c.foodG)) return null;
+  const grams = (g: number) => `${K.about} ${tenth(g)} g`;
+  return (
+    <Card title={K.title} right={<Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>{K.estimated}</Text>}>
+      <View style={{ flexDirection: "row", gap: space(3) }}>
+        <Column mark={null} name={c.ml ? `${K.powder}, ${tenth(c.ml)} ${K.ml}` : K.powder} value={grams(c.supplementG)} quiet={!c.ml} />
+        <Column mark={null} name={K.food} value={grams(c.foodG)} quiet={!c.foodG} />
+        <Column mark={null} name={K.total} value={grams(c.totalG)} />
+      </View>
+    </Card>
   );
 }
 

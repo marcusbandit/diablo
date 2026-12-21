@@ -1,4 +1,8 @@
 {
+  "0.82.0": [
+    "Meals shows the day's creatine: powder, food and total",
+    "Creatine is counted in ml and estimated grams"
+  ],
   "0.81.0": [
     "A speaker button on the voice page: loudspeaker or earpiece",
     "His voice starts on the loudspeaker, headphones win"

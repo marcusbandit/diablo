@@ -43,7 +43,7 @@ import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
 import { Cross, Picture, Plus } from "../src/ui/Icon";
 import { DayGoals, FocusLine, GapLine, PeriodGoals } from "../src/ui/Goals";
 import { BodySheet, GoalSheet } from "../src/ui/GoalSheet";
-import { count, DayEnergy, EnergyTrend, FatLoss } from "../src/ui/MealCharts";
+import { count, DayCreatine, DayEnergy, EnergyTrend, FatLoss } from "../src/ui/MealCharts";
 import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
 import { Button, Sheet } from "../src/ui/Sheet";
 import { useStored } from "../src/ui/Stored";
@@ -92,6 +92,7 @@ async function readSets() {
   return history && setsByGroup(history.days);
 }
 
+const hasNutrients = (n: Amounts | null) => !!n && Object.keys(n).some((k) => k !== "creatine_g");
 const label = (k: Key) => T.nutrients[k] ?? k;
 const clock = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -139,7 +140,7 @@ function MealRow({ m, last, onPress, onReestimate, busy }: { m: Meal; last: bool
           {m.kcal !== null ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}> kcal</Text> : null}
         </Text>
       </Pressable>
-      {(!m.nutrients && !m.app) || m.partial ? (
+      {(!hasNutrients(m.nutrients) && !m.app) || m.partial ? (
         <View style={{ paddingLeft: 44 + space(3) }}>
           {busy ? <Text style={{ color: color.dim, fontFamily: font.regular, ...type.sub }}>{T.estimating}</Text> : <Chip label={T.reestimate} onPress={onReestimate} />}
         </View>
@@ -500,6 +501,7 @@ export default function MealsRoom() {
     right = (
       <>
         {shown ? <DayEnergy d={shown} /> : null}
+        {data.detail?.day === at.day ? <DayCreatine c={data.detail.creatine} /> : null}
         {wide && !logged ? null : list}
         {pace}
         {wide ? null : other}
