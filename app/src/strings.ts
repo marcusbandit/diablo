@@ -202,7 +202,7 @@ export const S = {
       vitamin_c_mg: "Vitamin C",
       creatine_g: "Creatine",
     } as Record<string, string>,
-    creatine: { title: "Creatine", powder: "Powder", food: "Food", total: "Total", about: "about", ml: "ml", estimated: "Estimated" },
+    creatine: { title: "Creatine", powder: "Powder", food: "Food", total: "Total", about: "about", ml: "ml" },
     placeholder: "What you ate",
     log: "Log",
     library: "Choose a photo",

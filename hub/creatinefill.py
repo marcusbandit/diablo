@@ -13,6 +13,7 @@ nutrient, per food and in the entry's sum. An entry that has it already is skipp
 
 import datetime as dt
 import logging
+import subprocess
 
 from . import checkins, creatine, db, mailbox
 from .modules import meals
@@ -38,10 +39,10 @@ FOOD_SCHEMA = {
 
 
 def ticked_days():
-    """The days the tick log ends on yes: the newest yes or withdrawn answer of a day decides."""
+    """The days the tick log ends on yes: the newest yes, no or withdrawn answer of a day decides."""
     last = {}
     for entry in sorted(checkins.creatine_log(days=100000), key=lambda e: e.get("at") or 0):
-        if entry.get("answer") in ("yes", "withdrawn") and isinstance(entry.get("day"), str):
+        if entry.get("answer") in ("yes", "no", "withdrawn") and isinstance(entry.get("day"), str):
             last[entry["day"]] = entry["answer"]
     return {day for day, answer in last.items() if answer == "yes"}
 
@@ -70,7 +71,7 @@ def doses(until, recent, recent_doses, earlier_doses, apply=False):
     what it did: the days that got recent_doses, the days that got earlier_doses, and the days that had doses
     already. Nothing is written unless apply."""
     days = creatine_days(until)
-    newest = days[len(days) - recent:] if recent > 0 else []
+    newest = days[max(len(days) - recent, 0):] if recent > 0 else []
     have = {d["day"] for d in db.creatine_doses()}
     out = {"recent": [], "earlier": [], "had": [d for d in days if d in have], "applied": bool(apply)}
     for day in days:
@@ -87,7 +88,7 @@ def doses(until, recent, recent_doses, earlier_doses, apply=False):
 
 def entry_line(meal):
     foods = ", ".join(f"{f['name']} {f['grams']} g" if f.get("grams") else f["name"] for f in meal["items"])
-    return f"{meal['id']}: {meal['what']}; foods: {foods}" if foods else f"{meal['id']}: {meal['what']} ({meal['text']})"
+    return f"{meal['id']}: {meal['what']}; foods: {foods}" if foods else f"{meal['id']}: {meal['what']} ({meal['text'] or meal['what']})"
 
 
 def waiting():
@@ -100,8 +101,12 @@ def has_creatine(meal):
 
 def read(batch):
     """The model's creatine_g list for each entry of a batch, by id; an entry whose list does not match its foods is left out."""
-    out = mailbox.think(FOOD_SYSTEM, "\n".join(entry_line(m) for m in batch), FOOD_SCHEMA, meals.MODEL, meals.EFFORT,
-                        timeout=meals.ESTIMATE_TIMEOUT)
+    try:
+        out = mailbox.think(FOOD_SYSTEM, "\n".join(entry_line(m) for m in batch), FOOD_SCHEMA, meals.MODEL, meals.EFFORT,
+                            timeout=meals.ESTIMATE_TIMEOUT)
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        log.exception("the creatine of %s entries could not be read", len(batch))
+        return {}
     got = {}
     for entry in (out or {}).get("entries") or ():
         if isinstance(entry, dict) and isinstance(entry.get("creatine_g"), list):
@@ -112,7 +117,7 @@ def read(batch):
         want = len(meal["items"]) or 1
         if found is None or len(found) != want:
             continue
-        values = [meals._amount(v) for v in found]
+        values = [meals._amount(v, 2) for v in found]
         if None not in values:
             result[meal["id"]] = values
     return result

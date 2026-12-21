@@ -202,7 +202,7 @@ ESTIMATE_SCHEMA = {
         "kind": {"type": "string", "enum": list(KINDS)},
         "creatine_ml": {"type": "number"},
     },
-    "required": ["kcal", "items", "minutes_ago", "what", "kind", "creatine_ml"],
+    "required": ["kcal", "items", "minutes_ago", "what", "kind"],
 }
 
 SORT_SCHEMA = {
@@ -388,14 +388,18 @@ def _int(value, low, high):
     return number if low <= number <= high else None
 
 
-def _amount(value):
+def _amount(value, places=1):
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return None
     if number != number or not 0 <= number <= MAX_AMOUNT:
         return None
-    return round(number, 1)
+    return round(number, places)
+
+
+def _places(key):
+    return 2 if key == "creatine_g" else 1
 
 
 def amounts(source):
@@ -404,7 +408,7 @@ def amounts(source):
         return None
     out = {}
     for key in KEYS:
-        value = _amount(source.get(key))
+        value = _amount(source.get(key), _places(key))
         if value is not None:
             out[key] = value
     return out or None
@@ -440,7 +444,7 @@ def sum_amounts(rows):
         seen = True
         for key in KEYS:
             if key in found:
-                total[key] = round(total.get(key, 0) + found[key], 1)
+                total[key] = round(total.get(key, 0) + found[key], _places(key))
     return total if seen else None
 
 
@@ -457,7 +461,7 @@ def scale(food, grams):
     out = {"name": food["name"], "grams": grams,
            "kcal": None if food.get("kcal") is None else min(round(food["kcal"] * factor), MAX_KCAL)}
     if food.get("n"):
-        out["n"] = {k: round(min(v * factor, MAX_AMOUNT), 1) for k, v in food["n"].items()}
+        out["n"] = {k: round(min(v * factor, MAX_AMOUNT), _places(k)) for k, v in food["n"].items()}
     if food.get("confidence"):
         out["confidence"] = food["confidence"]
     return out
@@ -601,9 +605,9 @@ def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None
 
 def note_creatine(meal_id, ts, text, guess=None):
     """The creatine doses in ml a logged text holds. The words are read first; the estimate's reading counts only
-    when the text names creatine. A text with no amount leaves the meal's doses as they were."""
+    when the text names creatine and gives an amount or a scoop. A text with no amount leaves the meal's doses as they were."""
     doses = creatine.parse(text)
-    if not doses and guess and guess.get("creatine_ml") and creatine.CREATINE.search(text):
+    if not doses and guess and guess.get("creatine_ml") and creatine.CREATINE.search(text) and creatine.AMOUNT_HINT.search(text):
         doses = [guess["creatine_ml"]]
     return creatine.note_meal(meal_id, ts, doses)
 

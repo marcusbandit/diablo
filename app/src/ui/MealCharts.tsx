@@ -80,7 +80,7 @@ export function DayCreatine({ c }: { c: Creatine | null }) {
   if (!c || (!c.ml && !c.foodG)) return null;
   const grams = (g: number) => `${K.about} ${tenth(g)} g`;
   return (
-    <Card title={K.title} right={<Text style={{ color: color.sub, fontFamily: font.regular, ...type.sub }}>{K.estimated}</Text>}>
+    <Card title={K.title}>
       <View style={{ flexDirection: "row", gap: space(3) }}>
         <Column mark={null} name={c.ml ? `${K.powder}, ${tenth(c.ml)} ${K.ml}` : K.powder} value={grams(c.supplementG)} quiet={!c.ml} />
         <Column mark={null} name={K.food} value={grams(c.foodG)} quiet={!c.foodG} />

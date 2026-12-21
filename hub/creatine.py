@@ -18,16 +18,16 @@ DENSITY_DEFAULT = 0.6
 MAX_DOSE_ML = 40
 MAX_DOSES = 12
 
-NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-                "en": 1, "et": 1, "to": 2, "tre": 3, "fire": 4, "fem": 5}
+NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 AMOUNT = r"(?P<amt>(?P<n>\d+(?:[.,]\d+)?)\s*ml\b)"
 COUNT = r"(?:(?P<before>\d+|" + "|".join(NUMBER_WORDS) + r")(?:\s*(?:x|×)\s*|\s+times\s+|\s+(?:level\s+|flad\s+)?))?"
 AFTER = (r"(?:\s*(?:x|×)\s*(?P<times>\d+)\b|(?:\s+(?:of\s+)?(?:creatine|kreatin))?"
          r"\s+(?P<twice>twice|two times|three times|2 times|3 times|to gange)\b)?")
 DOSE = re.compile(r"(?<![\w.,])" + COUNT + AMOUNT + AFTER, re.IGNORECASE)
+AMOUNT_HINT = re.compile(r"\d|\bml\b|scoop|skefuld", re.IGNORECASE)
 CREATINE = re.compile(r"\b(?:creatine|kreatin)\b", re.IGNORECASE)
 SCOOP = re.compile(r"\s*(?:level\s+|flad\s+)?(?:scoops?|skefulde?r?|skeer?)\b", re.IGNORECASE)
-NEAR = 3
+FILLER = {"of", "is", "was", "about", "around", "approx", "x"}
 LIQUID = re.compile(r"\s*(?:of\s+)?(?:water|milk|juice|coffee|latte|tea|vand|mælk|kaffe|matcha|smoothie|shake|oat)", re.IGNORECASE)
 
 
@@ -56,10 +56,17 @@ def times_of(found):
     return 1
 
 
+def plain(between, stops=False):
+    """Whether only a filler word, or punctuation unless stops is set, stands between an amount and creatine."""
+    if stops and re.search(r"[,;:.]", between):
+        return False
+    return all(word.lower() in FILLER for word in re.findall(r"[^\W\d_]+", between))
+
+
 def parse(text):
     """The doses of creatine in ml a line says he took, one number per scoop taken, or [] when it gives no amount
-    next to creatine. An amount counts when creatine or a scoop is named right beside it, so a 200 ml latte
-    next to "creatine" is not a dose; "two 5 ml scoops" is two doses of 5 and "creatine 6.5 ml" one of 6.5."""
+    next to creatine. An amount counts when a scoop follows it or creatine stands right beside it, so a 30 ml
+    espresso in the same line is not a dose; "two 5 ml scoops" is two doses of 5 and "creatine 6.5 ml" one of 6.5."""
     text = str(text or "")
     if not CREATINE.search(text):
         return []
@@ -72,8 +79,8 @@ def parse(text):
             continue
         start, end = found.span("amt")
         scoop = SCOOP.match(text[end:end + 40])
-        near_before = any(0 <= start - stop <= 30 and len(text[stop:start].split()) <= NEAR for _, stop in named)
-        near_after = any(0 <= first - end <= 30 and len(text[end:first].split()) <= NEAR for first, _ in named)
+        near_before = any(0 <= start - stop <= 30 and plain(text[stop:start]) for _, stop in named)
+        near_after = any(0 <= first - end <= 30 and plain(text[end:first], stops=True) for first, _ in named)
         if not (scoop or near_before or near_after) or (not scoop and LIQUID.match(text[end:])):
             continue
         doses.extend([ml] * times)

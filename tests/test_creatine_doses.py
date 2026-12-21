@@ -54,6 +54,9 @@ class ParseCase(unittest.TestCase):
         self.assertEqual(creatine.parse("creatine in 30 ml water"), [])
         self.assertEqual(creatine.parse("coffee 250 ml and creatine 5 ml"), [5.0])
         self.assertEqual(creatine.parse("matcha latte with 7 g creatine"), [])
+        self.assertEqual(creatine.parse("espresso 30 ml and creatine 5 ml"), [5.0])
+        self.assertEqual(creatine.parse("creatine 5 ml with 30 ml of lemon juice"), [5.0])
+        self.assertEqual(creatine.parse("a shot to 30 ml, creatine 5 ml"), [5.0])
 
     def test_no_creatine_no_dose(self):
         self.assertEqual(creatine.parse("two 5 ml scoops of protein"), [])
@@ -88,8 +91,13 @@ class DoseCase(Base):
 
     def test_the_estimate_reads_the_ml_when_the_words_do_not(self):
         self.thought.return_value = guess(creatine_ml=6.5)
-        meal = self.log("my usual scoop of creatine", 8)
+        meal = self.log("creatine, one scoop of 6.5 millilitres", 8)
         self.assertEqual(creatine.meal_doses(meal["id"]), [6.5])
+
+    def test_a_bare_creatine_log_gets_no_dose_from_a_guess(self):
+        self.thought.return_value = guess(creatine_ml=5)
+        meal = self.log("creatine", 8)
+        self.assertEqual(creatine.meal_doses(meal["id"]), [])
 
     def test_the_estimate_alone_makes_no_dose_without_the_word_creatine(self):
         self.thought.return_value = guess(creatine_ml=6.5)
@@ -171,8 +179,9 @@ class StatusCase(Base):
             self.food(300, "steak", 100, 0.3), self.food(200, "chicken", 100, 0.23)])
         meal = self.log("steak and chicken", 12)
         self.assertEqual(meal["items"][0]["n"]["creatine_g"], 0.3)
-        self.assertEqual(meal["nutrients"]["creatine_g"], 0.5)
-        self.assertEqual(meals.today_sums(at(13))["nutrients"]["creatine_g"], 0.5)
+        self.assertEqual(meal["items"][1]["n"]["creatine_g"], 0.23)
+        self.assertEqual(meal["nutrients"]["creatine_g"], 0.53)
+        self.assertEqual(meals.today_sums(at(13))["nutrients"]["creatine_g"], 0.53)
         self.assertNotIn("creatine_g", meals.targets())
 
     def test_the_room_and_the_day_detail_carry_the_creatine(self):
@@ -220,6 +229,17 @@ class FillCase(Base):
         self.assertEqual(creatine.summary("2026-03-01")["backfilled"], 2)
         for day in ("2026-03-03", "2026-03-07", "2026-03-09", "2026-03-10"):
             self.assertEqual(creatine.summary(day)["ml"], 0, day)
+
+    def test_fewer_creatine_days_than_the_recent_count_all_get_the_recent_dose(self):
+        self.tick_log(self.yes("2026-03-01"), self.yes("2026-03-02"))
+        done = creatinefill.doses("2026-03-09", 5, (6.5,), (5, 5), apply=True)
+        self.assertEqual((done["recent"], done["earlier"]), (["2026-03-01", "2026-03-02"], []))
+
+    def test_a_failed_batch_is_counted_as_missed_and_the_run_goes_on(self):
+        db.add_meal(at(12), "steak", 400, {"items": [{"name": "Steak", "grams": 200}]}, "diablo")
+        self.thought.side_effect = RuntimeError("claude failed")
+        done = creatinefill.food(apply=True)
+        self.assertEqual((done["read"], done["missed"]), (0, 1))
 
     def test_a_second_run_changes_nothing(self):
         self.tick_log(self.yes("2026-03-01"), self.yes("2026-03-02"))
