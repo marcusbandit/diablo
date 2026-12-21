@@ -320,8 +320,8 @@ def still_open(client_id, path=None):
     return next((found for found in open_ones(path=path) if found["client_id"] == client_id), None)
 
 
-def arrive(client_id, said, now=None, path=None, at_home=False):
-    """A due reminder from the reminder service. Its ledger entry and question, made once per client id:
+def arrive(client_id, said, now=None, path=None, at_home=False, late=False):
+    """late: the service says its moment has passed, and said is the question it leaves. A due reminder from the reminder service. Its ledger entry and question, made once per client id:
     a retry or a restart gets the same ones back. None for a notify that is not a due reminder, the word
     about a task that came too late to run among them."""
     from . import questions
@@ -341,8 +341,8 @@ def arrive(client_id, said, now=None, path=None, at_home=False):
     repeats = str(row.get("repeats") or "once") != "once"
     kept_as = {"client_id": str(client_id), "reminder": reminder_id, "due": due, "text": text, "said": str(said or ""), "at": now,
                **({"repeats": True} if repeats else {}), **({"home_only": True} if at_home else {})}
-    if moments.over(text, due, now, ZONE):
-        return arrive_late(kept_as, now, path)
+    if late or moments.over(text, due, now, ZONE):
+        return arrive_late(kept_as, now, path, asks=late and not row)
     asked = questions.ask(f"{CONV}-{reminder_id}-{due}", {
         "header": LINES["header"], "question": moments.lasting(text, due, ZONE)[:300], "allow_text": True, "harmless": True,
         "options": [{"label": label} for label in LABELS], "recommended": None,
@@ -365,11 +365,15 @@ def arrive(client_id, said, now=None, path=None, at_home=False):
     return out
 
 
-def arrive_late(made, now, path=None):
+def arrive_late(made, now, path=None, asks=False):
     """One whose moment passed before it got here, the Pi down or the reminder held: noted, with nothing to show,
-    say or ping but the question it may leave."""
+    say or ping but the question it may leave. asks: the reminder could not be read, so what the service sent is
+    that question."""
     made = {**made, "question": "", "state": "settled", "answer": PASSED, "why": PASSED_WHY,
             **after_words(made["text"], made["due"], now, made.get("repeats"), path)}
+    if asks:
+        start = now + moments.SETTLE_S
+        made["follow"] = {"text": made["text"], "from": start, "until": start + FOLLOW_KEEP_S}
 
     def kept(state):
         prune(state, now)
@@ -1147,7 +1151,7 @@ def answer(question, now=None, path=None, again=None):
         settle_creatine(found["text"], now, float(found.get("at") or now))
     elif picked == SNOOZE:
         minutes = int(minutes or SNOOZE_DEFAULT_MIN)
-        words_then = moments.now_words(found["text"], moment_of(found), now + minutes * 60, ZONE)
+        words_then = moments.now_words(found["text"], moment_of(found), now + minutes * 60, ZONE, anew=True)
         made, said = (again or set_again)(words_then, minutes, **({"home_only": True} if home_only(found) else {}))
         if made is None and said.startswith("not set"):
             logger.warning("reminder %s could not be snoozed: %s", found.get("reminder"), said)

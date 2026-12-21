@@ -1,6 +1,7 @@
 """A reminder whose moment has passed by the time it can go out: the Pi was off, or the hub was."""
 
 from datetime import timedelta
+from unittest import mock
 
 from diablo_reminders import scheduler, telegram, voice
 from diablo_reminders.telegram import HubDown
@@ -64,6 +65,12 @@ class AfterAnOutage(Base):
         found = Metas()
         scheduler.tick(self.store, found, SUNDAY_UTC + timedelta(hours=8))
         self.assertTrue(found.sent[0][1]["passed"])
+
+    def test_the_request_to_the_hub_says_so(self):
+        with mock.patch.object(telegram, "post_hub", return_value={"ok": True, "id": None}) as post:
+            telegram.HubSender().send("How was the meeting?", {"client_id": "task-1-2-3", "passed": True})
+            telegram.HubSender().send("Water the plants.", {"client_id": "task-1-2-4"})
+        self.assertEqual([call.args[1].get("passed") for call in post.call_args_list], [True, None])
 
     def test_on_time_the_words_are_his(self):
         row = {"text": MEETING, "due_local": SUNDAY.strftime("%Y-%m-%dT%H:%M"), "due_at": SUNDAY_UTC.timestamp(), "reminder_id": 1}

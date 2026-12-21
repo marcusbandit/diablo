@@ -830,6 +830,16 @@ class ServerCase(Base):
         self.assertEqual(self.entry(client)["follow"]["text"], "How was the meeting with Alex?")
         self.assertIn("skipped", self.late(8 * 60, "Meeting with Alex, in 30 minutes. Have your notes ready.")[1])
 
+    def test_the_services_question_is_never_a_live_reminder(self):
+        self.row = {}
+        client = f"remind-task-31-{int(NOON) - 8 * 3600}-{int(NOON)}"
+        reply = self.client.post("/v1/notify", headers=HEADERS, json={
+            "text": "How was the meeting with Alex?", "kind": "reminder", "client_id": client, "passed": True}).json()
+        self.assertIn("skipped", reply)
+        self.assertEqual((self.lines(), self.sends), ([], []))
+        self.assertEqual(self.entry(client)["follow"]["text"], "How was the meeting with Alex?")
+        self.assertFalse(self.entry(client)["question"])
+
     def test_after_an_outage_one_still_ahead_counts_from_now(self):
         _, reply = self.late(20, "Meeting with Alex, in 2 hours.")
         self.assertIn("in an hour and 40 minutes", db.get_message(reply["id"])["text"])

@@ -73,9 +73,13 @@ UP = r"(?:get(?:ting)?\s+(?:yourself\s+)?(?:up|out\s+of\s+bed)|wak(?:e|ing)(?:\s
 UP_RE = re.compile(rf"(?:^|\btime\s+to\s+|\bto\s+|[.!,]\s*){UP}\b|\bout\s+of\s+bed\b", re.I)
 SLEEP_RE = re.compile(r"\blights?[\s-]*(?:out|off)\b|\bbed\s?time\b|\b(?:go|get|head|off|time|ready)\s+(?:to|for|into)\s+(?:bed|sleep)\b"
                       r"|\binto\s+bed\b|\bbed\s+by\b|\bwind(?:ing)?\s+down\b", re.I)
-PREP_RE = re.compile(r"\bget(?:ting)?\s+(?:\w+\s+)?ready\b|\bget(?:ting)?\s+dressed\b|\bhead(?:ing)?\s+(?:out|off)\b|\bset(?:ting)?\s+off\b"
+PREP_RE = re.compile(r"\bget(?:ting)?\s+(?:yourself\s+)?ready\b|\bget(?:ting)?\s+dressed\b|\bhead(?:ing)?\s+(?:out|off)\b|\bset(?:ting)?\s+off\b"
                      r"|\btime\s+to\s+(?:leave|head)\b|\bleave\s+(?:right\s+)?now\b|\bon\s+your\s+way\b|\bany\s+minute\b"
                      r"|\babout\s+to\s+(?:start|begin|leave)\b|\b(?:starts?|starting|begins?|leaves?|leaving)\s+(?:right\s+)?(?:now|soon|shortly)\b", re.I)
+ASIDE_RE = re.compile(r"\b(?:before|after|when|once|while|until|till|if|so|since|unless|without|about|alarm)\b", re.I)
+HAPPENS_RE = re.compile(r"\b(?:starts?|begins?|leaves?|departs?|arrives?|opens?|closes?|bus|train|flight|plane|ferry|film|movie|show|game|"
+                        r"match|stream|guests?|meet|be\s+(?:at|in|on|there|home|ready))\b", re.I)
+AT_RE = re.compile(r",?\s*\bat\s+$", re.I)
 GREETING_RE = re.compile(r"^\s*good\s+(?P<part>morning|afternoon|evening)\b(?:,?\s+(?:sir|\w+))?\s*[.,!]\s*", re.I)
 UP_AND_RE = re.compile(rf"^\s*(?:it(?:['’]s|\s+is)\s+)?(?:time\s+to\s+)?{UP}(?:\s+now)?\s*,?\s+(?:and|then)\s+(?:then\s+)?(?=\w)", re.I)
 ERRAND_RE = re.compile(r"(?:[.!?,]\s+|\b(?:and|then)\s+)(?:(?:and|then)\s+)*(?=(?:call|ring|phone|text|e-?mail|mail|message|write|send|pick\s+up|buy|order|pay|"
@@ -204,8 +208,8 @@ def clock_at(found, day, due, zone):
         half = (found["ap"] or found["ap2"] or "").lower()
         if half:
             hours = [hour % 12 + (12 if half == "p" else 0)]
-        elif found["h3"] and 1 <= hour <= 12 and not found["m3"]:
-            hours = [hour, hour + 12]
+        elif 1 <= hour <= 12 and not (found["h"] or found["h3"]).startswith("0"):
+            hours = [hour, hour % 12 + 12]
         else:
             hours = [hour]
     if day:
@@ -214,7 +218,8 @@ def clock_at(found, day, due, zone):
     near = [wall(base + dt.timedelta(days=shift), hour, minute, zone) for shift in (-1, 0, 1) for hour in hours]
     ahead = [at for at in near if at >= due - 60]
     behind = [at for at in near if due - PAST_S <= at < due - 60]
-    return max(behind) if behind and len(hours) == 1 else min(ahead) if ahead else None
+    bare = bool(found["h3"]) and not found["m3"]
+    return max(behind) if behind and not bare else min(ahead) if ahead else None
 
 
 def spots(text, due, zone):
@@ -239,10 +244,10 @@ def spots(text, due, zone):
                            "kind": "now" if IT_IS_RE.search(before) else "clock", "opens": bool(OPEN_START_RE.search(before)), "shut": False})
         clocks = [c for c in clocks if c["at"] is not None and (c["shut"] or not c["opens"])]
         out += clocks
-        for kind, pattern in (("in", IN_RE), ("until", UNTIL_RE), ("have", HAVE_RE)):
+        for kind, pattern in (("in", IN_RE), ("have", HAVE_RE), ("until", UNTIL_RE)):
             for found in pattern.finditer(sentence):
                 left = seconds(found["span"])
-                if left is None or any(s["from"] <= start + found.start("span") < s["to"] for s in out if s["kind"] in ("in", "have")):
+                if left is None or any(s["from"] <= start + found.start("span") < s["to"] for s in out if s["kind"] in ("in", "until", "have")):
                     continue
                 out.append({"from": start + found.start("span"), "to": start + found.end("span"), "at": due + left, "end": due + left,
                             "sentence": (start, end), "kind": kind})
@@ -265,26 +270,56 @@ def errand(text):
     return rest[lead.end():].strip() if lead else ""
 
 
+def is_about(pattern, text):
+    """Whether a reminder itself asks for this, not a side remark such as "before you go to bed"."""
+    for start, end in sentences(text):
+        found = pattern.search(text[start:end])
+        if found and not ASIDE_RE.search(text[start:start + found.start()]):
+            return True
+    return False
+
+
+def later_part(text, due, zone):
+    """(the second thing a reminder asks, when the first is over) when that one has a later deadline of its own
+    ("Dentist at 14:00, and pick up the parcel before 18:00"), else None."""
+    for found in ERRAND_RE.finditer(text):
+        head, tail = text[:found.start()].strip(" ,"), text[found.end():].strip()
+        first, last = words_end(head, due, zone), words_end(tail, due, zone)
+        if first and last and last > first:
+            return tail, first
+    return None
+
+
 def stale_at(text, due, zone):
     """When the words are no longer true, or None for a reminder that names no moment."""
     text, due = squeeze(text), float(due)
     rest = errand(text)
     if rest:
         return stale_at(rest, due, zone)
+    later = later_part(text, due, zone)
+    return stale_at(later[0], due, zone) if later else words_end(text, due, zone)
+
+
+def own_hour(text, spot, due):
+    """A chore that names the hour it comes at ("Take your medicine at 08:00"): that hour is no deadline."""
+    start, end = spot["sentence"]
+    return (spot["kind"] == "clock" and not spot["shut"] and abs(spot["at"] - due) <= SAME_S and bool(AT_RE.search(text[start:spot["from"]]))
+            and not event_in(text, spot["sentence"]) and not HAPPENS_RE.search(text[start:end]) and not is_about(PREP_RE, text))
+
+
+def words_end(text, due, zone):
     found = spots(text, due, zone)
     ends, near = [], False
     for spot in found:
-        if spot["kind"] == "now":
-            near = True
+        if spot["kind"] == "now" or own_hour(text, spot, due):
             continue
         event = bool(event_in(text, spot["sentence"]))
         last = spot["at"] if event else spot["end"]
-        if last > due + 60:
+        if last > due:
             ends.append(last)
         elif event or last >= due - 60:
             near = True
-    rising = bool(UP_RE.search(text) or SLEEP_RE.search(text))
-    if rising or (not ends and (near or PREP_RE.search(text))):
+    if is_about(UP_RE, text) or is_about(SLEEP_RE, text) or (not ends and (near or is_about(PREP_RE, text))):
         ends.append(due + WINDOW_S)
     came = local(due, zone)
     base = came.date() - dt.timedelta(days=1) if came.hour < NIGHT_END else came.date()
@@ -318,14 +353,26 @@ def capital(text):
     return text[:1].upper() + text[1:]
 
 
-def now_words(text, due, now, zone):
-    """The words as they hold now. The same words back while the reminder is fresh."""
+def now_words(text, due, now, zone, anew=False):
+    """The words as they hold now. The same words back while the reminder is fresh. anew is for a snooze, a new
+    reminder at that moment: it still asks all it asked, and its "now" is true again."""
     whole, due, now = str(text or "").strip(), float(due), float(now)
     if now - due < DRIFT_S:
         return whole
-    text = squeeze(whole)
+    text, cut = squeeze(whole), False
+    if not anew:
+        later = later_part(text, due, zone)
+        if errand(text) and now - due >= WINDOW_S:
+            text, cut = errand(text), True
+        elif later and now >= later[1]:
+            text, cut = later[0], True
     changes = []
     for spot in spots(text, due, zone):
+        if own_hour(text, spot, due):
+            if now - due >= WINDOW_S or anew:
+                lead = AT_RE.search(text[:spot["from"]])
+                changes.append((lead.start(), spot["to"], ""))
+            continue
         old = text[spot["from"]:spot["to"]]
         left = spot["at"] - now
         if spot["kind"] == "now":
@@ -350,13 +397,12 @@ def now_words(text, due, now, zone):
         hour = local(now, zone).hour
         if greeting["part"].lower() != ("morning" if 4 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"):
             text = capital(text[greeting.end():]) or text
-    if now - due >= WINDOW_S:
-        text = errand(text) or text
+    if now - due >= WINDOW_S and not anew:
         text = NOW_RE.sub("", text)
     if text == squeeze(whole):
         return whole
     text = tidy(text)
-    return capital(text) if whole[:1].isupper() and not errand(squeeze(whole)) else text
+    return capital(text) if whole[:1].isupper() and not cut else text
 
 
 def lasting(text, due, zone):
@@ -438,7 +484,7 @@ def follow_up(text, due, zone):
         event = event_in(text, spot["sentence"])
         if event and not (doing and doing[0] <= event[0] + 4 and event[0] <= doing[1]):
             return f"How was {event[1]}?", max(spot["at"] + SETTLE_S, spot["end"], end)
-    if not doing or not timed or UP_RE.search(text) or SLEEP_RE.search(text):
+    if not doing or not timed or is_about(UP_RE, text) or is_about(SLEEP_RE, text):
         return None
     _, _, verb, what = doing
     if verb in ("go to", "get to"):

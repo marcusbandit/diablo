@@ -72,6 +72,33 @@ class StaleCase(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(stale(text, at(21, 12)))
 
+    def test_what_is_only_said_beside_the_task_ends_nothing(self):
+        for text in ("Wash the sheets before you go to bed.", "Set an alarm to get up early.", "Get the slides ready for the talk.",
+                     "Read about waking up without coffee."):
+            with self.subTest(text=text):
+                self.assertIsNone(stale(text, at(21, 15)))
+
+    def test_a_chore_at_the_hour_it_names_stays_and_loses_the_hour(self):
+        for hour, minute in ((8, 0), (7, 55)):
+            due = at(21, hour, minute)
+            self.assertIsNone(stale("Take your medicine at 08:00.", due))
+            self.assertEqual(moments.now_words("Take your medicine at 08:00.", due, at(21, 11), ZONE), "Take your medicine.")
+        for text in ("The bus leaves at 08:00.", "Meet Alex at 08:00.", "Be at the station at 08:00.", "Meeting with Alex at 08:00."):
+            with self.subTest(text=text):
+                self.assertIsNotNone(stale(text, at(21, 8)))
+
+    def test_a_second_deadline_outlives_the_first(self):
+        text = "Dentist at 14:00, and pick up the parcel before 18:00."
+        self.assertEqual(stale(text, at(21, 13)), "21 18:00")
+        self.assertEqual(moments.now_words(text, at(21, 13), at(21, 13, 30), ZONE), text)
+        self.assertEqual(moments.now_words(text, at(21, 13), at(21, 15), ZONE), "pick up the parcel before 18:00.")
+
+    def test_a_twelve_hour_time_is_the_next_one(self):
+        for text, due, end in (("Meeting with Alex at 2:30.", at(21, 14), "21 14:30"), ("Lights out at 1:30.", at(21, 1), "21 01:30"),
+                               ("Meeting with Alex at 02:30.", at(21, 14), "22 02:30"), ("Meeting with Alex at 9:00.", at(21, 9, 10), "21 09:40")):
+            with self.subTest(text=text):
+                self.assertEqual(stale(text, due), end)
+
     def test_its_own_words_are_never_over_the_moment_it_comes(self):
         for text in (MEETING, "It's 12:30, time to get up.", "Leave now.", "Meeting at 12:31."):
             self.assertFalse(moments.over(text, at(21, 12, 30), at(21, 12, 34), ZONE), text)
@@ -103,6 +130,8 @@ class WordsCase(unittest.TestCase):
                  ("Half an hour until the doors open.", 40, "20 minutes until the doors open."),
                  ("The call is at 14:00, so you have an hour and a half.", 60, "The call is at 14:00, so you have an hour."),
                  ("It's 12:30, time to get up.", 40, "It's 12:40, time to get up."),
+                 ("You have 30 minutes until the meeting.", 55, "You have 5 minutes until the meeting."),
+                 ("You have an hour left to finish the report.", 50, "You have 40 minutes left to finish the report."),
                  ("The exam starts in 3 hours.", 50, "The exam starts in 2 hours and 40 minutes."))
         for text, minute, now in cases:
             with self.subTest(text=text):
@@ -115,6 +144,10 @@ class WordsCase(unittest.TestCase):
         self.assertEqual(self.words("It's 9:00, time to get up. Open the curtains, then text Alex about the trip.", at(21, 9), at(21, 10)),
                          "text Alex about the trip.")
         self.assertEqual(self.words("Call with Alex, in 10 minutes.", at(21, 9), at(21, 9, 30)), "Call with Alex.")
+
+    def test_a_snooze_keeps_all_it_asked(self):
+        for text in ("Time to get up, and ring the plumber.", "Call the bank now."):
+            self.assertEqual(moments.now_words(text, at(21, 9), at(21, 9, 40), ZONE, anew=True), text)
 
     def test_a_card_holds_no_time_that_runs_out(self):
         for text, kept in ((MEETING, "Meeting with Alex and Robin at 13:00 at the office. Bring your notes."),

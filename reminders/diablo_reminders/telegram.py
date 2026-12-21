@@ -215,7 +215,8 @@ class HubSender:
         meta = meta or {}
         client_id = f"remind-{meta.get('client_id') or meta.get('delivery')}"
         home_only = bool(meta.get("home_only"))
-        payload = {"text": text, "kind": "reminder", "client_id": client_id, **({"home_only": True} if home_only else {})}
+        payload = {"text": text, "kind": "reminder", "client_id": client_id, **({"home_only": True} if home_only else {}),
+                   **({"passed": True} if meta.get("passed") else {})}
         try:
             reply = post_hub("/v1/notify", payload, self.home_timeout if home_only else self.timeout)
         except HubDown:

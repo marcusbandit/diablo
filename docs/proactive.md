@@ -280,7 +280,9 @@ hub/moments.py first. It reads the words, the due time and the clock by rules, w
 
 - The words are over at the clock time or time left they name. A wake-up, a bedtime or a "get ready" that names none is over
   half an hour after it came due. "This morning", "tonight" and "today" end with that part of the day. A chore
-  that names no moment ("Water the plants") never runs out.
+  that names no moment ("Water the plants") never runs out, and one that names the hour it comes at ("Take your
+  medicine at 08:00") only loses that hour. With a second deadline in the same reminder ("Dentist at 14:00, and
+  pick up the parcel before 18:00"), the first part goes and the second stays.
 - Once they are over the reminder is closed as `passed`: its card and question go, no ping is sent, and no turn is told
   of it. This holds in the loop's tick and again at each of the roads themselves, so a slow tick lets nothing out.
 - One about an event leaves one question for his desk, an hour after the start or at the end when it is named: "How
