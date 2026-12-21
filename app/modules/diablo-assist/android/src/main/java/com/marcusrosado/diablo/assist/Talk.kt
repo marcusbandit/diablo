@@ -201,6 +201,7 @@ object Talk {
     if (now.phase == Phase.THINKING) turn++
     micLevel = 0f
     freshWords(context.applicationContext)
+    Route.attach(context)
     Chime.play(Chime.Sound.LISTEN)
     set(Now(Phase.LISTENING, "", asked, asks = asked.isNotEmpty()))
     throughHub(context.applicationContext)
@@ -225,6 +226,7 @@ object Talk {
     question = answers
     micLevel = 0f
     freshWords(context.applicationContext)
+    Route.attach(context)
     Chime.play(Chime.Sound.LISTEN)
     throughHub(context.applicationContext)
   }
@@ -815,6 +817,7 @@ object Talk {
    * the line in his voice when the hub can still render it.
    */
   private fun sayTrouble(context: Context, why: String) {
+    Route.attach(context)
     Chime.play(Chime.Sound.NEVER)
     val mine = turn
     val app = context.applicationContext

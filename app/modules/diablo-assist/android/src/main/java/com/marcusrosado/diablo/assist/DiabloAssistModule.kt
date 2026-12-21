@@ -74,6 +74,13 @@ class DiabloAssistModule : Module() {
       }
     }
 
+    // Where his voice comes out: the loudspeaker (on, the default) or the earpiece. Kept on the device.
+    Function("routeSpeaker") { Route.speaker(context) }
+
+    Function("routeSetSpeaker") { on: Boolean ->
+      Route.setSpeaker(context, on)
+    }
+
     // Replies to the app's own lines, read aloud while that switch is on.
     AsyncFunction("aloudWaiting") { on: Boolean -> Aloud.waiting(context, on) }.runOnQueue(Queues.MAIN)
 

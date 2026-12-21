@@ -42,6 +42,8 @@ type Native = {
   addListener(event: "onAloud", fn: (now: { phase: AloudPhase }) => void): { remove(): void };
   addListener(event: "onAloudTick", fn: () => void): { remove(): void };
   screenKeepOn?(on: boolean): void;
+  routeSpeaker?(): boolean;
+  routeSetSpeaker?(on: boolean): void;
   aloudNow?(): AloudPhase;
   aloudWaiting?(on: boolean): Promise<void>;
   aloudSay?(id: number, text: string, persona: string | null, asked: number): Promise<void>;
@@ -91,6 +93,13 @@ export const assist = {
     stopDictating: () => void native?.talkStopDictating?.().catch(() => undefined),
     dictated: (fn: (text: string, why: string | null, spoken: SpokenBy | null) => void) =>
       native?.addListener("onDictated", (out) => fn(out.text, out.why ?? null, out.by && out.ended != null ? { by: out.by, ended: out.ended, wordsMs: out.wordsMs ?? 0 } : null)) ?? { remove() {} },
+  },
+  /** Where his voice comes out of the phone: the loudspeaker or the earpiece. Kept on the device by the native side. */
+  route: {
+    /** On: the loudspeaker, which is how it starts. Off: the earpiece. Headphones win over both. */
+    speaker: (): boolean => native?.routeSpeaker?.() ?? true,
+    /** Takes effect at once, also on a reply being said now. */
+    setSpeaker: (on: boolean) => native?.routeSetSpeaker?.(on),
   },
   /** The app's own screen. */
   screen: {

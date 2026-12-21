@@ -11,9 +11,10 @@ import java.io.File
 
 /**
  * Plays one clip of his voice at a time through the phone's current output, with other sound turned
- * down meanwhile and back up after. Main thread only.
+ * down meanwhile and back up after. Main thread only. routed: the clip goes where the speaker button
+ * on the voice page says (Route); off leaves it to the phone, as for replies read aloud as media.
  */
-class Player(usage: Int) {
+class Player(usage: Int, private val routed: Boolean = true) {
   private val main = Handler(Looper.getMainLooper())
   private val speech = AudioAttributes.Builder()
     .setUsage(usage)
@@ -22,6 +23,7 @@ class Player(usage: Int) {
   private var player: MediaPlayer? = null
   private var audio: AudioManager? = null
   private var focus: AudioFocusRequest? = null
+  private var unfollow: (() -> Unit)? = null
 
   val playing get() = player != null
 
@@ -76,11 +78,17 @@ class Player(usage: Int) {
     audio = manager
     focus = request
     player = p
+    // The speaker button's choice, and again whenever it flips or headphones come or go, also mid-reply.
+    unfollow?.invoke()
+    unfollow = if (routed) Route.follow(context) { reroute(context, p) } else null
     try {
       p.setAudioAttributes(speech)
       p.setDataSource(file.path)
+      reroute(context, p)
       p.setOnPreparedListener {
         if (player === p) {
+          // Asked again here: a player not prepared yet can take the device and keep it unset.
+          reroute(context, p)
           it.start()
           begun = true
           started()
@@ -97,7 +105,21 @@ class Player(usage: Int) {
     }
   }
 
+  /** Moves the clip to where the speaker button, or the headphones, say it belongs. */
+  private fun reroute(context: Context, p: MediaPlayer) {
+    if (!routed || player !== p) return
+    try {
+      p.setPreferredDevice(Route.device(context))
+    } catch (_: IllegalArgumentException) {
+      // A device that left in the meantime: the phone chooses.
+    } catch (_: IllegalStateException) {
+      // Released under us.
+    }
+  }
+
   fun stop() {
+    unfollow?.invoke()
+    unfollow = null
     player?.let {
       player = null
       try {

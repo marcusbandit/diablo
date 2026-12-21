@@ -74,6 +74,8 @@ object Chime {
         return@execute
       }
       try {
+        // Where he speaks, so a chime never comes from the earpiece while his voice comes from the speaker.
+        track.preferredDevice = Route.device(null)
         track.write(pcm, 0, pcm.size)
         track.play()
         Thread.sleep(pcm.size * 1000L / RATE + 50)

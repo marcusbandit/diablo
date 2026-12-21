@@ -1023,6 +1023,9 @@ export const S = {
     listen: "Start listening",
     send: "Send now",
     end: "End voice",
+    speaker: "Speaker",
+    speakerOn: "Speaker on",
+    speakerOff: "Speaker off",
     mic: "Please allow the microphone, sir.",
   },
 
