@@ -1,7 +1,7 @@
 import type { Block } from "./engine/wire";
 
 /** The nutrients the hub estimates for every food, in the order the room shows them. */
-export const KEYS = ["protein_g", "carbs_g", "fat_g", "saturated_fat_g", "fibre_g", "sugar_g", "salt_g", "calcium_mg", "iron_mg", "potassium_mg", "vitamin_c_mg"] as const;
+export const KEYS = ["protein_g", "carbs_g", "fat_g", "saturated_fat_g", "fibre_g", "sugar_g", "salt_g", "calcium_mg", "iron_mg", "potassium_mg", "vitamin_c_mg", "creatine_g"] as const;
 export type Key = (typeof KEYS)[number];
 export type Amounts = Partial<Record<Key, number>>;
 

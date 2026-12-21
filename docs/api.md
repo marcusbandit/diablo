@@ -1041,7 +1041,7 @@ entry and `kinds` splits it: `{meal, snack, drink}`.
 `desktop`) and answers `{"meal": {id, ts, what, kind, kcal, items, nutrients, estimated, photo, text, source},
 "today_kcal", "today", "now"}`. The hub asks Opus for each food with its grams, kcal and nutrients
 (`protein_g`, `carbs_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `sugar_g`, `salt_g`, `calcium_mg`,
-`iron_mg`, `potassium_mg`, `vitamin_c_mg`; an item keeps them under `n`, the meal's sum is `nutrients`),
+`iron_mg`, `potassium_mg`, `vitamin_c_mg`, `creatine_g`; an item keeps them under `n`, the meal's sum is `nutrients`),
 and back-dates the meal when the text says when he ate. Every number is an estimate: `estimated` is
 true on every estimated meal. A meal from before nutrients has `nutrients` null. An empty text is a 400.
 With `items` instead of text (`[{name, grams, base?}]`, plus `what`? and `photo`?) it logs foods he
@@ -1067,7 +1067,7 @@ day, resting and active, from the phone's `total_calories` records clipped to th
 covers the most of it, else the day's report. `balance` is `kcal` minus burned, only when both sides are
 whole, or both still running with the burn at most two hours old, else null. `first` is the first day with an entry. `targets` has only what
 he set and is kept for older apps. `detail` adds that day's entries newest first and what matters most on it,
-`{day, meals, focus}`. A date that is not one is a 400. docs/meals.md has the rules behind what follows.
+`{day, meals, focus, creatine}`, the last the day's estimated creatine `{day, ml, doses, supplement_g, food_g, total_g, density, estimated, backfilled}` (docs/meals.md, Creatine). A date that is not one is a 400. docs/meals.md has the rules behind what follows.
 
 - `goals`: every target in order, `{key, kind: floor | ceiling | range, unit, main, low, high, by, suggested: {low, high},
   why, source: {name, url}}`. `by` is `him` when he set it.

@@ -61,7 +61,7 @@ class TargetTest(GoalCase):
                           "sugar_g": "ceiling", "salt_g": "ceiling"})
         self.assertEqual([(aims[k]["low"], aims[k]["high"]) for k in ("protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "salt_g")],
                          [(120, None), (230, 310), (55, 90), (35, None), (None, 90), (None, 5)])
-        self.assertEqual(set(aims), {"kcal", *meals.KEYS})
+        self.assertEqual(set(aims), {"kcal", *(k for k in meals.KEYS if k not in meals.NO_TARGET)})
         self.assertTrue(all(aim["why"] and aim["source"]["url"] for aim in aims.values()))
 
     def test_protein_needs_no_weight_and_follows_one_when_he_enters_it(self):

@@ -44,7 +44,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import db, owner, settings
+from .. import creatine, db, owner, settings
 from .common import ActFailed
 
 log_ = logging.getLogger(__name__)
@@ -95,9 +95,11 @@ NUTRIENTS = (
     ("iron_mg", "iron", "mg"),
     ("potassium_mg", "potassium", "mg"),
     ("vitamin_c_mg", "vitamin C", "mg"),
+    ("creatine_g", "creatine", "g"),
 )
 KEYS = tuple(key for key, _, _ in NUTRIENTS)
 MACROS = KEYS[:7]
+NO_TARGET = ("creatine_g",)
 TWIN_S = 2 * 3600
 TWIN_STOP = {"and", "with", "the", "for", "from", "med", "til", "some", "food", "meal", "snack", "drink", "breakfast",
              "lunch", "dinner"}
@@ -108,6 +110,7 @@ S = {
     "since": "Since last meal",
     "today": "Today",
     "protein": "Protein",
+    "creatine": "Creatine",
     "list": "Meals",
     "empty": "No meals logged yet, sir.",
     "remove": "Remove",
@@ -118,7 +121,15 @@ S = {
 AMOUNTS = (
     "kcal and nutrients from typical food composition data for that weight: protein_g, carbs_g "
     "(all carbohydrate, sugar included), fat_g, saturated_fat_g, fibre_g, sugar_g and salt_g in grams, "
-    "calcium_mg, iron_mg, potassium_mg and vitamin_c_mg in milligrams"
+    "calcium_mg, iron_mg, potassium_mg and vitamin_c_mg in milligrams, and creatine_g in grams"
+)
+
+CREATINE_RULE = (
+    "creatine_g is the creatine the food itself holds, in grams, for the weight as eaten: about 4.5 g per kg "
+    "of raw red meat (beef, lamb, veal, game), about 3.5 g per kg of raw pork and poultry, about 4 g per kg of "
+    "raw fish, and a third less once cooked, so cooked beef is about 3 g per kg and cooked chicken about 2.3 g. "
+    "Plant food, eggs and dairy hold close to none, so 0. A dish counts the meat or fish in it by its weight. A "
+    "creatine supplement he stirs in or takes is not food: its creatine_g is 0."
 )
 
 KIND_RULE = (
@@ -136,7 +147,9 @@ ESTIMATE_SYSTEM = (
     "and the items' kcal add up to it. minutes_ago is how long ago it was eaten when the note says so "
     "(\"two hours ago\" is 120, \"at breakfast\" with no clock time is your best guess from the words, "
     "\"just had\" is 0), and 0 when it does not say. what is a short clean summary of the meal, sentence "
-    f"case, at most 60 characters, without calories or times. kind is {KIND_RULE}"
+    f"case, at most 60 characters, without calories or times. kind is {KIND_RULE} {CREATINE_RULE} "
+    "creatine_ml is the ml of creatine powder he took, all scoops added up (\"two 5 ml scoops\" is 10), only "
+    "when the note says so, else 0; the volume of a drink is never creatine_ml."
 )
 
 SORT_SYSTEM = (
@@ -147,7 +160,7 @@ SORT_SYSTEM = (
 ITEMS_SYSTEM = (
     "You get foods someone ate, one per line, most with a weight in grams. Give one item per line, in the "
     "same order: its name as given, its weight in grams (as given, or a typical adult portion when the line "
-    f"has none), and its {AMOUNTS}."
+    f"has none), and its {AMOUNTS}. {CREATINE_RULE}"
 )
 
 PHOTO_SYSTEM = (
@@ -158,14 +171,14 @@ PHOTO_SYSTEM = (
     "plate is about 26 cm across, a side plate 20 cm, a cereal bowl 15 cm, a fork 19 cm long, a teaspoon "
     "14 cm, a drinks can 6.6 cm wide, a hand about 9 cm across the knuckles. Count sauces, dressings, oil "
     f"and drinks you can see. For each item give its {AMOUNTS}, and confidence high, medium or low for "
-    "how sure you are of both what it is and how much there is. what is a short summary of the meal, "
+    f"how sure you are of both what it is and how much there is. {CREATINE_RULE} what is a short summary of the meal, "
     "sentence case, at most 60 characters. seen says in a few words what the photo shows. food is false "
     "when the photo shows no food or drink, and then items is empty.\n\n"
     "Answer with one JSON object and nothing else:\n"
     "{\"food\": true, \"what\": \"...\", \"seen\": \"...\", \"items\": [{\"name\": \"...\", \"grams\": 150, "
     "\"kcal\": 200, \"protein_g\": 4.5, \"carbs_g\": 40, \"fat_g\": 1.2, \"saturated_fat_g\": 0.3, "
     "\"fibre_g\": 0.6, \"sugar_g\": 0.1, \"salt_g\": 0, \"calcium_mg\": 15, \"iron_mg\": 0.3, "
-    "\"potassium_mg\": 55, \"vitamin_c_mg\": 0, \"confidence\": \"high\"}]}"
+    "\"potassium_mg\": 55, \"vitamin_c_mg\": 0, \"creatine_g\": 0, \"confidence\": \"high\"}]}"
 )
 
 ITEM_SCHEMA = {
@@ -176,7 +189,7 @@ ITEM_SCHEMA = {
         "kcal": {"type": "integer"},
         **{key: {"type": "number"} for key in KEYS},
     },
-    "required": ["name", "grams", "kcal", *MACROS],
+    "required": ["name", "grams", "kcal", *MACROS, "creatine_g"],
 }
 
 ESTIMATE_SCHEMA = {
@@ -187,6 +200,7 @@ ESTIMATE_SCHEMA = {
         "minutes_ago": {"type": "integer"},
         "what": {"type": "string"},
         "kind": {"type": "string", "enum": list(KINDS)},
+        "creatine_ml": {"type": "number"},
     },
     "required": ["kcal", "items", "minutes_ago", "what", "kind"],
 }
@@ -216,8 +230,10 @@ TOOLS = owner.fill_all([
             "amounts included. minutes_ago only when he said when (\"pasta two hours ago\" is 120); left out, "
             "the time is read from his words or taken as now. Calories and nutrients are estimated for you, and so is "
             "whether it was a meal, a snack or a drink: everything counts for the day, only a real meal counts as "
-            "having eaten. kind only when he says which it was. Keep creatine in text when he had it in something, "
-            "and log \"creatine\" when he took it on its own: that ticks the day's creatine for you and the other voice. "
+            "having eaten. kind only when he says which it was. Creatine is measured in ml of level scoops, so log it with its ml in text, "
+            "\"creatine 6.5 ml\" or \"two 5 ml scoops of creatine\", or inside what he had it in, \"matcha latte with creatine "
+            "6.5 ml\"; the hub turns the ml into estimated grams and adds every dose of the day. When he does not say how "
+            "many ml, ask him before you log it. Logging creatine ticks the day's creatine for you and the other voice. "
             "When he sends a photo of what he ate, put what you see in text with amounts in grams (\"about 150 g "
             "rice and 120 g grilled chicken\"). Say what you logged and the calories in one short line, never a "
             "lecture about food."
@@ -236,7 +252,7 @@ TOOLS = owner.fill_all([
         "name": "meal_status",
         "description": (
             "{owner}'s meals: how long since his last real meal and what it was, any snack or drink since then, when "
-            "he usually eats, from when he may be asked whether he ate, whether today's creatine is taken, today's calories and estimated nutrients "
+            "he usually eats, from when he may be asked whether he ate, whether today's creatine is taken with its ml and estimated grams (supplement, food and total), today's calories and estimated nutrients "
             "(protein, carbohydrate, fat, fibre, sugar and salt; the day starts at 04:00), his daily target for each "
             "with eaten, left and whether it is hit, what matters most now and the last seven days' average, the same "
             "numbers as the app's Meals room, and the last entries "
@@ -372,14 +388,18 @@ def _int(value, low, high):
     return number if low <= number <= high else None
 
 
-def _amount(value):
+def _amount(value, places=1):
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):
         return None
     if number != number or not 0 <= number <= MAX_AMOUNT:
         return None
-    return round(number, 1)
+    return round(number, places)
+
+
+def _places(key):
+    return 2 if key == "creatine_g" else 1
 
 
 def amounts(source):
@@ -388,7 +408,7 @@ def amounts(source):
         return None
     out = {}
     for key in KEYS:
-        value = _amount(source.get(key))
+        value = _amount(source.get(key), _places(key))
         if value is not None:
             out[key] = value
     return out or None
@@ -424,7 +444,7 @@ def sum_amounts(rows):
         seen = True
         for key in KEYS:
             if key in found:
-                total[key] = round(total.get(key, 0) + found[key], 1)
+                total[key] = round(total.get(key, 0) + found[key], _places(key))
     return total if seen else None
 
 
@@ -441,7 +461,7 @@ def scale(food, grams):
     out = {"name": food["name"], "grams": grams,
            "kcal": None if food.get("kcal") is None else min(round(food["kcal"] * factor), MAX_KCAL)}
     if food.get("n"):
-        out["n"] = {k: round(min(v * factor, MAX_AMOUNT), 1) for k, v in food["n"].items()}
+        out["n"] = {k: round(min(v * factor, MAX_AMOUNT), _places(k)) for k, v in food["n"].items()}
     if food.get("confidence"):
         out["confidence"] = food["confidence"]
     return out
@@ -467,6 +487,7 @@ def estimate(text):
         "minutes_ago": _int(out.get("minutes_ago"), 0, MAX_AGO_MIN) or 0,
         "what": short(out.get("what")),
         "kind": out.get("kind") if out.get("kind") in KINDS else None,
+        "creatine_ml": _amount(out.get("creatine_ml")) or 0,
     }
 
 
@@ -578,7 +599,17 @@ def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None
     kcal = guess["kcal"] if guess else None
     settle_kind(detail, text, kcal, kind, (guess or {}).get("kind"))
     meal_id = db.add_meal(now - ago * 60, text, kcal, detail, source, created=now)
+    note_creatine(meal_id, now - ago * 60, text, guess)
     return shape(db.meal(meal_id))
+
+
+def note_creatine(meal_id, ts, text, guess=None):
+    """The creatine doses in ml a logged text holds. The words are read first; the estimate's reading counts only
+    when the text names creatine and gives an amount or a scoop. A text with no amount leaves the meal's doses as they were."""
+    doses = creatine.parse(text)
+    if not doses and guess and guess.get("creatine_ml") and creatine.CREATINE.search(text) and creatine.AMOUNT_HINT.search(text):
+        doses = [guess["creatine_ml"]]
+    return creatine.note_meal(meal_id, ts, doses)
 
 
 def foods_text(foods):
@@ -665,6 +696,7 @@ def reestimate(meal_id):
         detail["nutrients"] = found
     settle_kind(detail, row["text"], guess["kcal"], model=guess.get("kind"))
     db.update_meal(row["id"], guess["kcal"], detail)
+    note_creatine(row["id"], row["ts"], row["text"], guess)
     return shape(db.meal(row["id"]))
 
 
@@ -953,14 +985,20 @@ def today_total(now=None):
     return sum(m["kcal"] or 0 for m in today_meals(now))
 
 
+def has_nutrients(meal):
+    """Whether an entry has nutrients worth the name: the creatine alone, which a backfill may have added to an
+    old entry, does not make it estimated."""
+    return any(key != "creatine_g" for key in meal.get("nutrients") or ())
+
+
 def day_sums(rows):
     """A day's meals added up: kcal, the nutrients of the meals that have them, and how many have none."""
-    with_n = [m for m in rows if m.get("nutrients")]
+    with_n = [m for m in rows if has_nutrients(m)]
     return {
         "kcal": sum(m["kcal"] or 0 for m in rows),
         "meals": len(rows),
         "kinds": {kind: sum(1 for m in rows if m["kind"] == kind) for kind in KINDS},
-        "nutrients": sum_amounts(with_n) or {},
+        "nutrients": sum_amounts([m for m in rows if m.get("nutrients")]) or {},
         "with_nutrients": len(with_n),
         "without_nutrients": len(rows) - len(with_n),
         "without_kcal": sum(1 for m in rows if m["kcal"] is None or m["partial"]),
@@ -1034,6 +1072,41 @@ def logged_text(meal, now=None):
     return f"Logged {what}, {kcal_text(meal['kcal'])}{extra}. Today {total} kcal so far."
 
 
+def creatine_today(now=None, sums=None):
+    """Today's creatine as creatine.summary gives it: the powder's ml and estimated grams, the food's, the total."""
+    now = time.time() if now is None else now
+    sums = sums or today_sums(now)
+    return creatine.summary(day_of(now).isoformat(), sums["nutrients"].get("creatine_g", 0))
+
+
+def creatine_amounts(found):
+    return f"{number(found['ml'])} ml in {found['doses']} dose{'s' * (found['doses'] != 1)}, about {number(found['supplement_g'])} g"
+
+
+def creatine_line(found, taken):
+    """The creatine line of meal_status: whether it is taken, how much, and the food's share. All estimates."""
+    food = f"about {number(found['food_g'])} g"
+    if found["ml"]:
+        return (f"Creatine: taken today. Powder {creatine_amounts(found)} (estimate at {number(found['density'])} g/ml); "
+                f"food {food}; total about {number(found['total_g'])} g.")
+    if taken:
+        return "Creatine: taken today. Amount not logged." + (f" Food {food}." if found["food_g"] else "")
+    return "Creatine: not taken yet today." + (f" Food so far {food}." if found["food_g"] else "")
+
+
+def creatine_logged_text(meal):
+    """What meal_log adds when the text names creatine: the dose it read, and the day's powder so far, or what to do when it gave no ml."""
+    if not creatine.CREATINE.search(meal["text"] or ""):
+        return ""
+    doses = creatine.meal_doses(meal["id"])
+    if not doses:
+        return (f" No ml came with the creatine, so no dose is counted: ask him how many ml, then log it again with the ml "
+                f"and take this entry off with meal_remove {meal['id']}.")
+    found = creatine.summary(creatine.day_of(meal["ts"]))
+    return (f" Creatine {number(sum(doses))} ml, about {number(creatine.grams(sum(doses)))} g. That day's powder so far: "
+            f"{creatine_amounts(found)}, estimated.")
+
+
 def since_meal_text(now=None):
     now = time.time() if now is None else now
     latest = last(now)
@@ -1084,7 +1157,7 @@ def status_text(now=None):
     sums = day_sums(rows)
     line = f"Today since {DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {counted(rows)}"
     lines.append(line + (f", {sums['without_kcal']} without an estimate." if sums["without_kcal"] else "."))
-    if sums["nutrients"]:
+    if any(key in sums["nutrients"] for key in SPOKEN):
         line = f"Nutrients today, estimated: {nutrients_text(sums['nutrients'])}"
         missing = sums["without_nutrients"]
         lines.append(line + (f"; {missing} {'entries' if missing != 1 else 'entry'} without nutrients." if missing else "."))
@@ -1094,7 +1167,8 @@ def status_text(now=None):
     burned = health.meals_line(now)
     if burned:
         lines.append(burned)
-    lines.append("Creatine: taken today." if checkins.creatine_done(now, keep=False) else "Creatine: not taken yet today.")
+    found = creatine_today(now, sums)
+    lines.append(creatine_line(found, bool(found["ml"] or checkins.creatine_done(now, keep=False))))
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))
@@ -1122,7 +1196,7 @@ def call(name, arguments):
         if name == "meal_log":
             meal = log(arguments.get("text"), source="diablo", ago_min=arguments.get("minutes_ago"),
                        kind=arguments.get("kind"))
-            return logged_text(meal)
+            return logged_text(meal) + creatine_logged_text(meal)
         if name == "meal_status":
             return status_text()
         if name == "meal_kind":
@@ -1186,6 +1260,7 @@ def room(now=None, sums=None):
         "kind": "meals", "title": TITLE,
         "day_start": day_start(now),
         "today": sums or today_sums(now),
+        "creatine": creatine_today(now, sums),
         "meals": [dict(m, day=day_start(m["ts"]), twin=same.get(m["id"])) for m in rows],
         "keys": [{"key": k, "label": w, "unit": u} for k, w, u in NUTRIENTS],
         "now": now,
@@ -1194,7 +1269,7 @@ def room(now=None, sums=None):
 
 def targets():
     """The daily targets he has set, by key; none is ever made up: food.target_kcal and meals.target.<nutrient>."""
-    asked = [("kcal", settings.get("food.target_kcal"))] + [(key, settings.get(f"meals.target.{key}")) for key in KEYS]
+    asked = [("kcal", settings.get("food.target_kcal"))] + [(key, settings.get(f"meals.target.{key}")) for key in KEYS if key not in NO_TARGET]
     return {key: value for key, value in ((key, _amount(raw)) for key, raw in asked) if value}
 
 
@@ -1273,8 +1348,10 @@ def days(since, until, detail=None, average=None, now=None):
     if detail:
         [day] = wanted_days(detail, detail, today) or [None]
         row = next((row for row in rows if row["day"] == detail), None)
-        out["detail"] = {"day": detail, "meals": day_meals(day, now) if day else [],
-                         "focus": goals.focus(row["marks"], aims, row["state"] == "running") if row else None}
+        listed = day_meals(day, now) if day else []
+        out["detail"] = {"day": detail, "meals": listed,
+                         "focus": goals.focus(row["marks"], aims, row["state"] == "running") if row else None,
+                         "creatine": creatine.summary(detail, day_sums(listed)["nutrients"].get("creatine_g", 0))}
     if average:
         wanted_days(average, average, today)
         out["average"] = goals.average([row for row in rows if row["day"] >= average], aims)
@@ -1312,6 +1389,9 @@ def panel(section):
     ]
     if "protein_g" in sums["nutrients"]:
         stats.append({"label": S["protein"], "value": number(sums["nutrients"]["protein_g"]), "unit": "g", "icon": "insights"})
+    found = creatine_today(now, sums)
+    if found["total_g"]:
+        stats.append({"label": S["creatine"], "value": number(found["total_g"]), "unit": "g est.", "icon": "insights"})
     blocks = [room(now, sums), {"kind": "stats", "title": TITLE, "items": stats}]
 
     def detail(m):

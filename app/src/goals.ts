@@ -2,8 +2,9 @@ import type { Key } from "./meals";
 import { KEYS } from "./meals";
 
 /** Everything with a daily target: the calories and each nutrient. */
-export type GoalKey = "kcal" | Key;
-const GOAL_KEYS: readonly GoalKey[] = ["kcal", ...KEYS];
+/** Creatine is only counted, it has no target. */
+export type GoalKey = "kcal" | Exclude<Key, "creatine_g">;
+const GOAL_KEYS: readonly GoalKey[] = ["kcal", ...KEYS.filter((k): k is Exclude<Key, "creatine_g"> => k !== "creatine_g")];
 
 /** A floor is reached, a ceiling stayed under, a range landed in. `by` is who decided it: him, or how the hub worked it out. */
 export type Goal = {

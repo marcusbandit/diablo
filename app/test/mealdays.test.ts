@@ -56,6 +56,18 @@ describe("the hub's food history", () => {
     expect(readMealHistory(null)).toBeNull();
   });
 
+  test("carries the day's creatine and keeps it out of the goals", () => {
+    const h = readMealHistory({
+      today: "2026-03-10", first: null, days: [],
+      goals: [{ key: "creatine_g", kind: "floor", unit: "g", main: true, low: 1, high: null, by: "guide", suggested: { low: 1, high: null }, why: "No.", source: null }],
+      detail: { day: "2026-03-10", meals: [{ id: 1, ts: 100, what: "Steak", kcal: 500, items: [{ name: "Steak", grams: 200, kcal: 500, n: { protein_g: 50, creatine_g: 0.7 } }], nutrients: { creatine_g: 0.7 } }], creatine: { day: "2026-03-10", ml: 13, doses: 2, supplement_g: 7.8, food_g: 0.7, total_g: 8.5 } },
+    })!;
+    expect(h.detail?.creatine).toEqual({ day: "2026-03-10", ml: 13, doses: 2, supplementG: 7.8, foodG: 0.7, totalG: 8.5 });
+    expect(h.detail?.meals[0].items[0].n).toEqual({ protein_g: 50, creatine_g: 0.7 });
+    expect(h.goals).toEqual([]);
+    expect(readMealHistory({ today: "2026-03-10", days: [], detail: { day: "2026-03-10", meals: [], creatine: { day: "bad" } } })?.detail?.creatine).toBeNull();
+  });
+
   test("comes from the hub by dates, with one day's entries when asked", async () => {
     const hub = new FakeHub();
     const e = new Engine({

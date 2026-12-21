@@ -167,6 +167,17 @@ CREATE TABLE IF NOT EXISTS meals (
     created REAL
 );
 CREATE INDEX IF NOT EXISTS meals_ts ON meals (ts);
+CREATE TABLE IF NOT EXISTS creatine_doses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    ts REAL NOT NULL,
+    ml REAL NOT NULL,
+    meal_id INTEGER,
+    source TEXT,
+    estimated INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS creatine_doses_day ON creatine_doses (day);
+CREATE INDEX IF NOT EXISTS creatine_doses_meal ON creatine_doses (meal_id);
 CREATE TABLE IF NOT EXISTS meal_out (
     meal_id INTEGER PRIMARY KEY,
     v INTEGER NOT NULL,
@@ -1491,8 +1502,55 @@ def meals_to_sort(limit):
 def remove_meal(meal_id):
     with _lock:
         cur = _conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
+        if cur.rowcount:
+            _conn.execute("DELETE FROM creatine_doses WHERE meal_id = ?", (meal_id,))
         _conn.commit()
         return cur.rowcount > 0
+
+
+def set_creatine_doses(meal_id, day, ts, doses, source):
+    """The creatine doses a logged meal holds, in ml each, replacing any it held before. An empty list
+    leaves what is there alone."""
+    if not doses:
+        return
+    with _lock:
+        _conn.execute("DELETE FROM creatine_doses WHERE meal_id = ?", (meal_id,))
+        _conn.executemany(
+            "INSERT INTO creatine_doses (day, ts, ml, meal_id, source, estimated) VALUES (?, ?, ?, ?, ?, 0)",
+            [(day, ts, ml, meal_id, source) for ml in doses])
+        _conn.commit()
+
+
+def add_creatine_dose(day, ts, ml, source, estimated=False):
+    with _lock:
+        cur = _conn.execute(
+            "INSERT INTO creatine_doses (day, ts, ml, meal_id, source, estimated) VALUES (?, ?, ?, NULL, ?, ?)",
+            (day, ts, ml, source, int(bool(estimated))))
+        _conn.commit()
+        return cur.lastrowid
+
+
+def creatine_doses_of(meal_id):
+    with _lock:
+        rows = _conn.execute("SELECT id, day, ts, ml, meal_id, source, estimated FROM creatine_doses WHERE meal_id = ? "
+                             "ORDER BY id", (meal_id,)).fetchall()
+    return [dict(row, estimated=bool(row["estimated"])) for row in rows]
+
+
+def creatine_doses(since_day=None, until_day=None):
+    """The doses of the days from since_day to until_day (ISO dates, both included), oldest first."""
+    sql, where, args = "SELECT id, day, ts, ml, meal_id, source, estimated FROM creatine_doses", [], []
+    if since_day is not None:
+        where.append("day >= ?")
+        args.append(since_day)
+    if until_day is not None:
+        where.append("day <= ?")
+        args.append(until_day)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    with _lock:
+        rows = _conn.execute(sql + " ORDER BY ts, id", args).fetchall()
+    return [dict(row, estimated=bool(row["estimated"])) for row in rows]
 
 
 @contextlib.contextmanager

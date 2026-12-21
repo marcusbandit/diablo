@@ -204,6 +204,7 @@ DEFAULTS = {
     "wake.playlist": "",
     "health.keep_days": "400",
     "food.target_kcal": "",
+    "meals.creatine_g_per_ml": "0.6",
     "food.deficit_kcal": "300",
     "food.service_pct": "11",
     "food.service_min_kr": "9",

@@ -1,6 +1,6 @@
 {
   "name": "diablo-app",
-  "version": "0.81.0",
+  "version": "0.82.0",
   "private": true,
   "main": "index.ts",
   "scripts": {

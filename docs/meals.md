@@ -36,6 +36,35 @@ records each time, with nothing stored. The rules that keep the numbers honest:
 - A nutrient's average counts the days that have it, and carries a `+` when some entry on them lacked it.
 - A week in the room is the seven days up to today, so it is never empty on a Monday.
 
+## Creatine
+
+Creatine is counted two ways, both estimates (hub/creatine.py, hub/modules/meals.py).
+
+- The supplement is measured in level scoops, so a dose is stored in ml (table `creatine_doses`) and
+  shown as grams: ml times one density, the setting `meals.creatine_g_per_ml`, default 0.6. Change the
+  setting once a scoop has been weighed and every day, past ones included, recalculates, because only ml
+  is stored. A dose comes from a logged text ("creatine 6.5 ml", "two 5 ml scoops of creatine"): the
+  words are read first, and only an amount next to creatine or a scoop counts, so a 250 ml latte is no
+  dose. The meal estimate's `creatine_ml` stands in when the words give none and the text names creatine.
+  Doses of a day add up. The day's tick (checkins.creatine_done) stays the answer to "taken today". A
+  log with no ml ticks the day and adds no dose; `meal_log` tells the voice to ask for the ml, and its
+  answer says so when none came. Removing the meal removes its doses.
+- The food holds some: every estimated food carries `creatine_g` under its nutrients `n`, the entry
+  sums it in `nutrients`, and a day sums it in `today.nutrients`. About 4.5 g per kg of raw red meat, 3.5
+  of pork and poultry, 4 of fish, a third less once cooked, near none in plant food, eggs and dairy. It has no
+  target. An entry with only creatine in its nutrients still counts as without nutrients.
+
+`meal_status` and the app's Meals room show the day's powder in ml and grams, the food's grams and the
+total. The room's `creatine` block and `GET /v1/meals/days` `detail.creatine` are
+`{day, ml, doses, supplement_g, food_g, total_g, density, estimated, backfilled}`.
+
+hub/creatinefill.py backfills once, and does nothing twice. `doses(until, recent, recent_doses,
+earlier_doses, apply)` gives every day creatine was ticked (the tick log's yes answers, the last answer of a
+day deciding) or logged (a meal naming it) a dose as an estimate, `recent` newest days one set of doses,
+the earlier ones another, and skips a day that has doses. `food(apply)` has the model read the stored text
+and foods of every entry again for its creatine only, in batches, and changes nothing else in them. Both
+only look until `apply` is true.
+
 ## Targets
 
 `hub/modules/goals.py` is the only place a target is worked out or a day is judged. The app draws its answers and
