@@ -860,7 +860,8 @@ deploy: with `all` every message above also goes to Telegram, mail approvals wit
 `POST /v1/notify {"text", "kind", "origin", "client_id"}` with any token delivers one such message
 and answers `{"ok": true, "id", "telegram", "repeat"}`. `kind` defaults to `report`; `origin`
 names the turn it belongs to (a Telegram origin also sends it there); a `client_id` already
-delivered is not stored again and answers `repeat: true`. `home_only: true` on a due reminder asks first
+delivered is not stored again and answers `repeat: true`. `passed: true` on a due reminder says its moment is over: it is only noted, answered with `skipped`, and `text` is
+the question it leaves. `home_only: true` on a due reminder asks first
 whether he is home (docs/proactive.md, Only when he is home), which can take 20 seconds: when he is not, or
 nobody can tell, nothing is stored or sent and the answer is `{"ok": true, "held": true, "why", "retry_s"}`. The reminder service, the MCP server's
 `notify` and the desktop's task-notify use it.

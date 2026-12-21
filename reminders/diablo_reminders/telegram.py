@@ -215,7 +215,8 @@ class HubSender:
         meta = meta or {}
         client_id = f"remind-{meta.get('client_id') or meta.get('delivery')}"
         home_only = bool(meta.get("home_only"))
-        payload = {"text": text, "kind": "reminder", "client_id": client_id, **({"home_only": True} if home_only else {})}
+        payload = {"text": text, "kind": "reminder", "client_id": client_id, **({"home_only": True} if home_only else {}),
+                   **({"passed": True} if meta.get("passed") else {})}
         try:
             reply = post_hub("/v1/notify", payload, self.home_timeout if home_only else self.timeout)
         except HubDown:
@@ -237,7 +238,8 @@ class HubSender:
 
 class Fallback:
     """The app through the hub first; Telegram when the hub cannot have it or keeps failing. Only the hub knows
-    whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub."""
+    whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub. So does one
+    whose moment has passed (passed), since only the hub knows when to ask how it went."""
 
     def __init__(self, first, then):
         self.first, self.then = first, then
@@ -246,7 +248,7 @@ class Fallback:
         try:
             return self.first.send(text, meta)
         except HubDown:
-            if (meta or {}).get("home_only"):
+            if (meta or {}).get("home_only") or (meta or {}).get("passed"):
                 raise
             return self.then.send(text, meta)
 

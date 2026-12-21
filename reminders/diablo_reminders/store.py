@@ -9,7 +9,7 @@ by two schedulers at once.
 
 Delivery states: pending (waiting for its first or next attempt), sending (an
 attempt is in flight), sent, failed (gave up), cancelled (the reminder was
-cancelled before the message went out), dropped (only for when he is home, and
+cancelled before the message went out), dropped (its moment had passed, or only for when he is home, and
 he was not home in time). One that is held until he is home stays pending.
 """
 
@@ -315,7 +315,7 @@ class Store:
             )
 
     def mark_dropped(self, delivery_id):
-        """He was not home in time. Nothing was said, and nothing will be."""
+        """He was not home in time, or its moment had passed. Nothing was said, and nothing will be."""
         with self.transaction() as conn:
             conn.execute("UPDATE deliveries SET status = 'dropped' WHERE id = ? AND status = 'pending'", (delivery_id,))
 

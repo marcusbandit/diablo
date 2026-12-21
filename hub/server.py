@@ -298,6 +298,7 @@ class NotifyIn(BaseModel):
     origin: str = ""
     client_id: Optional[str] = None
     home_only: bool = False
+    passed: bool = False
 
 
 class ScheduledIn(BaseModel):
@@ -3109,7 +3110,7 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
-    if kind == "reminder" and duereminders.parse_client(body.client_id) and not standby.is_standby() \
+    if kind == "reminder" and not body.passed and duereminders.parse_client(body.client_id) and not standby.is_standby() \
             and duereminders.entry(body.client_id) is None:
         what = await asyncio.to_thread(wakeup.intercept, body.client_id, text, body.home_only, body.origin)
         if what == "drop":
@@ -3133,13 +3134,17 @@ async def _notify(body, text, kind):
         return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
     due = None
     if kind == "reminder" and duereminders.parse_client(body.client_id):
-        if body.home_only and duereminders.entry(body.client_id) is None:
+        if body.home_only and not body.passed and duereminders.entry(body.client_id) is None:
             found = await asyncio.to_thread(athome.look)
             changed = await asyncio.to_thread(duereminders.called_off, body.client_id)
             if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
                 return {"ok": True, "id": None, "telegram": False, "repeat": False, "held": True, "why": found["why"],
                         "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
-        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text, at_home=body.home_only)
+        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text, at_home=body.home_only,
+                                      late=body.passed)
+        if duereminders.skipped(due):
+            return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": due["why"]}
+        text = duereminders.as_now(due, text) if due else text
     block = (await asyncio.to_thread(duereminders.question_block, due)) if due else None
     done = await delivery.deliver(text, kind, objects=[block] if block else None, origin=body.origin,
                                   client_id=body.client_id)

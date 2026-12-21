@@ -761,6 +761,23 @@ class DueReminderCase(Base):
         self.assertEqual(questions.get(found["question"])["state"], "pending")
         self.assertEqual([n["text"] for n in waiting.needs(self.now)], ["Water the plants."])
 
+    def test_a_meeting_hours_ago_is_asked_about_once_and_never_announced(self):
+        self.away("Meeting with Alex and Robin, in 30 minutes. Have your notes ready.")
+        self.now += 8 * 3600
+        duereminders.Loop().drop_passed(self.now)
+        self.assertEqual([item["text"] for item in waiting.items(self.now)], ["How was the meeting with Alex and Robin?"])
+        self.assertEqual(waiting.needs(self.now), [])
+        self.settle_in()
+        self.assertEqual(self.run_for(900), ["How was the meeting with Alex and Robin?"])
+        self.assertEqual(waiting.needs(self.now), [])
+        self.assertEqual(self.run_for(3 * 3600, step=60), [])
+
+    def test_a_wake_up_hours_ago_is_not_mentioned(self):
+        self.away("Time to get ready and head out.")
+        self.now += 5 * 3600
+        self.settle_in()
+        self.assertEqual(self.run_for(1800), [])
+
     def test_it_waits_for_a_fitting_moment(self):
         self.away("Water the plants.")
         self.busy = True

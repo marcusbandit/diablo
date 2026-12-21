@@ -104,7 +104,10 @@ Each occurrence goes through two committed steps:
    hub unreachable, Telegram), then marks it `sent`.
 
 Missed reminders: whatever came due while nothing ran is claimed on startup and
-sent marked as late, saying when it was due. A recurring reminder that came due
+sent marked as late, saying when it was due, with any time left counted from now. One
+whose moment has passed (`moments.py`: a meeting that is over, a wake-up from this
+morning) never goes out with its own words. It is marked `dropped`, or, when it was
+about an event or a deadline, goes to the hub alone with one question about how it went. A recurring reminder that came due
 several times while the Pi was down is sent once, for the most recent missed
 time, and says how many more it missed; the series then carries on from the
 next future time.

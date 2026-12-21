@@ -544,6 +544,205 @@ class SettledCase(Base):
         self.assertEqual(duereminders.bring_back(NOON + 3600), [])
 
 
+HALF_PAST_TWELVE = dt.datetime(2030, 1, 7, 12, 30, tzinfo=duereminders.ZONE).timestamp()
+MEETING = "Meeting with Alex and Robin at 13:00 at the office, in 30 minutes. Have your notes ready."
+AFTER = "How was the meeting with Alex and Robin?"
+CHORE = "Hop time, sir. Two or three minutes, and tell me when you are done."
+MINUTE, HOUR = 60, 3600
+
+
+class PassedCase(Base):
+    """A reminder raised again hours after it came due."""
+
+    def stored(self, text=MEETING, at=HALF_PAST_TWELVE, number=31, said=None, **row):
+        self.row = {"text": text, "kind": "remind", **row}
+        client = f"remind-task-{number}-{int(at)}-{int(at)}"
+        with mock.patch.object(duereminders, "own_rows", return_value={}):
+            duereminders.arrive(client, said or f"A word, as promised. {text}", now=at)
+        return client
+
+    def again(self, client, at):
+        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+            return duereminders.say_again(client, at)
+
+    def lines(self):
+        return [line for _, line, _ in self.said]
+
+    def looks(self, start, loop=None):
+        return self.ticks([start + i * 10 for i in range(4)], loop)[1]
+
+    def test_eight_hours_later_the_meeting_is_asked_about_and_never_announced(self):
+        client = self.stored()
+        duereminders.note(client, self.state, state="away")
+        evening = HALF_PAST_TWELVE + 8 * HOUR
+        self.ticks([evening])
+        self.assertTrue(self.again(client, evening))
+        self.assertEqual(self.lines(), [AFTER])
+        self.assertIsNone(self.again(client, evening + HOUR))
+        self.assertEqual(duereminders.bring_back(evening + HOUR), [])
+        self.assertEqual([m["text"] for m in db.messages_since(0)], [AFTER])
+
+    def test_nothing_of_it_is_left_open_once_the_meeting_has_begun(self):
+        client = self.stored()
+        made = self.entry(client)
+        self.looks(HALF_PAST_TWELVE + 10)
+        self.assertTrue(self.cards())
+        self.assertIn("in 20 minutes", duereminders.open_note(HALF_PAST_TWELVE + 10 * MINUTE))
+        self.assertEqual(duereminders.open_note(HALF_PAST_TWELVE + 31 * MINUTE), "")
+        self.ticks([HALF_PAST_TWELVE + 31 * MINUTE])
+        self.assertEqual(self.entry(client)["answer"], "passed")
+        self.assertEqual(questions.get(made["question"])["state"], "cancelled")
+        self.assertTrue(self.cards("drop"))
+        self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 31 * MINUTE), [])
+        self.assertIn("its moment had passed", duereminders.outcome(self.entry(client)))
+
+    def test_without_a_tick_between_it_is_still_never_said(self):
+        client = self.stored()
+        duereminders.note(client, self.state, state="away")
+        self.assertIsNone(self.again(client, HALF_PAST_TWELVE + 8 * HOUR))
+        self.assertEqual(self.lines(), [])
+
+    def test_one_that_waited_for_a_gap_past_its_moment_is_not_said(self):
+        client = self.stored()
+        self.ears = "conversation"
+        loop = self.looks(HALF_PAST_TWELVE + 10)
+        self.ears = "asleep"
+        self.looks(HALF_PAST_TWELVE + 45 * MINUTE, loop)
+        self.assertEqual(self.lines(), [])
+        self.assertEqual(self.entry(client)["answer"], "passed")
+
+    def test_said_late_but_in_time_it_counts_from_now(self):
+        client = self.stored()
+        self.ears = "conversation"
+        loop = self.looks(HALF_PAST_TWELVE + 10)
+        self.ears = "asleep"
+        self.looks(HALF_PAST_TWELVE + 18 * MINUTE, loop)
+        self.assertEqual(self.lines(), ["A word, as promised. Meeting with Alex and Robin at 13:00 at the office, in 12 minutes. Have your notes ready."])
+        self.assertTrue(self.entry(client)["spoken_at"])
+
+    def test_brought_up_again_before_the_event_it_counts_from_now(self):
+        client = self.stored("Meeting with Alex at 14:30, in 2 hours.")
+        duereminders.note(client, self.state, state="away")
+        self.assertTrue(self.again(client, HALF_PAST_TWELVE + 75 * MINUTE))
+        self.assertEqual(self.lines(), ["Still open from earlier: Meeting with Alex at 14:30, in 45 minutes."])
+        self.assertEqual(self.cards()[-1]["card"]["lines"], ["Meeting with Alex at 14:30."])
+
+    def test_the_card_and_the_question_hold_no_time_that_runs_out(self):
+        client = self.stored()
+        self.looks(HALF_PAST_TWELVE + 10)
+        steady = "Meeting with Alex and Robin at 13:00 at the office. Have your notes ready."
+        self.assertEqual(self.cards()[0]["card"]["lines"], [steady])
+        self.assertEqual(questions.get(self.entry(client)["question"])["question"], steady)
+
+    def test_a_wake_up_or_a_bedtime_goes_in_silence(self):
+        for number, text in enumerate(("Good morning! It's 12:30, time to get up. Open the curtains.",
+                                       "Lights out. Put the phone down, so you wake fresh by 11:00.",
+                                       "Get ready to head out."), 50):
+            with self.subTest(text=text):
+                client = self.stored(text, number=number)
+                duereminders.note(client, self.state, state="away")
+                self.ticks([HALF_PAST_TWELVE + 4 * HOUR])
+                self.assertEqual(self.entry(client)["answer"], "passed")
+                self.assertNotIn("follow", self.entry(client))
+        self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 4 * HOUR), [])
+
+    def test_two_reminders_of_one_meeting_ask_once(self):
+        first = self.stored("Good morning. It's 11:30, time to get up. The meeting with Alex and Robin is at 13:00, so you have "
+                            "an hour and a half.", HALF_PAST_TWELVE - HOUR, number=30)
+        second = self.stored()
+        for client in (first, second):
+            duereminders.note(client, self.state, state="away")
+        evening = HALF_PAST_TWELVE + 8 * HOUR
+        self.ticks([evening])
+        self.assertEqual(len(duereminders.bring_back(evening)), 1)
+
+    def test_what_he_already_told_is_not_asked(self):
+        client = self.stored()
+        duereminders.note(client, self.state, state="away")
+        evening = HALF_PAST_TWELVE + 8 * HOUR
+        self.ticks([evening])
+        with mock.patch.object(db.time, "time", return_value=evening - 2 * HOUR):
+            db.add_message("voice", "user", "The meeting with Alex and Robin went well", {})
+        self.assertIsNone(self.again(client, evening))
+        self.assertEqual((self.lines(), duereminders.bring_back(evening)), ([], []))
+
+    def test_the_question_waits_until_the_event_has_had_its_time_and_dies_with_the_day(self):
+        client = self.stored()
+        self.ticks([HALF_PAST_TWELVE + 40 * MINUTE])
+        self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 80 * MINUTE), [])
+        self.assertEqual([f["client_id"] for f in duereminders.bring_back(HALF_PAST_TWELVE + 91 * MINUTE)], [client])
+        self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 14 * HOUR), [])
+
+    def test_one_he_answered_leaves_no_question(self):
+        client = self.stored()
+        duereminders.note(client, self.state, answer="done")
+        questions.cancel(question_id=self.entry(client)["question"])
+        self.ticks([HALF_PAST_TWELVE + 8 * HOUR])
+        self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 8 * HOUR), [])
+
+    def test_a_daily_chore_is_offered_the_same_day_and_not_the_next(self):
+        client = self.stored(CHORE, repeats="every day at 12:30")
+        duereminders.note(client, self.state, state="away")
+        evening = HALF_PAST_TWELVE + 8 * HOUR
+        self.ticks([evening])
+        self.assertTrue(self.again(client, evening))
+        self.assertEqual(self.lines(), [f"Still open from earlier: {CHORE}"])
+        late = self.stored(CHORE, HALF_PAST_TWELVE + 10 * HOUR, repeats="every day at 22:30")
+        duereminders.note(late, self.state, state="away")
+        morning = HALF_PAST_TWELVE + 20 * HOUR
+        self.assertEqual(duereminders.bring_back(morning), [])
+        self.ticks([morning])
+        self.assertEqual((self.entry(late)["answer"], "follow" in self.entry(late)), ("passed", False))
+
+    def test_a_chore_said_hours_late_does_not_claim_its_hour_has_come(self):
+        client = self.stored("Good morning! Water the plants now.", said="The hour you named has arrived. Good morning! Water the plants now.")
+        self.guests = True
+        loop = self.looks(HALF_PAST_TWELVE + 10)
+        self.guests = False
+        self.looks(HALF_PAST_TWELVE + 3 * HOUR, loop)
+        self.assertEqual(self.lines(), ["Water the plants."])
+        self.assertTrue(self.entry(client)["spoken_at"])
+
+    def test_a_phone_that_comes_back_too_late_gets_no_ping(self):
+        client = self.stored()
+        sent = []
+
+        async def send(command):
+            sent.append(command["text"])
+            return {"state": "expired"}
+
+        with mock.patch.object(duereminders.time, "time", return_value=HALF_PAST_TWELVE):
+            asyncio.run(duereminders.push(client, send, self.state))
+        asyncio.run(duereminders.ping_again(send, HALF_PAST_TWELVE + 10 * MINUTE, self.state))
+        asyncio.run(duereminders.ping_again(send, HALF_PAST_TWELVE + 5 * HOUR, self.state))
+        self.assertEqual(len(sent), 2)
+        self.assertIn("in 30 minutes", sent[0])
+        self.assertTrue("in 20 minutes" in sent[1] and "in 30" not in sent[1], sent[1])
+
+    def test_a_snooze_counts_from_the_new_time(self):
+        client = self.stored()
+        asked = []
+
+        def again(text, minutes, **kwargs):
+            asked.append((text, minutes))
+            return 40, "Reminder #40 set"
+
+        question = dict(questions.get(self.entry(client)["question"]), answer={"choices": [duereminders.SNOOZE]})
+        duereminders.answer(question, HALF_PAST_TWELVE + MINUTE, self.state, again)
+        self.assertEqual(asked, [("Meeting with Alex and Robin at 13:00 at the office, in 19 minutes. Have your notes ready.", 10)])
+
+    def test_a_lost_moment_on_arrival_is_only_noted(self):
+        self.row = {"text": MEETING, "kind": "remind"}
+        client = f"remind-task-31-{int(HALF_PAST_TWELVE)}-{int(HALF_PAST_TWELVE)}"
+        found = duereminders.arrive(client, "My apologies, this reminder arrives late. " + MEETING, now=HALF_PAST_TWELVE + 8 * HOUR)
+        self.assertTrue(duereminders.skipped(found))
+        self.assertIsNone(duereminders.question_block(found))
+        self.assertEqual(duereminders.open_note(HALF_PAST_TWELVE + 8 * HOUR), "")
+        self.ticks([HALF_PAST_TWELVE + 8 * HOUR + 10])
+        self.assertTrue(self.again(client, HALF_PAST_TWELVE + 8 * HOUR + 20))
+        self.assertEqual(self.lines(), [AFTER])
+
+
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
@@ -612,6 +811,44 @@ class ServerCase(Base):
             with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
                 told = mcp_server.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
             self.assertIn(f"still open as question {question_id}", told)
+
+    def late(self, minutes, text):
+        """A reminder that reaches the hub this long after it came due, the way the service sends it after an outage."""
+        due = int(NOON) - minutes * 60
+        self.row = {"text": text, "kind": "remind"}
+        client = f"remind-task-31-{due}-{int(NOON)}"
+        with mock.patch.object(server, "publish"), mock.patch.object(duereminders.time, "time", return_value=NOON):
+            reply = self.client.post("/v1/notify", headers=HEADERS, json={
+                "text": f"My apologies, this reminder arrives late.\n\n{text}", "kind": "reminder", "client_id": client}).json()
+            self.client.portal.call(self.pushed)
+        return client, reply
+
+    def test_after_an_outage_a_passed_moment_is_neither_stored_nor_pinged(self):
+        client, reply = self.late(8 * 60, "Meeting with Alex, in 30 minutes. Have your notes ready.")
+        self.assertEqual((reply["ok"], reply["skipped"]), (True, duereminders.PASSED_WHY))
+        self.assertEqual((self.lines(), self.sends), ([], []))
+        self.assertEqual(self.entry(client)["follow"]["text"], "How was the meeting with Alex?")
+        self.assertIn("skipped", self.late(8 * 60, "Meeting with Alex, in 30 minutes. Have your notes ready.")[1])
+
+    def test_the_services_question_is_never_a_live_reminder(self):
+        self.row = {}
+        client = f"remind-task-31-{int(NOON) - 8 * 3600}-{int(NOON)}"
+        reply = self.client.post("/v1/notify", headers=HEADERS, json={
+            "text": "How was the meeting with Alex?", "kind": "reminder", "client_id": client, "passed": True}).json()
+        self.assertIn("skipped", reply)
+        self.assertEqual((self.lines(), self.sends), ([], []))
+        self.assertEqual(self.entry(client)["follow"]["text"], "How was the meeting with Alex?")
+        self.assertFalse(self.entry(client)["question"])
+
+    def test_after_an_outage_one_still_ahead_counts_from_now(self):
+        _, reply = self.late(20, "Meeting with Alex, in 2 hours.")
+        self.assertIn("in an hour and 40 minutes", db.get_message(reply["id"])["text"])
+        self.assertIn("in an hour and 40 minutes", self.sends[0]["text"])
+
+    def test_after_an_outage_a_chore_still_comes(self):
+        _, reply = self.late(5 * 60, "Water the plants.")
+        self.assertIn("Water the plants.", db.get_message(reply["id"])["text"])
+        self.assertEqual(len(self.sends), 1)
 
     def test_a_plain_notify_is_untouched(self):
         with mock.patch.object(server, "publish"):

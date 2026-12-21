@@ -254,6 +254,7 @@ It leaves the list once he has plainly dealt with it, however late and on whiche
   he says or types something ten minutes or more after it, other than that he is not up yet, or once he is at
   the desk when it would be brought up. One that also asks for something else stays, and Diablo tells him that
   part once.
+- Its moment passes (below). A repeating one also goes when the day it came on is over, at 04:00.
 
 What is still open is brought up once more at his desk, by the same loop and gate as What waits on him above:
 one that came while he was away when he is back, one that was said and not answered half an hour later. It is
@@ -271,6 +272,29 @@ when it was spoken, shown and pushed, what held it, and the answer. `list_remind
 prints that beside the service's own "sent". A retry or a hub restart finds the entry and repeats
 nothing; the ears also take each client id once, so an answer lost on the way never makes him say it
 twice. `reminders.speak` off leaves the card and the phone ping.
+
+### Its words run out
+
+A reminder for a meeting was read aloud as still open many hours after it, "in 30 minutes" and all. A reminder is written for the minute it comes due, so every road that says, shows, pings or lists one asks
+hub/moments.py first. It reads the words, the due time and the clock by rules, with no model.
+
+- The words are over at the clock time or time left they name. A wake-up, a bedtime or a "get ready" that names none is over
+  half an hour after it came due. "This morning", "tonight" and "today" end with that part of the day. A chore
+  that names no moment ("Water the plants") never runs out, and one that names the hour it comes at ("Take your
+  medicine at 08:00") only loses that hour. With a second deadline in the same reminder ("Dentist at 14:00, and
+  pick up the parcel before 18:00"), the first part goes and the second stays.
+- Once they are over the reminder is closed as `passed`: its card and question go, no ping is sent, and no turn is told
+  of it. This holds in the loop's tick and again at each of the roads themselves, so a slow tick lets nothing out.
+- One about an event leaves one question for his desk, an hour after the start or at the end when it is named: "How
+  was the meeting with Alex?". One with a deadline leaves "Did you call the bank?". The question is asked once by the
+  loop of What waits on him, within twelve hours, not when he already spoke of it, and two reminders of one event
+  ask once. It has no card and is not in the count on the orb. His reply is an ordinary turn. A wake-up, a bedtime and
+  a repeating reminder leave nothing.
+- While they hold, the time left is counted from now: "in 30 minutes" said 18 minutes late is "in 12 minutes". The
+  desktop card and the question in the apps stay up, so they carry the clock time instead. "Tomorrow" is "today" after midnight,
+  and a "good morning" is left out later in the day. A snooze counts from its new time.
+- After an outage the reminder service applies the same rules (`reminders/diablo_reminders/moments.py`, the same
+  file, held equal by tests/test_moments.py). It drops a passed one, or hands the question to the hub alone.
 
 ### Worded for what he is doing
 

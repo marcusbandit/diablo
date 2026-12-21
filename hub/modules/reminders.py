@@ -28,7 +28,7 @@ TOOLS = owner.fill_all([
         "inputSchema": {
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "what to remind him of, written as you want him to read it"},
+                "text": {"type": "string", "description": "what to remind him of, written as you want him to read it. Name an event's clock time"},
                 "due": {
                     "type": "string",
                     "description": "when, as his local time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h",
