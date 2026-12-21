@@ -817,7 +817,7 @@ class ServerCase(Base):
         due = int(NOON) - minutes * 60
         self.row = {"text": text, "kind": "remind"}
         client = f"remind-task-31-{due}-{int(NOON)}"
-        with mock.patch.object(server, "publish"):
+        with mock.patch.object(server, "publish"), mock.patch.object(duereminders.time, "time", return_value=NOON):
             reply = self.client.post("/v1/notify", headers=HEADERS, json={
                 "text": f"My apologies, this reminder arrives late.\n\n{text}", "kind": "reminder", "client_id": client}).json()
             self.client.portal.call(self.pushed)
