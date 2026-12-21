@@ -31,6 +31,7 @@ OBS_FRESH_S = 90.0
 OBS_LIVE_HOLD_S = 6 * 3600.0
 HIDDEN = "hidden"
 DETAILS_S = 120.0
+DETAILS_THREAD = "streamer-details"
 SCRUB_MAX = 400_000
 
 PRIVATE_TOOLS = {
@@ -243,7 +244,7 @@ def warm():
         if _details["loading"]:
             return
         _details["loading"] = True
-    threading.Thread(target=_load, name="streamer-details", daemon=True).start()
+    threading.Thread(target=_load, name=DETAILS_THREAD, daemon=True).start()
 
 
 def details():
