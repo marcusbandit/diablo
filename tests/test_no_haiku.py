@@ -78,21 +78,21 @@ class TestStored(unittest.TestCase):
         old = {"route.tier.fast": "claude-haiku-5-5|medium", "route.spoken": "claude-haiku-5-5|xhigh", "threads.model": "haiku",
                "mail.model.default": "haiku", "japanese.tutor": "openrouter|anthropic/claude-haiku-4.5:batch|none",
                "rank.duke": "openrouter|~anthropic/claude-haiku-latest"}
-        kept = {"route.spoken_quick": "claude-opus-5-5|medium", "route.tier.deep": "claude-fable-5-2|high", "mail.model.priority": "sonnet",
+        kept = {"route.spoken_quick": "claude-opus-5-6|medium", "route.tier.deep": "claude-fable-5-2|high", "mail.model.priority": "sonnet",
                 "mail.hints": "a haiku a day is fine", "note.topic": "haiku", "mail.effort.default": "high"}
         for key, value in {**old, **kept}.items():
             db.set_setting(key, value)
         self.assertEqual(sorted(settings.retire_models()), sorted(old))
         self.assertEqual({key: db.get_setting(key) for key in old}, {
-            "route.tier.fast": "claude-opus-5-5|medium", "route.spoken": "claude-opus-5-5|xhigh", "threads.model": "claude-opus-5-5",
-            "mail.model.default": "claude-opus-5-5", "japanese.tutor": "openrouter|anthropic/claude-opus-5.5|none",
-            "rank.duke": "openrouter|anthropic/claude-opus-5.5"})
+            "route.tier.fast": "claude-opus-5-6|medium", "route.spoken": "claude-opus-5-6|xhigh", "threads.model": "claude-opus-5-6",
+            "mail.model.default": "claude-opus-5-6", "japanese.tutor": "openrouter|anthropic/claude-opus-5.6|none",
+            "rank.duke": "openrouter|anthropic/claude-opus-5.6"})
         self.assertEqual({key: db.get_setting(key) for key in kept}, kept)
         self.assertEqual(settings.retire_models(), [], "a second start moves nothing")
 
     def test_a_setting_set_to_haiku_is_stored_and_read_as_opus(self):
         settings.set_setting("route.spoken_quick", "claude-haiku-5-5|medium")
-        self.assertEqual(db.get_setting("route.spoken_quick"), "claude-opus-5-5|medium")
+        self.assertEqual(db.get_setting("route.spoken_quick"), "claude-opus-5-6|medium")
         db.set_setting("threads.model", "claude-haiku-5-5")
         self.assertEqual(settings.get("threads.model"), models.OPUS)
         self.assertNotIn("haiku", json.dumps(settings.get_all()).lower())

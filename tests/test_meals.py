@@ -64,7 +64,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(meal["text"], "pasta with pesto")
         self.assertEqual([i["name"] for i in meal["items"]], ["Pasta", "Pesto"])
         system, prompt, schema, model, effort = self.thought.call_args.args
-        self.assertEqual((prompt, model, effort), ("pasta with pesto", "claude-opus-5-5", "medium"))
+        self.assertEqual((prompt, model, effort), ("pasta with pesto", "claude-opus-5-6", "medium"))
         self.assertEqual(self.thought.call_args.kwargs["timeout"], meals.ESTIMATE_TIMEOUT)
         self.assertEqual(set(schema["required"]), {"kcal", "items", "minutes_ago", "what", "kind"})
 

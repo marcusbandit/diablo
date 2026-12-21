@@ -403,7 +403,7 @@ class TellCase(unittest.TestCase):
     def test_the_fix_thread_names_its_model(self):
         with mock.patch.object(settings, "get", return_value=None):
             found = selftest.model_selection()
-        self.assertEqual(found, {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
+        self.assertEqual(found, {"instanceId": "claudeAgent", "model": "claude-opus-5-6",
                                                       "options": [{"id": "effort", "value": "high"}]})
         with mock.patch.object(settings, "get", return_value="max"):
             self.assertEqual(selftest.model_selection()["options"], [{"id": "effort", "value": "high"}])

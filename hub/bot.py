@@ -45,7 +45,7 @@ FRESH_TEXT = "A fresh page, then."
 CHUNK = 3900
 EDIT_EVERY = 2.5
 POLL_DOWN_S = 300
-MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-1"}
+MODEL_ALIASES = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 COMMANDS = [

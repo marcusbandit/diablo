@@ -54,7 +54,7 @@ TITLE = "Meals"
 WRITES = ("meal_log", "meal_remove", "meal_kind")
 CACHES = ()
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-6"
 EFFORT = "medium"
 ESTIMATE_TIMEOUT = 90
 PHOTO_TIMEOUT_S = 90

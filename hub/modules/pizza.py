@@ -30,7 +30,7 @@ import urllib.request
 
 from .. import settings
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-6"
 EFFORT = "medium"
 VISION_TIMEOUT_S = 150
 IMAGE_BYTES = 3_750_000

@@ -82,7 +82,7 @@ class SessionCase(Base):
         ask.assert_awaited_once()
         self.assertIn("Right answers: weather", ask.await_args.args[0])
         self.assertEqual(out["verdict"], answers.RIGHT)
-        self.assertEqual((practice.MODEL, practice.EFFORT), ("claude-opus-5-5", "medium"))
+        self.assertEqual((practice.MODEL, practice.EFFORT), ("claude-opus-5-6", "medium"))
 
     def test_a_wrong_answer_gets_a_hint_then_the_answer_and_comes_back(self):
         self.open("天気")
