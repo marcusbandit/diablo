@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, models, owner, personas, settings, standby
+from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, standby
 
 logger = logging.getLogger(__name__)
 
@@ -947,10 +947,28 @@ def answer_to(message):
     return db.get_message(reply["id"]) if reply is not None else None
 
 
-def history(query, limit=8, persona=None):
-    """thread_history for the brain: matching turns from the whole main history, newest first. It
-    searches both personas' turns; with persona, the other one's lines name her instead of "you". A line of
-    his that matches comes with its answer, so an answer in other words is never taken for a missing one."""
+def when_words(ts, now=None):
+    """How long ago, and the date for anything older than a day, so a line from months ago reads as one."""
+    now = time.time() if now is None else now
+    ago = age_words(ts, now)
+    if now - (ts or 0) < 86400:
+        return ago
+    return f"{time.strftime('%d %b %Y', time.localtime(ts or 0)).lstrip('0')}, {ago}"
+
+
+def _speaker(message, persona):
+    theirs = persona is not None and personas.of_message(message) != personas.of(persona)
+    if message["role"] == "user":
+        return "he said"
+    return f"{personas.name(personas.of_message(message))} said" if theirs else "you said"
+
+
+def history(query, limit=8, persona=None, now=None):
+    """thread_history for the brain: a full-text search over everything ever said (hub/history.py), both
+    personas, every client and section, the lines taken out since, the tool steps and results of every
+    session, and the talks between the personas. With persona, the other one's lines name her instead of
+    "you". A line of his that matches comes with its answer, so an answer in other words is never taken
+    for a missing one."""
     query = str(query or "").strip()
     if not query:
         return "Give a few words to search for."
@@ -960,18 +978,33 @@ def history(query, limit=8, persona=None):
         lines.append(f"Thread \"{thread['title']}\" ({thread['id']}): {thread['descriptor'] or 'no descriptor yet'}")
         for turn in context.turns(limit=6, rows=db.thread_messages(thread["id"], limit=20), horizon=float("inf")):
             lines.append(context._turn_line(turn, True, me=persona))
-    hits = db.find_messages(words(query)[:4] or [query.lower()], limit=limit, main_sources=db.MAIN_SOURCES)
+    found = kept.search(query, limit=limit)
+    hits = sorted(found["messages"], key=lambda m: m["ts"] or 0, reverse=True)
     if hits:
-        lines.append("Messages that match:")
+        lines.append("Messages that match, newest first:")
+        shown = {hit["id"] for hit in hits}
         for message in hits:
-            theirs = persona is not None and personas.of_message(message) != personas.of(persona)
-            who = "he said" if message["role"] == "user" else (f"{personas.name(personas.of_message(message))} said" if theirs else "you said")
-            lines.append(f"- {age_words(message['ts'])}: {who} \"{clip(message['text'], 220)}\"")
+            where = (message["meta"] or {}).get("section") if isinstance(message["meta"], dict) else None
+            place = f", {message['source']}" + (f" in {where}" if where and where != "diablo" else "")
+            withdrawn = " (withdrawn by an edit)" if isinstance(message["meta"], dict) and message["meta"].get("superseded_by") else ""
+            lines.append(f"- {when_words(message['ts'], now)}{place}: {_speaker(message, persona)}{withdrawn} "
+                         f"\"{kept.around(message['text'], query, 240)}\"")
             answer = answer_to(message) if message["role"] == "user" else None
-            if answer is not None and all(answer["id"] != hit["id"] for hit in hits):
+            if answer is not None and answer["id"] not in shown:
                 mine = persona is None or personas.of_message(answer) == personas.of(persona)
                 lines.append(f"  {'you' if mine else personas.name(personas.of_message(answer))} answered "
                              f"\"{clip(answer['text'], 220)}\"")
+    gone = [g for g in found["gone"] if all((g["role"], g["text"]) != (m["role"], m["text"]) for m in hits)]
+    if gone:
+        lines.append("Lines taken out of the history since (a retried or failed turn), still kept:")
+        for message in gone:
+            lines.append(f"- {when_words(message['ts'], now)}: {_speaker(message, persona)} \"{kept.around(message['text'], query, 200)}\"")
+    if found["steps"]:
+        lines.append("Tool steps that match (calls and what came back):")
+        for step in sorted(found["steps"], key=lambda s: s["ts"] or 0, reverse=True):
+            who = "" if persona is None or not step["persona"] or step["persona"] == personas.of(persona) else f"{personas.name(step['persona'])}'s "
+            what = "call to" if step["kind"] == "call" else "result of"
+            lines.append(f"- {when_words(step['ts'], now)}: {who}{what} {step['tool'] or 'a tool'}: \"{kept.around(step['text'], query, 300)}\"")
     if persona is not None:
         from . import talk
 
@@ -979,4 +1012,10 @@ def history(query, limit=8, persona=None):
         if between:
             lines.append(talk.head(persona))
             lines += between
+    elif found["talks"]:
+        lines.append("Talks between the personas that match:")
+        for entry in sorted(found["talks"], key=lambda t: t["at"] or 0, reverse=True):
+            caller, callee = personas.name(entry["from"]), personas.name(entry["to"] or personas.other(entry["from"]))
+            reply = f"{callee} answered \"{clip(entry['reply'], 220)}\"" if entry["reply"] else f"{callee} did not answer"
+            lines.append(f"- {when_words(entry['at'], now)}: {caller} said to {callee} \"{kept.around(entry['said'], query, 240)}\"; {reply}")
     return "\n".join(lines) if lines else "Nothing in the history matches."

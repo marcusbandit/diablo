@@ -119,7 +119,7 @@ User tools: every pool agent (repl, panel, workers) also loads ~/.config/diablo/
 - deploy/hub-install.sh: a thin wrapper for `diablo setup hub`, run on the hub itself (deploy/setup/, docs/setup.md). Copies the code into ~/diablo-hub, uv-based venv (the Pi has no ensurepip), unit installed with sudo install (allowlisted), enabled via systemctl (allowlisted once the sudoers file below is in place), process started, health check. Idempotent.
 - deploy/diablo-hub.service: system unit, a template rendered by deploy/hub-install.sh: User and home filled in for the box, EnvironmentFile ~/.config/diablo/local.env, ExecStart ~/diablo-hub/venv/bin/uvicorn hub.server:app --host ${DIABLO_HUB_BIND} --port 8755, Restart=always.
 - deploy/diablo-ears.service: user unit on the desktop box, the ears (voice/ears.py), installed by deploy/ears-install.sh. The old diablo-voice loop is retired (#97).
-- deploy/backup-hub.sh plus diablo-backup.service and diablo-backup.timer: nightly user timer on the desktop box pulls a VACUUM INTO snapshot of the hub db over ssh to the hub box, verifies integrity and row counts with python3, keeps the newest 14 in ~/.local/share/diablo/hub-backups.
+- hub/backup.py: every night the main hub copies its own database (VACUUM INTO, integrity check, gzip) and its archive of session transcripts to the standby's box, or to DIABLO_BACKUP_TO, keeping 30 days of dailies and each month's first copy for good; docs/backup.md. It replaced the desktop box's pull timer (deploy/backup-hub.sh), which had waited on a box that was gone since October.
 
 ## Sudo model
 

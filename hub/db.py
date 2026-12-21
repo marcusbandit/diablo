@@ -377,6 +377,9 @@ def _open(db_path):
     _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
+    from . import history
+
+    history.install(conn)
     return conn
 
 
@@ -571,6 +574,8 @@ def add_message(source, role, text, meta):
 
 
 def delete_message(message_id):
+    """Takes a line out of the history, as for a retried or failed turn. A trigger keeps the whole row
+    in messages_gone first, where thread_history still finds it (hub/history.py)."""
     with _lock:
         _conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
         _conn.commit()

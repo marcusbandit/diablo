@@ -33,7 +33,7 @@ import json
 import os
 from pathlib import Path
 
-from . import charter, lockguard
+from . import charter, lockguard, transcripts
 
 BUILTINS = ("Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TaskStop")
 RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
@@ -63,6 +63,8 @@ def session_settings(guard):
         "claudeMdExcludes": list(RULE_FILES),
         "deniedMcpServers": [{"serverName": name} for name in CONNECTORS_LEFT_OUT],
         "attribution": {"commit": "", "pr": ""},
+        # Claude Code deletes transcripts older than this at startup; the hub keeps every one (#864).
+        "cleanupPeriodDays": transcripts.KEEP_DAYS,
     })
     return json.dumps(settings)
 
