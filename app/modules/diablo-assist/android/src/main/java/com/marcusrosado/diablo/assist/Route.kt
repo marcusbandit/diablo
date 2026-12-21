@@ -42,7 +42,7 @@ object Route {
     main.post { changed.forEach { it() } }
   }
 
-  /** Whether a pair of headphones, or anything else worn or plugged in, is the phone's output now. */
+  /** Whether headphones, a headset or a hearing aid is connected. */
   fun headphones(outputs: List<AudioDeviceInfo>): Boolean = outputs.any { it.type in worn() }
 
   /**
@@ -84,13 +84,9 @@ object Route {
       AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
       AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
       AudioDeviceInfo.TYPE_USB_HEADSET,
-      AudioDeviceInfo.TYPE_USB_DEVICE,
       AudioDeviceInfo.TYPE_HEARING_AID,
-      AudioDeviceInfo.TYPE_LINE_ANALOG,
-      AudioDeviceInfo.TYPE_LINE_DIGITAL,
     )
     if (Build.VERSION.SDK_INT >= 31) types.add(AudioDeviceInfo.TYPE_BLE_HEADSET)
-    if (Build.VERSION.SDK_INT >= 33) types.add(AudioDeviceInfo.TYPE_BLE_BROADCAST)
     return types
   }
 }

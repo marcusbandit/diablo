@@ -11,9 +11,10 @@ import java.io.File
 
 /**
  * Plays one clip of his voice at a time through the phone's current output, with other sound turned
- * down meanwhile and back up after. Main thread only.
+ * down meanwhile and back up after. Main thread only. routed: the clip goes where the speaker button
+ * on the voice page says (Route); off leaves it to the phone, as for replies read aloud as media.
  */
-class Player(usage: Int) {
+class Player(usage: Int, private val routed: Boolean = true) {
   private val main = Handler(Looper.getMainLooper())
   private val speech = AudioAttributes.Builder()
     .setUsage(usage)
@@ -79,7 +80,7 @@ class Player(usage: Int) {
     player = p
     // The speaker button's choice, and again whenever it flips or headphones come or go, also mid-reply.
     unfollow?.invoke()
-    unfollow = Route.follow(context) { reroute(context, p) }
+    unfollow = if (routed) Route.follow(context) { reroute(context, p) } else null
     try {
       p.setAudioAttributes(speech)
       p.setDataSource(file.path)
@@ -106,7 +107,7 @@ class Player(usage: Int) {
 
   /** Moves the clip to where the speaker button, or the headphones, say it belongs. */
   private fun reroute(context: Context, p: MediaPlayer) {
-    if (player !== p) return
+    if (!routed || player !== p) return
     try {
       p.setPreferredDevice(Route.device(context))
     } catch (_: IllegalArgumentException) {

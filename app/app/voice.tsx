@@ -40,7 +40,7 @@ export default function Voice() {
   const level = useSharedValue(0);
   const last = useRef(now.phase);
   const open = useRef(true);
-  const [loud, setLoud] = useState(assist.route.speaker());
+  const [loud, setLoud] = useState(() => assist.route.speaker());
 
   useEffect(() => {
     const sub = assist.talk.watch(setNow);

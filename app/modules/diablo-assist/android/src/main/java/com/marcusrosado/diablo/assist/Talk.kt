@@ -817,6 +817,7 @@ object Talk {
    * the line in his voice when the hub can still render it.
    */
   private fun sayTrouble(context: Context, why: String) {
+    Route.attach(context)
     Chime.play(Chime.Sound.NEVER)
     val mine = turn
     val app = context.applicationContext

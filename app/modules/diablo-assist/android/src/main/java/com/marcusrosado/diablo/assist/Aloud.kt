@@ -58,7 +58,7 @@ object Aloud {
 
   private val main = Handler(Looper.getMainLooper())
   private val voice = Executors.newCachedThreadPool()
-  private val player = Player(AudioAttributes.USAGE_MEDIA)
+  private val player = Player(AudioAttributes.USAGE_MEDIA, routed = false)
   private val clips = Clips()
   private val listeners = LinkedHashSet<(Phase) -> Unit>()
   private val queue = ArrayDeque<Reply>()
