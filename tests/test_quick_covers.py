@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from hub import intro
 from voice import quick
 
-HOME = {"home_name": "Sometown", "home_lat": 55.0, "home_lon": 12.0,
-        "bus_stop_id": "123", "bus_stop_name": "Example Square", "bus_line": "150S", "bus_toward": "Exampleby"}
+HOME = {"home_name": "Sometown", "home_lat": 10.0, "home_lon": 20.0,
+        "bus_stop_id": "123", "bus_stop_name": "Example Square", "bus_line": "42", "bus_toward": "Centrum"}
 FORECAST = {
     "current": {"temperature_2m": 4.4, "apparent_temperature": 1.2, "weather_code": 3, "wind_speed_10m": 5},
     "daily": {"temperature_2m_min": [2.1, -3.2], "temperature_2m_max": [6.3, 1.4],
@@ -43,7 +43,9 @@ class TestOtherDays(unittest.TestCase):
                      "What's the forecast for the weekend?", "What's the weather like next week?",
                      "Is it going to rain tomorrow morning?", "What's the weather tonight?",
                      "How warm is it this afternoon?", "What was the weather yesterday?",
-                     "What's the weather today and tomorrow?", "What's the weather like in two days?"):
+                     "What's the weather today and tomorrow?", "What's the weather like in two days?",
+                     "What's the weather now and tomorrow?", "Is it raining now and will it rain tomorrow?",
+                     "What's the current temperature and tomorrow's?"):
             said, get = ask(line)
             self.assertIsNone(said, line)
             get.assert_not_called()
@@ -66,12 +68,13 @@ class TestOtherPlacesAndDetails(unittest.TestCase):
             get.assert_not_called()
 
     def test_the_bus_only_answers_for_now_and_his_own_line(self):
-        with mock.patch.object(quick, "bus_answer", return_value=("The 150S comes now.", None)) as bus:
+        with mock.patch.object(quick, "bus_answer", return_value=("The 42 comes now.", None)) as bus:
             for line in ("When does the next bus leave tomorrow?", "When is the bus on Friday?",
-                         "When does the bus leave at 6?", "When does the 300S leave?", "When's the bus to the airport?"):
+                         "When does the bus leave at 6?", "When does the 7 leave?", "When's the bus to the airport?"):
                 self.assertIsNone(quick.answer(line, HOME), line)
             bus.assert_not_called()
-            for line in ("When is the next bus?", "When does the 150S leave?", "When's the bus to Exampleby coming?"):
+            for line in ("When is the next bus?", "When does the 42 leave?", "When's the bus to Centrum coming?",
+                         "When is there a bus?"):
                 self.assertIsNotNone(quick.answer(line, HOME), line)
 
     def test_the_time_only_answers_the_clock(self):
@@ -83,13 +86,21 @@ class TestOtherPlacesAndDetails(unittest.TestCase):
 
 class TestNow(unittest.TestCase):
     def test_the_weather_now_here_still_gets_the_figures_at_once(self):
-        for line in ("What's the weather now?", "What's the weather like?", "Diablo, what's the weather like today?",
-                     "Is it raining?", "How cold is it outside right now?", "What's the temperature outside?",
-                     "What\u2019s the weather at home?", "Will it rain today?"):
+        for line in ("What's the weather now?", "What's the weather like?", "Is it raining?",
+                     "How cold is it outside right now?", "What's the temperature outside?",
+                     "What\u2019s the weather at home?", "What's the current temperature outside?",
+                     "What's the weather looking like?", "What's the weather like out there?"):
             (words, card), get = ask(line)
             self.assertEqual(words, "4 degrees and cloudy.", line)
             self.assertTrue(card["title"].startswith("Now"), line)
             get.assert_called_once()
+
+    def test_a_question_about_today_gets_the_days_range_and_rain_chance(self):
+        for line in ("Diablo, what's the weather like today?", "Will it rain today?", "Will it rain?",
+                     "How warm will it be today?", "What's today's forecast?", "What's the weather going to be like?"):
+            (words, card), _ = ask(line)
+            self.assertEqual(words, "Today 2 to 6 degrees, cloudy, rain chance 20 percent.", line)
+            self.assertTrue(card["title"].startswith("Today"), line)
 
 
 class TestBridgeLine(unittest.TestCase):

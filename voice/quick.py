@@ -5,7 +5,7 @@ weather one Open-Meteo call, the bus one Rejseplanen departure board. Anything t
 answer goes on to the hub as before.
 
 A quick answer is said with nothing checked after it, so it only answers a question its data covers in
-full: the weather now or today, or tomorrow's, at home; the time here or in a named place; the next
+full: the weather now, today's or tomorrow's, at home; the time here or in a named place; the next
 departures of his own bus. A question that names anything more, another day, a time of day, another
 place or a detail, goes on to the hub, which says a short line that it is checking and then looks it
 up. Until 2026-12-21 "What's the weather like on Christmas Eve?" got today's figures.
@@ -17,7 +17,7 @@ import re
 import httpx
 
 TIME = re.compile(r"\b(what(?:'s| is)? the time|what time is it|time is it|tell me the time|what'?s the clock)\b", re.I)
-WEATHER = re.compile(r"\b(weather|raining|rain today|rain tomorrow|will it rain|temperature outside|how (?:cold|warm|hot) is it|forecast)\b", re.I)
+WEATHER = re.compile(r"\b(weather|raining|rain today|rain tomorrow|will it rain|temperature outside|how (?:cold|warm|hot) (?:is it|will it be)|forecast)\b", re.I)
 BUS = re.compile(r"\b(bus|buses|next departure|when does the .* leave)\b", re.I)
 TOMORROW = re.compile(r"\btomorrow\b", re.I)
 PLACE = re.compile(r"\b(?:in|at)\s+(?!the\s+(?:moment|morning|evening|afternoon)\b)([a-z][\w .,'-]*?)\W*$", re.I)
@@ -42,9 +42,9 @@ QUICK_WORDS = 10
 # The words a quick question may hold besides its subject. Any other word in it (Friday, Christmas, Eve,
 # morning, weekend, Paris, snow, the 24th) is something the quick data does not cover.
 ASKING = frozenset("""
-    a am an and are at be can could do does doing get going gonna hey hi how how's hows i in is it it's its
-    just know like me moment my now ok okay oh out please right so tell the there's to uh um well what
-    what's whats will would you diablo milim sir currently here home outside
+    a am an and are at be can could do does doing get going gonna hey hi how how's hows i in is it it'll it's
+    its just know like looking me moment my now ok okay oh out please right so tell the there's to uh um well
+    what what's whats will would you diablo milim sir current currently here home outside
 """.split())
 COVERS = {
     "time": frozenset("time clock".split()),
@@ -54,10 +54,17 @@ COVERS = {
     """.split()),
     "bus": frozenset("""
         bus buses busses next departure departures leave leaves leaving come comes coming arrive arrives
-        when when's whens long until till time times our
+        when when's whens long until till time times our there
     """.split()),
 }
 WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+OUT_THERE = re.compile(r"\bout there\b", re.I)
+# Words that put the question on today, and the words of now. Beside tomorrow they make two days.
+TODAY = frozenset("today today's".split())
+NOW = frozenset("now current currently".split())
+TOMORROWS = frozenset("tomorrow tomorrow's".split())
+# A question about how the day will go, rather than how it is right now, gets the day's figures.
+LATER = frozenset("will it'll going gonna be".split())
 
 
 def answer(text, cfg=None, now=None):
@@ -75,22 +82,27 @@ def answer(text, cfg=None, now=None):
             return place_time_answer(where.group(1)) if covered(asked[:where.start()], "time") else None
         return time_answer(now) if covered(text, "time") else None
     if WEATHER.search(text):
-        return weather_answer(tomorrow=bool(TOMORROW.search(text)), cfg=cfg) if covered(text, "weather") else None
+        if not covered(text, "weather"):
+            return None
+        said = set(question_words(text))
+        return weather_answer(tomorrow=bool(TOMORROW.search(text)), cfg=cfg,
+                              today=bool(said & TODAY or said & LATER and not said & NOW))
     if BUS.search(text) and re.search(r"\b(when|next|how long|leave|come|coming|here|time)\b", text, re.I):
         return bus_answer(cfg=cfg, now=now) if covered(text, "bus", _bus_words(cfg)) else None
     return None
 
 
-def words(text):
-    return [word.lower() for word in WORD.findall(str(text or "").replace("\u2019", "'"))]
+def question_words(text):
+    """The question's words, lower case. "out there" is outside, where a bare "there" is some other place."""
+    return [word.lower() for word in WORD.findall(OUT_THERE.sub("outside", str(text or "").replace("\u2019", "'")))]
 
 
 def covered(text, kind, extra=()):
     """True when every word of the question is a word of asking or of what the quick data covers.
-    "today" and "tomorrow" both named is two days, and the weather answer covers one."""
-    said = words(text)
+    Tomorrow beside today or now is two days, and the weather answer covers one."""
+    said = question_words(text)
     allowed = ASKING | COVERS[kind] | set(extra)
-    if kind == "weather" and {"today", "today's"} & set(said) and {"tomorrow", "tomorrow's"} & set(said):
+    if kind == "weather" and set(said) & TOMORROWS and set(said) & (TODAY | NOW):
         return False
     return all(word in allowed for word in said)
 
@@ -98,7 +110,7 @@ def covered(text, kind, extra=()):
 def _bus_words(cfg):
     """His own line and the stop it goes toward may be named in the question."""
     cfg = cfg or {}
-    return words(" ".join(str(_pick(cfg, *keys) or "") for keys in (("bus.line", "bus_line"), ("bus.toward", "bus_toward"))))
+    return question_words(" ".join(str(_pick(cfg, *keys) or "") for keys in (("bus.line", "bus_line"), ("bus.toward", "bus_toward"))))
 
 
 def time_answer(now=None):
@@ -138,7 +150,8 @@ def home(cfg):
     return {"name": str(_pick(cfg, "home_name", "home.name") or "home"), "lat": float(lat), "lon": float(lon)}
 
 
-def weather_answer(tomorrow=False, cfg=None, client=None):
+def weather_answer(tomorrow=False, cfg=None, client=None, today=False):
+    """Tomorrow's range, today's range and rain chance (today), or the weather right now."""
     place = home(cfg)
     if place is None:
         return None
@@ -165,6 +178,11 @@ def weather_answer(tomorrow=False, cfg=None, client=None):
     if tomorrow:
         words = f"Tomorrow {low} to {high} degrees, {sky}" + (f", rain likely from {rain_from}." if rain_from else ".")
         card = {"kind": "weather", "title": f"Tomorrow · {place['name']}", "big": f"{low}° to {high}°",
+                "lines": [sky + (f", rain from {rain_from}" if rain_from else ""), f"rain chance {rain}%"]}
+    elif today:
+        words = f"Today {low} to {high} degrees, {sky}" + (
+            f", rain likely from {rain_from}." if rain_from else f", rain chance {rain} percent.")
+        card = {"kind": "weather", "title": f"Today · {place['name']}", "big": f"{low}° to {high}°",
                 "lines": [sky + (f", rain from {rain_from}" if rain_from else ""), f"rain chance {rain}%"]}
     else:
         temp, feels = round(now.get("temperature_2m", 0)), round(now.get("apparent_temperature", 0))

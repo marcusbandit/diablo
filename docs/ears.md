@@ -208,7 +208,7 @@ restart itself while the ears are anything but asleep, untrained or off, or have
 ## A quick answer answers only what it covers
 
 The quick answers (`voice/quick.py`) speak with nothing checked after them, so each one only takes
-a question its data covers in full: the weather now or today at home, or tomorrow's; the clock
+a question its data covers in full: the weather now, today's range and rain chance, or tomorrow's, at home; the clock
 here or in a named place; the next departures of his own bus line. Every word of the question has
 to be a word of asking or of that subject (`quick.covered`). A question that names anything more,
 another day, a time of day, another place or a detail, goes on to the hub, whose intro line says
