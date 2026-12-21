@@ -3,6 +3,12 @@
 Each returns (words to say, card to show) in well under a second: the clock is local, the
 weather one Open-Meteo call, the bus one Rejseplanen departure board. Anything they cannot
 answer goes on to the hub as before.
+
+A quick answer is said with nothing checked after it, so it only answers a question its data covers in
+full: the weather now or today, or tomorrow's, at home; the time here or in a named place; the next
+departures of his own bus. A question that names anything more, another day, a time of day, another
+place or a detail, goes on to the hub, which says a short line that it is checking and then looks it
+up. Until 2026-12-21 "What's the weather like on Christmas Eve?" got today's figures.
 """
 
 import datetime
@@ -33,6 +39,26 @@ QUESTION = re.compile(r"^\W*(?:diablo\W+)?(?:what|when|how|will|is|does|do|tell 
 WORK = re.compile(r"\b(add|make|build|create|write|fix|change|thread|card|app|code|dashboard|widget|feature)\b", re.I)
 QUICK_WORDS = 10
 
+# The words a quick question may hold besides its subject. Any other word in it (Friday, Christmas, Eve,
+# morning, weekend, Paris, snow, the 24th) is something the quick data does not cover.
+ASKING = frozenset("""
+    a am an and are at be can could do does doing get going gonna hey hi how how's hows i in is it it's its
+    just know like me moment my now ok okay oh out please right so tell the there's to uh um well what
+    what's whats will would you diablo milim sir currently here home outside
+""".split())
+COVERS = {
+    "time": frozenset("time clock".split()),
+    "weather": frozenset("""
+        weather forecast rain raining rainy temperature temperatures degrees cold warm hot chilly today
+        tomorrow tomorrow's today's for many
+    """.split()),
+    "bus": frozenset("""
+        bus buses busses next departure departures leave leaves leaving come comes coming arrive arrives
+        when when's whens long until till time times our
+    """.split()),
+}
+WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+
 
 def answer(text, cfg=None, now=None):
     """(words, card) for a quick question, or None when the line is not one: a short question,
@@ -43,15 +69,36 @@ def answer(text, cfg=None, now=None):
     if not (QUESTION.search(text) or text.rstrip().endswith("?")):
         return None
     if TIME.search(text):
-        where = PLACE.search(FILLER.sub("", text))
+        asked = FILLER.sub("", text)
+        where = PLACE.search(asked)
         if where and where.group(1).strip().lower() not in ("home", "here"):
-            return place_time_answer(where.group(1))
-        return time_answer(now)
+            return place_time_answer(where.group(1)) if covered(asked[:where.start()], "time") else None
+        return time_answer(now) if covered(text, "time") else None
     if WEATHER.search(text):
-        return weather_answer(tomorrow=bool(TOMORROW.search(text)), cfg=cfg)
+        return weather_answer(tomorrow=bool(TOMORROW.search(text)), cfg=cfg) if covered(text, "weather") else None
     if BUS.search(text) and re.search(r"\b(when|next|how long|leave|come|coming|here|time)\b", text, re.I):
-        return bus_answer(cfg=cfg, now=now)
+        return bus_answer(cfg=cfg, now=now) if covered(text, "bus", _bus_words(cfg)) else None
     return None
+
+
+def words(text):
+    return [word.lower() for word in WORD.findall(str(text or "").replace("\u2019", "'"))]
+
+
+def covered(text, kind, extra=()):
+    """True when every word of the question is a word of asking or of what the quick data covers.
+    "today" and "tomorrow" both named is two days, and the weather answer covers one."""
+    said = words(text)
+    allowed = ASKING | COVERS[kind] | set(extra)
+    if kind == "weather" and {"today", "today's"} & set(said) and {"tomorrow", "tomorrow's"} & set(said):
+        return False
+    return all(word in allowed for word in said)
+
+
+def _bus_words(cfg):
+    """His own line and the stop it goes toward may be named in the question."""
+    cfg = cfg or {}
+    return words(" ".join(str(_pick(cfg, *keys) or "") for keys in (("bus.line", "bus_line"), ("bus.toward", "bus_toward"))))
 
 
 def time_answer(now=None):

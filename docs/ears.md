@@ -205,6 +205,16 @@ speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to
 restart itself while the ears are anything but asleep, untrained or off, or have gone quiet.
 
+## A quick answer answers only what it covers
+
+The quick answers (`voice/quick.py`) speak with nothing checked after them, so each one only takes
+a question its data covers in full: the weather now or today at home, or tomorrow's; the clock
+here or in a named place; the next departures of his own bus line. Every word of the question has
+to be a word of asking or of that subject (`quick.covered`). A question that names anything more,
+another day, a time of day, another place or a detail, goes on to the hub, whose intro line says
+it is checking (it names the subject and never a figure) and whose brain looks it up. Until
+2026-12-21 "What's the weather like on Christmas Eve?" got today's figures at once.
+
 ## An answer is an answer
 
 The line heard in that window is his answer to the question, and nothing else (2026-12-11: after
