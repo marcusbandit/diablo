@@ -12,6 +12,26 @@ scripts, the systemd units and the phone build) and `~/.config/diablo/config.tom
 `diablo setup` (deploy/setup/, docs/setup.md) writes them and `deploy/local.env.example` lists every key. Tests use
 `example.com`, `100.64.0.x` and made-up names. Run `gitleaks git --staged` before each commit.
 
+## Every feature is a module
+
+Where this is going: Diablo becomes an open source body for any agent. Voice, the desktop overlay,
+the apps, task cards and personas are the body; the brain behind them (Claude, Hermes Agent, the
+Pi coding agent or any other, for example over the Agent Client Protocol) is a setting, and T3 Code
+is one optional backend among many, never a hard dependency. Build toward that:
+
+- Past the core, a new feature or a change to one is a self-contained module that can be switched
+  on or off, with its own config and a clear boundary to the core. On the hub that is a component
+  (docs/components.md); elsewhere follow the same shape.
+- Nothing about the owner's life, machines, accounts, devices or habits is hard-coded. It is user
+  config or data the module reads, with a default that works on a fresh install.
+- Touching code that is tangled with personal specifics or one backend? Move that piece behind a
+  module boundary in small steps, keeping today's behavior working.
+- No new feature deepens the dependency on one agent or backend. Talk to the brain through the
+  same seam the rest uses, not through one provider's quirks.
+- A feature that needs setup ships with what a stranger needs for it: its key in
+  `deploy/local.env.example`, config.toml or the hub settings, and its step in `diablo setup`.
+  What is still missing goes in the PR body.
+
 ## What the product is
 
 Diablo is a voice assistant and Telegram bot. He listens on a microphone, wakes on his name, answers in a demon butler's voice, and runs real work through a worker pool. The full architecture lives in SPEC.md; read it before changing behavior.
