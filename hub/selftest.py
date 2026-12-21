@@ -297,7 +297,7 @@ def check_backup(stale=None):
 
     out = []
     for target, entry in (stale or backup.stale)():
-        why = f": {entry['error']}" if entry.get("error") else ""
+        why = f": {entry.get('error') or entry.get('tidy_error')}" if entry.get("error") or entry.get("tidy_error") else ""
         out.append(finding(f"backup:{target}", target.split(":")[0], f"the nightly copy of the hub database to {target} is overdue{why}",
                            "backup", detail=json.dumps(entry)[:1500]))
     return out

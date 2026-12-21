@@ -1012,4 +1012,10 @@ def history(query, limit=8, persona=None, now=None):
         if between:
             lines.append(talk.head(persona))
             lines += between
+    elif found["talks"]:
+        lines.append("Talks between the personas that match:")
+        for entry in sorted(found["talks"], key=lambda t: t["at"] or 0, reverse=True):
+            caller, callee = personas.name(entry["from"]), personas.name(entry["to"] or personas.other(entry["from"]))
+            reply = f"{callee} answered \"{clip(entry['reply'], 220)}\"" if entry["reply"] else f"{callee} did not answer"
+            lines.append(f"- {when_words(entry['at'], now)}: {caller} said to {callee} \"{kept.around(entry['said'], query, 240)}\"; {reply}")
     return "\n".join(lines) if lines else "Nothing in the history matches."

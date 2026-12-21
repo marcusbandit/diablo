@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -150,21 +151,28 @@ def _run(argv, timeout, run=subprocess.run):
     return done.stdout
 
 
-def push(packed, target, now, keep_days, archive=None, run=subprocess.run):
-    """One copy to one target, the transcripts after it, then the old dailies go. Raises on failure."""
+def push(packed, target, run=subprocess.run):
+    """The database copy to one target, whole or not at all. Raises on failure."""
     host, folder = target
     name = os.path.basename(packed)
-    _run(["ssh", *SSH, host, f"mkdir -p {folder}/transcripts"], 60, run)
-    _run(["scp", "-q", *SSH, packed, f"{host}:{folder}/{name}.part"], 3600, run)
-    _run(["ssh", *SSH, host, f"mv {folder}/{name}.part {folder}/{name}"], 60, run)
+    there = shlex.quote(folder)
+    _run(["ssh", *SSH, host, f"mkdir -p {there}/transcripts"], 60, run)
+    _run(["scp", "-q", *SSH, packed, f"{host}:{shlex.quote(folder + '/' + name + '.part')}"], 3600, run)
+    _run(["ssh", *SSH, host, f"mv {shlex.quote(folder + '/' + name + '.part')} {shlex.quote(folder + '/' + name)}"], 60, run)
+    return name
+
+
+def tidy(target, now, keep_days, archive=None, run=subprocess.run):
+    """After a copy: the transcript archive follows, then the old dailies and any cut .part copy go."""
+    host, folder = target
     archive = Path(archive or transcripts.ARCHIVE)
     if archive.is_dir():
-        _run(["rsync", "-a", "--partial", "-e", "ssh " + " ".join(SSH), f"{archive}/", f"{host}:{folder}/transcripts/"], 3600, run)
-    listed = _run(["ssh", *SSH, host, f"ls -1 {folder}"], 60, run).split()
-    gone = to_drop(listed, now, keep_days)
+        _run(["rsync", "-a", "--partial", "-e", "ssh " + " ".join(SSH), f"{archive}/",
+              f"{host}:{shlex.quote(folder + '/transcripts/')}"], 3600, run)
+    listed = _run(["ssh", *SSH, host, f"ls -1 {shlex.quote(folder)}"], 60, run).split()
+    gone = to_drop(listed, now, keep_days) + [n for n in listed if n.endswith(".db.gz.part")]
     if gone:
-        _run(["ssh", *SSH, host, "cd " + folder + " && rm -f -- " + " ".join(gone)], 60, run)
-    return name
+        _run(["ssh", *SSH, host, f"cd {shlex.quote(folder)} && rm -f -- " + " ".join(shlex.quote(n) for n in gone)], 60, run)
 
 
 def once(now=None, path=None, only=None, run=subprocess.run):
@@ -175,32 +183,43 @@ def once(now=None, path=None, only=None, run=subprocess.run):
     if not wanted:
         return data
     keep_days = _number("backup.keep_days", 30)
-    with tempfile.TemporaryDirectory(prefix="diablo-backup-") as folder:
+    # Beside the database, not in /tmp, which is memory on some boxes.
+    with tempfile.TemporaryDirectory(prefix="diablo-backup-", dir=os.path.dirname(db.path() or ".") or ".") as folder:
         packed, counts = snapshot(folder)
         size = os.path.getsize(packed)
         for target in wanted:
             entry = dict(data.get(key(target)) or {}, tried_at=now)
             entry.setdefault("first_at", now)
             try:
-                entry.update(ok_at=now, file=push(packed, target, now, keep_days, run=run), bytes=size, counts=counts, error="")
+                entry.update(ok_at=now, file=push(packed, target, run=run), bytes=size, counts=counts, error="")
                 logger.info("backup: %s has %s (%d bytes)", key(target), entry["file"], size)
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                 entry["error"] = str(error)[:300]
                 logger.warning("backup: %s failed: %s", key(target), error)
+            else:
+                try:
+                    tidy(target, now, keep_days, run=run)
+                    entry.update(tidy_ok_at=now, tidy_error="")
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    entry["tidy_error"] = str(error)[:300]
+                    logger.warning("backup: %s has the copy, but the transcripts or the pruning failed: %s", key(target), error)
             data[key(target)] = entry
     save(data, path)
     return data
 
 
 def stale(now=None, path=None):
-    """The targets whose newest good copy is older than STALE_S: [(target, its state)]."""
+    """The targets whose newest good copy, or newest transcript copy and pruning, is older than STALE_S."""
+    if not enabled():
+        return []
     now = time.time() if now is None else now
     data = load(path)
     out = []
     for target in targets():
         entry = data.get(key(target)) or {}
         since = float(entry.get("ok_at") or 0) or float(entry.get("first_at") or 0) or float(data.get("started_at") or now)
-        if now - since > STALE_S:
+        tidied = float(entry.get("tidy_ok_at") or 0) or float(entry.get("first_at") or 0) or now
+        if now - since > STALE_S or (entry.get("tidy_error") and now - tidied > STALE_S):
             out.append((key(target), entry))
     return out
 

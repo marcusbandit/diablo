@@ -36,6 +36,7 @@ KEEP_DAYS = 36500
 INTERVAL_S = 600
 FIRST_DELAY_S = 60
 PAUSE_S = 0.02
+CHUNK = 8 << 20
 ARCHIVE = Path(__file__).resolve().parent.parent / "archive" / "transcripts"
 PERSONA_MARKS = {
     personas.DIABLO: f"{personas.name(personas.MILIM)} keeps a history of her own",
@@ -63,6 +64,8 @@ def guard(settings_path=None):
     """Makes sure claude on this box never deletes a transcript for age: cleanupPeriodDays of at least
     KEEP_DAYS in its own settings.json, every other key left as it was. True when it wrote."""
     path = Path(settings_path) if settings_path else claude_dir() / "settings.json"
+    # A settings.json kept elsewhere and linked in (dotfiles) is written where it lives, and stays a link.
+    path = path.resolve() if path.is_symlink() else path
     try:
         current = json.loads(path.read_text()) if path.exists() else {}
     except (OSError, ValueError):
@@ -79,6 +82,8 @@ def guard(settings_path=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     spare = path.with_name(path.name + ".diablo-tmp")
     spare.write_text(json.dumps(current, indent=2) + "\n")
+    if path.exists():
+        shutil.copymode(path, spare)
     os.replace(spare, path)
     logger.info("transcripts: claude on this box keeps its sessions for good (cleanupPeriodDays %d)", KEEP_DAYS)
     return True
@@ -168,25 +173,32 @@ def steps_of(lines, session, persona=None, names=None):
     return found, persona
 
 
-def read_file(path, root):
-    """Reads what one transcript gained since the last read into the history. The steps it added."""
+def read_file(path, root, chunk=CHUNK):
+    """Reads what one transcript gained since the last read into the history, a chunk of whole lines
+    at a time, so a large file never sits in memory at once. The steps it added."""
     path = Path(path)
     key = str(path.relative_to(root.parent))
     done, persona = history.transcript_read(key)
     size = path.stat().st_size
     if size < done:
         done = 0
-    if size == done:
-        return 0
+    added = 0
     with open(path, "rb") as handle:
         handle.seek(done)
-        chunk = handle.read(size - done)
-    end = chunk.rfind(b"\n")
-    if end < 0:
-        return 0
-    lines = chunk[:end + 1].decode("utf-8", errors="replace").splitlines()
-    found, persona = steps_of(lines, path.stem, persona)
-    return history.add_steps(found, key, done + end + 1, persona)
+        while done < size:
+            piece = handle.read(min(chunk, size - done))
+            # One line longer than a chunk is read on until it ends.
+            while b"\n" not in piece and done + len(piece) < size:
+                piece += handle.read(min(chunk, size - done - len(piece)))
+            end = piece.rfind(b"\n")
+            if end < 0:
+                break
+            handle.seek(done + end + 1)
+            lines = piece[:end + 1].decode("utf-8", errors="replace").splitlines()
+            found, persona = steps_of(lines, path.stem, persona)
+            done += end + 1
+            added += history.add_steps(found, key, done, persona)
+    return added
 
 
 def ingest(root=None, archive_root=None):

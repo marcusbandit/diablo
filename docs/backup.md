@@ -33,14 +33,15 @@ ten minutes hub/transcripts.py reads what each transcript gained into the steps 
 
 Every night after `backup.hour` (4) the main hub takes a `VACUUM INTO` copy of diablo.db, checks it
 (`PRAGMA integrity_check`, row counts), gzips it and copies it to each target as
-`diablo-YYYYMMDD-HHMMSS.db.gz`, under a `.part` name until it is whole. The transcript archive follows
-with `rsync`, without `--delete`. A target keeps every copy of the last `backup.keep_days` (30) days
-and the first copy of each month for good.
+`diablo-YYYYMMDD-HHMMSS.db.gz`, under a `.part` name until it is whole. The copy is spooled beside
+diablo.db, not in `/tmp`. Once it has landed, the transcript archive follows with `rsync`, without
+`--delete`, and the old copies and any cut `.part` file go. A target keeps every copy of the last
+`backup.keep_days` (30) days and the first copy of each month for good.
 
 Targets come from `DIABLO_BACKUP_TO` in local.env (`host:folder`, split by spaces; `off` for none).
 Without it the standby hub's box gets `diablo-backups/hub`. A target that cannot be reached is tried
 every 15 minutes until it has the day's copy. The self-test reports a target whose newest copy is
-older than two days. `backup.enabled` off stops it.
+older than two days, or whose transcript copy and pruning have failed for two days. `backup.enabled` off stops it.
 
 On the main hub:
 

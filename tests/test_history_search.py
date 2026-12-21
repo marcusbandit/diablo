@@ -4,6 +4,7 @@ history, the full-text thread_history, the session transcripts and the nightly c
 import gzip
 import json
 import os
+import shlex
 import sqlite3
 import sys
 import tempfile
@@ -14,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import backup, db, footprint, history, selftest, talk, threads, transcripts
+from hub import backup, db, footprint, history, selftest, settings, talk, threads, transcripts
 
 DAY = 86400
 
@@ -69,6 +70,14 @@ class TestSearch(Case):
         self.assertEqual([m["text"] for m in both], ["the blue kettle is broken"])
         either = history.search("kettle umbrella")["messages"]
         self.assertEqual([m["text"] for m in either], ["the blue kettle is broken"])
+
+    def test_a_tool_step_with_every_word_does_not_hide_the_lines_with_some(self):
+        self.said("which kettle did we look at?")
+        history.add_steps([{"ts": time.time(), "session": "s1", "persona": "diablo", "call": "c1", "kind": "result",
+                            "tool": "WebFetch", "text": "brass kettle, 40 EUR"}])
+        found = history.search("brass kettle")
+        self.assertEqual(len(found["steps"]), 1)
+        self.assertEqual([m["text"] for m in found["messages"]], ["which kettle did we look at?"])
 
     def test_what_a_reply_did_is_searchable(self):
         self.said("Done.", role="assistant", meta={"section": "diablo", "did": "used open_url: shop.example.com/brass-kettle"})
@@ -147,6 +156,29 @@ class TestAppendOnly(Case):
         self.assertEqual(len(history.talks()), 1)
 
 
+    def test_opening_an_indexed_database_never_waits_for_the_write_lock(self):
+        self.said("the hammock in the garden")
+        busy = sqlite3.connect(self.root / "hub.db", isolation_level=None)
+        busy.execute("BEGIN IMMEDIATE")
+        try:
+            other = sqlite3.connect(self.root / "hub.db", timeout=0)
+            history.install(other)
+            other.close()
+        finally:
+            busy.execute("ROLLBACK")
+            busy.close()
+
+    def test_the_backfill_runs_in_batches(self):
+        for i in range(12):
+            self.said(f"marble number {i}")
+        conn = sqlite3.connect(self.root / "hub.db", isolation_level=None)
+        conn.execute("DELETE FROM messages_fts")
+        with mock.patch.object(history, "BATCH", 5):
+            history.install(conn)
+        conn.close()
+        self.assertEqual(len(history.search("marble", limit=20)["messages"]), 12)
+
+
 class TestTalks(Case):
     def test_every_talk_is_kept_whole_past_the_bracket(self):
         long_reply = "He wants the teak one. " + "x" * 3000
@@ -156,6 +188,9 @@ class TestTalks(Case):
         self.assertNotIn("bench", json.dumps(talk.talks()))
         self.assertEqual(history.talks()[0]["reply"], long_reply)
         self.assertIn("Which bench did he pick?", threads.history("bench", persona="milim"))
+        shown = threads.history("bench")
+        self.assertIn("Talks between the personas that match:", shown)
+        self.assertIn("Diablo said to Milim \"Which bench did he pick?\"; Milim answered \"He wants the teak one.", shown)
 
 
 def transcript(lines):
@@ -207,6 +242,16 @@ class TestTranscripts(Case):
         self.assertEqual((step["kind"], step["tool"]), ("result", "Bash"))
         self.assertEqual(self.ingest(), (1, 0))
 
+    def test_a_big_file_is_read_in_chunks_of_whole_lines(self):
+        lines = []
+        for i in range(40):
+            lines += [use(f"toolu_c{i}", "Bash", {"command": f"echo {i}"}), result(f"toolu_c{i}", f"pebble {i} " + "y" * 400)]
+        path = self.claude / "big.jsonl"
+        path.write_text(transcript(lines))
+        self.assertEqual(transcripts.read_file(path, self.claude, chunk=1000), 80)
+        self.assertEqual(history.transcript_read(str(path.relative_to(self.claude.parent)))[0], path.stat().st_size)
+        self.assertEqual(len(history.search("pebble", steps=100)["steps"]), 40)
+
     def test_a_fork_repeating_its_parent_adds_nothing(self):
         lines = [use("toolu_3", "Read", {"file": "a"}), result("toolu_3", "the tulip bulbs")]
         (self.claude / "parent.jsonl").write_text(transcript(lines))
@@ -233,6 +278,16 @@ class TestTranscripts(Case):
         self.assertEqual(saved["cleanupPeriodDays"], transcripts.KEEP_DAYS)
         self.assertEqual(saved["hooks"], {"PreToolUse": []})
         self.assertFalse(transcripts.guard(settings_path))
+        kept = self.root / "dotfiles" / "settings.json"
+        kept.parent.mkdir()
+        kept.write_text("{}")
+        kept.chmod(0o600)
+        linked = self.root / "linked.json"
+        linked.symlink_to(kept)
+        self.assertTrue(transcripts.guard(linked))
+        self.assertTrue(linked.is_symlink())
+        self.assertEqual(json.loads(kept.read_text())["cleanupPeriodDays"], transcripts.KEEP_DAYS)
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
         with mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(self.root / "none")}):
             session = json.loads(footprint.session_settings("main"))
         self.assertEqual(session["cleanupPeriodDays"], transcripts.KEEP_DAYS)
@@ -249,10 +304,11 @@ class FakeRemote:
         self.root = Path(root)
         self.calls = []
         self.fail = False
+        self.fail_rsync = False
 
     def __call__(self, argv, **_):
         self.calls.append(argv)
-        if self.fail:
+        if self.fail or (self.fail_rsync and argv[0] == "rsync"):
             return mock.Mock(returncode=255, stdout="", stderr="ssh: connect to host sparebox port 22: No route to host")
         out = ""
         if argv[0] == "scp":
@@ -261,16 +317,16 @@ class FakeRemote:
         elif argv[0] == "ssh":
             command = argv[-1]
             if command.startswith("mkdir"):
-                (self.root / command.split()[-1]).mkdir(parents=True, exist_ok=True)
+                (self.root / shlex.split(command)[-1]).mkdir(parents=True, exist_ok=True)
             elif command.startswith("mv"):
-                _, a, b = command.split()
+                _, a, b = shlex.split(command)
                 os.replace(self.root / a, self.root / b)
             elif command.startswith("ls"):
-                out = "\n".join(p.name for p in (self.root / command.split()[-1]).iterdir())
+                out = "\n".join(p.name for p in (self.root / shlex.split(command)[-1]).iterdir())
             elif command.startswith("cd"):
                 folder, names = command[3:].split(" && rm -f -- ")
-                for name in names.split():
-                    (self.root / folder / name).unlink()
+                for name in shlex.split(names):
+                    (self.root / shlex.split(folder)[0] / name).unlink()
         return mock.Mock(returncode=0, stdout=out, stderr="")
 
 
@@ -304,6 +360,33 @@ class TestBackup(Case):
         self.assertIn("overdue", found[0]["what"])
         self.remote.fail = False
         backup.once(path=self.state, only=backup.targets(), run=self.remote)
+        self.assertEqual(backup.stale(path=self.state), [])
+
+    def test_a_copy_that_landed_counts_even_when_the_transcripts_fail(self):
+        folder = self.root / "sparebox" / backup.DEFAULT_FOLDER
+        folder.mkdir(parents=True)
+        (folder / "diablo-20261201-040000.db.gz.part").write_bytes(b"cut")
+        archive = self.root / "archive"
+        archive.mkdir()
+        self.remote.fail_rsync = True
+        with mock.patch.object(backup.transcripts, "ARCHIVE", archive):
+            entry = backup.once(path=self.state, only=backup.targets(), run=self.remote)["sparebox:" + backup.DEFAULT_FOLDER]
+        self.assertEqual(entry["error"], "")
+        self.assertTrue((folder / entry["file"]).exists())
+        self.assertIn("No route to host", entry["tidy_error"])
+        self.assertEqual(backup.due(backup.load(self.state), time.time(), 4), [])
+        self.assertEqual(backup.stale(path=self.state), [])
+        self.assertEqual(len(backup.stale(now=time.time() + 3 * DAY, path=self.state)), 1)
+        self.remote.fail_rsync = False
+        with mock.patch.object(backup.transcripts, "ARCHIVE", archive):
+            entry = backup.once(path=self.state, only=backup.targets(), run=self.remote)["sparebox:" + backup.DEFAULT_FOLDER]
+        self.assertEqual(entry["tidy_error"], "")
+        self.assertFalse(any(name.endswith(".part") for name in os.listdir(folder)))
+
+    def test_a_backup_turned_off_is_never_overdue(self):
+        self.remote.fail = True
+        backup.once(path=self.state, now=time.time() - 3 * DAY, only=backup.targets(), run=self.remote)
+        settings.set_setting("backup.enabled", "off")
         self.assertEqual(backup.stale(path=self.state), [])
 
     def test_a_copy_is_due_once_a_day_after_the_hour(self):

@@ -163,40 +163,57 @@ END;
 """
 
 
+BATCH = 5000
+
+
 def install(conn):
     """Creates the kept tables, the search index and the triggers, and indexes every row the index
     does not hold yet: the backfill on a database from before #864. Every process that opens the
-    database runs it, so it writes only when something is missing, under one write lock."""
+    database runs it. It writes only when something is missing, and then in short batches, each
+    its own transaction, so another process waiting on the database waits for one batch at most."""
     conn.executescript(SCHEMA)
-    behind = [name for name, (table, key, _) in SEARCHED.items()
-              if conn.execute(f"SELECT coalesce(max({key}), 0) > coalesce((SELECT max(rowid) FROM {name}), 0) FROM {table}").fetchone()[0]]
-    talks_new = conn.execute("SELECT NOT EXISTS (SELECT 1 FROM talks)").fetchone()[0]
-    if not behind and not talks_new:
-        return
+    for name, (table, key, body) in SEARCHED.items():
+        while True:
+            done = _write(conn, f"INSERT INTO {name} (rowid, body) SELECT r.{key}, {body('r')} FROM {table} r"
+                                f" WHERE r.{key} > coalesce((SELECT max(rowid) FROM {name}), 0) ORDER BY r.{key} LIMIT {BATCH}",
+                          f"SELECT coalesce(max({key}), 0) > coalesce((SELECT max(rowid) FROM {name}), 0) FROM {table}")
+            if done < BATCH:
+                break
+    entries = _talks_from_setting(conn)
+    if entries and conn.execute("SELECT NOT EXISTS (SELECT 1 FROM talks)").fetchone()[0]:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for entry in entries:
+                _insert_talk(conn, entry)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+
+def _write(conn, statement, needed):
+    """Runs one backfill batch when the check says rows are missing; the number of rows it wrote."""
+    if not conn.execute(needed).fetchone()[0]:
+        return 0
     conn.execute("BEGIN IMMEDIATE")
     try:
-        for name in behind:
-            table, key, body = SEARCHED[name]
-            conn.execute(f"INSERT INTO {name} (rowid, body) SELECT r.{key}, {body('r')} FROM {table} r"
-                         f" WHERE r.{key} > coalesce((SELECT max(rowid) FROM {name}), 0)")
-        if talks_new:
-            _talks_from_setting(conn)
+        done = conn.execute(statement).rowcount
         conn.commit()
+        return max(0, done)
     except BaseException:
         conn.rollback()
         raise
 
 
 def _talks_from_setting(conn):
-    """The talks the personas.talks setting held before the talks table existed, copied in once."""
+    """The talks the personas.talks setting held before the talks table existed, to copy in once."""
     row = conn.execute("SELECT value FROM settings WHERE key = 'personas.talks'").fetchone()
     try:
         entries = json.loads(row[0]) if row and row[0] else []
     except ValueError:
-        return
-    for entry in entries if isinstance(entries, list) else []:
-        if isinstance(entry, dict) and entry.get("from") and entry.get("at") is not None:
-            _insert_talk(conn, entry)
+        return []
+    return [entry for entry in (entries if isinstance(entries, list) else [])
+            if isinstance(entry, dict) and entry.get("from") and entry.get("at") is not None]
 
 
 def _insert_talk(conn, entry):
@@ -283,22 +300,23 @@ def search(query, limit=8, steps=5, talk_limit=4):
         gone        lines taken out of the history since (a retry stored again, a failed turn)
         steps       tool calls and results: ts, persona, kind, tool, text
         talks       exchanges between the personas
-    All the words must match; when nothing holds all of them, any of them."""
+    In each list all the words must match; when no row there holds all of them, any of them."""
     found = {"messages": [], "gone": [], "steps": [], "talks": []}
     if not words(query):
         return found
-    for every in (True, False):
-        expression = match(query, every)
-        rows = _hits("messages_fts", f"r.{db.MESSAGE.replace(', ', ', r.')}", expression, limit)
-        found["messages"] = db._message_rows(rows)
-        found["gone"] = db._message_rows(_hits("gone_fts", "r.gone_id, r.gone_at, " + f"r.{db.MESSAGE.replace(', ', ', r.')}",
-                                               expression, max(2, limit // 2)))
-        found["steps"] = _hits("steps_fts", "r.ts, r.persona, r.kind, r.tool, r.text", expression, steps)
-        found["talks"] = [{"at": r["at"], "from": r["caller"], "to": r["callee"], "said": r["said"] or "",
-                           "reply": r["reply"] or ""}
-                          for r in _hits("talks_fts", "r.at, r.caller, r.callee, r.said, r.reply", expression, talk_limit)]
-        if any(found.values()):
-            break
+    lists = {
+        "messages": lambda e: db._message_rows(_hits("messages_fts", f"r.{db.MESSAGE.replace(', ', ', r.')}", e, limit)),
+        "gone": lambda e: db._message_rows(_hits("gone_fts", "r.gone_id, r.gone_at, " + f"r.{db.MESSAGE.replace(', ', ', r.')}",
+                                                 e, max(2, limit // 2))),
+        "steps": lambda e: _hits("steps_fts", "r.ts, r.persona, r.kind, r.tool, r.text", e, steps),
+        "talks": lambda e: [{"at": r["at"], "from": r["caller"], "to": r["callee"], "said": r["said"] or "",
+                             "reply": r["reply"] or ""}
+                            for r in _hits("talks_fts", "r.at, r.caller, r.callee, r.said, r.reply", e, talk_limit)],
+    }
+    every, some = match(query, True), match(query, False)
+    for name, hits in lists.items():
+        # Each list on its own: a tool step holding every word must not hide the lines holding some.
+        found[name] = hits(every) or (hits(some) if some != every else [])
     return found
 
 
