@@ -345,7 +345,7 @@ class TestChat(Base):
 
     def test_a_line_answered_without_the_brain_still_gets_its_origin(self):
         found = {"interview": {"id": "i1"}, "reply": "Next one.", "say": "", "done": False}
-        with mock.patch.object(server.interview, "answer", return_value=found), mock.patch.object(server, "publish"):
+        with mock.patch.object(server.interview, "answer", return_value=found), mock.patch("hub.events.publish"):
             out = self.client.post("/v1/chat", headers=self.pair("Test Fold"), json={"text": "blue", "source": "phone"}).json()
         self.assertEqual(out["backend"], "interview")
         self.assertEqual(db.get_message(out["user_id"])["meta"]["origin"]["client"], "phone")

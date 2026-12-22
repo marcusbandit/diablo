@@ -477,7 +477,7 @@ async def run(deliver=None):
         await asyncio.sleep(TICK_S)
 
 
-_finishing = set()
+_ends = set()
 
 
 async def turn(text, source, section, client_id=None, found=None):
@@ -503,6 +503,6 @@ async def turn(text, source, section, client_id=None, found=None):
         out["say"] = found["say"]
     if found["done"]:
         task = asyncio.create_task(finish(item["id"]))
-        _finishing.add(task)
-        task.add_done_callback(_finishing.discard)
+        _ends.add(task)
+        task.add_done_callback(_ends.discard)
     return out

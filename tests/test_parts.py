@@ -288,6 +288,16 @@ class TestParts(unittest.TestCase):
             for ref in part.references:
                 self.assertIsNotNone(part.load(ref), f"{part.id}: {ref}")
 
+    def test_every_moment_has_somebody_who_asks_and_a_line_in_the_docs(self):
+        asked = "\n".join(path.read_text() for path in HUB.rglob("*.py"))
+        written = (ROOT / "docs" / "components.md").read_text()
+        for part in parts.PARTS:
+            for name in part.hooks:
+                word, _, rest = name.partition(" ")
+                calls = [f'hooks("{name}")', f'ask("{name}"', *([f'hooks(f"{word} '] if rest else [])]
+                self.assertTrue(any(call in asked for call in calls), f"{part.id}: nobody asks {name}")
+                self.assertTrue(f"`{name}`" in written or f"`{word} <" in written, f"{part.id}: docs/components.md does not name {name}")
+
     def test_a_setting_has_one_owner(self):
         for core, listed in (({"kettle.cups": "1"}, ("kettle",)), ({}, ("kettle", "teapot"))):
             made = tuple(Part(name, name, settings={"kettle.cups": "2"}) for name in listed)

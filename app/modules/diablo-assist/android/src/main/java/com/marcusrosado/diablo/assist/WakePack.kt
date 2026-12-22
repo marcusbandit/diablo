@@ -6,7 +6,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * The wake word models, fetched from the hub (GET /v1/wake, hub/wakepack.py) and kept in the
+ * The wake word models, fetched from the hub (GET /v1/wake, hub/parts/phone/wakepack.py) and kept in the
  * app's own files, so the phone listens for exactly the names the desk was trained on. A copy
  * that was fetched once keeps working while the hub is away.
  */
