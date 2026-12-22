@@ -1,16 +1,10 @@
-import re
-
+from ... import reading
 from ...part import ACT, READ, Tool
-
-REACHES_OUT = re.compile(r"//|\\|&(?!(?:amp|lt|gt|quot|nbsp|middot|times|deg|hellip|euro|pound|copy);|\s)|<\s*/?(?!(?:html|head|body|style|title|div|span|p|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption"
-                         r"|b|i|em|strong|small|mark|s|u|sub|sup|br|hr|pre|code|kbd|section|article|header|footer|main|figure|figcaption|time|blockquote|svg|g|path|circle|ellipse|rect|line|polyline|polygon|text|tspan|defs"
-                         r"|lineargradient|radialgradient|stop)[\s/>])[a-z!?]|\b(?:src|srcset|href|poster|background|action|formaction|data|ping|content|http-equiv)\s*=|\bon[a-z]+\s*=|script:|https?:|ftp:|wss?:"
-                         r"|@import|url|image-set|image\(|cross-fade|\bsrc\(", re.I)
 
 
 def drawn(arguments):
     """A page with a script or an address in it could send away what the turn has read. A plain one only shows something."""
-    return ACT if REACHES_OUT.search(str(arguments.get("html") or "")) else READ
+    return ACT if reading.reaches_out(arguments.get("html")) else READ
 
 
 def runs_nothing(arguments):

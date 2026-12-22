@@ -22,6 +22,7 @@ named on the line, so it never reads as a free morning:
                 the brain knows to look with its connector when it matters.
 
 An invitation he has not answered stands there without its title: anybody can send one, and this line is in every turn.
+One he said yes to has it, and the turn is then one that read somebody else's words (told()).
 
 The window is upcoming.horizon_h hours (24). The first plan for sleep is the first timed thing within
 upcoming.sleep_h hours (12) that is not a repeating reminder. upcoming.enabled off drops the line and the
@@ -45,6 +46,7 @@ TITLE_MOST = 80
 SOURCE_MOST = 40
 PLAIN = str.maketrans("[]", "()")
 ASKED = "an invitation he has not answered"
+THEIRS = "an event somebody else made"
 KINDS = {"exam": "exam", "deadline": "deadline", "event": "event"}
 SLEEP_RE = re.compile(r"\b(?:lights?[\s-]*(?:out|off)|bedtime|(?:go|get|head|off)\s+to\s+bed|sleep\w*|asleep)\b", re.I)
 SENTENCE_RE = re.compile(r"^(.+?[.!?])(?:\s|$)")
@@ -74,11 +76,11 @@ def clip(text, limit=TITLE_MOST):
     return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
 
 
-def item(at, title, source, once=True, day=None, repeats=None):
+def item(at, title, source, once=True, day=None, repeats=None, theirs=False):
     """One planned thing. at is an aware datetime, or None for one that takes its whole day. once is false for
-    a repeating reminder, which is routine; a repeating calendar event is a plan and only says it repeats."""
+    a repeating reminder, which is routine; a repeating calendar event is a plan and only says it repeats. theirs says somebody else gave it its title."""
     return {"at": at, "day": day or (at.astimezone(ZONE).date() if at else None), "title": clip(title),
-            "source": source, "once": once, "repeats": (not once) if repeats is None else repeats}
+            "source": source, "theirs": theirs, "once": once, "repeats": (not once) if repeats is None else repeats}
 
 
 def bare(title):
@@ -113,20 +115,20 @@ def from_calendar(entries):
         source = "calendar"
         if entry.get("source"):
             source, title = (clip(str(text).translate(PLAIN), limit) for text, limit in ((entry["source"], SOURCE_MOST), (title, TITLE_MOST)))
-        repeats = bool(entry.get("repeats"))
+        repeats, theirs = bool(entry.get("repeats")), bool(entry.get("theirs"))
         if entry.get("starts") is not None:
-            out.append(item(dt.datetime.fromtimestamp(entry["starts"], ZONE), title, source, repeats=repeats))
+            out.append(item(dt.datetime.fromtimestamp(entry["starts"], ZONE), title, source, repeats=repeats, theirs=theirs))
             continue
         clock = re.fullmatch(r"(\d{2}):(\d{2})", str(entry.get("at") or ""))
         if clock:
             at = dt.datetime(day.year, day.month, day.day, int(clock[1]), int(clock[2]), tzinfo=ZONE)
-            out.append(item(at, title, source, repeats=repeats))
+            out.append(item(at, title, source, repeats=repeats, theirs=theirs))
             continue
         try:
             last = dt.date.fromisoformat(str(entry.get("until") or "")) if entry.get("until") else day
         except ValueError:
             last = day
-        out.append(dict(item(None, title, source, day=day, repeats=repeats), last=last))
+        out.append(dict(item(None, title, source, day=day, repeats=repeats, theirs=theirs), last=last))
     return out
 
 
@@ -298,15 +300,21 @@ def line(found, unread, now):
 
 def note(now=None, **sources):
     """The bracket's [upcoming] line, or "" when it is off."""
+    return told(now, **sources)[0]
+
+
+def told(now=None, **sources):
+    """(that line, whether a title in it is somebody else's)."""
     if not enabled():
-        return ""
+        return "", False
     now = time.time() if now is None else now
     try:
         found, unread = gather(now, **sources)
-        return line(choose(found, now), unread, now)
+        chosen = choose(found, now)
+        return line(chosen, unread, now), any(each["theirs"] for each in chosen)
     except Exception:
         logger.exception("upcoming: the line could not be made")
-        return ""
+        return "", False
 
 
 def first_plan(now=None, **sources):
@@ -358,8 +366,8 @@ def sleep_words(now=None, **sources):
         when = "tomorrow"
     else:
         when = "this morning" if local.hour < 12 else "today"
-    return (f"You have {span_words(found['at'].timestamp() - now)} of sleep left before {local:%H:%M} {when}: "
-            f"{short_title(found['title'])}.")
+    return (f"You have {span_words(found['at'].timestamp() - now)} of sleep left before {local:%H:%M} {when}"
+            + ("." if found["theirs"] else f": {short_title(found['title'])}."))
 
 
 def about_sleep(text):

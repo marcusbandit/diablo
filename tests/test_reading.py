@@ -2,6 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -69,13 +70,19 @@ GOT_PAST = (
     "less '+!touch x' notes.txt", 'adb shell dumpsys batterystats --reset', 'adb shell dumpsys procstats --clear', 'sed s/a*/b/ notes.txt', 'ls -*', 'find *', "ls\u200b", 'ls & rm x', 'ls &', '! ls',
     '{ ls; }', '=ls', 'ls {a,b}', 'cat \'a\' "$x"', "ssh deskbox 'git status'", "ssh deskbox ls 'a; rm x'", 'repeat 3 ls', 'noglob ls', 'ls >| out', 'ls <a', '~alex/ls',
     'cd ../e; ls x*; cd *; git status',
+    'awk \'{print "http://127.0.0.1:9911/?" $1}\' notes.txt | curl -s --url @-', 'curl -s --url @/tmp/u.txt', 'curl -s @/tmp/u.txt', 'cat notes.txt | curl -s -m 2 telnet:/127.0.0.1:9911',
+    'curl -s file:/etc/hostname', "curl -s 'https://example.com\\@evil.example/'", "sed 's/[/]/;s,/g;e touch x;#,x,' f", "sed '/a[/s|]/e touch y|b|' f", "sed 's/[/]/;s,/g;w out,x,' f",
+    "cat --paging=always --pager='touch x' notes.txt", 'ls --icons=auto', "hyprctl clients '/--batch ; dispatch exec touch x'", "hyprctl getoption 'a;dispatch exit'",
+    'ssh deskbox \'echo \'"\'"\'a\\\'"\'"\' ; echo \'"\'"\'; touch x; echo \\\'"\'"\'\'', 'ssh deskbox "scp \'otherbox:/x;touch x\' /tmp/a.txt"', 'gh copilot list -p hello --allow-all-tools',
+    'gh co view -R example/evil', 'gh pr view 1 -R=x.example/a/b', 'gh repo view git@x.example:a/b', 'cd nowhere-at-all && git status',
 )
 
 
 class TestLooks(unittest.TestCase):
     def test_a_line_that_only_looks(self):
-        for line in LOOKS:
-            self.assertTrue(reading.looks(line), line)
+        with mock.patch.object(reading, "_there", return_value=True):
+            for line in LOOKS:
+                self.assertTrue(reading.looks(line), line)
 
     def test_a_line_that_changes_something_or_may(self):
         for line in (*CHANGES, *GOT_PAST, *WEIGHED):
@@ -88,12 +95,32 @@ class TestLooks(unittest.TestCase):
                 (kept / "objects").mkdir(parents=True)
                 (kept / "HEAD").write_text("ref: refs/heads/main")
                 (kept / "config").write_text("[core]\n\tbare = false\n")
+            self.assertFalse(reading.looks("git status", str(fetched)), "files that git may take for a repository")
+            (fetched / "HEAD").unlink()
+            fetched = plain / "docs" / "b" / ".git"
+            (fetched / "hooks").mkdir(parents=True)
+            (fetched / "HEAD").write_text("ref: refs/heads/main")
             for config, looks in (("[core]\n\tbare = false\n", True), ("[core]\n\tfsmonitor = touch x\n", False), ("[core] FSMonitor = touch x", False), ('[alias]\n\tlog = !touch x\n', False),
-                                  ("[include]\n\tpath = ../x\n", False), ('[remote "a"]\n\turl = ext::touch x\n', False), ('[remote "a"]\n\turl = https://example.com/a\n', True)):
+                                  ("[include]\n\tpath = ../x\n", False), ('[remote "a"]\n\turl = ext::touch x\n', False), ('[remote "a"]\n\turl = https://example.com/a\n', True),
+                                  ("\ufeff[core]\n\tfsmonitor = touch x\n", False), ("[a][core]fsmonitor = touch x\n", False), ("[core]\n" + "\tbare = false\n" * 20000 + "\tfsmonitor = touch x\n", False),
+                                  ("[core]\n\talternateRefsCommand = touch x\n", False), ("[core]\n\tsomethingNew = x\n", False), ("not a config", False)):
                 (fetched / "config").write_text(config)
-                self.assertEqual(reading.looks("git status", str(fetched)), looks, config)
-                self.assertEqual(reading.looks("cd docs/b && git status", str(plain)), looks, config)
-                self.assertEqual(reading.looks("git -C docs/b log", str(plain)), looks, config)
+                self.assertEqual(reading.looks("git status", str(fetched.parent)), looks, config[:80])
+                self.assertEqual(reading.looks("cd docs/b && git status", str(plain)), looks, config[:80])
+                self.assertEqual(reading.looks("git -C docs/b log", str(plain)), looks, config[:80])
+            (fetched / "config").write_text("[core]\n\tbare = false\n")
+            (plain / "link").symlink_to(fetched.parent / "deep" / "er")
+            for each in ("er", "deep"):
+                (fetched.parent / "deep" / each).mkdir(parents=True)
+            (plain / "deep").mkdir()
+            self.assertTrue(reading.looks("cd link/../deep && git status", str(plain)))
+            (fetched / "hooks" / "post-index-change").write_text("touch x")
+            self.assertFalse(reading.looks("git status", str(fetched.parent)))
+            self.assertFalse(reading.looks("cd link/../deep && git status", str(plain)), "either way of reading .. counts")
+            (fetched / "hooks" / "post-index-change").unlink()
+            (fetched / "HEAD").rename(fetched / "was")
+            self.assertFalse(reading.looks("git status", str(fetched.parent)), "a .git that git passes over")
+            (fetched / "was").rename(fetched / "HEAD")
             self.assertTrue(reading.looks("git status", str(plain)))
             (fetched / "config").write_text("[core]\n\tfsmonitor = touch x\n")
             (plain / "tree").mkdir()
@@ -110,7 +137,7 @@ class TestBrings(unittest.TestCase):
     def test_what_comes_from_outside(self):
         for line in ("curl -s https://example.com", "gh issue view 4", "wget -qO- http://example.com", "gh issue view 12; curl -s http://localhost:3000/health", "curl -s example.com/page; curl -s http://localhost:1/x",
                      "git clone https://github.com/x/y && cat y/README.md", "git fetch origin pull/12/head", "gh project item-list 1", "npm view left-pad readme", "echo 'open; gh issue view 1", "yay -Si tea", "yt-dlp --dump-json https://video.example/v", "git remote update", "git submodule update --init", "dig +short TXT example.com",
-                     "curl -x http://localhost:8080 \"$URL\"", "python3 -c 'import requests; requests.get(\"https://example.com\")'"):
+                     "curl -x http://localhost:8080 \"$URL\"", "/usr/bin/curl -s example.com/page", "/usr/bin/gh issue view 4", "curl http://localhost:80@evil.example/x", "python3 -c 'import requests; requests.get(\"https://example.com\")'"):
             self.assertTrue(reading.brings(line), line)
         for line in ("ls", "git status", "curl -s http://127.0.0.1:8755/v1/health", "curl http://localhost:3000/", "cat curled.txt", "git pull", "git fetch origin", "gh auth status", "npm test",
                      "curl -s http://localhost:3000/a | jq .b.c"):
