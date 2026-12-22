@@ -133,6 +133,7 @@ def plan(artifact, version=None):
 def put(artifact, version=None, mark=None):
     """Puts it online as plan() says, and returns its row. With a mark, only what he saw under that mark goes out. Raises
     Problem when nothing changed, Unsure when nobody knows."""
+    plan(artifact, version)  # reading a page through takes a while, and taking another one down does not wait for it
     with _lock:
         wanted = plan(artifact, version)
         if mark is not None and mark != wanted["mark"]:

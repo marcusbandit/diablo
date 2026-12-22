@@ -9,6 +9,7 @@ import httpx
 
 ACCOUNT = "0123456789abcdef" * 2
 there = {}
+waiting = {}
 
 
 def ready():
@@ -40,3 +41,24 @@ def ready():
 
     cloudflare.client = lambda: httpx.Client(transport=httpx.MockTransport(answer))
     scan.ask = lambda text: re.findall(r"\b(?:Alex Example|Sam Sample)\b", text)[:1]
+
+
+def answer(text, conv="main"):
+    """What the canned brain does when he asks for the tea timer to go online, through the real tool. None for anything else."""
+    from hub import toolcall
+    from hub.parts.artifacts import artifacts
+
+    def run():
+        return toolcall.run("publish_put", {"artifact": waiting["online"]}, toolcall.Call(brain="api", conv=conv, turn=""))
+
+    if text.startswith("[answer to question"):
+        if "online" not in waiting:
+            return None
+        said = run()
+        waiting.pop("online")
+        return said, []
+    if "online" not in text.lower():
+        return None
+    waiting["online"] = next(made["id"] for made in artifacts.listing() if made["title"] == "Tea timer")
+    said = run()
+    return "I put what goes out on a card for you." if said.startswith("Not run yet") else said, []

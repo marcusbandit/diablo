@@ -199,6 +199,22 @@ class Putting(Case):
         self.assertIn("Not run yet", self.tool("publish_put", artifact=made))
         self.assertEqual(self.host.scripts, {})
 
+    def test_a_version_that_comes_in_right_after_his_yes_was_found_does_not_go_out(self):
+        made = self.page()
+        self.yes(made)
+        plan, seen = online.plan, []
+
+        def then_changed(*args):
+            found = plan(*args)
+            if not seen:
+                artifacts.update(made, 1, content="<p>Another text</p>")
+            seen.append(found)
+            return found
+
+        with mock.patch.object(online, "plan", then_changed):
+            self.assertIn("This changed", self.tool("publish_put", artifact=made))
+        self.assertEqual(self.host.scripts, {})
+
     def test_from_the_web_app_only_what_he_saw(self):
         made = self.page()
         seen = self.call("GET", f"/v1/publish/pages/{made}")

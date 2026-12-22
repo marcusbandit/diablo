@@ -33,7 +33,7 @@ The card also says what will not work out there: asking Diablo, loading things f
 ## The yes
 
 `publish_put` does `PUBLISH` (`hub/gate.py`): it waits for a yes from a paired device, there is no Always, and the yes is for exactly what the card showed. The card
-has the title, the address, the version and the text people read. "See the whole page" opens the file itself, in the sandbox. A new version or another title after the yes asks again.
+has the title, the address, the version and the text people read. "View full page" opens the file itself, in the sandbox. A new version or another title after the yes asks again.
 
 The web app's own dialog shows the same card, and what it sends back is the mark of that file. The hub refuses any other.
 

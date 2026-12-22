@@ -1,5 +1,7 @@
 """The brain's three tools. Putting something online waits for his yes on a card that shows what goes out."""
 
+import threading
+
 import httpx
 
 from ... import devices, gate
@@ -12,6 +14,7 @@ WAIT_S = 90
 BODY_CHARS = 2600
 FOUND_CHARS = 900
 LINE_CHARS = 190
+_card = threading.local()  # the mark of the card this thread made last: the gate makes it and runs put() right after
 ID = {"type": "string", "description": "the artifact's id"}
 TOOLS = [
     {
@@ -85,15 +88,19 @@ def card_of(plan):
 
 
 def card(arguments):
+    _card.mark = ""
     try:
-        return card_of(online.plan(_wanted(arguments)))
+        plan = online.plan(_wanted(arguments))
+        _card.mark = plan["mark"]
+        return card_of(plan)
     except Problem as problem:
         raise gate.NotDone(words_of(problem)) from None
 
 
 def put(arguments):
+    """Puts online what the card of this call was about. A version that came in between goes back to him."""
     try:
-        row = online.put(_wanted(arguments))
+        row = online.put(_wanted(arguments), mark=getattr(_card, "mark", ""))
     except Problem as problem:
         raise gate.NotDone(words_of(problem)) from None
     except Unsure:
