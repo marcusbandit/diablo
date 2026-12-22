@@ -78,7 +78,8 @@ his. Registering one needs a directory, which a private Microsoft account withou
   a mail: who gets it, what it was and what it will be (`doing.py`). A short yes in the chat counts as a tap on it.
 - The event is read again at its service before it is judged or touched. So somebody who joined since the last read
   counts, and what is written counts only for the event as it was read then: Google, CalDAV and Outlook get its tag
-  (`If-Match`), and a CalDAV server without a firm tag is asked once more. Outlook takes no tag with an answer or a call off. After his yes the wish is worked out once more,
+  (`If-Match`), and a CalDAV server without a firm tag is asked once more. Outlook takes no tag with an answer. For a repeat the tag is that of the
+  whole of it, so at Google and Outlook a guest added to one occurrence in the seconds before the write is not seen. After his yes the wish is worked out once more,
   and when it no longer says what the card said, nothing is done and he is told. A service that cannot be reached
   leaves the card up.
 - An event somebody else called cannot be moved, and taking it out declines it.
@@ -86,6 +87,9 @@ his. Registering one needs a directory, which a private Microsoft account withou
   go; for another day of the week he makes a new one. Before all of them are touched everybody in any of them is looked up, so
   a guest in one occurrence puts the whole of it on a card. How far they move is counted from the time the repeat
   itself has that day, in the zone it is kept in (`windowszones.py` knows Windows' names); an unknown zone is refused.
+  An occurrence that was moved before is named on the card: on CalDAV it gets the new time of day too, and Google and
+  Outlook do as they see fit. A new title, place, note or guest goes into every occurrence.
+- A note that is longer than what the hub holds of it is not replaced.
 - When no answer comes to a write nobody knows if it was carried out. The copy is read again, and unless that shows it, he is told
   to look first instead of that it failed.
 - On a CalDAV server only the lines meant are written, and everything else in the file stays as it was

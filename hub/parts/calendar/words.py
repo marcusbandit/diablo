@@ -43,6 +43,7 @@ CARD = {
     "all": "Every one of them",
     "every": {"day": "Every day", "weekday": "Every weekday", "week": "Every week", "two weeks": "Every two weeks", "month": "Every month", "year": "Every year"},
     "people": "They get a mail: {people}",
+    "apart": "These were moved before and may move too: {times}",
     "more": "{people} and {count} more",
     "no": "Leave it",
     "ask": {

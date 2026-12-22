@@ -14,6 +14,7 @@ from . import google, ics, icswrite, net, outlook, secret, signing, windowszones
 from .rules import pattern_of, rule_of
 
 UTC = dt.timezone.utc
+YEARS_ASKED, SPAN_DAYS = 5, 1000
 
 
 def _text(found):
@@ -21,11 +22,11 @@ def _text(found):
 
 
 def sure(ask, *given, **more):
-    """One write. When no answer came nobody knows whether it was carried out, which is another thing than that it was not."""
+    """One write. When no answer came, or one that cannot be read, nobody knows whether it was carried out, which is another thing than that it was not."""
     try:
         return ask(*given, **more)
     except Problem as problem:
-        raise Problem("unsure" if problem.code in ("slow", "away") else problem.code) from None
+        raise Problem("unsure" if problem.code in ("slow", "away", "strange", "large") else problem.code) from None
 
 
 def every(found):
@@ -43,6 +44,14 @@ def guests(events):
         for each in event["people"] if event else ():
             known.setdefault(each["mail"].lower() or each["name"], each)
     return list(known.values())
+
+
+def told(listed, spans):
+    """What a card about all of a repeat needs, from each of its events, the one they all come from first: what it is called,
+    who is in it, and the times to come that are not where the repeat has them."""
+    listed, now = [each for each in listed if each], dt.datetime.now(UTC)
+    return {"title": listed[0]["title"], **{name: next((each[name] for each in listed if each[name]), "") for name in ("place", "note")}, "people": guests(listed), "there": guests(listed[:1]),
+            "apart": [(start, end) for slot, start, end in spans if isinstance(start, dt.datetime) and slot not in (None, start) and end > now]}
 
 
 class Google:
@@ -63,7 +72,8 @@ class Google:
         raw = self.raw(account, calendar, event["series"])
         times = every(google.every(account, f"{self.at(calendar, event['series'])}/instances", maxResults=2500))
         zone = ics.known_zone(raw["start"].get("timeZone") or calendar.get("zone") or "")
-        return {"raw": raw, "start": google.when(raw["start"]), "end": google.when(raw["end"]), "zone": zone, "people": guests([google.shaped(each) for each in (raw, *times)]), "there": guests([google.shaped(raw)])}
+        spans = [(google.when(each.get("originalStartTime") or {}), google.when(each["start"]), google.when(each["end"])) for each in times if google.shaped(each)]
+        return {"raw": raw, "start": google.when(raw["start"]), "end": google.when(raw["end"]), "zone": zone, **told([google.shaped(each) for each in (raw, *times)], spans)}
 
     def match(self, raw):
         return {"If-Match": _text(raw.get("etag")) or "*"}
@@ -106,7 +116,8 @@ class Google:
 
 
 class Outlook:
-    """Graph takes If-Match where an event is written itself. Calling one off and answering are orders, which take none."""
+    """Graph takes If-Match where an event is written itself. Answering is an order, which takes none. Deleting an event he
+    called tells everybody in it."""
 
     ANSWERS = {"yes": "accept", "no": "decline", "maybe": "tentativelyAccept"}
 
@@ -119,16 +130,29 @@ class Outlook:
     def fresh(self, account, calendar, event):
         raw = self.raw(account, event["ref"])
         found = outlook.shaped(raw, account["mine"])
-        return found and {**found, "raw": raw, "slot": outlook.moment(raw.get("originalStart")) or outlook.when(raw["start"], bool(raw.get("isAllDay"))), "online": bool(raw.get("isOnlineMeeting"))}
+        return found and {**found, "raw": raw, "slot": self.slot(raw) or outlook.when(raw["start"], bool(raw.get("isAllDay"))), "online": bool(raw.get("isOnlineMeeting"))}
+
+    def slot(self, raw):
+        """When the repeat has this one, moved or not."""
+        at = outlook.moment(raw.get("originalStart"))
+        return at.date() if at and raw.get("isAllDay") else at
+
+    def zone(self, raw):
+        """The zone a repeat is kept in, or None when Graph names two or one that is not known."""
+        named = {raw.get("originalStartTimeZone"), (((raw.get("recurrence") or {}).get("range") or {}).get("recurrenceTimeZone"))} - {None, ""}
+        zones = {windowszones.zone(name) for name in named}
+        return zones.pop() if len(zones) == 1 else None
 
     def series(self, account, calendar, event):
         raw = self.raw(account, event["series"])
-        first = outlook.when(raw["start"], True)
-        low, high = (f"{day.isoformat()}T00:00:00Z" for day in (max(first, dt.date.today() - dt.timedelta(days=365)), dt.date.today() + dt.timedelta(days=5 * 365)))
-        times = every(outlook.every(account, f"{self.at(event['series'])}/instances", startDateTime=low, endDateTime=high, **{"$top": 500, "$select": outlook.FIELDS}))
+        day, last, times = max(outlook.when(raw["start"], True), dt.date.today() - dt.timedelta(days=365)), dt.date.today() + dt.timedelta(days=YEARS_ASKED * 366), []
+        while day <= last:
+            low, high = (f"{each.isoformat()}T00:00:00Z" for each in (day, min(day + dt.timedelta(days=SPAN_DAYS), last + dt.timedelta(days=1))))
+            times += every(outlook.every(account, f"{self.at(event['series'])}/instances", startDateTime=low, endDateTime=high, **{"$top": 500, "$select": f"{outlook.FIELDS},originalStart"}))
+            day += dt.timedelta(days=SPAN_DAYS)
         whole = bool(raw.get("isAllDay"))
-        return {"raw": raw, "start": outlook.when(raw["start"], whole), "end": outlook.when(raw["end"], whole), "zone": windowszones.zone(raw.get("originalStartTimeZone")),
-                "people": guests([outlook.shaped(each, account["mine"]) for each in (raw, *times)]), "there": guests([outlook.shaped(raw, account["mine"])])}
+        spans = [(self.slot(each), outlook.when(each["start"], whole), outlook.when(each["end"], whole)) for each in times]
+        return {"raw": raw, "start": outlook.when(raw["start"], whole), "end": outlook.when(raw["end"], whole), "zone": self.zone(raw), **told([outlook.shaped(each, account["mine"]) for each in (raw, *times)], spans)}
 
     def match(self, raw):
         tag = _text(raw.get("@odata.etag"))
@@ -165,10 +189,7 @@ class Outlook:
 
     def drop(self, account, calendar, event, whole=None, tell=False):
         raw = (whole or event)["raw"]
-        if tell:
-            sure(outlook.ask, account, "POST", f"{self.at(raw['id'])}/cancel", json={})
-        else:
-            sure(outlook.ask, account, "DELETE", self.at(raw["id"]), more=self.match(raw))
+        sure(outlook.ask, account, "DELETE", self.at(raw["id"]), more=self.match(raw))
 
     def answer(self, account, calendar, event, answer, whole=None):
         sure(outlook.ask, account, "POST", f"{self.at((whole or event)['raw']['id'])}/{self.ANSWERS[answer]}", json={"sendResponse": True})
@@ -195,7 +216,8 @@ class Caldav:
         return one and {**one, "ref": event["ref"], "tag": tag, "file": text, "slot": ics.unstamp(self.stamp(one)) if one["series"] else None}
 
     def series(self, account, calendar, event):
-        return icswrite.whole(event["file"], account["mine"])
+        whole = icswrite.whole(event["file"])
+        return whole and {**whole, **told([{**each, "people": [{**person, "me": person["mail"].lower() in {own.lower() for own in account["mine"]}} for person in each["people"]]} for each in whole["listed"]], whole["spans"])}
 
     def put(self, account, address, text, **headers):
         sure(self.ask, account, "PUT", address, content=text.encode(), headers={"Content-Type": "text/calendar; charset=utf-8", **headers})

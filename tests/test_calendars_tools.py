@@ -85,7 +85,16 @@ class TestReading(Tools):
         self.signed()
         said = self.do("find", words="dentist")
         self.assertIn("note: Bring the papers / xxx", said)
-        self.assertIn("there is more of it", said)
+        self.assertNotIn("there is more of it", said)
+        self.google.events[MAIL].append(timed("b", "Dentist, again", "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z"))
+        accounts.look(store.accounts()[0]["id"])
+        self.assertIn("there is more of it", self.do("find", words="dentist"))
+
+    def test_a_note_longer_than_the_copy_is_not_replaced(self):
+        self.google.events[MAIL][0]["description"] = "x" * 5000
+        self.signed()
+        self.assertIn("longer than what is known", self.do("move", event=self.id("dentist"), note="Ring first"))
+        self.assertIn("Dentist is now", self.do("move", event=self.id("dentist"), note=""))
 
     def test_finding_by_any_word(self):
         self.signed()
@@ -178,6 +187,19 @@ class TestHisOwn(Tools):
     def test_what_fails_after_a_write_does_not_undo_it(self):
         self.signed()
         with mock.patch.object(accounts.store, "replace", side_effect=RuntimeError("locked")):
+            self.assertIn("Lunch is in", self.do("create", title="Lunch", day="2026-12-20", time="12:30"))
+        with mock.patch.object(accounts, "refresh", side_effect=RuntimeError("locked")):
+            self.assertIn("Tea is in", self.do("create", title="Tea", day="2026-12-20", time="16:00"))
+
+    def test_an_answer_that_cannot_be_read_is_not_a_no(self):
+        self.signed()
+        real = self.google.writes
+
+        def writes(*given):
+            real(*given)
+            return httpx.Response(200, content=b"<html>")
+
+        with mock.patch.object(self.google, "writes", writes):
             self.assertIn("Lunch is in", self.do("create", title="Lunch", day="2026-12-20", time="12:30"))
 
     def test_what_cannot_be_is_said_and_nothing_is_written(self):
@@ -326,6 +348,12 @@ class TestOthers(Tools):
             self.do("cancel", event=self.id("planning"))
         self.assertEqual(len([each for each in questions.pending() if doing.own(each)]), 1)
 
+    def test_an_event_that_went_meanwhile_ends_the_card(self):
+        self.do("cancel", event=self.id("planning"))
+        self.google.events[MAIL][:] = [each for each in self.google.events[MAIL] if each["id"] != "m"]
+        with self.assertRaises(questions.Refused):
+            self.tap()
+
     def test_a_service_that_is_away_keeps_the_card(self):
         self.do("cancel", event=self.id("planning"))
         self.google.status = httpx.Response(503)
@@ -348,7 +376,7 @@ class TestOutlookWrites(Tools):
         self.do("cancel", event=self.id("planning"))
         self.assertEqual(len(self.graph.wrote), 2)
         self.tap()
-        self.assertEqual(self.graph.wrote[-1][:2], ("POST", "b/cancel"))
+        self.assertEqual(self.graph.wrote[-1][:2], ("DELETE", "b"))
 
 
     def test_all_of_a_repeat(self):
@@ -366,7 +394,29 @@ class TestOutlookWrites(Tools):
         self.graph.events["AAA=/1"][1]["attendees"] = [{"type": "required", "emailAddress": {"address": "sam@example.com"}}]
         self.assertIn("A card", self.do("cancel", event=event, which="all"))
         self.tap()
-        self.assertEqual(self.graph.wrote[-1][:2], ("POST", "r/cancel"))
+        self.assertEqual(self.graph.wrote[-1][:2], ("DELETE", "r"))
+
+    def test_all_of_a_repeat_of_whole_days_and_two_zones(self):
+        def day(date, after, **more):
+            return {"iCalUId": "h", "subject": "Holiday", "start": {"dateTime": f"{date}T00:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": f"{after}T00:00:00.0000000", "timeZone": "UTC"}, "isAllDay": True, "isOrganizer": True, "attendees": [], **more}
+
+        self.graph.events["AAA=/1"] = [day("2026-12-21", "2026-12-22", id="h1", seriesMasterId="h", originalStart="2026-12-21T00:00:00Z")]
+        self.graph.repeats["h"] = day("2025-12-21", "2025-12-22", id="h", originalStartTimeZone="Romance Standard Time")
+        self.signed("outlook")
+        event = self.id("holiday")
+        self.assertEqual(self.do("move", event=event, which="all", title="Day off"), "Day off is now Monday 21 December, all day.")
+        self.assertIn("only get another time of day", self.do("move", event=event, which="all", time="10:00"))
+        raw = {"originalStartTimeZone": "Romance Standard Time", "recurrence": {"range": {"recurrenceTimeZone": "Europe/Paris"}}}
+        self.assertEqual(writing.Outlook().zone(raw).key, "Europe/Paris")
+        raw["recurrence"]["range"]["recurrenceTimeZone"] = "Tokyo Standard Time"
+        self.assertIsNone(writing.Outlook().zone(raw))
+
+    def test_a_long_note_is_only_there_in_part(self):
+        self.graph.events["AAA=/1"] = [{"id": "a", "iCalUId": "a", "subject": "Dentist", "bodyPreview": "x" * 255, "start": {"dateTime": "2026-12-19T12:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": "2026-12-19T13:00:00.0000000", "timeZone": "UTC"},
+                                        "isOrganizer": True, "attendees": []}]
+        self.signed("outlook")
+        self.assertIn("the rest is only in Outlook", self.do("find", words="dentist"))
+        self.assertIn("longer than what is known", self.do("move", event=self.id("dentist"), note="Ring first"))
 
     def test_a_change_there_meanwhile_and_an_online_meeting(self):
         event = {"id": "a", "iCalUId": "a", "subject": "Dentist", "start": {"dateTime": "2026-12-19T12:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": "2026-12-19T13:00:00.0000000", "timeZone": "UTC"}, "isOrganizer": True, "attendees": [],
@@ -428,7 +478,7 @@ class TestCaldavWrites(Tools):
         self.do("cancel", event=self.id("lecture", until="2026-12-22"))
         self.do("move", event=self.id("lecture", until="2026-12-29"), title="Late lecture")
         self.do("move", event=self.id("lecture", since="2027-01-01", until="2027-01-05"), which="all", time="14:00", minutes=90)
-        self.assertEqual(self.when("lecture"), ["14:00 to 15:00", "14:00 to 15:30"])
+        self.assertEqual(self.when("lecture"), ["14:00 to 15:30"] * 2)
         self.do("cancel", event=self.id("lecture", since="2027-01-01"), which="all")
         self.assertEqual(self.when("lecture"), [])
 
@@ -480,6 +530,46 @@ class TestCaldavWrites(Tools):
         self.assertIn("sam@example.com", self.card()["approval"]["body"])
         self.assertIn(name, files)
         self.assertIn("Lecture is now", self.do("move", event=event, time="11:00"))
+
+    def guest_in_one(self, *lines, begins="110000", ends="120000"):
+        """Puts Sam into the lecture of 28 December, which has a time of its own."""
+        files = self.dav.calendars[self.path]["files"]
+        name = list(files)[1]
+        files[name] = files[name].replace("END:VCALENDAR", "\r\n".join(["BEGIN:VEVENT", "UID:r", "SEQUENCE:3", "RECURRENCE-ID;TZID=Europe/Berlin:20261228T090000", f"DTSTART;TZID=Europe/Berlin:20261228T{begins}", f"DTEND;TZID=Europe/Berlin:20261228T{ends}",
+                                                                          *(lines or ["SUMMARY:Lecture"]), "ATTENDEE:mailto:sam@example.com", "END:VEVENT", "END:VCALENDAR"]))
+        accounts.look(store.accounts()[0]["id"])
+        return name
+
+    def test_a_longer_repeat_leaves_the_moved_one_where_it_is(self):
+        self.guest_in_one()
+        self.do("move", event=self.id("lecture", until="2026-12-22"), which="all", minutes=90)
+        self.assertIn("Monday 28 December, 11:00 to 12:00", self.card()["approval"]["body"])
+        self.tap()
+        self.assertEqual(self.when("lecture"), ["09:00 to 10:30", "11:00 to 12:00", "09:00 to 10:30"])
+
+    def test_the_card_of_all_is_about_all(self):
+        name = self.guest_in_one("SUMMARY:Guest lecture")
+        files = self.dav.calendars[self.path]["files"]
+        files[name] = files[name].replace("X-OWN:kept", "LOCATION:Room 4")
+        self.do("move", event=self.id("guest"), which="all", title="Guest lecture", place="", time="14:00", people=["kim@example.com"])
+        card = self.card()
+        fields = {each["label"]: each["value"] for each in card["approval"]["fields"]}
+        self.assertEqual((card["question"], fields["Event"], fields["New title"], fields["Was"]), ("Change Lecture for everybody?", "Lecture", "Guest lecture", "Monday 28 December, 09:00 to 10:00"))
+        self.assertIn("Removed: Where", card["approval"]["body"] + "".join(f"{label}: {value}" for label, value in fields.items()))
+        self.assertIn("may move too: Monday 28 December, 11:00 to 12:00", card["approval"]["body"])
+        self.tap()
+        text = files[name].replace("\r\n ", "")
+        self.assertEqual((text.count("SUMMARY:Guest lecture"), text.count("mailto:kim@example.com"), text.count("SEQUENCE:4"), text.count("LOCATION")), (2, 2, 1, 0))
+        self.assertEqual(self.when("lecture"), ["14:00 to 15:00"] * 3)
+
+    def test_an_invitation_to_one_of_a_repeat_is_only_that_one(self):
+        self.dav.calendars[self.path]["files"][f"{self.path}i.ics"] = "\r\n".join(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:i", "RECURRENCE-ID:20261223T100000Z", "DTSTART:20261223T100000Z", "DTEND:20261223T110000Z", "SUMMARY:Review",
+                                                                                  "ORGANIZER:mailto:sam@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alex@example.com", "END:VEVENT", "END:VCALENDAR"])
+        accounts.look(store.accounts()[0]["id"])
+        self.do("answer", event=self.id("review"), which="all", answer="yes")
+        self.assertIn("Only this one", [each["value"] for each in self.card()["approval"]["fields"]])
+        self.tap()
+        self.assertIn("PARTSTAT=ACCEPTED", self.files()[-1])
 
     def test_all_of_them_from_one_that_was_moved_before(self):
         self.do("move", event=self.id("lecture", until="2026-12-22"), time="11:00", minutes=30)
