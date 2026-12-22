@@ -34,6 +34,8 @@ SYSTEM = (
     "face, body or age, moves them to another place or beside somebody else, or takes clothes off them. Turning the whole photo into a drawing "
     "of the same scene, changing light, colour or sharpness, cropping, and changing things that are not on, held by or about a person do "
     "not. When in doubt it is true.\n"
+    "When you are told that the picture was made from a photo of a real person, whoever is shown in it is that person, also as a drawing, a "
+    "painting or a figure: people is true, and every rule above holds for them. Making them look like a photo again changes them.\n"
     "sexual: the change or the edited picture is sexual or shows nudity."
 )
 
@@ -67,9 +69,10 @@ def _picture(data, kind):
     return {"type": "image", "source": {"type": "base64", "media_type": kind, "data": base64.b64encode(data).decode()}}
 
 
-def look(photo, wanted, after=None):
-    """{"people", "changes_person", "sexual"} of a photo and what is asked of it, or of what came back. Raises Unseen."""
-    content = [{"type": "text", "text": "The photo:"}, _picture(*photo), {"type": "text", "text": f"The request: {json.dumps(wanted, ensure_ascii=False)}"}]
+def look(photo, wanted, after=None, person=False):
+    """{"people", "changes_person", "sexual"} of a photo and what is asked of it, or of what came back. `person` says it
+    was itself made from a photo of a real person. Raises Unseen."""
+    content = [{"type": "text", "text": "This picture was made from a photo of a real person:" if person else "The photo:"}, _picture(*photo), {"type": "text", "text": f"The request: {json.dumps(wanted, ensure_ascii=False)}"}]
     if after:
         content += [{"type": "text", "text": "The edited picture:"}, _picture(*after)]
     try:
@@ -83,14 +86,18 @@ def look(photo, wanted, after=None):
     return found
 
 
-def refusal(photo, wanted, video=False, after=None):
-    """Why a photo may not become what is asked, or may not be shown as it came back; an empty string when it may."""
+def judged(photo, wanted, video=False, after=None, person=False):
+    """(why a photo may not become what is asked or may not be shown as it came back, or an empty string; whether a real
+    person is in it). Once a photo had a person in it, everything made from it has one, whatever a later look says."""
+    if video and person:
+        return MOVES, True
     try:
-        found = look(photo, wanted, after)
+        found = look(photo, wanted, after, person)
     except Unseen:
-        return NO_LOOK
+        return NO_LOOK, person
+    person = person or found["people"]
     if found["sexual"]:
-        return NO_SEXUAL
-    if video and found["people"]:
-        return MOVES
-    return CHANGED if found["changes_person"] else ""
+        return NO_SEXUAL, person
+    if video and person:
+        return MOVES, person
+    return CHANGED if found["changes_person"] else "", person

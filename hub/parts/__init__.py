@@ -93,9 +93,14 @@ def loops_of(standby):
     return [(part, loop) for part in PARTS for loop in part.loops if loop.where in (here, "both")]
 
 
+def kept_up(part, loop):
+    """Whether a loop runs with its part off: always, or while something of it is not finished (Loop.unfinished)."""
+    return loop.always or bool(loop.unfinished and part.load(loop.unfinished)())
+
+
 def loops(standby, on):
     """The coroutine functions that run on this hub, of the parts that are on (components.on)."""
-    return [part.load(loop.run) for part, loop in loops_of(standby) if loop.always or on(part.id)]
+    return [part.load(loop.run) for part, loop in loops_of(standby) if on(part.id) or kept_up(part, loop)]
 
 
 def hooks(name):

@@ -65,6 +65,7 @@ fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 import fakeartifacts  # noqa: E402
 import fakechats  # noqa: E402
 import fakebrowser  # noqa: E402
+import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakepictures  # noqa: E402
 import fakeskills  # noqa: E402
@@ -590,6 +591,7 @@ async def seeded():
     fakechats.start()
     fakebrowser.ready()
     fakepictures.ready(data)
+    fakecalendars.ready()
     fakeskills.ready()
     if not args.core:
         fakeorders.ready()
@@ -600,6 +602,7 @@ async def seeded():
         await asyncio.to_thread(fakeskills.seed)
         await asyncio.to_thread(fakeconnections.seed)
         await asyncio.to_thread(fakebrowser.seed)
+        await asyncio.to_thread(fakecalendars.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 

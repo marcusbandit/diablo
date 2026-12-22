@@ -53,6 +53,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | chats | Chat apps | nothing | the Chat apps page, the pairing codes and what every chat app does alike; the trigger `chats.message` (docs/chats.md) |
 | slack | Slack | chats | his line to Slack, set up from the Chat apps page (docs/chats.md) |
 | discord | Discord | chats | his line to Discord as a bot, set up from the Chat apps page (docs/chats.md) |
+| whatsapp | WhatsApp | chats | his line to WhatsApp as a linked device, through a program that is fetched when he sets it up (docs/chats.md) |
 | fleet | Machines over ssh | another machine in `DIABLO_FLEET`; ssh | tools fleet_run, fleet_fetch, fleet_put; pack fleet |
 | fleetview | Fleet viewer | `DIABLO_FLEET_URL` | panel machines; tools fleet_where, fleet_power; pack fleet |
 | desktop | His desk | a desktop in `DIABLO_FLEET` | the screen and desk tools (show_on_screen, point_on_screen, draw_diagram, show_timeline, on_screen, open_settings, calendar_show, keep_sound_up, focus_window, stage_window, desk_call, play_at_desk, review_wake_clips, the hands tools, start_task); packs screen, voice; the lock guard; proactive offers, interviews and spoken check-ins |
@@ -164,8 +165,9 @@ reference, `".file:name"` in the same folder:
   hub it imports from the core, such as hub/deliver.py to reach the owner. It starts when the part comes on. Between two
   looks it waits with `if not await loops.rest(seconds): return`, where he may have switched the part off: a loop
   finishes what it is at, closes what it opened and returns, and is never cut in the middle (hub/loops.py). A need
-  that goes away by itself stops nothing. `always=True` starts one
-  with the part switched off too, as the standby's mirror does.
+  that goes away by itself stops nothing. `unfinished` names a function that says something he paid for is still under
+  way, and until that is done the loop runs with the part off too. `always=True` starts one with the part switched off
+  too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`, or
   `parts.ask("<moment>")` when one answer is enough:

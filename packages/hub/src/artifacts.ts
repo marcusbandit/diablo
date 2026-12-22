@@ -18,6 +18,8 @@ export type ArtifactHead = {
   /** The file that shows a picture or a video, for GET /v1/files/{id}. */
   file?: string;
   media_type?: string;
+  /** A small still of a video. */
+  poster?: string;
 };
 
 /** `written` is when its newest version came. */

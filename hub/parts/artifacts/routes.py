@@ -46,7 +46,7 @@ def streamed(caller):
 
 def unshown(found):
     """A picture made from a photo of his, without the file that shows it."""
-    return {name: value for name, value in found.items() if name not in ("file", "media_type")}
+    return {name: value for name, value in found.items() if name not in ("file", "media_type", "poster")}
 
 
 def scrubbed(caller, found):

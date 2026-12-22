@@ -83,9 +83,9 @@ def video_card(arguments):
     fields = [{"label": "Price", "value": money(expected)}, {"label": "Length", "value": f"{asked['seconds']} seconds"},
               {"label": "Shape", "value": asked["shape"].capitalize()}, {"label": "Model", "value": f"{model.name} on {catalog.PROVIDERS[model.provider]}"}]
     if asked["first"]:
-        fields.append({"label": "Starts from", "value": making.called(asked["first"])[:80]})
+        fields.append({"label": "Starts from", "value": asked["starts"]})
     if asked["artifact"]:
-        fields.append({"label": "New version of", "value": asked["was"][:80]})
+        fields.append({"label": "New version of", "value": f"{asked['was'][:80]}, version {asked['base']}"})
     return {"header": "Video", "question": f"Make this video for {money(expected)}?", "fields": fields, "body": asked["prompt"]}
 
 

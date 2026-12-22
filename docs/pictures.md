@@ -7,7 +7,7 @@ artifact of the kind `image` or `video` (docs/artifacts.md), so a change to it i
 
 The Pictures page of the web app shows the models with their price, the daily limit and one button. Without a key it
 asks for the OpenRouter one first. Until the button is pressed no tool for it is offered to the brain. Only a device the
-owner paired may switch it on or change a model or the limit; the hub's own token may only switch it off.
+owner approved may switch it on or change a model or the limit; the hub's own token may only switch it off.
 
 | Setting | Default |
 |---|---|
@@ -30,14 +30,16 @@ A picked model whose provider lost its key gives way to the first one that has a
   cannot pass the limit together.
 - What OpenRouter says a call cost replaces the list price afterwards.
 - A call that got no answer counts at its list price and is never tried again by itself.
-- Each call is in Usage under its provider.
-- A picture within the limit is made without asking. A video asks first, with its price, length and model on the card.
+- Each call is in Usage under its provider, also one that was cut off.
+- A picture within the limit is made without asking. A video asks first, with its price, length and model on the card, and the version of the
+  picture it starts from. When that picture changed after the yes, it asks again.
 - Nothing is made over the limit, not even with a yes.
 
 ## A video takes its time
 
 The provider gives an address to ask at. It is stored with the job, and a loop asks every ten seconds until the video is
-there, so a restart only makes it later. It then comes to him as a message with the video on it. After three hours he is
+there, so a restart only makes it later. It then comes to him as a message with the video on it. One that is under way
+comes home after he switches the part off too. After three hours, and at least one hour of asking since the hub started, he is
 told that it did not come.
 
 ## People in his photos
@@ -48,7 +50,8 @@ told that it did not come.
 - Claude looks at a photo of his with the request before the provider gets it, and at the result beside the photo after. A real
   person must not do, wear or be anywhere they were not. When Claude cannot look, the photo is not used.
 - No video is made from a photo with a person in it.
-- A picture made from a photo is marked, and so is every change to it. It gets the same looks and stays hidden from a desk on stream.
+- A picture made from a photo is marked `photo`, and `person` once a person was seen in it. Every change to it keeps the marks, also when it
+  became a drawing: it gets the same looks, no video is made from one with a person, and it stays hidden from a desk on stream.
 
 ## Where they show
 

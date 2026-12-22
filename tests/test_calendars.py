@@ -238,7 +238,7 @@ class TestAccounts(Case):
         self.dav.add("Tasks", holds="VTODO")
         found = self.caldav(name="iCloud")["accounts"][0]
         self.assertEqual((found["name"], found["kind"], found["user"], found["problem"]), ("iCloud", "caldav", "alex@example.com", ""))
-        self.assertEqual([(each["name"], each["color"], each["shown"], each["writes"]) for each in found["calendars"]], [("Home", "#ff8800", True, True), ("Team", store.COLORS[1], True, False)])
+        self.assertEqual([(each["name"], each["color"], each["shown"], each["writes"]) for each in found["calendars"]], [("Home", "#ff8800", True, True), ("Team", store.COLORS[0], True, False)])
         self.assertEqual(self.titles(), ["Dentist", "Planning"])
         self.assertEqual(store.accounts()[0]["mine"], ["alex@example.com"])
 
@@ -258,12 +258,12 @@ class TestAccounts(Case):
 
     def test_a_wrong_password_or_address_leaves_nothing_behind(self):
         self.dav.add("Home")
-        self.assertEqual(self.caldav(status=400, password="wrong-password")["detail"], "The name or password is not right.")
-        self.assertEqual(self.caldav(status=400, user="")["detail"], "Enter the name you sign in with.")
+        self.assertEqual(self.caldav(status=400, password="wrong-password")["detail"], "The username or password is not right. Check both and try again.")
+        self.assertEqual(self.caldav(status=400, user="")["detail"], "Enter the email or username you sign in with.")
         self.caldav(status=400, address="http://caldav.example.com/")
         self.caldav(status=400, address="https://nobody.example.net/")
         self.feed = "<html>Sign in</html>"
-        self.assertEqual(self.ask("POST", status=400, kind="ics", address=FEED)["detail"], "There is no calendar at that address.")
+        self.assertEqual(self.ask("POST", status=400, kind="ics", address=FEED)["detail"], "There is no calendar at that address. Check the address and try again.")
         self.assertEqual((store.accounts(), store.calendars(), keyring._load()), ([], [], {}))
 
     def test_a_secret_address_is_read_and_never_shown(self):

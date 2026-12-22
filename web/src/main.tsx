@@ -22,6 +22,7 @@ import "./styles/connections.css";
 import "./styles/chats.css";
 import "./styles/browser.css";
 import "./styles/pictures.css";
+import "./styles/calendars.css";
 import "./styles/settings.css";
 import "./styles/attach.css";
 

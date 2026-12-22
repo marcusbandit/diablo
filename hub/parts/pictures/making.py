@@ -23,7 +23,10 @@ GIVEN_MOST = 4
 EDGE, KEEP_BYTES = 2048, 1_500_000
 BORN = time.time()
 LOOK_EVERY_S = 10
-GIVE_UP_S = 3 * 3600
+# A video is given up when it is this old and this run of the hub has looked for it this long, so a night without a network
+# or with the hub off does not lose one that was paid for.
+GIVE_UP_S, LOOKED_S = 3 * 3600, 3600
+first_looked = {}
 WHATS = {PICTURE: "picture", VIDEO: "video"}
 
 
@@ -85,36 +88,44 @@ def fit(data):
     return data
 
 
-def opened(name):
-    """What an id names, as {data, type, photo, artifact}: a picture among his artifacts, or a photo he sent. Raises Problem."""
+def sent(name):
+    """A photo he sent, or None. The file behind an artifact is no such photo: under its own id nobody would know what it was
+    made from. Raises Problem."""
+    if media().held(name):
+        raise Problem("that is the file of an artifact; name the artifact itself")
+    return files.get(name)
+
+
+def opened(name, version=None):
+    """What an id names, as {data, type, photo, person, artifact}: a picture among his artifacts, at that version or the
+    newest, or a photo he sent. `person` says that a real person was seen in the photo it was made from. Raises Problem."""
     name = str(name or "").strip()
-    record = files.get(name)
+    record = sent(name)
     if record is not None:
         with open(record["path"], "rb") as handle:
             data = handle.read()
         if images.media_type(data) is None:
             raise Problem("that file is no picture")
         data = fit(data)
-        return {"data": data, "type": images.media_type(data), "photo": True, "artifact": None}
-    found = artifact(name)
-    if found["kind"] != PICTURE:
-        raise Problem(f"\"{found['title']}\" is no picture")
+        return {"data": data, "type": images.media_type(data), "photo": True, "person": False, "artifact": None}
+    found = drawn(name, version)
     about = media().spec(found["content"])
     data = fit(media().data(about.get("media")) or b"")
     if images.media_type(data) is None:
         raise Problem(f"the file of \"{found['title']}\" is missing")
-    return {"data": data, "type": images.media_type(data), "photo": bool(about.get("photo")), "artifact": found}
+    return {"data": data, "type": images.media_type(data), "photo": bool(about.get("photo")), "person": bool(about.get("person")), "artifact": found}
 
 
-def called(name):
-    """What to call a picture on a card."""
-    record = files.get(name)
-    return f"your photo {record['name']}" if record is not None else artifact(name)["title"]
+def drawn(name, version=None):
+    found = artifact(name, version)
+    if found["kind"] != PICTURE:
+        raise Problem(f"\"{found['title']}\" is no picture")
+    return found
 
 
-def artifact(name):
+def artifact(name, version=None):
     try:
-        found = artifacts().get(name)
+        found = artifacts().get(name, version)
     except artifacts().ArtifactProblem as problem:
         raise Problem(str(problem)) from None
     if found["deleted"]:
@@ -162,11 +173,11 @@ def paid(model, cost, ok=True):
     usage.record(model.provider, model.model, "calls", 1, cost=cost, origin="pictures", ok=ok)
 
 
-def kept(model, asked, data, photo, seconds=0):
+def kept(model, asked, data, photo, person=False, seconds=0):
     """The bytes as an artifact: the next version of the one he changed, or a new one. When that one got a newer version
     meanwhile or is gone, it becomes one of its own, since it is paid for."""
     about = media().keep(model.kind, data)
-    content = json.dumps({**about, **({"seconds": seconds} if seconds else {}), **({"photo": True} if photo else {}), "model": model.name,
+    content = json.dumps({**about, **({"seconds": seconds} if seconds else {}), **({"photo": True} if photo else {}), **({"person": True} if person else {}), "model": model.name,
                           "prompt": asked["prompt"]}, ensure_ascii=False)
     more = {"conv": asked.get("conv") or "main", "turn": asked.get("turn") or None, "by": asked.get("persona") or "", "touch": model.kind == PICTURE}
     if asked["artifact"]:
@@ -193,9 +204,9 @@ def make_picture(arguments, conv="main", turn=None, persona=None):
         raise Problem(f"from is a list of at most {GIVEN_MOST} pictures")
     given += [opened(name) for name in listed]
     asked["shape"] = asked["shape"] or "square"
-    photos = [(each["data"], each["type"]) for each in given if each["photo"]]
+    photos = [each for each in given if each["photo"]]
     for photo in photos:
-        refused = safety.refusal(photo, asked["prompt"])
+        refused, photo["person"] = safety.judged((photo["data"], photo["type"]), asked["prompt"], person=photo["person"])
         if refused:
             raise Problem(refused)
     expected = model.cost(given=len(given))
@@ -213,17 +224,20 @@ def make_picture(arguments, conv="main", turn=None, persona=None):
         raise Problem(f"no picture came back from {catalog.PROVIDERS[model.provider]}: {unsure}. It may have cost {money(expected)}. Do not try again before he says so") from None
     except Exception:
         store.end(job, store.LOST, problem="it broke off")
+        paid(model, None, ok=False)
         raise
     cost = expected if cost is None else cost
     paid(model, cost)
     try:
         for photo in photos:
-            refused = safety.refusal(photo, asked["prompt"], after=(data, images.media_type(data) or "image/png"))
+            refused, photo["person"] = safety.judged((photo["data"], photo["type"]), asked["prompt"], after=(data, images.media_type(data) or "image/png"),
+                                                     person=photo["person"])
             if refused:
                 store.end(job, store.LOST, cost, "it was not fit to show")
                 raise Problem(f"made and thrown away, and it cost {money(cost)}. " + (
                     "It could not be checked against the photo." if refused == safety.NO_LOOK else refused))
-        found = kept(model, asked | {"conv": conv, "turn": turn or questions.turns.get(conv), "persona": personas.of(persona)}, data, bool(photos))
+        found = kept(model, asked | {"conv": conv, "turn": turn or questions.turns.get(conv), "persona": personas.of(persona)}, data, bool(photos),
+                     any(photo["person"] for photo in photos))
     except media().MediaProblem as problem:
         store.end(job, store.LOST, cost, problem)
         raise Problem(f"what came back could not be kept: {problem}") from None
@@ -246,7 +260,16 @@ def video_wanted(arguments):
     # A model that makes only some lengths makes the nearest one, and the card says which.
     asked["seconds"] = min(model.seconds, key=lambda each: (abs(each - seconds), each))
     asked["shape"] = asked["shape"] or "wide"
-    asked["first"] = str(arguments.get("picture") or "").strip()
+    asked["first"], asked["first_version"] = str(arguments.get("picture") or "").strip(), 0
+    photo = sent(asked["first"]) if asked["first"] else None
+    if photo is not None:
+        asked["starts"] = f"your photo {photo['name']}"[:120]
+    elif asked["first"]:
+        found = drawn(asked["first"])
+        if media().spec(found["content"]).get("person"):
+            raise Problem(safety.MOVES)
+        # The card names the version and the run opens that one, so a picture changed after his yes asks again.
+        asked.update(first=found["id"], first_version=found["version"], starts=f"{found['title'][:80]}, version {found['version']}")
     if asked["artifact"]:
         found = artifact(asked["artifact"])
         if found["kind"] != VIDEO:
@@ -263,9 +286,9 @@ def start_video(arguments, conv="main", turn=None, persona=None, guard="main"):
     """Starts a video he said yes to. Raises gate.NotDone while nothing was started, which leaves his yes standing."""
     try:
         asked, model, expected = video_wanted(arguments)
-        first = opened(asked["first"]) if asked["first"] else None
+        first = opened(asked["first"], asked["first_version"] or None) if asked["first"] else None
         if first and first["photo"]:
-            refused = safety.refusal((first["data"], first["type"]), asked["prompt"], video=True)
+            refused, _ = safety.judged((first["data"], first["type"]), asked["prompt"], video=True, person=first["person"])
             if refused:
                 raise Problem(refused)
         asked["photo"] = bool(first and first["photo"])
@@ -297,23 +320,26 @@ def fetch(job, now=None):
     now = time.time() if now is None else now
     asked, model = job["asked"], catalog.BY_ID.get(job["model"])
     title = asked["title"] or asked.get("was") or ""
+    given_up = now - job["created"] >= GIVE_UP_S and now - first_looked.setdefault(job["id"], now) >= LOOKED_S
     if model is None or not job["remote"]:
+        if model is not None:
+            paid(model, None, ok=False)
         store.end(job["id"], store.LOST, problem="the hub restarted while it was being started")
         return f"I don't know whether the video \"{title}\" was started: I restarted right then. It may have cost {money(job['expected'])}.", None
     try:
         state, data, cost, problem = providers.of(model).check(job["remote"])
     except (httpx.HTTPError, providers.Unsure) as error:
-        if now - job["created"] < GIVE_UP_S:
+        if not given_up:
             log.info("the video %s could not be looked up: %s", job["id"], type(error).__name__)
             return None
         state, data, cost, problem = "failed", b"", None, "the provider stopped answering"
-    if state == "running" and now - job["created"] >= GIVE_UP_S:
+    if state == "running" and given_up:
         state, problem = "failed", "it took over three hours"
     if state == "running":
         return None
     if state == "done":
         try:
-            found = kept(model, asked, data, asked.get("photo"), asked["seconds"])
+            found = kept(model, asked, data, asked.get("photo"), seconds=asked["seconds"])
         except media().MediaProblem as error:
             problem = str(error)
         else:
@@ -335,6 +361,14 @@ def interrupted():
     for job in store.running(PICTURE):
         if job["created"] < BORN:
             store.end(job["id"], store.LOST, problem="the hub restarted while it was being made")
+            model = catalog.BY_ID.get(job["model"])
+            if model is not None:
+                paid(model, None, ok=False)
+
+
+def unfinished():
+    """Whether a video he paid for is still on its way, which the loop brings home with the part off too."""
+    return bool(store.running(VIDEO))
 
 
 async def look_once():
@@ -344,6 +378,7 @@ async def look_once():
         said = await asyncio.to_thread(fetch, job)
         if said is None:
             continue
+        first_looked.pop(job["id"], None)
         text, block = said
         await deliver.deliver(text, "report", objects=[block] if block else None, origin=job["asked"].get("origin") or "", client_id=f"pictures-{job['id']}")
         changed()

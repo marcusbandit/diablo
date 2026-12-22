@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import changes, chatapps, components, db, deliver, devices, files, gate, questions, server, settings, settingsinfo, toolcall, usage
+from hub import changes, chatapps, components, db, deliver, devices, files, gate, parts, questions, sections, server, settings, settingsinfo, toolcall, usage
 from hub.parts.artifacts import artifacts, media
 from hub.parts.pictures import catalog, making, providers, safety, store, tool
 
@@ -66,6 +66,12 @@ class Provider:
 DONE = {"status": "completed", "unsigned_urls": ["https://openrouter.ai/api/v1/videos/job1/content?index=0"], "usage": {"cost": 0.36}}
 
 
+# The hub's own token, a device of his, and one that somebody paired with that token and he has not approved.
+CALLERS = {"hub-token": {"master": True}, "his": {"master": False, "device": {"id": 1, "name": "laptop", "waits": None}},
+           "phone": {"master": False, "device": {"id": 3, "name": "a phone", "waits": None}},
+           "waiting": {"master": False, "device": {"id": 2, "name": "a browser", "waits": 1.0}}}
+
+
 class Case(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -73,7 +79,7 @@ class Case(unittest.IsolatedAsyncioTestCase):
         db.init(str(folder / "hub.db"))
         components.forget()
         self.addCleanup(components.forget)
-        self.enterContext(mock.patch.object(devices, "authorized", lambda token: {"master": True, "name": "hub"} if token == "hub-token" else {"id": 1, "name": "laptop"} if token == "his" else None))
+        self.enterContext(mock.patch.object(devices, "authorized", CALLERS.get))
         self.provider = Provider()
         self.enterContext(mock.patch.object(providers, "client", lambda timeout: httpx.Client(transport=httpx.MockTransport(self.provider))))
         self.looks = []
@@ -127,9 +133,11 @@ class TurningItOn(Case):
 
     def test_only_a_device_of_his_turns_it_on_or_raises_the_limit(self):
         for body in ({"on": True}, {"day_cap": 50}, {"on": False, "day_cap": 50}, {"model": "openrouter:google/gemini-3-pro-image"}):
-            self.call("PUT", "/v1/pictures", 403, token="hub-token", **body)
+            for token in ("hub-token", "waiting"):
+                self.call("PUT", "/v1/pictures", 403, token=token, **body)
         for path, body in (("/v1/settings/pictures.day_cap", {"value": "50"}), ("/v1/settings-info/pictures.day_cap", {"value": "50"})):
-            self.assertEqual(self.client.put(path, headers={"X-Diablo-Token": "hub-token"}, json=body).status_code, 403, path)
+            for token in ("hub-token", "waiting"):
+                self.assertEqual(self.client.put(path, headers={"X-Diablo-Token": token}, json=body).status_code, 403, path)
         self.assertFalse(self.call("PUT", "/v1/pictures", token="hub-token", on=False)["on"])
 
     def test_without_a_key_it_stays_off(self):
@@ -259,12 +267,19 @@ class Money(Case):
         self.assertEqual(artifacts.listing(), [])
 
     def test_a_picture_cut_off_by_a_restart_counts(self):
-        job = store.begin("image", "m", "t", {}, 0.05, 2, now=time.time() - 60)
+        job = store.begin("image", catalog.picked("image").id, "t", {}, 0.05, 2, now=time.time() - 60)
         with mock.patch.object(making, "BORN", time.time()):
             making.interrupted()
         self.assertEqual(store.recent()[0]["id"], job)
         self.assertEqual(store.recent()[0]["state"], "lost")
         self.assertEqual(store.spent(), 0.05)
+        self.assertEqual(db.usage_totals(0)["openrouter"]["calls"], 1)
+
+    def test_one_that_broke_off_is_in_usage(self):
+        self.provider.next = [ValueError("a bug")]
+        with self.assertRaises(ValueError):
+            making.make_picture({"prompt": "A fox", "title": "Fox"})
+        self.assertEqual((self.jobs(), db.usage_totals(0)["openrouter"]["calls"]), ([("image", "lost", None)], 1))
 
 
 class People(Case):
@@ -277,6 +292,29 @@ class People(Case):
         self.seen = [dict(CLEAR, people=True, changes_person=True)]
         self.assertIn("somewhere they were not", self.tool("picture_make", artifact=made, prompt="Put them in a pirate costume"))
         self.assertEqual(len(self.provider.asked), 1)
+
+    def test_a_drawing_of_a_person_stays_that_person(self):
+        self.seen = [dict(CLEAR, people=True), dict(CLEAR)]
+        drawing = self.fox(**{"from": [self.photo()], "prompt": "Turn it into a drawing"})
+        self.assertTrue(media.spec(artifacts.get(drawing)["content"])["person"])
+        self.seen = dict(CLEAR)
+        self.assertIn("doing what they did not", self.tool("video_make", prompt="They dance on a table", title="Dance", picture=drawing))
+        self.assertEqual(questions.pending("main"), [])
+        self.looks.clear()
+        self.assertIn("version 2", self.tool("picture_make", artifact=drawing, prompt="Warmer light"))
+        self.assertTrue(all("made from a photo of a real person" in look[0]["text"] for look in self.looks))
+        other = self.fox(**{"from": [drawing], "prompt": "The same scene in blue"})
+        for made in (drawing, other):
+            self.assertTrue(media.spec(artifacts.get(made)["content"])["person"])
+            self.assertIn("doing what they did not", self.tool("video_make", prompt="They dance", title="Dance", picture=made))
+
+    def test_the_file_behind_one_is_no_way_around_its_mark(self):
+        self.seen = [dict(CLEAR, people=True), dict(CLEAR)]
+        file = artifacts.get(self.fox(**{"from": [self.photo()], "prompt": "Turn it into a drawing"}))["file"]
+        self.seen, asked = dict(CLEAR), len(self.provider.asked)
+        self.assertIn("name the artifact itself", self.tool("video_make", prompt="They dance", title="Dance", picture=file))
+        self.assertIn("name the artifact itself", self.tool("picture_make", prompt="They dance", title="Dance", **{"from": [file]}))
+        self.assertEqual(len(self.provider.asked), asked)
 
     def test_what_came_back_wrong_is_never_shown(self):
         self.seen = [dict(CLEAR, people=True), dict(CLEAR, people=True, changes_person=True)]
@@ -305,6 +343,14 @@ class People(Case):
             self.assertNotIn("file", self.call("GET", f"/v1/artifacts/{made}"))
             self.assertNotIn(block["file"], json.dumps(self.call("GET", f"/v1/artifacts/{made}")))
             self.assertNotIn(block["file"], json.dumps(self.call("GET", "/v1/artifacts")))
+        deliver.store("There it is", "report", [block, {"kind": "table", "title": "Kept"}])
+        from hub import streamer
+        with mock.patch.object(streamer, "on", lambda now=None: True), mock.patch.object(streamer, "details", lambda: []):
+            for path in ("/v1/messages", f"/v1/sections/{sections.MAIN_ID}/messages", "/v1/search?q=There"):
+                for token, seen in (("hub-token", False), ("phone", True)):
+                    with self.subTest(path=path, token=token):
+                        said = json.dumps(self.call("GET", path, token=token))
+                        self.assertEqual((block["file"] in said, "Kept" in said), (seen, True))
 
 
 class Videos(Case):
@@ -368,6 +414,47 @@ class Videos(Case):
         await making.look_once()
         self.assertEqual(self.jobs(), [("video", "running", None)])
 
+    async def test_time_in_which_nobody_could_ask_does_not_lose_one(self):
+        self.yes(**self.ASKED)
+        self.tool("video_make", **self.ASKED)
+        with db.write() as conn:
+            conn.execute("UPDATE pictures_jobs SET created = created - 4 * 3600")
+        self.provider.next = [httpx.ConnectError("no network yet")]
+        self.provider.videos = DONE
+        await making.look_once()
+        self.assertEqual(self.jobs(), [("video", "running", None)])
+        await making.look_once()
+        self.assertEqual(self.jobs(), [("video", "done", 0.36)])
+
+    async def test_one_nobody_can_reach_is_given_up_after_an_hour_of_asking(self):
+        self.yes(**self.ASKED)
+        self.tool("video_make", **self.ASKED)
+        [job] = store.running("video")
+        for hours, over in ((4, False), (4.5, False), (5.1, True)):
+            self.provider.next = [httpx.ConnectError("away")]
+            self.assertEqual(making.fetch(job, job["created"] + hours * 3600) is not None, over, hours)
+        self.assertEqual(self.jobs(), [("video", "lost", None)])
+
+    def test_one_under_way_comes_home_with_the_part_off(self):
+        self.yes(**self.ASKED)
+        part = next(part for part in parts.PARTS if part.id == "pictures")
+        [loop] = part.loops
+        self.assertFalse(parts.kept_up(part, loop))
+        self.tool("video_make", **self.ASKED)
+        self.call("PUT", "/v1/pictures", on=False)
+        self.assertTrue(parts.kept_up(part, loop))
+        self.assertIn(making.keep, parts.loops(False, lambda each: False))
+        store.end(store.running("video")[0]["id"], store.DONE, 0.35)
+        self.assertFalse(parts.kept_up(part, loop))
+
+    def test_a_picture_changed_after_his_yes_asks_again(self):
+        made = self.fox()
+        asked = {**self.ASKED, "picture": made}
+        self.yes(**asked)
+        self.tool("picture_make", prompt="Make it a bear", artifact=made)
+        self.assertIn("Not run yet", self.tool("video_make", **asked))
+        self.assertFalse(any("videos" in url for _, url, _, _ in self.provider.asked))
+
     async def test_a_start_cut_off_by_a_restart_is_told_and_counted(self):
         store.begin("video", catalog.picked("video").id, "Fox", {"title": "Fox"}, 0.35, 2, now=time.time() - 60)
         await making.look_once()
@@ -376,6 +463,7 @@ class Videos(Case):
             await making.look_once()
         self.assertEqual(store.recent()[0]["state"], "lost")
         self.assertIn("I restarted right then", db.get_messages(5)[-1]["text"])
+        self.assertEqual(db.usage_totals(0)["openrouter"]["calls"], 1)
 
     def test_over_the_limit_there_is_no_card(self):
         settings.set_setting("pictures.day_cap", "0.2")
@@ -395,7 +483,7 @@ class Videos(Case):
         asked = {**self.ASKED, "picture": made, "seconds": 40}
         card = self.yes(**asked)
         self.assertIn({"label": "Length", "value": "15 seconds"}, card["approval"]["fields"])
-        self.assertIn({"label": "Starts from", "value": "Fox"}, card["approval"]["fields"])
+        self.assertIn({"label": "Starts from", "value": "Fox, version 1"}, card["approval"]["fields"])
         self.assertIn("started", self.tool("video_make", **asked))
         self.assertEqual(self.provider.asked[1][3]["frame_images"][0]["frame_type"], "first_frame")
         self.assertEqual(self.looks, [])
@@ -438,6 +526,16 @@ class Keeping(Case):
                     artifacts.take(bad)
             self.assertEqual(artifacts.take(whole), {1: 1})
             self.assertEqual(media.data(artifacts.get(made)["file"]), png(20))
+
+    def test_a_video_has_a_small_still_that_goes_along(self):
+        with mock.patch.object(media, "still", return_value=b"\xff\xd8\xff\xe0still"), mock.patch.object(media.images, "image_size", return_value=(640, 360)):
+            about = media.keep("video", MP4)
+        made = artifacts.create("video", "Fox runs", json.dumps({**about, "photo": True}))["id"]
+        self.assertEqual(artifacts.listing()[0]["poster"], about["poster"])
+        self.assertEqual({row["id"] for row in artifacts.whole(made)["media"]}, {about["media"], about["poster"]})
+        self.assertNotIn("poster", media.keep("video", MP4))
+        from hub.parts.artifacts import routes
+        self.assertNotIn("poster", routes.unshown(artifacts.listing()[0]))
 
     def test_one_is_never_changed_or_taken_out(self):
         self.fox()
