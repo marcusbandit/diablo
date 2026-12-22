@@ -6,14 +6,16 @@ same up-then-down shape phones use for "mic on" and "mic off". Never is a short 
 for a wake that heard nothing.
 """
 
-import subprocess
+import logging
 import time
 import wave
 from pathlib import Path
 
 import numpy as np
 
-from . import ownsound
+from . import ownsound, platform
+
+log = logging.getLogger("diablo.chime")
 
 RATE = 48000
 DIR = Path.home() / ".local/share/diablo/chimes"
@@ -104,12 +106,14 @@ PLAYER = ["pw-play", "-P", '{ application.name = "%s" }' % APP]
 
 
 def play(name, wait=False):
-    """Plays a sound through PipeWire. Returns the player so a caller can wait on it."""
+    """Plays a sound. Returns the player so a caller can wait on it, None on a platform that cannot play one."""
     now = time.monotonic()
+    try:
+        proc = platform.standing().audio.play_file(path(name))
+    except platform.Unsupported as error:
+        log.info("no chime: %s", error)
+        return None
     ownsound.GATE.mark(now, now + START_S + seconds(name))
-    proc = subprocess.Popen(
-        [*PLAYER, str(path(name))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
     if wait:
         proc.wait()
     return proc

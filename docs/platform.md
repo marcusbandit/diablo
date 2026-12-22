@@ -61,6 +61,53 @@ The acts on a video or a page (fullscreen, seeking, and play and pause in the fo
 `voice/hands.py`, which reads the page and presses keys in one plan. They run only on a platform that
 has both `windows` and `input`.
 
+## Sound
+
+`voice/duck.py` and `voice/speakers.py` decide who goes quiet and when; they reach the sound through
+`mixer`, `media` and `audio`:
+
+- The duck turns streams down with `mixer.streams()` and `mixer.set_soft()`. `duck.PipeWire` is what the
+  Linux mixer is made of. `mixer.set_volume()` is there for volumes an old run left down.
+- The hold pauses with `media.playing()` and `media.tell()`, and asks `media.status()` whether a player
+  came back. `media.control()` is for what he orders: a pause through it is one the hold never undoes.
+- The speaker tap listens with `audio.monitor()` on `audio.default_output()`.
+- Chimes, kept clips and the fallback for replies start with `audio.play_file()`.
+- The goals hear what plays, and who holds a microphone, with `mixer.nodes()`.
+
+On a platform without a mixer nothing is turned down, and gvoice's own rules (its media.py, which
+starts programs itself) are left unloaded. A chime there makes no sound and stops nobody.
+
+Replies and the microphone go through PortAudio (`voice/playback.py`, `voice/ears.py`). That runs on every
+desktop system, and what rides on it, such as the clock of the mouth, is Diablo's own, so it has no
+adapter. `voice/clips.py` tells from the process list that somebody else plays a clip. That is a look at
+programs, not at the sound, and it stays there.
+
+## Seeing
+
+- The picture of a turn (`voice/surroundings.py`) is `capture.monitor()`. The pixels a click plan reads
+  (`voice/reflex.py`) are `capture.grab()`. Both leave Diablo's own cards out (`voice/clean.py`).
+- `accessibility.read()` gives `voice/reflex.py` a window's controls, and so the live mode built on it.
+  `accessibility.ask()` has the browsers list theirs for as long as a live session lasts.
+- `ocr.read()` finds the words in a picture already taken, `ocr.ocr()` those of a region of the screen.
+
+A capture or a reading that could not be done gives None and the reason, for the caller to say.
+
+`voice/hands.py` is what the Linux `accessibility` and `ocr` are made of: the walk through AT-SPI, the
+capture and tesseract. It is also a program, `diablo-hands`, that reads and presses in one plan and whose
+errors are its contract (docs/hands.md), so inside it the calls stay direct. `voice/reading.py` reads
+pixels with models of its own and needs nothing from the desk.
+
+## Opening things and notes
+
+`launch.start()` goes to an app or starts it by name, `launch.browse()` takes an address to the browser, and
+`launch.open()` hands a link or a file to its default app. The skills in `voice/apps.py`, a live session's
+clauses, the goals' Spotify and `diablo-act` use them, and `notify.send()` shows a note. The list of apps
+in `voice/apps.py` is what the Linux `launch` looks names up in.
+
+`voice/window.py thread` still starts `xdg-open` itself. The hub runs it over ssh on the system Python, with
+the session's environment filled in, and the seam's way of starting programs needs the packages of the ears.
+The cards in `presence/` open links from QML.
+
 ## Seams
 
 Each row names the capability an adapter reports for it and the files that reach the system for it
@@ -68,20 +115,20 @@ themselves. A file that only asks the seam is not listed.
 
 | Seam | Capability | Today | Files |
 |---|---|---|---|
-| Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/speakers.py, voice/quiet.py, voice/act.py, pushup/pushup |
-| Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, clips and fallbacks with `pw-play` and `pw-cat` | voice/playback.py, voice/tts.py, voice/chime.py, voice/clips.py, voice/duck.py, voice/ears_api.py, voice/speakers.py, presence/shell.qml, pushup/pushup_ui.py |
-| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/speakers.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py |
-| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py |
+| Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/ears.py, voice/platform/linux_hyprland.py, deploy/setup/system.py |
+| Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, kept clips and fallbacks with `pw-play` (its command line is in voice/chime.py) | voice/playback.py, voice/platform/linux_hyprland.py, presence/shell.qml, pushup/pushup, pushup/pushup_ui.py, deploy/setup/fishvoice.py |
+| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py, deploy/setup/steps.py |
+| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py, deploy/desktop.sh |
 | Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
-| Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/surroundings.py |
-| OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py, voice/reading.py, voice/reflex.py |
-| Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi` | voice/hands.py, voice/live.py, voice/reflex.py, voice/rolling.py |
+| Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/platform/linux_hyprland.py, deploy/grim, pushup/scripts/live.sh |
+| OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py |
+| Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi`; `busctl` on org.a11y.Status to have browsers list their controls | voice/hands.py, voice/platform/linux_hyprland.py |
 | Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/desktop.py, voice/apps.py, voice/platform/linux_hyprland.py, deploy/desktop.sh, presence/CardActions.qml |
 | Media players | `media` | `playerctl` over MPRIS | voice/quiet.py, voice/speakers.py, voice/liveaudit.py, voice/platform/linux_hyprland.py, room/room/signals.py, pushup/pushup |
 | Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
 | Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
-| Notifications | `notify` | `notify-send` | voice/apps.py, voice/ears.py, room/room/daemon.py |
-| Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/act.py, presence/CardActions.qml and the other cards that open a link |
+| Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
+| Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
 | Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
 | Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
