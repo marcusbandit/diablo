@@ -48,7 +48,6 @@ ZONE = owner.zone()
 KIND = "bedtime"
 TICK_S = 30
 LIGHTS_TTL_S = 900
-WAIT_S = 15
 MAX_NUDGES = 2
 
 LIGHTS_RE = re.compile(r"\blights?[\s-]*(?:out|off)\b", re.I)
@@ -331,11 +330,13 @@ def status():
     return _loop.last if _loop else ""
 
 
-async def run(send):
-    """The loop the hub starts with its phone command sender."""
+async def run():
+    """The loop the hub starts."""
     global _loop
+    from .modules import phone
+
     with _lock:
-        _loop = Loop(send)
+        _loop = Loop(phone.send)
     while True:
         try:
             await _loop.tick()

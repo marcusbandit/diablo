@@ -11,7 +11,7 @@ PART = Part(
     ),
     tools=TOOLS,
     packs=("screen", "voice"),
-    loops=(Loop("proactive offers"), Loop("interviews"), Loop("spoken check-ins")),
+    loops=(Loop("proactive offers", "...proactive:run"), Loop("interviews", "...interview:run"), Loop("spoken check-ins", "...checkins:run")),
     settings=SETTINGS,
     doc="docs/presence.md",
     page=(

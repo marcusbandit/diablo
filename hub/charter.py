@@ -133,7 +133,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 - The brain_ tools read and write the shared Obsidian vault: terse notes, one idea each.
 @endif
 @if reminders
-- Every remind me order goes to add_reminder, never a session cron job, which dies with the hub.
+- Remind me orders go to add_reminder, your own later work to the schedule, never a cron job.
 @endif
 @if workout|meals|groceries|practice
 - Some things never wait for a pack.

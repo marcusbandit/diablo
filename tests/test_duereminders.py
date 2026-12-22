@@ -14,7 +14,7 @@ from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
 from hub import brains, db, devices, duereminders, events, mcp_server, onscreen, proactive, questions, server, settings, standby
-from hub.modules import reminders
+from hub.modules import phone, reminders
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -761,7 +761,7 @@ class ServerCase(Base):
             self.sends.append(spec)
             return {"state": "done", "claimed": True}
 
-        patch = mock.patch.object(server, "phone_send", side_effect=phone_send)
+        patch = mock.patch.object(phone, "send", side_effect=phone_send)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -774,7 +774,7 @@ class ServerCase(Base):
 
     async def pushed(self):
         """The phone ping goes out beside the answer, so a slow box may still be at it."""
-        await asyncio.gather(*(task for task in server._pushes if task.get_loop() is asyncio.get_running_loop()))
+        await asyncio.gather(*(task for task in duereminders._pushes if task.get_loop() is asyncio.get_running_loop()))
 
     def lines(self):
         return [(m["role"], m["text"]) for m in db.messages_since(0)]

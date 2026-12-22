@@ -479,11 +479,13 @@ async def standby_step():
     return "restarting"
 
 
-async def run(deliver):
+async def run():
+    from . import deliver
+
     await asyncio.sleep(FIRST_DELAY_S)
     while True:
         try:
-            outcome = await (standby_step() if standby.is_standby() else step(deliver))
+            outcome = await (standby_step() if standby.is_standby() else step(deliver.event))
             if outcome == "restarting":
                 return
         except (httpx.HTTPError, ValueError, KeyError) as error:

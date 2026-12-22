@@ -16,7 +16,7 @@ import html
 import logging
 import re
 
-from . import cues, db, questions, sections, settings, standing
+from . import cues, db, parts, questions, sections, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +26,15 @@ ACTION_TTL_S = 7 * 24 * 3600
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
-# How a part gives his phone a command, such as a notification of its own; the main hub sets it when it starts.
-phone = None
+
+
+async def phone(spec):
+    """Gives his phone a command, such as a notification of its own, and says how it went; None without a phone."""
+    for send in parts.hooks("phone command"):
+        return await send(spec)
+
+
+EVENT_KINDS = {"wake": "wake", "autoship": "autoship", "restart": "restart"}
 
 
 def mode():
@@ -86,6 +93,25 @@ def store(text, kind, objects=None, client_id=None, source=SOURCE, meta=None):
     return db.add_message(source, "assistant", text, stored)
 
 
+async def event(text, watched):
+    """A turn the hub started itself, like a T3 event: delivered to the app, with any question it asked hung
+    under the stored message, so every app draws its card. A web chat's event also stays in that chat."""
+    from . import brains, events
+
+    conv = watched.get("conv") or brains.MAIN
+    kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
+    asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
+    text = questions.put(text, asked)
+    if conv.startswith("web-"):
+        chat_id = conv[4:]
+        db.add_message("api", "assistant", text, {"chat": chat_id, "t3_event": watched["thread_id"],
+                                                  **({"objects": asked} if asked else {})})
+        events.publish({"kind": "message", "chat": chat_id, "role": "assistant"})
+        await deliver(text, kind)
+        return
+    await deliver(text, kind, objects=asked or None)
+
+
 async def deliver(text, kind="report", objects=None, origin="", client_id=None, buttons=None, markup="plain",
                   source=SOURCE, meta=None, telegram_text=None):
     """Put text in front of the owner. Returns {"id", "telegram", "repeat"}, or None for nothing to say.
@@ -124,6 +150,13 @@ async def _telegram(text, markup, buttons, objects):
     return sent
 
 
+async def card_to_telegram(question):
+    """The card of a question that was asked for on Telegram, sent there."""
+    from . import bot
+
+    return await bot.push_card_of(question)
+
+
 def choice(conv, header, question, labels, action, approval=None):
     """A question block whose answer runs action instead of a brain turn. Its own conv, so it never
     replaces a question Diablo asked, and he cannot answer it from a typed reply. approval is the
@@ -157,6 +190,8 @@ async def run_action(question):
         from . import proactive
 
         return await asyncio.to_thread(proactive.answer, question)
+    if action.get("kind") in questions.TAKERS:
+        return await asyncio.to_thread(questions.TAKERS[action["kind"]], question)
     if action.get("kind") == "reminder":
         from . import duereminders
 
