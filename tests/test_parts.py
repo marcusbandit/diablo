@@ -234,7 +234,7 @@ def left():
         "modules in an import cycle": sum(len(knot) for knot in knots(found, ties)),
         "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
         "tool names in the core": held(word(tool) for tool in feature_tools()),
-        "setting keys in the core": 29held(word(key) for key in prefixes),
+        "setting keys in the core": held(word(key) for key in prefixes),
         "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for listed in partmap.TABLES.values() for table in listed.split()),
         "routes in the core": held(re.escape(route) + r"(?![\w-])" for listed in partmap.ROUTES.values() for route in listed.split()),
         "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.rooms, *part.modules)),
