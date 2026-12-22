@@ -313,9 +313,10 @@ class ClientCase(PhoneCase):
             gate.start()
             self.addCleanup(gate.stop)
         self.published = []
-        publish = mock.patch.object(server, "publish", side_effect=self.published.append)
-        publish.start()
-        self.addCleanup(publish.stop)
+        for target in (server, events):
+            publish = mock.patch.object(target, "publish", side_effect=self.published.append)
+            publish.start()
+            self.addCleanup(publish.stop)
         self.client = TestClient(server.app)
 
 
