@@ -87,8 +87,8 @@ async def add_schedule(body: NewIn):
 
 
 @router.get("/v1/schedules/when")
-async def next_times(due: str = "", repeat: str = "none", count: int = 3):
-    return await _told(schedules.coming, due, repeat, max(1, min(count, 10)))
+async def next_times(due: str = "", repeat: str = "none", count: int = 3, id: Optional[Number] = None):
+    return await _told(schedules.coming, due, repeat, max(1, min(count, 10)), id)
 
 
 @router.post("/v1/schedules/propose")
