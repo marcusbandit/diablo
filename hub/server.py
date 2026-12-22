@@ -1511,7 +1511,7 @@ def list_permissions(_: dict = Depends(require_token)):
 @app.put("/v1/permissions/{tool}")
 def write_permission(tool: str, body: PermissionIn, caller: dict = Depends(require_token)):
     """Only he makes a tool stricter or looser, on a device of his."""
-    if caller.get("master"):
+    if not devices.his(caller):
         raise HTTPException(status_code=403, detail="only a device he approved changes what a tool may do")
     try:
         permissions.choose(tool, body.gate)

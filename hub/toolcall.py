@@ -42,8 +42,8 @@ def off(name):
 
 
 def held(name, guard, arguments, where):
-    """Why this turn may not run the tool at all: it is off, he set it to Never, his desk is locked, guests are over or he streams."""
-    return (off(name) or permissions.refusal(name) or lockguard.refusal(name, guard, where, arguments) or character.refusal(name, guard, arguments, where)
+    """Why this turn may not run the tool at all: it is off, his desk is locked, guests are over or he streams."""
+    return (off(name) or lockguard.refusal(name, guard, where, arguments) or character.refusal(name, guard, arguments, where)
             or streamer.refusal(name, guard, arguments, where))
 
 
@@ -62,6 +62,9 @@ def run(name, arguments, ctx=None):
         return f"unknown tool {name}"
     if not components.tool_on(name):
         return components.why_off(name)
+    refused = permissions.refusal(name)
+    if refused:
+        return refused
     arguments = arguments or {}
     if ctx.hub is not None and gate.asks(tool, arguments):
         return ctx.hub(name, arguments)

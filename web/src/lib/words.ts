@@ -78,7 +78,7 @@ export const WORDS = {
     tab_always: "Always allowed",
     tab_tools: "Permissions",
     gates: { allow: "Always allow", ask: "Needs approval", never: "Blocked" },
-    gate_of: "How he may use {name}",
+    gate_of: "What {name} may do",
     none: "Nothing is always allowed",
     stop: "Stop allowing",
     stop_sure: "Confirm stop",

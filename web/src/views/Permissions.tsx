@@ -83,7 +83,7 @@ export function Permissions() {
       ) : null}
       <div className="stack-list">
         {parts?.map((part) => (
-          <section key={part.id} className="nod-card permission-card">
+          <section key={part.id} className="nod-card">
             <h2>{part.title}</h2>
             <ul className="link-tools">
               {part.tools.map((tool) => (
