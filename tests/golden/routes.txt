@@ -2,6 +2,7 @@ DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
 DELETE /v1/keys/{service} remove_key require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
+DELETE /v1/pins/{message_id} drop_pin require_token
 DELETE /v1/queue/{client_id} take_back require_token
 DELETE /v1/schedules/{number} delete_schedule require_token
 DELETE /v1/usage/left/{service} usage_left_clear require_token
@@ -72,6 +73,7 @@ GET /v1/phone/hooks phone_hooks_read require_token
 GET /v1/phone/hooks/names phone_hook_names require_token
 GET /v1/phone/recipes phone_recipes_read require_token
 GET /v1/phone/trip phone_trip_state require_token
+GET /v1/pins list_pins require_token
 GET /v1/proactive proactive_view require_token
 GET /v1/profile read_profile require_token
 GET /v1/questions list_questions require_token
@@ -226,6 +228,7 @@ PUT /v1/brain/parts/{part} write_part require_token
 PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/keys/{service} write_key require_token
+PUT /v1/pins/{message_id} put_pin require_token
 PUT /v1/profile put_profile require_token
 PUT /v1/queue/{client_id} change require_token
 PUT /v1/sections put_sections require_token
