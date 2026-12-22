@@ -1160,7 +1160,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
             raise RuntimeError("the desk locked before it could start")
         mine = {"persona": personas.of(persona)} if personas.of(persona) != personas.DIABLO else {}
         rules = packs.for_turn(needed)[0]
-        turn = await run_side(conv, prefix(DEEP_ORIGIN, [rules] if rules else None) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, recap=text, order=text, his=True, **mine)
+        turn = await run_side(conv, prefix(DEEP_ORIGIN, [rules] if rules else None) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, recap=text, order=text, **mine)
         reply = turn.text.strip() or (f"The background run failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
         did = turn.did or did_for(turn)
     except Exception as error:
@@ -1190,7 +1190,7 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None, recap=None, on_text=None, order="", his=False, untrusted=""):
+                   guard=None, key=None, under=None, recap=None, on_text=None, order="", untrusted=""):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
@@ -1209,7 +1209,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
     base = (busy.session_id if busy is not None and busy.used else "") or settings.get(session_key("claude", own)) or ""
     own_guard = lockguard.guard_key(conv, key)
     lockguard.note_turn(lockguard.turn_path(conv, key), origin, message_id, order, key if asks is None else asks, personas.of(persona))
-    outside.begin(own_guard, his, untrusted, after=None if his else under or conv)
+    outside.begin(own_guard, untrusted, after=under or conv)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
     lingering = []
 
@@ -1918,7 +1918,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     # calls stay exactly as they were, so only hers carry the persona.
     mine = {"persona": persona} if persona != personas.DIABLO else {}
     pre = {}
-    fresh = not machine and his_turn(origin) and not answers and not text.startswith(questions.ANSWERS)
     order = order if order is not None else "" if machine else text
     looking = asyncio.create_task(asyncio.to_thread(lockguard.for_turn, origin))
     chosen = turn_backend(origin, pick)
@@ -2146,7 +2145,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             else:
                 lockguard.arm(conv, guard)
                 lockguard.note_turn(lockguard.turn_path(conv), origin, message_id, order, persona=persona)
-                outside.begin(conv, fresh, untrusted)
+                outside.begin(conv, untrusted)
                 asking = questions.turns[conv] = uuid.uuid4().hex
             session, seeded, in_full, given = None, False, [], []
             heard_before = followup.heard_note(persona, skip=[reply["id"] for _, reply in unsaid or ()]) if line is not None else None
@@ -2203,7 +2202,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn = Turn(backend=chosen, error="stopped")
             elif beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
-                                      guard=guard, key=asking, order=order, his=fresh, untrusted=untrusted, **({"on_say": on_say} if on_say else {}),
+                                      guard=guard, key=asking, order=order, untrusted=untrusted, **({"on_say": on_say} if on_say else {}),
                                       **({"on_text": on_text} if on_text is not None else {}), **mine)
             elif chosen == "claude":
                 if session is not None:

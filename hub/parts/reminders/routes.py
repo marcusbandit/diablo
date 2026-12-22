@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from . import reminders
 from . import cards, schedules
-from ... import deliver as delivery, questions
+from ... import deliver as delivery, devices, questions
 from ...web import require_token
 
 router = APIRouter()
@@ -81,7 +81,13 @@ async def list_schedules():
     return await _told(schedules.listing)
 
 
-@router.post("/v1/schedules")
+def his(caller: dict = Depends(require_token)):
+    """What a schedule says is an order of his (hub/outside.py), so only a device of his writes one without a card."""
+    if not devices.his(caller):
+        raise HTTPException(status_code=403, detail="only a device he approved changes a schedule")
+
+
+@router.post("/v1/schedules", dependencies=[Depends(his)])
 async def add_schedule(body: NewIn):
     return {"schedule": await _told(schedules.create, **body.model_dump())}
 
@@ -115,7 +121,7 @@ async def read_run(client_id: str):
     return {"run": await _told(schedules.one_run, client_id)}
 
 
-@router.patch("/v1/schedules/{number}")
+@router.patch("/v1/schedules/{number}", dependencies=[Depends(his)])
 async def change_schedule(number: Number, body: ChangeIn):
     return {"schedule": await _told(schedules.edit, number, **body.model_dump())}
 

@@ -1,4 +1,13 @@
+import re
+
 from ...part import ACT, READ, Tool
+
+REACHES_OUT = re.compile(r"//|\\|&#|<\s*(?:script|iframe|object|embed|form|meta|base|link)\b|javascript:|\bon[a-z]+\s*=|@import|url\(", re.I)
+
+
+def drawn(arguments):
+    """A page with a script or an address in it could send away what the turn has read. A plain one only shows something."""
+    return ACT if REACHES_OUT.search(str(arguments.get("html") or "")) else READ
 
 
 def runs_nothing(arguments):
@@ -9,7 +18,7 @@ def runs_nothing(arguments):
 
 TOOLS = (
     Tool(name="start_task", does=ACT, run=".raphael:start_task", label="start task", private=False, locked=False, loaded=0, brain="api", order=42),
-    Tool(name="show_on_screen", does=READ, run=".screentools:show_on_screen", label="show on screen", private=False, locked=runs_nothing, loaded=0,
+    Tool(name="show_on_screen", does=drawn, run=".screentools:show_on_screen", label="show on screen", private=False, locked=runs_nothing, loaded=0,
          brain="session", desk=("overlay",), order=860),
     Tool(name="open_settings", does=READ, run=".screentools:open_settings", label="open settings", private=False, locked=True, loaded=0,
          brain="session", desk=("overlay",), order=870),

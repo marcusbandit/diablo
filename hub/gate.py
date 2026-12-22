@@ -22,7 +22,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, lockguard, mailcode, outside, questions, reading, rules, sensitive, standing
+from . import db, lockguard, outside, questions, reading, rules, standing
 from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 logger = logging.getLogger(__name__)
@@ -33,11 +33,10 @@ GOOD_S = 3600
 KEEP_S = 7 * 24 * 3600
 FIELDS_MOST = questions.FIELDS_MAX - 2
 LONG = ("text", "body", "message", "content", "command")
-HOLDS, WHY = "Holds", "Why"
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0"
                     r"\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]")
 WORDS = {
-    ACT: {"to": "Do this with {to}?", "question": "Do this?", "yes": "Do it", "no": "Don't"},
+    ACT: {"to": "Do this with {to}?", "question": "Do this?", "yes": "Do it", "no": "Don't do it"},
     SPEAK: {"to": "Send this to {to}?", "question": "Send this?", "yes": "Send it", "no": "Don't send"},
     MONEY: {"to": "Pay {to}?", "question": "Pay for this?", "yes": "Pay", "no": "Don't pay"},
     PUBLISH: {"to": "Publish this on {to}?", "question": "Publish this?", "yes": "Publish it", "no": "Don't publish"},
@@ -117,7 +116,7 @@ def laid_out(arguments):
     labels = {name: name.replace("_", " ").strip().capitalize() for name in texts}
     lines = [name for name, text in texts.items() if simple(labels[name], questions.FIELD_LABEL_CHARS) and simple(text, questions.FIELD_VALUE_CHARS)]
     rest = {name: value for name, value in arguments.items() if name not in lines}
-    if len(lines) > FIELDS_MOST or len({label.lower() for label in labels.values()} - {HOLDS.lower(), WHY.lower()}) < len(labels):
+    if len(lines) > FIELDS_MOST or len({label.lower() for label in labels.values()} - {outside.HOLDS.lower(), outside.WHY.lower()}) < len(labels):
         lines, rest = [], arguments
     fields = [{"label": labels[name], "value": texts[name]} for name in lines]
     if len(rest) == 1 and next(iter(rest)) in LONG and isinstance(next(iter(rest.values())), str) and next(iter(rest.values())).strip():
@@ -125,17 +124,11 @@ def laid_out(arguments):
     return fields, spelled(json.dumps(rest, indent=1, ensure_ascii=False)) if rest else ""
 
 
-def carries(arguments):
-    """What secret-looking thing would go out with this call, or nothing."""
-    texts = [value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for value in arguments.values()]
-    return sensitive.problem("\n".join(texts)) or ("a login code" if any(mailcode.code("", text) for text in texts) else "")
-
-
 def card(tool, arguments, kind):
     """The question about one call, as questions.ask takes it."""
     words, to = WORDS[kind], reaches(tool, arguments)
     named = to if simple(to, standing.NAME_CHARS) else ""
-    secret = "" if kind == ACT else carries(arguments)
+    secret = "" if kind == ACT else outside.carries(arguments)
     fields, body = laid_out(arguments)
     own = tool.card_of(arguments) if tool.card else {}
     if not (own.get("fields") or own.get("body") if own else fields or body):
@@ -143,7 +136,7 @@ def card(tool, arguments, kind):
     approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in own.get("fields", fields)],
                 "body": spelled(own.get("body", "" if own else body)), "approve": 1}
     if secret:
-        approval["fields"].append({"label": HOLDS, "value": secret[:1].upper() + secret[1:]})
+        approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
     if named and kind not in (ACT, MONEY) and not secret:
         approval.update(kind=kind, target=tool.name, detail=named, name=named)
     return {
@@ -153,25 +146,6 @@ def card(tool, arguments, kind):
         "allow_text": True,
         "approval": approval,
     }
-
-
-def noted(arguments, guard):
-    """What the hub adds to a card the brain wrote itself (questions.ask): where the turn's text came from, and what secret-looking
-    thing would go out, which no Always covers."""
-    approval = arguments.get("approval")
-    if isinstance(approval, str):
-        try:
-            approval = json.loads(approval)
-        except ValueError:
-            approval = None
-    if not isinstance(approval, dict):
-        return {}
-    texts = {"body": approval.get("body"), "fields": [each.get("value") for each in approval.get("fields") or [] if isinstance(each, dict)]}
-    secret, sources = carries({name: text for name, text in texts.items() if text}), outside.marks(guard)
-    notes = [{"label": HOLDS, "value": secret[:1].upper() + secret[1:]}] if secret else []
-    if sources:
-        notes.append({"label": WHY, "value": outside.because(sources)[:questions.FIELD_VALUE_CHARS]})
-    return {"notes": notes, "once": bool(secret)}
 
 
 def digest(tool, arguments, shown):
@@ -196,7 +170,7 @@ def clear(tool, arguments, ctx):
     if yes:
         return Verdict(True, yes=yes)
     if kind == ACT:
-        if outside.covers(ctx.guard, f"{tool.label} ({tool.name}): {json.dumps(arguments, ensure_ascii=False)}", sources):
+        if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", arguments), sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
             return Verdict(True)
         if tool.unasked:
@@ -204,16 +178,16 @@ def clear(tool, arguments, ctx):
             return Verdict(False, said=f"Not done: he did not ask for this, and this turn read text from {' and '.join(sources)}. Leave it, and do not ask him about it.")
         rules.log("outside", "asked", tool.name, "", "gate", ctx.guard)
     if sources:
-        shown["approval"]["fields"].append({"label": WHY, "value": outside.because(sources)[:questions.FIELD_VALUE_CHARS]})
+        shown["approval"]["fields"].append({"label": outside.WHY, "value": outside.because(sources)})
     return ask(tool, kind, shown, mark, ctx)
 
 
 LABELS = {"Bash": "a command", "Write": "a file", "Edit": "a file", "MultiEdit": "a file", "NotebookEdit": "a file", "WebFetch": "a web page"}
 
 
-def check(name, arguments, ctx):
+def check(name, arguments, ctx, cwd=""):
     """clear() for a tool that is not the hub's own: the CLI's, T3's or one of a claude.ai connector (hub/outside.py)."""
-    kind, _ = outside.of_call(name, arguments)
+    kind, _ = outside.of_call(name, arguments, cwd)
     label = LABELS.get(name) or name.removeprefix("mcp__").replace("__", " ").replace("_", " ").strip()
     if name == "Bash":
         arguments = {"command": str(arguments.get("command") or "")}

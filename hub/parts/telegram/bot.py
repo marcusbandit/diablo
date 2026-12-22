@@ -6,13 +6,13 @@ import tempfile
 import time
 
 import httpx
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, MessageOrigin, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from ... import agent, brains, cues, db, deviceask, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
+from ... import agent, brains, cues, db, deviceask, devices, events, files, outside, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
 from ... import answering as answerjudge
 from ... import origin as origins
 from ... import parts as hub_parts
@@ -256,7 +256,10 @@ def steps_meta(turn):
 async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None, notes=None):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
-    if answering is None and left_open is None and not images:
+    passed_on = isinstance(getattr(message, "forward_origin", None), MessageOrigin)
+    if passed_on:
+        meta = dict(meta or {}, forwarded=True)
+    if answering is None and left_open is None and not images and not passed_on:
         if await card_said(message, text):
             return None
         answering, left_open = await take_answer(message, text)
@@ -272,7 +275,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
                                 notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering) + list(notes or []), persona=persona,
-                                message_id=said_id, **hint)
+                                message_id=said_id, **({"order": "", "untrusted": outside.FORWARDED} if passed_on else {}), **hint)
     except BaseException:
         if answering is not None:
             questions.reopen(answering)

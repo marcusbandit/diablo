@@ -156,7 +156,7 @@ def his_words(conn, talk, key, action, now):
             meta = json.loads(row["meta"] or "{}") or {}
         except ValueError:
             continue
-        if meta.get("answers") or meta.get("superseded_by"):
+        if meta.get("answers") or meta.get("superseded_by") or meta.get("forwarded"):
             continue
         if orders(row["text"], action):
             yield f"message {row['id']}"

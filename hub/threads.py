@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import claudeauth, context, db, events, history as kept, models, owner, parts, personas, settings, duty, talk, watchlist
+from . import claudeauth, context, db, events, history as kept, mailcode, models, owner, parts, personas, settings, duty, talk, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -973,12 +973,12 @@ def _speaker(message, persona):
     return f"{personas.name(personas.of_message(message))} said" if theirs else "you said"
 
 
-def history(query, limit=8, persona=None, now=None):
+def history(query, limit=8, persona=None, now=None, steps=None):
     """thread_history for the brain: a full-text search over everything ever said (hub/history.py), both
     personas, every client and section, the lines taken out since, the tool steps and results of every
     session, and the talks between the personas. With persona, the other one's lines name her instead of
     "you". A line of his that matches comes with its answer, so an answer in other words is never taken
-    for a missing one."""
+    for a missing one. steps: a list that is given the tool steps it shows."""
     query = str(query or "").strip()
     if not query:
         return "Give a few words to search for."
@@ -998,7 +998,7 @@ def history(query, limit=8, persona=None, now=None):
             place = f", {message['source']}" + (f" in {where}" if where and where != "diablo" else "")
             withdrawn = " (withdrawn by an edit)" if isinstance(message["meta"], dict) and message["meta"].get("superseded_by") else ""
             lines.append(f"- {when_words(message['ts'], now)}{place}: {_speaker(message, persona)}{withdrawn} "
-                         f"\"{kept.around(message['text'], query, 240)}\"")
+                         f"\"{kept.around(mailcode.hidden(message), query, 240)}\"")
             answer = answer_to(message) if message["role"] == "user" else None
             if answer is not None and answer["id"] not in shown:
                 mine = persona is None or personas.of_message(answer) == personas.of(persona)
@@ -1009,6 +1009,8 @@ def history(query, limit=8, persona=None, now=None):
         lines.append("Lines taken out of the history since (a retried or failed turn), still kept:")
         for message in gone:
             lines.append(f"- {when_words(message['ts'], now)}: {_speaker(message, persona)} \"{kept.around(message['text'], query, 200)}\"")
+    if steps is not None:
+        steps += found["steps"]
     if found["steps"]:
         lines.append("Tool steps that match (calls and what came back):")
         for step in sorted(found["steps"], key=lambda s: s["ts"] or 0, reverse=True):
@@ -1043,4 +1045,10 @@ TOOLS = owner.fill_all([
 
 
 def history_tool(arguments, ctx):
-    return history(arguments.get("query"), persona=ctx.persona)
+    from . import outside
+
+    steps = []
+    said = history(arguments.get("query"), persona=ctx.persona, steps=steps)
+    if any(step["kind"] != "call" and outside.brings(step["tool"]) for step in steps):
+        outside.mark(ctx.guard, "an earlier chat")
+    return said

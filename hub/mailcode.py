@@ -293,14 +293,37 @@ LETS_IN_RE = re.compile(r"(?<![\w-])(?:reset|forgot(?:ten)?|recover\w*|change|ch
 LINK_RE = re.compile(r"https?://|<a\s", re.I)
 
 
-def lets_in(subject, body=None):
-    """Whether this mail holds a login code or a link that signs somebody in or sets a new password. With no body, by
-    its subject alone."""
-    if find(subject, body or ""):
-        return True
-    if body is None:
-        return bool(LETS_IN_RE.search(str(subject or "")))
-    return bool(LINK_RE.search(str(body)) and LETS_IN_RE.search(f"{subject or ''}\n{body}"))
+KEY_LINK_RE = re.compile(r"[?&#/](?:[\w-]*(?:token|magic|reset|recover|verif|confirm|sign-?in|log-?in|auth|activat|otp|invit|passw|session|secret|ticket|nonce)[\w-]*|key|code|sig|hash|t)(?:[=/?&#]|$)"
+                         r"|[=/][\w-]*(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}", re.I)
+WHOLE_LINK_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+PREFIXED_RE = re.compile(r"(?<![\w-])[A-Z]{1,3}-\d{4,8}(?![\w-])")
+AROUND_RE = re.compile(rf"(?:{LABEL})", re.I)
+
+
+def lets_in(subject, body=""):
+    """Whether this mail is there to let somebody in: it holds a login code, or its subject speaks of a new password or a
+    link to sign in with."""
+    subject = str(subject or "")
+    return bool(find(subject, body or "") or LETS_IN_RE.search(subject) or PREFIXED_RE.search(subject) and AROUND_RE.search(subject))
+
+
+def shut(body):
+    """The text of a mail with every link taken out that could let somebody in. When the mail speaks of a new password or of
+    signing in by a link, that is all of them."""
+    body = str(body or "")
+    every = LETS_IN_RE.search(body)
+    return WHOLE_LINK_RE.sub(lambda found: "(a link, left out)" if every or KEY_LINK_RE.search(found[0]) else found[0], body)
+
+
+def hidden(message):
+    """What the brain reads of a stored message: a code the hub told him stands on his card, and is no word of any turn."""
+    text = str(message["text"] or "")
+    for block in (message["meta"] or {}).get("objects") or [] if isinstance(message["meta"], dict) else []:
+        code_told = str(block.get("code") or "") if isinstance(block, dict) and block.get("kind") == "mail" else ""
+        if code_told:
+            spaced = r"[\s-]*".join(map(re.escape, normal(code_told) or code_told))
+            text = re.sub(rf"(?<!\w){spaced}(?!\w)", "(left out)", text, flags=re.I)
+    return text
 
 
 def booking_pin(subject, body):

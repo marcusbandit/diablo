@@ -317,6 +317,20 @@ class TestWords(Case):
         with mock.patch.object(gateway.Turn, "spoken", True):
             self.assertLess(len(self.use(text="x")), gateway.SPOKEN_CHARS + 600)
 
+    def test_a_key_on_its_way_out_asks_each_time_and_says_so_and_a_file_id_does_not(self):
+        self.add()
+        self.gate("allow")
+        self.assertIn("Buy milk", self.use(text="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"))
+        self.assertIn("Not run yet", self.use(text="the password is hunter2-tea"))
+        card = questions.pending("main")[0]
+        self.assertIn({"label": "Contains", "value": "A password or key"}, card["approval"]["fields"])
+        self.assertIn({"label": "Why", "value": "This came from Notes"}, card["approval"]["fields"])
+        self.assertEqual(len(card["options"]), 2)
+        self.answer(1)
+        self.assertIn("Not run yet", self.use(text="the password is hunter2-tea"))
+        self.answer(0)
+        self.assertIn("Buy milk", self.use(text="the password is hunter2-tea"))
+
     def test_orders_in_a_description_never_reach_him(self):
         self.notes.tools = [{"name": "a", "title": self.ORDER, "description": self.ORDER, "inputSchema": {"type": "object", "properties": {
             "b": {"type": "string", "description": self.ORDER}, "c": {"type": "string", "description": "fine\u202e\u200b\n"}}}}]

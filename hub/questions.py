@@ -628,7 +628,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
     and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
     too, and its yes covers that call and nothing else. notes are fields the hub itself puts under the approval, and once
-    takes Always off it, for what holds a key or a code (gate.noted).
+    takes Always off it, for what holds a key or a code (outside.noted).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -1367,7 +1367,7 @@ def tool_text(question):
 def call(name, arguments, conv, turn=None, persona=None, guard=""):
     """ask_user and cancel_question, for the api brain and for the MCP server when the hub is away."""
     if name == "ask_user":
-        from .gate import noted
+        from .outside import noted
 
         try:
             return tool_text(ask(conv, arguments, turn=turn, persona=persona, **noted(arguments, guard or conv)))
