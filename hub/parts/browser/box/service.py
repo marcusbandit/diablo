@@ -53,6 +53,7 @@ class Desk:
             Route("/start", self.answered(self.start), methods=["POST"]),
             Route("/open", self.answered(self.open), methods=["POST"]),
             Route("/read", self.answered(self.read), methods=["POST"]),
+            Route("/act", self.answered(self.act), methods=["POST"]),
             Route("/look", self.answered(self.look), methods=["POST"]),
             Route("/close", self.answered(self.close), methods=["POST"]),
             Route("/stop", self.answered(self.stop), methods=["POST"]),
@@ -94,12 +95,16 @@ class Desk:
         return await self.health(said)
 
     async def open(self, said):
-        return await self.window.open(self.who(said), said.get("address"))
+        return await self.window.open(self.who(said), said.get("address"), said.get("sites"), str(said.get("yes") or ""))
 
     async def read(self, said):
         tab = await self.window.tab(self.who(said))
         async with tab.lock:
             return await self.window.read(tab, int(said.get("part") or 1), str(said.get("find") or "")[:200])
+
+    async def act(self, said):
+        steps = said.get("steps")
+        return await self.window.act(self.who(said), steps if isinstance(steps, list) else [], said.get("sites"), str(said.get("yes") or ""))
 
     async def look(self, said):
         tab = await self.window.tab(self.who(said))
@@ -115,7 +120,7 @@ class Desk:
         return {"stopped": True}
 
     def idle(self, after=None):
-        return not self.inside and self.clock() - self.used > (IDLE_S if after is None else after)
+        return not self.inside and not self.window.waiting() and self.clock() - self.used > (IDLE_S if after is None else after)
 
 
 async def run(desk, listening):

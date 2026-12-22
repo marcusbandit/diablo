@@ -946,13 +946,15 @@ A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers with the whole of it and publishes
 `{"kind": "browser"}`. A refusal has its reason in plain words. No answer holds the browser's key.
 
-- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages}`. `state` is `new`, `working` or `ready`,
+- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages, done}`. `state` is `new`, `working` or `ready`,
   `step` what the setup does now, one of `steps`, `problem` why the last one failed, `boxes` the machines it can run on, and
-  `pages` the last twenty he opened, `{id, at, site, title}`.
+  `pages` the last twenty he opened, `{id, at, site, title}`, and `done` the last twenty steps taken after a yes, `{id, at, site, what}`.
 - `POST /v1/browser/setup` with `{box}` starts setting it up there and answers at once, or 409 when that is under way.
   Paired devices only.
 - `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
 - `POST /v1/browser/stop` closes it now, with every page in it.
+- `POST /v1/browser/open` with `{address, conv, guard, turn, persona}` and `POST /v1/browser/act` with `{steps, ...}` are browser_open and
+  browser_act of a session, whose tools run beside the hub. Both answer `{text}`, and a step that needs a yes puts its card in `conv`.
 
 ## Calendars
 
