@@ -15,7 +15,7 @@ that is surely the owner's. A video in
 the room so costs one dip and no more. The next reply starts wary too, for WARY_S. The talk since its last pause is
 kept meanwhile, so the first words are there however late he goes quiet for them.
 
-    ears.talk_over    1 lets him talk over a reply without the name, 0 leaves it to the name (default 1)
+    ears.talk_over    1 lets him talk over a reply without the name, 0 leaves it to the name (default 0)
 """
 
 import collections
@@ -396,7 +396,7 @@ class Watch:
         return np.concatenate([*(chunk for chunk, _ in self.clip or list(self.kept)[-int(PRE_ROLL_S / STEP_S):]), self.rest])
 
 
-DEFAULT = "1"
+DEFAULT = "0"
 _LATELY = {}
 _kept = {"vad": None}
 
