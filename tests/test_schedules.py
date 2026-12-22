@@ -832,6 +832,11 @@ class TestFromChat(Service):
     def test_the_next_times_before_anything_is_set(self):
         found = self.client.get("/v1/schedules/when", params={"due": "08:00", "repeat": "daily", "count": 2}).json()
         self.assertEqual((found["repeats"], len(found["next"])), ("every day at 08:00", 2))
+        later = self.add(due=f"{dt.date.today() + dt.timedelta(days=9)}T09:00", repeat="none")
+        asked = {"due": "09:00", "repeat": "daily"}
+        told = self.client.get("/v1/schedules/when", params={**asked, "id": later["id"]}).json()
+        self.assertNotEqual(told["next"][0], self.client.get("/v1/schedules/when", params=asked).json()["next"][0])
+        self.assertEqual(told["next"][0], self.client.patch(f"/v1/schedules/{later['id']}", json=asked).json()["schedule"]["next"])
         for repeat in ("cron nope", "daily", "none"):
             self.assertEqual(self.client.get("/v1/schedules/when", params={"due": "", "repeat": repeat}).status_code, 400, repeat)
 
