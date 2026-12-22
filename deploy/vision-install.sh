@@ -15,7 +15,7 @@ pose="${DIABLO_VISION_POSE:-$(default POSE_MODEL)}"
 objects="${DIABLO_VISION_OBJECT_MODEL:-$(default OBJECTS_MODEL)}"
 
 command -v uv >/dev/null || { echo "vision-install: needs uv" >&2; exit 1; }
-mkdir -p "$dest/vision" "$dest/camera" "$models" "$HOME/.config/systemd/user" "$HOME/.cache"
+mkdir -p "$dest/vision" "$dest/camera" "$models" "$HOME/.cache"
 cp "$repo/vision/__init__.py" "$repo/vision/detector.py" "$repo/vision/service.py" "$dest/vision/"
 cp "$repo/camera/__init__.py" "$repo/camera/server.py" "$dest/camera/"
 
@@ -40,8 +40,5 @@ for m in sys.argv[1:]:
   for m in $missing; do cp "$work/$m.onnx" "$models/"; done
 fi
 
-cp "$repo/deploy/diablo-vision.service" "$HOME/.config/systemd/user/diablo-vision.service"
-systemctl --user daemon-reload
-systemctl --user enable diablo-vision.service
-systemctl --user restart diablo-vision.service
+"$repo/deploy/install-units.sh" --enable --restart diablo-vision.service
 echo "diablo-vision installed; it keeps the camera on while it runs."

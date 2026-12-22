@@ -35,7 +35,6 @@ fi
 ln -sf "$repo/deploy/diablo-people" "$HOME/.local/bin/diablo-people"
 ln -sf "$repo/people/completions/_diablo-people" "$HOME/.local/share/zsh/site-functions/_diablo-people"
 ln -sf "$repo/people/completions/diablo-people.bash" "$HOME/.local/share/bash-completion/completions/diablo-people"
-cp "$repo/deploy/diablo-people-scan.service" "$repo/deploy/diablo-people-scan.timer" "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
+"$repo/deploy/install-units.sh" diablo-people-scan.service diablo-people-scan.timer
 systemctl --user enable --now diablo-people-scan.timer
 "$repo/deploy/diablo-people" status

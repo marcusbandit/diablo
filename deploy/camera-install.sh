@@ -6,12 +6,9 @@ set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 dest="$HOME/.local/share/diablo-camera"
 
-mkdir -p "$dest/camera" "$HOME/.config/systemd/user"
+mkdir -p "$dest/camera"
 cp "$repo/camera/__init__.py" "$repo/camera/server.py" "$dest/camera/"
-cp "$repo/deploy/diablo-camera.service" "$HOME/.config/systemd/user/diablo-camera.service"
-systemctl --user daemon-reload
-systemctl --user enable diablo-camera.service
-systemctl --user restart diablo-camera.service
+"$repo/deploy/install-units.sh" --enable --restart diablo-camera.service
 if ! id -nG | tr ' ' '\n' | grep -qx video; then
   echo "warning: $(id -un) is not in the video group; the camera opens only with an ACL on the device" >&2
 fi

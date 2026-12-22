@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs diablo-stt on banditbox: faster-whisper in its own .venv-stt, a bearer token in
+# Installs diablo-stt on the desktop box: faster-whisper in its own .venv-stt, a bearer token in
 # ~/.config/diablo-stt/token, the cuBLAS and cuDNN path gvoice already uses, and
 # diablo-stt.service started with the desktop session. Run it again after a pull.
 # Afterwards the hub needs the token as its transcription.local.api_key setting.
@@ -29,8 +29,5 @@ if [ -f "$HOME/.config/gvoice/env" ]; then
   fi
 fi
 
-sed "s#%h/Projects/diablo#$repo#g" "$repo/deploy/diablo-stt.service" > "$HOME/.config/systemd/user/diablo-stt.service"
-systemctl --user daemon-reload
-systemctl --user enable diablo-stt.service
-systemctl --user restart diablo-stt.service
-echo "diablo-stt installed on port 8757. Token: $conf/token"
+"$repo/deploy/install-units.sh" --enable --restart diablo-stt.service
+echo "diablo-stt installed. Token: $conf/token"

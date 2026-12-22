@@ -42,9 +42,5 @@ fetch "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11" \
   decoder-epoch-99-avg-1.onnx joiner-epoch-99-avg-1.int8.onnx) ||
   echo "livewords-install: no second Japanese reader, practice hears short words with one. Run this again." >&2
 
-mkdir -p "$HOME/.config/systemd/user"
-cp "$repo/deploy/diablo-livewords.service" "$HOME/.config/systemd/user/diablo-livewords.service"
-systemctl --user daemon-reload
-systemctl --user enable diablo-livewords.service
-systemctl --user restart diablo-livewords.service
+"$repo/deploy/install-units.sh" --enable --restart diablo-livewords.service
 echo "live words installed"

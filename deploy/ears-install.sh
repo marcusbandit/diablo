@@ -47,9 +47,7 @@ ln -sf "$repo/voice/completions/_diablo-live" "$HOME/.local/share/zsh/site-funct
 ln -sf "$repo/voice/completions/diablo-live.bash" "$HOME/.local/share/bash-completion/completions/diablo-live"
 ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
 ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
-cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"
-cp "$repo/deploy/diablo-kokoro.service" "$HOME/.config/systemd/user/diablo-kokoro.service"
-systemctl --user daemon-reload
+"$repo/deploy/install-units.sh" diablo-ears.service diablo-kokoro.service
 # The voice server keeps its model loaded across ears restarts: it restarts only when its own
 # code is newer than the running process.
 systemctl --user enable --now diablo-kokoro.service

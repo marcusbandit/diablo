@@ -5,11 +5,11 @@ PartOf=graphical-session.target
 Wants=pipewire.service
 
 [Service]
-WorkingDirectory=%h/Projects/diablo
+WorkingDirectory=@REPO@
 Environment=ORT_LOGGING_LEVEL=3
 # Dozens of threads on glibc's own settings each keep freed memory to themselves; with these it goes back.
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
-ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.ears run
+ExecStart=@REPO@/.venv-voice/bin/python -m voice.ears run
 Restart=always
 RestartSec=3
 # The old 1500M killed a line half said (#740). What the ears need, measured: docs/ears.md, Memory.
