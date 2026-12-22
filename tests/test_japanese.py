@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, charter, db, intro, japanese, lockguard, mcp_server, personas, tools
+from hub import agent, charter, coach, db, intro, japanese, lockguard, mcp_server, personas, tools
 
 DAY = 86400
 NOW = 1_800_000_000
