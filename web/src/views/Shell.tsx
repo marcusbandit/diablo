@@ -1,4 +1,4 @@
-import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
+import type { BrainInfo, HubEvent, PartScreen, PartsShown, Section } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
@@ -10,10 +10,8 @@ import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
 import { ArtifactAlone, BesideChat } from "./artifacts/Host";
-import { Room as Artifacts } from "./artifacts/Room";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
-import { Japanese } from "./Japanese";
 import { Memory } from "./memory/Memory";
 import { IntroAgain } from "./Onboarding";
 import { NotifyHost } from "./notify/NotifyHost";
@@ -21,9 +19,8 @@ import { NotifySwitch } from "./notify/NotifySwitch";
 import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
-import { Schedules } from "./schedules/Schedules";
-import { Skills } from "./skills/Skills";
 import { Search } from "./search/Search";
+import { drawn, MEMORY, SCREENS } from "./parts";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
@@ -61,7 +58,9 @@ export function Shell() {
   const rooms = useMemo(() => roomsShown(all ?? []), [all]);
   const { marks, unread, read } = useReadMarks(useMemo(() => (sections ?? []).map((s) => s.id), [sections]));
   const notifications = useNotifications();
-  const [parts, setParts] = useState<string[]>([]);
+  const [found, setFound] = useState<PartsShown | null>(null);
+  const parts = found?.shown ?? [];
+  const screens = useMemo(() => drawn(found?.screens ?? []), [found]);
   const turns = useTurns();
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
@@ -79,7 +78,7 @@ export function Shell() {
         if (!quiet) toast(errorText(e), "fail");
       },
     );
-    hub.shownComponents().then(setParts, () => {});
+    hub.partsShown().then(setFound, () => {});
   }, [hub, toast]);
 
   const loadCounts = useCallback(() => {
@@ -121,19 +120,22 @@ export function Shell() {
     loadBrain();
   }, [link, loadSections, loadBrain]);
 
-  const openId = route.view === "section" ? route.id : null;
+  const page = route.view === "part" ? route.id : SCREENS[route.view] && route.view;
+  const screen = screens.find((s) => s.id === page);
+  const lost = route.view === "part" && !SCREENS[route.id];
+  const openId = route.view === "section" ? route.id : lost ? MAIN : null;
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
     if (e.kind === "brain") loadBrain();
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
-    if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
+    if (Object.entries(SCREENS).some(([id, one]) => one.wakes === e.kind && !screens.some((s) => s.id === id))) loadSections(true);
     if (e.kind === "question" || e.kind === "task") loadCounts();
   });
 
   useEffect(() => {
     setDrawer(false);
-  }, [openId, route.view]);
+  }, [openId, route.view, page]);
 
   useEffect(() => {
     if (!drawer) return;
@@ -162,14 +164,8 @@ export function Shell() {
       ? "Approvals"
       : route.view === "tasks"
         ? "Tasks"
-        : route.view === "schedules"
-          ? "Schedules"
-        : route.view === "skills"
-          ? "Skills"
         : route.view === "memory"
           ? "Memory"
-          : route.view === "japanese"
-            ? "Japanese"
             : route.view === "usage"
               ? "Usage"
               : route.view === "devices"
@@ -182,9 +178,7 @@ export function Shell() {
                     ? "Introduction"
                     : route.view === "search"
                       ? "Search"
-                    : route.view === "artifacts"
-                      ? "Artifacts"
-                    : section?.name ?? "Diablo";
+                    : section?.name ?? screen?.title ?? "Diablo";
 
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
 
@@ -192,11 +186,8 @@ export function Shell() {
   if (route.view === "approvals" && route.always) main = <Standing />;
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
-  else if (route.view === "schedules") main = <Schedules />;
-  else if (route.view === "skills") main = <Skills />;
   else if (route.view === "memory") main = <Memory />;
-  else if (route.view === "artifacts") main = <Artifacts route={route} />;
-  else if (route.view === "japanese") main = <Japanese />;
+  else if (page && !lost) main = SCREENS[page].draw(route);
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
@@ -232,10 +223,19 @@ export function Shell() {
       />
     );
 
+  const screenLink = (s: PartScreen) => (
+    <li key={s.id}>
+      <a href={routeHash({ view: "part", id: s.id })} className={`nav-link ${screen === s ? "on" : ""}`} title={s.hint || s.title}>
+        <Icon name={s.icon} size={16} />
+        <span className="nav-label">{s.title}</span>
+      </a>
+    </li>
+  );
+
   if (route.view === "artifact")
     return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} section={route.section ?? MAIN} onLeave={() => goSection(MAIN)} />;
 
-  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
+  const palette = { hub, go, route, rooms, sections: sections ?? [], screens, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
 
   return (
     <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -294,12 +294,7 @@ export function Shell() {
               {activeTasks > 0 ? <span className="nav-badge">{activeTasks}</span> : null}
             </a>
           </li>
-          <li>
-            <a href={routeHash({ view: "schedules" })} className={`nav-link ${route.view === "schedules" ? "on" : ""}`} title="Schedules">
-              <Icon name="calendar" size={16} />
-              <span className="nav-label">Schedules</span>
-            </a>
-          </li>
+          {screens.filter((s) => s.place < MEMORY).map(screenLink)}
           <li>
             <a
               href={routeHash({ view: "memory" })}
@@ -310,28 +305,7 @@ export function Shell() {
               <span className="nav-label">Memory</span>
             </a>
           </li>
-          <li>
-            <a href={routeHash({ view: "skills" })} className={`nav-link ${route.view === "skills" ? "on" : ""}`} title="Skills">
-              <Icon name="skills" size={16} />
-              <span className="nav-label">Skills</span>
-            </a>
-          </li>
-          {parts.includes("artifacts") ? (
-            <li>
-              <a href={routeHash({ view: "artifacts" })} className={`nav-link ${route.view === "artifacts" ? "on" : ""}`} title="Artifacts">
-                <Icon name="artifacts" size={16} />
-                <span className="nav-label">Artifacts</span>
-              </a>
-            </li>
-          ) : null}
-          {parts.includes("practice") ? (
-            <li>
-              <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
-                <Icon name="japanese" size={16} />
-                <span className="nav-label">Japanese</span>
-              </a>
-            </li>
-          ) : null}
+          {screens.filter((s) => s.place >= MEMORY).map(screenLink)}
           <li>
             <a
               href={routeHash({ view: "usage" })}

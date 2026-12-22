@@ -191,6 +191,20 @@ class Panel:
 
 
 @dataclass(frozen=True)
+class Screen:
+    """A page of its own in the app's menu, there while the part has a place in the app. The app draws the ids it
+    knows (web/src/views/parts). `hint` is said on hover, `words` find it in the palette too, and `place` is its spot
+    in the menu, where the core has tasks at 20, memory at 40 and usage at 60."""
+
+    id: str
+    title: str
+    icon: str
+    hint: str = ""
+    words: str = ""
+    place: int = 100
+
+
+@dataclass(frozen=True)
 class Topic:
     """Something a line of his may be about that the part looks after (hub/intro.py): what Jev is told of it, and its place
     among the others. What is said while the work begins stands in the part's intro_lines.json, by persona, kind of line
@@ -301,6 +315,7 @@ class Part:
     core: bool = False
     rooms: tuple = ()
     panels: tuple = ()
+    screens: tuple = ()
     used: object = None
     order: int = 1000
     settings: dict = field(default_factory=dict)
@@ -312,6 +327,8 @@ class Part:
     open_routes: str = ""
     writable: tuple = ()
     always_open: tuple = ()
+    setup: tuple = ()
+    kept: tuple = ()
     charter: str = ""
     uses: tuple = ()
     quick: str = ""

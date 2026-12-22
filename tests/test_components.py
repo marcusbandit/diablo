@@ -241,7 +241,7 @@ class TestCharter(unittest.TestCase):
         self.assertEqual(charter.keep(body, lambda name: False), "a\nc\nd")
 
     def test_every_passage_has_a_place(self):
-        slots = set(re.findall(r"^@slot (\S+)$", charter.BODY, re.M))
+        slots = set(re.findall(r"^@slot (\S+)$", charter.BODY, re.M)) | set(re.findall(r"@\{([\w-]+)\}", charter.BODY))
         named = {passage.slot for part in parts.PARTS if part.charter for passage in part.load(part.charter)}
         self.assertEqual(named, slots)
         self.assertLessEqual(set(re.findall(r"^@if !?([\w-]+)$", charter.BODY, re.M)), slots)
@@ -364,6 +364,22 @@ class TestRooms(Case):
         (inbox / "diablo-box.jsonl").write_text('{"ts": 1, "result": "manual"}\n')
         self.assertEqual(self.rooms(), ["diablo", "workout", "usage", "groceries", "meals", "japanese"])
         self.assertIn("practice", self.client.get("/v1/components").json()["shown"])
+
+    def test_a_page_of_a_part_comes_and_goes_with_it(self):
+        def pages():
+            components.forget()
+            return [(page["id"], page["title"]) for page in self.client.get("/v1/components").json()["screens"]]
+
+        kept = [("skills", "Skills"), ("artifacts", "Artifacts")]
+        self.assertEqual(pages(), kept)
+        for key, value in (("practice.language", "ja"), ("components.practice", "on")):
+            db.set_setting(key, value)
+        self.assertEqual(pages(), [*kept, ("japanese", "Japanese")])
+        db.set_setting("components.practice", "off")
+        self.assertEqual(pages(), kept)
+        found = components.screens([comp.id for comp in components.COMPONENTS])
+        self.assertEqual([page["id"] for page in found], ["schedules", "skills", "artifacts", "japanese"])
+        self.assertTrue(all(page["icon"] and page["title"] for page in found))
 
     def test_a_switch_brings_a_room_in_or_takes_it_out_and_says_so(self):
         with mock.patch.object(server, "publish") as said:
