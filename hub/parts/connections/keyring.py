@@ -41,9 +41,10 @@ def _save(data):
     tmp.replace(target)
 
 
-def put(connection_id, address, secret):
+def put(connection_id, address, secret, about=None):
+    """Keeps a key, or the tokens of a sign in with what is known about them."""
     with _lock:
-        _save({**_load(), connection_id: {"address": address, "secret": secret}})
+        _save({**_load(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
 
 
 def drop(connection_id):
@@ -57,6 +58,12 @@ def get(connection_id, address):
     """The key typed for this connection at this address, or nothing."""
     kept = _load().get(connection_id)
     return kept["secret"] if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret") else ""
+
+
+def about(connection_id, address):
+    """What is known about its sign in, or nothing."""
+    kept = _load().get(connection_id)
+    return dict(kept.get("about") or {}) if isinstance(kept, dict) and kept.get("address") == address else {}
 
 
 def _texts(value):

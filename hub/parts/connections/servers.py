@@ -5,10 +5,9 @@ import json
 import logging
 import threading
 import time
-from urllib.parse import urlsplit
 
 from ... import events
-from . import catalog, keyring, store, wire
+from . import catalog, keyring, signin, store, wire
 from .wire import Problem
 
 logger = logging.getLogger(__name__)
@@ -32,7 +31,9 @@ def command_print(command):
 
 
 def headers(auth, header, secret):
-    if auth == "bearer":
+    if auth == signin.OAUTH:
+        secret = secret["access"]
+    if auth in ("bearer", signin.OAUTH):
         return {"Authorization": f"Bearer {secret}"}
     return {header: secret} if auth == "header" else {}
 
@@ -47,9 +48,11 @@ def link(connection, secret):
     return wire.Http(connection["address"], headers(connection["auth"], connection["header"], secret), transport)
 
 
-def _of(connection):
+def _of(connection, deadline):
     """The link that is open for it, or a new one when anything about it changed."""
     secret = keyring.get(connection["id"], connection["address"]) if connection["auth"] != "none" else ""
+    if secret and connection["auth"] == signin.OAUTH:
+        secret = {"access": signin.access(connection, deadline, transport)}
     if connection["auth"] != "none" and not secret:
         raise Problem("key")
     state = hashlib.sha256(json.dumps([connection["kind"], connection["address"], connection["auth"], connection["header"], secret]).encode()).hexdigest()
@@ -62,6 +65,21 @@ def _of(connection):
     if found:
         found.close()
     return fresh
+
+
+def _asked(connection, work, deadline):
+    """What the work with its link comes to. A token the server no longer takes is renewed once; nothing ran with the old one."""
+    link_now = _of(connection, deadline)
+    try:
+        return work(link_now)
+    except Problem as problem:
+        if problem.code != "key" or connection["auth"] != signin.OAUTH:
+            raise
+    signin.access(connection, deadline, transport, refused=link_now.client.headers["authorization"].partition(" ")[2])
+    try:
+        return work(_of(connection, deadline))
+    except Problem as problem:
+        raise Problem("signed_out") if problem.code == "key" else problem from None
 
 
 def drop(connection_id):
@@ -104,7 +122,8 @@ def run(connection, tool, arguments, seconds):
     if not slot.acquire(blocking=False):
         raise Problem("busy")
     try:
-        found = _of(connection).call("tools/call", {"name": tool, "arguments": arguments}, wire.Deadline(seconds))
+        deadline = wire.Deadline(seconds)
+        found = _asked(connection, lambda link: link.call("tools/call", {"name": tool, "arguments": arguments}, deadline), deadline)
     except Problem as problem:
         _went(connection["id"], problem.code)
         raise
@@ -128,8 +147,9 @@ def check(connection_id, seconds=CHECK_S):
     connection = store.get(connection_id)
     if connection is None or connection["question"]:
         return connection
+    deadline = wire.Deadline(seconds)
     try:
-        listed, code = catalog.of(connection, _of(connection).tools(wire.Deadline(seconds))), ""
+        listed, code = catalog.of(connection, _asked(connection, lambda link: link.tools(deadline), deadline)), ""
     except Problem as problem:
         listed, code = None, problem.code
     _went(connection_id, code)
@@ -146,31 +166,3 @@ def check(connection_id, seconds=CHECK_S):
 
 def changed_now():
     events.publish({"kind": "connections"})
-
-
-def private_host(host):
-    """Whether an address stays on his own network, where it may be plain http."""
-    import ipaddress
-
-    host = (host or "").rstrip(".").lower()
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa", ".localhost", ".ts.net"))
-    return address.is_loopback or address.is_private or address in ipaddress.ip_network("100.64.0.0/10")
-
-
-def address(text):
-    """An address as it is kept. Raises Problem for one no key may be sent to."""
-    text = str(text or "").strip()
-    try:
-        found = urlsplit(text)
-        port = found.port
-    except ValueError:
-        raise Problem("address") from None
-    if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or any(c.isspace() for c in text) or len(text) > 2000:
-        raise Problem("address")
-    if found.scheme == "http" and not private_host(found.hostname):
-        raise Problem("open_line")
-    netloc = f"[{found.hostname}]" if ":" in found.hostname else found.hostname
-    return found._replace(netloc=f"{netloc}:{port}" if port else netloc, fragment="").geturl()

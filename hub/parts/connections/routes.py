@@ -127,7 +127,7 @@ def target(url, command):
             refuse("command")
         return store.STDIO, json.dumps(parts)
     try:
-        return store.HTTP, servers.address(url)
+        return store.HTTP, addresses.address(url)
     except Problem as problem:
         refuse(problem.code)
 
