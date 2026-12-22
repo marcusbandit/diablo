@@ -222,7 +222,7 @@ class TestLine(Case):
         link = wire.Http("http://notes.example.com/mcp")
         self.addCleanup(link.finish)
         began = time.monotonic()
-        with mock.patch.object(wire.lines.socket, "getaddrinfo", side_effect=lambda *_, **__: time.sleep(1.5) or []), self.assertRaises(wire.Problem) as caught:
+        with mock.patch.object(wire.webline.socket, "getaddrinfo", side_effect=lambda *_, **__: time.sleep(1.5) or []), self.assertRaises(wire.Problem) as caught:
             link.tools(wire.Deadline(0.3))
         self.assertEqual(caught.exception.code, "slow")
         self.assertLess(time.monotonic() - began, 1.2)

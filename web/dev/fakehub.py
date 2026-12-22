@@ -580,6 +580,7 @@ def seed():
 @server.app.on_event("startup")
 async def seeded():
     fakeconnections.ready()
+    fakeskills.ready()
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
         await asyncio.to_thread(fakeschedules.seed)

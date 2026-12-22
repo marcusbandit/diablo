@@ -8,8 +8,8 @@ from unittest import mock
 
 import httpx
 
-from hub import claudecli
-from hub.parts.connections import addresses, checking, gateway, keyring, lines, routes, servers, signin, store, wire
+from hub import claudecli, webline
+from hub.parts.connections import addresses, checking, gateway, keyring, routes, servers, signin, store, wire
 from hub.parts.connections.words import PROBLEMS
 from tests import fakemcp, test_connections
 from tests.fakesignin import DOOR, HOME, Service
@@ -542,13 +542,13 @@ class TestTheLine(Case):
         self.assertIn(signin.LANDING, held.output[0])
 
     def test_a_name_that_is_slow_to_look_up_ends_at_the_deadline(self):
-        with mock.patch.object(addresses, "resolved", REAL_RESOLVED), mock.patch.object(lines.socket, "getaddrinfo", lambda *_a, **_k: time.sleep(3)):
+        with mock.patch.object(addresses, "resolved", REAL_RESOLVED), mock.patch.object(webline.socket, "getaddrinfo", lambda *_a, **_k: time.sleep(3)):
             began = time.monotonic()
             self.assertRaises(wire.Problem, signin.fetch, "GET", f"{DOOR}/token", URL, wire.Deadline(0.3))
         self.assertLess(time.monotonic() - began, 2)
 
     def test_a_name_that_changed_since_it_was_looked_up_leads_nowhere(self):
-        with mock.patch.object(lines, "found", return_value=["127.0.0.1"]), mock.patch.object(lines.httpcore.SyncBackend, "connect_tcp") as went, \
+        with mock.patch.object(webline, "found", return_value=["127.0.0.1"]), mock.patch.object(webline.httpcore.SyncBackend, "connect_tcp") as went, \
                 self.assertRaises(wire.Problem) as caught:
             signin.fetch("GET", f"{DOOR}/token", URL, wire.Deadline(2))
         self.assertEqual((caught.exception.code, went.call_count), ("away", 0))

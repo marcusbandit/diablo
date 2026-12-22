@@ -91,7 +91,7 @@ server, registers itself there, and gives him the page to open. Nothing is kept 
 
 - The list of tools comes from the database. A turn never waits for a server to start.
 - A call has 25 seconds, or 8 in a spoken turn, for everything together: the lookup of the name, the handshake, each header
-  and the answer (`lines.py`).
+  and the answer (`hub/webline.py`).
 - After two failures in a row a server rests for a minute, and calls end at once.
 - A loop looks at every server each half hour, and every five minutes while one is down.
 - A program starts with its first call and ends after ten idle minutes. One that stops reading, or says

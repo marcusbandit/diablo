@@ -1,15 +1,18 @@
 """The routes of the Skills page (hub/skillbook.py, docs/api.md)."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, StrictBool
 
 from ... import skillbook
 from ...events import publish
-from ...web import for_desk, require_token
+from ...web import for_desk, require_token, small_json
+from . import packs
 from .words import REFUSED
 
 router = APIRouter()
-STATUS = {"missing": 404, "taken": 409, "changed": 409, "shipped": 409}
+transport = None
+STATUS = {"missing": 404, "taken": 409, "changed": 409, "shipped": 409, "device": 403, "late": 409}
 
 
 class SkillIn(BaseModel):
@@ -29,6 +32,11 @@ class SwitchIn(BaseModel):
     on: StrictBool
 
 
+class InstallIn(BaseModel):
+    id: str
+    names: list[str]
+
+
 def tried(work, *args, **kwargs):
     try:
         return work(*args, **kwargs)
@@ -37,7 +45,7 @@ def tried(work, *args, **kwargs):
 
 
 def refuse(code):
-    raise HTTPException(status_code=STATUS[code], detail=REFUSED[code])
+    raise HTTPException(status_code=STATUS.get(code, 400), detail=REFUSED[code])
 
 
 def hidden(caller, row):
@@ -77,7 +85,7 @@ def one(name: str, caller: dict = Depends(require_token)):
     if row is None or hidden(caller, row):
         refuse("missing")
     description, steps = skillbook.halves(text)
-    whole = {**row, "description": description, "steps": steps}
+    whole = {**row, "description": description, "steps": steps, "files": skillbook.pack_of(skillbook.place(name)).get("files") or []}
     shown = for_desk(caller, whole)
     return {**shown, "stamp": skillbook.stamp(text) if shown is whole else ""}
 
@@ -105,6 +113,43 @@ def switch(name: str, body: SwitchIn, caller: dict = Depends(require_token)):
 @router.delete("/v1/skills/{name}")
 def forget(name: str, caller: dict = Depends(require_token)):
     tried(skillbook.forget, name)
+    return changed(caller)
+
+
+def his(caller):
+    """Only a device he paired may let a stranger's skill in. The hub's token, which his brain can reach, may not."""
+    if caller.get("master"):
+        refuse("device")
+
+
+def looked(body):
+    """The look at a link, or at the files he picked."""
+    picked = body.get("files") if isinstance(body, dict) else None
+    if isinstance(picked, list) and picked and all(isinstance(each, dict) and isinstance(each.get("path"), str) and isinstance(each.get("data"), str | None) for each in picked):
+        return packs.look("", *packs.from_upload(picked))
+    if isinstance(body, dict) and isinstance(body.get("link"), str) and 0 < len(body["link"]) <= 2000:
+        return packs.look(*packs.from_link(body["link"], transport))
+    refuse("no_skill")
+
+
+@router.post("/v1/skills/look")
+async def look(request: Request, caller: dict = Depends(require_token)):
+    """Takes skills in from a link or a folder and shows what they are. Nothing is kept. A desk on stream that would see other
+    words than the skill has gets no id, so he installs nothing he was not shown."""
+    his(caller)
+    body = await small_json(request, packs.UPLOAD_BYTES, "a skill")
+    found = await run_in_threadpool(tried, looked, body)
+    for skill in found["skills"]:
+        skill["problem"] = REFUSED.get(skill["problem"], skill["problem"])
+    shown = for_desk(caller, found)
+    return shown if shown == found else {**shown, "id": ""}
+
+
+@router.post("/v1/skills/install")
+def install(body: InstallIn, caller: dict = Depends(require_token)):
+    """His yes to skills of a look, kept just as it showed them."""
+    his(caller)
+    tried(packs.install, body.id, body.names)
     return changed(caller)
 
 

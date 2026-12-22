@@ -15,7 +15,8 @@ PATTERNS = (
     ("an AWS key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("a Google key", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}")),
     ("a bot token", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")),
-    ("a web token", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
+    ("a web token", re.compile(r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})"
+                              r"[A-Za-z0-9_-]*?\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
     ("a bearer token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
     ("a password or key", re.compile(
         r"(?i)\b(?:api[ _-]?key|secret|token|password|passwd|pwd|passphrase|kodeord|adgangskode|pin ?code)s?\b"
