@@ -63,7 +63,8 @@ export function Line({ label, value, onPress, right, warn }: { label: string; va
     >
       <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.regular, ...type.row }}>{label}</Text>
       {value ? <Text style={{ flexShrink: 1, color: warn ? color.attention : color.dim, fontFamily: font.regular, ...type.sub, textAlign: "right" }}>{value}</Text> : null}
-      {right ?? (onPress ? <Chevron ink={color.dim} /> : null)}
+      {/* In a box of its own: iOS puts a bare switch at the top of the row. */}
+      {right ? <View>{right}</View> : onPress ? <Chevron ink={color.dim} /> : null}
     </Pressable>
   );
 }
