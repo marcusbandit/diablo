@@ -110,7 +110,7 @@ def hooks(name):
 
 
 def his_only(key, value):
-    """Whether only a device the owner paired may write this setting: one that a part lists under `his`, and the switch of such a part.
+    """Whether only a device that counts as his (devices.his) may write this setting: one that a part lists under `his`, and the switch of such a part.
     Switching off is always allowed."""
     for part in PARTS:
         switch = key == f"components.{part.id}"

@@ -148,6 +148,8 @@ POST /v1/artifacts/take take require_token
 POST /v1/artifacts/tool tool require_token
 POST /v1/artifacts/{artifact_id}/restore restore require_token
 POST /v1/brain/reset reset_brain require_token
+POST /v1/browser/act act require_token
+POST /v1/browser/open open_page require_token
 POST /v1/browser/setup set_up require_token
 POST /v1/browser/stop stop require_token
 POST /v1/calendars add require_token

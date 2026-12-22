@@ -10,12 +10,18 @@ export type OrderField = { name: string; label: string; options: [string, string
 /** A kind of thing that can start one. who names the field with who it is from, "" where nobody else can write it. */
 export type OrderTrigger = { kind: string; title: string; what: string; who: string; fields: OrderField[] };
 
+/** For kind connection.poll: which tool of a connection is called every so many minutes, and what tells one thing it lists
+ *  from another. changed starts it on a changed thing too. */
+export type OrderLook = { tool: string; arguments: Record<string, unknown>; every: number; key: string; changed: boolean };
+export type OrderTool = { tool: string; title: string; inputs: string[]; required: string[] };
+
 export type OrderParts = {
   title: string;
   text: string;
   kind: string;
   filters: Record<string, string>;
   only_if: string;
+  look: OrderLook | Record<string, never>;
   may: OrderGrant[];
   /** Most runs a day. */
   cap: number;
@@ -38,8 +44,10 @@ export type Order = OrderParts & {
   newest: string;
   /** Its runs today. */
   today: number;
+  /** How its looks at a connection go today, null for one that waits on something else. */
+  looks: { count: number; cap: number; at: number; error: string } | null;
   last: ScheduleRun | null;
 };
 
-export type OrderList = { orders: Order[]; triggers: OrderTrigger[]; may: { do: string; title: string }[]; reads: { do: string; title: string }[]; writable: boolean };
+export type OrderList = { orders: Order[]; triggers: OrderTrigger[]; may: { do: string; title: string }[]; reads: { do: string; title: string }[]; looks: { least: number; tools: OrderTool[] }; writable: boolean };
 export type NewOrder = Pick<OrderParts, "text" | "kind"> & Partial<OrderParts>;
