@@ -4,12 +4,12 @@ import datetime as dt
 import time
 
 from ... import owner, parts
-from . import mailbox, mailtools
+from . import mailbox, mailstore, mailtools
 from ...modules.common import ActFailed
 
 ID = "mail"
 TITLE = "Mail"
-NAMED = " or ".join(mailbox.ACCOUNT_NAMES) or "the account's name"
+NAMED = " or ".join(mailstore.ACCOUNT_NAMES) or "the account's name"
 
 TOOLS = owner.fill_all([
     {
@@ -61,7 +61,7 @@ TOOLS = owner.fill_all([
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"id": {"type": "string", "description": f"like {next(iter(mailbox.ACCOUNT_NAMES), 'home')}/all/123"}},
+            "properties": {"id": {"type": "string", "description": f"like {next(iter(mailstore.ACCOUNT_NAMES), 'home')}/all/123"}},
             "required": ["id"],
         },
     },

@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, charter, components, footprint, lockguard, mcp_server, modules, personas, tools
+from hub import brains, charter, components, footprint, guards, mcp_server, modules, personas, tools
 
 CHARTER_CHARS = 26300
 LOADED_TOOL_CHARS = 15500
@@ -81,13 +81,13 @@ class TestWhatIsLeftOut(unittest.TestCase):
         guard = [{"matcher": "Bash", "hooks": [{"type": "command", "command": "guard"}]}]
         self.put(json.dumps({"hooks": {"PreToolUse": guard, "Stop": guard}, "model": "other"}))
         settings = json.loads(footprint.session_settings("main"))
-        own = json.loads(lockguard.hook_settings("main"))["hooks"]["PreToolUse"]
+        own = json.loads(guards.hook_settings("main"))["hooks"]["PreToolUse"]
         self.assertEqual(settings["hooks"]["PreToolUse"], own + guard)
         self.assertEqual(settings["hooks"]["Stop"], guard)
         self.assertNotIn("model", settings)
 
     def test_a_broken_or_missing_settings_file_keeps_the_lock_guard(self):
-        own = json.loads(lockguard.hook_settings("main"))["hooks"]
+        own = json.loads(guards.hook_settings("main"))["hooks"]
         for text in (None, "{", "[]", '{"hooks": []}', '{"hooks": {"PreToolUse": "x"}}'):
             if text is not None:
                 self.put(text)

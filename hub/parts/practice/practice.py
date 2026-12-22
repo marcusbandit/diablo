@@ -78,9 +78,10 @@ import threading
 import time
 import uuid
 
-from ... import answers, cues, db, events, furigana, hearing, jev, lang as languages, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
+from ... import answers, cues, db, events, furigana, hearing, jev, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
 from . import accent_lesson, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
 from . import confirmwords, pitch
+from . import language as languages
 from ...lang import ja
 from . import grammar, store
 

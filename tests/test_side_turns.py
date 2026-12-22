@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, db, lockguard, mcp_server, personas, questions, rolling, route
+from hub import brains, db, guards, lockguard, mcp_server, personas, questions, rolling, route
 
 D, M = personas.DIABLO, personas.MILIM
 
@@ -186,7 +186,7 @@ class TestGuard(Case):
             self.assertTrue(lockguard.refusal("run_shell", mcp_server.guard_conv(), "mcp"))
         with self.env("main", "side-1"):
             self.assertIsNone(lockguard.refusal("run_shell", mcp_server.guard_conv(), "mcp"))
-        self.assertNotEqual(lockguard.hook_settings("main"), lockguard.hook_settings(lockguard.guard_key("main", "side-1")))
+        self.assertNotEqual(guards.hook_settings("main"), guards.hook_settings(lockguard.guard_key("main", "side-1")))
 
     def test_a_turn_started_inside_a_locked_one_is_locked_too(self):
         seen = {}

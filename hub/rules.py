@@ -1,7 +1,7 @@
 """The rules that hold by themselves, whatever the model remembers: one PreToolUse layer for them all.
 
 The charter asks for manners; these are the few things a session of the hub must not be able to forget.
-lockguard.hook_settings() puts entries() behind the lock guard in every claude session, of both voices,
+guards.hook_settings() puts entries() behind the lock guard in every claude session, of both voices,
 resumed ones too, and hub/agent.py asks refusal() for the API brains. T3 threads run outside the hub and
 are not bound by any of it.
 
@@ -17,7 +17,7 @@ when they cannot decide: a crash, a command that cannot be read or a file that c
 in a refusal that says so. The last only ever lets the call through.
 
 A plain command costs one sh that looks for a telling word (hub/rules.sh). Only a match starts Python. A further hook
-for the same layer, such as one for mail, adds its entry in lockguard.hook_settings() too.
+for the same layer, such as one for mail, adds its entry in guards.hook_settings() too.
 
 Each time a rule fires it is written to rules.jsonl beside the lock guard's log: which rule, what it did
 and the kind of thing, never the command, the text or the detail itself.
@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import lockguard
+from . import lockguard, tools
 
 LOG = "rules.jsonl"
 LOG_BYTES = 512 * 1024
@@ -92,8 +92,7 @@ def refusal(name, conv, arguments=None, cwd="", where="hub", now=None):
 
 
 def _refusal(name, conv, arguments, cwd, where, now):
-    short = name.split("__")[-1]
-    shell = short in ("Bash", "run_shell", "fleet_run")
+    shell = tools.shell(name)
     if not shell and not name.startswith("mcp__t3-"):
         return None
     if shell and not RISKY.search(f"{arguments.get('command') or ''}\n{cwd}"):
@@ -161,7 +160,7 @@ def about(action):
 
 
 def asked(action, name="", conv="main", now=None, line=None):
-    field = f", and machine, {action.where}" if action.where and name.split("__")[-1] == "fleet_run" else ""
+    field = f", and machine, {action.where}" if action.where and tools.shell(name) == "host" else ""
     if action.folder:
         field += f". Write whole paths in it or start it with cd {action.folder if action.folder.startswith(('/', '~')) else '/the/folder'} &&"
     return ASK[action.kind].format(

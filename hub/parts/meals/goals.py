@@ -22,7 +22,8 @@ Where the figures come from:
 import time
 
 from ... import clock, settings
-from . import deficit, meals
+from . import deficit, mealdays
+from .entries import NUTRIENTS
 from ...modules.common import Wrong
 
 FLOOR, CEILING, RANGE = "floor", "ceiling", "range"
@@ -51,7 +52,7 @@ KINDS = {
     "vitamin_c_mg": FLOOR,
 }
 MAIN = tuple(KINDS)[:7]
-WORDS = {KCAL: ("calories", "kcal"), **{key: (word, unit) for key, word, unit in meals.NUTRIENTS}}
+WORDS = {KCAL: ("calories", "kcal"), **{key: (word, unit) for key, word, unit in NUTRIENTS}}
 PRIORITY = ("protein_g", "fibre_g", KCAL, "salt_g", "sugar_g", "carbs_g", "fat_g")
 TOP = {KCAL: 10000, "potassium_mg": 20000, "calcium_mg": 5000, "vitamin_c_mg": 5000}
 
@@ -149,7 +150,7 @@ def his(key):
 
 
 def every(rows, now=None):
-    """Every target in the order they are shown. rows are the last finished days (meals.day_rows)."""
+    """Every target in the order they are shown. rows are the last finished days (mealdays.day_rows)."""
     burn = burn_average(rows)
     known = deficit.measured("weight", time.time() if now is None else now)
     kg = known[-1]["value"] if known else None
@@ -323,9 +324,9 @@ def status_lines(now=None):
     """The targets for meal_status: today's eaten, left and state for each, the one that matters most, and the
     last seven finished days."""
     now = time.time() if now is None else now
-    recent = meals.recent_days(now)
+    recent = mealdays.recent_days(now)
     goals = every(recent, now)
-    [today] = meals.day_rows([clock.day_of(now)], now)
+    [today] = mealdays.day_rows([clock.day_of(now)], now)
     found = marks(today, goals)
     parts = []
     for key in MAIN:
