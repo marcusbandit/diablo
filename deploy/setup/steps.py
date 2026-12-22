@@ -17,6 +17,7 @@ from .system import level
 from .tomlfile import dumps
 
 RUN_LONG = 3600
+UPSTREAM = "marcusbandit/diablo"
 STT_BASE = "https://api.groq.com/openai/v1"
 STT_MODEL = "whisper-large-v3-turbo"
 DESK_UNITS = ("diablo-pool", "diablo-fast", "diablo-stagehand")
@@ -352,6 +353,8 @@ def hub(ctx):
         problems.append(t("token.missing"))
         return finished(problems)
     ctx.write_client(token)
+    ask_repos(ctx, standby)
+    ctx.save_env()
     unit = install_hub_unit(ctx, standby)
     problems += unit
     url = f"http://{reachable(env.get('DIABLO_HUB_BIND'))}:{HUB_PORT}"
@@ -363,7 +366,6 @@ def hub(ctx):
         problems.append(t("hub.unhealthy", url=url))
         ui.fail(t("hub.unhealthy", url=url))
         ui.note(t("hub.journal_standby" if standby else "hub.journal"))
-    ctx.ask_key("DIABLO_REPO", discovered=github_repo(ctx))
     ask_sections(ctx, "hub")
     ctx.save_env()
     return finished(problems)
@@ -760,6 +762,35 @@ def speaking_voice(ctx):
         ui.warn(t("voice.tts_unchecked"))
     return save_voice(ctx, {"tts_provider": "cartesia", "tts_api_key": key, "tts_voice_id": voice_id,
                             **voice_first(ctx, "cartesia")})
+
+
+def hub_updates_itself(ctx):
+    reply = ctx.api("GET", "/v1/components")
+    data = reply.data if reply and reply.ok and isinstance(reply.data, dict) else {}
+    return "autoship" in (data.get("on") or [])
+
+
+def ask_repos(ctx, standby=False):
+    """Whether this hub takes updates from a repo, and which repo is his own code. A no is kept as an
+    empty DIABLO_REPO, so the next run does not offer it as a yes again."""
+    ui, env = ctx.ui, ctx.env
+    followed = env.get("DIABLO_REPO")
+    origin = github_repo(ctx)
+    fork = "" if origin.lower() == UPSTREAM else origin
+    if ui.answers.get("env.DIABLO_REPO"):
+        follow = True
+    elif env.has("DIABLO_REPO"):
+        follow = bool(followed)
+    else:
+        follow = bool(fork) or (standby and hub_updates_itself(ctx))
+    follow = ui.confirm("hub.updates", t("hub.updates"), default=follow)
+    own = env.get("DIABLO_OWN_REPO") or (followed if follow else "") or fork or "none"
+    env.set("DIABLO_OWN_REPO", own)
+    if follow:
+        ctx.ask_key("DIABLO_REPO", discovered=origin, label=t("hub.updates_repo"))
+    else:
+        env.set("DIABLO_REPO", "")
+    ctx.ask_key("DIABLO_OWN_REPO", label=t("hub.own_repo"))
 
 
 def github_repo(ctx):

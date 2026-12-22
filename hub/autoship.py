@@ -126,15 +126,15 @@ def headers():
     return out
 
 
-def api(path):
-    name = repo()
+def api(path, name=None):
+    name = name or repo()
     if not name:
         raise ValueError("autoship has no repo to follow")
     return f"https://api.github.com/repos/{name}/{path}"
 
 
-def gh(path, **params):
-    r = httpx.get(api(path), params=params or None, headers=headers(), timeout=20)
+def gh(path, name=None, **params):
+    r = httpx.get(api(path, name), params=params or None, headers=headers(), timeout=20)
     r.raise_for_status()
     return r.json()
 

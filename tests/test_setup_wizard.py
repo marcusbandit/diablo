@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from deploy.setup import envexample, wizard  # noqa: E402
+from deploy.setup import envexample, steps, wizard  # noqa: E402
 from deploy.setup.context import Paths, parse_fleet, render_fleet  # noqa: E402
 from deploy.setup.envfile import EnvFile, quote  # noqa: E402
 from deploy.setup.state import DONE, SKIPPED, State  # noqa: E402
@@ -573,10 +573,12 @@ def test_a_standby_without_the_hub_token_makes_none_of_its_own(tmp_path, no_real
 
 
 class OriginSystem(FakeSystem):
+    origin = "git@github.com:you/diablo.git"
+
     def run(self, argv, **kwargs):
         if [str(part) for part in argv][-3:] == ["remote", "get-url", "origin"]:
             self.calls.append([str(part) for part in argv])
-            return Ran(0, "git@github.com:you/diablo.git\n")
+            return Ran(0, self.origin + "\n")
         return super().run(argv, **kwargs)
 
 
@@ -586,7 +588,75 @@ def test_the_hub_step_offers_the_checkouts_repo_for_autoship(tmp_path, no_real_w
     env.parent.mkdir(parents=True)
     env.write_text("DIABLO_HUB_BIND=100.64.0.1\n")
     run_wizard(home, ["hub"], {"welcome.roles": "hub"}, OriginSystem(replies=dict(HUB_REPLIES)))
-    assert "DIABLO_REPO=you/diablo" in env.read_text().splitlines()
+    lines = env.read_text().splitlines()
+    assert "DIABLO_REPO=you/diablo" in lines
+    assert "DIABLO_OWN_REPO=you/diablo" in lines
+
+
+UPSTREAM_ORIGIN = f"https://github.com/{steps.UPSTREAM}.git"
+
+
+def repo_answers(tmp_path, before="", origin=UPSTREAM_ORIGIN, **answers):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    env.write_text("DIABLO_HUB_BIND=100.64.0.1\n" + before)
+    system = OriginSystem(replies=dict(HUB_REPLIES))
+    system.origin = origin
+    run_wizard(home, ["hub"], {"welcome.roles": "hub", **answers}, system)
+    values = EnvFile(env).values()
+    return values.get("DIABLO_REPO"), values.get("DIABLO_OWN_REPO")
+
+
+def test_a_clone_of_upstream_neither_updates_itself_nor_owns_the_code(tmp_path, no_real_world):
+    assert repo_answers(tmp_path) == ("", "none")
+
+
+def test_a_clone_of_upstream_can_take_its_updates_without_owning_it(tmp_path, no_real_world):
+    assert repo_answers(tmp_path, **{"hub.updates": True}) == (steps.UPSTREAM, "none")
+
+
+def test_a_hub_that_already_follows_a_repo_keeps_it_as_his_own_code(tmp_path, no_real_world):
+    assert repo_answers(tmp_path, f"DIABLO_REPO={steps.UPSTREAM}\n") == (steps.UPSTREAM, steps.UPSTREAM)
+
+
+def test_updates_can_be_turned_off_again(tmp_path, no_real_world):
+    before = "DIABLO_REPO=you/diablo\nDIABLO_OWN_REPO=none\n"
+    assert repo_answers(tmp_path, before, **{"hub.updates": False}) == ("", "none")
+
+
+def test_a_no_on_a_fork_is_still_a_no_on_the_next_run(tmp_path, no_real_world):
+    fork = "git@github.com:you/diablo.git"
+    assert repo_answers(tmp_path, origin=fork, **{"hub.updates": False}) == ("", "you/diablo")
+    assert repo_answers(tmp_path, "DIABLO_REPO=\n", origin=fork) == ("", "you/diablo")
+
+
+def test_upstream_is_not_his_own_code_once_updates_are_turned_off(tmp_path, no_real_world):
+    assert repo_answers(tmp_path, f"DIABLO_REPO={steps.UPSTREAM}\n", **{"hub.updates": False}) == ("", "none")
+
+
+def test_an_answers_file_that_names_a_repo_means_yes(tmp_path, no_real_world):
+    assert repo_answers(tmp_path, **{"env.DIABLO_REPO": "you/other"}) == ("you/other", "none")
+
+
+def test_a_standby_follows_updates_when_its_hub_does(tmp_path, no_real_world):
+    for on, expected in ((["brain", "autoship"], steps.UPSTREAM), (["brain"], "")):
+        home = tmp_path / str(len(on))
+        env = home / ".config/diablo/local.env"
+        env.parent.mkdir(parents=True)
+        env.write_text("DIABLO_HUB_BIND=100.64.0.2\nDIABLO_HUB_URL=http://100.64.0.1:8755\n")
+        (env.parent / "config.toml").write_text('hub_token = "test-hub-token"\n')
+        system = OriginSystem(replies={**HUB_REPLIES, ("GET", "/v1/components"): Reply(200, {"on": on})})
+        system.origin = UPSTREAM_ORIGIN
+        run_wizard(home, ["hub"], {"welcome.roles": "standby", "token.paste": "test-hub-token"}, system)
+        assert EnvFile(env).values().get("DIABLO_REPO") == expected
+
+
+def test_the_repos_are_saved_before_the_hub_starts(tmp_path, no_real_world, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(steps, "install_hub_unit", lambda ctx, standby: seen.update(EnvFile(ctx.paths.local_env).values()) or ["stop"])
+    repo_answers(tmp_path, "DIABLO_REPO=you/diablo\n", **{"hub.updates": False})
+    assert seen["DIABLO_REPO"] == "" and seen["DIABLO_OWN_REPO"] == "none"
 
 
 class Stranger(FakeSystem):

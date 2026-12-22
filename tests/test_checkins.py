@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import autoship, brains, checkins, db, devices, events, personas, proactive, questions, server, settings, standby
+from hub import brains, checkins, db, devices, events, localenv, personas, proactive, questions, server, settings, standby
 from hub.modules import meals
 
 TOKEN = "test-token"
@@ -239,12 +239,12 @@ class GitHubCase(unittest.TestCase):
     def test_a_failed_run_in_diablos_own_repo_is_never_news(self):
         own = f"{ME}/Own-Repo"
         get = fake_github(NOON, runs=[run(3, "failure")], repos=(own, f"{ME}/hub"))
-        with mock.patch.object(autoship, "repo", return_value=own.lower()):
+        with mock.patch.object(localenv, "own_repo", return_value=own.lower()):
             self.assertEqual([e["line"] for e in checkins.github_events(ME, get, NOON)], ["CI failed on main in hub."])
 
     def test_other_news_from_diablos_own_repo_still_counts(self):
         get = fake_github(NOON, issues=[item("sam-example", "Crash on start")], runs=[run(3, "failure")])
-        with mock.patch.object(autoship, "repo", return_value=f"{ME}/hub"):
+        with mock.patch.object(localenv, "own_repo", return_value=f"{ME}/hub"):
             self.assertEqual([e["line"] for e in checkins.github_events(ME, get, NOON)],
                              ["sam-example opened an issue on hub, Crash on start."])
 
@@ -487,10 +487,10 @@ class GitHubLoopCase(LoopBase):
     def test_a_notice_queued_by_an_older_hub_is_dropped_and_another_repos_is_told(self):
         settings.set_setting("checkins.github", "on")
         settings.set_setting("checkins.meal", "off")
-        patch = mock.patch.object(autoship, "repo", return_value=f"{ME}/hub")
+        patch = mock.patch.object(localenv, "own_repo", return_value=f"{ME}/hub")
         patch.start()
         self.addCleanup(patch.stop)
-        own = checkins.repo_name(autoship.repo())
+        own = "hub"
         queue = [{"key": "ci:1", "line": f"ci failed on main in {own}.", "at": T0 - 60},
                  {"key": "ci:2", "line": f"ci failed on main in not-{own}.", "at": T0 - 60}]
         self.state.write_text(json.dumps({"github": {"queue": queue, "seen": ["ci:1", "ci:2"], "seeded": True, "polled_at": T0}}))

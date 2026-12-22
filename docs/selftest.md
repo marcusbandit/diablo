@@ -48,7 +48,8 @@ threads.
   watch and a task card. While that thread is queued, working or waiting, no other starts. Once it ended with
   the fault still there, the next one waits `selftest.fix_backoff_h` (6) hours times the attempts so
   far, and after `selftest.fix_attempts` (3) none starts until the fault clears. `selftest.fix` off
-  stops fix threads.
+  stops fix threads, and so does a hub with no repo of his own code (`DIABLO_OWN_REPO=none`, or neither that nor
+  `DIABLO_REPO` in local.env), which also leaves CI unchecked.
 
 ## Seeing it
 

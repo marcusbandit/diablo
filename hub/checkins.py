@@ -69,7 +69,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import owner, personas, proactive, settings
+from . import localenv, owner, personas, proactive, settings
 
 logger = logging.getLogger(__name__)
 
@@ -763,9 +763,7 @@ def repo_of_url(url):
 def own_ci(event):
     """A queued line about a failed run in Diablo's own repo, which the self-test has fixed
     instead of telling him. It goes by the line, since one queued by an older hub carries nothing else that names the repo."""
-    from . import autoship
-
-    own = repo_name(autoship.repo())
+    own = repo_name(localenv.own_repo())
     return (bool(own) and str(event.get("key") or "").startswith("ci:")
             and str(event.get("line") or "").endswith(f" in {own}."))
 
@@ -775,9 +773,7 @@ def github_events(me, get, now, own=()):
     issues a stranger opened on his repos, and the newest run of a workflow on a repo's default branch
     when it failed, except in Diablo's own repo. get(path, params) returns the decoded JSON or raises.
     Pull requests otherwise, bots and his own doing never count."""
-    from . import autoship
-
-    own_repo = autoship.repo().lower()
+    own_repo = localenv.own_repo().lower()
     mine = {me.lower(), *(login.lower() for login in own)}
     out = []
     found = get("/search/issues", {"q": f"is:pr is:open archived:false review-requested:{me}", "per_page": 20})

@@ -33,10 +33,11 @@ The setup asks one step at a time. For a first answer:
 1. Role: type `hub`. Then give your name; Enter takes the time zone and language it shows.
 2. Your machines: Enter keeps the defaults. Without Tailscale the hub listens on this machine's
    home network address; with Tailscale connected, on its Tailscale address.
-3. The hub: it copies the hub to `~/diablo-hub`, installs its packages, asks for sudo once to
-   install the `diablo-hub` service, and checks that it answers. This takes a few minutes. It then
-   asks for the GitHub repo the hub updates itself from: Enter keeps this repo, so your hub
-   installs each change merged to its main branch; clear it to update by hand.
+3. The hub: it copies the hub to `~/diablo-hub` and installs its packages, which takes a few
+   minutes. It asks whether the hub installs updates from a GitHub repo on its own: Enter means no,
+   and you update by hand; yes installs each change merged to that repo's main branch. Which repo is
+   his own code is for a fork you change yourself; otherwise Enter keeps `none`. Then it asks for
+   sudo once to install the `diablo-hub` service, and checks that it answers.
 4. The brain: pick Claude Code or an API key. It sends a first message and prints his reply.
 5. Web and Telegram: it prints a pairing link. Open it in a browser on the same network and press
    Pair this browser instead. With Tailscale, the browser has to be on your tailnet. Answer no to the speech to text key and Telegram for now.

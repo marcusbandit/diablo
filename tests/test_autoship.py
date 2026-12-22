@@ -384,6 +384,18 @@ def test_a_repo_is_read_as_owner_and_name():
     assert localenv.github_repo("../..") == ""
 
 
+@pytest.mark.parametrize("own, expected", [
+    (None, "example/diablo"), ("", "example/diablo"), ("you/diablo", "you/diablo"), ("none", "")])
+def test_his_own_code_is_the_followed_repo_unless_named_apart(monkeypatch, own, expected):
+    from hub import localenv
+
+    monkeypatch.setenv("DIABLO_REPO", "example/diablo")
+    monkeypatch.delenv("DIABLO_OWN_REPO", raising=False)
+    if own is not None:
+        monkeypatch.setenv("DIABLO_OWN_REPO", own)
+    assert localenv.own_repo() == expected
+
+
 def test_the_configured_repo_is_the_one_fetched(root, monkeypatch):
     urls = []
     monkeypatch.setattr(autoship.httpx, "get", lambda url, **kw: urls.append(url) or Answer({"sha": SHA, "commit": {"message": "x"}}))

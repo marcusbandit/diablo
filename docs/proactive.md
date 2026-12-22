@@ -118,7 +118,7 @@ all on).
   the last two days, and the newest completed run of each workflow on the default branch of a repo
   pushed in the last day, when it failed in the last six hours. Bots, his own doing (and the logins in
   `checkins.github_self`) and every other pull request stay quiet, and so does a failed run in Diablo's
-  own repo (`autoship.REPO`), which is always fixed: the self-test starts a thread for it (docs/selftest.md). The first look after a fresh state
+  own repo (`DIABLO_OWN_REPO`, else `DIABLO_REPO`), which is always fixed: the self-test starts a thread for it (docs/selftest.md). The first look after a fresh state
   only marks what is there as seen. A line waits up to three hours for a moment and is kept in the app.
 - T3, as Diablo. A watched thread that waits on him is asked outright (What waits on him, below): the
   pending question and its numbered options, the recommended one marked, with the same options as cards.

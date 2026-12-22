@@ -212,6 +212,11 @@ class TestKind(unittest.TestCase):
         self.assertEqual(tasks.kind_of_project({"workspaceRoot": "/home/user/Projects/diablo"}), "self_improvement")
         self.assertEqual(tasks.kind_of_project({}), "partner")
 
+    def test_without_code_of_his_own_every_project_is_partner_work(self):
+        with mock.patch.object(tasks, "SELF_SLUG", ""), mock.patch.object(tasks, "SELF_REPO", ""):
+            self.assertEqual(tasks.kind_of_project(DIABLO), "partner")
+            self.assertEqual(tasks.kind_of_project({"workspaceRoot": "/srv/diablo"}), "partner")
+
 
 def fake_t3(project, run_status="completed", active=None, completed=None, pending=0, prs=None, items=None, started=None,
             status=None, requests=None, background=None):

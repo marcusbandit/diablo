@@ -55,6 +55,12 @@ def github_repo(value=None):
     return text if re.fullmatch(r"[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*", text) else ""
 
 
+def own_repo():
+    """The GitHub repo that holds Diablo's own code, as owner/name: DIABLO_OWN_REPO, else the repo he
+    takes updates from. DIABLO_OWN_REPO=none, or anything that is not a repo, means there is none."""
+    return github_repo(get("DIABLO_OWN_REPO").strip() or None)
+
+
 def _run(argv):
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=3)

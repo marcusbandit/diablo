@@ -47,7 +47,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import owner, settings
+from . import localenv, owner, settings
 
 logger = logging.getLogger(__name__)
 
@@ -304,10 +304,13 @@ def check_backup(stale=None):
 
 
 def check_ci(get=None):
-    """A red finished run on main, newest per workflow."""
+    """A red finished run on main of the repo of his own code, newest per workflow."""
     from . import autoship
 
-    get = get or (lambda: autoship.gh("actions/runs", branch=autoship.BRANCH, per_page=30))
+    own = localenv.own_repo()
+    if not own:
+        return []
+    get = get or (lambda: autoship.gh("actions/runs", own, branch=autoship.BRANCH, per_page=30))
     try:
         runs = (get() or {}).get("workflow_runs") or []
     except Exception as error:
@@ -417,9 +420,12 @@ def model_selection():
 
 
 def default_launch(item, cfg):
-    """Starts the fix thread: {"thread", "env"}, or None when no box with the diablo project is up."""
+    """Starts the fix thread: {"thread", "env"}, or None when no box with the diablo project is up
+    or he has no code of his own to fix it in."""
     from . import db, newthread, t3link, tasks
 
+    if not localenv.own_repo():
+        return None
     rows = [r for r in newthread.projects() if newthread.norm(r["title"]) == PROJECT]
     order = cfg["fix_envs"] or [r["env"] for r in rows]
     project = next((r for env in order for r in rows if r["env"] == env), None)
