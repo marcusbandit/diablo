@@ -142,7 +142,7 @@ class TestWatch(unittest.TestCase):
 
     def test_a_stop_said_again_is_judged_together_with_the_first(self):
         word = [(0.4, HIM), (2.6, 0)]
-        voice = lambda clip: talkover.AGAIN_BAR + 0.02 if np.count_nonzero(clip > 0.4) > 0.7 * talkover.RATE else talkover.STOP_BAR - 0.02
+        voice = lambda clip: talkover.STOP_BAR + 0.02 if np.count_nonzero(clip > 0.4) > 0.7 * talkover.RATE else talkover.STOP_BAR - 0.02
         twice, once = [talkover.HUSH, talkover.GO_ON, talkover.HUSH, talkover.CUT], [talkover.HUSH, talkover.GO_ON] * 2
         self.assertEqual(self.whats([(1.0, 0), *word, *word], said="Stop.", voice=voice), twice)
         self.assertEqual(self.whats([(1.0, 0), *word, *word], said="Lamp.", voice=voice), once)

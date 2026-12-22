@@ -897,13 +897,15 @@ its own. At a bar that 0.3% of strangers' short words clear, 66% of the owner's 
 lower the bar for the owner and the harder it is to be called somebody else (`BARS`). After 1.1 s of speech 97% of 232 clips of the owner
 are over the bar and none of 559 of 40 strangers.
 
-One word on its own is the hard case. A stop and nothing else, with a pause after it, so needs only 0.22 (`STOP_BAR`), which 83% of
-181 short words of the owner clear and 2% of 1036 "stop", "no" and the like from strangers. One that did not is remembered for 6 s: said
-again, the two are judged together at 0.26 (`AGAIN_BAR`), which 98% of the owner's 0.9 s pieces clear and 1.6% of theirs.
+One word on its own is the hard case. A stop and nothing else, with a pause after it, so needs only 0.28 (`STOP_BAR`), which 66% of
+181 short words of the owner clear and 0.3% of 1036 "stop", "no" and the like from strangers. One that did not is remembered for 6 s:
+said again, the two are judged together, and at half a second of speech 72% clear it, from 0.65 s on 88%. A line he begins in two goes
+the same way: what a dip could not decide counts with what comes next.
 
 - **After a reply** the window stays open past its 4 s, up to 2.6 s more, while he is talking, and a small pause does not close it.
-- **On its guard.** Once somebody else has made him go quiet, or two dips came to nothing, he keeps talking until a second of speech
-  sounds like the owner (`WARY_BAR`), and stops only for a voice that is surely the owner's (`SURE`). The replies of the next 90 s
+- **On its guard.** Once somebody else goes on talking although he went quiet, or two dips came to nothing, he keeps talking until a
+  second of speech, or 0.6 s and a pause, sounds like the owner (`WARY_BAR`), and stops only for a voice that is surely the owner's
+  (`SURE`). What ends the moment he goes quiet was likely his own voice in the room, and puts him on no guard the first time. The replies of the next 90 s
   start that way too, so a video in the room costs a dip or two and not one a sentence. After a reply has ended it is the same.
 - **The first words are kept.** The talk so far opens the next line, from up to 1.2 s before the first word, or on its guard from the
   last pause on, up to 6 s back: no listening chime, no name, and the mic is not drained. The request check gets the barge-in slack

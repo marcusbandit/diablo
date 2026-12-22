@@ -62,9 +62,8 @@ SPOKEN_S = 0.5
 
 BARS = ((0.0, 0.34, 0.10), (0.7, 0.34, 0.18), (1.1, 0.36, 0.20), (1.5, 0.38, 0.25))
 SURE = 0.42
-STOP_BAR = 0.22
+STOP_BAR = 0.28
 STOP_S = 0.9
-AGAIN_BAR = 0.26
 AGAIN_S = 6.0
 
 
@@ -306,7 +305,7 @@ class Watch:
         less of a voice than anything else he says, and one said again is judged together with the first."""
         if self.wary or not self._bare(answer) or self.quiet * STEP_S < PAUSE_S or self.spoken > self.covered:
             return None
-        if answer.score < STOP_BAR and (answer.both is None or answer.both < AGAIN_BAR):
+        if max(answer.score, answer.both or 0.0) < STOP_BAR:
             return None
         self.why = words.STOP
         return CUT
