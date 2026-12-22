@@ -466,7 +466,7 @@ class Window:
                 if whole:
                     height = min(await page.evaluate("document.documentElement.scrollHeight"), WHOLE_PIXELS)
                     clip = {"full_page": True, "clip": {"x": 0, "y": 0, "width": SIZE["width"], "height": max(height, 1)}}
-                return await self.vault.picture(page, lambda covers: page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks + covers, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip))
+                return await self.vault.picture(page, lambda covers, style: page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks + covers, style=style, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip))
         except Slow:
             raise Trouble("slow") from None
         except vault.Refused as refused:
