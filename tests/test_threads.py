@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, route, server, standby, threads
+from hub import brains, context, db, devices, duty, route, server, standby, threads
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -34,7 +34,7 @@ class Case(unittest.TestCase):
         db.init(str(self.folder / "diablo.db"))
         context._events.clear()
         context._answered.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         patch = mock.patch.object(context, "STATE", self.folder / "context.json")
         patch.start()
         self.addCleanup(patch.stop)
@@ -149,8 +149,8 @@ class TestPick(Case):
         db.set_setting("threads.enabled", "off")
         self.assertEqual(self.pick("export the TTML lyrics").source, "off")
         db.set_setting("threads.enabled", "on")
-        standby._state = {"state": "mirror"}
-        with mock.patch.object(standby, "is_standby", return_value=True):
+        duty.now = standby._state = {"state": "mirror"}
+        with mock.patch.object(duty, "is_standby", return_value=True):
             self.assertEqual(self.pick("export the TTML lyrics").source, "off")
 
     def test_index_is_capped_with_older_matches_added(self):
@@ -205,7 +205,7 @@ class TestAssemble(Case):
     def test_minimal_turns_get_only_the_state(self):
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
         result = threads.Pick(relevant=[self.lights], attach=[self.lights], minimal=True, source="jev")
-        text = threads.assemble(result, said="lights on", lamps_line="Room now: desk lamp off.")
+        text = threads.assemble(result, said="lights on", room="Room now: desk lamp off.")
         self.assertIn("Room now", text)
         self.assertNotIn("Off, sir", text)
 
@@ -496,7 +496,7 @@ class TestApi(Case):
         self.config = {"hub_token": TOKEN}
         for patch in (mock.patch.object(server, "get_config", side_effect=lambda: self.config),
                       mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-                      mock.patch.object(standby, "get_config", side_effect=lambda: self.config)):
+                      mock.patch.object(duty, "get_config", side_effect=lambda: self.config)):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)

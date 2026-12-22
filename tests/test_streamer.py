@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, events, lockguard, proactive, server, streamer
+from hub import db, deskbox, devices, events, lockguard, proactive, server, streamer
 from voice import onair
 
 VOICE = devices.KINDS["voice"]
@@ -238,9 +238,9 @@ class TestLive(Case):
         self.assertEqual(streamer.line(""), "")
 
     def test_the_hub_says_nothing_unasked(self):
-        self.assertTrue(proactive.desk_call(["tell", "You have mail from Alex Example"])["why"])
-        with mock.patch("hub.desktop.desktop_run") as run:
-            proactive.desk_call(["say", "x"])
+        self.assertTrue(deskbox.call(["tell", "You have mail from Alex Example"])["why"])
+        with mock.patch("hub.deskbox.run") as run:
+            deskbox.call(["say", "x"])
             run.assert_not_called()
 
     def test_proactive_counts_it(self):

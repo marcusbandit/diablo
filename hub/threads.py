@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, standby, watchlist
+from . import claudeauth, context, db, events, history as kept, models, owner, parts, personas, settings, duty, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ def _num(key, default):
 
 
 def enabled():
-    return _on("threads.enabled") and not standby.is_standby()
+    return _on("threads.enabled") and not duty.is_standby()
 
 
 def model():
@@ -509,7 +509,7 @@ def publish(changes=None):
     events.publish(event)
 
 
-def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=None, recent_ids=None, persona=None,
+def assemble(result, said=None, room="", held=None, now=None, max_chars=None, recent_ids=None, persona=None,
              seen=(), given=None):
     """The retrieved context for one turn, or None when there is nothing to say.
 
@@ -523,8 +523,8 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("threads.context_chars", CONTEXT_CHARS))
     state = []
-    if lamps_line:
-        state.append(lamps_line)
+    if room:
+        state.append(room)
     try:
         watches = watchlist.rows("open", "asking", "held")
     except Exception:
@@ -613,7 +613,7 @@ def recall(text, limit=4, persona=None):
                 lines.append(f"- fact: {clip(fact['text'], 160)}")
     for key in keys[:1]:
         try:
-            found = brain.search(key, limit=2)
+            found = parts.ask("notes", key, 2)
         except Exception:
             found = ""
         for line in str(found or "").splitlines()[:2]:

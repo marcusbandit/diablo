@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, charter, db, intro, japanese, lockguard, mcp_server, personas, tools
+from hub import agent, charter, coach, db, intro, japanese, lockguard, mcp_server, personas, tools
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -213,7 +213,7 @@ class TestIntro(unittest.TestCase):
         self.assertEqual(japanese.note("order Japanese food", Store().get, Store().put, Dice(0.99), NOW, green=GREEN), "")
 
     def test_a_broken_level_never_breaks_the_intro(self):
-        with mock.patch.object(intro.coach, "green_words", side_effect=RuntimeError("x")):
+        with mock.patch.object(coach, "green_words", side_effect=RuntimeError("x")):
             self.assertEqual(intro.greened("Sure, adding it now.", "add it", Dice(0.0)), "Sure, adding it now.")
 
 

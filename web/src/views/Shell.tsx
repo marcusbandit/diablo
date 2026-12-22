@@ -10,6 +10,7 @@ import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
 import { ArtifactAlone, BesideChat } from "./artifacts/Host";
+import { Room as Artifacts } from "./artifacts/Room";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
@@ -178,6 +179,8 @@ export function Shell() {
                     ? "Introduction"
                     : route.view === "search"
                       ? "Search"
+                    : route.view === "artifacts"
+                      ? "Artifacts"
                     : section?.name ?? "Diablo";
 
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
@@ -188,6 +191,7 @@ export function Shell() {
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "schedules") main = <Schedules />;
   else if (route.view === "memory") main = <Memory />;
+  else if (route.view === "artifacts") main = <Artifacts route={route} />;
   else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
@@ -302,6 +306,14 @@ export function Shell() {
               <span className="nav-label">Memory</span>
             </a>
           </li>
+          {parts.includes("artifacts") ? (
+            <li>
+              <a href={routeHash({ view: "artifacts" })} className={`nav-link ${route.view === "artifacts" ? "on" : ""}`} title="Artifacts">
+                <Icon name="artifacts" size={16} />
+                <span className="nav-label">Artifacts</span>
+              </a>
+            </li>
+          ) : null}
           {parts.includes("practice") ? (
             <li>
               <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
@@ -373,7 +385,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">
-        <BesideChat place={routeHash(route)} section={openId ?? MAIN}>{main}</BesideChat>
+        <BesideChat place={routeHash(route)} section={openId ?? MAIN} chat={openId !== null}>{main}</BesideChat>
       </main>
       <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
       <PaletteHost context={palette} />

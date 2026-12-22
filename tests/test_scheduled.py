@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, server, settings
+from hub import brains, db, devices, mailbox, mailcodes, parcels, server, settings
 from hub.parts.reminders import schedules
 from hub.modules import mail, reminders
 
@@ -29,8 +29,9 @@ class Case(unittest.TestCase):
         env = mock.patch.dict("os.environ", {"DIABLO_MAIL_DB": str(root / "mail.db"), "DIABLO_MAIL": "0"})
         env.start()
         self.addCleanup(env.stop)
-        mailbox.reset_for_tests()
-        self.addCleanup(mailbox.reset_for_tests)
+        for module in (mailbox, mailcodes, parcels):
+            module.reset_for_tests()
+            self.addCleanup(module.reset_for_tests)
         self.sent = []
         self.checks = []
         for name, fake in (("send", lambda account, raw: self.sent.append((account, raw))),

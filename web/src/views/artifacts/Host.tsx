@@ -46,7 +46,7 @@ function cover(pane: Element, until: Element | null): () => void {
 }
 
 /** The room he is in, and beside it the artifact that is open. Going to another room closes it. */
-export function BesideChat({ place, section, children }: { place: string; section: string; children: ReactNode }) {
+export function BesideChat({ place, section, chat, children }: { place: string; section: string; chat: boolean; children: ReactNode }) {
   const open = useOpenArtifact();
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(readWidth);
@@ -77,6 +77,17 @@ export function BesideChat({ place, section, children }: { place: string; sectio
       if (back instanceof HTMLElement && back.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus({ preventScroll: true });
     };
   }, [isOpen]);
+
+  // Where the viewer covers the room, the browser's back closes it and stays in the room.
+  useEffect(() => {
+    if (!isOpen || beside) return;
+    window.history.pushState({ artifact: true }, "");
+    window.addEventListener("popstate", closeArtifact);
+    return () => {
+      window.removeEventListener("popstate", closeArtifact);
+      if (window.history.state?.artifact) window.history.back();
+    };
+  }, [isOpen, beside]);
 
   const leave = useCallback(() => {
     if (full) setFull(false);
@@ -130,7 +141,7 @@ export function BesideChat({ place, section, children }: { place: string; sectio
             onKeyDown={onKey}
           />
           <aside className={`artpane ${full ? "full" : ""}`} aria-label={W.viewer} ref={pane} tabIndex={-1}>
-            <Viewer key={open.id} id={open.id} version={open.version} ask={open} section={section} full={full} onFull={() => setFull((f) => !f)} onEscape={leave} onClose={closeArtifact} />
+            <Viewer key={open.id} id={open.id} version={open.version} ask={open} section={section} chat={chat} full={full} onFull={() => setFull((f) => !f)} onEscape={leave} onClose={closeArtifact} />
           </aside>
         </>
       ) : null}

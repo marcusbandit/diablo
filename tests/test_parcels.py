@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, events, lockguard, mailack, mailbox, parcels, settings
+from hub import brains, duty, events, lockguard, mailack, mailbox, parcels, settings
 from hub.modules import mail as mail_module
 from hub.modules import parcels as parcel_module
 from tests.test_mailbox import MailCase, passing
@@ -283,7 +283,7 @@ class TestVoiceAndDesk(ParcelCase):
         self.assertTrue(parcels.note_for_turn(self.now)[0])
 
     def test_the_turn_note_carries_mail_and_parcels_and_hands_each_back_to_its_store(self):
-        standby = mock.patch.object(brains.standby, "is_standby", return_value=False)
+        standby = mock.patch.object(duty, "is_standby", return_value=False)
         standby.start()
         self.addCleanup(standby.stop)
         text, ids = brains.mail_note("main", False, lockguard.Guard())

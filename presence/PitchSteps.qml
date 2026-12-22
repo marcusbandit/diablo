@@ -1,6 +1,6 @@
 import QtQuick
 
-// The pitch accent of a Japanese line (hub/pitch.py) as a staircase: every kana stands on its own step,
+// The pitch accent of a Japanese line (hub/parts/practice/pitch.py) as a staircase: every kana stands on its own step,
 // high or low, and a line joins the steps. A short step down after the last kana says the voice falls
 // there once something follows. Phrases stand apart, and wrap when they do not fit.
 Flow {

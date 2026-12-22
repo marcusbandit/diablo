@@ -25,13 +25,14 @@ def test_where_reports_down_and_up_machines(monkeypatch):
 
 
 def test_wake_queues_the_order(monkeypatch):
-    from hub import mcp_server
+    from hub import settings, t3link
+    from hub.parts.wake import waking
     store = {}
-    monkeypatch.setattr(mcp_server.settings, "get", lambda key: store.get(key, ""))
-    monkeypatch.setattr(mcp_server.settings, "set_setting", lambda key, value: store.__setitem__(key, value))
-    monkeypatch.setattr(mcp_server.t3link, "is_up", lambda env, fresh=False: False)
-    monkeypatch.setattr(mcp_server, "send_wake", lambda: True)
-    reply = mcp_server.wake({"then": "fix the crash in banditshell with opus"})
+    monkeypatch.setattr(settings, "get", lambda key: store.get(key, ""))
+    monkeypatch.setattr(settings, "set_setting", lambda key, value: store.__setitem__(key, value))
+    monkeypatch.setattr(t3link, "is_up", lambda env, fresh=False: False)
+    monkeypatch.setattr(waking, "send_wake", lambda: True)
+    reply = waking.wake({"then": "fix the crash in banditshell with opus"})
     assert "wake packet sent" in reply
     assert json.loads(store["wake.pending"])[0]["then"] == "fix the crash in banditshell with opus"
-    assert "say what" in mcp_server.wake({})
+    assert "say what" in waking.wake({})

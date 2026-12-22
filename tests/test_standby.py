@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, sections, server, standby
+from hub import brains, db, devices, duty, sections, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -29,11 +29,11 @@ class Case(unittest.TestCase):
         db.init(self.path)
         db.set_setting("brain.backend", "api")
         self.config = {"hub_token": TOKEN}
-        for module in (server, standby, devices):
+        for module in (server, standby, duty, devices):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: self.config)
             patch.start()
             self.addCleanup(patch.stop)
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         standby._probe.update(fails=0, oks=0, last_ok=None)
         self.client = TestClient(server.app)
 
@@ -136,7 +136,7 @@ class TestGate(Case):
         self.assertEqual(self.client.get("/v1/standby/status").json()["state"], "mirror")
 
     def test_active_takes_phone_writes_only(self):
-        standby._state = {"state": "active"}
+        duty.now = standby._state = {"state": "active"}
         health = self.client.get("/v1/health").json()
         self.assertEqual((health["ok"], health["role"]), (True, "standby"))
         self.assertIn(health["stt"], ("", "local", "cloud"))
@@ -147,7 +147,7 @@ class TestGate(Case):
 
     def test_an_unanswered_message_from_the_pi_does_not_block_the_resend(self):
         db.add_message("phone", "user", "hi", {"section": "diablo", "client_id": "a"})
-        standby._state = {"state": "active", "first_message": 2_000_000, "first_fact": 1}
+        duty.now = standby._state = {"state": "active", "first_message": 2_000_000, "first_fact": 1}
         db.start_messages_at(2_000_000)
         with mock.patch.object(server.brains, "ask", new=mock.AsyncMock(return_value=brains.Turn(backend="api", text="Hello."))):
             response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "hi", "source": "phone", "client_id": "a"})
@@ -156,7 +156,7 @@ class TestGate(Case):
         self.assertEqual([m["id"] for m in db.get_messages(10)], [2_000_000, 2_000_001])
 
     def test_a_standby_refuses_replays(self):
-        standby._state = {"state": "active"}
+        duty.now = standby._state = {"state": "active"}
         self.assertEqual(self.client.post("/v1/standby/replay", headers=HEADERS, json={"host": "n"}).status_code, 503)
 
 
@@ -214,13 +214,13 @@ class TestFailover(Case):
     def test_a_full_outage_and_handover(self):
         self.step(1000)
         self.assertEqual([m["text"] for m in db.get_messages(10)], ["from the pi"])
-        self.assertEqual(standby.state(), "mirror")
+        self.assertEqual(duty.state(), "mirror")
         self.pi.up = False
         for i in range(standby.FAIL_AFTER - 1):
             self.step(1010 + i)
-            self.assertEqual(standby.state(), "mirror")
+            self.assertEqual(duty.state(), "mirror")
         self.step(1100)
-        self.assertEqual(standby.state(), "active")
+        self.assertEqual(duty.state(), "active")
         self.assertEqual(db.get_setting("brain.session.claude.main"), "")
         self.assertIn("standby hub", db.get_setting("handover.main"))
         self.assertIn("from the pi", db.get_setting("handover.main"))
@@ -230,9 +230,9 @@ class TestFailover(Case):
         self.assertEqual(saved["first_message"], 2_000_000)
         self.pi.up = True
         self.step(1200)
-        self.assertEqual(standby.state(), "active")
+        self.assertEqual(duty.state(), "active")
         self.step(1210)
-        self.assertEqual(standby.state(), "mirror")
+        self.assertEqual(duty.state(), "mirror")
         self.assertEqual(len(self.pi.replays), 1)
         self.assertEqual([m["text"] for m in self.pi.replays[0]["messages"]], ["while down"])
         self.assertEqual(self.pi.replays[0]["messages"][0]["id"], 2_000_000)
@@ -243,7 +243,7 @@ class TestFailover(Case):
         self.pi.up = False
         for i in range(standby.FAIL_AFTER + 2):
             self.step(1000 + i)
-        self.assertEqual(standby.state(), "mirror")
+        self.assertEqual(duty.state(), "mirror")
 
     def test_a_short_streamed_snapshot_cleans_up_the_incoming_file(self):
         def short_handle(request):
@@ -275,10 +275,10 @@ class TestFailover(Case):
         self.step(1100)
         with self.assertRaises(httpx.HTTPStatusError):
             self.step(1110)
-        self.assertEqual(standby.state(), "draining")
+        self.assertEqual(duty.state(), "draining")
         self.pi.handle = original
         self.step(1120)
-        self.assertEqual(standby.state(), "mirror")
+        self.assertEqual(duty.state(), "mirror")
         self.assertEqual([m["text"] for m in self.pi.replays[0]["messages"]], ["queued"])
 
 

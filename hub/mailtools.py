@@ -2,7 +2,7 @@
 
 The mail_search, mail_read and mail_send tools of hub/modules/mail.py, built on hub/mailbox.py. The
 claude.ai Gmail connector reaches only one of his accounts, so the hub's sessions leave it out
-(footprint.CONNECTORS_LEFT_OUT), and hook_entry() refuses it when it still shows up, with a pointer here.
+(footprint.CONNECTORS_LEFT_OUT), and lockguard.gmail_entry() refuses it when it still shows up, with a pointer here.
 
 A mail is named by one id, account/box/number, like home/all/45140. The number is its IMAP uid in that
 box only, so an id always comes from a search or from mail_recent.
@@ -19,7 +19,6 @@ because the mail may have gone out before the failure.
 import datetime as dt
 import json
 import re
-import shlex
 import sqlite3
 import subprocess
 import time
@@ -27,11 +26,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import mailbox, questions, standing
 
-CONNECTOR = "mcp__claude_ai_Gmail__"
-POINTER = ("refused: his mail never goes through the claude.ai Gmail connector. Use the mail tools of the diablo server, "
-           "which reach all his accounts through Himalaya: mcp__diablo__mail_search to find mail, mcp__diablo__mail_read "
-           "to read one, mcp__diablo__mail_send to send or answer one. Load them with tool search and carry on with "
-           "them in this same turn.")
 
 BOXES = ("all", "inbox", "sent", "spam", "trash")
 FLAGS = {"all": "all", "sent": "sent", "spam": "junk", "trash": "trash"}
@@ -46,13 +40,16 @@ UNREAD_DAYS = 30
 SEARCH_TIMEOUT = 75
 SEARCH_TRIES = 2
 BODY_CHARS = 20000
+INSTEAD = ("Use the mail tools of the diablo server, "
+           "which reach all his accounts through Himalaya: mcp__diablo__mail_search to find mail, mcp__diablo__mail_read "
+           "to read one, mcp__diablo__mail_send to send or answer one. Load them with tool search and carry on with "
+           "them in this same turn.")
 YES_S = 3600
 
 
-def hook_entry():
-    """The PreToolUse hook that refuses the Gmail connector and names the tools to use instead."""
-    return {"matcher": f"{CONNECTOR}.*",
-            "hooks": [{"type": "command", "command": f"cat >/dev/null; printf '%s\\n' {shlex.quote(POINTER)} >&2; exit 2"}]}
+def instead_of_gmail():
+    """The rest of what a call to the Gmail connector is told."""
+    return INSTEAD
 
 
 def account_named(value):

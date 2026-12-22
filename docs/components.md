@@ -131,15 +131,19 @@ reference, `".file:name"` in the same folder:
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
   for on every one. A route that answers without it goes in a second router, `open_routes`. A
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
+- `writable` are the writes a standby takes over while the main hub is down, as `(method, path)` (`("*", "/v1/kettle/")` for everything below it), and
+  `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
   hub it imports from the core, such as hub/deliver.py to reach the owner. `always=True` starts one
   with the part switched off too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
-  to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
+  to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`, or
+  `parts.ask("<moment>")` when one answer is enough:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
   - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
@@ -148,6 +152,49 @@ reference, `".file:name"` in the same folder:
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
+  - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.
+  - `card question`, `(show)`: the open question a card on his desktop belongs to.
+  - `words said`, `()`: how he says each word he practised.
+  - `pack questions`, `(on, live)`, and `pack picks`, `(on, answer, sure, names)`: what the part has Jev ask about a line, and the packs that follow from it.
+  - `question`, `(question)`: a question was asked, answered or taken back (hub/questions.py).
+  - `action <kind>`, `(question)`: carries out his answer to a question of that kind (hub/deliver.py). It raises
+    `questions.Refused` when it cannot.
+  - `persona asking`, `(question)`: who asked, when the question itself does not say.
+  - `mail fields`, `(fields, address, name)`: the fields and the account of a card that asks his yes to a mail.
+  - `copy out`, `async (text, markup, buttons, objects)`: sends a copy of a message for him somewhere else.
+  - `card out`, `async (question)`: sends one question that waits in a conversation of its own there.
+  - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
+    chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
+  - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
+  - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
+  - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
+  - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.
+  - `touched <tool>`, `(arguments)`, `card <tool>`, `(arguments, result)`, and `drawing <tool>`, `(arguments)`: after a call of
+    that tool, what "it" means in his next line, the card the chat shows, and a drawing for a client that shows them.
+  - `new thread line`, `(text)`: what a line that asks for a new work thread says, or None.
+  - `title in T3`, `(action)`, `machine up`, `(machine)`, and `card held`, `(task, now)`: what the core asks about work in T3.
+  - `restart reasons`, `()`: what a restart of the hub would cut off now.
+  - `reminders ahead`, `()`: the reminders to come.
+  - `notes`, `(words, count)`: his notes that hold these words.
+  - `out of credits`, `()`: a paid voice or model said its money is gone.
+  - `handoff`, `(handoff)`: a line for the brain about work it hands on.
+  - `asked aloud`, `()`, `still to ask`, `(card, now)`, and `only an offer`, `(question)`: what a voice already asked him
+    of what waits on him, whether one is still his to answer, and whether a question is only an offer (hub/needs.py).
+  - `let go`, `(thread_id, now)`, and `thread let go`, `(thread_id, now)`: he let a piece of work rest, for the part that
+    does the work and for the one that asks him about it.
+  - `asking him`, `(now)`, and `reply awaited`, `(now)`: whether something is in front of him that he has yet to answer.
+  - `speaking up`, `()`: how quiet he must have been, and the hours of the night, before the hub says something of its own (hub/deskbox.py).
+  - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/mailbox.py).
+  - `coaching`, `()`, `green words`, `()`, and `practice words`, `()`: whether a lesson is running, the words he has learned, and those he can be asked.
+  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
+  - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
+  - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
+- `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
+  it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
+  it and answers with a `Done`, or with None when the brain should have the line.
+- `offers` name the files other parts may use when this one is there: `offers={"kettle": ".kettle"}`.
+  Another part gets one with `parts.other("kettle", "kettle")`, which is None on a hub without the
+  part, and does with what is left. The core never asks for one; it has the hooks.
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
@@ -187,7 +234,9 @@ What the brain reads about it stands in the folder's `charter.py`:
 - `rooms` are its sections of the app, `Room(id=..., name=..., icon=..., accent=..., brief=...)`, and
   `panels=(Panel("home", "kettle"),)` puts a panel in a room of the core or of another part.
 
-Panels are still written in hub/modules and named in `modules`; #915 moves them into the folder too.
+A panel in the app is a file with `ID`, `TITLE` and `panel(section)` (hub/modules/__init__.py lists what else it may have), declared as
+`modules=(Module("kettle", ".panel", order=300),)`. `order` is its place in the list of panels. With `today=60` its `summary()` also gives the
+Today row a tile, at that place. Most panels are still written in hub/modules; #915 moves them into the folder too.
 Add the part's keys to deploy/local.env.example, so `diablo setup values`
 offers them, and a row to the table above.
 

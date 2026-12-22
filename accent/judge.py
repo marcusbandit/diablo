@@ -1,6 +1,6 @@
 """Compares how a line was said with how it is said in Tokyo, and says what is wrong only when that is sure.
 
-judge() takes a recording and the contour the hub shows for the line (hub/pitch.py). It gives a verdict: right, off, or
+judge() takes a recording and the contour the hub shows for the line (hub/parts/practice/pitch.py). It gives a verdict: right, off, or
 none with the reason. A wrong correction is worse than none, so every doubt ends in none: a recording that is short,
 quiet or noisy, words that do not fit the line, trackers that do not agree, a place of the fall that two readings share.
 What is off is one of a few kinds, all of them measured:

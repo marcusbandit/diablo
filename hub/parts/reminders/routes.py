@@ -1,20 +1,19 @@
-"""The routes for scheduled work (schedules.py, docs/api.md): POST /v1/scheduled, where the reminder service
-hands over what came due, and /v1/schedules, where his apps list, add and change it."""
+"""What is due, for the apps, and the routes for scheduled work (schedules.py, docs/api.md): POST /v1/scheduled, where
+the reminder service hands over what came due, and /v1/schedules, where his apps list, add and change it."""
 
 import asyncio
+import time
 from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ... import deliver as delivery
-from ... import questions
-from ...web import require_token
+from ...modules import reminders
 from . import cards, schedules
+from ... import deliver as delivery, questions
+from ...web import require_token
 
-
-router = APIRouter(dependencies=[Depends(require_token)])
-
+router = APIRouter()
 
 Number = Annotated[int, Field(ge=1, le=2 ** 63 - 1)]
 
@@ -58,6 +57,15 @@ async def _told(call, *args, **kwargs):
         return await asyncio.to_thread(call, *args, **kwargs)
     except schedules.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
+
+
+@router.get("/v1/reminders")
+def list_reminders():
+    rows = reminders.upcoming()
+    if rows is None:
+        raise HTTPException(status_code=503, detail="the reminder service did not answer")
+    keep = ("id", "text", "kind", "repeats", "next_local", "next_due_utc")
+    return {"reminders": [{k: row.get(k) for k in keep} for row in rows], "now": time.time()}
 
 
 @router.post("/v1/scheduled")

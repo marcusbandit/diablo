@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, route, server, standby, tools
+from hub import brains, context, db, devices, duty, route, server, standby, tools
+from hub.parts.hue import quick as lights
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -37,7 +38,7 @@ class Case(unittest.TestCase):
         patches = [
             mock.patch.object(server, "get_config", side_effect=lambda: self.config),
             mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-            mock.patch.object(standby, "get_config", side_effect=lambda: self.config),
+            mock.patch.object(duty, "get_config", side_effect=lambda: self.config),
             mock.patch.object(context, "STATE", folder / "context.json"),
             mock.patch.object(brains, "STATE", folder),
             mock.patch.object(route, "LOG", folder / "route.jsonl"),
@@ -49,7 +50,7 @@ class Case(unittest.TestCase):
         self.addCleanup(brains._sessions.clear)
         context._events.clear()
         context._answered.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.client = TestClient(server.app)
         self.lamps = [dict(lamp) for lamp in LAMPS_ON]
         self.sent = []
@@ -68,9 +69,9 @@ class Case(unittest.TestCase):
             return brains.Turn(backend="claude", text="Which way, sir?")
 
         with mock.patch.object(brains, "jev_answer", return_value=jev), \
-                mock.patch.object(brains, "lamps_now", side_effect=lambda *a: [dict(l) for l in self.lamps]), \
-                mock.patch.object(brains.hue, "hue_light", side_effect=self.hue_light), \
-                mock.patch.object(brains.hue, "lamp_states", side_effect=lambda: [dict(l) for l in self.lamps]), \
+                mock.patch.object(lights, "lamps_now", side_effect=lambda *a: [dict(l) for l in self.lamps]), \
+                mock.patch.object(lights.hue, "hue_light", side_effect=self.hue_light), \
+                mock.patch.object(lights.hue, "lamp_states", side_effect=lambda: [dict(l) for l in self.lamps]), \
                 mock.patch.object(brains, "run_claude", side_effect=claude):
             response = self.client.post("/v1/chat", headers=HEADERS, json={
                 "text": text, "source": source, "client_id": client_id or f"c-{time.monotonic_ns()}"})
@@ -117,7 +118,7 @@ class TestThenTheLights(Case):
             return brains.Turn(backend="claude", text="Dimmed, sir.", steps=["hue_light: on all 25%"], touched="all")
 
         with mock.patch.object(brains, "jev_answer", return_value=None), \
-                mock.patch.object(brains, "lamps_now", return_value=[]), \
+                mock.patch.object(lights, "lamps_now", return_value=[]), \
                 mock.patch.object(brains, "run_claude", side_effect=claude):
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "dim them", "source": "voice", "client_id": "x"})
         reply = db.get_messages(1)[0]
@@ -218,22 +219,22 @@ class TestRecap(Case):
 class TestDimMeansDim(unittest.TestCase):
     def setUp(self):
         self.calls = []
-        patch = mock.patch.object(brains.hue, "hue_light", side_effect=lambda *a, **k: self.calls.append((a, k)) or "ok")
+        patch = mock.patch.object(lights.hue, "hue_light", side_effect=lambda *a, **k: self.calls.append((a, k)) or "ok")
         patch.start()
         self.addCleanup(patch.stop)
 
     def test_dim_with_everything_off_turns_them_on_low(self):
         lamps = [dict(lamp, on=False) for lamp in LAMPS_ON]
-        result, did = brains.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
+        result, did = lights.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
         self.assertEqual(self.calls, [(("on", lamp["id"]), {"verify": False, "brightness": 25}) for lamp in LAMPS_ON])
         self.assertEqual(did, "turned all lights on dimmed to 25%")
 
     def test_dim_a_lot_from_off_is_lower(self):
-        brains.apply_light({"action": "dim", "amount": "large"}, "left", [dict(LAMPS_ON[0], on=False)])
+        lights.apply_light({"action": "dim", "amount": "large"}, "left", [dict(LAMPS_ON[0], on=False)])
         self.assertEqual(self.calls, [(("on", "left"), {"verify": False, "brightness": 15})])
 
     def test_dim_lowers_a_lit_lamp_and_never_switches_it_off(self):
-        brains.apply_light({"action": "dim", "amount": "large"}, "left", [dict(LAMPS_ON[0], bri=25)])
+        lights.apply_light({"action": "dim", "amount": "large"}, "left", [dict(LAMPS_ON[0], bri=25)])
         self.assertEqual(self.calls, [(("on", "left"), {"verify": False, "brightness": 1})])
 
     def test_the_router_reads_dim_as_a_light_change(self):

@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room, Uses
+from ...part import Loop, Module, Pack, Part, Room, Uses
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -6,7 +6,7 @@ PART = Part(
     id="meals",
     title="Meals",
     order=290,
-    modules=("meals",),
+    modules=(Module("meals", "...modules.meals", order=30),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     hooks={"packs needed": ".packs:needed"},
@@ -35,6 +35,10 @@ PART = Part(
     uses=(Uses("meals.photos", "Meal photos", "meals.photo_model", "meals.photo_effort", beside="phone"),),
     used=("meals",),
     settings=SETTINGS,
+    offers={
+        "meals": "...modules.meals", "goals": "...modules.goals", "deficit": "...modules.deficit", "mealsync": "...modules.mealsync",
+    },
     tables=".store:TABLES",
+    routes=".routes:router",
     keys=("meals",),
 )

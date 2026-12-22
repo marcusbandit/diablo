@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import agent, artifacts, brains, db, devices, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer, tools, web
+from hub import agent, artifacts, brains, db, devices, duty, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer, tools, web
 from hub.parts.artifacts import tool
 
 TOKEN = "test-token"
@@ -31,11 +31,11 @@ class Case(unittest.TestCase):
         self.path = str(Path(self.tmp.name) / "diablo.db")
         db.init(self.path)
         self.config = {"hub_token": TOKEN}
-        for module in (server, standby, devices, mcp_server, tool):
+        for module in (server, standby, duty, devices, mcp_server, tool):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: self.config)
             patch.start()
             self.addCleanup(patch.stop)
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.client = TestClient(server.app)
         self.said = []
         patch = mock.patch.object(events, "publish", side_effect=self.said.append)
@@ -157,6 +157,24 @@ class TestListing(Case):
         self.assertEqual([row["title"] for row in artifacts.listing()], ["New", "Old"])
         artifacts.change(old["id"], pinned=True, now=5.0)
         self.assertEqual([row["title"] for row in artifacts.listing()], ["Old", "New"])
+
+    def test_a_mark_moves_none_and_a_new_version_does(self):
+        old, new = self.make("Old", now=10.0), self.make("New", now=20.0)
+        artifacts.change(old["id"], pinned=True, now=30.0)
+        artifacts.change(old["id"], pinned=False, title="Older", now=40.0)
+        self.assertEqual([(row["title"], row["written"]) for row in artifacts.listing()], [("New", 20.0), ("Older", 10.0)])
+        artifacts.update(old["id"], 1, content="again", now=50.0)
+        self.assertEqual([row["written"] for row in artifacts.listing()], [50.0, 20.0])
+        for one, at in ((old, 70.0), (new, 60.0)):
+            artifacts.change(one["id"], deleted=True, now=at)
+        self.assertEqual([row["title"] for row in artifacts.listing(deleted=True)], ["Older", "New"])
+
+    def test_one_kind_and_a_limit_that_says_so(self):
+        for n in range(3):
+            self.make(f"Page {n}", kind="markdown", now=10.0 + n)
+        self.make("Code", kind="code", now=5.0)
+        self.assertEqual([row["title"] for row in artifacts.listing(kind="code")], ["Code"])
+        self.assertEqual([row["title"] for row in artifacts.listing(limit=2)], ["Page 2", "Page 1"])
 
     def test_every_word_must_be_in_the_title_or_the_newest_content(self):
         made = self.make("Læseliste", "Bøger om havet, 100%")
@@ -305,6 +323,8 @@ class TestRoutes(Case):
     def test_reading_listing_and_changing(self):
         made = self.make()
         rows = self.client.get("/v1/artifacts?q=socks", headers=HEADERS).json()["artifacts"]
+        self.make("Another", now=1.0)
+        self.assertEqual([self.client.get(f"/v1/artifacts?limit={n}", headers=HEADERS).json()["more"] for n in (1, 2)], [True, False])
         self.assertEqual([row["id"] for row in rows], [made["id"]])
         done = self.client.patch(f"/v1/artifacts/{made['id']}", headers=HEADERS, json={"title": "Bag", "pinned": True})
         self.assertEqual((done.json()["title"], done.json()["pinned"]), ("Bag", True))
@@ -431,14 +451,14 @@ class TestStandby(Case):
         self.config = {"hub_token": TOKEN, "standby": {"primary": "http://pi.test:8755"}}
         made = self.make()
         self.assertEqual(self.client.patch(f"/v1/artifacts/{made['id']}", headers=HEADERS, json={"pinned": True}).status_code, 503)
-        standby._state = {"state": "active"}
+        duty.now = standby._state = {"state": "active"}
         self.assertEqual(self.client.patch(f"/v1/artifacts/{made['id']}", headers=HEADERS, json={"pinned": True}).status_code, 200)
 
 
 class TestHandover(Case):
     def drained(self, status, answer):
         self.config = {"hub_token": TOKEN, "standby": {"primary": "http://pi.test:8755"}}
-        standby._state = {"state": "active", "first_message": 1, "first_fact": 1, "active_since": 50.0}
+        duty.now = standby._state = {"state": "active", "first_message": 1, "first_fact": 1, "active_since": 50.0}
         made = self.make(now=60.0)
         db.add_message("phone", "assistant", "Here.", {"section": "diablo", "objects": [artifacts.block(made)]})
         sent, pulled = [], []

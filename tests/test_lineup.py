@@ -13,7 +13,7 @@ from fastapi import HTTPException
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hub import brains, busy, db, events, lineup, liveturns, personas, questions, server, settings
+from hub import brains, busy, db, duty, events, lineup, liveturns, personas, questions, server, settings
 from test_followup import Case, FakeClaude
 from test_typed_stream import ASK, Stream
 
@@ -590,8 +590,8 @@ class TestRoutes(Lane):
 
     def test_a_standby_lists_no_lines_it_will_never_run(self):
         self.call("POST", "/v1/queue", {"text": "a", "client_id": "a"})
-        with mock.patch.object(lineup, "elsewhere", return_value=True), mock.patch.object(server.standby, "is_standby", return_value=True), \
-                mock.patch.dict(server.standby._state, state="active"):
+        with mock.patch.object(lineup, "elsewhere", return_value=True), mock.patch.object(duty, "is_standby", return_value=True), \
+                mock.patch.dict(duty.now, state="active"):
             self.assertEqual(self.call("GET", "/v1/queue").json()["lines"], [])
 
     def test_now_goes_through_the_real_chat_turn(self):

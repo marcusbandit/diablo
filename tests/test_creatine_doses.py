@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, creatine, creatinefill, db, mailbox, settings
+from hub import checkins, creatine, creatinefill, db, mailbox, settings, think
 from hub.modules import meals
 from hub.parts.meals import store as mealstore
 
@@ -30,7 +30,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         settings.set_setting(creatine.DENSITY_KEY, "")
-        patched = mock.patch.object(mailbox, "think", return_value=guess())
+        patched = mock.patch.object(think, "ask", return_value=guess())
         self.thought = patched.start()
         self.addCleanup(patched.stop)
 

@@ -13,7 +13,7 @@ from unittest import mock
 import httpx
 
 from hub import brains, db, devices, events, lockguard, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
-from hub.parts.t3 import store as t3store, watching
+from hub.parts.t3 import cards, store as t3store, watching
 
 REPO = "example/app"
 HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/example/diablo"}}
@@ -124,9 +124,9 @@ class Case(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        tasks._kinds.clear()
-        tasks._unreadable.clear()
-        tasks._asks.clear()
+        cards._kinds.clear()
+        cards._unreadable.clear()
+        cards._asks.clear()
         self.world = World()
         self.ask = mock.AsyncMock(return_value=brains.Turn(text="One line."))
         clock = mock.Mock(wraps=time)
@@ -138,7 +138,7 @@ class Case(unittest.TestCase):
             mock.patch.object(pulls, "fetch_checks", side_effect=lambda *a: self.world.fetch_checks(*a)),
             mock.patch.object(events, "publish"),
             mock.patch.object(watch.brains, "ask", self.ask),
-            *(mock.patch.object(module, "time", clock) for module in (db, t3store, t3settle, tasks, watch)),
+            *(mock.patch.object(module, "time", clock) for module in (db, t3store, t3settle, tasks, cards, watch)),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -796,7 +796,7 @@ class TestHeld(Case):
 
     def test_a_late_read_of_the_thread_leaves_the_question_up(self):
         stale = dict(t3store.get_watch("mcp:a"), state="open")
-        tasks.observe(stale, self.world.call("box-a", "t3_thread_read", {"threadId": "mcp:a"}))
+        cards.observe(stale, self.world.call("box-a", "t3_thread_read", {"threadId": "mcp:a"}))
         self.assertEqual(self.card()["state"], "waiting")
 
     def test_turned_off_the_card_closes(self):

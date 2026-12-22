@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, desktop, devices, lockguard, mcp_server
+from hub import db, deskbox, devices, lockguard, mcp_server, settings
+from hub.parts.desktop import desktools
 
 NAMES = ("desktop_front", "read_window", "find_on_screen", "act_on_desktop", "computer_audit")
 
@@ -26,7 +27,7 @@ class Case(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         lockguard._cache.update(at=0.0, screen="")
-        patch = mock.patch.object(mcp_server.settings, "get", return_value="")
+        patch = mock.patch.object(settings, "get", return_value="")
         patch.start()
         self.addCleanup(patch.stop)
         patch = mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"})
@@ -42,7 +43,7 @@ class Case(unittest.TestCase):
 
     def call(self, name, arguments=None, **ssh):
         with mock.patch("subprocess.run", side_effect=self.ssh(**ssh)), \
-                mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
+                mock.patch.object(settings, "lock_host", return_value="desk"):
             reply = mcp_server.handle({"method": "tools/call", "params": {"name": name, "arguments": arguments or {}}})
         return reply["content"][0]["text"]
 
@@ -113,15 +114,15 @@ class Calls(Case):
         def broken(argv, **kwargs):
             raise subprocess.TimeoutExpired("ssh", 40)
 
-        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
-            text = mcp_server.hands("desktop_front", {})
+        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(settings, "lock_host", return_value="desk"):
+            text = desktools.hands("desktop_front", {})
         self.assertIn("could not reach desk", json.loads(text)["error"])
 
     def test_the_desktop_repo_and_host_come_from_settings(self):
         with mock.patch.dict(os.environ, {"DIABLO_DESKTOP_REPO": "~/code/diablo"}), \
-                mock.patch.object(mcp_server.settings, "get", side_effect=lambda key: "box.example" if key == "desktop.host" else ""):
+                mock.patch.object(settings, "get", side_effect=lambda key: "box.example" if key == "desktop.host" else ""):
             with mock.patch("subprocess.run", side_effect=self.ssh()):
-                mcp_server.hands("desktop_front", {})
+                desktools.hands("desktop_front", {})
         argv = self.seen[-1][0]
         self.assertEqual(argv[-2], "box.example")
         self.assertTrue(argv[-1].startswith("cd code/diablo && "))
@@ -137,8 +138,8 @@ class Calls(Case):
 
     def test_the_window_verbs_reach_the_desktop_the_same_way(self):
         with mock.patch("subprocess.run", side_effect=self.ssh(stdout="focused zen\n")), \
-                mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
-            self.assertEqual(mcp_server.window_verb("focus", {"target": "zen"}), "focused zen")
+                mock.patch.object(settings, "lock_host", return_value="desk"):
+            self.assertEqual(desktools.window_verb("focus", {"target": "zen"}), "focused zen")
         argv, kwargs = self.seen[-1]
         self.assertEqual(argv[:3] + argv[-2:-1], ["ssh", "-o", "ConnectTimeout=8", "desk"])
         self.assertEqual(argv[-1], "cd Projects/diablo && .venv-voice/bin/python -m voice.window focus zen")
@@ -147,13 +148,13 @@ class Calls(Case):
         def broken(argv, **kwargs):
             raise OSError("no ssh")
 
-        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
-            self.assertEqual(mcp_server.window_verb("stage", {}), "could not reach desk: no ssh")
+        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(settings, "lock_host", return_value="desk"):
+            self.assertEqual(desktools.window_verb("stage", {}), "could not reach desk: no ssh")
 
     def test_the_last_json_line_is_the_answer(self):
-        self.assertEqual(desktop.last_json('warming up\n{"a": 1}\n{"b": 2}\nbye\n'), '{"b": 2}')
-        self.assertEqual(desktop.last_json("no json here\n"), "")
-        self.assertEqual(desktop.last_json(None), "")
+        self.assertEqual(deskbox.last_json('warming up\n{"a": 1}\n{"b": 2}\nbye\n'), '{"b": 2}')
+        self.assertEqual(deskbox.last_json("no json here\n"), "")
+        self.assertEqual(deskbox.last_json(None), "")
 
     def test_a_locked_spoken_turn_refuses_before_ssh(self):
         guard = lockguard.for_turn(devices.KINDS["voice"], look=lambda: "locked")

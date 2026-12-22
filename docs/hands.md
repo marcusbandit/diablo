@@ -177,8 +177,8 @@ so. `front`, `windows` and `ui` only read, so they keep working then.
 
 ## The tools
 
-hub/mcp_server.py runs `./deploy/diablo-hands` in the desktop checkout through
-`desktop_run` in hub/desktop.py, the same helper focus_window, stage_window and point_on_screen
+hub/parts/desktop/desktools.py runs `./deploy/diablo-hands` in the desktop checkout through
+`run` in hub/deskbox.py, the same helper focus_window, stage_window and point_on_screen
 use: over ssh to `desktop.host` (else the lock host), or straight through bash when the hub runs
 on that box. The checkout is `DIABLO_DESKTOP_REPO`, default `Projects/diablo`. The last JSON line
 diablo-hands prints is the tool result.

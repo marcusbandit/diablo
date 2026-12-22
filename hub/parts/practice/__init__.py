@@ -11,7 +11,11 @@ PART = Part(
     ),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    hooks={"packs needed": ".packs:needed", "last heard": ".store:coach_last_line"},
+    hooks={"packs needed": ".packs:needed", "last heard": ".store:coach_last_line", "clip judged": "...practice:heard_him",
+        "coaching": "...coach:coaching",
+        "green words": "...coach:green_words",
+        "practice words": "...practice_aids:words",
+    },
     packs=(
         Pack(
             name="japanese",
@@ -38,5 +42,7 @@ PART = Part(
     doc="docs/learning.md",
     tables=".store:TABLES",
     upgrade=".store:upgrade",
+    routes=".routes:router",
+    writable=(("POST", "/v1/japanese/words"), ("POST", "/v1/japanese/word")),
     keys=("japanese", "practice"),
 )

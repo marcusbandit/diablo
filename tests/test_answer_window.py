@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answering, answerwindow, brains, context, db, devices, intro, personas, route, server, standby
+from hub import answering, answerwindow, brains, context, db, devices, duty, intro, personas, route, server, standby
 from voice import ears, timeline
 
 TOKEN = "test-token"
@@ -185,7 +185,7 @@ class TestBrainQuickPaths(unittest.TestCase):
                 stack.enter_context(mock.patch.object(target, name, **kwargs))
             ask_jev = stack.enter_context(mock.patch.object(brains, "jev_answer", return_value=jev))
             direct = stack.enter_context(mock.patch.object(
-                brains, "run_direct", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
+                brains, "run_quick", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
             turn = asyncio.run(brains._ask("x", text, origin="voice", desktop=DESKTOP, answers=answers, needs=needs))
         return turn, ask_jev, direct
 
@@ -387,12 +387,12 @@ class TestChat(unittest.TestCase):
         folder = Path(self.tmp.name)
         db.init(str(folder / "diablo.db"))
         context._events.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.config = {"hub_token": TOKEN}
         for patch in (mock.patch.object(context, "STATE", folder / "context.json"),
                       mock.patch.object(server, "get_config", side_effect=lambda: self.config),
                       mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-                      mock.patch.object(standby, "get_config", side_effect=lambda: self.config)):
+                      mock.patch.object(duty, "get_config", side_effect=lambda: self.config)):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)

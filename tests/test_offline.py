@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, offline, server, skillbook, standby
+from hub import charter, db, devices, duty, offline, server, skillbook
 
 TOKEN = "test-token"
 
@@ -18,7 +18,7 @@ class Case(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        for module in (server, standby, devices):
+        for module in (server, duty, devices):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: {"hub_token": TOKEN})
             patch.start()
             self.addCleanup(patch.stop)

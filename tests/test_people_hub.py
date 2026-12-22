@@ -4,7 +4,6 @@ and the turn that claims the pictures it showed. Made-up names and made-up pictu
 import base64
 import io
 import json
-import os
 import subprocess
 import sys
 import time
@@ -16,7 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, desktop, devices, files, modules, packs, server, streamer, toolcall, tools, visuals
+from hub import db, deskbox, devices, files, packs, server, streamer, toolcall, tools, visuals
 from hub.modules import people
 
 TOKEN = "test-token"
@@ -45,7 +44,7 @@ def box(tmp_path, monkeypatch):
             raise answer
         return subprocess.CompletedProcess(argv, 0, "progress\n" + json.dumps(answer) + "\n", "")
 
-    monkeypatch.setattr(desktop, "desktop_run", run)
+    monkeypatch.setattr(deskbox, "run", run)
     return state
 
 
@@ -154,7 +153,7 @@ def test_forgetting_a_person_or_a_photo(box):
 
 
 def test_an_unreachable_photo_box_is_said_plainly(box):
-    box["answers"].append(desktop.Unreachable("could not reach photobox: timed out"))
+    box["answers"].append(deskbox.Unreachable("could not reach photobox: timed out"))
     said = toolcall.run("people_list", {})
     assert said.startswith("The people index is out of reach") and "photobox" in said
 

@@ -269,7 +269,7 @@ def sample(before=None, elapsed=None):
 
 def snapshot(now=None):
     """The newest sample with the live lag and the verdict on top."""
-    from . import standby
+    from . import duty
 
     now = time.time() if now is None else now
     with _lock:
@@ -278,7 +278,7 @@ def snapshot(now=None):
     box, hub = dict(taken.get("box") or {}), dict(taken.get("hub") or {})
     lag = lag_ms()
     level, why = judge(box, hub, lag)
-    return {"at": now, "level": level, "why": why, "role": standby.role(),
+    return {"at": now, "level": level, "why": why, "role": duty.role(),
             "up_s": round(now - _state["started"]), "sampled": taken.get("sampled"),
             "lag_ms": lag, "threads": pool, "hub": hub, "box": box}
 

@@ -52,6 +52,8 @@ SAFE_T3 = {
     "task_status", "list_scheduled_tasks", "orchestrator_capabilities",
 }
 
+GMAIL = "mcp__claude_ai_Gmail__"
+
 _cache = {"at": 0.0, "screen": ""}
 _elsewhere = {}
 _cache_lock = threading.Lock()
@@ -390,15 +392,25 @@ def hook_command(conv, root=None, python=None):
     return (f"if {free}; then cat >/dev/null; exit 0; fi; {full} || exit 2")
 
 
+def gmail_entry():
+    """The PreToolUse hook that refuses the Gmail connector and names the tools to use instead, when a part has them."""
+    from . import parts
+
+    said = "refused: his mail never goes through the claude.ai Gmail connector." + "".join(f" {way()}" for way in parts.hooks("instead of Gmail"))
+    return {"matcher": f"{GMAIL}.*",
+            "hooks": [{"type": "command", "command": f"cat >/dev/null; printf '%s\\n' {shlex.quote(said)} >&2; exit 2"}]}
+
+
 def hook_settings(conv):
     """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, with
     the hub's other hooks behind it: guests, the Gmail connector, which is refused whatever the screen says
-    (hub/mailtools.py), and the rules of hub/rules.py. This list is the one place a further hook is added."""
-    from . import character, fullsend, mailtools, rules, streamer
+    (gmail_entry), and the rules of hub/rules.py, then those the parts bring (the moment "tool guards"). This list is
+    the one place a further hook of the core is added."""
+    from . import character, parts, rules, streamer
 
     return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv), streamer.hook_entry(conv), mailtools.hook_entry(),
-                                                *rules.entries(conv), fullsend.hook_entry()]}})
+                                                character.hook_entry(conv), streamer.hook_entry(conv), gmail_entry(),
+                                                *rules.entries(conv), *(guard() for guard in parts.hooks("tool guards"))]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):

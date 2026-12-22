@@ -6,7 +6,7 @@ skill, that any bot should be able to use".
 
 An agent posts an interview (POST /v1/interviews): who it is from, what it is about, the questions,
 and optionally a file on the desktop box to save the answers in and a T3 thread to tell when done.
-The loop (run) waits until he is free at his desk, the way new mail does (mailnews.desk), then hands
+The loop (run) waits until he is free at his desk, the way new mail does (deskbox.free), then hands
 the first question to the ears through voice.quiet say, so the question window opens after it. His
 next line in the main conversation, spoken or typed, is the answer: run_chat hands it to answer()
 before any brain sees it, and the reply says the next question with the window open again. Short
@@ -29,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import settings
+from . import deskbox, parts, settings
 
 log = logging.getLogger(__name__)
 
@@ -343,7 +343,6 @@ def summary(item):
 
 def save_answers(item, call=None):
     """Writes the answers into the caller's file on the desktop box. {"ok", "path" or "why"}."""
-    from . import proactive
 
     target = item.get("save")
     if not target:
@@ -351,7 +350,7 @@ def save_answers(item, call=None):
     payload = {"path": target["path"], "heading": target.get("heading") or f"## Interview: {item['title']}",
                "text": markdown(item)}
     encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
-    return (call or proactive.desk_call)(["save", encoded])
+    return (call or deskbox.call)(["save", encoded])
 
 
 def report(item, saved):
@@ -383,8 +382,9 @@ async def finish(item_id, deliver=None, call_tool=None, desk=None, path=None):
 
 
 async def _finish(item, deliver, call_tool, desk, path):
-    from . import deliver as delivery, t3link
+    from . import deliver as delivery
 
+    t3link = parts.other("t3", "t3link")
     item_id = item["id"]
     saved = await asyncio.to_thread(save_answers, item, desk)
     text = report(item, saved)
@@ -393,7 +393,7 @@ async def _finish(item, deliver, call_tool, desk, path):
     except Exception:
         log.exception("interview %s: could not note it in the app", item_id)
     told = {"app": True, "thread": None}
-    if item.get("notify"):
+    if item.get("notify") and (call_tool or t3link):
         try:
             await asyncio.to_thread(call_tool or t3link.call_tool, item["notify"]["environment"], "t3_thread_send",
                                     {"threadId": item["notify"]["thread_id"], "message": thread_message(item, saved),
@@ -419,8 +419,6 @@ async def _finish(item, deliver, call_tool, desk, path):
 def tick(now=None, path=None, desk=None, say=None):
     """Synchronous, in a worker thread: pauses an unanswered question, expires old interviews, and asks
     the next question when he is free at the desk. (asked line or None, ids to finish)."""
-    from . import mailnews, proactive
-
     now = time.time() if now is None else now
     finished = []
 
@@ -439,11 +437,11 @@ def tick(now=None, path=None, desk=None, say=None):
     item = update(sweep, path)
     if item is None or not enabled():
         return None, finished
-    where, why = (desk or mailnews.desk)(now)
+    where, why = (desk or deskbox.moment)(now)
     if where != "free":
         return None, finished
     line = opening(item)
-    said = (say or (lambda text: proactive.desk_call(["ask", text], persona="diablo")))(line)
+    said = (say or (lambda text: deskbox.call(["ask", text], persona="diablo")))(line)
     if not said.get("ok"):
         log.info("interview %s: not asked: %s", item["id"], said.get("why"))
         return None, finished
@@ -475,3 +473,34 @@ async def run(deliver=None):
         except Exception:
             log.exception("interview look failed")
         await asyncio.sleep(TICK_S)
+
+
+_ends = set()
+
+
+async def turn(text, source, section, client_id=None, found=None):
+    """His answer to a question another agent asked through Diablo: kept with no brain turn, and the
+    reply says the next question. None when no interview waits on him."""
+    from . import db, events, personas
+    from .origin import with_origin
+
+    if found is None:
+        found = await asyncio.to_thread(answer, text)
+    if found is None:
+        return None
+    item = found["interview"]
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": client_id,
+                                                                 "kind": KIND, "interview": item["id"]}))
+    shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
+    reply_id = db.add_message(source, "assistant", shown or "Noted.", {
+        "section": section["id"], "client_id": client_id, "backend": KIND, "kind": KIND, "interview": item["id"]})
+    events.publish({"kind": "turn", "section": section["id"], "source": source, "state": "done", "id": reply_id})
+    out = {"reply": found["reply"], "backend": KIND, "id": reply_id, "section": section["id"],
+           "user_id": user_id, "objects": [], "threads": [], "persona": personas.DIABLO, "interview": item["id"]}
+    if found["say"]:
+        out["say"] = found["say"]
+    if found["done"]:
+        task = asyncio.create_task(finish(item["id"]))
+        _ends.add(task)
+        task.add_done_callback(_ends.discard)
+    return out

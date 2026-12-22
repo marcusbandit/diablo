@@ -1,0 +1,63 @@
+STAGE 1: subject
+[subject]
+  if words == 0  -> smalltalk   # only his name, or a bare picture
+  if reminder:
+    [reminder?]
+      if dev and build and not time  -> dev_system   # changes how reminders work
+      else  -> reminder_schedule   # remind/alarm/todo words
+  if purchase and not (dev and build)  -> purchase   # buy/order/pizza words
+  if mail  -> mail_calendar   # mail/calendar/drive words
+  if home and (not dev or words <= 6)  -> home_control   # lights/music/volume words
+  if dev or code:
+    [dev?]
+      if research and not build  -> research   # investigate a technical topic
+      else  -> dev_system   # code/server/fleet words
+  if research  -> research   # research/compare/investigate words
+  if math or hard_math or arithmetic  -> study_math   # math/study words or arithmetic
+  if info or (question and words <= 12)  -> info_lookup   # weather/time/facts or a short question
+  if followup and words <= 6  -> other   # short follow-up: depends on the conversation
+  if smalltalk and words <= 10  -> smalltalk   # greeting/thanks/chit-chat
+  else  -> other   # no subject keywords
+
+STAGE 2: tier per subject
+  [smalltalk]
+    if images  -> voice   # a picture with a greeting: look at it properly
+    else  -> fast   # chit-chat
+  [home_control]
+    if multi_step or question or words > 14  -> voice   # several device steps or a device question
+    else  -> fast   # single device command
+  [info_lookup]
+    if depth or words > 25  -> standard   # longer explanation
+    if words > 12 or build or dev or multi_step  -> voice   # a lookup with more to it
+    else  -> fast   # quick question
+  [reminder_schedule]
+    if multi_step and words > 25  -> standard   # long multi-part scheduling
+    else  -> voice   # file the reminder
+  [mail_calendar]
+    if build or multi_step or words > 25  -> chat   # draft or sort mail across several steps: opus medium
+    else  -> standard   # mail lookup with the mail tools, calendar and Drive with the connectors
+  [study_math]
+    if arithmetic and words <= 14 and not math and not hard_math  -> voice   # plain arithmetic
+    if hard_math or depth or words > 30  -> chat   # proof/derivation or a long problem: opus medium
+    else  -> standard   # math/study question
+  [dev_system]
+    if build and (multi_step or depth or words > 20)  -> deep   # long build/fix work: opus high
+    if build  -> chat   # build/fix work on the system: opus medium
+    if ops or question  -> voice   # status check or quick ops
+    if words > 25  -> standard   # long technical talk
+    else  -> voice   # short technical remark
+  [research]
+    if depth or multi_step or words > 20  -> deep   # in-depth research: opus high
+    else  -> standard   # research
+  [purchase]
+  -> standard   # an order costs money, asks before paying
+  [other]
+    if followup  -> voice   # follow-up: inherits the last tier when there is one
+    if build and multi_step and words >= 15  -> deep   # long multi-step build request
+    if words > 60  -> standard   # a long message with no clear subject
+    else  -> voice   # no strong signal
+
+DIRECT: no brain turn, each checked after it runs
+  boot    'boot my PC', 'tænd min computer', or jev boot_pc   # wake-on-LAN from the Pi, then tailnet pings
+  hue     jev lights_on, lights_off, dim, brighten, color, warmer, cooler, again, undo   # the bridge read back, one retry
+  desktop jev desktop command on a line from the desk   # the ears read hyprctl, playerctl, wpctl back

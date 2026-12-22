@@ -1,6 +1,7 @@
 import pytest
 
 from hub import context
+from hub.parts.hue import quick as lights
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +32,7 @@ def test_card_stays_small_and_says_how_long_ago():
     for i in range(10):
         context.record("c", "x" * 300, "did " + "y" * 300, device="left", now=1000 + i)
     lamps = [{"id": "left", "name": "desk lamp", "on": True, "bri": 127}, {"id": "up", "name": "ceiling light", "on": False, "bri": 1}]
-    card, labels = context.card(context.recent("c", now=1030), lamps)
+    card, labels = context.card(context.recent("c", now=1030), lights.room_line(lamps))
     assert len(card) <= context.CARD_LIMIT
     assert "desk lamp on 50%" in card and "ceiling light off" in card and "s ago" in card
     assert labels and labels[0] == "e1" and all(label in card for label in labels)
@@ -40,13 +41,13 @@ def test_card_stays_small_and_says_how_long_ago():
 def test_jev_sees_hours_old_events_with_their_age():
     context.record("c", "find the tax document", "used brain_search: tax", now=1000)
     context.record("c", "lights off", "turned all lights off", device="all", now=1000 + 3 * 3600)
-    card, labels = context.card(context.recent("c", now=1000 + 3 * 3600 + 30), None)
+    card, labels = context.card(context.recent("c", now=1000 + 3 * 3600 + 30))
     assert labels == ["e1", "e2"] and "30 s ago" in card and "3 h ago" in card
 
 
 def test_events_past_the_horizon_are_left_out():
     context.record("c", "old thing", "answered", now=1000)
-    card, labels = context.card(context.recent("c", now=1000 + 7 * 3600), None)
+    card, labels = context.card(context.recent("c", now=1000 + 7 * 3600))
     assert labels == [] and "No recent events" in card
 
 
@@ -65,14 +66,13 @@ def test_age_words():
 
 
 def test_dim_leaves_dark_lamps_dark_while_one_is_lit(monkeypatch):
-    from hub import brains
     calls = []
-    monkeypatch.setattr(brains.hue, "hue_light", lambda *a, **k: calls.append((a, k)) or "ok")
+    monkeypatch.setattr(lights.hue, "hue_light", lambda *a, **k: calls.append((a, k)) or "ok")
     lamps = [{"id": "left", "name": "desk lamp", "on": False, "bri": 200}, {"id": "up", "name": "ceiling light", "on": True, "bri": 127}]
-    result, did = brains.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
+    result, did = lights.apply_light({"action": "dim", "amount": "normal"}, "all", lamps)
     assert calls == [(("on", "up"), {"verify": False, "brightness": 25})] and did == "dimmed the ceiling light to 25%"
     calls.clear()
-    result, did = brains.apply_light({"action": "dim", "amount": "small"}, "left", lamps)
+    result, did = lights.apply_light({"action": "dim", "amount": "small"}, "left", lamps)
     assert calls == [(("on", "left"), {"verify": False, "brightness": 35})] and did == "turned the desk lamp on dimmed to 35%"
 
 

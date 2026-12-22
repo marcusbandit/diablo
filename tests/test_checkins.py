@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, checkins, db, devices, events, localenv, personas, proactive, questions, server, settings, standby
+from hub import brains, checkins, clock, db, deskbox, devices, duty, events, localenv, personas, proactive, questions, server, settings
 from hub.modules import meals
 from hub.parts.meals import store as mealstore
 
@@ -270,7 +270,7 @@ class LoopBase(unittest.TestCase):
         settings.set_setting("checkins.meal_gap_h", "4")
         if self.USUAL_IS_NOW:
             patch = mock.patch.object(checkins, "usual_minutes",
-                                      side_effect=lambda cfg, now: (now - meals.day_start(now)) / 60 - 61)
+                                      side_effect=lambda cfg, now: (now - clock.day_start(now)) / 60 - 61)
             patch.start()
             self.addCleanup(patch.stop)
         self.said = []
@@ -288,7 +288,7 @@ class LoopBase(unittest.TestCase):
         self.fullscreen = fullscreen
         loop = loop or checkins.Loop(path=self.state, get=self.github, rng=random.Random(2))
         out = []
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk), \
+        with mock.patch.object(deskbox, "call", side_effect=self.desk), \
                 mock.patch("hub.lockguard.screen", return_value=screen), \
                 mock.patch("hub.selfrestart.ears_view", return_value={"state": "asleep", "age": 3}), \
                 mock.patch("hub.character.guests", return_value=False), \
@@ -502,7 +502,7 @@ class GitHubLoopCase(LoopBase):
 
 class DayRollCase(LoopBase):
     def asked(self, *times):
-        roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
+        roll = dt.datetime(2026, 12, 8, clock.DAY_ROLL_H).timestamp()
         mealstore.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([roll + at for at in times])
         return checkins.meal_asked_at(self.state) - roll
@@ -517,7 +517,7 @@ class DayRollCase(LoopBase):
 class ServerCase(LoopBase):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)

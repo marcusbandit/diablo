@@ -11,7 +11,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import lockguard, mcp_server, pointing, server, tools
+from hub import character, lockguard, mcp_server, pointing, settings, tools
+from hub.parts.desktop import screentools
+from hub.parts.desktop import routes
 from tests.test_hub_api import HEADERS, ApiCase
 
 _spec = importlib.util.spec_from_file_location("presence_busy_marks", Path(__file__).resolve().parent.parent / "presence" / "busy.py")
@@ -231,11 +233,11 @@ class TestTool(unittest.TestCase):
 
     def test_a_call_resolves_and_posts_each_beat(self):
         posted = []
-        with mock.patch.object(mcp_server, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
+        with mock.patch.object(screentools, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch.object(pointing, "ssh_runner", return_value=finder({"Export": [EXPORT]})) as runner, \
-                mock.patch.object(mcp_server.settings, "get", return_value="desk-box"), \
-                mock.patch.object(mcp_server.lockguard, "refusal", return_value=None), \
-                mock.patch.object(mcp_server.character, "refusal", return_value=None):
+                mock.patch.object(settings, "get", return_value="desk-box"), \
+                mock.patch.object(lockguard, "refusal", return_value=None), \
+                mock.patch.object(character, "refusal", return_value=None):
             text = mcp_server.call("point_on_screen", {"beats": [{"say": "Top right.", "marks": [{"kind": "ring", "target": {"text": "Export"}}]}]})
         self.assertEqual(runner.call_args.args[0], "desk-box")
         self.assertEqual(posted[0][0], "/v1/screen/marks")
@@ -243,18 +245,18 @@ class TestTool(unittest.TestCase):
         self.assertIn("1 beat on screen", text)
 
     def test_clear_alone_takes_the_marks_down(self):
-        with mock.patch.object(mcp_server, "screen_post", return_value=None) as post:
-            self.assertEqual(mcp_server.point_on_screen({"clear": True}), "every mark is down")
+        with mock.patch.object(screentools, "screen_post", return_value=None) as post:
+            self.assertEqual(screentools.point_on_screen({"clear": True}), "every mark is down")
         post.assert_called_once_with("/v1/screen/marks", {"clear": True})
 
     def test_nothing_to_point_at_is_said_plainly(self):
-        self.assertIn("nothing to point at", mcp_server.point_on_screen({"beats": [{"marks": [{"kind": "ring"}]}]}))
+        self.assertIn("nothing to point at", screentools.point_on_screen({"beats": [{"marks": [{"kind": "ring"}]}]}))
 
 
 class TestEndpoint(ApiCase):
     def test_a_beat_goes_out_as_a_screen_event(self):
         body = {"show": "s1", "n": 0, "count": 2, "say": "Here.", "marks": [{"kind": "ring", "box": {"x": 1, "y": 2, "w": 3, "h": 4}}]}
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             reply = self.client.post("/v1/screen/marks", headers=HEADERS, json=body)
         self.assertEqual(reply.status_code, 200)
         event = published.call_args.args[0]
@@ -265,14 +267,14 @@ class TestEndpoint(ApiCase):
         body = {"show": "d1", "n": 0, "count": 3, "say": "Here.", "keep": True, "linger": 45,
                 "marks": [{"kind": "node", "text": "Kernel", "shape": "diamond", "box": {"x": 1, "y": 2, "w": 300, "h": 80}},
                           {"kind": "edge", "start": {"x": 1, "y": 2}, "end": {"x": 5, "y": 90}, "text": "trap"}]}
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             self.assertEqual(self.client.post("/v1/screen/marks", headers=HEADERS, json=body).status_code, 200)
         marks = published.call_args.args[0]["marks"]
         self.assertEqual((marks["keep"], marks["linger"]), (True, 45))
         self.assertEqual([m["kind"] for m in marks["marks"]], ["node", "edge"])
 
     def test_clear_and_refusals(self):
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             self.assertEqual(self.client.post("/v1/screen/marks", headers=HEADERS, json={"clear": True}).status_code, 200)
         self.assertEqual(published.call_args.args[0], {"kind": "screen", "marks": {"clear": True}})
         unresolved = {"show": "s1", "n": 0, "marks": [{"kind": "ring", "target": {"text": "Save"}}]}

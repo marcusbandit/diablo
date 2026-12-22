@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from accent import accents, align, judge, sounds, track
-from hub import pitch
+from hub.parts.practice import pitch
 
 CACHE = Path(os.environ.get("DIABLO_ACCENT_EVAL", Path.home() / ".cache/diablo/accent-eval"))
 MODELS = Path(os.environ.get("DIABLO_ACCENT_MODELS", Path.home() / ".local/share/diablo-accent/models"))

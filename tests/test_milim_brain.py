@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, context, db, devices, memory, personas, questions, rolling, route, server, standby, threads
+from hub import agent, brains, charter, context, db, devices, duty, memory, personas, questions, rolling, route, server, standby, threads
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -28,7 +28,7 @@ class Base(unittest.TestCase):
         db.init(str(self.folder / "diablo.db"))
         context._events.clear()
         context._answered.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         patch = mock.patch.object(context, "STATE", self.folder / "context.json")
         patch.start()
         self.addCleanup(patch.stop)
@@ -373,7 +373,7 @@ class TestHistoryApi(Base):
         self.config = {"hub_token": TOKEN}
         for patch in (mock.patch.object(server, "get_config", side_effect=lambda: self.config),
                       mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-                      mock.patch.object(standby, "get_config", side_effect=lambda: self.config)):
+                      mock.patch.object(duty, "get_config", side_effect=lambda: self.config)):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)

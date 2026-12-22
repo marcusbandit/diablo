@@ -490,7 +490,7 @@ than the word the colour is of, that word stands next to it.
 
 **The pitch accent** of the line stands beside it as a staircase, one step for each kana, high or low, with a
 short step down at the end when the voice falls after the last one, as in 犬. Standard Japanese has those two
-heights and no middle one. hub/pitch.py gets them from Open JTalk and its NAIST and UniDic based dictionary
+heights and no middle one. hub/parts/practice/pitch.py gets them from Open JTalk and its NAIST and UniDic based dictionary
 (`pyopenjtalk-plus`, MIT, the dictionary BSD), which joins words into accent phrases by rule. No model guesses
 any of it: a line it does not know, or reads another way than the practice line, has no staircase. The dictionary takes
 170 MB of memory, so it runs in a process of its own for a second or two when new words came in, and the answers stay in
