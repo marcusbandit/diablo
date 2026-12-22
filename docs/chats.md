@@ -8,6 +8,7 @@ with what was said at the desk, and the web app shows it with where it came from
 | Telegram | a bot, long polling | yes |
 | Slack | an app of his own in his own workspace, socket mode | yes |
 | Discord | a bot of his own, the gateway | yes |
+| WhatsApp | a linked device of a number of his | no |
 
 The hub opens every line itself, so nothing of it is open to the outside. Each app is a part of its own that can be left out.
 
