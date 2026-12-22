@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS browser_yes (
     created REAL NOT NULL,
     used REAL
 );
+CREATE TABLE IF NOT EXISTS browser_hands (
+    question TEXT PRIMARY KEY,
+    conv TEXT NOT NULL,
+    site TEXT NOT NULL,
+    why TEXT NOT NULL,
+    at REAL NOT NULL
+);
 """
 KEPT = 200
 GOOD_S = 3600
@@ -71,3 +78,20 @@ def done(limit=20):
     """The steps he said yes to that were taken."""
     with db.read() as conn:
         return [dict(row) for row in conn.execute("SELECT question AS id, used AS at, site, what FROM browser_yes WHERE used IS NOT NULL ORDER BY used DESC LIMIT ?", (limit,))]
+
+
+def hand(question_id, conv, site, why):
+    """He was asked to take a page over."""
+    with db.write() as conn:
+        conn.execute("DELETE FROM browser_hands WHERE conv = ?", (conv,))
+        conn.execute("INSERT INTO browser_hands (question, conv, site, why, at) VALUES (?, ?, ?, ?, ?)", (question_id, conv, site, why, time.time()))
+
+
+def hands(conv=None):
+    with db.read() as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM browser_hands WHERE ? IS NULL OR conv = ? ORDER BY at DESC", (conv, conv))]
+
+
+def handed(question_id):
+    with db.write() as conn:
+        conn.execute("DELETE FROM browser_hands WHERE question = ?", (question_id,))

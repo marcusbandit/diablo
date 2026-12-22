@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./camera";
+export * from "./pictures";
 export * from "./practice";
 export * from "./artifacts";
 export * from "./chats";
@@ -7,6 +8,7 @@ export * from "./browser";
 export * from "./calendars";
 export * from "./connections";
 export * from "./orders";
+export * from "./parts";
 export * from "./schedules";
 export * from "./settings";
 export * from "./skills";

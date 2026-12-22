@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Section } from "@diablo/hub";
+import { bringUp } from "../../lib/desktop";
 import { useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { WORDS } from "../../lib/words";
@@ -58,7 +59,7 @@ export function NotifyHost({ rooms, room, title, open }: { rooms: Section[]; roo
       if (!note) return;
       shown.current.set(a.id, { alert: a, note });
       note.onclick = () => {
-        window.focus();
+        bringUp();
         go.current(a.section, a.id);
         note.close();
       };
