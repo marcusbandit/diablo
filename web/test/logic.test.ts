@@ -378,8 +378,16 @@ describe("the sandbox of an artifact page (web/test/sandbox.py proves it in real
   });
   test("links and frames become harmless, and nothing else changes", () => {
     expect(tame(`<LINK rel=x><link/><iframe src=a></iframe><linked><link-x>a < link &lt;link`)).toBe(
-      `<base rel=x><base/><x-iframe src=a></x-iframe><linked><link-x>a < link &lt;link`,
+      `<base data-tag="link" rel=x><base data-tag="link"/><x-iframe src=a></x-iframe><linked><link-x>a < link &lt;link`,
     );
+    expect(tame(`<p>it's <b title="<link>" onclick='i<frame'>`)).toBe(`<p>it's <b title="&lt;link>" onclick='i&lt;frame'>`);
+    expect(tame(`<script>i<frame</script><script type="x/shader">i<frame</script>`)).toBe(`<script>i<\\u0066rame</script><script type="x/shader">i<\uE000frame</script>`);
+    expect(tame(`<template shadowrootmode=closed><script>x.shadowRootMode</script>`)).toBe(`<template data-shadowrootmode=closed><script>x.\\u0073hadowRootMode</script>`);
+  });
+  test("a drawing may move, but not an address into a link", () => {
+    const moved = (name: string) => stillDoc(`<set attributeName=${name}>`, style).endsWith(`<set data-attributeName=${name}>`);
+    expect(["href", `"href"`, "'xlink:href'", `" HREF "`, "a:href", `"&#104;ref"`, `"h&#x72;ef"`].map(moved)).not.toContain(false);
+    expect(["width", `"stroke-width"`, `'xlink:title' `, `"d"/`].map(moved)).not.toContain(true);
   });
   test("only the frame itself is heard, and only as text", () => {
     const from = (data: unknown, source: unknown = frame) => readFrame({ source, data }, frame);
