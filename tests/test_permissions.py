@@ -77,6 +77,10 @@ class TestPermissions(Case):
         self.put("kettle_log", "never")
         self.assertEqual(self.run_tool("kettle_log", {"action": "list"}), "done")
         self.assertIn("Blocked", self.run_tool("kettle_log", {"action": "clear"}))
+        press = tool("kettle_press", lambda arguments: READ, asks=True)
+        self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_press": press}))
+        self.put("kettle_press", "never")
+        self.assertIn("Blocked", self.run_tool("kettle_press"))
 
     def test_two_choices_at_once_are_both_kept(self):
         names = ["kettle_boil", "kettle_light", "kettle_send", "kettle_buy"]

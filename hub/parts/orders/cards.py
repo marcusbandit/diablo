@@ -8,7 +8,7 @@ own token, which his brain can reach, cannot give it."""
 import uuid
 
 from ... import deliver, happened, outside, personas, questions
-from . import authority, orders, store
+from . import authority, orders, polling, store
 from .orders import Problem
 from .words import CARD, HISTORY, MAY, STEP
 
@@ -29,7 +29,7 @@ def propose(given, number=None, origin="", persona=None):
     draft = orders.draft(given, old)
     may = "; ".join(authority.words(draft["may"]))
     options, trigger = draft["options"], happened.trigger(draft["kind"])
-    fields = [(CARD["field_when"], orders.when_words(draft)), (CARD["field_only_if"], draft["only_if"]), (CARD["field_may"], may),
+    fields = [(CARD["field_when"], orders.when_words(draft)), (CARD["field_inputs"], polling.inputs(draft["look"]) if draft["look"] else ""), (CARD["field_only_if"], draft["only_if"]), (CARD["field_may"], may),
               (CARD["field_cap"], CARD["cap"].format(cap=draft["cap"]) if draft["cap"] > 1 else CARD["once"]),
               (CARD["field_answer"], HISTORY if options["lands"] == "history" else ""), (CARD["field_notify"], CARD["notify"] if options["notify"] else "")]
     for field in fields:

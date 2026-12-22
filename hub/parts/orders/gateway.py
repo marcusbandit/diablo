@@ -81,7 +81,7 @@ def use(run, name, arguments):
     now = store.get(run.order["id"])
     if now is None or now["status"] != store.ACTIVE and not run.manual or not components.on("orders"):
         return TOLD["stopped"]
-    if any(now[part] != run.order[part] for part in ("text", "may", "kind", "filters", "only_if")):
+    if any(now[part] != run.order[part] for part in ("text", "may", "kind", "filters", "only_if", "look")):
         return TOLD["stopped"]
     run.calls += 1
     if run.calls > CALLS_MOST:

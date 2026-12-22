@@ -56,11 +56,12 @@ def blocked(name):
 
 
 def refusal(tool, arguments):
-    """Why a call does not run when he blocked its tool. One that only looks something up still does."""
+    """Why a call does not run when he blocked its tool. One that only looks something up still does, but for a tool that finds out
+    on the way whether it has to ask, such as a click on a page."""
     if not blocked(tool.name):
         return None
     try:
-        looks = callable(tool.does) and tool.does(arguments) == READ
+        looks = callable(tool.does) and not tool.asks and tool.does(arguments) == READ
     except Exception:
         looks = False
     return None if looks else REFUSED.format(tool=tool.name)
