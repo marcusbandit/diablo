@@ -222,7 +222,7 @@ def left():
         "a part imports one it does not need": sum(
             1 for first, second in ties
             if owner(first) and owner(second) and owner(first) != owner(second) and owner(second) not in allowed(owner(first))),
-        "modules in an import cycle": 111sum(len(knot) for knot in knots(found, ties)),
+        "modules in an import cycle": sum(len(knot) for knot in knots(found, ties)),
         "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
         "tool names in the core": held(word(tool) for tool in feature_tools()),
         "setting keys in the core": held(word(key) for key in prefixes),
