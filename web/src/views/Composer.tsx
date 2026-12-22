@@ -1,9 +1,11 @@
 import type { BrainInfo } from "@diablo/hub";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Target } from "../lib/draft";
 import { AttachButton } from "./composer/AttachButton";
 import { FilePills } from "./composer/FilePills";
 import { ModelPill } from "./composer/ModelPill";
 import { SendButton } from "./composer/SendButton";
+import { TargetBar } from "./composer/Target";
 import { useFiles } from "./composer/useFiles";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
 
@@ -17,6 +19,8 @@ export function Composer({
   focusKey,
   sectionKey,
   brain,
+  target,
+  onClearTarget,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -27,6 +31,8 @@ export function Composer({
   focusKey: number;
   sectionKey: string;
   brain?: BrainInfo | null;
+  target: Target | null;
+  onClearTarget: () => void;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -78,6 +84,7 @@ export function Composer({
         submit();
       }}
     >
+      {target ? <TargetBar target={target} onClear={onClearTarget} /> : null}
       <FilePills files={files.files} onRemove={files.remove} />
 
       <textarea
@@ -90,6 +97,9 @@ export function Composer({
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             submit();
+          } else if (e.key === "Escape" && target) {
+            e.preventDefault();
+            onClearTarget();
           }
         }}
         aria-label="Message"

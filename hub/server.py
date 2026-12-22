@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
+from . import brainroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -25,7 +26,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, changes, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import artifacts, backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import parts
@@ -59,6 +60,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(brainroutes.router)
 
 
 @app.middleware("http")
@@ -827,7 +829,7 @@ def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)
     if closing.closing():
         return JSONResponse({"detail": "restarting"}, status_code=503,
                             headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
-    found = changes.delta(after, mark)
+    found = db.changes_since(after, mark)
     if found is None:
         return JSONResponse({"detail": "take a whole copy"}, status_code=409)
     return Response(json.dumps(found), media_type="application/json")
@@ -1252,7 +1254,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
-        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
+        # An answer given again is newer than the lines after its question, and goes only with its question.
+        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
+                     if m["id"] < user_id and not (isinstance((m["meta"] or {}).get("question"), int) and m["meta"]["question"] < edited["id"])]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
     shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
@@ -1358,6 +1362,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["act"] = turn.act
     if turn.error == "stopped":
         meta["stopped"] = True
+    elif turn.error and not turn.text.strip():
+        meta["failed"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
     if turn.threads:
@@ -2139,14 +2145,29 @@ def in_section(message, section_id):
 
 
 def joined_lines(reply, section_id):
-    """What he said while a reply was being worked on that the reply answers too (hub/followup.py)."""
+    """What he said while a reply was being worked on that the reply answers too (hub/followup.py). A reply
+    that is an answer again covers what the first one did."""
+    ids = {reply["id"]}
+    while isinstance((reply["meta"] or {}).get("regenerates"), int) and reply["meta"]["regenerates"] not in ids:
+        earlier = db.get_message(reply["meta"]["regenerates"])
+        if earlier is None:
+            break
+        reply = earlier
+        ids.add(reply["id"])
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
-    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") == reply["id"]]
+    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") in ids]
 
 
 def asked_before(reply, section_id):
-    """The question a reply answered: his newest message in the section before it, or the one before the
-    lines that joined it."""
+    """The question a reply answered: the line it was sent for, else his newest message in the section
+    before it, or the one before the lines that joined it."""
+    meta = reply["meta"] or {}
+    sent_for = db.get_message(meta["question"]) if isinstance(meta.get("question"), int) else None
+    if sent_for is None and meta.get("client_id") is not None:
+        # A line he sent while this one was worked on is newer, and is not the question.
+        sent_for = db.by_client_id(meta["client_id"], section_id)[0]
+    if sent_for is not None and sent_for["role"] == "user" and in_section(sent_for, section_id):
+        return sent_for
     joined = {m["id"] for m in joined_lines(reply, section_id)}
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
     return next((m for m in reversed(rows) if m["role"] == "user" and m["id"] not in joined), None)
@@ -2802,7 +2823,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
         raise HTTPException(status_code=400, detail="messages must be a non-empty list")
     requested = str(body.get("rank") or "").strip() or str(body.get("model") or "").strip()
     try:
-        brain = llm.resolve_brain(requested)
+        brain = llm.resolve_brain(requested) if requested or brains.backend() != "api" else llm.chosen()
     except llm.LLMError as error:
         raise HTTPException(status_code=400, detail=str(error))
     if body.get("stream"):
@@ -3257,37 +3278,6 @@ def read_profile(_: None = Depends(require_token)):
     if profile is None:
         raise HTTPException(status_code=404, detail="no profile")
     return profile
-
-
-class BrainIn(BaseModel):
-    backend: Optional[str] = None
-    model: Optional[str] = None
-    effort: Optional[str] = None
-
-
-@app.get("/v1/brain")
-def read_brain(_: None = Depends(require_token)):
-    return {
-        "backend": brains.backend(),
-        "model": brains.model_for(brains.backend()),
-        "effort": brains.effort(),
-        "router": brains.backend() == "claude" and brains.route.enabled(),
-        "describe": brains.describe(),
-    }
-
-
-@app.put("/v1/brain")
-async def write_brain(body: BrainIn, _: None = Depends(require_token)):
-    if body.backend:
-        if body.backend not in brains.BACKENDS:
-            raise HTTPException(status_code=400, detail=f"backend must be one of {', '.join(brains.BACKENDS)}")
-        app_settings.set_setting("brain.backend", body.backend)
-    if body.model:
-        key = "brain.claude.model" if brains.backend() == "claude" else "llm_model"
-        app_settings.set_setting(key, body.model)
-    if body.effort:
-        app_settings.set_setting("brain.claude.effort", body.effort)
-    return read_brain(None)
 
 
 class StopIn(BaseModel):
