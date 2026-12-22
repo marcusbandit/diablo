@@ -32,10 +32,13 @@ export function Actions({ row, busy, on, text, ended }: { row: Row; busy: boolea
   const { message, root, at, ids } = row;
   const his = message.role === "user";
   const newest = message.id === root;
+  const answers = !his && message.meta?.pushed === undefined;
   const reading = useReading() === message.id;
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Another version, or an answer again, takes the button to stop it away.
+  useEffect(() => () => stopReading(message.id), [message.id]);
 
   const copy = async () => {
     if (!(await copyText(text))) return;
@@ -61,7 +64,7 @@ export function Actions({ row, busy, on, text, ended }: { row: Row; busy: boolea
       ) : null}
       {text ? <Act name={copied ? "done" : "copy"} label={copied ? WORDS.copied : WORDS.copy} onClick={copy} /> : null}
       {newest && his ? <Act name="edit" label={WORDS.edit} disabled={busy} onClick={() => on.edit(message)} /> : null}
-      {newest && !his && !ended ? <Act name="retry" label={WORDS.retry} disabled={busy} onClick={() => on.retry(message)} /> : null}
+      {newest && answers && !ended ? <Act name="retry" label={WORDS.retry} disabled={busy} onClick={() => on.retry(message)} /> : null}
       {newest && text ? <Act name="reply" label={WORDS.reply} onClick={() => on.reply(message)} /> : null}
       {!his && text && !ended ? <Act name={reading ? "stop" : "speaking"} label={reading ? WORDS.stopReading : WORDS.readAloud} onClick={read} on={reading} /> : null}
     </div>

@@ -13,6 +13,8 @@ export type Row = {
   /** Where this version sits among all of them, from 1. */
   at: number;
   ids: number[];
+  /** When its first version came, which is where it stands. */
+  ts: number;
 };
 
 /** Which version he looks at, by the id of the newest. */
@@ -36,6 +38,32 @@ export function chain(message: Message, byId: Map<number, Message>): number[] {
   return ids;
 }
 
+/** Where a message stands in the conversation. An answer given again stands where the first one did,
+ * though its id is newer than the lines that came after. */
+export function placeOf(message: Message, byId: Map<number, Message>): number {
+  if (message.role !== "assistant" || replaces(message) == null) return message.id;
+  const first = chain(message, byId)[0];
+  const question = message.meta?.question;
+  return replaces(byId.get(first) ?? message) != null && typeof question === "number" ? question + 0.5 : first;
+}
+
+/** The messages that stand: without what an edit withdrew or an answer again replaced. `leaving` are the
+ * lines whose edit is still on its way to the hub. */
+export function standing(messages: Message[], leaving: number[] = []): Message[] {
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  const again = new Set<number | null>();
+  const edits = leaving.map((from) => ({ from, to: Infinity }));
+  for (const m of messages) {
+    const before = replaces(m);
+    if (before == null) continue;
+    if (m.role === "user") edits.push({ from: before, to: m.id });
+    else again.add(before);
+  }
+  return messages.filter(
+    (m) => m.meta?.superseded_by == null && !again.has(m.id) && !edits.some((e) => m.id < e.to && placeOf(m, byId) >= e.from),
+  );
+}
+
 /** The ids earlier versions point at that the browser has not read yet. */
 export function unread(messages: Message[], byId: Map<number, Message>): number[] {
   const out: number[] = [];
@@ -53,14 +81,14 @@ export function arrange(messages: Message[], all: Message[], picks: Picks): Row[
   const byId = new Map(all.map((m) => [m.id, m]));
   const rows: Row[] = [];
   const add = (list: Message[]): boolean => {
-    for (const m of list) {
+    for (const m of [...list].sort((a, b) => placeOf(a, byId) - placeOf(b, byId))) {
       const ids = chain(m, byId);
       const picked = picks[m.id];
       const at = picked == null ? -1 : ids.indexOf(picked);
       const shown = at < 0 ? m : byId.get(picked)!;
-      rows.push({ message: shown, root: m.id, at: at < 0 ? ids.length : at + 1, ids });
+      rows.push({ message: shown, root: m.id, at: at < 0 ? ids.length : at + 1, ids, ts: byId.get(ids[0])?.ts ?? m.ts });
       if (shown !== m && m.role === "user") {
-        add(between(all, shown.id, ids[at + 1]));
+        add(between(all, byId, shown.id, ids[at + 1]));
         return false;
       }
     }
@@ -70,9 +98,12 @@ export function arrange(messages: Message[], all: Message[], picks: Picks): Row[
   return rows;
 }
 
-/** What stood after `from` until `to` replaced it, without what was itself replaced before that. */
-function between(all: Message[], from: number, to: number): Message[] {
-  const rows = all.filter((m) => m.id > from && m.id < to);
-  const old = new Set(rows.map(replaces));
-  return rows.filter((m) => !old.has(m.id));
+/** What stood after `from` until `to` replaced it, without what an answer again or an edit in
+ * between had replaced before that. */
+function between(all: Message[], byId: Map<number, Message>, from: number, to: number): Message[] {
+  const rows = all.filter((m) => m.id < to && placeOf(m, byId) > from);
+  const again = new Set(rows.filter((m) => m.role === "assistant").map(replaces));
+  const edits = rows.filter((m) => m.role === "user" && replaces(m) != null);
+  const withdrawn = (m: Message) => edits.some((e) => m.id < e.id && placeOf(m, byId) >= replaces(e)!);
+  return rows.filter((m) => !again.has(m.id) && !withdrawn(m));
 }

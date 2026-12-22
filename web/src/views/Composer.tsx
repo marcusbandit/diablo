@@ -1,10 +1,11 @@
 import type { BrainInfo } from "@diablo/hub";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Target } from "../lib/draft";
 import { AttachButton } from "./composer/AttachButton";
 import { FilePills } from "./composer/FilePills";
 import { ModelPill } from "./composer/ModelPill";
 import { SendButton } from "./composer/SendButton";
-import { TargetBar, type Target } from "./composer/Target";
+import { TargetBar } from "./composer/Target";
 import { useFiles } from "./composer/useFiles";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
 

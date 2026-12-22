@@ -63,6 +63,15 @@ class TestEdit(EditCase):
         self.assertNotIn("superseded_by", db.get_message(first["user_id"])["meta"])
         self.assertNotIn("superseded_by", db.get_message(first["id"])["meta"])
 
+    def test_an_edit_leaves_a_fresh_answer_to_an_earlier_line(self):
+        first = self.turn("Book Friday", "Booked Friday.", "c1")
+        second = self.turn("And a taxi", "Taxi booked.", "c2")
+        fresh = self.chat("Book Friday", "Friday is booked.", client_id="g1", regenerates=first["id"])[0].json()
+        edit = self.chat("And a bus", "Bus booked.", client_id="c3", edits=second["user_id"])[0].json()
+        self.assertNotIn("superseded_by", db.get_message(fresh["id"])["meta"])
+        for old in (second["user_id"], second["id"]):
+            self.assertEqual(db.get_message(old)["meta"]["superseded_by"], edit["user_id"])
+
     def test_only_his_own_messages_in_the_section_can_be_edited(self):
         first = self.turn("hi", "hello", "c1")
         for bad in (first["id"], 9999):
@@ -94,6 +103,19 @@ class TestAnswerAgain(EditCase):
         self.assertIn("Nothing, sir.", ask.call_args.kwargs["notes"][-1])
         self.assertEqual(db.get_message(first["id"])["meta"]["superseded_by"], body["id"])
         self.assertEqual(db.get_message(body["id"])["meta"]["regenerates"], first["id"])
+
+    def test_a_second_answer_again_still_asks_the_lines_that_joined(self):
+        first = self.turn("Book Friday", "Booked Saturday.", "c1")
+        joined = db.add_message("web", "user", "No, Saturday", {"section": "diablo", "client_id": "c2", "answered_by": first["id"]})
+        self.assertGreater(joined, first["id"])
+        reply = db.add_message("web", "assistant", "Booked, Saturday it is.", {"section": "diablo", "client_id": "c1"})
+        db.set_answered_by([joined], reply)
+        asked = []
+        for n in range(3):
+            response, ask = self.chat("x", f"Booked {n}.", client_id=f"g{n}", regenerates=reply)
+            asked.append(ask.call_args.args[1])
+            reply = response.json()["id"]
+        self.assertEqual(asked, ["Book Friday\nNo, Saturday"] * 3)
 
     def test_the_question_comes_from_the_hub_not_the_client(self):
         first = self.turn("The real question", "Answer.", "c1")
