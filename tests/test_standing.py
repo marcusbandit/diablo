@@ -158,7 +158,7 @@ class TestQuestions(StoreCase):
         self.assertIn("Merge pull requests in example/widgets", questions.answer_line(answered))
         self.assertEqual(questions.shown_text(answered), "Merge it, always")
 
-        pending = questions.ask("main", dict(MERGE, approval=None, question="Something else?"))
+        pending = questions.ask("main", dict(MERGE, approval=None, question="Shall I do something else for you?"))
         again = questions.ask("main", merge_in("example/widgets"))
         self.assertEqual(again["state"], "answered")
         self.assertTrue(questions.answered_by_rule(again))
@@ -277,7 +277,7 @@ class TestActionCards(StoreCase):
 
     def test_an_action_card_is_always_asked_even_when_a_rule_covers_it(self):
         standing.add("mail.task", "agent@example.com", "share-file")
-        block = deliver.choice("mail-approval-8", "Mail", "Agent asks", ["Approve", "Deny"],
+        block = deliver.choice("mail-approval-8", "Mail", "Agent asks to share a file", ["Approve", "Deny"],
                                {"kind": "mail", "id": 8, "decisions": ["approve", "deny"]},
                                approval={"kind": "mail.task", "target": "agent@example.com", "detail": "share-file"})
         self.assertEqual(block["state"], "pending")

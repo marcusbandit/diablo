@@ -57,6 +57,7 @@ BACKEND = "waiting"
 
 LINES = {
     "t3_asks": "{title} in T3 asks: {question}",
+    "t3_title": "{title} in T3",
     "t3_approval": "{title} in T3 needs your approval, which can only be given there. Will you look, or shall I ask later?",
     "t3_multi": "{title} in T3 asks for more than one choice and must be answered there. Will you look, or shall I ask later?",
     "t3_many": "{title} in T3 has too many options to read aloud and must be answered there. Will you look, or shall I ask later?",
@@ -387,8 +388,9 @@ def prepare(item, now):
     if item["kind"] == "card":
         about = {"task": item["id"], "title": item["title"]}
         labels = ask.get("options") or []
+        line = ""
         if ask and questions.fits([o["label"] for o in labels]):
-            body = {"question": ask["question"], "header": ask.get("header") or "Waiting", "options": labels,
+            body = {"question": questions.framed(ask["question"], title), "header": ask.get("header") or "Waiting", "options": labels,
                     "recommended": next((i + 1 for i, o in enumerate(labels) if o.get("recommended")), None), "multi": ask.get("multi")}
         else:
             step = str(ask.get("question") or card.get("step") or "").rstrip(" .") or "no word on what it needs"
@@ -398,15 +400,15 @@ def prepare(item, now):
             body = {"question": line, "header": "Waiting", "options": [{"label": LABELS["more"]}, {"label": LABELS["let_go"]}]}
             about["let_go"] = True
         question = questions.ask(f"{CARD_CONV}-{item['id']}", body, now=now, about=about, persona="diablo")
-        if body["question"] == ask.get("question"):
-            line = LINES["card"].format(title=title, question=questions.spoken_text(question))
+        if not line:
+            line = LINES["card"].format(title=title, question=questions.spoken_text(question)) if body["question"] == ask["question"] else questions.spoken_text(question)
         return line, question
     base = {"kind": KIND, "env": card.get("machine") or "", "thread_id": item["id"], "title": title}
     if item["kind"] == "held":
-        question = questions.ask(CONV, {"question": ask["question"], "header": "T3", "allow_text": False,
+        question = questions.ask(CONV, {"question": questions.framed(ask["question"], LINES["t3_title"].format(title=title)), "header": "T3", "allow_text": False,
                                         "options": [{"label": o["label"]} for o in ask["options"]]},
                                  now=now, ttl_s=CARD_TTL_S, action=dict(base, checkin="t3_held"), origin="checkin")
-        return ask["question"], question
+        return question["question"], question
     request_id, found = t3ask.read_request(base["env"], item["id"])
     if request_id is None and found == "gone":
         return None

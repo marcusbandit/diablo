@@ -93,7 +93,7 @@ class TestDeliver(Case):
         self.assertEqual(copies.mode(), "replies")
 
     def test_a_question_rides_on_the_message_and_reaches_telegram_only_in_all(self):
-        q = questions.ask("main", {"question": "Ship it?", "options": ["Yes", "No"]})
+        q = questions.ask("main", {"question": "Shall I ship the lamp fix?", "options": ["Yes", "No"]})
         block = questions.public(q)
         asyncio.run(deliver.deliver("A thread needs you.", "t3", objects=[block]))
         self.asks.assert_not_called()
@@ -305,7 +305,7 @@ class TestMailApprovals(Case):
         self.assertEqual(questions.get(block["id"])["state"], "cancelled")
 
     def test_an_approval_card_never_replaces_his_question(self):
-        mine = questions.ask("main", {"question": "Ship it?", "options": ["Yes", "No"]})
+        mine = questions.ask("main", {"question": "Shall I ship the lamp fix?", "options": ["Yes", "No"]})
         self.ask(self.approval())
         self.assertEqual(questions.get(mine["id"])["state"], "pending")
 

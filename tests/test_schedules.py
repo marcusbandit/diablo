@@ -150,14 +150,14 @@ class TestRuns(Case):
 
     def test_a_question_waits_for_him_and_is_always_in_the_room(self):
         async def asks():
-            asked = questions.ask("schedule-4", {"header": "Notes", "question": "Which ones?",
+            asked = questions.ask("schedule-4", {"header": "Notes", "question": "Which ones shall I keep?",
                                                  "options": [{"label": "Old"}, {"label": "New"}]})
-            return turn("Which ones?", objects=[questions.public(asked)])
+            return turn("Which ones shall I keep?", objects=[questions.public(asked)])
 
         self.answers = [asks]
         self.due(options={"lands": "history"})
         self.assertEqual(self.state()["state"], "needs_input")
-        self.assertEqual(self.room(), [("assistant", "Which ones?")])
+        self.assertEqual(self.room(), [("assistant", "Which ones shall I keep?")])
         questions.choose(questions.pending("schedule-4")[0], [0])
         self.assertEqual(self.state()["state"], "done")
 

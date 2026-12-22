@@ -159,7 +159,7 @@ def test_the_seat_never_gets_the_key_to_what_he_saved(monkeypatch):
 def test_the_card_says_which_meeting_the_name_they_see_and_what_he_tells():
     card = asking.card({**ASKED, "at": f"{dt.datetime.now() + dt.timedelta(days=1):%Y-%m-%dT14:00}"})
     fields = {each["label"]: each["value"] for each in card["fields"]}
-    assert card["question"] == "Join Weekly plan?" and fields["Where"] == "Google Meet" and fields["Link"] == LINK and fields["When"].endswith("14:00")
+    assert card["question"] == "Shall I join the online meeting Weekly plan?" and fields["Where"] == "Google Meet" and fields["Link"] == LINK and fields["When"].endswith("14:00")
     assert fields["Name they see"] == "Diablo, AI assistant for Alex Example"
     assert "He is back on Monday." in card["body"] and "AI-assistent" in card["body"] and "sletter jeg noterne" in card["body"]
 

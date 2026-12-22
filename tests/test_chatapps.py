@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import approval, brains, chatapps, db, deliver, doors, origin, outside, parts, questions, sections, stt, tts
 
-PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf", "Hall"]}
+PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf", "Hall"]}
 BUY = {"header": "Buy it?", "question": "Buy a lamp for 120 kr?", "options": ["Buy it", "No"], "allow_text": False, "money": True,
        "approval": {"approve": 1, "fields": [{"label": "Total", "value": "120 kr"}]}}
 

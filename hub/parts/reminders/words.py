@@ -14,8 +14,8 @@ WHY = {
 }
 CARD = {
     "header": "Schedule",
-    "question_new": "Shall I put this on the schedule?",
-    "question_change": "Shall I change this schedule?",
+    "question_new": "Shall I put \"{title}\" on the schedule?",
+    "question_change": "Shall I change \"{title}\" on the schedule?",
     "yes_new": "Schedule it",
     "yes_change": "Change it",
     "no": "Leave it",

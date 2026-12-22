@@ -100,7 +100,7 @@ def card(arguments):
     parts = [("Writes in the chat", asked.notice), ("May tell when asked", asked.may_say or "Nothing about you"), *([("Notes on", asked.look_for)] if asked.look_for else [])]
     return {
         "header": "Online meeting",
-        "question": f"Join {asked.title}?",
+        "question": f"Shall I join the online meeting {asked.title}?",
         "yes": "Join",
         "no": "Don't join",
         "fields": [{"label": "Where", "value": SERVICES[asked.service]}, {"label": "Link", "value": asked.link.partition("?")[0]}, {"label": "When", "value": when},

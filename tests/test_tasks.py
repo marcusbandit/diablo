@@ -366,7 +366,7 @@ class TestWatchLoop(DbCase):
 
     def test_the_question_leaves_with_the_wait(self):
         t3store.add_watch("t33", "box-b", "Asks", "main")
-        request = {"questions": [{"question": "Go?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
+        request = {"questions": [{"question": "Shall I go to the shop?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
         self.run_loop(fake_t3(ANIBEAM, run_status="running", active="r", pending=1, requests={"r2": request}))
         self.assertIsNotNone(db.get_task("t33")["ask"])
         self.run_loop(fake_t3(ANIBEAM, run_status="running", active="r"))
@@ -518,7 +518,7 @@ class TestSweep(DbCase):
 
     def test_an_asked_tool_card_expires_once_unanswered_for_long(self):
         now = time.time()
-        ask = {"question": "Which hall?", "options": ["A", "B"]}
+        ask = {"question": "Which hall shall I book?", "options": ["A", "B"]}
         tasks.save("task-h", {"title": "Hall", "state": "waiting", "ask": ask}, now=now - tasks.ASKED_KEPT_S - 1)
         finished = tasks.sweep(now=now)
         self.assertEqual([(t["id"], t["expired"]) for t in finished], [("task-h", True)])
@@ -655,8 +655,8 @@ class TestApi(DbCase):
     def test_the_hub_api_keeps_the_ask(self):
         body = self.client.post("/v1/tasks", headers=HEADERS, json={
             "id": "t41", "title": "Venue", "state": "waiting",
-            "ask": {"question": "Which hall?", "options": ["Hall A", "Hall B"]}}).json()
-        self.assertEqual(body["task"]["ask"]["question"], "Which hall?")
+            "ask": {"question": "Which hall shall I book?", "options": ["Hall A", "Hall B"]}}).json()
+        self.assertEqual(body["task"]["ask"]["question"], "Which hall shall I book?")
         listed = self.client.get("/v1/tasks", headers=HEADERS).json()["tasks"]
         self.assertEqual(listed[0]["ask"]["options"][1]["label"], "Hall B")
 
@@ -695,10 +695,10 @@ class TestAsk(DbCase):
         self.assertEqual((len(ask["question"]), len(ask["options"]), ask["more"]), (tasks.QUESTION_CHARS, tasks.OPTIONS_MAX, 0))
 
     def test_the_ask_round_trips_and_shows_only_while_waiting(self):
-        ask = {"question": "Ship it?", "options": ["Yes", "No"]}
+        ask = {"question": "Shall I ship the lamp fix?", "options": ["Yes", "No"]}
         tasks.save("t40", {"title": "Ship", "state": "waiting", "ask": ask})
         stored = db.get_task("t40")
-        self.assertEqual(stored["ask"]["question"], "Ship it?")
+        self.assertEqual(stored["ask"]["question"], "Shall I ship the lamp fix?")
         self.assertNotIn("ask", tasks.public(stored)["links"])
         tasks.save("t40", {"state": "done"})
         self.assertIsNone(tasks.public(db.get_task("t40"))["ask"])
@@ -724,7 +724,7 @@ class TestUpdateTaskAsks(DbCase):
                                                                              "question": "Which?", "options": ["A"]}))
 
     def test_a_question_makes_the_card_waiting_and_bad_options_are_refused(self):
-        reply = mcp_server.call("update_task", {"title": "Venue", "question": "Which hall?", "options": ["Hall A", "Hall B"]})
+        reply = mcp_server.call("update_task", {"title": "Venue", "question": "Which hall shall I book?", "options": ["Hall A", "Hall B"]})
         self.assertIn("saved: waiting", reply)
         self.assertIsNotNone(db.get_task(reply.split()[1])["ask"])
         self.assertIn("list of two to four", mcp_server.call("update_task", {"title": "x", "question": "Q?", "options": "Yes, No"}))
@@ -733,7 +733,7 @@ class TestUpdateTaskAsks(DbCase):
                                                                                "question": "Q?", "options": ["A", "B"]}))
 
     def test_a_waiting_card_with_its_question_is_saved(self):
-        reply = mcp_server.call("update_task", {"title": "Venue", "state": "waiting", "question": "Which hall?",
+        reply = mcp_server.call("update_task", {"title": "Venue", "state": "waiting", "question": "Which hall shall I book?",
                                                 "options": ["Hall A", "Hall B"], "recommended": "Hall B"})
         card = tasks.public(db.get_task(reply.split()[1]))
         self.assertEqual([(o["label"], o["recommended"]) for o in card["ask"]["options"]], [("Hall A", False), ("Hall B", True)])

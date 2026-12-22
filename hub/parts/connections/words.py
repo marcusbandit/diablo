@@ -51,7 +51,7 @@ CARD = {
     "address": "Address",
     "program": "Runs",
     "add_header": "New connection",
-    "add": "Connect {name}?",
+    "add": "Shall I connect {name} so I can use its tools?",
     "add_program": "Let {name} run on the hub's computer?",
     "add_yes": "Connect",
     "add_no": "Don't connect",

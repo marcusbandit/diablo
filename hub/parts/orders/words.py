@@ -95,8 +95,8 @@ af alle alt at bare da de deltag dem den der det dig din du eller en er et for f
 mod når nej nok nu og også om op os over på ring sig sin sit skal som så til ud vi vil være""".split())
 CARD = {
     "header": "Standing order",
-    "question_new": "Shall I do this from now on?",
-    "question_change": "Shall I change this standing order?",
+    "question_new": "Shall I carry out the standing order \"{title}\" from now on?",
+    "question_change": "Shall I change the standing order \"{title}\"?",
     "yes_new": "Yes, from now on",
     "yes_change": "Change it",
     "no": "Leave it",
