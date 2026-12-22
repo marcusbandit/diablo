@@ -110,11 +110,13 @@ class Tool:
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
-    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both."""
+    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both.
+    `always` starts it with the part switched off too, for one the hub itself rests on."""
 
     name: str
-    run: str = ""
+    run: str
     where: str = "main"
+    always: bool = False
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,7 @@ class Part:
     used: object = None
     order: int = 1000
     settings: dict = field(default_factory=dict)
+    hooks: dict = field(default_factory=dict)
     tables: str = ""
     upgrade: str = ""
     routes: str = ""
@@ -178,7 +181,7 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops)) if ref)
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops), *self.hooks.values()) if ref)
 
     @property
     def folder(self):

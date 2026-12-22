@@ -1,6 +1,6 @@
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
-import type { BrainPatch, ModelInfo } from "./settings";
+import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type {
   Block,
   BrainInfo,
@@ -201,6 +201,15 @@ export class Hub {
     return out.messages ?? [];
   }
 
+  /** The newest message he has read in each section, on any device. A section nobody has read is left out. */
+  async readMarks(): Promise<Record<string, number>> {
+    return (await this.request<{ read?: Record<string, number> }>("GET", "/v1/read")).read ?? {};
+  }
+
+  async markRead(section: string, id: number): Promise<void> {
+    await this.request("POST", "/v1/read", { section, id });
+  }
+
   /** Everything said on every channel, one page oldest first; `before` pages back from an id. */
   history(ask: { q?: string; before?: number; limit?: number; channel?: string; persona?: string; section?: string } = {}): Promise<HistoryPage> {
     const q = new URLSearchParams();
@@ -328,6 +337,41 @@ export class Hub {
   async brainModels(from: string, refresh = false): Promise<ModelInfo[]> {
     const path = `/v1/brain/models/${encodeURIComponent(from)}${refresh ? "?refresh=true" : ""}`;
     return (await this.request<{ models: ModelInfo[] }>("GET", path, undefined, { timeoutMs: 30_000 })).models;
+  }
+
+  brainChoices(): Promise<BrainChoices> {
+    return this.request("GET", "/v1/brain/choices");
+  }
+
+  /** A part's own model and level; without a model it goes back to its default. */
+  setBrainPart(id: string, pick: { model?: string; effort?: string }): Promise<BrainPart> {
+    return this.request("PUT", `/v1/brain/parts/${encodeURIComponent(id)}`, pick);
+  }
+
+  async setFallback(when: FallbackCase, pick: { interface?: string; model?: string }): Promise<Fallbacks> {
+    const out = await this.request<{ fallbacks: Fallbacks }>("PUT", `/v1/brain/fallbacks/${when}`, pick, { timeoutMs: 210_000 });
+    return out.fallbacks;
+  }
+
+  settingsInfo(): Promise<SettingsInfo> {
+    return this.request("GET", "/v1/settings-info");
+  }
+
+  saveSetting(key: string, value: string): Promise<SettingRow> {
+    return this.request("PUT", `/v1/settings-info/${encodeURIComponent(key)}`, { value });
+  }
+
+  async keys(): Promise<KeyRow[]> {
+    return (await this.request<{ keys: KeyRow[] }>("GET", "/v1/keys")).keys;
+  }
+
+  /** Tries a key on its service and stores it only when the service takes it. */
+  async saveKey(id: string, typed: { key?: string; address?: string; new?: boolean }): Promise<KeyRow[]> {
+    return (await this.request<{ keys: KeyRow[] }>("PUT", `/v1/keys/${encodeURIComponent(id)}`, typed, { timeoutMs: 30_000 })).keys;
+  }
+
+  async removeKey(id: string): Promise<KeyRow[]> {
+    return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
   }
 
   async cancelQuestion(id: string): Promise<void> {

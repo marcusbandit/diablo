@@ -50,6 +50,7 @@ TRIP_TEXT = {
 }
 APPS = {"com.google.android.apps.maps": "Google Maps", "com.waze": "Waze"}
 
+SEND_WAIT_S = 15
 COMMAND_TTL_S = 120
 CALL_TTL_S = 20
 KEEP_FINISHED_S = 600
@@ -1055,6 +1056,15 @@ class Commands:
 
 
 queue = Commands()
+
+
+async def send(spec, wait=SEND_WAIT_S, checked=False):
+    """Queues a spec for the phone, tells it over the event stream, and waits for its answer."""
+    from .. import events
+
+    record = queue.add(spec if checked else validate_spec(spec))
+    events.publish({"kind": "phone_command", "id": record["id"], "spec": record["spec"], "expires": record["expires"]})
+    return queue.answer(await queue.wait(record["id"], wait))
 
 
 def command_line(answer):

@@ -402,7 +402,7 @@ async def _finish(row, turn, error):
 
 async def ping(row, text):
     """The phone notification a schedule asks for when a run ends."""
-    if delivery.phone is None or not components.main_hub():
+    if not components.main_hub():
         return
     try:
         await delivery.phone({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"})

@@ -647,8 +647,10 @@ def view(path=None):
             "fixes": data["fixes"]}
 
 
-async def run(deliver):
+async def run():
     """The loop the hub starts: once START_DELAY_S after a start, then every selftest.every_min."""
+    from . import deliver
+
     _wake["loop"], _wake["event"] = asyncio.get_running_loop(), asyncio.Event()
     delay = START_DELAY_S
     while True:
@@ -663,7 +665,7 @@ async def run(deliver):
             continue
         try:
             new = await asyncio.to_thread(_run.once, cfg)
-            if await tell(new, deliver, cfg["speak"]):
+            if await tell(new, deliver.deliver, cfg["speak"]):
                 await asyncio.to_thread(_run.told, [f["key"] for f in new])
         except Exception:
             logger.exception("self-test run failed")

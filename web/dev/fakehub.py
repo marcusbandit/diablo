@@ -19,6 +19,7 @@ import re
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 import httpx
@@ -59,7 +60,7 @@ import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
-from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 
@@ -91,6 +92,9 @@ threads.Quick.ask = offline
 # What the settings page picks from: Claude Code's list, and one provider that takes the key "example-key".
 if not args.core:
     brains.executable = lambda name: sys.executable if name == "claude" else None
+    # Every part's settings are on the page until it is switched off there, while the parts themselves stay off.
+    brainlist.components = settingsinfo.components = types.SimpleNamespace(
+        BY_ID=components.BY_ID, on=lambda cid: str(settings.get(f"components.{cid}") or "on").lower() not in components.OFF, forget=components.forget, showing=components.showing)
 LEVELS = ["low", "medium", "high", "xhigh", "max"]
 brainlist._ask_claude = lambda binary: [
     {"resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6", "supportedEffortLevels": LEVELS},

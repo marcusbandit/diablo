@@ -9,6 +9,7 @@ export type Route =
   | { view: "usage" }
   | { view: "devices" }
   | { view: "character" }
+  | { view: "settings"; section?: string }
   | { view: "intro" };
 
 export function parseRoute(hash: string, main = "diablo"): Route {
@@ -23,6 +24,7 @@ export function parseRoute(hash: string, main = "diablo"): Route {
   if (head === "devices") return { view: "devices" };
   if (head === "intro") return { view: "intro" };
   if (head === "character") return { view: "character" };
+  if (head === "settings") return { view: "settings", section: rest[0] };
   if (head === "search") return { view: "search", q: decoded(rest.join("/")) };
   if (head === "s" && rest[0]) {
     const at = Number(rest[1]);
@@ -49,6 +51,7 @@ export function routeHash(route: Route): string {
   if (route.view === "devices") return "#/devices";
   if (route.view === "intro") return "#/intro";
   if (route.view === "character") return "#/character";
+  if (route.view === "settings") return route.section ? `#/settings/${route.section}` : "#/settings";
   if (route.view === "search") return route.q ? `#/search/${encodeURIComponent(route.q)}` : "#/search";
   return `#/s/${encodeURIComponent(route.id)}${route.at ? `/${route.at}` : ""}`;
 }
