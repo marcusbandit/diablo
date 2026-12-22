@@ -4,8 +4,9 @@ import asyncio
 import logging
 import time
 
-from ... import loops
-from . import accounts, store
+from ... import deliver, loops
+from . import accounts, signing, store
+from .words import OUT
 
 logger = logging.getLogger(__name__)
 
@@ -18,17 +19,21 @@ def due(account, now):
 
 
 def look(now=None):
+    """Reads what is due. The names of the accounts that turn out only now to have signed him out."""
     now = time.time() if now is None else now
     accounts.feed_there()
+    out = []
     looked = [account for account in store.accounts() if due(account, now)]
     for account in looked:
         try:
-            accounts.look(account["id"])
+            if accounts.look(account["id"]) == "signed_out" and account["kind"] in signing.DOORS and signing.told(account):
+                out.append(account["name"])
         except Exception:
             logger.exception("could not read the calendar account %s", account["id"])
             store.change_account(account["id"], problem="strange", checked=now)
     if looked:
         accounts.changed_now()
+    return out
 
 
 async def run():
@@ -36,7 +41,8 @@ async def run():
         return
     while True:
         try:
-            await asyncio.to_thread(look)
+            for name in await asyncio.to_thread(look):
+                await deliver.deliver(OUT.format(name=name))
         except Exception:
             logger.exception("could not look at the calendars")
         if not await loops.rest(ROUND_S):

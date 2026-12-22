@@ -3,17 +3,19 @@
 import threading
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool
 
 from ... import components, duty
 from ...web import for_desk, require_token
-from ..connections.routes import his
+from ..connections import signin
+from ..connections.routes import his, landed
 from ..connections.wire import Problem
-from . import accounts, store
+from . import accounts, signing, store
 from .words import PROBLEMS
 
 router = APIRouter()
+landing = APIRouter()
 STATUS = {"missing": 404, "standby": 409, "feed": 409}
 
 
@@ -23,6 +25,20 @@ class NewIn(BaseModel):
     name: str = ""
     user: str = ""
     password: str = ""
+
+
+class SignIn(BaseModel):
+    """`id` is the account to sign in to again. `page` is the origin he has the app open at."""
+
+    kind: Literal["google", "outlook"]
+    id: str = ""
+    client: str = ""
+    secret: str = ""
+    page: str = ""
+
+
+class SignedIn(BaseModel):
+    address: str
 
 
 class CalendarIn(BaseModel):
@@ -73,6 +89,49 @@ def add(body: NewIn, caller: dict = Depends(require_token)):
         refuse(problem.code)
     on_now()
     return everything(caller)
+
+
+@router.get("/v1/calendars/doors")
+def doors(request: Request, page: str = "", caller: dict = Depends(require_token)):
+    """What he needs to make an app at Google or Microsoft."""
+    return signing.doors(page, request.headers.get("host", ""))
+
+
+@router.post("/v1/calendars/sign-in")
+def sign_in(body: SignIn, request: Request, caller: dict = Depends(require_token)):
+    """Starts a sign in. Nothing is kept before it is done."""
+    may(caller)
+    if body.id and (store.account(body.id) or {}).get("kind") != body.kind:
+        refuse("missing")
+    try:
+        return signing.begin(body.kind, body.page, request.headers.get("host", ""), body.client, body.secret, body.id)
+    except Problem as problem:
+        refuse(problem.code)
+
+
+def signed_in(said):
+    if duty.is_standby():
+        raise Problem("standby")
+    name = accounts.signed_in(said)
+    on_now()
+    return name
+
+
+@router.post("/v1/calendars/signed-in")
+def signed_in_by_hand(body: SignedIn, caller: dict = Depends(require_token)):
+    """Ends a sign in with the address he ended on, when that page could not be the hub's."""
+    may(caller)
+    try:
+        signed_in(signin.pasted(body.address, signing.LANDING))
+    except Problem as problem:
+        refuse(problem.code)
+    return everything(caller)
+
+
+@landing.get(signing.LANDING)
+def signed_in_here(request: Request):
+    """Where Google or Microsoft sends his browser. Only a state the hub gave out a moment ago does anything."""
+    return landed(request, signed_in, PROBLEMS)
 
 
 @router.delete("/v1/calendars/{account_id}")
