@@ -20,7 +20,7 @@ def ready():
 
 
 def seed():
-    from hub.parts.orders import orders, store, taking
+    from hub.parts.orders import finding, orders, polling, store, taking
     from hub.parts.reminders import schedules
 
     now = time.time()
@@ -31,6 +31,9 @@ def seed():
     thanks = orders.create(title="Thank Alex", text="Thank Alex and say I will look at it tonight.", kind="mail", filters={"from": "alex@example.com"},
                            may=[{"do": "send_mail", "to": "sender"}], cap=2, notify=True)["id"]
     orders.act(thanks, "pause")
+    board = orders.create(title="Cards for me", text="Say what the card asks of me and by when.", kind="connection.poll", filters={"text": "Alex"},
+                          look={"tool": "notes-find_note", "arguments": {"words": "to do"}, "every": 30}, source="diablo")["id"]
+    store.keep_look(board, day=polling.today(), count=11, at=now, next=now + 1800, ready=1, print=finding.print_of(store.get(board)["look"]))
 
     def ran(number, title, because, ago, state="done", kind="mail", **more):
         due = now - ago
