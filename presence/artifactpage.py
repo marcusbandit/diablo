@@ -33,17 +33,25 @@ def note(word):
             f"body{{display:flex;align-items:center;justify-content:center;color:#a3abb5;font:20px system-ui,sans-serif}}p{{{wait}}}</style><p>{WORDS[word]}</p>")
 
 
+def stays(had, got):
+    """Whether the page on show stays when the hub was asked again: `had` and `got` are the version of each, or the word of its note.
+    A new name or a pin is no new version, and a page someone is using outlives a hub that is away for a moment."""
+    return isinstance(had, int) and got in (had, "away")
+
+
 def fetched(artifact, opener=urllib.request.urlopen):
-    """The page of its newest version, or the line that stands there instead. Never raises."""
+    """The page of its newest version and that version, or the line that stands there instead and its word. Never raises."""
     try:
         cfg = busy.config()
         request = urllib.request.Request(f"{cfg['hub_url'].rstrip('/')}/v1/artifacts/{artifact}/page", headers={"X-Diablo-Token": cfg["hub_token"]})
         with opener(request, timeout=WAIT_S) as reply:
-            page = json.loads(reply.read(MOST))["page"]
-        return page if page.strip() else note("empty")
+            found = json.loads(reply.read(MOST))
+        page, version = found["page"], int(found["version"])
+        return (page, version) if page.strip() else (note("empty"), "empty")
     except urllib.error.HTTPError as error:
-        return note("gone" if error.code == 404 else "failed")
+        word = "gone" if error.code == 404 else "failed"
     except OSError:
-        return note("away")
+        word = "away"
     except Exception:
-        return note("failed")
+        word = "failed"
+    return note(word), word

@@ -48,7 +48,7 @@ class Desk(Case):
 
     def on_the_desk(self, visual):
         """What the central card draws for a visual of a reply, as presence/visuals.js names it."""
-        return card.fetched(card.named(f"artifact:{visual['artifact']}"), self.opened)
+        return card.fetched(card.named(f"artifact:{visual['artifact']}"), self.opened)[0]
 
     def reply(self, turn):
         """The visuals of the reply to a turn, made ready by the ears."""
@@ -98,19 +98,38 @@ class Desk(Case):
 
     def test_the_card_says_why_there_is_nothing(self):
         made = self.make("Tea", TIMER, "html")["id"]
-        self.assertIn(card.WORDS["gone"], card.fetched("0" * 12, self.opened))
+        self.assertIn(card.WORDS["gone"], card.fetched("0" * 12, self.opened)[0])
         artifacts.change(made, deleted=True)
-        self.assertIn(card.WORDS["gone"], card.fetched(made, self.opened))
+        self.assertIn(card.WORDS["gone"], card.fetched(made, self.opened)[0])
         blank = self.make("Costs", json.dumps({**CHART, "type": "pie", "series": [{"name": "one", "values": [0, 0]}]}), "chart")["id"]
-        self.assertIn(card.WORDS["empty"], card.fetched(blank, self.opened))
+        self.assertIn(card.WORDS["empty"], card.fetched(blank, self.opened)[0])
 
         def broken(problem):
             def opener(*_, **__):
                 raise problem
             return opener
-        self.assertIn(card.WORDS["away"], card.fetched(made, broken(urllib.error.URLError("no route"))))
-        self.assertIn(card.WORDS["failed"], card.fetched(made, broken(urllib.error.HTTPError("", 500, "", {}, None))))
-        self.assertIn(card.WORDS["failed"], card.fetched(made, lambda *_, **__: io.BytesIO(b"<html>")))
+        self.assertIn(card.WORDS["away"], card.fetched(made, broken(urllib.error.URLError("no route")))[0])
+        self.assertIn(card.WORDS["failed"], card.fetched(made, broken(urllib.error.HTTPError("", 500, "", {}, None)))[0])
+        self.assertIn(card.WORDS["failed"], card.fetched(made, lambda *_, **__: io.BytesIO(b"<html>"))[0])
+
+    def test_an_open_page_starts_over_for_a_new_version_only(self):
+        made = self.make("Tea", TIMER, "html")["id"]
+        first = card.fetched(made, self.opened)[1]
+        artifacts.change(made, title="Tea time", pinned=True)
+        self.assertTrue(card.stays(first, card.fetched(made, self.opened)[1]))
+        self.assertTrue(card.stays(first, "away"))
+        artifacts.update(made, first, content=TIMER.replace("Tea timer", "Coffee timer"))
+        self.assertFalse(card.stays(first, card.fetched(made, self.opened)[1]))
+        for had, got in ((first, "gone"), (first, "failed"), ("loading", first), ("loading", "away"), ("away", "away")):
+            self.assertFalse(card.stays(had, got), (had, got))
+
+    def test_a_table_is_split_as_in_the_web_app(self):
+        cell = "x" * 200_000
+        for content in ("Tea;Cups\r\nGreen;3\r\n", "\ufeffTea\tCups\nGreen\t3\n", "\ufeffTea,Cups\nGreen,3"):
+            page = self.on_the_desk({"artifact": self.make("Tea", content, "table")["id"]})
+            self.assertIn("<th>Tea</th><th class=number>Cups</th>", page)
+            self.assertIn("<td>Green</td><td class=number>3</td>", page)
+        self.assertIn(cell, self.on_the_desk({"artifact": self.make("Tea", f'Tea,Note\nGreen,"{cell}', "table")["id"]}))
 
     def test_only_an_id_names_an_artifact(self):
         for name in ("artifact:0123", "artifact:../settings", "/state/pages/visual1.html", "artifact:0123456789ab/x", "", None):
@@ -119,9 +138,9 @@ class Desk(Case):
     def test_a_desk_on_stream_gets_it_without_his_details(self):
         spot = "12.34567, 45.67891"
         made = self.make("Notes", f"Meet at {spot} about tea.", "markdown")["id"]
-        self.assertIn(spot, card.fetched(made, self.opened))
+        self.assertIn(spot, card.fetched(made, self.opened)[0])
         with mock.patch.object(streamer, "on", return_value=True), mock.patch.object(web, "desk_caller", return_value=True):
-            page = card.fetched(made, self.opened)
+            page = card.fetched(made, self.opened)[0]
         self.assertNotIn(spot, page)
         self.assertIn("about tea", page)
 
@@ -137,7 +156,7 @@ class Desk(Case):
                 mock.patch.object(feed, "change_watch"), mock.patch.object(feed, "watch_now", return_value={}), mock.patch.object(feed, "ask"), \
                 mock.patch.object(feed, "check_load"), mock.patch.object(feed, "recheck"):
             feed.follow({"hub_url": "http://hub.example.com:8755", "hub_token": "x"})
-        self.assertIn({"artifact": "0123456789ab"}, said)
+        self.assertEqual(said, [{"artifact": ""}, {"artifact": "0123456789ab"}])
 
 
 if __name__ == "__main__":

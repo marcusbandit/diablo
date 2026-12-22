@@ -1022,7 +1022,7 @@ coordinates. It moves with the orb and hides when the card goes.
 
 The page is a file, or `artifact:<id>` for something he keeps (docs/artifacts.md). `artifactpage.py` gets that one from the hub
 off the main thread, always at its newest version, and `stamp` in the line goes up when the hub's `artifact` event names
-it (`busy.py`), so an update is drawn over the old version. What cannot be loaded becomes a page with one line saying why. Should the
+it (`busy.py`) or the hub is back, so an update is drawn over the old version and a pin or a new title leaves the page alone. What cannot be loaded becomes a page with one line saying why. Should the
 web view itself not run, the central card says so in the page's place after 1.5 s, and the shell starts it again at most every 10 s.
 An artifact and a page drawn into a chat never leave for another address: a link he clicks opens in the browser.
 

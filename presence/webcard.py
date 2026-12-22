@@ -102,6 +102,7 @@ class Card:
         self.page = ""
         self.stamp = 0
         self.asked = 0
+        self.version = ""
         self.geometry = None
 
     def decide(self, view, decision, kind):
@@ -119,6 +120,10 @@ class Card:
                 decision.ignore()
                 return True
         if kind == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:
+            action = decision.get_navigation_action()
+            uri = action.get_request().get_uri() or ""
+            if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED and action.is_user_gesture() and uri.startswith(("https://", "http://")):
+                Gtk.UriLauncher.new(uri).launch(None, None, None, None)
             decision.ignore()
             return True
         return False
@@ -140,11 +145,13 @@ class Card:
             return
         # A new version takes the place of the one on show once it is here.
         if fresh:
+            self.version = "loading"
             self.view.load_html(artifactpage.note("loading"), None)
-        threading.Thread(target=lambda: GLib.idle_add(self.put, turn, artifactpage.fetched(artifact)), daemon=True).start()
+        threading.Thread(target=lambda: GLib.idle_add(self.put, turn, *artifactpage.fetched(artifact)), daemon=True).start()
 
-    def put(self, turn, html):
-        if turn == self.asked:
+    def put(self, turn, html, version):
+        if turn == self.asked and not artifactpage.stays(self.version, version):
+            self.version = version
             self.view.load_html(html, None)
 
     def apply(self, msg):
@@ -216,7 +223,7 @@ def snapshot(page, out):
                 GLib.timeout_add(2500, save)
 
         view.connect("load-changed", loaded)
-        view.load_html(artifactpage.fetched(artifactpage.named(page)) if artifactpage.named(page) else read_page(page), None)
+        view.load_html(artifactpage.fetched(artifactpage.named(page))[0] if artifactpage.named(page) else read_page(page), None)
         GLib.timeout_add(20000, app.quit)
 
     app = Gtk.Application(application_id="dev.diablo.webcard.snapshot", flags=Gio.ApplicationFlags.NON_UNIQUE)

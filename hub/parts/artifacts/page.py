@@ -11,7 +11,9 @@ import re
 from html import escape
 
 from ... import visuals
-from . import chart, media, tame
+from . import artifacts, chart, media, tame
+
+csv.field_size_limit(max(csv.field_size_limit(), artifacts.LIMIT))  # a forgotten quote makes one cell of all that follows
 
 STILL = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'"
 SCRIPTED = STILL + "; script-src 'unsafe-inline'; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'"
@@ -77,8 +79,16 @@ def body(kind, title, content):
     return content
 
 
+def _rows(content):
+    """The rows of a CSV as the web app reads them (web/src/views/artifacts/content.ts csvRows): tabs or semicolons when the header has no comma."""
+    text = content.removeprefix("\ufeff").replace("\r", "")
+    header = text.split("\n", 1)[0]
+    between = next((mark for mark in ",\t;" if mark in header), ",")
+    return [row for row in csv.reader(io.StringIO(text), delimiter=between) if any(cell.strip() for cell in row)]
+
+
 def _table(content):
-    rows = [row for row in csv.reader(io.StringIO(content)) if any(cell.strip() for cell in row)]
+    rows = _rows(content)
     if not rows:
         return ""
     numbers = {}

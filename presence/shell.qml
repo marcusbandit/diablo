@@ -664,7 +664,7 @@ ShellRoot {
             return;
         }
         if (got.artifact !== undefined) {
-            if (root.bigPage === `artifact:${got.artifact}`)
+            if (got.artifact ? root.bigPage === `artifact:${got.artifact}` : root.bigPage.startsWith("artifact:"))
                 root.artifactStamp++;
             return;
         }
@@ -1183,7 +1183,7 @@ ShellRoot {
     function bigTarget(): var {
         const spot = root.windowOpen ? root.windowSpot()
             : follow.visible && root.floating && panelGrow.xScale > 0.999 ? { x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
-        return spot ? Object.assign({ page: root.bigPage, item: panel.pageArea, stamp: root.artifactStamp }, spot) : null;
+        return spot ? Object.assign({ page: root.bigPage, item: panel.pageArea, stamp: root.bigPage.startsWith("artifact:") ? root.artifactStamp : 0 }, spot) : null;
     }
 
     // The newest card beside him with a page.
