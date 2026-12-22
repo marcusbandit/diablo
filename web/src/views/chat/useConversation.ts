@@ -301,6 +301,7 @@ export function useConversation(id: string, at?: number) {
     return pending.filter((p) => !sent.has(p.clientId));
   }, [messages, pending]);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
+  const answered = useMemo(() => new Set(messages.filter((m) => m.role === "assistant").map(clientIdOf)), [messages]);
   return {
     messages: page,
     old,
@@ -313,6 +314,7 @@ export function useConversation(id: string, at?: number) {
     pending,
     spoken,
     waiting,
+    answered,
     saying: spoken.filter((s) => !sent.has(s.clientId)),
     open,
     cancelOpen,
