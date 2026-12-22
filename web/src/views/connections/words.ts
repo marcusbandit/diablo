@@ -37,7 +37,7 @@ export const WORDS = {
     name: "Name",
     address: "Address",
     command: "Program and its arguments",
-    auth: "Key",
+    auth: "Access",
     auths: { none: "No key", bearer: "Bearer token", header: "In a header" },
     auths_program: { none: "No key", header: "In a variable" },
     header: "Header",

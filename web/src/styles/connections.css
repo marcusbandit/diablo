@@ -1,5 +1,9 @@
 /* The services he uses: the cards share the look of the schedules and the skills. */
 
+.plan-card-open:disabled {
+  opacity: 1;
+}
+
 .link-where {
   overflow-wrap: anywhere;
   color: var(--muted);
