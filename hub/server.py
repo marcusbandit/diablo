@@ -1031,7 +1031,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
-        confirmed = await card_turn(text, body, source, caller, to)
+        confirmed = await card_turn(text, body, source, section, caller, to)
         if confirmed is not None:
             return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
@@ -1394,9 +1394,9 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     return dict(out, backend="proactive", threads=[], persona=persona)
 
 
-async def card_turn(text, body, source, caller=None, to=None):
+async def card_turn(text, body, source, section, caller=None, to=None):
     """A short yes or no to a card the hub acts on itself (the "own card" hook), the way a tap on it is. None for any other line."""
-    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to)
+    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to, room=section["id"])
     if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
