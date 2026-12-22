@@ -34,7 +34,7 @@ def read_settings(all: bool = False):
 
 @router.put("/v1/settings-info/{key}")
 def write_setting(key: str, body: ValueIn, caller: dict = Depends(require_token)):
-    if parts.his_only(key, body.value) and not devices.his(caller):
+    if not devices.his(caller) and parts.his_only(key, body.value):
         raise HTTPException(status_code=403, detail="only a device he approved changes this setting")
     return _told(settingsinfo.save, key, body.value)
 
