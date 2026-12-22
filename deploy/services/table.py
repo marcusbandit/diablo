@@ -1,9 +1,9 @@
-"""Every service Diablo runs from deploy/, the ones setup installs together in their order."""
+"""The services of Diablo's own, the ones setup installs together in their order. Those of a folder that can go, such as
+camera/, are in its desk.py."""
 
-from .service import ANY, DESKTOP, HUB, SETTINGS, STANDBY, Service, Timer
+from .service import ANY, DESKTOP, HUB, SETTINGS, STANDBY, Service
 
 VOICE = "@REPO@/.venv-voice/bin/python"
-SHARE = "%h/.local/share"
 UVICORN = "uvicorn hub.server:app --host ${DIABLO_HUB_BIND} --port 8755 --timeout-graceful-shutdown 5"
 GIVE_BACK = "MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608"
 SETUP_VOICE = "diablo setup voice"
@@ -64,14 +64,6 @@ SERVICES = (
         run="@REPO@/deploy/stagehand.sh", after=("graphical-session.target",), restart_s=5,
     ),
     Service(
-        name="diablo-presence", title="Diablo on the screen: the orb and his answer cards (its own Quickshell, not banditshell)",
-        box=DESKTOP, by="diablo setup orb", needs=("qs",),
-        run="/usr/bin/qs -p @REPO@/presence", start_with="desktop", after=("graphical-session.target", "diablo-ears.service"),
-        explicit=True, before="@REPO@/deploy/wait-for-wayland.sh 60", restart_s=2, memory="600M",
-        notes={"ExecStartPre": "The session can reach graphical-session.target before Hyprland exports WAYLAND_DISPLAY;\n"
-                               "starting Quickshell in that gap crashes it (xcb fallback, core dump)."},
-    ),
-    Service(
         name="diablo-llm", title="Diablo local brain: llama-server on 127.0.0.1 for offline agent work (docs/local-brain.md)", box=ANY,
         by="deploy/install-units.sh", needs=("~/.config/diablo/llm.env",),
         run="/bin/sh -c 'exec \"$LLM_SERVER\" --host 127.0.0.1 --port \"$${LLM_PORT:-8090}\" --model \"$LLM_MODEL\" "
@@ -82,34 +74,6 @@ SERVICES = (
             "ExecStart": "The model leaves memory after LLM_IDLE seconds without a request and comes\n"
                          "back on the next one, so the unit can stay on without holding the RAM.",
         },
-    ),
-    Service(
-        name="diablo-people-scan", title="Diablo people index: faces in new photos", box=DESKTOP,
-        by="deploy/people-install.sh", needs=("~/.local/share/diablo/people/venv",),
-        run="@REPO@/deploy/diablo-people scan --budget 2700", folder="@REPO@", once=True,
-        timer=Timer(title="Diablo people index: scan every hour", after_boot="10min", every="1h"),
-        nice=15, idle_disk=True, cpu="200%", memory="2G",
-        order=("Nice", "IOSchedulingClass", "CPUQuota", "MemoryMax", "MemorySwapMax"),
-    ),
-    Service(
-        name="diablo-camera", title="Diablo room camera: owns the webcam, frames on the tailnet only while someone watches", box=ANY,
-        by="deploy/camera-install.sh", needs=("ffmpeg", "tailscale"),
-        run="/usr/bin/python3 -m camera.server", folder=f"{SHARE}/diablo-camera", env_files=(f"-{SETTINGS}",),
-        gives_up=False, memory="256M", cpu="150%", nice=5,
-    ),
-    Service(
-        name="diablo-vision", title="Diablo vision: pose, gestures and objects on the room camera", box=ANY,
-        by="deploy/vision-install.sh", needs=("diablo-camera",),
-        run=f"{SHARE}/diablo-vision/venv/bin/python -m vision.service", folder=f"{SHARE}/diablo-vision",
-        env_files=(f"-{SETTINGS}",), after=("diablo-camera.service",), wants=("diablo-camera.service",),
-        restart_s=5, gives_up=False, memory="900M", cpu="150%", nice=10,
-    ),
-    Service(
-        name="diablo-accent", title="Diablo pronunciation: hears how his Japanese was said, for the hub on the tailnet", box=ANY,
-        by="deploy/accent-install.sh", needs=("tailscale",),
-        run=f"{SHARE}/diablo-accent/venv/bin/python -W ignore -m accent.service", folder=f"{SHARE}/diablo-accent",
-        env_files=(f"-{SETTINGS}",), env=("OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1",),
-        gives_up=False, memory="700M", cpu="150%", nice=10,
     ),
     Service(
         name="diablo-hub", title="Diablo hub", box=HUB, by="diablo setup hub", needs=("~/diablo-hub/venv", "DIABLO_HUB_BIND"),

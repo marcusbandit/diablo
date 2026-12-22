@@ -6,6 +6,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import services
 from . import steps
 from .context import Context, Paths
 from .state import DONE, ELSEWHERE, FAILED, OPEN, PARTIAL, SKIPPED
@@ -117,7 +118,39 @@ def summary(ctx):
 
 
 def components(ctx):
-    """What the hub runs: each component on, switched off, or what it still needs (GET /v1/components)."""
+    """What the hub runs, and what this desk does: each part on, switched off, or what it still needs."""
+    if not ctx.plays("desktop"):
+        return hub_components(ctx)
+    found = hub_components(ctx)
+    ctx.ui.title(t("components.desk_title"))
+    from voice import modules
+    from voice.config import DEFAULTS
+
+    for row in modules.states({**DEFAULTS, **ctx.voice_settings()}).values():
+        component_line(ctx.ui, row)
+        for unit in () if row["enabled"] else running(ctx, modules.units(row["id"])):
+            ctx.ui.warn(t("components.still_runs", unit=unit))
+    return found
+
+
+def running(ctx, names):
+    """Those services, or their timers, that this box still runs."""
+    keeper = services.manager()
+    return [unit for name in names for unit in (name, f"{name}.timer") if keeper.active(ctx.sys.run, unit)]
+
+
+def component_line(ui, row):
+    needs = "; ".join(need["needs"] for need in row.get("needs") or [] if not need.get("met"))
+    if row.get("on"):
+        ui.ok(t("components.on", title=row["title"]))
+    elif not row.get("enabled"):
+        ui.note(t("components.off", title=row["title"]))
+    else:
+        ui.warn(t("components.needs", title=row["title"], needs=needs))
+
+
+def hub_components(ctx):
+    """GET /v1/components."""
     ui = ctx.ui
     ui.title(t("components.title"))
     reply = ctx.api("GET", "/v1/components")
@@ -126,13 +159,7 @@ def components(ctx):
         return 1
     data = reply.data if isinstance(reply.data, dict) else {}
     for row in data.get("components") or []:
-        needs = "; ".join(need["needs"] for need in row.get("needs") or [] if not need.get("met"))
-        if row.get("on"):
-            ui.ok(t("components.on", title=row["title"]))
-        elif not row.get("enabled"):
-            ui.note(t("components.off", title=row["title"]))
-        else:
-            ui.warn(t("components.needs", title=row["title"], needs=needs))
+        component_line(ui, row)
     return 0
 
 

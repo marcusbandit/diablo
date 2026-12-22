@@ -1151,6 +1151,13 @@ to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until t
 on each change, and `off` when they stop. The answer carries `guests`, whether guest mode is on, which
 stops the ears keeping near misses (docs/ears.md, "Near misses, judged by him").
 
+With `host` it may carry `lock`, `locked` or `unlocked`, the screen of that box, and `stamp`, the one from the
+hub's last answer to a report. The lock guard (hub/lockguard.py) then asks that box over ssh only when the report
+cannot be trusted. `locked` counts for 20 s. `unlocked` counts for 3 s, as an answer over ssh does, from the
+moment the hub gave out that stamp, so a report that was long on its way is never believed and the clocks of the
+two boxes do not matter. No `lock`, any other word, a stamp the hub did not give, or a report from another box:
+the box is asked over ssh.
+
 `POST /v1/ears/words {"id", "text", "seq", "persona", "section", "over", "noise"}` (hub token only) is how the
 ears send what he has said so far while he is still speaking; it goes out as `live_words` events. `seq` goes up with
 each post, so an older one arriving late is ignored. `over` says no request comes of them: they end in a `final` event and are kept in the

@@ -55,6 +55,20 @@ def every_component_on(request, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def every_desk_module_on(request, monkeypatch):
+    """Tests run with every module of the desk on, whatever this box has or switched off. tests/test_desk_modules.py
+    sets REAL_MODULES and reads the real state."""
+    from voice import modules
+
+    modules.forget()
+    if not getattr(request.module, "REAL_MODULES", False):
+        monkeypatch.setattr(modules, "on", lambda mid: mid in modules.found())
+        monkeypatch.setattr(modules, "switched_off", lambda mid: False)
+    yield
+    modules.forget()
+
+
 _left = {"path": None, "module": None}
 
 
@@ -94,6 +108,7 @@ def screen_unlocked(monkeypatch):
     except ImportError:
         return
     monkeypatch.setattr(ears, "locked", lambda: False)
+    monkeypatch.setattr(ears, "screen_lock", lambda: "")
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +150,7 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
 def live_session_out_of_reach(tmp_path, monkeypatch):
     """No test writes the ring or the log of a real live session, or reads his mouse and keyboard."""
     try:
-        from voice import handwatch, live
+        from voice.modules.live import handwatch, live
     except ImportError:
         return
     monkeypatch.setattr(live, "STATE_DIR", tmp_path / "live")
@@ -250,6 +265,8 @@ def workout_card_off_the_desk(tmp_path, monkeypatch):
     and the test failed on the card's answer."""
     from voice import workcard
 
+    if not workcard.CARDCTL.exists():
+        return
     monkeypatch.setattr(workcard.ctl(), "CARD", tmp_path / "workout-card.json")
     monkeypatch.setattr(workcard.ctl(), "CONTROL", tmp_path / "workout-control")
 

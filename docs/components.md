@@ -19,6 +19,7 @@ in `hub/parts`.
   need with `met`. `on` lists the ones that are on.
 - `diablo setup components` asks the hub for that list and prints what is on, what is switched
   off, and what each other one still needs.
+  On a desk it also lists the desk's own modules (docs/platform.md, Desk modules).
 - `python -m hub.components` on the hub's box prints the same from the box itself.
 - `GET /v1/modules` marks each feature module `on` or not.
 

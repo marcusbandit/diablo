@@ -47,6 +47,8 @@ Two readers keep their own way of asking:
 - `hub/lockguard.py` decides what a turn may do while the screen is locked. The hub cannot import
   voice/, and its probe is one shell line that needs neither Python nor the checkout on the desk. It
   also counts logind's LockedHint, which `locked` does not, and anything unreadable stays locked.
+  The ears run the same line through `lock.secured()` and send the answer with their reports, so the
+  hub asks over ssh only when it has no report it may trust.
 - `room/room/signals.py` is a program of its own that does not load voice/. Its lock is logind's
   LockedHint, not the compositor's, its players carry the address and title of what they play, and it
   reads each on its own timer.
@@ -127,25 +129,33 @@ themselves. A file that only asks the seam is not listed.
 | Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, kept clips and fallbacks with `pw-play` (its command line is in voice/chime.py) | voice/playback.py, voice/platform/linux_hyprland.py, presence/shell.qml, pushup/pushup, pushup/pushup_ui.py, deploy/setup/fishvoice.py |
 | Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py, deploy/setup/steps.py |
 | Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py, deploy/desktop.sh |
-| Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
+| Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/modules/live/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
 | Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/platform/linux_hyprland.py, deploy/grim, pushup/scripts/live.sh |
 | OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py |
 | Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi`; `busctl` on org.a11y.Status to have browsers list their controls | voice/hands.py, voice/platform/linux_hyprland.py |
 | Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/desktop.py, voice/apps.py, voice/platform/linux_hyprland.py, deploy/desktop.sh, presence/CardActions.qml |
 | Media players | `media` | `playerctl` over MPRIS | voice/quiet.py, voice/speakers.py, voice/liveaudit.py, voice/platform/linux_hyprland.py, room/room/signals.py, pushup/pushup |
-| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
+| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py in the ears' reports and over ssh |
 | Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
 | Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
-| Services | `services` | systemd user units written from deploy/services/table.py by deploy/services/systemd.py, with launchd and Windows as stubs beside it; `systemctl --user` | deploy/services/, deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
+| Services | `services` | systemd user units written from deploy/services/table.py and the modules' desk.py by deploy/services/systemd.py, with launchd and Windows as stubs beside it; `systemctl --user` | deploy/services/, deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
 | Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
 | Local IPC | `ipc` | one mailbox per path in ~/.local/state/diablo: a unix socket at `<path>.sock` and the named pipe at the path (voice/platform/mailbox.py) | hub/agent.py over ssh, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh, all four still on the pipe |
 | Camera | `camera` | V4L2, one process that owns the webcam | camera/server.py |
 
+The overlay is `presence/`, with a null overlay beside it: `overlay.draws()` says whether anything shows the cards that
+voice/presence.py keeps, and `overlay.boxes()` where it draws. The orb's program reads its files and its socket itself.
+
 The voice side's protocols in voice/platform/base.py cover audio, mixer, windows, input, capture,
-OCR, accessibility, clipboard, media, lock, idle, notify, launch and IPC. Overlay, services, terminal
+OCR, accessibility, clipboard, media, lock, idle, notify, launch, IPC and overlay. Services, terminal
 and camera get theirs when their step in #882 moves them.
+
+The hub reaches the desk in one way, hub/deskshell.py: a shell line run there, or a file copied there,
+over ssh or straight through bash on a hub that is that box. `deskbox.run` builds a command in the
+checkout on it, and the lock guard its probe. Nothing else in the hub calls ssh for the desk; a test
+(tests/test_desk_calls.py) holds the list of files that reach other machines themselves.
 
 ## Adapter rules
 
@@ -161,19 +171,24 @@ and camera get theirs when their step in #882 moves them.
 
 ## Desk modules
 
-The hub's components (docs/components.md) are the model. A desk module is a Python module that
-can be switched off, with the same shape as a hub feature module (hub/modules/__init__.py):
+The hub's components (docs/components.md) are the model. A desk module can be switched off, and it says what it
+is in one light file: a file or a folder of `voice/modules/` for a part of the ears, or `desk.py` in a folder at the top of the
+checkout. The registry (`voice/modules/__init__.py`) finds them by looking, so adding the file adds the module and
+deleting the folder takes it out. What only that module uses lies in its folder:
 
 - `ID`: short name, used in config and in reports.
 - `TITLE`: shown in `diablo setup components` and the app.
-- `NEEDS`: what it needs, built from the `Need` shapes of hub/components.py: `program(...)` for a
-  program on this box, `config(...)` for a config.toml key, `env(...)` for local.env, and one new
-  kind, `capability("windows")`, met when the platform adapter reports that seam.
-- `SKILLS`: the voice skills it adds, each a name, a schema and a `run(args, ctx)` that returns
-  `(ok, why)`, the shape the functions in voice/apps.py have.
-- `VERBS`: the calls the hub may make into it over the desk entry point, each with its arguments.
-- `UNITS`: the service units it brings (deploy/*.service), installed only while it is on.
-- `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice.
+- `NEEDS`: what it needs, built from the shapes in `voice/need.py`: `program(...)` for a program on this
+  box, `config(...)` for a config.toml key, `env(...)` for local.env, `file(...)` for a path or the one a
+  config.toml key names, `module(...)` for another module, `check(...)` for a function, and
+  `capability("windows")`, met when the platform adapter reports that seam.
+- `UNITS`: the services it brings, each a `Service` that deploy/services writes its unit from, or only the name of one
+  the folder installs itself. `diablo setup` offers them only while the module is not switched off.
+- `LINE`: `file:function` in voice/ that takes a spoken line for itself and answers None to the rest, as the workout
+  card does.
+- `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice. `ctx.cfg` is the voice config.
+
+A module leaves out what it does not use.
 
 On and off live under `[modules]` in `~/.config/diablo/config.toml`:
 
@@ -181,6 +196,28 @@ On and off live under `[modules]` in `~/.config/diablo/config.toml`:
     pushup = false
     room = true
 
-A module is on when it is not switched off and every need is met. The desk reports its platform
-name, its capabilities and each module with `on` and its unmet needs to the hub, which turns the
-desk tools on per capability instead of all at once (#882, step 8).
+A module is on when it is not switched off and every need is met. The ears read that once, when they start. What a
+module stands for is loaded when it starts or is first used, so one that is off is not imported and starts no thread.
+
+| Module | Needs | Off |
+|---|---|---|
+| `live` | windows, input, `hands` | no speech control, no open microphone; the words that start it are a request like any other |
+| `hands` | windows, input | `diablo-hands` refuses, whatever the needs say; it reads the switch on every call |
+| `dictation` | gvoice's token | nobody watches gvoice, so a name in a dictated sentence can wake him |
+| `nearmiss` | nothing | no clip is kept and none is offered for judging; those already kept stay until it is on again |
+| `presence` | windows, Quickshell | the null overlay: no card is kept for anybody to draw |
+| `pushup` | its command installed | the workout card takes no spoken line |
+| `room` | windows, its command installed | setup does not offer it |
+| `people`, `camera`, `vision`, `accent` | their install script run here | setup does not offer it |
+
+Switching a module off never stops a service that already runs. `diablo setup components` names it, with the command
+that does. After deleting a folder that brings `Service` rows, delete its files in deploy/ too.
+
+Streamer mode's watch on OBS (`voice/onair.py`) and the look the goals take (`voice/quiet.py probe`) are not modules:
+the first keeps private things off a stream, and the second carries whether he is on a call or dictating.
+
+`python3 -m voice.modules` prints the list with what each still needs (`--json` for programs), and
+`diablo setup components` shows it below the hub's on a box with the desktop role.
+
+The desk is to report its platform name, its capabilities and each module with `on` and its unmet needs to the
+hub, which then turns the desk tools on per capability instead of all at once (#882, step 8).
