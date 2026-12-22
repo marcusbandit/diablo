@@ -3510,13 +3510,13 @@
   },
   {
    "name": "ask_user",
-   "description": "Ask Alex one question with two to four choices and wait for his pick, the way a form does, instead of asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on a spoken turn; his answer comes back as a new turn [answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, so never repeat it yourself. A new question goes first and an older open one waits its turn: withdraw what no longer matters with cancel_question. After calling it, end your turn with at most one short line. For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it.",
+   "description": "Ask Alex one question with two to four choices and wait for his pick, instead of asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on a spoken turn; his answer comes back as a new turn [answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, so never repeat it yourself. A new question goes first and an older open one waits its turn: withdraw what no longer matters with cancel_question. For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it. The question says in a full sentence what will happen, to what and where; a bare \"Do this?\" is refused.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "question": {
       "type": "string",
-      "description": "one sentence ending in a question mark; with command, what it changes and where"
+      "description": "one sentence, like Shall I uninstall Blender on the laptop?"
      },
      "command": {
       "type": "string",
@@ -5389,6 +5389,10 @@
     "properties": {
      "command": {
       "type": "string"
+     },
+     "description": {
+      "type": "string",
+      "description": "what it does, to what, in a few plain words, like Uninstall Blender and Steam"
      }
     },
     "required": [
@@ -5498,6 +5502,10 @@
      },
      "command": {
       "type": "string"
+     },
+     "description": {
+      "type": "string",
+      "description": "what it does, to what, in a few plain words, like Uninstall Blender and Steam"
      },
      "timeout": {
       "type": "integer",

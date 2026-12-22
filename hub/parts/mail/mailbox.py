@@ -482,7 +482,11 @@ def card(text, choice, approval=None):
     what the yes does (questions.clean_approval's raw form), with Always when it names a standing kind."""
     from ... import deliver
 
-    head = deliver.plain(text, markdown=False).split("\n")[0]
+    from ... import questions
+
+    plain = deliver.plain(text, markdown=False)
+    head = plain.split("\n")[0]
+    head = head if questions.describes(head) else questions.framed(" ".join(plain.split()), "Mail")
     return deliver.choice(card_conv(choice.approval_id), "Mail", head, [label for label, _ in choice.options],
                           {"kind": "mail", "id": choice.approval_id,
                            "decisions": [decision for _, decision in choice.options]}, approval=approval)

@@ -17,7 +17,7 @@ from hub import brains, chatapps, db, files, happened, questions, settings, stt,
 from hub.parts.chats import keeping, pairing, store, talk
 from hub.parts.slack import app, line, wire
 
-PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf"]}
+PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}
 
 
 class Case(unittest.TestCase):
@@ -125,7 +125,7 @@ class TestLine(Case):
 
     def test_a_card_shows_its_text_as_it_is(self):
         body = "Hi *Alex*, see [the plan](https://example.com/x)\n<!channel> ~now~"
-        q = questions.ask("main", {"header": "Send it?", "question": "Send this?", "options": ["Send it", "No"],
+        q = questions.ask("main", {"header": "Shall I send the mail to Alex?", "question": "Shall I send this mail to Alex?", "options": ["Send it", "No"],
                                    "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": body, "approve": 1}})
         drawn = line.blocks(q)
         self.assertEqual([block["type"] for block in drawn], ["rich_text", "actions"])

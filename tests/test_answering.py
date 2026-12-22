@@ -124,7 +124,7 @@ class Judge(unittest.TestCase):
 
     def test_a_yes_that_could_cost_him_needs_a_surer_jev(self):
         asked = ({"question": "Buy the blue lamp?", "options": ["Yes", "No"]}, {"question": "Merge the pull request?", "options": ["Go", "Wait"]},
-                 {"question": "Shall I go on?", "options": ["Delete it", "Keep it"]}, {"question": "Send the reply to Alex?", "options": ["Fine", "No"]})
+                 {"question": "Shall I go on with the lamp fix?", "options": ["Delete it", "Keep it"]}, {"question": "Send the reply to Alex?", "options": ["Fine", "No"]})
         for each in asked:
             question = questions.ask("main", each)
             self.assertTrue(answering.weighty(question), each)

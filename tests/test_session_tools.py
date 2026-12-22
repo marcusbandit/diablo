@@ -184,7 +184,7 @@ class TestTheKeyOpensNothingElse(Case):
         return self.config("main")["headers"]
 
     def test_it_answers_no_approval(self):
-        asked = questions.ask("main", {"question": "Send it?", "options": [{"label": "Yes"}, {"label": "No"}]})
+        asked = questions.ask("main", {"question": "Shall I send the mail to Alex?", "options": [{"label": "Yes"}, {"label": "No"}]})
         key = self.headers()[session.HEADER]
         for headers in (self.headers(), {"X-Diablo-Token": key}, {"X-Diablo-Token": key, session.HEADER: key}):
             reply = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=headers, json={"choices": [0]})

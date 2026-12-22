@@ -162,7 +162,7 @@ TOOLS = owner.fill_all([
         "description": f"Run a shell command on this machine, {HERE}, and return its output.",
         "inputSchema": {
             "type": "object",
-            "properties": {"command": {"type": "string"}},
+            "properties": {"command": {"type": "string"}, "description": {"type": "string", "description": "what it does, to what, in a few plain words, like Uninstall Blender and Steam"}},
             "required": ["command"],
         },
     },

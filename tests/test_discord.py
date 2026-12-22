@@ -19,7 +19,7 @@ from hub import brains, chatapps, db, files, happened, questions, settings, stt,
 from hub.parts.chats import keeping, pairing, store, talk
 from hub.parts.discord import app, line, wire
 
-PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf"]}
+PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}
 
 
 def ogg(*pages):
@@ -74,15 +74,15 @@ class TestLine(Case):
         self.assertEqual(line.now["token"], "")
 
     def test_a_card_shows_its_text_as_it_is(self):
-        q = questions.ask("main", {"header": "Send it?", "question": "Send this?", "options": ["Send it", "No"],
+        q = questions.ask("main", {"header": "Shall I send the mail to Alex?", "question": "Shall I send this mail to Alex?", "options": ["Send it", "No"],
                                    "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": "See [the plan](https://example.com/a_b)\n<@everyone> **now**", "approve": 1}})
         shown = line.Discord(fake.DM)._card(q)[0]
         self.assertIn("To: \\_alex\\_@example.com", shown)
         self.assertIn("> See \\[the plan\\]\\(https://example.com/a\\_b\\)\n> \\<@everyone\\> \\*\\*now\\*\\*", shown)
 
     def test_no_text_of_a_card_can_hide_another(self):
-        ways = ({"header": "https://a.example/**||", "question": "Run this?", "body": "https://b.example/||"},
-                {"header": "Run it", "question": "Run this?", "body": "https://a.example/" + "x" * 1900 + "|| All of it is deleted. https://b.example/||"})
+        ways = ({"header": "https://a.example/**||", "question": "Shall I run the lamp script?", "body": "https://b.example/||"},
+                {"header": "Run it", "question": "Shall I run the lamp script?", "body": "https://a.example/" + "x" * 1900 + "|| All of it is deleted. https://b.example/||"})
         for way in ways:
             q = questions.ask("main", {"header": way["header"], "question": way["question"], "options": ["Run it", "No"], "approval": {"fields": [], "body": way["body"], "approve": 1}})
             for piece in line.Discord(fake.DM)._card(q):

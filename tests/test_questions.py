@@ -76,7 +76,7 @@ class TestStore(StoreCase):
     def test_a_new_question_supersedes_the_open_one_in_its_conversation(self):
         first = questions.ask("main", SHIP)
         other = questions.ask("web-x", SHIP)
-        second = questions.ask("main", dict(SHIP, question="Which model?"))
+        second = questions.ask("main", dict(SHIP, question="Which model should answer you?"))
         self.assertEqual(questions.get(first["id"])["state"], "superseded")
         self.assertEqual(questions.get(other["id"])["state"], "pending")
         self.assertEqual([q["id"] for q in questions.pending("main")], [second["id"]])

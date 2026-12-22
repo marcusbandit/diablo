@@ -120,7 +120,7 @@ class TestOff(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/artifacts/take", json={"artifact": {}}).status_code, 400)
 
     def test_a_card_waits_for_the_part_that_carries_it_out(self):
-        card = deliver.choice("act-1", "Mail", "Send it?", ("Send", "No"), {"kind": "mail", "id": 7})
+        card = deliver.choice("act-1", "Mail", "Shall I send the mail to Alex?", ("Send", "No"), {"kind": "mail", "id": 7})
         self.switch("mail")
         reply = self.client.post(f"/v1/questions/{card['id']}/answer", json={"choices": [0]})
         self.assertEqual((reply.status_code, reply.json()["detail"]), (409, components.off_reason("mail")))
