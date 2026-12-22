@@ -26,6 +26,7 @@ from . import db, history
 PREFIX = "changed_"
 QUIET = {"devices": ("last_seen",)}
 MAX_LINES = 5_000
+MAX_CHARS = 16_000_000
 KEEP = 20_000
 TRIM_AT = 30_000
 
@@ -97,30 +98,38 @@ def ensure():
         if _checked and _checked[0] is conn and _checked[1] == conn.execute("PRAGMA schema_version").fetchone()[0]:
             trim(conn)
             return True
-        tables = _tables(conn)
-        if not all(key for _, key in tables.values()):
-            return False
-        wanted, held = {}, _held(conn)
-        for table, (columns, key) in tables.items():
-            wanted.update(_triggers(table, columns, key))
-        if held != wanted or not _logged(conn):
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                conn.execute(SCHEMA)
-                for name in held:
-                    if held[name] != wanted.get(name):
-                        conn.execute(f"DROP TRIGGER {_name(name)}")
-                for name, sql in wanted.items():
-                    if held.get(name) != sql:
-                        conn.execute(sql)
-                conn.execute("DELETE FROM changes")
-                conn.execute("INSERT INTO changes (tbl, key, mark) VALUES ('', '[]', random())")
-                conn.commit()
-            except BaseException:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            tables = _tables(conn)
+            if not all(key for _, key in tables.values()):
                 conn.rollback()
-                raise
-        _checked = (conn, conn.execute("PRAGMA schema_version").fetchone()[0])
+                return False
+            _install(conn, tables)
+            version = conn.execute("PRAGMA schema_version").fetchone()[0]
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        _checked = (conn, version)
     return True
+
+
+def _install(conn, tables):
+    """Writes the triggers that are missing or out of date, inside the caller's transaction."""
+    wanted, held = {}, _held(conn)
+    for table, (columns, key) in tables.items():
+        wanted.update(_triggers(table, columns, key))
+    if held == wanted and _logged(conn):
+        return
+    conn.execute(SCHEMA)
+    for name in held:
+        if held[name] != wanted.get(name):
+            conn.execute(f"DROP TRIGGER {_name(name)}")
+    for name, sql in wanted.items():
+        if held.get(name) != sql:
+            conn.execute(sql)
+    conn.execute("DELETE FROM changes")
+    conn.execute("INSERT INTO changes (tbl, key, mark) VALUES ('', '[]', random())")
 
 
 def trim(conn):
@@ -164,15 +173,19 @@ def delta(after, mark):
         keys = {}
         for _, table, key, _ in lines:
             keys.setdefault(table, {})[key] = True
-        changed = {}
+        changed, size = {}, 0
         for table, wanted in keys.items():
             if table not in tables:
                 return None
             columns, key = tables[table]
             select = f"SELECT {', '.join(map(_name, columns))} FROM {_name(table)} WHERE {_where(key)}"
-            rows = [tuple(row) for each in wanted for row in conn.execute(select, json.loads(each))]
-            if any(isinstance(value, bytes) for row in rows for value in row):
-                return None
+            rows = []
+            for each in wanted:
+                for row in conn.execute(select, json.loads(each)):
+                    size += sum(len(value) for value in row if isinstance(value, str))
+                    if size > MAX_CHARS or any(isinstance(value, bytes) for value in row):
+                        return None
+                    rows.append(tuple(row))
             changed[table] = {"columns": columns, "key": key, "keys": list(wanted), "rows": rows}
         return {
             "after": after, "mark": mark, "lines": lines, "tables": changed,
