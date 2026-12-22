@@ -18,7 +18,7 @@ from . import claudeauth, cues, events, replycheck, streamer
 
 FLUSH_S = 0.12
 MAX_AGE_S = 30 * 60
-STEPS_KEPT = 20
+STEPS_KEPT = 200
 NOTES_KEPT = 20
 
 # An expression cue still being written, or just written: whether it is one shows with the next word.
@@ -91,8 +91,9 @@ class Live:
         self.where = {"kind": "turn", "section": section, "source": source, "turn": self.id}
         if client_id is not None:
             self.where["client_id"] = str(client_id)
+        if persona is not None:
+            self.where["persona"] = persona
         self.message = message
-        self.persona = persona
         self.since = time.time()
         self.state = "thinking"
         self.steps = []
@@ -145,7 +146,7 @@ class Live:
 
     def view(self):
         hidden = streamer.on()
-        return {**{key: value for key, value in self.where.items() if key != "kind"}, "message": self.message, "persona": self.persona,
+        return {**{key: value for key, value in self.where.items() if key != "kind"}, "message": self.message,
                 "since": self.since, "state": self.state, "n": self.n, "steps": list(self.steps),
                 "notes": [] if hidden else list(self.notes), "text": "" if hidden else self.text}
 
