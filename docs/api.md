@@ -25,6 +25,19 @@ in local.env, printed by `deploy/door-up.sh`), or empty when it has none. The we
 http asks `GET /v1/health` there, and once it answers offers the same page at that address; it never
 redirects. `POST /v1/pair/tailnet` answers `hubs` too.
 
+The hub's own token can make a code too, and his brain can reach that token. So a device paired with such a
+code, or let in by `POST /v1/pair/tailnet`, waits for him (`hub/deviceask.py`): it may use the hub like any other,
+but counts for nothing that takes a device of his. That is a card with `paired` on it, his character, connections,
+sign ins, installing a skill, and who he is on Telegram. The hub asks him with a card, header "New device", which only
+a device that is already his or Telegram can answer. `POST /v1/devices/{id}/approve` does the same from such a
+device, and `/devices approve <number>` in Telegram. `waits` is true on it in the pair reply, `GET /v1/whoami`,
+`GET /v1/devices` and `GET /v1/pair/status`. The first device a hub ever had is his at once while it has no Telegram
+chat linked. So is one paired with a code made on a device of his or by `/pair` in Telegram, and one that sends the
+token of a device of his in `X-Diablo-Token` on `POST /v1/pair`, as his phone does when it pairs again. A Telegram chat
+that claims the bot once a device is his becomes his only when he taps so on a card in Diablo
+(`hub/parts/telegram/claim.py`). When the only one is lost and there is no Telegram,
+`python -m hub.deviceask <number>` on the hub's box approves another.
+
 A watch pairs with no typing, by one of two paths:
 
 - Through the phone: the watch sends a Wearable Data Layer request on `/diablo/pair` to the node
@@ -940,6 +953,20 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
   Paired devices only.
 - `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
 - `POST /v1/browser/stop` closes it now, with every page in it.
+
+## Calendars
+
+His own calendars (docs/calendar.md, hub/parts/calendar). Every change answers with the whole list and publishes
+`{"kind": "calendars"}`. A refusal is a 400 with the reason in plain words, 403 when only a paired device may do it and 409 on a
+standby. No answer holds a password or a secret address.
+
+- `GET /v1/calendars` answers `{"accounts": [{id, kind, name, user, problem, signed_out, checked, fixed, calendars: [{id, name,
+  color, shown, writes}]}]}`. `problem` says in words why it could not be read last time; `fixed` is the one set in local.env.
+- `POST /v1/calendars` with `{kind: "caldav", address, user, password, name?}` or `{kind: "ics", address, name?}` reads it and keeps
+  it once it answered. Paired devices only.
+- `DELETE /v1/calendars/{id}` lets it go with its copy and its key. Paired devices only.
+- `POST /v1/calendars/{id}/check` reads it now.
+- `PATCH /v1/calendars/{id}/{calendar}` with any of `{shown, color}`, `color` as `#rrggbb`.
 
 ## Connections
 

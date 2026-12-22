@@ -70,6 +70,10 @@ brain's pair_device tool, or Pair a device on the hub's web page), the phone sen
   pairing in a dialog over whatever is on screen. A code that names a hub this phone has not used
   asks before it pairs.
 
+A code the hub's own token made, as `diablo setup` and the brain's pair_device tool do, pairs a phone that still waits
+for his approval on a device he has or in Telegram (docs/api.md, Auth). A phone that is his already sends its own token
+along when it pairs again with the same hub, so it stays his.
+
 The token lives in expo-secure-store (the Android keystore), never in SQLite. Pairing again
 revokes the phone's previous device. Unpair in settings revokes the device on the hub and forgets
 the token; when the hub does not hear it, settings says to revoke it with `/devices`.
