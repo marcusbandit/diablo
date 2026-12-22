@@ -44,9 +44,9 @@ class HealthCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        think = mock.patch.object(think, "ask", return_value={"kcal": 700, "what": "Pasta", "minutes_ago": 0, "items": []})
-        think.start()
-        self.addCleanup(think.stop)
+        asked = mock.patch.object(think, "ask", return_value={"kcal": 700, "what": "Pasta", "minutes_ago": 0, "items": []})
+        asked.start()
+        self.addCleanup(asked.stop)
 
     def test_no_report_says_how_to_turn_it_on(self):
         self.assertEqual(toolcall.run("health_status", {}), health.NO_REPORT)

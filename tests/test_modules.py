@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, mcp_server, modules, server, toolcall
+from hub import brains, db, devices, mailbox, mailcodes, mcp_server, modules, parcels, server, toolcall
 from hub.modules import lights, reminders, workout
 
 LAMP_STATES = [
@@ -53,8 +53,9 @@ class ModuleCase(unittest.TestCase):
         mail_db = mock.patch.dict("os.environ", {"DIABLO_MAIL_DB": str(root / "mail.db")})
         mail_db.start()
         self.addCleanup(mail_db.stop)
-        mailbox.reset_for_tests()
-        self.addCleanup(mailbox.reset_for_tests)
+        for module in (mailbox, mailcodes, parcels):
+            module.reset_for_tests()
+            self.addCleanup(module.reset_for_tests)
         self.state = root / "pushup"
         self.inbox = root / "pushup-inbox"
         self.state.mkdir()

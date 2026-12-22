@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import bot, brains, db, deliver, devices, events, lockguard, mailbox, mcp_server, questions, server, settings
+from hub import bot, brains, db, deliver, devices, events, lockguard, mailbox, mailcodes, mcp_server, parcels, questions, server, settings
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -25,8 +25,9 @@ class Case(unittest.TestCase):
         env = mock.patch.dict("os.environ", {"DIABLO_MAIL_DB": str(root / "mail.db"), "DIABLO_MAIL": "0"})
         env.start()
         self.addCleanup(env.stop)
-        mailbox.reset_for_tests()
-        self.addCleanup(mailbox.reset_for_tests)
+        for module in (mailbox, mailcodes, parcels):
+            module.reset_for_tests()
+            self.addCleanup(module.reset_for_tests)
         self.events = []
         publish = mock.patch.object(events, "publish", side_effect=self.events.append)
         publish.start()
