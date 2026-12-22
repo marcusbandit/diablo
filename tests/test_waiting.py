@@ -108,8 +108,8 @@ class Base(unittest.TestCase):
 class AskingCase(Base):
     def test_each_kind_of_waiting_thing_is_asked_by_itself(self):
         cases = {
-            "question": (self.ask, "Where should the team demo happen? One, Hall A. Two, Online."),
-            "card": (self.card, "Parser rewrite is waiting on you. Keep the old parser beside the new one? One, Keep it. Two, Drop it."),
+            "question": (self.ask, "Where should the team demo happen?"),
+            "card": (self.card, "Parser rewrite is waiting on you. Keep the old parser beside the new one?"),
             "held": (self.thread, "Timer app failed before it finished. Resume it or let it go?"),
         }
         for kind, (make, words) in cases.items():

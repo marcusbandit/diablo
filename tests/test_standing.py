@@ -196,7 +196,7 @@ class TestQuestions(StoreCase):
         q = questions.ask("main", MERGE)
         found, choices = questions.match_reply("main", "yes, always")
         self.assertEqual((found["id"], choices), (q["id"], [0]))
-        self.assertTrue(questions.spoken_text(q).endswith(questions.WORDS["say_always"]))
+        self.assertEqual(questions.spoken_text(q), q["question"])
 
 
 class ServerCase(StoreCase):

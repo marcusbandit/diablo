@@ -1159,7 +1159,6 @@ WORDS = {
     "always": "Always",
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
-    "say_always": "Or say always, and I won't ask again.",
     "whole": "The whole command",
 }
 ALWAYS_WORDS = {"always", "altid"}
@@ -1171,7 +1170,6 @@ NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "first": 1, "second": 2, "third": 3, "fourth": 4,
     "1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "en": 1, "to": 2, "tre": 3, "fire": 4,
 }
-SPOKEN_NUMBERS = ("One", "Two", "Three", "Four")
 FILLER = set("""the a an option number choice pick go with i'll ill take let's lets do say
 choose please it one thanks thank you that's thats is yes ok okay sure and or i want would like
 diablo sir answer""".split())
@@ -1250,17 +1248,8 @@ def match_reply(conv, text, now=None):
 
 
 def spoken_text(question):
-    """The question with numbered options, to say aloud."""
-    parts = [question.get("question") or ""]
-    options = question.get("options") or []
-    for index, option in enumerate(options):
-        parts.append(f"{SPOKEN_NUMBERS[index]}, {option['label']}.")
-    recommended = question.get("recommended")
-    if isinstance(recommended, int) and 0 <= recommended < len(options):
-        parts.append(f"I would pick {SPOKEN_NUMBERS[recommended].lower()}.")
-    if (question.get("approval") or {}).get("always"):
-        parts.append(WORDS["say_always"])
-    return " ".join(p.strip() for p in parts if p.strip())
+    """The question alone, to say aloud: the card shows the options, and a reply still names them by number or label."""
+    return (question.get("question") or "").strip()
 
 
 def numbered_text(question):
@@ -1287,7 +1276,7 @@ def tool_text(question):
                 f"{(question.get('answer') or {}).get('because') or ''} Go ahead with it now, without asking him, "
                 "and say in a few words that his standing yes covered it.")
     return (f"Asked as question {question['id']}. The hub shows it to him with its options: a card in the apps, "
-            "a keyboard on Telegram, read aloud with numbers on a spoken turn. End your turn now with at most one "
+            "a keyboard on Telegram, the question alone read aloud on a spoken turn. End your turn now with at most one "
             "short line; do not repeat the question or the options. His answer comes as a new turn starting "
             f"[answer to question {question['id']}: ...]. It stays open until he answers: when he is away the hub asks him "
             "again once he is back, so never ask it again yourself. Withdraw it with cancel_question when it no longer matters.")
