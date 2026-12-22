@@ -130,8 +130,6 @@ body {
   border-right: 0;
   padding: 12px 10px;
   gap: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
   transition: width 160ms ease;
 }
 
@@ -267,6 +265,13 @@ body {
 
   .shell.sidebar-collapsed .palette-open {
     width: auto;
+  }
+
+  .shell.sidebar-collapsed .sectionlink .unread,
+  .shell.sidebar-collapsed .sectionlink .pulse {
+    position: absolute;
+    top: 5px;
+    right: 5px;
   }
 
   .shell.sidebar-collapsed .sidefoot .toggle {

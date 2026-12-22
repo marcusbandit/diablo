@@ -27,7 +27,7 @@ const look = (page: Page) =>
       const box = icon.getBoundingClientRect();
       if (!box.width || box.left < left || box.right > left + bar.clientWidth) out.push(name);
       if (Math.abs((box.left + box.right) / 2 - left - bar.clientWidth / 2) > 1) offCentre.push(name);
-      if ([...entry.children].some((part) => part !== icon && shown(part))) words.push(name);
+      if ([...entry.children].some((part) => part !== icon && !part.matches(".unread, .pulse") && shown(part))) words.push(name);
       const top = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
       if (!top || !entry.contains(top)) unreachable.push(name);
     }
@@ -71,6 +71,15 @@ for (const { name, path } of BROWSERS) {
         expect(seen).toMatchObject({ sideways: 0, out: [], words: seen.entries, unreachable: [] });
       }, 30_000);
     }
+
+    test("collapsed, a room with something new keeps its icon in line", async () => {
+      await open(true, 1000, 700);
+      await page.waitForFunction(() => localStorage.getItem("diablo.read.starts"));
+      await fetch(`${HUB}/v1/messages`, { method: "POST", headers: { "X-Diablo-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ source: "fleet", role: "assistant", text: "Something new", meta: { section: "workout" } }) });
+      await page.waitForSelector(".sectionlink .unread");
+      const seen = await look(page);
+      expect(seen).toMatchObject({ sideways: 0, out: [], offCentre: [], unreachable: [] });
+    }, 30_000);
 
     test("the drawer of a narrow window keeps its words, collapsed before or not", async () => {
       await open(true, 1000, 700);
