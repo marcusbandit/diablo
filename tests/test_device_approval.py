@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, deviceask, devices, lineup, pairask, questions, risky, server, settings
+from hub import chatapps, components, db, deliver, deviceask, devices, lineup, pairask, questions, risky, server, settings
 from hub.parts.telegram import bot, claim
 
 TOKEN = "master-token-for-tests-0123456789abcdef"
@@ -147,7 +147,7 @@ class TestElsewhere(Case):
 
     def test_a_tap_in_telegram_on_the_card_counts(self):
         device = self.pair()[1]
-        asyncio.run(bot.answer_card(self.card(device), 0))
+        asyncio.run(chatapps.answer_card(bot.Pushed(), self.card(device), 0))
         self.assertIsNone(deviceask.waiting(device["id"]))
 
     def test_a_watch_is_his_only_when_he_let_it_in(self):

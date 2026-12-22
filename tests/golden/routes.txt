@@ -24,6 +24,7 @@ GET /v1/artifacts/{artifact_id} one require_token
 GET /v1/brain read_brain require_token
 GET /v1/brain/choices brain_choices require_token
 GET /v1/brain/models/{interface} brain_models require_token
+GET /v1/browser browser require_token
 GET /v1/busy busy_now require_token
 GET /v1/calendars listing require_token
 GET /v1/calendars/agenda coming require_token
@@ -140,6 +141,8 @@ POST /v1/artifacts/take take require_token
 POST /v1/artifacts/tool tool require_token
 POST /v1/artifacts/{artifact_id}/restore restore require_token
 POST /v1/brain/reset reset_brain require_token
+POST /v1/browser/setup set_up require_token
+POST /v1/browser/stop stop require_token
 POST /v1/calendars add require_token
 POST /v1/calendars/sign-in sign_in require_token
 POST /v1/calendars/signed-in signed_in_by_hand require_token
@@ -257,6 +260,7 @@ POST /v1/workspaces/{ws_id}/todos add_todo require_token
 PUT /v1/brain write_brain require_token
 PUT /v1/brain/fallbacks/{case} write_fallback require_token
 PUT /v1/brain/parts/{part} write_part require_token
+PUT /v1/browser/use use require_token
 PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/connections/{connection_id}/tools gate require_token

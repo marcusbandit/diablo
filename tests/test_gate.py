@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answering, approval, db, devices, gate, lockguard, mcp_server, questions, risky, server, standing, toolcall, tools
+from hub import answering, approval, chatapps, db, devices, gate, lockguard, mcp_server, questions, risky, server, standing, toolcall, tools
 from hub.part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 TOKEN = "test-token"
@@ -203,6 +203,15 @@ class TestKinds(Case):
             questions.choose(card, [0])
             self.assertEqual(self.run_tool(), "done")
         self.assertIsNone(standing.scope(MONEY, "kettle_send", "Alex Example"))
+
+    def test_paying_is_never_said_yes_to_in_a_chat_app(self):
+        self.have(tool(does=MONEY))
+        self.run_tool(arguments={"thing": "the blue one"})
+        self.assertTrue(questions.public(self.card())["money"])
+        with chatapps.answering_there(), self.assertRaises(questions.Problem):
+            self.yes()
+        self.yes()
+        self.assertEqual(self.run_tool(arguments={"thing": "the blue one"}), "done")
 
     def test_what_it_does_may_hang_on_the_arguments(self):
         self.have(tool(does=lambda arguments: SPEAK if arguments.get("send") else READ))
