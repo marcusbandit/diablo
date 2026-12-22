@@ -306,13 +306,13 @@ def note(now=None, **sources):
 
 def first_plan(now=None, **sources):
     """(the first timed thing within upcoming.sleep_h hours that is no repeating reminder, or None; whether
-    that is known). Not known when the reminders or a calendar he connected could not be read whole. A Google
+    that is known). Not known when the reminders or a calendar he connected could not be read whole or lately. A Google
     Calendar that is not connected was never known to the hub."""
     now = time.time() if now is None else now
     found, unread = gather(now, **sources)
     end = now + min(sleep_s(), horizon_s())
     plan = next((f for f in choose(found, now) if f["at"] is not None and f["once"] and f["at"].timestamp() <= end), None)
-    return plan, plan is not None or not {"reminders", "calendar", "part"} & set(unread)
+    return plan, plan is not None or not {"reminders", "calendar", "part", "late"} & set(unread)
 
 
 def span_words(seconds):

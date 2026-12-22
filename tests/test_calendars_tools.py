@@ -312,7 +312,7 @@ class TestCaldavWrites(Tools):
             for hour in (0, 1, 4, 12):
                 at = dt.datetime(2027, month, 28, hour)
                 self.assertEqual(at.replace(tzinfo=zone).utcoffset(), at.replace(tzinfo=BERLIN).utcoffset(), at)
-        self.assertEqual(self.when("football"), ["18:00 to 19:00"] * 2)
+        self.assertEqual(self.when("football"), ["18:00 to 19:00"] * 3)
 
     def test_a_change_there_meanwhile_is_not_overwritten(self):
         event = self.id("dentist")

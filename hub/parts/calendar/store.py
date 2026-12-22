@@ -111,8 +111,9 @@ def keep_calendars(account_id, listed):
             old = had.pop(new["remote"], None)
             color = new.get("color") if COLOR.match(str(new.get("color") or "")) else ""
             if old:
-                conn.execute("UPDATE calendar_calendars SET name = ?, color = ?, writes = ?, main = ? WHERE id = ?",
-                             (new["name"], old["color"] if old["painted"] or not color else color.lower(), int(new["writes"]), int(new["main"]), old["id"]))
+                now = (new["name"], old["color"] if old["painted"] or not color else color.lower(), bool(new["writes"]), bool(new["main"]))
+                if now != (old["name"], old["color"], old["writes"], old["main"]):
+                    conn.execute("UPDATE calendar_calendars SET name = ?, color = ?, writes = ?, main = ? WHERE id = ?", (*now, old["id"]))
             else:
                 conn.execute("INSERT INTO calendar_calendars (account, remote, name, color, shown, writes, main) VALUES (?, ?, ?, ?, ?, ?, ?)",
                              (account_id, new["remote"], new["name"], color.lower() or COLORS[used % len(COLORS)], int(new.get("shown", True)), int(new["writes"]), int(new["main"])))
@@ -123,13 +124,17 @@ def keep_calendars(account_id, listed):
 
 
 def replace(calendar_id, found, whole=True):
-    """Puts what a calendar holds now in the place of what was known of it. whole says whether all of it could be read."""
+    """Puts what a calendar holds now in the place of what was known of it. whole says whether all of it could be read.
+    Only what differs is written: a standby is sent every line that changes."""
+    now = {each["key"]: (each["day"], each["last"], each["start"], json.dumps(each)) for each in found}
     with db.transaction() as conn:
         if not conn.execute("UPDATE calendar_calendars SET synced = ?, whole = ? WHERE id = ?", (time.time(), int(whole), calendar_id)).rowcount:
             return
-        conn.execute("DELETE FROM calendar_events WHERE calendar = ?", (calendar_id,))
-        conn.executemany("INSERT INTO calendar_events (calendar, key, day, last, start, data) VALUES (?, ?, ?, ?, ?, ?)",
-                         [(calendar_id, key, each["day"], each["last"], each["start"], json.dumps(each)) for key, each in {each["key"]: each for each in found}.items()])
+        had = {row["key"]: (row["day"], row["last"], row["start"], row["data"]) for row in conn.execute("SELECT key, day, last, start, data FROM calendar_events WHERE calendar = ?", (calendar_id,))}
+        conn.executemany("DELETE FROM calendar_events WHERE calendar = ? AND key = ?", [(calendar_id, key) for key in had.keys() - now.keys()])
+        conn.executemany("INSERT INTO calendar_events (calendar, key, day, last, start, data) VALUES (?, ?, ?, ?, ?, ?)"
+                         " ON CONFLICT (calendar, key) DO UPDATE SET day = excluded.day, last = excluded.last, start = excluded.start, data = excluded.data",
+                         [(calendar_id, key, *row) for key, row in now.items() if had.get(key) != row])
 
 
 def events(first, last, shown=True):

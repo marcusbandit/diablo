@@ -93,6 +93,11 @@ class TestGoogle(SignIn):
         self.assertEqual((found["Lecture"]["series"], found["Review"]["his"], found["Review"]["answer"], found["Review"]["others"]), ("r", False, "open", 1))
         self.assertEqual(time.gmtime(found["Review"]["start"])[3], 20)
 
+    def test_an_event_that_makes_no_sense_takes_no_other_with_it(self):
+        self.google.events[MAIL] += [timed("a", "Odd", "0001-01-01T00:00:00+10:00", "0001-01-01T00:00:00+10:00"), timed("b", "Odd", "soon", "later"), timed("c", "Odd", "2026-12-19T09:00:00Z", "2026-12-19T10:00:00Z", attendees=[{"email": 7}], organizer="me")]
+        self.assertEqual(self.signed()["problem"], "")
+        self.assertEqual((self.titles(), agenda.state()["whole"]), (["Dentist"], False))
+
     def test_no_token_or_secret_in_the_answers_the_log_or_the_database(self):
         with self.assertLogs(level=logging.DEBUG) as heard:
             self.signed()

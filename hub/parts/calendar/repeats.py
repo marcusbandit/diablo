@@ -75,9 +75,9 @@ def _periods(first, rule, every, by_day, by_monthday, by_month):
             return
 
 
-def days(rule, first, last_day, over=None):
+def days(rule, first, last_day, over=None, room=None):
     """The days from `first` to last_day the rule names, or None for a rule that is not read. over(day) says whether a day
-    lies past the UNTIL of the rule."""
+    lies past the UNTIL of the rule. room.step() says whether there is still time for one more period."""
     rule = parted(rule)
     if rule.get("FREQ") not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or set(rule) - READ or rule.get("WKST", "MO") not in WEEKDAYS:
         return None
@@ -92,6 +92,8 @@ def days(rule, first, last_day, over=None):
     for start, found in _periods(first, rule, every, by_day, by_monthday, by_month):
         if start > last_day:
             return out
+        if room is not None and not room.step():
+            return None
         found = sorted(day for day in found if (not by_month or day.month in by_month) and (rule["FREQ"] != "DAILY" or not by_monthday or day.day in by_monthday
                        or day.day - calendar.monthrange(day.year, day.month)[1] - 1 in by_monthday))
         if places:

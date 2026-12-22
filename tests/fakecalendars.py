@@ -87,7 +87,7 @@ class Google(Service):
     def answer(self, request, path, asked):
         if path[2:] == ["users", "me", "calendarList"]:
             return httpx.Response(200, json={"kind": "calendar#calendarList", "items": self.calendars})
-        if path[2] == "calendars" and path[4:] == ["events"] and path[3] in self.events:
+        if path[2] == "calendars" and path[4:] == ["events"] and path[3] in self.events and request.method == "GET":
             assert asked["singleEvents"] == "true" and "T00:00:00" in asked["timeMin"]
             at = int(asked.get("pageToken") or 0)
             held = self.events[path[3]]

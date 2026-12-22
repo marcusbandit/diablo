@@ -1,6 +1,7 @@
 CREATE INDEX approval_rules_scope ON approval_rules (kind, target, detail)
 CREATE INDEX artifacts_updated ON artifacts (updated)
 CREATE INDEX calendar_entries_day ON calendar_entries (day)
+CREATE INDEX calendar_events_day ON calendar_events (day, last)
 CREATE INDEX coach_lines_client ON coach_lines (client_id)
 CREATE INDEX coach_lines_session ON coach_lines (session, id)
 CREATE INDEX creatine_doses_day ON creatine_doses (day)
@@ -25,6 +26,9 @@ CREATE INDEX screen_items_show ON screen_items (show)
 index sqlite_autoindex_activity_1
 index sqlite_autoindex_artifact_versions_1
 index sqlite_autoindex_artifacts_1
+index sqlite_autoindex_calendar_accounts_1
+index sqlite_autoindex_calendar_calendars_1
+index sqlite_autoindex_calendar_events_1
 index sqlite_autoindex_coach_aids_1
 index sqlite_autoindex_coach_bank_1
 index sqlite_autoindex_connection_calls_1
@@ -58,7 +62,10 @@ CREATE TABLE approval_rules ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NO
 CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
 CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
+CREATE TABLE calendar_accounts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', mine TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
+CREATE TABLE calendar_calendars ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, remote TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, painted INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 1, writes INTEGER NOT NULL DEFAULT 0, main INTEGER NOT NULL DEFAULT 0, whole INTEGER NOT NULL DEFAULT 1, synced REAL, UNIQUE (account, remote) )
 CREATE TABLE calendar_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', unconfirmed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL )
+CREATE TABLE calendar_events ( calendar INTEGER NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, last TEXT NOT NULL, start REAL, data TEXT NOT NULL, PRIMARY KEY (calendar, key) )
 CREATE TABLE coach_aids ( word TEXT PRIMARY KEY, aid TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_bank ( line TEXT PRIMARY KEY, item TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, session INTEGER NOT NULL, ts REAL NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', client_id TEXT )

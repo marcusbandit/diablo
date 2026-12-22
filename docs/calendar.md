@@ -48,10 +48,13 @@ his. Registering one needs a directory, which a private Microsoft account withou
   ends the new ones along with them. Removing an account does hand them back.
 - He is asked to see and change events and to see the list of calendars, nothing else of his account.
 
+### The copy
+
 - **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after
   fifteen, and replaces the window of each calendar in one step: a month back and 400 days ahead. So a
   question never waits for the network, a calendar is never half there, and with the network down the last
-  copy answers. A calendar not reached for an hour is named as such on the `[upcoming]` line.
+  copy answers. A calendar not reached for an hour is named as such on the `[upcoming]` line, and
+  the morning is then not known to be free.
 - **Repeats** (`repeats.py`, `ics.py`). Every occurrence in the window is a row of its own, with its
   exceptions, extra dates and moved occurrences. A rule stands on the clock of its zone, so nine in the
   morning stays nine over both changes of the hour. A zone only the file knows, such as Outlook's
@@ -61,9 +64,30 @@ his. Registering one needs a directory, which a private Microsoft account withou
   one is Diablo's own exam. The one he may change stands for the others. What he declined is left out.
 - **Keys** stand in the file of his connections (`hub/parts/connections/keyring.py`) under
   `calendar-<account>`, never in the database, an answer, a log or a prompt. A password goes only to the
-  server he named and to hosts beside it, such as iCloud's `p01-caldav`.
+  server he named; iCloud alone may pass it on to another host of its own, such as `p01-caldav`.
 - What a calendar says is what others wrote. Square brackets in a title become round ones on the
   `[upcoming]` line, so a title cannot pose as a note of the hub.
+
+### What Diablo does in them
+
+`calendar_agenda` and `calendar_find` read the copy, his exams and deadlines with it. `calendar_create`, `calendar_move`,
+`calendar_cancel` and `calendar_answer` go to the hub (`POST /v1/calendars/wishes`), which alone has the keys.
+
+- An event only he is in changes on his plain words. One with somebody else in it waits on a card, since they get
+  a mail: who gets it, what it was and what it will be (`doing.py`). A short yes in the chat counts as a tap on it.
+- The event is read again at its service before it is judged or touched. So somebody who joined since the last read
+  counts, and a change made there meanwhile is not written over (`If-Match`). After his yes the wish is worked out once more,
+  and when it no longer says what the card said, nothing is done and he is told. A service that cannot be reached
+  leaves the card up.
+- An event somebody else called cannot be moved, and taking it out declines it.
+- One of a repeat is changed alone unless he says all of them. All of them can get another time of day, title, place or note, or
+  go; for another day of the week he makes a new one.
+- On a CalDAV server only the lines meant are written, and everything else in the file stays as it was
+  (`icswrite.py`). The server sends the mails, as iCloud and Fastmail do.
+
+Once a Google account is signed in here and can be written to, his sessions go without the claude.ai Google Calendar
+connector (`leaving.py`, hub/connectors.py): it is not loaded, not named in a pack and refused if it shows up. Until then, and
+when that sign in ends, it is there as before. A session that runs already keeps what it began with.
 
 The routes are in docs/api.md, "Calendars".
 
