@@ -92,13 +92,13 @@ def test_one_with_something_unfinished_runs_until_that_is_done(hub):
 
     async def through():
         seen = []
-        for owed["now"], (kettle.on, kettle.wanted) in ((False, OFF), (True, OFF), (True, OFF), (False, OFF), (False, OFF)):
+        for owed["now"], (kettle.on, kettle.wanted) in ((False, OFF), (True, OFF), (True, OFF), (False, OFF), (False, OFF), (True, GONE), (False, GONE), (False, ON), (False, GONE)):
             await loops.settle(False)
             await asyncio.sleep(0)
             seen.append((kettle.starts, kettle.ends))
         return seen
 
-    assert asyncio.run(through()) == [(0, 0), (1, 0), (1, 0), (1, 1), (1, 1)]
+    assert asyncio.run(through()) == [(0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (2, 1), (2, 2), (3, 2), (3, 3)]
 
 
 def test_one_finishes_what_it_is_at_and_never_runs_beside_itself(hub, monkeypatch):
