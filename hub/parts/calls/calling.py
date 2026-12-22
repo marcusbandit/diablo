@@ -109,7 +109,7 @@ async def one(row):
         raise
     except Exception:
         log.exception("a call broke off")
-        await over(store.get(row["id"]), store.FAILED, None, WHY_NOT["failed"])
+        await over(await said.written(store.get, row["id"]), store.FAILED, None, WHY_NOT["failed"])
     finally:
         _going.update(call="", talk=None, dialling=None)
 
@@ -120,7 +120,7 @@ async def hold(row):
         return await over(row, store.FAILED, 0.0, "Calls were turned off.")
     dialogue = await asyncio.to_thread(said.begin, "call", asked.who, asked.why, asked.language)
     row["dialogue"] = dialogue
-    store.note(row["id"], state=store.CALLING, dialogue=dialogue)
+    await said.written(store.note, row["id"], state=store.CALLING, dialogue=dialogue)
     changed()
     seconds = asked.minutes * 60
     try:
@@ -138,8 +138,8 @@ async def hold(row):
         return await over(row, store.FAILED, providers.cost(asked.phone, 0, talk.characters), line)
     clock, answered = asyncio.get_running_loop().time, time.time()
     began = clock()
-    store.note(row["id"], state=store.TALKING, answered=answered)
-    said.note(dialogue, began=answered)
+    await said.written(store.note, row["id"], state=store.TALKING, answered=answered)
+    await said.written(said.note, dialogue, began=answered)
     changed()
     why = await talk.run(line)
     await over(row, store.DONE, providers.cost(asked.phone, clock() - began, talk.characters), "", why)
@@ -150,7 +150,7 @@ async def dialled(row, account, asked, seconds):
     if _going["stopped"]:
         return STOPPED
     sip = phone()
-    keeping = lambda kept: store.note(row["id"], kept=json.dumps(kept) if kept else "")
+    keeping = lambda kept: said.later(store.note, row["id"], kept=json.dumps(kept) if kept else "")
     dialling = _going["dialling"] = asyncio.create_task(sip.dial(account, asked.number, seconds, on_kept=keeping))
     try:
         return await dialling
@@ -167,17 +167,17 @@ async def over(row, state, cost, problem, why=""):
     """Closes a call and tells him what came of it."""
     now = time.time()
     if row["dialogue"]:
-        said.note(row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
-    store.note(row["id"], state=state, cost=cost, problem=problem, ended=now)
+        await said.written(said.note, row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
+    await said.written(store.note, row["id"], state=state, cost=cost, problem=problem, ended=now)
     changed()
     found = None
     if row["dialogue"] and state == store.DONE:
         asked = row["asked"]
         found = await summing.read(row["dialogue"], asking.name(), f"A call to {row['who']} about {asked['why']}.\n{asked['task']}", SCHEMA, TASK)
-    text = " ".join(each for each in (f"I called {row['who']}.", problem, *((found["result"], found["left"]) if found else [unsaid(row, state)])) if each)
-    store.note(row["id"], result=text)
+    text = " ".join(each for each in (f"I called {row['who']}.", problem, *((found["result"], found["left"]) if found else [await said.written(unsaid, row, state)])) if each)
+    await said.written(store.note, row["id"], result=text)
     if row["dialogue"]:
-        said.note(row["dialogue"], result=text)
+        await said.written(said.note, row["dialogue"], result=text)
     changed()
     await deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}")
 
