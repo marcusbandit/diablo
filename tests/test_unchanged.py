@@ -8,6 +8,7 @@ A change that is meant to change one writes the files again:
 
 import json
 import os
+import re
 import socket
 import sqlite3
 import sys
@@ -64,11 +65,25 @@ def answers(route, other, method):
     return route.matches({"type": "http", "path": path, "method": method, "headers": []})[0] == Match.FULL
 
 
+def flat(routes):
+    """Every route in the order they are tried, the ones of included routers too."""
+    for route in routes:
+        if hasattr(route, "original_router"):
+            yield from flat(route.original_router.routes)
+        elif isinstance(route, Route):
+            yield route
+
+
+def guard(route):
+    """What a request must pass before the handler: the names of the route's dependencies."""
+    return " ".join(sorted(need.call.__name__ for need in route.dependant.dependencies)) if hasattr(route, "dependant") else ""
+
+
 def routes():
-    """Every route with its handler, then each pair where one route also answers the other's path:
-    there the order decides, so it must stay."""
-    found = [route for route in server.app.routes if isinstance(route, Route)]
-    lines = sorted(f"{method} {route.path} {route.name}" for route in found for method in route.methods - {"HEAD"})
+    """Every route with its handler and its guard, then each pair where one route also answers the
+    other's path: there the order decides, so it must stay."""
+    found = list(flat(server.app.routes))
+    lines = sorted(f"{method} {route.path} {route.name} {guard(route) or 'open'}" for route in found for method in route.methods - {"HEAD"})
     before = []
     for at, first in enumerate(found):
         for later in found[at + 1:]:
@@ -79,15 +94,14 @@ def routes():
 
 
 def tables(path):
+    """Every table, index and trigger as SQLite keeps it. The search index's own tables, which SQLite
+    makes in its own way, are only named."""
     db.init(path)
     conn = sqlite3.connect(path)
     lines = []
-    for kind, name, table in conn.execute("SELECT type, name, tbl_name FROM sqlite_master ORDER BY type, name"):
-        if kind == "table":
-            columns = conn.execute(f"PRAGMA table_info('{name}')").fetchall()
-            lines.append(f"table {name}: " + ", ".join(" ".join(str(part) for part in column[1:3] if part) for column in columns))
-        elif not name.startswith("sqlite_autoindex"):
-            lines.append(f"{kind} {name} on {table}")
+    for kind, name, sql in conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY type, name"):
+        own = name.startswith("sqlite_") or re.search(r"_fts_(config|content|data|docsize|idx)$", name)
+        lines.append(f"{kind} {name}" if own or not sql else " ".join(sql.split()))
     conn.close()
     return {"tables.txt": "\n".join(lines)}
 
