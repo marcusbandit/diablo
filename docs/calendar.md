@@ -11,10 +11,42 @@ The part is on once an account is connected, and everything else works without i
 | Kind | What he gives | Reads | Writes |
 |---|---|---|---|
 | `caldav` | an address, a name and an app password: iCloud, Fastmail, Nextcloud, mailbox.org | yes | yes |
+| `google` | a sign in, with an app of his own | yes | yes |
+| `outlook` | a sign in, with an app of his own | yes | yes |
 | `ics` | a secret iCal address | yes | no |
 
 `DIABLO_CALENDAR_ICS` in the hub's local.env is one more `ics` account, with the id `feed`, there while the
 address is. Google takes no app password over CalDAV, so its way in without a sign in is the secret address.
+
+### Signing in at Google and Microsoft
+
+Neither lets an app register itself, so he makes one there once and gives the hub what it goes by
+(`signing.py`). What the ways cost him, and why it is this one:
+
+| Way | Steps | Writes | |
+|---|---|---|---|
+| an app of his own, Google's "Personal mode" | one page at Google, then sign in | yes | taken |
+| an app in testing at Google | the same and a consent screen | yes | signs him out every 7 days |
+| a device code | the same app | no | Google leaves calendars out of it |
+| Google's own MCP server | the same app | yes | no fewer steps |
+| an app password over CalDAV | | | Google takes none |
+| a secret iCal address | copy one address | no | there as `ics` |
+
+An app in Personal mode lets in only the account that made it, so each Google account has its own. It needs no
+check by Google. The 7 day limit is of apps in testing with outside users, which this is not. Google's pages do
+not say so of Personal mode in as many words, so the hub also tells him once when a sign in ends, and signing in again keeps
+his app. At Microsoft it is a public app without a secret, since those run out, and one app serves every account of
+his. Registering one needs a directory, which a private Microsoft account without Azure has to make first.
+
+- The rest is the sign in of his connections (docs/connections.md): PKCE, tokens in the keyring, renewed before they
+  end. `signin.opened` starts it for an app that is known, and a sign in ends only at the page of the part that
+  began it.
+- The way back is the hub's own page when he has the web app open over https, and then his app at Google is of the kind
+  "web". Otherwise it is an address on 127.0.0.1 that nobody answers, he pastes it, and the kind is "desktop".
+  Signing in again goes the way his app knows.
+- Signing in with an account that is there already keeps it as one. Its old tokens are not handed back then, since Google
+  ends the new ones along with them. Removing an account does hand them back.
+- He is asked to see and change events and to see the list of calendars, nothing else of his account.
 
 - **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after
   fifteen, and replaces the window of each calendar in one step: a month back and 400 days ahead. So a

@@ -9,13 +9,13 @@ from urllib.parse import urlsplit
 from ... import events, owner
 from ..connections import addresses
 from ..connections.wire import Problem
-from . import caldav, feed, secret, store
+from . import caldav, feed, google, outlook, secret, signing, store
 from .words import NAMES
 
 logger = logging.getLogger(__name__)
 
 ICS, CALDAV = "ics", "caldav"
-KINDS = {ICS: feed, CALDAV: caldav}
+KINDS = {ICS: feed, CALDAV: caldav, signing.GOOGLE: google, signing.OUTLOOK: outlook}
 BACK_DAYS, AHEAD_DAYS = 31, 400
 _looking = {}
 _lock = threading.Lock()
@@ -46,6 +46,8 @@ def look(account_id):
             return "missing"
         source, problem = KINDS[account["kind"]], ""
         try:
+            if account["kind"] in signing.DOORS:
+                signing.keep(account)
             store.keep_calendars(account_id, source.calendars(account))
             for calendar in store.calendars(account_id):
                 if calendar["shown"]:
@@ -82,11 +84,36 @@ def kept(about, key, known=None):
     account = store.add_account(**about)
     secret.put(account, key, known)
     problem = look(account["id"])
-    if problem and not store.calendars(account["id"]) or problem and about["kind"] == ICS:
+    if problem and (about["kind"] == ICS or problem == "not_allowed" or not store.calendars(account["id"])):
         remove(account["id"])
-        raise Problem(problem)
+        raise Problem("unticked" if problem == "not_allowed" and about["kind"] in signing.DOORS else problem)
     changed_now()
     return account
+
+
+def signed_in(said):
+    """Ends a sign in: a new account, or one he signed in to again. What it is called. Raises Problem."""
+    draft, tokens, about = signing.finish(said)
+    kind, old = draft["kind"], store.account(draft["account"]) if draft["account"] else None
+    try:
+        mail = KINDS[kind].who({"kind": kind, "address": draft["address"], "token": tokens["access"]})
+        if draft["account"] and old is None:
+            raise Problem("missing")
+        if not mail:
+            raise Problem("strange")
+        if old and old["user"].lower() != mail.lower():
+            raise Problem("other_account")
+    except Problem as problem:
+        if old is None or problem.code == "other_account":
+            signing.give_back(kind, tokens, about)
+        raise Problem("unticked" if problem.code == "not_allowed" else problem.code) from None
+    old = old or next((each for each in store.accounts() if each["kind"] == kind and each["user"].lower() == mail.lower()), None)
+    if old:
+        secret.put(old, tokens, about)
+        look(old["id"])
+        changed_now()
+        return old["name"]
+    return kept({"kind": kind, "name": NAMES[kind], "address": draft["address"], "user": mail, "mine": [mail]}, tokens, about)["name"]
 
 
 def remove(account_id):
@@ -96,7 +123,7 @@ def remove(account_id):
     if account_id == secret.FEED:
         raise Problem("feed")
     store.remove_account(account_id)
-    secret.drop(account)
+    signing.let_go(account) if account["kind"] in signing.DOORS else secret.drop(account)
     changed_now()
 
 

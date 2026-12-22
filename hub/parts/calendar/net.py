@@ -6,7 +6,7 @@ import httpx
 
 from ... import webline
 from ..connections import addresses
-from ..connections.wire import Deadline, Problem
+from ..connections.wire import Deadline, Problem, read
 
 CALL_S = 25
 BYTES_MOST = 16 * 1024 * 1024
@@ -24,8 +24,9 @@ def near(address, other):
     return two.scheme == "https" and "." in under and (two.hostname or "").endswith(f".{under}")
 
 
-def call(method, address, *, home="", follow=False, fine=(200, 201, 202, 204, 207), seconds=CALL_S, **given):
-    """(address it ended at, headers, body). home is the address the key was given for: with it, the key goes nowhere else. Raises Problem."""
+def call(method, address, *, home="", follow=False, fine=(200, 201, 202, 204, 207), seconds=CALL_S, why=None, **given):
+    """(address it ended at, headers, body). home is the address the key was given for: with it, the key goes nowhere else. why(status, answer) may
+    know better than the status what a refusal means. Raises Problem."""
     deadline = Deadline(seconds)
     for _ in range(HOPS):
         address = addresses.address(address, his=False)
@@ -37,8 +38,17 @@ def call(method, address, *, home="", follow=False, fine=(200, 201, 202, 204, 20
             continue
         if status in fine:
             return address, headers, body
-        raise Problem(STATUS.get(status, "away" if status >= 500 else "moved" if status < 400 else "refused"))
+        raise Problem((why and why(status, said(body))) or STATUS.get(status, "away" if status >= 500 else "moved" if status < 400 else "refused"))
     raise Problem("moved")
+
+
+def said(body):
+    """The JSON object of an answer, an empty one for anything else."""
+    try:
+        found = read(body)
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _once(method, address, home, deadline, given):
