@@ -104,6 +104,11 @@ def his(caller):
         refuse("device")
 
 
+def keys_there():
+    if not keyring.usable():
+        refuse("keys")
+
+
 def found(connection_id):
     return store.get(connection_id) or refuse("missing")
 
@@ -195,6 +200,7 @@ def add(body: NewIn, caller: dict = Depends(require_token)):
     new = {"name": name, "kind": kind, "address": address, "auth": body.auth, "header": header}
     listed = look(new, secret) if kind == store.HTTP else None
     with store.changing:
+        keys_there()
         connection = store.add(**new, enabled=kind == store.HTTP)
         if secret:
             keyring.put(connection["id"], address, secret)
@@ -229,6 +235,8 @@ def signed_in(said):
     try:
         listed = servers.look({**new, "kind": store.HTTP}, tokens)
         with store.changing:
+            if not keyring.usable():
+                raise Problem("keys")
             old = store.get(draft["id"]) if draft["id"] else None
             if draft["id"] and (old is None or old["created"] != draft["was"]["created"]):
                 raise Problem("missing")
@@ -320,6 +328,7 @@ def change(connection_id: str, body: ChangeIn, caller: dict = Depends(require_to
     with store.changing:
         found(connection_id)
         if new:
+            keys_there()
             if new["address"] != connection["address"]:
                 store.moved(connection_id)
             signin.let_go(connection, servers.transport)
@@ -339,6 +348,7 @@ def remove(connection_id: str, caller: dict = Depends(require_token)):
     his(caller)
     with store.changing:
         connection = found(connection_id)
+        keys_there()
         store.remove(connection_id)
         signin.let_go(connection, servers.transport)
         servers.drop(connection_id)

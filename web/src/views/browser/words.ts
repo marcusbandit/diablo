@@ -45,6 +45,7 @@ export const WORDS = {
     import: "Import from CSV",
     none: "Nothing saved yet",
     broken: "Could not read what you saved",
+    lost: "The key to what you saved is missing",
     start_over: "Start over",
     site: "Site",
     name: "Username or email",

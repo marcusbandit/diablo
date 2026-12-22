@@ -20,10 +20,15 @@ TOKEN = "test-token"
 ROUTED = [part for part in parts.PARTS if part.routes or part.open_routes]
 
 
+def called(path):
+    """A path as somebody calls it: a word in place of every name in it."""
+    return re.sub(r"\{(\w+)(:\w+)?\}", "1", path)
+
+
 def routes(part):
-    """(method, path) of each of its routes, a word in place of every name in a path."""
+    """(method, path) of each of its routes, as somebody calls them."""
     routers = [part.load(ref) for ref in (part.routes, part.open_routes) if ref]
-    return [(method, re.sub(r"\{(\w+)(:\w+)?\}", "1", route.path)) for router in routers for route in router.routes
+    return [(method, called(route.path)) for router in routers for route in router.routes
             for method in sorted(route.methods - {"HEAD"})]
 
 
@@ -47,7 +52,7 @@ class TestOff(unittest.TestCase):
         for part in ROUTED:
             self.switch(part.id)
             for method, path in routes(part):
-                if path in part.kept:
+                if path in map(called, part.kept):
                     continue
                 with self.subTest(part=part.id, route=f"{method} {path}"):
                     reply = self.client.request(method, path)

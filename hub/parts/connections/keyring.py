@@ -8,6 +8,7 @@ for and handed out for that address alone.
 import json
 import os
 import re
+import secrets
 import shlex
 import threading
 from pathlib import Path
@@ -44,6 +45,27 @@ def _load():
     return data if isinstance(data, dict) else {}
 
 
+def _kept():
+    """The same before something is written: an unreadable file is not taken for an empty one, since that would lose every other key. Raises
+    OSError or ValueError."""
+    try:
+        data = json.loads(path().read_text())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("the file with the keys holds something else")
+    return data
+
+
+def usable():
+    """Whether a key can be kept or dropped now, to be asked before anything else is changed for it."""
+    try:
+        _kept()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _save(data):
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -51,18 +73,38 @@ def _save(data):
     tmp.unlink(missing_ok=True)
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
         json.dump(data, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
     tmp.replace(target)
+    folder = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def put(connection_id, address, secret, about=None):
     """Keeps a key, or the tokens of a sign in with what is known about them."""
     with _lock:
-        _save({**_load(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
+        _save({**_kept(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
+
+
+def made(connection_id, address):
+    """A key the hub makes up itself, the same one from then on. Raises OSError or ValueError when the file is there and cannot be read,
+    since a new one in its place would lock him out of all that the old one closed."""
+    with _lock:
+        data = _kept()
+        kept = data.get(connection_id)
+        if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret"):
+            return kept["secret"]
+        secret = secrets.token_hex(32)
+        _save({**data, connection_id: {"address": address, "secret": secret}})
+        return secret
 
 
 def drop(connection_id):
     with _lock:
-        data = _load()
+        data = _kept()
         if data.pop(connection_id, None) is not None:
             _save(data)
 
@@ -81,7 +123,7 @@ def get(connection_id, address):
 def note(connection_id, grant, secret=None, **facts):
     """Adds to what is known about this one sign in, and keeps its renewed tokens. Whether it still is the one that counts."""
     with _lock:
-        data = _load()
+        data = _kept()
         kept = data.get(connection_id)
         if not isinstance(kept, dict) or not grant or (kept.get("about") or {}).get("grant") != grant:
             return False
