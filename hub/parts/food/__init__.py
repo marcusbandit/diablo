@@ -13,4 +13,5 @@ PART = Part(
     tools=TOOLS,
     settings=SETTINGS,
     doc="docs/meals.md",
+    keys=("food",),
 )

@@ -40,4 +40,5 @@ PART = Part(
     },
     tables=".store:TABLES",
     routes=".routes:router",
+    keys=("meals",),
 )
