@@ -373,7 +373,7 @@ def handle(request):
             logger.exception("tool %s failed", name)
             text = f"tool error: {error}"
             failed = True
-        logger.info("%s %.1fs -> %s", name, time.monotonic() - started, text[:160])
+        logger.info("%s %.1fs, %d characters", name, time.monotonic() - started, len(text))
         return {"content": [{"type": "text", "text": text}], "isError": failed}
     if method == "ping":
         return {}

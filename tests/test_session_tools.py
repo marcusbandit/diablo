@@ -1,5 +1,6 @@
 """A session of his brain has its tools from the hub and a key of its own, and that key opens nothing else (#458)."""
 
+import asyncio
 import json
 import os
 import sys
@@ -13,8 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import claudecli, db, devices, lockguard, outside, questions, server, session, settings, toolroutes, tools
+from hub import brains, claudecli, db, devices, duty, lockguard, outside, questions, server, session, settings, toolcall, toolroutes, tools
 from hub.part import ACT, READ, Tool
+from hub.parts.browser import calls
+from hub.parts.connections import gateway
 
 ROUTES = Path(__file__).with_name("golden") / "routes.txt"
 TOKEN = "hub-token-of-a-test-0123456789abcdef"
@@ -62,23 +65,89 @@ class TestWhatASessionHas(Case):
             self.assertEqual(entry["type"], "http")
             self.assertNotIn(TOKEN, json.dumps(entry))
             self.assertNotIn("diablo.db", json.dumps(entry))
-        self.assertEqual(self.config("main"), self.config("main"))
-        self.assertNotEqual(self.config("main")["headers"], self.config("main", "side-1")["headers"])
+        self.assertNotEqual(self.config("main")["headers"], self.config("main")["headers"])
+        self.assertEqual(self.config("main", key="k")["headers"], {session.HEADER: "k"})
 
     def test_the_switch_and_a_process_that_is_no_hub_go_back_to_a_process_beside_it(self):
         settings.set_setting("brain.tools", "beside")
         self.assertEqual(self.config("main")["type"], "stdio")
-        self.assertEqual(session.environment(claudecli.identity("main")), {})
+        self.assertEqual(session.environment(""), {})
         settings.set_setting("brain.tools", "hub")
         self.assertEqual(self.config("main")["type"], "http")
         session.serve("")
         self.assertEqual(self.config("main")["env"]["DIABLO_CONVERSATION"], "main")
 
-    def test_a_side_turns_key_ends_with_it(self):
-        side, main = self.config("main", "side-1")["headers"], self.config("main")["headers"]
-        session.close(lockguard.guard_key("main", "side-1"))
-        self.assertEqual(self.client.post(toolroutes.PATH, headers=side, json={"id": 1, "method": "ping"}).status_code, 403)
-        self.assertEqual(self.rpc("ping", main), {})
+    def test_each_process_has_a_key_of_its_own_that_ends_with_it(self):
+        started = []
+
+        class Process:
+            returncode, stdin, stdout, stderr = None, mock.Mock(), None, None
+
+            def kill(self):
+                self.returncode = -9
+
+            async def wait(self):
+                self.returncode = 0
+
+        async def spawn(*argv, env, **_):
+            headers = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"]["diablo"]["headers"]
+            started.append((headers[session.HEADER], env))
+            return Process()
+
+        def ping(key):
+            return self.client.post(toolroutes.PATH, headers={session.HEADER: key}, json={"id": 1, "method": "ping"}).status_code
+
+        async def go(end):
+            made = brains.ClaudeSession("main", fork_from="abc", turn_key="side-1", asks="main")
+            await made.spawn("m", "high", "")
+            key, env = started[-1]
+            self.assertEqual((env[session.ENV], env["DIABLO_HUB_URL"], ping(key)), (key, "http://127.0.0.1:8755", 200))
+            self.assertEqual(session.whose(key), claudecli.identity("main", "side-1", asks="main"))
+            made.current()
+            self.assertEqual(list(session._keys), [key])
+            if end == "close":
+                await made.close()
+            elif end == "kill":
+                made.kill()
+            else:
+                await made.spawn("m", "high", "")
+            self.assertEqual(ping(key), 403)
+
+        with mock.patch.object(brains, "STATE", lockguard.STATE), mock.patch.object(brains, "executable", return_value="/bin/claude"), \
+                mock.patch.object(brains.footprint, "arguments", return_value=[]), mock.patch.object(brains.asyncio, "create_subprocess_exec", spawn):
+            for end in ("close", "kill", "again"):
+                session._keys.clear()
+                asyncio.run(go(end))
+        self.assertEqual(len({key for key, _ in started}), 4)
+
+    def test_a_standby_serves_its_sessions_itself_also_while_it_hands_back(self):
+        with mock.patch.dict(os.environ, {"DIABLO_HUB_URL": "http://198.51.100.1:8755", "DIABLO_HUB_BIND": "198.51.100.2"}):
+            self.assertEqual((devices.public_url(), devices.own_url()), ("http://198.51.100.1:8755", "http://198.51.100.2:8755"))
+        with mock.patch.dict(os.environ, {"DIABLO_HUB_BIND": "0.0.0.0"}):
+            self.assertEqual(devices.own_url(), "http://127.0.0.1:8755")
+        for state, open_ in (("active", True), ("draining", True), ("mirror", False)):
+            with mock.patch.object(duty, "is_standby", return_value=True), mock.patch.dict(duty.now, {"state": state}):
+                self.assertEqual({duty.allowed("POST", path) for path in (toolroutes.PATH, "/v1/gate/check")}, {open_}, state)
+
+    def test_a_step_in_his_browser_says_which_turn_asked_for_it(self):
+        with session.of(session.Session(turn="turn-7")), mock.patch.object(calls.httpx, "post", side_effect=calls.httpx.ConnectError("away")) as post:
+            self.assertIn("did not answer", calls.through_hub("/v1/browser/act", {"steps": []}, toolcall.Call(brain="session", conv="main"), 5))
+        self.assertEqual(post.call_args.kwargs["json"]["turn"], "turn-7")
+
+    def test_its_connections_go_by_the_key_and_not_by_what_it_says_it_is(self):
+        seen = []
+
+        async def answered(message, turn):
+            seen.append(turn)
+            return {"ok": True}
+        found = {"notes-find": ({"id": "notes"}, {"called": "notes-find"})}
+        with mock.patch.object(gateway, "offered", return_value=found), mock.patch.object(gateway.catalog, "specs", return_value=[]), mock.patch.object(gateway, "answered", answered):
+            headers = claudecli.mcp_config("main", "side-1")["mcpServers"]["connections"]["headers"]
+            self.assertNotIn(gateway.SECRET, headers.values())
+            reply = self.client.post(gateway.PATH, headers={**headers, "X-Guard": "nobody", "X-Conversation": "other"}, json={"id": 1, "method": "ping"})
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(self.client.post(gateway.PATH, headers={session.HEADER: "x"}, json={"id": 1}).status_code, 404)
+        self.assertEqual((seen[0].conv, seen[0].guard), ("main", "main|side-1"))
 
 
 class TestTheTools(Case):
@@ -122,11 +191,11 @@ class TestTheKeyOpensNothingElse(Case):
             self.assertEqual(reply.status_code, 403)
         self.assertEqual(questions.get(asked["id"])["state"], "pending")
 
-    def test_every_route_but_its_own_two_refuses_it(self):
+    def test_every_route_but_its_own_three_refuses_it(self):
         key, tried = self.headers()[session.HEADER], 0
         for line in ROUTES.read_text().partition("\n\n")[0].splitlines():
             method, path, *_ = line.split()
-            if path in (toolroutes.PATH, "/v1/gate/check") or not path.startswith("/v1/"):
+            if path in (toolroutes.PATH, gateway.PATH, "/v1/gate/check") or not path.startswith("/v1/"):
                 continue
             url = path.replace("{", "").replace("}", "").replace(":path", "")
             reply = self.client.request(method, url, headers={session.HEADER: key, "X-Diablo-Token": key, "Authorization": f"Bearer {key}"})
@@ -149,9 +218,10 @@ class TestTheKeyOpensNothingElse(Case):
         def opened(request, timeout):
             sent.append(dict(request.header_items()))
             return mock.MagicMock(__enter__=lambda _: mock.Mock(read=lambda *_: b'{"run": true, "said": ""}'))
-        with mock.patch.dict(os.environ, session.environment(claudecli.identity("main"))), mock.patch("urllib.request.urlopen", opened):
+        key = session.start(claudecli.identity("main"))
+        with mock.patch.dict(os.environ, session.environment(key)), mock.patch("urllib.request.urlopen", opened):
             self.assertEqual(outside.ask_hub({"tool": "Bash"}), "")
-        self.assertIn(self.headers()[session.HEADER], sent[0].values())
+        self.assertIn(key, sent[0].values())
         self.assertNotIn("X-diablo-token", sent[0])
 
 

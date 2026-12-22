@@ -5,4 +5,7 @@ SETTINGS = {
     "browser.box": "",
     "browser.address": "",
     "browser.version": "",
+    "browser.only": "",
+    "browser.never": "",
+    "browser.minutes": "10",
 }

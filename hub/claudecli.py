@@ -27,21 +27,25 @@ def executable(name):
 
 @dataclass(frozen=True)
 class Session:
-    """The session a part's own MCP servers are for: its conversation, its lock guard, the turn beside it, and the persona."""
+    """The session a part's own MCP servers are for: its conversation, its lock guard, the turn beside it, the persona, and its key
+    with the hub when its tools come from there."""
 
     conv: str = "main"
     guard: str = "main"
     turn: str = ""
     persona: str = ""
+    key: str = ""
 
 
-def mcp_config(conv, turn_key="main", persona=None, asks=None):
+def mcp_config(conv, turn_key="main", persona=None, asks=None, key=None):
+    """The MCP servers a session starts with. key is the one it has with the hub (hub/session.py); left out, a new one is made."""
     who = identity(conv, turn_key, persona, asks)
     if session.in_hub():
-        servers = {"diablo": {"type": "http", "url": session.address(), "headers": {session.HEADER: session.key(who)}}}
+        key = session.start(who) if key is None else key
+        servers = {"diablo": {"type": "http", "url": session.address(), "headers": {session.HEADER: key}}}
     else:
-        servers = {"diablo": beside(who)}
-    servers.update(part_servers(Session(conv, who.guard, who.turn, who.persona)))
+        key, servers = "", {"diablo": beside(who)}
+    servers.update(part_servers(Session(conv, who.guard, who.turn, who.persona, key)))
     return {"mcpServers": servers}
 
 
