@@ -7,6 +7,7 @@ import { newClientId } from "../lib/messages";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
 import { AskChoices } from "./AskChoices";
+import { ApprovalTabs } from "./Standing";
 
 const SOURCE = "web";
 
@@ -80,6 +81,7 @@ export function Approvals({
           <Icon name="retry" size={14} /> Refresh
         </button>
       </header>
+      <ApprovalTabs always={false} />
 
       {items === null ? (
         <div className="empty-card">Loading pending asks</div>

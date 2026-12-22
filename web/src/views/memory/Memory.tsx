@@ -1,34 +1,45 @@
-import type { Fact } from "@diablo/hub";
+import type { MemoryPage } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ago, fullDate } from "../lib/format";
-import { errorText, useHub, useHubEvents } from "../lib/hub";
-import { useToast } from "../lib/toast";
-import { Icon } from "../ui/Icon";
+import { ago } from "../../lib/format";
+import { errorText, useHub, useHubEvents } from "../../lib/hub";
+import { useToast } from "../../lib/toast";
+import { WORDS } from "../../lib/words";
+import { Icon } from "../../ui/Icon";
+import { FactCard } from "./Fact";
+import { countOf, factsOf, tagsIn, tagsOf, type Tab } from "./facts";
 
-const LIMIT = 300;
+const W = WORDS.memory;
+const TABS: { id: Tab; name: string }[] = [
+  { id: "all", name: W.all },
+  { id: "mentioned", name: W.mentioned },
+  { id: "learned", name: W.learned },
+  { id: "confirmed", name: W.confirmed },
+  { id: "let_go", name: W.let_go },
+];
 
 export function Memory() {
   const { hub } = useHub();
   const toast = useToast();
-  const [facts, setFacts] = useState<Fact[] | null>(null);
+  const [page, setPage] = useState<MemoryPage | null>(null);
   const [query, setQuery] = useState("");
-  const [tag, setTag] = useState<string>("all");
+  const [tab, setTab] = useState<Tab>("all");
+  const [tag, setTag] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [newText, setNewText] = useState("");
   const [newTags, setNewTags] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // The hub searches every fact (text and tags); the browser only narrows its answer by tag.
+  // The hub searches every fact (text and tags); the browser only narrows its answer.
   const asked = useRef(0);
   const load = useCallback(
     (q = "") => {
       const ticket = ++asked.current;
-      hub.facts(q, LIMIT).then(
-        (list) => ticket === asked.current && setFacts(list),
+      hub.memory(q).then(
+        (found) => ticket === asked.current && setPage(found),
         (e) => {
           if (ticket !== asked.current) return;
-          setFacts((prev) => prev ?? []);
+          setPage((prev) => prev ?? { q, total: 0, groups: [], reasons: [] });
           toast(errorText(e), "fail");
         },
       );
@@ -43,24 +54,21 @@ export function Memory() {
   }, [load, term]);
 
   useHubEvents((e) => {
-    if (e.kind === "learned" && e.what === "fact") load(term);
+    if (e.kind === "memory") load(term);
   });
 
-  const tagCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const f of facts ?? []) {
-      const list = f.tags?.length ? f.tags : ["general"];
-      for (const t of list) map.set(t, (map.get(t) ?? 0) + 1);
-    }
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-  }, [facts]);
+  const tags = useMemo(() => (page ? tagsOf(page) : []), [page]);
+  const wanted = tags.includes(tag) ? tag : "";
+  const visible = useMemo(() => (page ? factsOf(page, tab, wanted) : []), [page, tab, wanted]);
+  const selected = visible.find((f) => f.id === selectedId) ?? visible[0] ?? null;
 
-  const visible = useMemo(
-    () => (facts ?? []).filter((f) => tag === "all" || (f.tags?.length ? f.tags : ["general"]).includes(tag)),
-    [facts, tag],
-  );
-
-  const selected = useMemo(() => visible.find((f) => f.id === selectedId) ?? visible[0] ?? null, [visible, selectedId]);
+  const open = (id: number) => {
+    const fact = page?.groups.flatMap((g) => g.facts).find((f) => f.id === id);
+    if (!fact) return;
+    setTag("");
+    setTab(fact.stage);
+    setSelectedId(id);
+  };
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,11 +76,7 @@ export function Memory() {
     if (!text) return;
     setSaving(true);
     try {
-      const tags = newTags
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const out = await hub.addFact(text, tags);
+      const out = await hub.addFact(text, tagsIn(newTags));
       setNewText("");
       setNewTags("");
       setAdding(false);
@@ -86,24 +90,19 @@ export function Memory() {
     }
   };
 
-  // Export takes the latest facts, not the current search's matches.
   const exportMarkdown = async () => {
-    let all: Fact[];
+    let out: { markdown: string; filename: string };
     try {
-      all = term ? await hub.facts("", LIMIT) : (facts ?? []);
+      out = await hub.exportMemory();
     } catch (err) {
       toast(errorText(err), "fail");
       return;
     }
-    const rows = all.map((f) => {
-      const tags = f.tags?.length ? ` [${f.tags.join(", ")}]` : "";
-      return `- ${f.text}${tags}`;
-    });
-    const blob = new Blob([`# Diablo memory\n\n${rows.join("\n")}\n`], { type: "text/markdown;charset=utf-8" });
+    const blob = new Blob([out.markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "diablo-memory.md";
+    a.download = out.filename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -113,7 +112,7 @@ export function Memory() {
       <header className="pagehead">
         <h1>Memory</h1>
         <div className="buttons">
-          <button type="button" className="button" onClick={exportMarkdown} disabled={!facts?.length}>
+          <button type="button" className="button" onClick={exportMarkdown} disabled={!page?.total}>
             <Icon name="download" size={14} /> Export
           </button>
           <button type="button" className="button primary" onClick={() => setAdding((v) => !v)}>
@@ -149,17 +148,21 @@ export function Memory() {
 
       <div className="filter-toolbar">
         <div className="pill-tabs">
-          <button type="button" className={`pill-tab ${tag === "all" ? "on" : ""}`} onClick={() => setTag("all")}>
-            <span>All</span>
-            <span className="pill-count">{facts?.length ?? 0}</span>
-          </button>
-          {tagCounts.map(([name, count]) => (
-            <button key={name} type="button" className={`pill-tab ${tag === name ? "on" : ""}`} onClick={() => setTag(name)}>
-              <span>{name}</span>
-              <span className="pill-count">{count}</span>
+          {TABS.map((t) => (
+            <button key={t.id} type="button" className={`pill-tab ${tab === t.id ? "on" : ""}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+              <span>{t.name}</span>
+              <span className="pill-count">{page ? countOf(page, t.id) : 0}</span>
             </button>
           ))}
         </div>
+        {tags.length ? (
+          <select className="input memory-tag" value={wanted} aria-label={W.any_tag} onChange={(e) => setTag(e.target.value)}>
+            <option value="">{W.any_tag}</option>
+            {tags.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        ) : null}
         <div className="search-box">
           <Icon name="search" size={15} />
           <input
@@ -172,15 +175,15 @@ export function Memory() {
         </div>
       </div>
 
-      {facts === null ? (
+      {page === null ? (
         <div className="empty-card">Loading memory</div>
       ) : visible.length === 0 ? (
         <div className="empty-card">
           <Icon name="memory" size={24} />
-          <strong>{term || tag !== "all" ? "No memories match" : "No memories yet"}</strong>
+          <strong>{term || wanted || tab !== "all" ? "No memories match" : "No memories yet"}</strong>
         </div>
       ) : (
-        <div className="memory-grid">
+        <div className={`memory-grid ${selected?.id === selectedId ? "picked" : ""}`}>
           <div className="memory-list">
             {visible.map((f) => {
               const on = selected?.id === f.id;
@@ -199,22 +202,7 @@ export function Memory() {
             })}
           </div>
           {selected ? (
-            <aside className="nod-card memory-detail">
-              <div className="memory-detail-head">
-                <span className="mono">#{selected.id}</span>
-                <span className="muted-text" title={fullDate(selected.ts)}>
-                  Saved {ago(selected.ts, Date.now() / 1000)}
-                </span>
-              </div>
-              <p className="memory-detail-text">{selected.text}</p>
-              <div className="chips">
-                {(selected.tags?.length ? selected.tags : ["general"]).map((t) => (
-                  <span key={t} className="mini-tag">
-                    {t}
-                  </span>
-                ))}
-              </div>
-            </aside>
+            <FactCard key={selected.id} fact={selected} onChanged={() => load(term)} onOpen={open} onBack={() => setSelectedId(null)} />
           ) : null}
         </div>
       )}

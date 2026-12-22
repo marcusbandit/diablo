@@ -50,7 +50,7 @@ if args.core:
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 
-from hub import brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 
@@ -423,6 +423,18 @@ def seed():
     for word, kind, drawn, before in (("京都は明日雨が降ります", "early", whole, 900), ("友達", "fall", fell, 2 * day), ("友達", "fall", fell, day), ("友達", "", flat, 3600), ("大きい", "short", held, 1800)):
         db.japanese_said_add({"word": word, "line": word, "reading": "", "at": now - before, "right": int(not kind), "problem": kind,
                               "detail": {"phrases": drawn, "kind": kind}})
+    # What he remembers, at every stage, and what he may do without asking.
+    heard = db.section_messages("diablo", 0, 4, server.MAIN_SOURCES)
+    db.state_fact("Drinks his coffee black", ["food"], source=heard[0]["id"])
+    db.state_fact("Alex Example is his neighbour and waters the plants in July", ["people", "home"], source=heard[0]["id"])
+    db.heard_fact("Wants the train rather than the car for day trips", ["travel", "learned"], source=heard[0]["id"])
+    for _ in range(3):
+        db.heard_fact("Reads in bed until eleven", ["routine", "learned"], source=heard[2]["id"])
+    newer = db.state_fact("The spare key is with Alex Example", ["home"])
+    db.let_go(db.state_fact("The spare key is under the blue pot", ["home"]), "replaced", newer)
+    db.let_go(db.heard_fact("Is learning the accordion", ["learned"]), "contradicted")
+    standing.use(standing.add("merge_pr", "example/garden-plan"))
+    standing.add("send_mail", "alex@example.com", name="Alex Example")
     # Claude's plan windows, so Usage shows when they start over.
     settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
         "five_hour": {"utilization": 0.41, "resetsAt": now + 3 * 3600 + 20 * 60},
