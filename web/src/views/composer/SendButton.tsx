@@ -11,7 +11,7 @@ export function SendButton({ running, canSend, onStop }: { running: boolean; can
         </button>
       ) : null}
       {running && !canSend ? null : (
-        <button type="submit" className="send" disabled={!canSend} title={WORDS.send} aria-label={WORDS.send}>
+        <button type="submit" className="send" disabled={!canSend} title={running ? WORDS.sendNext : WORDS.send} aria-label={running ? WORDS.sendNext : WORDS.send}>
           <Icon name="send" size={15} />
         </button>
       )}
