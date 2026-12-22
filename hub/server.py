@@ -1116,7 +1116,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
             except replies.Problem as problem:
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
-        beside = written_beside(body, question, edited)
+        beside = written_beside(body, question, edited, again, section)
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied, beside=beside)
@@ -1161,18 +1161,26 @@ def folded_out(his, section, reply_id):
             "threads": [], "persona": (his["meta"] or {}).get("persona") or personas.DIABLO, "answered_by": reply_id}
 
 
-def written_beside(body, question, edited):
-    """The artifact a line is about, or None. An edit and an answer again keep the one of the first time."""
+def written_beside(body, question, edited, again, section):
+    """The artifact a line is about, or None. An edit and an answer again keep the one of the first time, and what
+    the answers they take the place of made of it is not built on."""
     first = question if question is not None else (edited if body.artifact is None else None)
     if first is not None:
+        kept = (first["meta"] or {}).get("about")
         try:
-            return artifacts.about((first["meta"] or {}).get("about"))
+            return artifacts.about(kept, () if not kept else [again] if again is not None else
+                                   db.section_messages(section["id"], first["id"], 500, MAIN_SOURCES))
         except artifacts.ArtifactProblem:
             return None
     try:
         return artifacts.about(body.artifact)
     except artifacts.ArtifactProblem as problem:
         raise HTTPException(status_code=problem.status, detail=str(problem))
+
+
+def desk_is_shut(origin):
+    """Whether a turn from here is one the private tools are refused on, for the lock or for viewers."""
+    return bool(lockguard.kind_of(origin)) and streamer.on() or lockguard.for_turn(origin).restricted
 
 
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
@@ -1243,7 +1251,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     else:
         addressed = body.persona or (aloud.persona if aloud is not None and answering is None else None)
         persona = picked or (None if answering is not None else replies.persona_for(replied, words, addressed)) or \
-            (personas.valid(beside["persona"]) if beside is not None else None) or \
+            (personas.valid(beside["persona"]) if beside is not None and answering is None and not personas.valid(addressed)
+             and not personas.named(words) else None) or \
             questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
     if question is not None:
         user_id = question["id"]
@@ -1298,7 +1307,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if replied is not None:
         notes = list(notes or []) + [replies.note(replied, persona)]
     if beside is not None:
-        notes = list(notes or []) + [beside["note"]]
+        shut = await asyncio.to_thread(desk_is_shut, origin)
+        notes = list(notes or []) + [beside["closed" if shut else "note"]]
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
