@@ -104,6 +104,7 @@ table gone_fts_data
 table gone_fts_docsize
 table gone_fts_idx
 CREATE TABLE groceries ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key TEXT, state TEXT, added REAL, bought REAL, ended REAL, source TEXT )
+CREATE TABLE group_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, who TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, objects TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT '' )
 CREATE TABLE health_records ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, start REAL NOT NULL, "end" REAL NOT NULL, off INTEGER, origin TEXT, data TEXT NOT NULL DEFAULT '{}', received REAL NOT NULL )
 CREATE TABLE japanese_cards ( lang TEXT NOT NULL DEFAULT 'ja', word TEXT NOT NULL, how TEXT NOT NULL, box INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL, right_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0, last_right REAL, last_wrong REAL, PRIMARY KEY (lang, word, how) )
 CREATE TABLE japanese_grammar ( id INTEGER PRIMARY KEY AUTOINCREMENT, point TEXT NOT NULL, at REAL NOT NULL, how TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'ja' )

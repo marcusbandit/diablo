@@ -34,7 +34,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import answerwindow, db, jev, money, needs, owner, parts, personas, plainyes, questions, sections, settings
+from . import answerwindow, db, doors, jev, money, needs, owner, parts, personas, plainyes, questions, sections, settings
 
 logger = logging.getLogger(__name__)
 
@@ -354,7 +354,7 @@ def asked_since(question, room=sections.MAIN_ID, to=None, now=None, lines=True):
     may be for that: another question that waits, counted from when he could read it, or, as lines says, a line with one
     where he can see it (_since). to: only what that persona asked counts."""
     moment = questions.stamp(question)
-    if any(questions.seen_at(each) > moment and questions.theirs(each, to) and not each["conv"].startswith("web-")
+    if any(questions.seen_at(each) > moment and questions.theirs(each, to) and not doors.apart(each["conv"])
            for each in questions.live(None, now)):
         return True
     for line in _since(question, room) if lines else ():

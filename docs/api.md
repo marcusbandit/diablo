@@ -1007,6 +1007,23 @@ standby. No answer holds a password or a secret address.
   with the hub's own token. It answers `{said}` once it is done, or `{question}`, the id of the card that asks him first.
 - `GET /v1/calendars/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 
+## Group room
+
+A room with several assistants (docs/group.md, hub/parts/group). Every route answers with the whole room, and a `group` event says
+that something in it changed. Writing takes a device that counts as his; anything else gets a 403.
+
+- `GET /v1/group` answers `{"members", "away", "most", "least", "lines", "writing"}`. A member is `{id, name, brief, own}`, a line
+  `{id, at, who, name, text, objects, problem}` with `who` `"him"` or a member's id. `away` are the hub's own he took out, and `writing`
+  is `{id, name, words}` of who answers now, or null. The newest 200 lines are there, oldest first.
+- `POST /v1/group/lines {"text", "source", "client_id"}` says something and answers at once. The replies come one by one. A line with a
+  `client_id` that is there already is not taken again.
+- `POST /v1/group/stop` ends what they are writing and all that waits.
+- `DELETE /v1/group/lines` empties the room.
+- `POST /v1/group/members {"name", "brief"}` adds one, or brings back one of the hub's own by its name.
+- `DELETE /v1/group/members/{id}` takes one out.
+
+A tap on a card that was asked there goes to `POST /v1/questions/{id}/answer` as any other does.
+
 ## Connections
 
 MCP servers the owner added (docs/connections.md, hub/parts/connections). Every change answers with the whole list and publishes

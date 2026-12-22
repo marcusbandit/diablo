@@ -26,7 +26,7 @@ import re
 import threading
 import time
 
-from . import history, owner, personas, settings
+from . import doors, history, owner, personas, settings
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +210,8 @@ async def exchange(conv, caller, text, turn="", run=None, now=None):
     if not text:
         return {"refused": f"Say what to tell {personas.name(personas.other(caller))}."}
     conv = str(conv or "main")
+    if doors.room(conv):
+        return {"refused": f"Not in this room: {personas.name(personas.other(caller))} reads what you write here. Put @{personas.name(personas.other(caller))} and the question in your reply."}
     refused = admit(conv, caller, turn, now)
     if refused:
         logger.info("%s to %s refused: %s", caller, personas.other(caller), refused)
