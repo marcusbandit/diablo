@@ -12,6 +12,7 @@ import "./styles/app.css";
 import "./styles/nod-shell.css";
 import "./styles/places.css";
 import "./styles/find.css";
+import "./styles/schedules.css";
 
 const style = document.createElement("style");
 style.dataset.tokens = "design/tokens.json";

@@ -1,0 +1,62 @@
+import type { BrainModel, ScheduleList } from "@diablo/hub";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { errorText, useHub, useHubEvents } from "../../lib/hub";
+
+/** The list, read again when the hub says it changed. */
+export function useSchedules(): { list: ScheduleList | null; error: string; reload: () => Promise<void> } {
+  const { hub, link } = useHub();
+  const [list, setList] = useState<ScheduleList | null>(null);
+  const [error, setError] = useState("");
+  const asked = useRef(0);
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const reload = useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const found = await hub.schedules();
+      if (mine !== asked.current) return;
+      setList(found);
+      setError("");
+    } catch (e) {
+      if (mine === asked.current) setError(errorText(e));
+    }
+  }, [hub]);
+
+  useEffect(() => void reload(), [reload]);
+  useEffect(() => {
+    if (link === "live") void reload();
+  }, [link, reload]);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  useHubEvents((e) => {
+    if (e.kind !== "schedules" && e.kind !== "question") return;
+    clearTimeout(wait.current);
+    wait.current = setTimeout(() => void reload(), 250);
+  });
+  return { list, error, reload };
+}
+
+const LEVELS = ["medium", "high", "xhigh"];
+/** Until the hub can tell its own list. */
+const KNOWN: BrainModel[] = [
+  { id: "claude-opus-5-6", name: "Opus 5.6", levels: LEVELS, default_level: "medium" },
+  { id: "claude-fable-5-2", name: "Fable 5.2", levels: LEVELS, default_level: "medium" },
+];
+
+export function useModels(): BrainModel[] {
+  const { hub } = useHub();
+  const [models, setModels] = useState(KNOWN);
+  useEffect(() => {
+    hub.claudeModels().then((found) => found.length && setModels(found), () => {});
+  }, [hub]);
+  return models;
+}
+
+export const LEVEL_WORDS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+
+/** The levels to offer beside a model; every level any model takes while it follows the hub. */
+export function levelsOf(models: BrainModel[], model: string): string[] {
+  const one = models.find((m) => m.id === model);
+  if (one) return one.levels;
+  const all = new Set(models.flatMap((m) => m.levels));
+  return Object.keys(LEVEL_WORDS).filter((level) => all.has(level));
+}
