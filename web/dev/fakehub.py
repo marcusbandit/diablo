@@ -148,7 +148,7 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
                        objects=[{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
 
 
-async def fake_stop(conv):
+async def fake_stop(conv, persona=None):
     event = running.get(conv)
     if event is None:
         return False

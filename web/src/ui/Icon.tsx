@@ -52,6 +52,7 @@ const PATHS: Record<string, string> = {
   sidebar: "M4 5h16v14H4zM9 5v14",
   download: "M12 3v12M7 10l5 5 5-5M4 20h16",
   sparkles: "M12 3l1.8 4.8L19 9.5l-5.2 1.7L12 16l-1.8-4.8L5 9.5l5.2-1.7L12 3z",
+  keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8",
   panel: "M4 5h16v14H4zM15 5v14",
 };
 
