@@ -145,6 +145,11 @@ def events(first, last, shown=True):
     return [{**json.loads(row["data"]), "calendar": row["calendar"], "in": row["name"], "color": row["color"], "account": row["account"], "writes": bool(row["writes"])} for row in rows]
 
 
+def keys(calendar_id):
+    with db.read() as conn:
+        return [row["key"] for row in conn.execute("SELECT key FROM calendar_events WHERE calendar = ?", (calendar_id,))]
+
+
 def event(calendar_id, key):
     with db.read() as conn:
         row = conn.execute("SELECT data FROM calendar_events WHERE calendar = ? AND key = ?", (calendar_id, key)).fetchone()

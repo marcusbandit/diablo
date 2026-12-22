@@ -974,6 +974,8 @@ standby. No answer holds a password or a secret address.
 - `POST /v1/calendars/sign-in` with `{kind, page, client?, secret?, id?}` answers `{url, at, paste}`, the page he is to open. `id` signs in again
   to an account, without `client` with the app it has. Nothing is kept before it is done. Paired devices only.
 - `POST /v1/calendars/signed-in` with `{address}` ends one with the address he ended on. Paired devices only.
+- `POST /v1/calendars/wishes` with `{do: "make" | "move" | "cancel" | "answer", wish: {...}, persona?}` is what the calendar tools call
+  with the hub's own token. It answers `{said}` once it is done, or `{question}`, the id of the card that asks him first.
 - `GET /v1/calendars/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 
 ## Connections
@@ -1002,6 +1004,21 @@ No answer holds a key.
 - `POST /v1/connections/signed-in` with `{address}` ends one with that address. Paired devices only.
 - `GET /v1/connections/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 - `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
+
+## Chat apps
+
+The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
+
+- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, delivery, can_leave}]}`.
+  `state` is `off`, `starting`, `on` or `problem`, with the reason in `problem`. `owned` says whether it is known which account
+  there is his, `since` from when, and `code_until` when the code that waits for him ends, or 0. `steps` are `{do, link, copy, fields: [{key, label}]}`.
+- `POST /v1/chatapps/{id} {"values": {key: typed}}` tries what he typed and keeps it only when the app takes it; a 400 says why not.
+- `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
+  from there on, or a 400 with why not.
+- `POST /v1/chatapps/{id}/code` answers `{"code", "until"}`, good for ten minutes and one use, while the line is open.
+- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was.
+
+The writes want a device he paired: the hub's own token gets a 403.
 
 ## Interfaces and models
 
@@ -1616,6 +1633,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
   comes with no event of its own: look again when a `turn` is `done`.
+- `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
