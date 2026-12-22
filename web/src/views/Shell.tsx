@@ -224,7 +224,8 @@ export function Shell() {
       />
     );
 
-  if (route.view === "artifact") return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} onLeave={() => goSection(MAIN)} />;
+  if (route.view === "artifact")
+    return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} section={route.section ?? MAIN} onLeave={() => goSection(MAIN)} />;
 
   const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
 
@@ -372,7 +373,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">
-        <BesideChat place={routeHash(route)}>{main}</BesideChat>
+        <BesideChat place={routeHash(route)} section={openId ?? MAIN}>{main}</BesideChat>
       </main>
       <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
       <PaletteHost context={palette} />
