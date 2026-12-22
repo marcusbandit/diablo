@@ -16,7 +16,8 @@ implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is th
    yes option, after the quote was made, with the same quote id and total on the card. A standing
    approval (Always) never counts, and the card never offers one. An answer from his locked desk
    does not count either (the questions API refuses it), and a turn from his locked desk cannot
-   call `purchase_quote` or `purchase_confirm` at all (hub/lockguard.py).
+   call `purchase_quote` or `purchase_confirm` at all (hub/lockguard.py). Neither does one from a chat
+   app: the card shows there as a line with a link to his own app (hub/chatapps.py).
 4. **Place.** Just before paying, the cart is read again. A total or item list that moved is a new
    quote and a new question, never a silent charge. The per order and per day caps are checked
    again. The quote is claimed before the shop is called, so two calls cannot pay twice.

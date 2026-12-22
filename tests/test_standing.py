@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, standing
+from hub import chatapps
 from hub.parts.telegram import bot
 
 TOKEN = "test-token"
@@ -287,7 +288,7 @@ class TestTelegram(StoreCase):
         q = questions.ask("main", MAIL)
         rows = bot.question_keyboard(q).inline_keyboard
         self.assertEqual(rows[-1][0].callback_data, f"q:{q['id']}:always")
-        self.assertEqual(bot.parse_tap(f"q:{q['id']}:always"), (q["id"], "always"))
+        self.assertEqual(chatapps.parse_tap(f"q:{q['id']}:always"), (q["id"], "always"))
         card = bot.question_card(q)
         self.assertIn("<b>To</b>: Alex Example", card)
         self.assertIn("Friday works for me.", card)

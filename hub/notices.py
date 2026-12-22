@@ -34,4 +34,4 @@ async def send(notice):
                                  client_id=notice.client_id)
     for follow in notice.then:
         follow()
-    return {"ok": True, "id": done["id"], "telegram": done["telegram"], "repeat": done["repeat"]}
+    return {"ok": True, "id": done["id"], "telegram": done["telegram"], "repeat": done["repeat"], **({"app": done["app"]} if done.get("app") else {})}
