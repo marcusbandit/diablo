@@ -10,8 +10,8 @@ PART = Part(
         any_of(env("DIABLO_ACCENT_URL"), env("DIABLO_STANDBY_URL"), label="DIABLO_ACCENT_URL"),
     ),
     settings=SETTINGS,
-    hooks={"words said": "...accent:standing"},
-    offers={"accent": "...accent"},
+    hooks={"words said": ".accent:standing"},
+    offers={"accent": ".accent"},
     routes=".routes:router",
     doc="docs/pronunciation.md",
 )

@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx
 
-from hub import camera, tools
+from hub import tools
+from hub.parts.camera import camera
 from tests.test_hub_api import HEADERS, ApiCase
 
 JPEG = b"\xff\xd8fake\xff\xd9"

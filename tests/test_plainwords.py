@@ -12,7 +12,7 @@ from test_modules import HEADERS, ModuleCase
 
 from hub import server
 from hub.parts.workout import plainwords
-from hub.modules import workout
+from hub.parts.workout import workout
 
 
 def run(coro):

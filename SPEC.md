@@ -85,7 +85,7 @@ Desktop control (built): voice/desktop.py wraps ydotool against the pre-existing
 
 Fleet ssh (built): hub/fleet.py wraps ssh and scp with ConnectTimeout 8, BatchMode, and hard subprocess timeouts. Fleet hosts: the boxes DIABLO_FLEET lists, plus any this box lists in DIABLO_FLEET_EXTRA (with notes in DIABLO_FLEET_NOTES); the host running the agent is refused with a hint to use run_shell. The hub agent has fleet_run, fleet_fetch, fleet_put.
 
-Hue lights (built): hub/hue.py reads the bridge from hub settings (hue_bridge_ip, hue_app_key, hue_lamps). Tool hue_light(action on|off|toggle, target a lamp DIABLO_HUE_NAMES names, or all) on the hub agent, Hue v1 API over the home LAN.
+Hue lights (built): hub/parts/hue/hue.py reads the bridge from hub settings (hue_bridge_ip, hue_app_key, hue_lamps). Tool hue_light(action on|off|toggle, target a lamp DIABLO_HUE_NAMES names, or all) on the hub agent, Hue v1 API over the home LAN.
 
 ## Pool and panel
 

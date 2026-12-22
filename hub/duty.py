@@ -1,6 +1,6 @@
 """Which hub this is, the main one or its standby, and what a standby lets through.
 
-A standby mirrors the main hub (hub/standby.py) and answers only while the main hub is down. The
+A standby mirrors the main hub (hub/parts/standby/standby.py) and answers only while the main hub is down. The
 rest of the hub asks here, never the mirror."""
 
 import contextlib

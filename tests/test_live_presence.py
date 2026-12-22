@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, events, server, t3threads
+from hub import brains, db, events, server
+from hub.parts.t3 import t3threads
 from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"

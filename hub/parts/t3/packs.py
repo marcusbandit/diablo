@@ -1,5 +1,5 @@
 """The packs of T3 Code. Its own tools keep growing, so its groups are built from the live tool list of its
-servers (hub/t3link.py). A tool nobody filed here yet comes in OTHER with its own description."""
+servers (hub/parts/t3/t3link.py). A tool nobody filed here yet comes in OTHER with its own description."""
 
 from ...part import Pack
 
@@ -69,7 +69,7 @@ PACKS = (
 
 
 def known(live):
-    from ... import t3link
+    from . import t3link
 
     return t3link.known_tools() if live is None else live
 

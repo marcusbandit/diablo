@@ -4,7 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, practice_words
+from hub import answers
+from hub.parts.practice import practice_words
 from hub.answers import CLOSE, ECHO, GIVE_UP, HINT, HUM, MEAN, REPEAT, REPLY, RIGHT, SAY, SAY_AFTER, STOP, UNSURE, WAIT
 
 

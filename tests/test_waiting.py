@@ -1,4 +1,4 @@
-"""What waits on him is asked aloud at his desk (hub/waiting.py), with a fake desk and a clock of its own."""
+"""What waits on him is asked aloud at his desk (hub/parts/desktop/waiting.py), with a fake desk and a clock of its own."""
 
 import sys
 import tempfile
@@ -12,8 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import (deskbox, answering, brains, checkins, choices, db, devices, duereminders, duty, events, interview, needs, personas, proactive, questions,
-                 server, settings, t3settle, tasks, waiting)
+from hub import deskbox, answering, brains, db, devices, duty, events, needs, personas, questions, server, settings, tasks
+from hub.parts.desktop import checkins, choices, interview, proactive, waiting
+from hub.parts.t3 import t3settle
+from hub.parts.reminders import duereminders
 from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
@@ -145,7 +147,7 @@ class AskingCase(Base):
                 sent.append(args["answers"])
             return {"questions": [{"id": "q", "question": "Ship it?", "options": [{"label": "Now"}, {"label": "Later"}]}]}
 
-        with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
             said = self.run_for(120)
             self.assertEqual(said, ["Timer app in T3 asks: Ship it? Option one, Now. Option two, Later. Which shall it be?"])
             self.assertIn("Now", self.answer("Now"))
@@ -154,7 +156,7 @@ class AskingCase(Base):
 
     def test_an_approval_is_named_but_never_given_by_voice(self):
         self.thread(state="asking", ask=cards.APPROVAL_ASK)
-        with mock.patch("hub.t3link.call_tool", return_value={"requestIds": []}):
+        with mock.patch("hub.parts.t3.t3link.call_tool", return_value={"requestIds": []}):
             self.assertEqual(self.run_for(120), [waiting.LINES["t3_approval"].format(title="Timer app")])
             question = questions.get(self.drawn[-1])
             self.assertEqual([waiting.reply_choice(question, text) for text in ("I will look", "ask me later", "approve it")],
@@ -174,7 +176,7 @@ class AskingCase(Base):
         self.thread("mcp:a", "Timer app", "asking", {"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
         self.now += 5
         self.thread("mcp:b", "Garden lights")
-        with mock.patch("hub.t3link.call_tool", side_effect=OSError("off")):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=OSError("off")):
             said = self.run_for(90)
         self.assertEqual(len(said), 1)
         self.assertIn("Garden lights", said[0])
@@ -186,7 +188,7 @@ class AskingCase(Base):
         def call_tool(env, name, args, timeout=0):
             return {"requestIds": ["req-1"]} if args["action"] == "list" else {"questions": [{"question": "Which one?", "options": options}]}
 
-        with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
             self.assertEqual(self.run_for(90), [waiting.LINES["t3_many"].format(title="Timer app")])
 
     def test_switched_off_nothing_is_said_and_it_still_counts(self):

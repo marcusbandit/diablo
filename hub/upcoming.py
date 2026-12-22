@@ -3,7 +3,7 @@
 Found on 2026-12-18: late at night Diablo told him going to bed in an hour or two would be fine, while a
 one-off reminder for an important call was due early that morning. Nothing in the turn showed it. Now every
 turn he writes or says, to Diablo and to Milim alike, carries an [upcoming] line (note()), and the
-bedtime nudge (hub/bedtime.py) and a bedtime reminder (hub/reminderfit.py) end on the first thing of
+bedtime nudge (hub/parts/phone/bedtime.py) and a bedtime reminder (hub/parts/reminders/reminderfit.py) end on the first thing of
 the morning (sleep_words()).
 
 Three sources, each read cheaply and never allowed to break a turn. A source that could not be read is

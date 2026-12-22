@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ...modules import workout
+from . import workout
 from . import plainwords
 
 router = APIRouter()

@@ -1,7 +1,7 @@
 # Purchases
 
 Diablo and Milim can buy things for the owner, and only ever with his yes on the exact order. The
-code is `hub/modules/purchase/`: one flow every shop shares (`flow.py`), the interface a shop
+code is `hub/parts/purchases/purchase/`: one flow every shop shares (`flow.py`), the interface a shop
 implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is the first one.
 
 ## The flow
@@ -39,9 +39,9 @@ implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is th
 
 ## Uber Eats
 
-`providers/ubereats.py`. Search is the food module's own read (`hub/modules/food.py`), so its
+`providers/ubereats.py`. Search is the food module's own read (`hub/parts/food/food.py`), so its
 cache, captcha backoff and cheapest-total ranking hold. Dishes that name one of his dislikes are left
-out: the taste profile's rules (`hub/modules/taste.py`), plus whatever the brain passes in `avoid`
+out: the taste profile's rules (`hub/parts/taste/taste.py`), plus whatever the brain passes in `avoid`
 (English words also match their Danish menu names). A cart is a draft order on his account with
 the item's choices filled in the way his past orders carry them (`group+0`, nested as
 `group+0,option,child+0`); required choices he did not name get the cheapest option. The quote's
@@ -55,7 +55,7 @@ not run end to end (#410).
 
 ## Adding a shop
 
-Drop one file in `hub/modules/purchase/providers/`. The registry finds every `Provider` subclass
+Drop one file in `hub/parts/purchases/purchase/providers/`. The registry finds every `Provider` subclass
 with a `NAME` there; the flow, the tools and the charter stay as they are. An Amazon provider would
 start like this:
 

@@ -61,7 +61,8 @@ import fakeschedules  # noqa: E402
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 import fakeartifacts  # noqa: E402
-from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
+from hub.parts.t3 import t3threads, watch  # noqa: E402
 from hub.parts.practice import store as practicestore  # noqa: E402
 
 
@@ -336,7 +337,7 @@ def seed_workout():
     """The real workout module over invented training: two sessions today and one still open."""
     import datetime as dt
     import json as _json
-    from hub.modules import workout
+    from hub.parts.workout import workout
     now = time.time()
     day = workout.day_of(now)
     (data / "pushup").mkdir(exist_ok=True)

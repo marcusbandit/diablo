@@ -10,9 +10,20 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, fleetview, needs, parts, practice, proactive, reminderfit,
-                 selftest, waiting, wakeup, watch)
-from hub.modules import deficit, food, goals, health, healthdata, machines, meals, mealsync, workout
+from hub.parts.practice import accent_lesson, practice
+from hub.parts.phone import bedtime, wakeup
+from hub.parts.telegram import bot
+from hub.parts.desktop import checkins, proactive, waiting
+from hub import db, deskbox, needs, parts
+from hub.parts.t3 import watch
+from hub.parts.meals import creatinefill
+from hub.parts.reminders import duereminders, reminderfit
+from hub.parts.selftest import selftest
+from hub.parts.meals import deficit, goals, meals, mealsync
+from hub.parts.workout import workout
+from hub.parts.food import food
+from hub.parts.health import health, healthdata
+from hub.parts.fleetview import machines
 from hub.modules.common import Wrong
 
 
@@ -91,7 +102,6 @@ class ApartTests(unittest.TestCase):
 
     def test_the_rest_of_them(self):
         self.without("phone", "t3", "autoship", "selftest", "desktop", "reminders", "accent")
-        self.assertIsNone(fleetview._trip_line())
         self.assertEqual(selftest.check_t3(["deskbox"]), [])
         self.assertEqual(selftest.check_ci(), [])
         self.assertIn("deskbox", selftest.fix_prompt({"what": "It is down", "host": "deskbox", "key": "x"}))

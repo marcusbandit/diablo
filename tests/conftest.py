@@ -99,21 +99,22 @@ def line_origin_reads_no_real_lock(monkeypatch):
 def lock_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(lockguard, "STATE", tmp_path / "lockguard")
     monkeypatch.setattr(lockguard, "LOG", tmp_path / "lockguard" / "locked.log")
-    from hub import selftest
+    from hub.parts.selftest import selftest
 
     monkeypatch.setattr(selftest, "STATE", tmp_path / "selftest.json")
-    from hub import spendwatch
+    from hub.parts.spendwatch import spendwatch
 
     monkeypatch.setattr(spendwatch, "STATE", tmp_path / "spendwatch.json")
-    from hub import checkins
+    from hub.parts.desktop import checkins
 
     monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
     monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
-    from hub import needs, waiting
+    from hub import needs
+    from hub.parts.desktop import waiting
 
     monkeypatch.setattr(waiting, "STATE", tmp_path / "waiting.json")
     monkeypatch.setitem(needs._shown, "needs", None)
-    from hub import t3settle
+    from hub.parts.t3 import t3settle
 
     monkeypatch.setattr(t3settle, "STATE", tmp_path / "t3-finish.json")
     monkeypatch.setattr(t3settle, "_revived", [0.0])
@@ -135,7 +136,7 @@ def live_session_out_of_reach(tmp_path, monkeypatch):
 def github_out_of_reach(monkeypatch):
     """No test asks GitHub about a pull request; tests about them patch pulls.fetch themselves."""
     import httpx
-    from hub import pulls
+    from hub.parts.t3 import pulls
 
     def offline(repo, number):
         raise httpx.ConnectError("no GitHub in tests")
@@ -277,7 +278,7 @@ def own_sound_starts_quiet():
 @pytest.fixture(autouse=True)
 def lamps_settle_at_once(monkeypatch):
     """A real bridge needs a moment before a lamp's read-back means anything; the fakes do not."""
-    from hub import hue
+    from hub.parts.hue import hue
     monkeypatch.setattr(hue, "SETTLE_S", 0)
 
 

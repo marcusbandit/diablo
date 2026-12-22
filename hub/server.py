@@ -130,7 +130,7 @@ class ChatIn(BaseModel):
     # message and is answered on its own by the brain, with that one beside it (hub/followup.py, caught_note): no quick
     # path takes it, so the caught words always reach the brain.
     caught: Optional[str] = None
-    # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
+    # The id of the Japanese practice question this line answers (hub/parts/practice/practice.py), from the ears or the
     # app's practice page; the reply then carries "coach", the next question.
     practice: str = ""
     # The client ids of the answers the ears have in but have not said yet, [] when there are none. A
@@ -138,7 +138,7 @@ class ChatIn(BaseModel):
     # takes their place (hub/followup.py).
     unsaid: Optional[list[str]] = None
     continues: str = ""
-    # With practice: every way speech to text heard the line, the one in text first (hub/practice.py).
+    # With practice: every way speech to text heard the line, the one in text first (hub/parts/practice/practice.py).
     heard: Optional[list[str]] = None
     # With practice, from a phone: {"by", "words_ms", "sent_ms"}, what heard the line and how long after the end of his
     # speech the words were there and the line was sent. Only logged.

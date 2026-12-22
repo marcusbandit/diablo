@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, coretools, db, parts, standby, toolcall, tools
+from hub import components, coretools, db, parts, toolcall, tools
+from hub.parts.standby import standby
 from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
@@ -28,7 +29,7 @@ LEFT = {
     "core imports a part": 0,
     "a part imports one it does not need": 0,
     "modules in an import cycle": 51,
-    "files outside their part": 88,
+    "files outside their part": 0,
     "tool names in the core": 29,
     "setting keys in the core": 17,
     "tables in the core": 0,
@@ -273,6 +274,61 @@ def left():
     }
 
 
+WITHOUT = '''
+import json, os, pkgutil, sys
+import httpx, pydantic, telegram.ext, uvicorn
+from fastapi.testclient import TestClient
+
+os.environ["DIABLO_MAIL"] = "0"
+folders = json.loads(sys.argv[1])
+real = pkgutil.iter_modules
+
+
+class Gone:
+    def __init__(self, names):
+        self.names = [f"hub.parts.{name}" for name in names]
+
+    def find_spec(self, name, path=None, target=None):
+        if any(name == gone or name.startswith(gone + ".") for gone in self.names):
+            raise ModuleNotFoundError(f"No module named {name}", name=name)
+
+
+def start(names):
+    sys.meta_path.insert(0, Gone(names))
+    pkgutil.iter_modules = lambda path=None, prefix="": (
+        entry for entry in real(path, prefix) if not (str(list(path or [""])[0]).endswith("hub/parts") and entry.name in names))
+    import hub.mcp_server
+    from hub import charter, db, modules, parts, server, tools
+    if set(names) & {part.id for part in parts.PARTS}:
+        raise SystemExit("a part without its folder is listed")
+    for tool in tools.LISTED:
+        tool.handler(), tool.spec()
+    if len(names) == 1:
+        return
+    db.init(sys.argv[2])
+    server.app.dependency_overrides[server.require_token] = lambda: {}
+    client = TestClient(server.app)
+    for path in ("/v1/health", "/v1/components", "/v1/sections", "/v1/settings"):
+        if client.get(path).status_code != 200:
+            raise SystemExit(f"{path} fails on a hub with no parts")
+    charter.built()
+    hub.mcp_server.tools()
+    if parts.PARTS or {module.ID for module in modules.listed()} != {"today", "usage"}:
+        raise SystemExit("a hub with no parts still has some")
+
+
+for names in [*([name] for name in folders), folders]:
+    if not os.fork():
+        try:
+            start(names)
+        except BaseException as error:
+            print(names if len(names) == 1 else "no parts", type(error).__name__, error, flush=True)
+            os._exit(1)
+        os._exit(0)
+    os.wait()
+'''
+
+
 class TestParts(unittest.TestCase):
     def test_every_folder_is_a_part_under_its_own_name(self):
         folders = {path.name for path in (HUB / "parts").iterdir() if (path / "__init__.py").is_file()}
@@ -392,6 +448,14 @@ class TestParts(unittest.TestCase):
                           "main": ["watching"], "standby": ["mirroring"], "notice": "the kettle is on",
                           "charter": [True, True, "Water first, then the leaves.", True, True], "rooms": ["Kitchen", "steam"], "panel": ["Steam.", "steam"], "offered": [True, True],
                           "ran": ["kettle_boil for session", "kettle_boil for api"], "said": ["the kettle", True]})
+
+
+    def test_any_folder_can_go(self):
+        folders = sorted(path.parent.name for path in (HUB / "parts").glob("*/__init__.py"))
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([sys.executable, "-c", WITHOUT, json.dumps(folders), str(Path(folder) / "hub.db")], cwd=ROOT,
+                                  capture_output=True, text=True, timeout=300)
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr[-2000:])
 
 
 class TestWhatIsLeft(unittest.TestCase):

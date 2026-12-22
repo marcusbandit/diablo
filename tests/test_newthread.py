@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duty, events, lockguard, newthread, questions, route, server, t3link
+from hub import brains, db, deskbox, devices, duty, events, lockguard, questions, route, server
+from hub.parts.t3 import newthread, t3link
 from voice import window
 
 TOKEN = "test-token"

@@ -4,7 +4,7 @@ The hub is a core and a set of components. The core is the conversation, memory,
 cards, the web app and pairing; it runs on any box with a brain. Everything else is a component: it
 says what it needs, and only once it has that and is not switched off does it bring its parts:
 
-- its panels in the app (feature modules in `hub/modules/`)
+- its panels in the app (its modules, hub/modules/__init__.py)
 - its tools (hub/tools.py), for the claude sessions and the api brain
 - its packs, its rooms and its text in the charter
 - its background loops, started with the hub
@@ -101,7 +101,8 @@ lines all come from it. Without `DIABLO_FLEET` the fleet is what the older keys 
 ## Adding a component
 
 A component is a part: one folder, `hub/parts/<id>/`, that holds everything it is made of. The hub
-finds the folder by looking, so no other file names it, and deleting the folder takes the part out.
+finds the folder by looking, so no other file names it, and deleting the folder takes the part out. A part
+that needs another one goes with it. tests/test_parts.py takes out each folder in turn, and all of them.
 Its `__init__.py` declares it (hub/part.py) and imports nothing heavy; the rest is named by
 reference, `".file:name"` in the same folder:
 
@@ -158,7 +159,7 @@ reference, `".file:name"` in the same folder:
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
-  - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
+  - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/parts/reminders/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
   - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.
@@ -193,11 +194,11 @@ reference, `".file:name"` in the same folder:
     does the work and for the one that asks him about it.
   - `asking him`, `(now)`, and `reply awaited`, `(now)`: whether something is in front of him that he has yet to answer.
   - `speaking up`, `()`: how quiet he must have been, and the hours of the night, before the hub says something of its own (hub/deskbox.py).
-  - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/mailbox.py).
+  - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/parts/mail/mailbox.py).
   - `coaching`, `()`, `green words`, `()`, and `practice words`, `()`: whether a lesson is running, the words he has learned, and those he can be asked.
   - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
-  - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
+  - `clip judged`, `(job, contour, found)`: how he said a word (hub/parts/accent/accent.py).
   - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what
     speech to text listens for, and `answer(text, readings)`, what the client gets beside the words; and `clip heard`,
     `(text, readings, wav)`: a recording was written down.
@@ -260,7 +261,7 @@ What the brain reads about it stands in the folder's `charter.py`:
 
 A panel in the app is a file with `ID`, `TITLE` and `panel(section)` (hub/modules/__init__.py lists what else it may have), declared as
 `modules=(Module("kettle", ".panel", order=300),)`. `order` is its place in the list of panels. With `today=60` its `summary()` also gives the
-Today row a tile, at that place. Most panels are still written in hub/modules; #915 moves them into the folder too.
+Today row a tile, at that place.
 Add the part's keys to deploy/local.env.example, so `diablo setup values`
 offers them, and a row to the table above.
 

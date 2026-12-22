@@ -11,7 +11,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | gvoice dictation itself | in process on the desktop box | the same, two copies |
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on the desktop box, or Groq when it is not up |
 | Wake word (voice/wake.py) | in process on the desktop box | openWakeWord features and diablo.onnx, no transcript |
-| Telegram voice notes (hub/bot.py, hub/stt.py) | diablo-stt on the desktop box, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
+| Telegram voice notes (hub/parts/telegram/bot.py, hub/stt.py) | diablo-stt on the desktop box, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
 | Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | `transcription.phone.backends`, then the desk's order |
 | An answer in practice said to the phone (the same, and the practice page) | the hub, while he still talks and again at the end ("An answer said to a phone" below); Google's speech model on the phone, or Android's recognizer, shows the words live in the language the question expects | Whisper on the desk box, Whisper at Groq, then ElevenLabs |
 | Phone and desktop app screens | they send text | none |

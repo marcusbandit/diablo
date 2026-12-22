@@ -1,6 +1,6 @@
 .pragma library
 
-// How his voice is laid over the pitch of a line (hub/accent_lesson.py, drawing()). Heights run from 0, the low step, to
+// How his voice is laid over the pitch of a line (hub/parts/practice/accent_lesson.py, drawing()). Heights run from 0, the low step, to
 // 1, the high one; app/src/tone.ts draws the same.
 
 const LABELS = { "no fall": "Voice stayed up", "fall": "Fell by mistake", "early": "Fell too soon", "late": "Fell too late", "short": "Held too short",

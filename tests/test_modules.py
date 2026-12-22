@@ -1,6 +1,5 @@
-import importlib
 import json
-import pkgutil
+import re
 import sys
 import tempfile
 import time
@@ -8,12 +7,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, mailcodes, mcp_server, modules, parcels, server, toolcall
-from hub.modules import lights, reminders, workout
+from hub import brains, db, devices, mcp_server, modules, server, toolcall
+from hub.parts.mail import mailbox
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
+from hub.parts.reminders import reminders
+from hub.parts.workout import workout
+from hub.parts.hue import lights
 
 LAMP_STATES = [
     {"id": "left", "name": "desk lamp", "on": True, "color": "#f2f1ee", "bri": 127, "ct": 2700,
@@ -482,12 +487,8 @@ class TestPanelsApi(ModuleCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(ids[0], "today")
         self.assertEqual(ids[-1], "selftest")
-        on_disk = set()
-        for info in pkgutil.iter_modules(modules.__path__):
-            module = importlib.import_module(f"hub.modules.{info.name}")
-            if hasattr(module, "ID"):
-                on_disk.add(module.ID)
-        self.assertEqual(set(ids), on_disk)
+        on_disk = [found for path in (ROOT / "hub").glob("**/*.py") for found in re.findall(r'^ID = "(.+)"', path.read_text(), re.M)]
+        self.assertEqual(sorted(ids), sorted(on_disk))
 
 
 class TestReminders(ModuleCase):

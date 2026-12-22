@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from test_modules import HEADERS, ModuleCase, overview
 
 from hub import db, modules, toolcall
-from hub.modules import exercises, workout
+from hub.parts.workout import exercises, workout
 
 NOW = dt.datetime(2026, 3, 4, 15, 0).timestamp()
 
@@ -345,7 +345,7 @@ class TestPlan(SetsCase):
         self.assertEqual((core["exercise"], core["reps"], core["timed"]), ("dip bar knee raises", 10, False))
 
     def test_a_proposal_sets_nothing_and_schedule_goes_through_add_reminder(self):
-        with mock.patch("hub.modules.reminders.call", return_value="set #1") as add:
+        with mock.patch("hub.parts.reminders.reminders.call", return_value="set #1") as add:
             said = workout.plan({"days": 2}, now=self.MONDAY)
             add.assert_not_called()
             self.assertIn("proposed 6 sessions", said)
@@ -360,21 +360,21 @@ class TestPlan(SetsCase):
     def test_a_second_plan_is_refused_while_one_is_scheduled(self):
         later = self.MONDAY + 3 * 86400
         rows = [{"id": 7, "text": "Plan Alex's next 7 days of workouts: call workout_plan", "next_due": later}]
-        with mock.patch("hub.modules.reminders.upcoming", return_value=rows), \
-                mock.patch("hub.modules.reminders.call", return_value="set #1") as add:
+        with mock.patch("hub.parts.reminders.reminders.upcoming", return_value=rows), \
+                mock.patch("hub.parts.reminders.reminders.call", return_value="set #1") as add:
             said = workout.plan({"days": 2, "schedule": True}, now=self.MONDAY)
         add.assert_not_called()
         self.assertIn("already scheduled", said)
 
     def test_no_next_plan_when_every_slot_failed_and_a_failed_task_is_said(self):
-        with mock.patch("hub.modules.reminders.upcoming", return_value=[]), \
-                mock.patch("hub.modules.reminders.call", return_value="not set: down") as add:
+        with mock.patch("hub.parts.reminders.reminders.upcoming", return_value=[]), \
+                mock.patch("hub.parts.reminders.reminders.call", return_value="not set: down") as add:
             said = workout.plan({"days": 1, "schedule": True}, now=self.MONDAY)
         self.assertFalse(any(c.args[1].get("task") for c in add.call_args_list))
         self.assertIn("nothing will plan the next stretch", said)
         replies = iter(["set #1", "set #2", "set #3", "not set: no tasks here"])
-        with mock.patch("hub.modules.reminders.upcoming", return_value=[]), \
-                mock.patch("hub.modules.reminders.call", side_effect=lambda *_a: next(replies)):
+        with mock.patch("hub.parts.reminders.reminders.upcoming", return_value=[]), \
+                mock.patch("hub.parts.reminders.reminders.call", side_effect=lambda *_a: next(replies)):
             said = workout.plan({"days": 1, "schedule": True}, now=self.MONDAY)
         self.assertIn("was not set (not set: no tasks here)", said)
 

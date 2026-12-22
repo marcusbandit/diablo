@@ -6,7 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from accent import accents, beats, falls, judge, sounds
-from hub import practice_words
+from hub.parts.practice import practice_words
 from hub.parts.practice import pitch
 
 from . import alter, data, train

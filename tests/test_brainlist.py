@@ -269,8 +269,9 @@ class TestPick(Case):
 
 class TestParts(Case):
     def test_a_part_declares_the_model_it_runs_on(self):
-        from hub import mailbox
-        from hub.modules import meals, pizza
+        from hub.parts.mail import mailbox
+        from hub.parts.meals import meals
+        from hub.parts.food import pizza
 
         runs = {"mail.people": (mailbox.DEFAULTS["mail.model.priority"], mailbox.DEFAULTS["mail.effort.priority"]),
                 "mail.machines": (mailbox.DEFAULTS["mail.model.default"], mailbox.DEFAULTS["mail.effort.default"]),

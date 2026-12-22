@@ -15,7 +15,9 @@ from fastapi.testclient import TestClient
 
 import asyncio
 
-from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, parts, sections, server, settings, skillbook, toolcall, tools, watch
+from hub import agent, charter, components, db, devices, fleet, lockguard, mcp_server, modules, packs, parts, sections, server, settings, skillbook, toolcall, tools
+from hub.parts.t3 import watch
+from hub.parts.mail import mailbox
 from hub.parts import mail as mail_part, peer as peer_part
 from hub.parts.t3 import charter as t3_charter
 from hub.parts.groceries import store as grocerystore

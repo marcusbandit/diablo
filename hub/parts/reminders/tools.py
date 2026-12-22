@@ -7,13 +7,13 @@ def not_a_task(arguments):
 
 
 TOOLS = (
-    Tool(name="add_reminder", run="...modules.reminders:call", label="reminders", private=False, locked=not_a_task, loaded=7,
+    Tool(name="add_reminder", run=".reminders:call", label="reminders", private=False, locked=not_a_task, loaded=7,
          busy="setting a reminder", refreshes="reminders", order=670),
-    Tool(name="list_reminders", run="...modules.reminders:call", label="reminders", private=True, locked=True, loaded=8,
+    Tool(name="list_reminders", run=".reminders:call", label="reminders", private=True, locked=True, loaded=8,
          busy="checking reminders", order=680),
-    Tool(name="update_reminder", run="...modules.reminders:call", label="reminders", private=False, locked=False, loaded=0,
+    Tool(name="update_reminder", run=".reminders:call", label="reminders", private=False, locked=False, loaded=0,
          busy="changing a reminder", refreshes="reminders", order=690),
-    Tool(name="cancel_reminder", run="...modules.reminders:call", label="reminders", private=False, locked=False, loaded=0,
+    Tool(name="cancel_reminder", run=".reminders:call", label="reminders", private=False, locked=False, loaded=0,
          busy="cancelling a reminder", refreshes="reminders", order=700),
     Tool(name="schedule_work", run=".scheduling:tool", label="schedules", private=False, locked=False, loaded=0,
          busy="scheduling", order=701),
