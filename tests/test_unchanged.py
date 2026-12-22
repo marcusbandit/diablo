@@ -1,5 +1,5 @@
 """What the hub offers, held to the files in tests/golden: the charter of both personas, the tools,
-the routes and the tables (#915). Moving code between files changes none of them.
+what Jev is asked, the routes and the tables (#915). Moving code between files changes none of them.
 
 A change that is meant to change one writes the files again:
 
@@ -13,6 +13,7 @@ import socket
 import sqlite3
 import sys
 from pathlib import Path
+from unittest import mock
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -20,7 +21,7 @@ if __name__ == "__main__":
 
 from starlette.routing import Match, Route
 
-from hub import agent, character, charter, components, db, mcp_server, persona, personas, server
+from hub import agent, character, charter, components, db, jev, mcp_server, persona, personas, route, server
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
 AGAIN = "run `python tests/test_unchanged.py` when the change is meant, and read its diff"
@@ -57,6 +58,15 @@ def tools():
     text = json.dumps({"order": {who: [entry["name"] for entry in entries] for who, entries in listed.items()},
                        "loaded": loaded, "tools": list(specs.values())}, indent=1, ensure_ascii=False)
     return {"tools.json": text.replace(socket.gethostname(), "thisbox")}
+
+
+def router():
+    """What Jev is asked about every line, and how a line is routed as `route show` prints it."""
+    asked = {}
+    with mock.patch.object(jev, "_key", return_value="key"), \
+            mock.patch.object(jev, "ask", side_effect=lambda state, questions, *a, **k: asked.update(questions)):
+        jev.decide("lights off", labels=("e1", "e2"))
+    return {"jev.json": json.dumps(asked, indent=1, ensure_ascii=False), "route.txt": route.describe()}
 
 
 def answers(route, other, method):
@@ -111,7 +121,7 @@ def tables(path):
 
 
 def snapshots(path):
-    return {**charters(), **tools(), **routes(), **tables(path)}
+    return {**charters(), **tools(), **router(), **routes(), **tables(path)}
 
 
 def held(found):
@@ -135,6 +145,10 @@ def test_a_session_starts_with_the_same_charter(tmp_path, monkeypatch):
 def test_the_tools_are_the_same(tmp_path):
     db.init(str(tmp_path / "hub.db"))
     held(tools())
+
+
+def test_jev_is_asked_the_same():
+    held(router())
 
 
 def test_the_routes_are_the_same():
