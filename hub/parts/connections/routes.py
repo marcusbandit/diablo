@@ -2,6 +2,7 @@
 
 import html
 import json
+import logging
 import re
 import time
 from typing import Literal, Optional
@@ -29,7 +30,20 @@ KEPT_HEADERS = {"host", "content-length", "content-type", "accept", "connection"
 KEPT_VARIABLES = {"PATH", "HOME", "LANG", "LD_PRELOAD", "LD_LIBRARY_PATH"}
 NAME_CHARS = 40
 COMMAND_CHARS = 2000
+WAS = ("created", "address", "auth")
 Auth = Literal["none", "bearer", "header"]
+
+
+class Unsaid(logging.Filter):
+    """Keeps what a service sends his browser back with out of the log of requests."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(f"{signin.LANDING}?..." if isinstance(each, str) and each.startswith(f"{signin.LANDING}?") else each for each in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(Unsaid())
 
 
 class NewIn(BaseModel):
@@ -159,7 +173,7 @@ def look(connection, secret):
     try:
         return servers.look(connection, secret)
     except Problem as problem:
-        refuse("sign_in" if problem.code == "key" and connection["auth"] == "none" else problem.code)
+        refuse({"none": "sign_in"}.get(connection["auth"], "key") if problem.code in ("key", "not_allowed") else problem.code)
 
 
 @router.get("/v1/connections")
@@ -200,7 +214,8 @@ def sign_in(body: SignIn, request: Request, caller: dict = Depends(require_token
     name = named(body.name or (old["name"] if old else ""))
     address = target(body.url or (old["address"] if old else ""), [])[1]
     try:
-        return signin.begin({"id": body.id, "name": name, "address": address}, body.page, request.headers.get("host", ""), servers.transport)
+        was = {key: old[key] for key in WAS} if old else {}
+        return signin.begin({"id": body.id, "name": name, "address": address, "was": was}, body.page, request.headers.get("host", ""), servers.transport)
     except Problem as problem:
         refuse(problem.code)
 
@@ -213,8 +228,10 @@ def signed_in(said):
         listed = servers.look({**new, "kind": store.HTTP}, tokens)
         with store.changing:
             old = store.get(draft["id"]) if draft["id"] else None
-            if draft["id"] and old is None:
+            if draft["id"] and (old is None or old["created"] != draft["was"]["created"]):
                 raise Problem("missing")
+            if old and any(old[key] != draft["was"][key] for key in WAS):
+                raise Problem("late")
             if old:
                 if old["address"] != new["address"]:
                     store.moved(old["id"])

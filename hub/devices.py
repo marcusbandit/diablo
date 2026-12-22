@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import os
+import re
 import secrets
 import socket
 import time
@@ -51,6 +52,12 @@ def hubs():
         if url and url not in out:
             out.append(url)
     return out
+
+
+def https_url():
+    """The https address of this hub, DIABLO_HTTPS_URL, or "" when it has none."""
+    url = os.environ.get("DIABLO_HTTPS_URL", "").strip().rstrip("/")
+    return url if re.fullmatch(r"https://[^\s/?#@]+", url) else ""
 
 
 def hub_name():

@@ -167,6 +167,11 @@ def lock_host():
     return str(peek("lock.host") or "").strip() or fleet.by_role("desktop")
 
 
+def desktop_host():
+    """The desktop box: the desktop.host setting, else the host the screen lock is read on."""
+    return str(peek("desktop.host") or "").strip() or lock_host()
+
+
 def get_all():
     merged = dict(DEFAULTS)
     merged.update((row["key"], row["value"]) for row in stored())

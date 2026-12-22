@@ -23,22 +23,30 @@ def due(connection, now):
     last = connection["checked"] or 0
     if connection["kind"] == store.STDIO:
         return not last
-    return now - last >= (AGAIN_S if connection["problem"] in servers.DOWN else EVERY_S)
+    return now - last >= (AGAIN_S if connection["problem"] in (*servers.DOWN, "no_renew") else EVERY_S)
 
 
 async def keep_signed_in(connection):
     """Renews its token before it ends. When the service signed him out, he hears of it once."""
+    if await asyncio.to_thread(signed_out, connection):
+        servers.changed_now()
+        await deliver.deliver(SIGN_IN["out"].format(name=connection["name"]))
+
+
+def signed_out(connection):
+    """Renews the token of a connection when it is time. Whether it turns out only now that this sign in is over."""
+    about = keyring.about(connection["id"], connection["address"])
     try:
-        await asyncio.to_thread(signin.access, connection, wire.Deadline(servers.CHECK_S), servers.transport, early=signin.EARLY_S)
-        return
+        signin.access(connection, wire.Deadline(servers.CHECK_S), servers.transport, ahead=True)
+        return False
     except wire.Problem as problem:
-        about = keyring.about(connection["id"], connection["address"])
-        if problem.code != "signed_out" or not about or about.get("told"):
-            return
-    keyring.note(connection["id"], told=True)
-    store.change(connection["id"], problem="signed_out")
-    servers.changed_now()
-    await deliver.deliver(SIGN_IN["out"].format(name=connection["name"]))
+        if problem.code != "signed_out" or about.get("told"):
+            return False
+    with store.changing:
+        told = keyring.note(connection["id"], about.get("grant"), told=True)
+        if told:
+            store.change(connection["id"], problem="signed_out")
+    return told
 
 
 async def look(now=None):
@@ -46,13 +54,13 @@ async def look(now=None):
     servers.drop_idle()
     await asyncio.to_thread(store.forget_calls, now - asking.KEEP_S)
     for connection in await asyncio.to_thread(store.every):
-        if connection["enabled"] and connection["auth"] == signin.OAUTH:
-            await keep_signed_in(connection)
-        if due(connection, now):
-            try:
+        try:
+            if connection["enabled"] and connection["auth"] == signin.OAUTH:
+                await keep_signed_in(connection)
+            if due(connection, now):
                 await asyncio.to_thread(servers.check, connection["id"])
-            except Exception:
-                logger.exception("could not look at the connection %s", connection["id"])
+        except Exception:
+            logger.exception("could not look at the connection %s", connection["id"])
 
 
 async def run():

@@ -58,7 +58,7 @@ class Stream(httpcore.NetworkStream):
         return self.stream.get_extra_info(info)
 
 
-def _found(host, port, timeout):
+def found(host, port, timeout):
     """The addresses of a name. The lookup itself cannot be stopped, so a thread is left to it when it takes too long."""
     out = []
 
@@ -84,7 +84,7 @@ class Backend(httpcore.NetworkBackend):
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         failed = None
-        for address in _found(host, port, _left(timeout, httpcore.ConnectTimeout)):
+        for address in found(host, port, _left(timeout, httpcore.ConnectTimeout)):
             if getattr(_now, "public", False) and not ipaddress.ip_address(address.partition("%")[0]).is_global:
                 raise httpcore.ConnectError("not a public address")
             try:

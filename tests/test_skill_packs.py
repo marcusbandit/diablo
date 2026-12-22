@@ -259,7 +259,7 @@ class TestNothingBadGetsIn(Case):
             self.assertEqual(self.ask("look", 400, link="https://example.com/big.zip")["detail"], routes.REFUSED["pack_large"])
 
     def test_a_link_never_reaches_his_own_network(self):
-        with mock.patch.object(webline, "_found", side_effect=lambda *_: ["127.0.0.1"]), \
+        with mock.patch.object(webline, "found", side_effect=lambda *_: ["127.0.0.1"]), \
              mock.patch.object(webline.httpcore.SyncBackend, "connect_tcp", side_effect=AssertionError("it connected")):
             self.assertEqual(self.ask("look", 400, link="https://inside.example.com/SKILL.md")["detail"], routes.REFUSED["away"])
 

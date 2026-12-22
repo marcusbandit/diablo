@@ -2,7 +2,7 @@ import type { Connection, ConnectionTool, Gate } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
 import { typedFirst } from "../src/lib/asks";
 import { parseRoute, routeHash } from "../src/lib/route";
-import { named, parted, shared, signedInSince } from "../src/views/connections/lists";
+import { landed, named, parted, shared, signedInSince } from "../src/views/connections/lists";
 
 describe("connections", () => {
   test("a command line is split as a shell does", () => {
@@ -38,5 +38,10 @@ describe("connections", () => {
   test("the card a typed yes may answer is shown before one that takes a tap", () => {
     const ask = (id: string, allow_text: boolean) => ({ kind: "question", id, allow_text });
     expect(typedFirst([ask("proposal", false), ask("call", true)]).map((q) => q.id)).toEqual(["call", "proposal"]);
+  });
+
+  test("the address a sign in ends on", () => {
+    expect(landed(" http://127.0.0.1:8755/v1/connections/signed-in?code=a&state=b ")).toBe(true);
+    for (const other of ["", "https://example.com/?code=1", "http://127.0.0.1:8755/v1/connections/signed-in", "see http://127.0.0.1:8755/v1/connections/signed-in?code=a"]) expect(landed(other)).toBe(false);
   });
 });

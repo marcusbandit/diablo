@@ -45,3 +45,8 @@ export function signedInSince(before: Connection[], now: Connection[], id?: stri
     return id ? old?.auth !== "oauth" || old.signed_out || old.url !== c.url : !old;
   });
 }
+
+/** Whether a text is the address a sign in ends on. The hub takes each of those once. */
+export function landed(text: string): boolean {
+  return /^\S+\/v1\/connections\/signed-in\?\S*$/.test(text.trim());
+}
