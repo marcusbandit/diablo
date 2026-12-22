@@ -1013,7 +1013,7 @@ def history(query, limit=8, persona=None, now=None, brought=None):
     if gone:
         lines.append("Lines taken out of the history since (a retried or failed turn), still kept:")
         for message in gone:
-            lines.append(f"- {when_words(message['ts'], now)}: {_speaker(message, persona)} \"{kept.around(message['text'], query, 200)}\"")
+            lines.append(f"- {when_words(message['ts'], now)}: {_speaker(message, persona)} \"{kept.around(mailcode.hidden(message), query, 200)}\"")
     if brought is not None:
         brought.update(map(outside.theirs, [*hits, *gone]))
         brought.update("an earlier chat" for step in found["steps"] if step["kind"] != "call" and outside.brings(step["tool"]))
