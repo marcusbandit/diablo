@@ -29,7 +29,8 @@ def forget():
 def rows(conn, since, until=None):
     """(day, service, model, *FIELDS) of the calls from since up to until, for every day that has any."""
     with _guard:
-        first, last = conn.execute("SELECT MIN(ts), MAX(ts) FROM usage_calls").fetchone()
+        first, last = conn.execute(
+            "SELECT (SELECT MIN(ts) FROM usage_calls), (SELECT MAX(ts) FROM usage_calls)").fetchone()
         if first is None:
             return []
         start = max(first, since)
