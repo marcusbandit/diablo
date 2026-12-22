@@ -420,9 +420,9 @@ class TestQuietClip(unittest.TestCase):
 
 class TestPlayAtDesk(unittest.TestCase):
     def setUp(self):
-        from hub import mcp_server
+        from hub.parts.desktop import desktools
 
-        self.mcp = mcp_server
+        self.mcp = desktools
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder, True)
         self.clip = self.folder / "c0.wav"
@@ -444,7 +444,7 @@ class TestPlayAtDesk(unittest.TestCase):
 
         with mock.patch("hub.deskbox.host_name", return_value="desk"), \
                 mock.patch("hub.deskbox.repo_path", return_value="Projects/diablo"), \
-                mock.patch("hub.mcp_server.socket.gethostname", return_value="pi"):
+                mock.patch("hub.parts.desktop.desktools.socket.gethostname", return_value="pi"):
             weird = self.folder / "Diablo (calm) $x.wav"
             weird.write_bytes(make_wav(0.1))
             said = self.mcp.play_at_desk({"files": [str(self.clip), str(weird)]}, run=run)
@@ -465,7 +465,7 @@ class TestPlayAtDesk(unittest.TestCase):
 
         with mock.patch("hub.deskbox.host_name", return_value="desk"), \
                 mock.patch("hub.deskbox.repo_path", return_value="Projects/diablo"), \
-                mock.patch("hub.mcp_server.socket.gethostname", return_value="pi"):
+                mock.patch("hub.parts.desktop.desktools.socket.gethostname", return_value="pi"):
             said = self.mcp.play_at_desk({"files": ["/tmp/vt-elsewhere/c1.wav"]}, run=run)
         self.assertIn("2.0 s", said)
         self.assertEqual(len(calls), 1)

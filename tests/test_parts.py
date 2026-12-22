@@ -25,14 +25,14 @@ from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 34,
+    "core imports a part": 28,
     "a part imports one it does not need": 0,
     "modules in an import cycle": 58,
     "files outside their part": 89,
-    "tool names in the core": 54,
-    "setting keys in the core": 23,
+    "tool names in the core": 32,
+    "setting keys in the core": 20,
     "tables in the core": 0,
-    "routes in the core": 2,
+    "routes in the core": 1,
     "rooms and panels in the core": 45,
 }
 
@@ -337,7 +337,7 @@ class TestParts(unittest.TestCase):
 
     def test_the_calendar_shows_in_a_process_that_loaded_no_panel(self):
         with tempfile.TemporaryDirectory() as tmp:
-            asked = f"from hub import db, mcp_server; db.init({str(Path(tmp) / 'diablo.db')!r}); print(mcp_server.calendar_show({{}}))"
+            asked = f"from hub import db; from hub.parts.desktop import screentools; db.init({str(Path(tmp) / 'diablo.db')!r}); print(screentools.calendar_show({{}}))"
             done = subprocess.run([sys.executable, "-c", asked], capture_output=True, text=True, cwd=ROOT)
         self.assertIn("calendar is empty", done.stdout, done.stderr)
 

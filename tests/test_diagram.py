@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from hub import deskbox, diagram, pointing, tools
+from hub import character, deskbox, diagram, lockguard, mcp_server, pointing, tools
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 
@@ -254,9 +254,9 @@ class Cleaning(unittest.TestCase):
 
 class Tool(unittest.TestCase):
     def setUp(self):
-        from hub import mcp_server
+        from hub.parts.desktop import screentools
 
-        self.mcp = mcp_server
+        self.mcp = screentools
 
     def test_it_is_listed_and_teaches_fast_use(self):
         tool = tools.spec("draw_diagram")
@@ -278,9 +278,9 @@ class Tool(unittest.TestCase):
         done = mock.Mock(stdout='{"class": "x", "screen": {"x": 100, "y": 0, "w": 2560, "h": 1440}}\n', stderr="", returncode=0)
         with mock.patch.object(self.mcp, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch("hub.deskbox.run", return_value=done), \
-                mock.patch.object(self.mcp.lockguard, "refusal", return_value=None), \
-                mock.patch.object(self.mcp.character, "refusal", return_value=None):
-            text = self.mcp.call("draw_diagram", diagram.SAMPLE)
+                mock.patch.object(lockguard, "refusal", return_value=None), \
+                mock.patch.object(character, "refusal", return_value=None):
+            text = mcp_server.call("draw_diagram", diagram.SAMPLE)
         self.assertEqual({p for p, _ in posted}, {"/v1/screen/marks"})
         node = posted[0][1]["marks"][1]
         self.assertGreater(node["box"]["x"], 100 + 2560 * 0.15)

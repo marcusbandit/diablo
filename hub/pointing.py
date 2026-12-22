@@ -1,6 +1,6 @@
 """Pointing at things on the desktop: the marks the brain draws over the real screen.
 
-The brain's point_on_screen tool (hub/mcp_server.py) gives beats, each a line he says and the
+The brain's point_on_screen tool (hub/parts/desktop/screentools.py) gives beats, each a line he says and the
 marks that go with it. A mark's target is the visible words of a control ({text, window, near})
 or a box in global logical pixels. Words are found on the desktop by `python -m voice.hands
 find-text`, all of a call's lookups at once; each beat goes to POST /v1/screen/marks as soon as

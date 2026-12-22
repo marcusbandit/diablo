@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duereminders, duty, events, mcp_server, onscreen, proactive, questions, server, settings, snooze
+from hub import brains, db, deskbox, devices, duereminders, duty, events, onscreen, proactive, questions, server, settings, snooze
+from hub.parts.desktop import screentools
 from hub.modules import phone, reminders
 
 TOKEN = "test-token"
@@ -809,8 +810,8 @@ class ServerCase(Base):
         gone = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "hide"}).json()
         self.assertNotIn("open_question", gone)
         for reply in (hidden, cleared):
-            with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
-                told = mcp_server.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
+            with mock.patch.object(screentools, "screen_call", return_value=(None, reply)):
+                told = screentools.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
             self.assertIn(f"still open as question {question_id}", told)
 
     def late(self, minutes, text):

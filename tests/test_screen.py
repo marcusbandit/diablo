@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import mcp_server, onscreen, tools
+from hub.parts.desktop import screentools
 from hub.parts.desktop import routes
 from tests.test_hub_api import HEADERS, ApiCase
 
@@ -271,7 +272,7 @@ class TestDesktopSide(unittest.TestCase):
 class TestTool(unittest.TestCase):
     def test_the_tool_posts_to_the_hub(self):
         reply = mock.Mock(status_code=200)
-        with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
+        with mock.patch.object(screentools, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             text = mcp_server.call("show_on_screen", {"title": "Weather", "lines": "cloudy", "size": "large"})
         self.assertIn("central card", text)
@@ -281,7 +282,7 @@ class TestTool(unittest.TestCase):
     def test_the_tool_passes_a_list_on_and_says_where_it_went(self):
         reply = mock.Mock(status_code=200)
         sections = [{"title": "Clothes", "items": [{"text": "Socks"}]}]
-        with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
+        with mock.patch.object(screentools, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             text = mcp_server.call("show_on_screen", {"title": "Packing", "sections": sections})
         self.assertIn("central card", text)
@@ -292,7 +293,7 @@ class TestTool(unittest.TestCase):
 
     def test_the_tool_passes_code_on(self):
         blocks = [{"language": "bash", "code": "ls", "run": True, "cwd": "~"}]
-        with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
+        with mock.patch.object(screentools, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=mock.Mock(status_code=200)) as post:
             mcp_server.call("show_on_screen", {"title": "List it", "code": blocks})
         self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "List it", "code": blocks})
@@ -309,7 +310,7 @@ class TestTool(unittest.TestCase):
 
     def test_open_settings_posts_the_page(self):
         reply = mock.Mock(status_code=200)
-        with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
+        with mock.patch.object(screentools, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             self.assertIn("Your voice", mcp_server.call("open_settings", {"page": "voice"}))
             self.assertEqual(post.call_args.kwargs["json"], {"page": "voice"})

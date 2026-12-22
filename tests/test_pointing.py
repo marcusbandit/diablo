@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import lockguard, mcp_server, pointing, tools
+from hub import character, lockguard, mcp_server, pointing, settings, tools
+from hub.parts.desktop import screentools
 from hub.parts.desktop import routes
 from tests.test_hub_api import HEADERS, ApiCase
 
@@ -232,11 +233,11 @@ class TestTool(unittest.TestCase):
 
     def test_a_call_resolves_and_posts_each_beat(self):
         posted = []
-        with mock.patch.object(mcp_server, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
+        with mock.patch.object(screentools, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch.object(pointing, "ssh_runner", return_value=finder({"Export": [EXPORT]})) as runner, \
-                mock.patch.object(mcp_server.settings, "get", return_value="desk-box"), \
-                mock.patch.object(mcp_server.lockguard, "refusal", return_value=None), \
-                mock.patch.object(mcp_server.character, "refusal", return_value=None):
+                mock.patch.object(settings, "get", return_value="desk-box"), \
+                mock.patch.object(lockguard, "refusal", return_value=None), \
+                mock.patch.object(character, "refusal", return_value=None):
             text = mcp_server.call("point_on_screen", {"beats": [{"say": "Top right.", "marks": [{"kind": "ring", "target": {"text": "Export"}}]}]})
         self.assertEqual(runner.call_args.args[0], "desk-box")
         self.assertEqual(posted[0][0], "/v1/screen/marks")
@@ -244,12 +245,12 @@ class TestTool(unittest.TestCase):
         self.assertIn("1 beat on screen", text)
 
     def test_clear_alone_takes_the_marks_down(self):
-        with mock.patch.object(mcp_server, "screen_post", return_value=None) as post:
-            self.assertEqual(mcp_server.point_on_screen({"clear": True}), "every mark is down")
+        with mock.patch.object(screentools, "screen_post", return_value=None) as post:
+            self.assertEqual(screentools.point_on_screen({"clear": True}), "every mark is down")
         post.assert_called_once_with("/v1/screen/marks", {"clear": True})
 
     def test_nothing_to_point_at_is_said_plainly(self):
-        self.assertIn("nothing to point at", mcp_server.point_on_screen({"beats": [{"marks": [{"kind": "ring"}]}]}))
+        self.assertIn("nothing to point at", screentools.point_on_screen({"beats": [{"marks": [{"kind": "ring"}]}]}))
 
 
 class TestEndpoint(ApiCase):

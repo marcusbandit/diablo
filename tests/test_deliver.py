@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import bot, brains, db, deliver, devices, events, lockguard, mailbox, mailcodes, mcp_server, parcels, questions, server, settings
+from hub.parts.telegram import voicenotes
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -205,7 +206,7 @@ class TestMcpNotify(Case):
 
     def test_a_voice_note_off_telegram_goes_to_the_app_as_text(self):
         with self.turn("phone app"), mock.patch.object(mcp_server, "notify", return_value="sent to his app") as notify:
-            said = mcp_server.send_voice("Good evening.", "en")
+            said = voicenotes.send_voice("Good evening.", "en")
         notify.assert_called_once_with("Good evening.", "voice")
         self.assertIn("as text", said)
 

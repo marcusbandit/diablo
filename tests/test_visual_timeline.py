@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import pointing, timeline, tools
+from hub import character, lockguard, mcp_server, pointing, timeline, tools
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 DOC = Path(__file__).resolve().parent.parent / "docs" / "timeline.md"
@@ -192,9 +192,9 @@ class Plan(unittest.TestCase):
 
 class Tool(unittest.TestCase):
     def setUp(self):
-        from hub import mcp_server
+        from hub.parts.desktop import screentools
 
-        self.mcp = mcp_server
+        self.mcp = screentools
 
     def test_it_is_listed(self):
         tool = tools.spec("show_timeline")
@@ -224,9 +224,9 @@ class Tool(unittest.TestCase):
         done = mock.Mock(stdout='{"screen": {"x": 0, "y": 0, "w": 5120, "h": 1440}}\n', stderr="", returncode=0)
         with mock.patch.object(self.mcp, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
                 mock.patch("hub.deskbox.run", return_value=done), \
-                mock.patch.object(self.mcp.lockguard, "refusal", return_value=None), \
-                mock.patch.object(self.mcp.character, "refusal", return_value=None):
-            text = self.mcp.call("show_timeline", timeline.SAMPLE)
+                mock.patch.object(lockguard, "refusal", return_value=None), \
+                mock.patch.object(character, "refusal", return_value=None):
+            text = mcp_server.call("show_timeline", timeline.SAMPLE)
         self.assertEqual([p for p, _ in posted], ["/v1/screen/marks"])
         self.assertIn("Playing", text)
 

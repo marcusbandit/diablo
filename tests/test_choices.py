@@ -79,7 +79,7 @@ class TestListener(unittest.TestCase):
     def setUp(self):
         choices._current.update(show="", question="")
         self.sent = []
-        screen = mock.patch("hub.mcp_server.desktop_screen", return_value=SCREEN)
+        screen = mock.patch("hub.parts.desktop.monitor.desktop_screen", return_value=SCREEN)
         screen.start()
         self.addCleanup(screen.stop)
 
@@ -145,7 +145,7 @@ class TestRaces(unittest.TestCase):
         choices.on_question(question, start=self.jobs.append, publish=self.sent.append)
 
     def run_jobs(self):
-        with mock.patch("hub.mcp_server.desktop_screen", return_value=SCREEN):
+        with mock.patch("hub.parts.desktop.monitor.desktop_screen", return_value=SCREEN):
             for job in self.jobs:
                 job()
         self.jobs.clear()

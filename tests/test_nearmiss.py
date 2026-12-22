@@ -395,9 +395,9 @@ class TestLoop(Case):
 
 class TestTool(unittest.TestCase):
     def setUp(self):
-        from hub import mcp_server
+        from hub.parts.desktop import desktools
 
-        self.mcp = mcp_server
+        self.mcp = desktools
 
     def call(self, arguments, answer):
         calls = []
