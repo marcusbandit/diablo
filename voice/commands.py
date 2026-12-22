@@ -394,7 +394,7 @@ def desktop_state(desk=None):
         })
     windows.sort(key=lambda w: not w["focused"])
     status = player_status(desk)
-    return {"windows": windows[:WINDOWS_MAX], "players": list(status), "status": status}
+    return {"windows": windows[:WINDOWS_MAX], "players": list(status)[:8], "status": status}
 
 
 def player_status(desk=None):
