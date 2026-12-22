@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import cues, personas
+from . import cues, parts, personas
 
 _lock = threading.Lock()
 _conn = None
@@ -370,7 +370,7 @@ def _open(db_path):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
-    conn.executescript(_SCHEMA)
+    conn.executescript(_SCHEMA + parts.tables())
     _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     for table in PRACTICE_TABLES:
         _add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})

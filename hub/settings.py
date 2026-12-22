@@ -1,6 +1,6 @@
 import logging
 
-from . import db, fishaudio, fleet, localenv, models
+from . import db, fishaudio, fleet, localenv, models, parts
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +209,7 @@ DEFAULTS = {
     "food.uber_one_until": "",
     "food.uber_one_min_kr": "100",
     "food.delivery_guess_kr": "39",
+    **parts.settings(),
 }
 
 

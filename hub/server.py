@@ -28,6 +28,7 @@ from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
+from . import parts
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -3987,6 +3988,10 @@ async def deliver(text, watched):
 
 # The fleet phone app posts its reports here and listens on /api/events for {"cmd":"report"}.
 # Open on the tailnet like the old viewer was, since the app sends no token; nothing here reads location back out.
+for part_router in parts.routers():
+    app.include_router(part_router)
+
+
 _phone_streams = set()
 
 
@@ -4134,6 +4139,10 @@ async def on_startup():
         from . import selftest
 
         asyncio.create_task(selftest.run(delivery.deliver))
+    for part in parts.PARTS:
+        for loop in part.loops:
+            if loop.run and on(part.id):
+                asyncio.create_task(part.load(loop.run)())
     if on("spendwatch"):
         from . import spendwatch
 

@@ -1,0 +1,249 @@
+"""The parts of the hub (hub/part.py): each is a folder that brings its own things, and what still
+ties them to the core and to each other only ever goes down (#915).
+
+LEFT is that count. A change that brings one down lowers it here; nothing may raise it.
+"""
+
+import ast
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import partmap
+from hub import components, modules, parts
+
+HUB = ROOT / "hub"
+LEFT = {
+    "core imports a part": 142,
+    "a part imports one it does not need": 67,
+    "modules in an import cycle": 125,
+    "files outside their part": 89,
+    "tool names in the core": 328,
+    "setting keys in the core": 43,
+    "tables in the core": 21,
+    "routes in the core": 23,
+    "rooms and panels in the core": 60,
+}
+
+DUMMY = {
+    "__init__.py": '''
+from ...part import Loop, Part
+
+PART = Part(id="kettle", title="Kettle", settings={"kettle.cups": "2"}, tables=".store:TABLES", routes=".routes:router",
+            loops=(Loop("kettle watch", ".watch:run"),))
+''',
+    "store.py": 'TABLES = "CREATE TABLE IF NOT EXISTS kettle_boils (id INTEGER PRIMARY KEY, at REAL);"\n',
+    "routes.py": '''
+from fastapi import APIRouter
+
+router = APIRouter()
+
+
+@router.get("/v1/kettle")
+def kettle():
+    return {"cups": 2}
+''',
+    "watch.py": '''
+import asyncio
+
+started = asyncio.Event()
+
+
+async def run():
+    started.set()
+''',
+}
+ASK = '''
+import asyncio, json, os, sys
+from fastapi.testclient import TestClient
+from hub import components, db, server, settings
+
+os.environ["DIABLO_MAIL"] = "0"
+components.states()
+db.init(sys.argv[1])
+found = {"on": components.on("kettle"), "cups": settings.get("kettle.cups"), "table": db.has_rows("kettle_boils"),
+         "route": TestClient(server.app).get("/v1/kettle").json()}
+part = components.BY_ID["kettle"]
+asyncio.run(part.load(part.loops[0].run)())
+from hub.parts.kettle import watch
+found["loop"] = watch.started.is_set()
+print(json.dumps(found))
+'''
+
+
+def sources():
+    """Every module of the hub by its dotted name without `hub.`, as (path, tree)."""
+    found = {}
+    for path in sorted(HUB.rglob("*.py")):
+        rel = path.relative_to(HUB).with_suffix("")
+        names = rel.parts[:-1] if rel.name == "__init__" else rel.parts
+        if names and "skills" not in names:
+            found[".".join(names)] = (path, ast.parse(path.read_text(), str(path)))
+    return found
+
+
+def edges(found):
+    """Every import of one hub module by another, the ones inside functions too."""
+    ties = set()
+    for name, (path, tree) in found.items():
+        package = name.split(".") if path.name == "__init__.py" else name.split(".")[:-1]
+        for node in ast.walk(tree):
+            targets = []
+            if isinstance(node, ast.Import):
+                targets = [alias.name[4:] for alias in node.names if alias.name.startswith("hub.")]
+            elif isinstance(node, ast.ImportFrom):
+                module = (node.module or "").split(".") if node.module else []
+                if node.level:
+                    base = package[:len(package) - node.level + 1] + module
+                elif module[:1] == ["hub"]:
+                    base = module[1:]
+                else:
+                    continue
+                targets = [".".join([*base, alias.name]) for alias in node.names]
+            for target in targets:
+                while target and target not in found:
+                    target = target.rpartition(".")[0]
+                if target and target != name:
+                    ties.add((name, target))
+    return ties
+
+
+def knots(names, ties):
+    """The modules that can reach themselves again, by the knot they are in."""
+    after = {name: [] for name in names}
+    for first, second in ties:
+        after[first].append(second)
+    index, low, stack, found = {}, {}, [], []
+
+    def visit(name):
+        index[name] = low[name] = len(index)
+        stack.append(name)
+        for other in after[name]:
+            if other not in index:
+                visit(other)
+            if other in stack:
+                low[name] = min(low[name], low[other])
+        if low[name] == index[name]:
+            knot = [stack.pop()]
+            while knot[-1] != name:
+                knot.append(stack.pop())
+            if len(knot) > 1:
+                found.append(sorted(knot))
+
+    for name in names:
+        if name not in index:
+            visit(name)
+    return found
+
+
+def owner(module):
+    """The part a module belongs to, or "" for the core."""
+    names = module.split(".")
+    if names[0] == "parts":
+        return names[1] if len(names) > 1 else ""
+    for part, listed in partmap.FILES.items():
+        if any(module == name or module.startswith(name + ".") for name in listed.split()):
+            return part
+    return ""
+
+
+def allowed(part):
+    """The parts a part may import: what it needs, and what those need."""
+    found, more = set(), [part]
+    while more:
+        for need in components.BY_ID[more.pop()].needs:
+            for each in (need, *need.options):
+                if getattr(each, "kind", "") == "component" and each.name not in found:
+                    found.add(each.name)
+                    more.append(each.name)
+    return found
+
+
+def feature_tools():
+    named = {tool for part in parts.PARTS for tool in part.tools}
+    for part in parts.PARTS:
+        for module in part.modules:
+            named.update(tool["name"] for tool in getattr(modules.BY_ID[module], "TOOLS", ()))
+    return named
+
+
+def left():
+    """What is still tangled, counted from the source."""
+    found = sources()
+    ties = edges(found)
+    core = [name for name in found if not owner(name)]
+    texts = {name: [node.value for node in ast.walk(found[name][1]) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+             for name in core}
+
+    def held(patterns):
+        """How many of these the core's strings hold, one for each file that holds it."""
+        wanted = [re.compile(pattern) for pattern in patterns]
+        return sum(any(pattern.search(text) for text in texted) for texted in texts.values() for pattern in wanted)
+
+    def word(text):
+        """The text on its own; one that ends in . or _ starts a longer name."""
+        return rf"(?<![\w./-]){re.escape(text)}" + (r"(?=[a-z])" if text[-1] in "._" else r"(?![\w-])")
+
+    prefixes = {key for listed in partmap.SETTINGS.values() for key in listed.split()}
+    prefixes |= {key for part in parts.PARTS for key in part.settings}
+    return {
+        "core imports a part": sum(1 for first, second in ties if not owner(first) and owner(second)),
+        "a part imports one it does not need": sum(
+            1 for first, second in ties
+            if owner(first) and owner(second) and owner(first) != owner(second) and owner(second) not in allowed(owner(first))),
+        "modules in an import cycle": sum(len(knot) for knot in knots(found, ties)),
+        "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
+        "tool names in the core": held(word(tool) for tool in feature_tools()),
+        "setting keys in the core": held(word(key) for key in prefixes),
+        "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for listed in partmap.TABLES.values() for table in listed.split()),
+        "routes in the core": held(re.escape(route) + r"(?![\w-])" for listed in partmap.ROUTES.values() for route in listed.split()),
+        "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.rooms, *part.modules)),
+    }
+
+
+class TestParts(unittest.TestCase):
+    def test_every_folder_is_a_part_under_its_own_name(self):
+        folders = {path.name for path in (HUB / "parts").iterdir() if (path / "__init__.py").is_file()}
+        self.assertEqual({part.id for part in parts.PARTS}, folders)
+
+    def test_every_need_names_a_part(self):
+        for part in parts.PARTS:
+            for name in allowed(part.id):
+                self.assertIn(name, components.BY_ID, part.id)
+
+    def test_every_reference_leads_somewhere(self):
+        for part in parts.PARTS:
+            for ref in (part.tables, part.routes, *(loop.run for loop in part.loops)):
+                if ref:
+                    self.assertIsNotNone(part.load(ref), f"{part.id}: {ref}")
+
+    def test_a_new_folder_is_all_it_takes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copytree(HUB, Path(folder) / "hub", ignore=shutil.ignore_patterns("__pycache__"))
+            made = Path(folder) / "hub" / "parts" / "kettle"
+            made.mkdir()
+            for name, text in DUMMY.items():
+                (made / name).write_text(text)
+            done = subprocess.run([sys.executable, "-c", ASK, str(Path(folder) / "hub.db")], cwd=folder,
+                                  capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]),
+                         {"on": True, "cups": "2", "table": False, "route": {"cups": 2}, "loop": True})
+
+
+class TestWhatIsLeft(unittest.TestCase):
+    def test_it_only_goes_down(self):
+        for what, count in left().items():
+            self.assertLessEqual(count, LEFT[what], f"{what}: keep it in hub/parts/<id>, docs/components.md says how")
+
+
+if __name__ == "__main__":
+    print(json.dumps(left(), indent=4))
