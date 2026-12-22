@@ -188,6 +188,11 @@ class InAWebShop(Case):
         self.page.update(note="Then 49 kr per month", delivery="")
         self.assertEqual([each["label"] for each in self.quote()[1]["approval"]["fields"]], ["Shop", "Items", "Total", "Delivery", "Note", "Quote"])
 
+    def test_the_card_names_what_the_total_does_not_explain(self):
+        self.page.update(beyond="Delivery 4.99", note="Then 49 kr per month " * 8)
+        note = next(each["value"] for each in self.quote()[1]["approval"]["fields"] if each["label"] == "Note")
+        self.assertTrue(note.startswith("Then 49 kr") and note.endswith("Also on the page: Delivery 4.99"), note)
+
     def test_an_order_too_long_for_a_card_is_said(self):
         self.page["items"] = [["Fern " * 100, 1, 100]] * 30
         self.assertIn("could not ask him", self.tool("purchase_quote", provider="web"))

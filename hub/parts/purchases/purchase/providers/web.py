@@ -56,7 +56,13 @@ class Web(Provider):
         subtotal = int(found["subtotal"])
         merchant = found["site"] if found["at"] == found["site"] else f"{found['site']}, paid at {found['at']}"
         return Cart(merchant=merchant, lines=[Line(name, count, price) for name, count, price in found["items"]], subtotal=subtotal, fees=[["Fees", total - subtotal]] if total > subtotal else [],
-                    total=total, currency=currency, eta=found["delivery"], note=found["note"], worth=worth, to=found["to"], adds=bool(found["adds"]), ref={"conv": conv, "digest": found["digest"]})
+                    total=total, currency=currency, eta=found["delivery"], note=self.noted(found["note"], found.get("beyond") or ""), worth=worth, to=found["to"], adds=bool(found["adds"]), ref={"conv": conv, "digest": found["digest"]})
+
+    @staticmethod
+    def noted(note, beyond):
+        """The line of the card about what comes later, and about what the page names beside the total."""
+        beyond = f"Also on the page: {beyond}" if beyond else ""
+        return f"{note if len(note) <= 95 else note[:94] + '…'} / {beyond}"[:200] if note and beyond else (note or beyond)[:200]
 
     def place_order(self, cart):
         try:

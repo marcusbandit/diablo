@@ -102,6 +102,15 @@ class WhatAPageSays(unittest.TestCase):
             self.assertIn(str(unclear.exception), ("not_all", "no_total"), rows)
         self.assertFalse(till.made(page("Shipping 49 kr", "Total 150 kr", lang="da"))["adds"])
 
+    def test_an_amount_the_total_does_not_explain_is_shown_to_him(self):
+        for rows, beyond in (
+            (("Fern £20.00", "Basket total £20.00", "Delivery £4.99 (free for members)"), "Delivery £4.99 (free for members)"), (("Fern £20.00", "Total £20.00", "Delivery 4.99"), "Delivery 4.99"),
+            (("Fern £20.00", "Total £20.00", "Pickup £0.00", "Home delivery £5.00", "Shipping £0.00"), "Home delivery £5.00"), (("Fern 2 x £10.00 £20.00", "Shipping £5.00", "Total £25.00", "VAT £4.17"), ""),
+        ):
+            self.assertEqual(till.made(page(*rows))["beyond"], beyond, rows)
+        shown = [till.made(page("Fern £20.00", "Total £20.00", *more))["digest"] for more in ((), ("Delivery 4.99",))]
+        self.assertNotEqual(*shown)
+
     def test_paying_again_is_shown_in_any_words_and_before_an_offer_of_credit(self):
         for said in ("Derefter 49 kr. hver måned", "Därefter 49 kr varje månad", "Then 49 kr every 4 weeks", "9,99 € jeden Monat"):
             note = till.made(page("Total 129 kr", lang="da", text=f"Total 129 kr\nAs low as 15 kr/mo with Affirm\n{said}"))["note"]

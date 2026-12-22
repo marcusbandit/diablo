@@ -238,12 +238,46 @@ def extras(rows):
     return out
 
 
+def goods_of(total, rows, items):
+    """What the page may mean as the sum of the things alone."""
+    parts = {value for row in rows for label, value, sign in amounts(row) if sign and kind(label) == "part" and value > 0}
+    return parts | {each["value"] for row in rows for each in totals_of(row) if each["weak"] and each["value"] != total} | ({sum(price for _, _, price in items), sum(price * (many or 1) for _, many, price in items)} if items else set())
+
+
+def within(tax, total, money):
+    """Whether a tax is the share of the total that it has when it is in it already."""
+    return any(abs(tax - total * rate / (100 + rate)) <= 2 for rate in RATES.get(money, ()))
+
+
+def unexplained(total, rows, items, money):
+    """The lines with an amount that is neither in the total, as far as the page tells, nor shown on the card in another place. `rows` are the
+    lines as they stand. Such a line may be nothing, or something that is charged on top, so he sees it."""
+    clear = [plainly(row) for row in rows]
+    added, goods = extras(clear), goods_of(total, clear, items)
+    less = {0, sum(added["less"]), *added["less"]}
+    ways = ({sent, fee, tax} for each in goods for off in less for tax in (0, *added["tax"]) for sent in (0, *added["sends"]) for fee in (0, *added["fees"]) if each - off + sent + fee + tax == total)
+    held = {total, *goods, *added["less"], *next(ways, ()), *(price for _, _, price in items), *(price * many for _, many, price in items)}
+    out = []
+    for row in rows:
+        rest, about = PER.sub(" ", LIMIT.sub(" ", row)), ""
+        whole = {value for _, value, sign in amounts(rest) if sign} & held
+        for each in read(rest):
+            about = kind(each["label"]) if LETTERS.search(each["label"]) else about
+            if each["value"] is None or not (each["sign"] or not each["whole"] and about in ("sends", "tax")) or each["value"] <= 0 or each["value"] in held or about == "less" or WAS.search(each["label"]):
+                continue
+            if any(value > each["value"] and value % each["value"] == 0 for value in whole if about == ""):
+                continue
+            if not (within(each["value"], total, money) and TAX.search(rest)):
+                out.append(tidy(rest.replace("|", " "), NAME))
+                break
+    return " / ".join(dict.fromkeys(out))[:NOTE]
+
+
 def lacks(total, weak, rows, items, money, free):
     """Whether something the page charges is not in the total: the shipping, a fee or a tax that comes on top. `free` says that the
     shipping can be had for nothing here."""
     added = extras(rows)
-    parts = {value for row in rows for label, value, sign in amounts(row) if sign and kind(label) == "part" and value > 0}
-    goods = parts | {each["value"] for row in rows for each in totals_of(row) if each["weak"] and each["value"] != total} | ({sum(price for _, _, price in items), sum(price * (many or 1) for _, many, price in items)} if items else set())
+    goods = goods_of(total, rows, items)
     less = {0, sum(added["less"]), *added["less"]}
     sums = {each - off for each in goods for off in less}
     sends, fees = min(added["sends"], default=0), min(added["fees"], default=0)
@@ -257,7 +291,7 @@ def lacks(total, weak, rows, items, money, free):
     on_top = [value for row in rows for label, value, sign in amounts(row) if sign and value > 0 and kind(label) == "tax" and (money == "USD" or SALES_TAX.search(label))]
     close = lambda value, wanted: abs(value - wanted) <= 2
     rates = RATES.get(money, ())
-    return bool(on_top) or any(any(close(tax, total * rate / 100) for rate in rates) and not any(close(tax, total * rate / (100 + rate)) for rate in rates) for tax in added["tax"])
+    return bool(on_top) or any(any(close(tax, total * rate / 100) for rate in rates) and not within(tax, total, money) for tax in added["tax"])
 
 
 def dearest(rows):
@@ -386,7 +420,7 @@ def made(page):
         raise Unclear("too_many")
     button = tidy(page["button"], 100)
     every = [{"also": False, "count": 0, "thing": False, **(row if isinstance(row, dict) else {"text": row})} for row in page["rows"]]
-    every = [{**row, "text": plainly(tidy(row["text"], 2000))} for row in every]
+    given, every = every, [{**row, "text": plainly(tidy(row["text"], 2000))} for row in every]
     rows = [row["text"] for row in every if not row["also"]]
     total, signs, weak = the_total(rows, button)
     most, off = dearest(rows)
@@ -405,13 +439,14 @@ def made(page):
         raise Unclear("not_all")
     out = {
         "total": total, "currency": money, "items": items, "subtotal": subtotal, "adds": adds,
-        "delivery": comes(lines), "to": sent_to(lines, page.get("places") or [], {tidy(each) for each in (*page["heads"], page["button"])}), "note": binds(lines), "button": button, "goes": page.get("goes") or "",
+        "delivery": comes(lines), "to": sent_to(lines, page.get("places") or [], {tidy(each) for each in (*page["heads"], page["button"])}), "note": binds(lines),
+        "beyond": unexplained(total, [tidy(row["text"], 2000) for row in given if not row["also"]], items, money), "button": button, "goes": page.get("goes") or "",
     }
     return {**out, "digest": digest(page["host"], out)}
 
 
 def digest(host, found):
-    held = [host, *(found[key] for key in ("total", "currency", "items", "note", "button", "delivery", "to", "goes"))]
+    held = [host, *(found[key] for key in ("total", "currency", "items", "note", "beyond", "button", "delivery", "to", "goes"))]
     return hashlib.sha256(json.dumps(held).encode()).hexdigest()
 
 
