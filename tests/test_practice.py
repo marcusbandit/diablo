@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import answers, coach, db, devices, duty, events, green, practice, practice_aids, practice_lines, practice_scenes, practice_words, proactive, server, settings, teaching, tutor
+from hub.parts.practice import said as practicesaid
 from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
 
@@ -773,8 +774,7 @@ class ServerCase(Base):
     def test_the_standby_never_asks(self):
         settings.set_setting("japanese.coach", "on")
         with mock.patch.object(duty, "is_standby", return_value=True):
-            out = asyncio.run(server.practice_after({"reply": "Done.", "backend": "claude"}, server.ChatIn(text="x", source="voice"),
-                                                    "voice", {"id": server.sections.MAIN_ID}))
+            out = asyncio.run(practicesaid.follow({"reply": "Done.", "backend": "claude"}, "voice", {"id": server.sections.MAIN_ID}, True))
         self.assertNotIn("coach", out)
 
     def test_the_switch_starts_and_ends_it(self):

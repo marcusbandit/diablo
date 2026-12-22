@@ -9,8 +9,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice, tools
+from hub import answers, charter, coach, db, furigana, green, intro, japanese, lockguard, practice, tools, turnnotes
 from hub.parts.practice import store as practicestore
+from hub.parts.practice import turns
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -463,9 +464,9 @@ class GreenWordsCase(CoachCase):
 
     def test_both_voices_get_the_green_words(self):
         learn("もちろん")
-        with mock.patch.object(brains.coach, "coaching", return_value=False), \
-                mock.patch.object(brains.japanese, "note", return_value="[japanese]") as made:
-            brains.japanese_note("hello")
+        with mock.patch.object(coach, "coaching", return_value=False), \
+                mock.patch.object(japanese, "note", return_value="[japanese]") as made:
+            turns.note(turnnotes.Asked(text="hello", his=True))
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
         with mock.patch.object(intro.japanese, "opened", return_value="") as made:
             intro.greened("Sure, adding it now.", "hello", random)
@@ -484,17 +485,17 @@ class WiringCase(unittest.TestCase):
             self.assertIn("[japanese coach] note", charter.whole(persona))
 
     def test_the_turn_gets_the_coach_note_while_it_is_on(self):
-        with mock.patch.object(brains.coach, "coaching", return_value=True), \
-                mock.patch.object(brains.coach, "note", return_value="[japanese coach on]") as note, \
-                mock.patch.object(brains.japanese, "note") as chance:
-            self.assertEqual(brains.japanese_note("hello"), "[japanese coach on]")
+        with mock.patch.object(coach, "coaching", return_value=True), \
+                mock.patch.object(coach, "note", return_value="[japanese coach on]") as note, \
+                mock.patch.object(japanese, "note") as chance:
+            self.assertEqual(turns.note(turnnotes.Asked(text="hello", his=True)).text, "[japanese coach on]")
         note.assert_called_once()
         chance.assert_not_called()
 
     def test_the_turn_gets_the_chance_note_while_it_is_off(self):
-        with mock.patch.object(brains.coach, "coaching", return_value=False), \
-                mock.patch.object(brains.japanese, "note", return_value="[japanese]"):
-            self.assertEqual(brains.japanese_note("hello"), "[japanese]")
+        with mock.patch.object(coach, "coaching", return_value=False), \
+                mock.patch.object(japanese, "note", return_value="[japanese]"):
+            self.assertEqual(turns.note(turnnotes.Asked(text="hello", his=True)).text, "[japanese]")
 
 
 class SessionTypeCase(CoachCase):
