@@ -15,11 +15,12 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from voice import platform
 from voice.config import load_config, owner_name
 
 from . import tongue
 from .brains import Brains, ModelError, ProviderDown, ProviderError, RoundTimeout, resolve_brain
-from .pool import FifoReader, STATE_DIR, parts_text, setup_logging
+from .pool import STATE_DIR, parts_text, post, setup_logging
 
 log = logging.getLogger("diablo.panel")
 
@@ -151,17 +152,7 @@ class Panel:
         ) or "It is in Raphael's hands, sir."
 
     def _raphael_line(self, rid, name, text):
-        try:
-            fd = os.open(self.state / "raphael.in", os.O_WRONLY | os.O_NONBLOCK)
-        except OSError as error:
-            log.warning("raphael.in unreachable: %s", error)
-            return
-        try:
-            os.write(fd, f"{rid}|{name}|{text}\n".encode())
-        except OSError as error:
-            log.warning("raphael.in write failed: %s", error)
-        finally:
-            os.close(fd)
+        post(self.state / "raphael.in", f"{rid}|{name}|{text}", "the panel")
 
     def _write_out(self, text):
         try:
@@ -187,7 +178,7 @@ def main():
     setup_logging(state, "panel.log")
     panel = Panel(Brains(load_config()), state=state)
     lines = queue.Queue()
-    FifoReader(panel.fast_in, lines, "fast.in").start()
+    platform.ipc().listen(panel.fast_in, lines)
     panel._write_out("ready, sir.")
     log.info("fast panel online: one native session, direct provider calls")
     while True:
