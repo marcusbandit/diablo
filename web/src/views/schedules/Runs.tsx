@@ -67,7 +67,7 @@ export function RunRow({ run, zone, titled }: { run: ScheduleRun; zone: string; 
           {error ? <p className="plan-run-error">{error}</p> : null}
           {problem ? <p className="plan-run-error">{sentence(problem)}</p> : null}
           {whole?.reply ? <Markdown source={whole.reply} /> : null}
-          {whole?.steps.length ? <Steps steps={whole.steps} /> : null}
+          {whole?.steps.length ? <Steps steps={whole.steps} notes={[]} /> : null}
           {run.message ? (
             <a className="button small" href={routeHash({ view: "section", id: "diablo", at: run.message })}>
               <Icon name="open" size={13} /> {WORDS.actions.open_room}
