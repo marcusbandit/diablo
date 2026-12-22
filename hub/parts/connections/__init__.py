@@ -1,0 +1,23 @@
+from ...part import Loop, Part
+from .tools import TOOLS
+
+PART = Part(
+    id="connections",
+    title="Connections",
+    order=330,
+    tools=TOOLS,
+    tables=".store:TABLES",
+    routes=".routes:router",
+    open_routes=".gateway:opened",
+    loops=(Loop("connections", ".checking:run"),),
+    hooks={
+        "session servers": ".gateway:servers_for",
+        "tool guards": ".keyring:hook_entry",
+        "api tools": ".gateway:listed_for_api",
+        "api tool": ".gateway:called_by_api",
+        "question": ".asking:settled",
+        "shown in turn": ".asking:shown",
+        "action connection": ".asking:decided",
+    },
+    doc="docs/connections.md",
+)

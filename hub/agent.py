@@ -433,8 +433,7 @@ def frontend_edit(arguments):
 def tools():
     """The api brain's tools, without those of components that are off (hub/components.py)."""
     listed = []
-    for tool in toolcall.offered("api"):
-        spec = tool.spec()
+    for spec in [tool.spec() for tool in toolcall.offered("api")] + [spec for hook in parts.hooks("api tools") for spec in hook()]:
         listed.append({"type": "function", "function": {"name": spec["name"], "description": spec["description"],
                                                         "parameters": spec["inputSchema"]}})
     return listed
@@ -443,6 +442,9 @@ def tools():
 def _call_tool(name, arguments, ctx=None):
     ctx = {} if ctx is None else ctx
     guard = ctx.get("guard_conv") or "main"
+    given = parts.ask("api tool", name, arguments, ctx)
+    if given:
+        return given
     call = toolcall.Call(brain="api", conv=ctx.get("conv") or guard, guard=guard, persona=ctx.get("persona"), turn=ctx.get("turn"),
                          message=ctx.get("message"), workspace=ctx.get("workspace") or "")
     said = toolcall.run(name, arguments, call)

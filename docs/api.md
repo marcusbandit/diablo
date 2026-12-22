@@ -912,6 +912,26 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 
+## Connections
+
+MCP servers the owner added (docs/connections.md, hub/parts/connections). Every change answers with the whole list and publishes
+`{"kind": "connections"}`. A refusal is a 400 with the reason in plain words, and 403 when only a paired device may do it.
+No answer holds a key.
+
+- `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, auth, header, enabled, state, problem,
+  checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
+  `problem` (with the words in `problem`), `new` (not looked at yet), `waiting` (a card asks for his yes) or `unanswered` (that
+  card is gone). A tool is `{tool, title, description, gate, changed}` with `gate` `allow`, `ask` or `blocked`.
+- `POST /v1/connections` with `{name, url, auth, header?, secret?}` looks at the server and keeps it with its tools at
+  `ask`. With `{name, command: [program, argument]}` it waits for his yes. Paired devices only.
+- `PATCH /v1/connections/{id}` with any of `{name, enabled, url, auth, header, secret}`. A new address needs the key again.
+  Paired devices only, except `{"enabled": false}`.
+- `DELETE /v1/connections/{id}` removes it with its key. Paired devices only.
+- `POST /v1/connections/{id}/check` looks at it now.
+- `POST /v1/connections/{id}/ask` asks for his yes again when the card is gone. Paired devices only.
+- `PUT /v1/connections/{id}/tools` with `{tools, gate}` sets the gate of these tools. The hub's token may only block.
+- `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
+
 ## Interfaces and models
 
 An interface is the way to a model: `claude` (Claude Code on the hub's box, the default), `default` (the
@@ -1508,6 +1528,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
   comes with no event of its own: look again when a `turn` is `done`.
+- `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.

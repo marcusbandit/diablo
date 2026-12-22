@@ -121,6 +121,7 @@ def tables(path):
 
 
 def snapshots(path):
+    db.init(path)
     return {**charters(), **tools(), **router(), **routes(), **tables(path)}
 
 
