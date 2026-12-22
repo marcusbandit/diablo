@@ -154,6 +154,7 @@ class StateDir(unittest.TestCase):
         for patcher in (mock.patch.object(presence, "FILE", self.file),
                         mock.patch.object(presence, "STATE_DIR", Path(tmp.name)),
                         mock.patch.dict(presence._voiced, {"id": None, "at": 0.0, "taken": None}),
+                        mock.patch.dict(captions._heard, {"lines": [], "over": None}), mock.patch.dict(captions._now),
                         mock.patch.dict(captions._bound, {"id": None, "lines": 0})):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -204,6 +205,51 @@ class TestReplyCard(StateDir):
         self.assertEqual([line["text"] for line in card["said"]], ["Good evening, sir."])
         self.assertEqual(card["spoken"], "done")
         self.assertAlmostEqual(card["until"], at + 0.5, places=2)
+
+    def test_a_hold_stops_the_card_on_the_word_and_going_on_moves_the_rest(self):
+        presence.show_reply("Good evening, sir. The kettle is on.", voiced=True)
+        at = time.time()
+        captions.heard(self.caption, at)
+        captions.held(at + 0.5)
+        card = self.card()
+        self.assertAlmostEqual(card["until"], at + 0.5, places=2)
+        self.assertGreater(card["said"][1]["at"], at + 60)
+        self.assertEqual(captions.words_heard(at + 3.0), ["Good evening,"])
+        captions.went_on(at + 1.7)
+        card = self.card()
+        self.assertNotIn("until", card)
+        self.assertAlmostEqual(card["said"][0]["at"], at + 1.7, places=2)
+        self.assertAlmostEqual(card["said"][1]["at"], at + 2.9, places=2)
+        self.assertEqual(captions.words_heard(at + 2.95), ["Good evening, sir.", "The"])
+        self.assertGreaterEqual(card["at"] + card["ttl"], at + 1.7 + 2.0 + captions.AFTER_S - 0.01)
+
+    def test_only_the_clip_that_was_held_moves(self):
+        presence.show_reply("First one. Good evening, sir. The kettle is on.", voiced=True)
+        at = time.time()
+        captions.heard({"text": "First one.", "words": [[0, 0.3], [0.3, 0.6]]}, at)
+        captions.heard(self.caption, at + 1.0)
+        captions.held(at + 1.5)
+        captions.went_on(at + 2.0)
+        self.assertEqual([round(line["at"] - at, 1) for line in self.card()["said"]], [0.0, 2.0, 3.2])
+
+    def test_a_clip_without_words_leaves_the_lines_before_it_where_they_were(self):
+        at = time.time()
+        captions.heard(self.caption, at)
+        captions.heard(None, at + 3.0)
+        captions.held(at + 3.5)
+        captions.went_on(at + 5.0)
+        self.assertEqual(captions.words_heard(at + 3.0), ["Good evening, sir.", "The kettle is on."])
+
+    def test_a_cut_while_held_leaves_only_what_was_heard_before_it_went_quiet(self):
+        presence.show_reply("Good evening, sir. The kettle is on.", voiced=True)
+        at = time.time()
+        captions.heard(self.caption, at)
+        captions.held(at + 0.5)
+        captions.over(at + 2.5)
+        captions.finish(now=at + 2.5)
+        self.assertEqual(captions.words_heard(), ["Good evening,"])
+        self.assertEqual([line["text"] for line in self.card()["said"]], ["Good evening, sir."])
+        self.assertAlmostEqual(self.card()["until"], at + 0.5, places=2)
 
     def test_a_reply_nothing_could_say_shows_its_whole_text(self):
         presence.show_reply("Nobody heard this.", voiced=True)
