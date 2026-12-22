@@ -1,4 +1,6 @@
 export * from "./types";
+export * from "./camera";
+export * from "./practice";
 export * from "./artifacts";
 export * from "./connections";
 export * from "./schedules";

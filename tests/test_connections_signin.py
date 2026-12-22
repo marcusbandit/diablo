@@ -9,9 +9,9 @@ from unittest import mock
 import httpx
 
 from hub import claudecli
-from hub.parts.connections import addresses, checking, gateway, keyring, servers, signin, store, wire
+from hub.parts.connections import addresses, checking, gateway, keyring, lines, servers, signin, store, wire
 from hub.parts.connections.words import PROBLEMS
-from tests import test_connections
+from tests import fakemcp, test_connections
 from tests.fakesignin import DOOR, HOME, Service
 
 URL = f"{HOME}/mcp"
@@ -22,7 +22,7 @@ class Case(test_connections.Case):
     def setUp(self):
         super().setUp()
         self.service = Service()
-        self.enterContext(mock.patch.object(servers, "transport", httpx.MockTransport(lambda request: self.service(request))))
+        self.enterContext(mock.patch.object(servers, "transport", fakemcp.transport(lambda request: self.service(request))))
         self.enterContext(mock.patch.object(addresses, "resolved", lambda host: []))
         self.told = []
 
@@ -68,12 +68,12 @@ class TestSigningIn(Case):
         self.assertIn("default-src 'none'", found.headers["content-security-policy"])
         row = self.listed()
         self.assertEqual((row["state"], row["auth"], row["has_key"], [tool["gate"] for tool in row["tools"]]), ("on", "oauth", True, ["ask", "ask"]))
-        store.set_gate("notes", ["find_note"], "allow")
+        self.gate("allow", "find_note")
         self.assertIn("Buy milk", gateway.use("notes-find_note", {"words": "milk"}, gateway.Turn()))
 
     def test_no_token_is_ever_answered_or_shown(self):
         self.signed()
-        store.set_gate("notes", ["find_note"], "allow")
+        self.gate("allow", "find_note")
         self.service.notes.result = lambda _: {"content": [{"type": "text", "text": "you sent access-token-1"}]}
         seen = [json.dumps(self.listed()), json.dumps(self.said), json.dumps(claudecli.mcp_config("main")), gateway.use("notes-find_note", {}, gateway.Turn()),
                 json.dumps(self.client.get("/v1/settings", headers=self.device).json())]
@@ -200,7 +200,7 @@ class TestKeepingIt(Case):
 
     def test_a_token_that_ended_early_is_renewed_and_the_call_runs_once(self):
         self.signed()
-        store.set_gate("notes", ["find_note"], "allow")
+        self.gate("allow", "find_note")
         self.service.live = set()
         self.assertIn("Buy milk", gateway.use("notes-find_note", {}, gateway.Turn()))
         self.assertEqual(len(self.service.notes.ran), 1)
@@ -249,7 +249,7 @@ class TestKeepingIt(Case):
 
     def test_his_gates_stay_when_he_signs_in_again(self):
         self.signed()
-        store.set_gate("notes", ["find_note"], "blocked")
+        self.gate("blocked", "find_note")
         self.land(self.service.agrees(self.begin(id="notes", name="", url="")["url"]))
         self.assertEqual({tool["tool"]: tool["gate"] for tool in store.tools()}, {"find_note": "blocked", "add_note": "ask"})
 
@@ -258,3 +258,38 @@ class TestKeepingIt(Case):
         found = self.client.patch("/v1/connections/notes", headers=self.device, json={"url": "https://other.example.com/mcp"})
         self.assertEqual((found.status_code, store.get("notes")["address"]), (400, URL))
         self.assertEqual(self.client.patch("/v1/connections/notes", headers=self.device, json={"name": "My notes"}).status_code, 200)
+
+    def test_tokens_renewed_while_it_was_removed_are_kept_nowhere(self):
+        self.signed()
+        self.ages(5)
+        connection, real = store.get("notes"), signin._tokens
+
+        def removed(*given):
+            self.assertEqual(self.client.delete("/v1/connections/notes", headers=self.device).status_code, 200)
+            return real(*given)
+        with mock.patch.object(signin, "_tokens", removed), mock.patch.object(signin, "give_back") as given:
+            self.assertRaises(wire.Problem, signin.access, connection, wire.Deadline(5), servers.transport)
+        self.assertEqual((keyring.own(), store.every()), ([], []))
+        self.assertIn("access-token-2", json.dumps([call.args[1] for call in given.call_args_list]))
+
+    def test_a_renewed_token_breaks_off_no_call_under_way(self):
+        self.signed()
+        before = servers._of(store.get("notes"), wire.Deadline(5))
+        self.ages(5)
+        after = servers._of(store.get("notes"), wire.Deadline(5))
+        self.assertIsNot(before, after)
+        self.assertEqual((before.finished, before.client.is_closed), (False, False))
+
+
+class TestTheLine(Case):
+    def test_a_name_that_changed_since_it_was_looked_up_leads_nowhere(self):
+        with mock.patch.object(lines, "_found", return_value=["127.0.0.1"]), mock.patch.object(lines.httpcore.SyncBackend, "connect_tcp") as went, \
+                self.assertRaises(wire.Problem) as caught:
+            signin.fetch("GET", f"{DOOR}/token", URL, wire.Deadline(2))
+        self.assertEqual((caught.exception.code, went.call_count), ("away", 0))
+
+    def test_nothing_packed_is_read(self):
+        packed = httpx.MockTransport(lambda request: httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b"x")))
+        with self.assertRaises(wire.Problem) as caught:
+            signin.fetch("GET", f"{DOOR}/token", URL, wire.Deadline(2), packed)
+        self.assertEqual(caught.exception.code, "strange")

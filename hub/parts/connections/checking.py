@@ -49,7 +49,10 @@ async def look(now=None):
         if connection["enabled"] and connection["auth"] == signin.OAUTH:
             await keep_signed_in(connection)
         if due(connection, now):
-            await asyncio.to_thread(servers.check, connection["id"])
+            try:
+                await asyncio.to_thread(servers.check, connection["id"])
+            except Exception:
+                logger.exception("could not look at the connection %s", connection["id"])
 
 
 async def run():

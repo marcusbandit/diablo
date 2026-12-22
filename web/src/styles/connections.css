@@ -40,9 +40,8 @@
 .link-tool-name {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 8px;
   min-width: 0;
   min-height: 36px;
   padding: 0;
@@ -55,7 +54,12 @@
 
 .link-tool-name > span:first-child {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.link-tool-name > .status-pill,
+.link-tool-name > .icon {
+  flex: none;
 }
 
 .link-tool-name > .icon {

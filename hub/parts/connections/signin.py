@@ -7,7 +7,6 @@ keyring, are renewed before they run out, and are handed back to the service whe
 
 import base64
 import hashlib
-import json
 import logging
 import re
 import secrets
@@ -17,8 +16,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
-from . import addresses, keyring
-from .wire import Deadline, Problem
+from . import addresses, keyring, lines
+from .wire import Deadline, Problem, read
 from .words import SIGN_IN
 
 logger = logging.getLogger(__name__)
@@ -41,10 +40,13 @@ def fetch(method, url, server, deadline, transport=None, **given):
     url = addresses.named_by(server, url)
     left = deadline.left()
     try:
-        with httpx.Client(follow_redirects=False, trust_env=False, transport=transport) as client:
-            with client.stream(method, url, headers={"Accept": "application/json"}, timeout=httpx.Timeout(left, connect=min(left, 6)), **given) as reply:
+        with lines.within(deadline, public=not addresses.private_host(urlsplit(server).hostname)), \
+                httpx.Client(follow_redirects=False, trust_env=False, transport=transport or lines.Transport()) as client:
+            with client.stream(method, url, headers={"Accept": "application/json", "Accept-Encoding": "identity"}, timeout=httpx.Timeout(left, connect=min(left, 6)), **given) as reply:
                 body = b""
-                for chunk in reply.iter_bytes():
+                if reply.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                    raise Problem("strange")
+                for chunk in reply.iter_raw():
                     body += chunk
                     if len(body) > BODY_BYTES:
                         raise Problem("large")
@@ -54,7 +56,7 @@ def fetch(method, url, server, deadline, transport=None, **given):
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         raise Problem("away") from None
     try:
-        found = json.loads(body)
+        found = read(body)
     except ValueError:
         found = {}
     return reply.status_code, reply.headers, found if isinstance(found, dict) else {}
@@ -234,7 +236,10 @@ def access(connection, deadline, transport=None, refused="", early=SOON_S):
             elif good:
                 return held["access"]
             raise
-        keyring.put(connection["id"], address, {**held, **tokens, "refresh": tokens["refresh"] or held["refresh"]}, {**about, **times})
+        tokens = {**held, **tokens, "refresh": tokens["refresh"] or held["refresh"]}
+        if not keyring.renew(connection["id"], address, tokens, {**about, **times}):
+            give_back(address, tokens, about, transport)
+            raise Problem("off")
         return tokens["access"]
     finally:
         turn.release()

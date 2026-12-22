@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 import time
 
 from ... import db, skillbook
@@ -52,14 +53,17 @@ ID_CHARS = 16
 FIELDS = ("name", "address", "auth", "header", "enabled", "approved", "question", "problem", "checked")
 
 
-def new_id(name):
-    """A short name for the tools of a connection to start with. Raises ValueError for one with no letters."""
+changing = threading.RLock()
+
+
+def _new_id(name, taken):
+    """What the names of a connection's tools start with. It never holds a hyphen, so the first one in a tool's name ends it."""
     try:
-        base = skillbook.slug(name)[:ID_CHARS].strip("-")
-    except skillbook.SkillProblem as problem:
-        raise ValueError(str(problem)) from None
-    taken = {row["id"] for row in every()}
-    return next(each for each in (base, *(f"{base[:ID_CHARS - 3]}-{n}" for n in range(2, 100))) if each not in taken)
+        base = skillbook.slug(name).replace("-", "_")[:ID_CHARS].strip("_")
+    except skillbook.SkillProblem:
+        base = ""
+    base = base or "service"
+    return next(each for each in (base, *(f"{base[:ID_CHARS - 5].rstrip('_')}_{n}" for n in range(2, 10000))) if each not in taken)
 
 
 def _connection(row):
@@ -81,8 +85,9 @@ def get(connection_id):
     return _connection(row) if row else None
 
 
-def add(connection_id, name, kind, address, auth, header="", enabled=True, approved=""):
-    with db.write() as conn:
+def add(name, kind, address, auth, header="", enabled=True, approved=""):
+    with db.transaction() as conn:
+        connection_id = _new_id(name, {row["id"] for row in conn.execute("SELECT id FROM connections")})
         conn.execute("INSERT INTO connections (id, name, kind, address, auth, header, enabled, approved, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (connection_id, name, kind, address, auth, header, int(enabled), approved, time.time()))
     return get(connection_id)
@@ -140,13 +145,23 @@ def keep_tools(connection_id, listed):
     return before != after
 
 
-def set_gate(connection_id, names, gate):
-    """Sets how these tools may be used. The names the connection has."""
+def set_gate(connection_id, names, gate, seen=None):
+    """Sets how these tools may be used. Always allowing one takes the print of the tool he saw, and nothing is set
+    when any of them is another by now. Whether it was set."""
     with db.transaction() as conn:
-        known = {row["tool"] for row in conn.execute("SELECT tool FROM connection_tools WHERE connection = ? AND gone = 0", (connection_id,))}
-        for name in known & set(names):
+        known = {row["tool"]: row["print"] for row in conn.execute("SELECT tool, print FROM connection_tools WHERE connection = ? AND gone = 0", (connection_id,))}
+        if gate == ALLOW and any((seen or {}).get(name) != known.get(name) for name in names):
+            return False
+        for name in known.keys() & set(names):
             conn.execute("UPDATE connection_tools SET gate = ?, changed = 0 WHERE connection = ? AND tool = ?", (gate, connection_id, name))
-    return known & set(names)
+    return True
+
+
+def moved(connection_id):
+    """It lives at another address now: nothing he allowed at the old one counts there."""
+    with db.transaction() as conn:
+        conn.execute("UPDATE connection_tools SET gate = ?, changed = 1 WHERE connection = ? AND gate = ?", (ASK, connection_id, ALLOW))
+        conn.execute("DELETE FROM connection_calls WHERE connection = ?", (connection_id,))
 
 
 def allow_as_asked(question_id):
@@ -177,13 +192,23 @@ def use_call(question_id):
         return conn.execute("UPDATE connection_calls SET used = ? WHERE question = ? AND used IS NULL", (time.time(), question_id)).rowcount == 1
 
 
+def give_back(question_id):
+    """The yes counts again: the call it was for never left the hub."""
+    with db.write() as conn:
+        conn.execute("UPDATE connection_calls SET used = NULL WHERE question = ?", (question_id,))
+
+
 def forget_calls(before):
     with db.write() as conn:
         conn.execute("DELETE FROM connection_calls WHERE created < ?", (before,))
 
 
+UNSEEN = re.compile(r"[\x00-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufeff\uffa0"
+                    r"\ufff0-\ufffb\U000e0000-\U000e0fff]")
+
+
 def plain(text, limit):
     """Text from a server on one line, without what a screen or a model would read as more than text."""
-    clean = re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]+", " ", str(text or ""))
+    clean = UNSEEN.sub(" ", str(text or ""))
     clean = " ".join(clean.split())
     return clean if len(clean) <= limit else clean[:limit].rstrip() + "..."

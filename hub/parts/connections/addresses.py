@@ -1,36 +1,49 @@
 """Which addresses the hub talks to for his connections."""
 
 import ipaddress
+import re
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from .wire import Problem
 
 SHARED = ipaddress.ip_network("100.64.0.0/10")
+NUMBERS = re.compile(r"^(0x[0-9a-f]*|\d+)(\.(0x[0-9a-f]*|\d+)){0,3}$")
+KEYS = re.compile(r"key|token|secret|passw|pwd|auth|credential|signature|^sig$|^code$|^pat$", re.I)
 
 
 def private_host(host):
     """Whether an address stays on his own network, where it may be plain http."""
     host = (host or "").rstrip(".").lower()
     try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
+        address = ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(host)) if NUMBERS.match(host) else host)
+        address = getattr(address, "ipv4_mapped", None) or address
+    except (ValueError, OSError):
+        if NUMBERS.match(host):
+            return False
         return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa", ".localhost", ".ts.net"))
     return address.is_loopback or address.is_private or address in SHARED
 
 
-def address(text):
-    """An address as it is kept. Raises Problem for one no key may be sent to."""
+def keyed(query):
+    """Whether an address carries what looks like a key behind its question mark."""
+    return any(value and (KEYS.search(name) or len(value) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", value)) for name, value in parse_qsl(query))
+
+
+def address(text, his=True):
+    """An address as it is kept, when he gave it or else a server. Raises Problem for one no key may be sent to."""
     text = str(text or "").strip()
     try:
         found = urlsplit(text)
         port = found.port
     except ValueError:
         raise Problem("address") from None
-    if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or any(c.isspace() for c in text) or len(text) > 2000:
+    if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or not text.isascii() or not text.isprintable() or " " in text or len(text) > 2000:
         raise Problem("address")
     if found.scheme == "http" and not private_host(found.hostname):
         raise Problem("open_line")
+    if his and keyed(found.query):
+        raise Problem("address_key")
     netloc = f"[{found.hostname}]" if ":" in found.hostname else found.hostname
     return found._replace(netloc=f"{netloc}:{port}" if port else netloc, fragment="").geturl()
 
@@ -46,7 +59,7 @@ def resolved(host):
 def named_by(server, text):
     """An address that a server named, not he. It is https, and one on his own network only when the server is there too. Raises Problem."""
     try:
-        text = address(text)
+        text = address(text, his=False)
     except Problem:
         raise Problem("strange") from None
     found, home = urlsplit(text), private_host(urlsplit(server).hostname)

@@ -2,8 +2,8 @@
 
 export type Gate = "allow" | "ask" | "blocked";
 
-/** `changed` marks one that says something else than when it was allowed. */
-export type ConnectionTool = { tool: string; title: string; description: string; gate: Gate; changed: boolean };
+/** `changed` marks one that says something else than when it was allowed. `print` names the tool as it is now. */
+export type ConnectionTool = { tool: string; title: string; description: string; gate: Gate; changed: boolean; print: string };
 
 export type ConnectionAuth = "none" | "bearer" | "header" | "oauth";
 

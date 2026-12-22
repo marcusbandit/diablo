@@ -1,4 +1,4 @@
-from ...part import Loop, Part
+from ...part import Loop, Part, Screen
 from .tools import TOOLS
 
 PART = Part(
@@ -7,6 +7,7 @@ PART = Part(
     order=330,
     tools=TOOLS,
     tables=".store:TABLES",
+    screens=(Screen("connections", "Connections", icon="connections", words="mcp server service tools", place=43),),
     routes=".routes:router",
     open_routes=".routes:landing",
     loops=(Loop("connections", ".checking:run"),),

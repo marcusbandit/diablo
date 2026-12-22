@@ -16,7 +16,7 @@ describe("connections", () => {
   });
 
   test("the gate of all tools is only named when they agree", () => {
-    const tools = (...gates: Gate[]): ConnectionTool[] => gates.map((gate, i) => ({ tool: `t${i}`, title: "", description: "", gate, changed: false }));
+    const tools = (...gates: Gate[]): ConnectionTool[] => gates.map((gate, i) => ({ tool: `t${i}`, title: "", description: "", gate, changed: false, print: `p${i}` }));
     expect(shared(tools("ask", "ask"))).toBe("ask");
     expect(shared(tools("ask", "allow"))).toBe("");
     expect(shared([])).toBe("");
@@ -34,7 +34,7 @@ describe("connections", () => {
   });
 
   test("the page has its own address", () => {
-    expect(parseRoute("#/connections")).toEqual({ view: "connections" });
-    expect(routeHash({ view: "connections" })).toBe("#/connections");
+    expect(parseRoute("#/connections")).toEqual({ view: "part", id: "connections" });
+    expect(routeHash({ view: "part", id: "connections" })).toBe("#/connections");
   });
 });

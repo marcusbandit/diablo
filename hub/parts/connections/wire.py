@@ -5,10 +5,14 @@ to him, and drops the instructions a server gives about itself. A redirect is re
 it was typed for and nowhere else. Every call has one deadline for all of it, and an answer has a size.
 """
 
+import contextlib
 import itertools
 import json
+import logging
+import math
 import os
 import queue
+import selectors
 import signal
 import subprocess
 import threading
@@ -17,9 +21,14 @@ from pathlib import Path
 
 import httpx
 
+from . import lines
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 PROTOCOL = "2025-06-18"
 ANSWER_BYTES = 4 * 1024 * 1024
 PAGES = 20
+NESTED = 100
 ME = {"name": "diablo", "version": "1"}
 
 
@@ -47,6 +56,40 @@ class Deadline:
         return left
 
 
+def _number(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("no such number")
+    return value
+
+
+def _none(word):
+    raise ValueError(f"{word} is no JSON")
+
+
+def _nested(value):
+    """How deep the lists and objects of a value go."""
+    depth, level = 0, [value]
+    while level := [each for held in level if isinstance(held, (dict, list)) for each in (held.values() if isinstance(held, dict) else held)]:
+        depth += 1
+        if depth > NESTED:
+            raise ValueError("nested too deep")
+
+
+def read(raw):
+    """What a server sent as JSON, of nothing but what the hub can keep and pass on. Raises ValueError."""
+    text = raw.decode("utf-8", "replace")
+    try:
+        found = json.loads(text, parse_constant=_none, parse_float=_number)
+        _nested(found)
+        if "\\ud" in text.lower():
+            whole = json.dumps(found, ensure_ascii=False).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+            found = json.loads(whole)
+    except RecursionError:
+        raise ValueError("nested too deep") from None
+    return found
+
+
 def result_of(message):
     if not isinstance(message, dict):
         raise Problem("strange")
@@ -66,21 +109,30 @@ class Link:
         self.ids = itertools.count(1)
         self.lock = threading.Lock()
         self.open = False
+        self.finished = False
         self.used = time.monotonic()
 
     def start(self, deadline):
         if not self.lock.acquire(timeout=deadline.left()):
             raise Problem("slow")
         try:
+            self.still()
             if self.open:
                 return
             self.begin(deadline)
+            self.still()
             said = self.ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": ME}, deadline)
             self.agreed(str(said.get("protocolVersion") or PROTOCOL))
             self.tell("notifications/initialized", deadline)
             self.open = True
         finally:
             self.lock.release()
+
+    def still(self):
+        """Raises Problem once the link is finished, and leaves nothing of it running."""
+        if self.finished:
+            self.close()
+            raise Problem("off")
 
     def begin(self, deadline):
         """Makes ready for a first word."""
@@ -115,14 +167,24 @@ class Link:
         return found
 
     def close(self):
+        """Ends the session. The next call opens another."""
         self.open = False
+
+    def finish(self):
+        """Ends the link for good, also for a call that waits to start it."""
+        self.finished = True
+        self.close()
+
+    def retire(self):
+        """Another link takes its place."""
+        self.finish()
 
 
 class Http(Link):
     def __init__(self, address, headers=None, transport=None):
         super().__init__()
         self.address = address
-        self.client = httpx.Client(headers=headers or {}, follow_redirects=False, trust_env=False, transport=transport)
+        self.client = httpx.Client(headers=headers or {}, follow_redirects=False, trust_env=False, transport=transport or lines.Transport())
         self.session = {}
 
     def begin(self, deadline):
@@ -135,6 +197,13 @@ class Http(Link):
         super().close()
         self.session = {}
 
+    def finish(self):
+        super().finish()
+        self.client.close()
+
+    def retire(self):
+        """Another link takes its place, as with a renewed token. The calls under way end by themselves."""
+
     def tell(self, method, deadline):
         self._send({"jsonrpc": "2.0", "method": method}, None, deadline)
 
@@ -144,9 +213,9 @@ class Http(Link):
 
     def _send(self, message, number, deadline):
         left = deadline.left()
-        headers = {"Accept": "application/json, text/event-stream", **self.session}
+        headers = {"Accept": "application/json, text/event-stream", "Accept-Encoding": "identity", **self.session}
         try:
-            with self.client.stream("POST", self.address, json=message, headers=headers, timeout=httpx.Timeout(left, connect=min(left, 6))) as reply:
+            with lines.within(deadline), self.client.stream("POST", self.address, json=message, headers=headers, timeout=httpx.Timeout(left, connect=min(left, 6))) as reply:
                 self._check(reply)
                 if message["method"] == "initialize" and reply.headers.get("mcp-session-id"):
                     self.session["Mcp-Session-Id"] = reply.headers["mcp-session-id"]
@@ -158,6 +227,9 @@ class Http(Link):
             raise Problem("slow") from None
         except (httpx.HTTPError, httpx.InvalidURL, ValueError):
             raise Problem("away") from None
+        except RuntimeError:
+            self.still()
+            raise
 
     def _check(self, reply):
         status = reply.status_code
@@ -173,10 +245,12 @@ class Http(Link):
             raise Problem("busy")
         if status >= 400:
             raise Problem("away" if status >= 500 else "strange")
+        if reply.headers.get("content-encoding", "identity").strip().lower() != "identity":
+            raise Problem("strange")
 
     def _bytes(self, reply, deadline):
         size = 0
-        for chunk in reply.iter_bytes():
+        for chunk in reply.iter_raw():
             size += len(chunk)
             if size > ANSWER_BYTES:
                 raise Problem("large")
@@ -185,7 +259,7 @@ class Http(Link):
 
     def _whole(self, reply, deadline):
         try:
-            return json.loads(b"".join(self._bytes(reply, deadline)))
+            return read(b"".join(self._bytes(reply, deadline)))
         except ValueError:
             raise Problem("no_server") from None
 
@@ -199,7 +273,7 @@ class Http(Link):
                     data.append(line[5:].removeprefix(b" "))
                 elif not line and data:
                     try:
-                        message = json.loads(b"\n".join(data))
+                        message = read(b"\n".join(data))
                     except ValueError:
                         message = None
                     data = []
@@ -214,83 +288,116 @@ class Program(Link):
     def __init__(self, command, folder, variables=None):
         super().__init__()
         self.command, self.folder, self.variables = list(command), Path(folder), variables or {}
-        self.proc = None
-        self.waiting = {}
+        self.running = None
 
     def begin(self, deadline):
-        self.stop()
+        self.close()
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         env = {"PATH": f"{Path.home() / '.local' / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.folder), "LANG": "C.UTF-8", **self.variables}
         try:
-            self.proc = subprocess.Popen(self.command, cwd=self.folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, start_new_session=True)
+            self.running = Run(self.command, self.folder, env)
         except (OSError, ValueError):
             raise Problem("no_program") from None
-        self.waiting = {}
-        threading.Thread(target=self._listen, args=(self.proc, self.waiting), daemon=True).start()
 
     def call(self, method, params, deadline):
-        if self.proc is None or self.proc.poll() is not None:
+        if self.running is None or self.running.over:
             self.open = False
         return super().call(method, params, deadline)
 
-    def _listen(self, proc, waiting):
-        while line := proc.stdout.readline(ANSWER_BYTES + 1):
-            if len(line) > ANSWER_BYTES:
-                break
-            try:
-                message = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(message, dict) and "method" not in message and message.get("id") in waiting:
-                waiting[message["id"]].put(message)
-        _end(proc)
-        for each in list(waiting.values()):
-            each.put(None)
-
-    def _write(self, message):
-        try:
-            self.proc.stdin.write(json.dumps(message).encode() + b"\n")
-            self.proc.stdin.flush()
-        except (OSError, ValueError):
-            raise Problem("stopped") from None
+    def _run(self):
+        running = self.running
+        if running is None:
+            raise Problem("stopped")
+        return running
 
     def tell(self, method, deadline):
-        self._write({"jsonrpc": "2.0", "method": method})
+        self._run().write({"jsonrpc": "2.0", "method": method}, deadline)
 
     def ask(self, method, params, deadline):
-        number, waiting = next(self.ids), self.waiting
-        waiting[number] = queue.Queue()
-        try:
-            self._write({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
-            if self.proc.poll() is not None:
-                raise Problem("stopped")
-            message = waiting[number].get(timeout=deadline.left())
-        except queue.Empty:
-            raise Problem("slow") from None
-        finally:
-            waiting.pop(number, None)
-        if message is None:
-            raise Problem("stopped")
-        return result_of(message)
-
-    def stop(self):
-        proc, self.proc = self.proc, None
-        if proc is not None:
-            _end(proc)
+        return result_of(self._run().ask({"jsonrpc": "2.0", "id": next(self.ids), "method": method, "params": params}, deadline))
 
     def close(self):
         super().close()
-        self.stop()
+        running, self.running = self.running, None
+        if running is not None:
+            running.end()
 
 
-def _end(proc):
-    """Ends the program and everything it started, once."""
-    if getattr(proc, "ended", False):
-        return
-    proc.ended = True
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:
-        pass
-    proc.wait()
+class Run:
+    """One start of a program, with the calls that wait for its answers."""
+
+    def __init__(self, command, folder, env):
+        self.proc = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        os.set_blocking(self.proc.stdin.fileno(), False)
+        self.waiting = {}
+        self.over = False
+        self.ending, self.writing = threading.Lock(), threading.Lock()
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self):
+        try:
+            while line := self.proc.stdout.readline(ANSWER_BYTES + 1):
+                if len(line) > ANSWER_BYTES:
+                    break
+                try:
+                    message = read(line)
+                except ValueError:
+                    continue
+                number = message.get("id") if isinstance(message, dict) and "method" not in message else None
+                waits = self.waiting.get(number) if type(number) is int else None
+                if waits is not None:
+                    waits.put(message)
+        finally:
+            self.end()
+            for each in list(self.waiting.values()):
+                each.put(None)
+
+    def write(self, message, deadline):
+        """Hands it a whole message. One that stops reading halfway is ended, since no other message could follow."""
+        line = memoryview(json.dumps(message).encode() + b"\n")
+        if not self.writing.acquire(timeout=deadline.left()):
+            raise Problem("slow")
+        sent = 0
+        try:
+            with selectors.DefaultSelector() as ready:
+                ready.register(self.proc.stdin, selectors.EVENT_WRITE)
+                while sent < len(line):
+                    if self.over:
+                        raise Problem("stopped")
+                    if ready.select(min(deadline.left(), 0.5)):
+                        with contextlib.suppress(BlockingIOError):
+                            sent += os.write(self.proc.stdin.fileno(), line[sent:sent + 65536])
+        except (OSError, ValueError):
+            raise Problem("stopped") from None
+        finally:
+            self.writing.release()
+            if 0 < sent < len(line):
+                self.end()
+
+    def ask(self, message, deadline):
+        number = message["id"]
+        waits = self.waiting[number] = queue.Queue()
+        try:
+            self.write(message, deadline)
+            if self.over:
+                raise Problem("stopped")
+            answer = waits.get(timeout=deadline.left())
+        except queue.Empty:
+            raise Problem("slow") from None
+        finally:
+            self.waiting.pop(number, None)
+        if answer is None:
+            raise Problem("stopped")
+        return answer
+
+    def end(self):
+        """Ends the program and everything it started, once."""
+        with self.ending:
+            if self.over:
+                return
+            self.over = True
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            self.proc.wait()

@@ -12,18 +12,17 @@ from pydantic import BaseModel, StrictBool
 
 from ... import questions
 from ...web import for_desk, require_token
-from . import addresses, asking, gateway, keyring, servers, signin, store
+from . import addresses, asking, catalog, gateway, keyring, servers, signin, store
 from .gateway import Turn
 from .wire import Problem
 from .words import PROBLEMS, SIGN_IN
 
 router = APIRouter()
-landing = APIRouter()
-landing.include_router(gateway.opened)
+landing = gateway.opened
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title>
 <style>:root{{color-scheme:light dark}}body{{display:grid;place-content:center;min-height:90vh;margin:0;padding:24px;font:16px system-ui;text-align:center}}h1{{font-size:22px}}</style>
 <h1>{title}</h1><p>{words}</p></html>"""
-STATUS = {"missing": 404, "device": 403}
+STATUS = {"missing": 404, "device": 403, "other_tool": 409, "off": 409}
 HEADER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 VARIABLE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 KEPT_HEADERS = {"host", "content-length", "content-type", "accept", "connection", "transfer-encoding", "mcp-session-id", "mcp-protocol-version"}
@@ -76,6 +75,7 @@ class ChangeIn(BaseModel):
 class GateIn(BaseModel):
     tools: list[str]
     gate: Literal["allow", "ask", "blocked"]
+    seen: dict[str, str] = {}
 
 
 def refuse(code):
@@ -103,7 +103,7 @@ def public(connection, tools):
         "question": connection["question"] if state == "waiting" else "",
         "problem": PROBLEMS.get(connection["problem"], ""), "signed_out": connection["problem"] == "signed_out", "checked": connection["checked"],
         "has_key": bool(connection["auth"] != "none" and keyring.get(connection["id"], connection["address"])),
-        "tools": [{key: tool[key] for key in ("tool", "title", "description", "gate", "changed")} for tool in tools],
+        "tools": [{key: tool[key] for key in ("tool", "title", "description", "gate", "changed", "print")} for tool in tools],
     }
 
 
@@ -143,8 +143,10 @@ def target(url, command):
     """(kind, address) of what is to be connected."""
     if command:
         parts = [part for part in command if isinstance(part, str)]
-        if not parts[0].strip() or "\0" in "".join(parts) or len("".join(parts)) > COMMAND_CHARS or keyring.leaks(" ".join(parts)):
+        if not parts[0].strip() or "\0" in "".join(parts) or len("".join(parts)) > COMMAND_CHARS or keyring.leaks(parts):
             refuse("command")
+        if len(asking.shown_whole({"kind": store.STDIO, "command": parts})) > questions.EXACT_CHARS:
+            refuse("command_long")
         return store.STDIO, json.dumps(parts)
     try:
         return store.HTTP, addresses.address(url)
@@ -153,7 +155,7 @@ def target(url, command):
 
 
 def look(connection, secret):
-    """The tools of a server, looked at before anything is kept."""
+    """What a server lists, looked at before anything is kept."""
     try:
         return servers.look(connection, secret)
     except Problem as problem:
@@ -174,21 +176,18 @@ def add(body: NewIn, caller: dict = Depends(require_token)):
     if kind == store.STDIO and body.auth == "bearer":
         refuse("variable")
     header, secret = key_of(kind, body.auth, body.header, body.secret)
-    connection = {"id": store.new_id(name), "name": name, "kind": kind, "address": address, "auth": body.auth, "header": header}
-    tools = look(connection, secret) if kind == store.HTTP else None
-    store.add(**connection_fields(connection), enabled=kind == store.HTTP)
-    if secret:
-        keyring.put(connection["id"], address, secret)
-    if tools is None:
-        asking.propose(store.get(connection["id"]))
-    else:
-        store.keep_tools(connection["id"], tools)
-        store.change(connection["id"], checked=time.time())
+    new = {"name": name, "kind": kind, "address": address, "auth": body.auth, "header": header}
+    listed = look(new, secret) if kind == store.HTTP else None
+    with store.changing:
+        connection = store.add(**new, enabled=kind == store.HTTP)
+        if secret:
+            keyring.put(connection["id"], address, secret)
+        if listed is None:
+            asking.propose(connection)
+        else:
+            store.keep_tools(connection["id"], catalog.of(connection, listed, secret))
+            store.change(connection["id"], checked=time.time())
     return changed(caller)
-
-
-def connection_fields(connection):
-    return {"connection_id": connection["id"], **{key: connection[key] for key in ("name", "kind", "address", "auth", "header")}}
 
 
 @router.post("/v1/connections/sign-in")
@@ -209,25 +208,27 @@ def sign_in(body: SignIn, request: Request, caller: dict = Depends(require_token
 def signed_in(said):
     """Ends a sign in and keeps the connection with its tools. Its name. Raises Problem."""
     draft, tokens, about = signin.finish(said, servers.transport)
-    old = store.get(draft["id"]) if draft["id"] else None
-    connection = {"id": draft["id"] or store.new_id(draft["name"]), "name": draft["name"], "kind": store.HTTP, "address": draft["address"],
-                  "auth": signin.OAUTH, "header": ""}
+    new = {"name": draft["name"], "address": draft["address"], "auth": signin.OAUTH, "header": ""}
     try:
-        if draft["id"] and old is None:
-            raise Problem("missing")
-        tools = servers.look(connection, tokens)
+        listed = servers.look({**new, "kind": store.HTTP}, tokens)
+        with store.changing:
+            old = store.get(draft["id"]) if draft["id"] else None
+            if draft["id"] and old is None:
+                raise Problem("missing")
+            if old:
+                if old["address"] != new["address"]:
+                    store.moved(old["id"])
+                signin.let_go(old, servers.transport)
+                connection = store.change(old["id"], **new, enabled=1)
+            else:
+                connection = store.add(**new, kind=store.HTTP)
+            keyring.put(connection["id"], new["address"], tokens, about)
+            store.keep_tools(connection["id"], catalog.of(connection, listed, tokens))
+            store.change(connection["id"], problem="", checked=time.time())
+            servers.drop(connection["id"])
     except Problem:
         signin.give_back(draft["address"], tokens, about, servers.transport)
         raise
-    if old:
-        servers.drop(old["id"])
-        signin.let_go(old, servers.transport)
-        store.change(old["id"], name=draft["name"], address=draft["address"], auth=signin.OAUTH, header="", enabled=1)
-    else:
-        store.add(**connection_fields(connection))
-    keyring.put(connection["id"], draft["address"], tokens, about)
-    store.keep_tools(connection["id"], tools)
-    store.change(connection["id"], problem="", checked=time.time())
     servers.changed_now()
     return draft["name"]
 
@@ -262,7 +263,7 @@ def propose(body: ProposalIn, caller: dict = Depends(require_token)):
     kind, address = target(body.url, body.command)
     if any(row["address"] == address and row["kind"] == kind for row in store.every()):
         raise HTTPException(status_code=409, detail="that one is there already, connected or waiting for his yes")
-    connection = store.add(store.new_id(name), name, kind, address, "none", enabled=False)
+    connection = store.add(name, kind, address, "none", enabled=False)
     block = asking.propose(connection, store.plain(body.why, 300), Turn(conv=body.conv, key=body.turn))
     servers.changed_now()
     return {"question": block}
@@ -276,38 +277,47 @@ def change(connection_id: str, body: ChangeIn, caller: dict = Depends(require_to
         his(caller)
     if body.enabled and connection["question"]:
         refuse("unasked")
-    new = dict(connection)
+    fields = {}
     if body.name is not None:
-        new["name"] = named(body.name)
+        fields["name"] = named(body.name)
+    if body.enabled is not None:
+        fields["enabled"] = int(body.enabled)
+    new, listed, secret = None, None, ""
     if given.keys() & {"url", "auth", "header", "secret"}:
         if connection["kind"] == store.STDIO:
             refuse("command")
         if (body.auth or connection["auth"]) == signin.OAUTH:
             refuse("sign_in")
-        new["address"] = target(body.url, [])[1] if body.url is not None else connection["address"]
-        new["auth"] = body.auth or connection["auth"]
+        new = {**connection, "address": target(body.url, [])[1] if body.url is not None else connection["address"], "auth": body.auth or connection["auth"]}
         kept = keyring.get(connection_id, new["address"]) if new["auth"] == connection["auth"] else ""
         new["header"], secret = key_of(store.HTTP, new["auth"], body.header if body.header is not None else connection["header"], body.secret or kept)
-        tools = look(new, secret)
-        servers.drop(connection_id)
-        signin.let_go(connection, servers.transport)
-        if secret:
-            keyring.put(connection_id, new["address"], secret)
-        store.change(connection_id, address=new["address"], auth=new["auth"], header=new["header"], problem="", checked=time.time())
-        store.keep_tools(connection_id, tools)
-    store.change(connection_id, name=new["name"], enabled=int(body.enabled if body.enabled is not None else connection["enabled"]))
-    if body.enabled is False:
-        servers.drop(connection_id)
+        listed = look(new, secret)
+        fields.update({key: new[key] for key in ("address", "auth", "header")}, problem="", checked=time.time())
+    with store.changing:
+        found(connection_id)
+        if new:
+            if new["address"] != connection["address"]:
+                store.moved(connection_id)
+            signin.let_go(connection, servers.transport)
+            if secret:
+                keyring.put(connection_id, new["address"], secret)
+        if fields:
+            store.change(connection_id, **fields)
+        if new:
+            store.keep_tools(connection_id, catalog.of(new, listed, secret))
+        if new or body.enabled is not None:
+            servers.drop(connection_id)
     return changed(caller)
 
 
 @router.delete("/v1/connections/{connection_id}")
 def remove(connection_id: str, caller: dict = Depends(require_token)):
     his(caller)
-    connection = found(connection_id)
-    servers.drop(connection_id)
-    signin.let_go(connection, servers.transport)
-    store.remove(connection_id)
+    with store.changing:
+        connection = found(connection_id)
+        store.remove(connection_id)
+        signin.let_go(connection, servers.transport)
+        servers.drop(connection_id)
     if connection["question"]:
         questions.cancel(question_id=connection["question"])
     return changed(caller)
@@ -315,8 +325,11 @@ def remove(connection_id: str, caller: dict = Depends(require_token)):
 
 @router.post("/v1/connections/{connection_id}/check")
 def check(connection_id: str, caller: dict = Depends(require_token)):
-    if found(connection_id)["question"]:
+    connection = found(connection_id)
+    if connection["question"]:
         refuse("unasked")
+    if not connection["enabled"]:
+        refuse("off")
     servers.check(connection_id)
     return everything(caller)
 
@@ -333,9 +346,11 @@ def ask_again(connection_id: str, caller: dict = Depends(require_token)):
 
 @router.put("/v1/connections/{connection_id}/tools")
 def gate(connection_id: str, body: GateIn, caller: dict = Depends(require_token)):
-    """Sets how these tools may be used. The hub's token may only make a tool stricter."""
+    """Sets how these tools may be used. The hub's token may only make a tool stricter, and a tool is always allowed only
+    as the one he saw, by the print the list gave."""
     found(connection_id)
     if body.gate != store.BLOCKED:
         his(caller)
-    store.set_gate(connection_id, body.tools, body.gate)
+    if not store.set_gate(connection_id, body.tools, body.gate, body.seen):
+        refuse("other_tool")
     return changed(caller)

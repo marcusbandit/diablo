@@ -39,7 +39,7 @@ from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
 from .origin import LINE_ORIGIN, with_origin
-from .web import desk_caller, for_desk, require_api_token, require_token
+from .web import desk_caller, for_desk, gate, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,7 @@ app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.
 
 @app.middleware("http")
 async def standby_gate(request: Request, call_next):
+    questions.by_machine.set(devices.master_ok(request.headers.get("x-diablo-token") or request.headers.get("authorization", "").partition(" ")[2].strip()))
     if not duty.allowed(request.method, request.url.path):
         return JSONResponse({"detail": f"standby hub, {duty.state()}"}, status_code=503)
     if not duty.is_standby() or request.method in ("GET", "HEAD"):
@@ -989,6 +990,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                     written=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
+    questions.by_machine.set(bool((caller or {}).get("master")))
     conv = sections.conv_for(section["id"])
     aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
     quiet = aloud is not None and aloud.quiet
@@ -1023,7 +1025,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
-            left_open = answering_mod.still_open_note(found, verdict)
+            left_open = answering_mod.elsewhere_note(found) or answering_mod.still_open_note(found, verdict)
     if question is not None:
         persona = personas.of_message(question)
     else:
@@ -1366,6 +1368,8 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
         raise HTTPException(status_code=409, detail="answer it in the web chat that asked it")
     if found.get("plain"):
         raise HTTPException(status_code=409, detail="he answers this one in his own words, in the chat")
+    if questions.barred(found):
+        raise HTTPException(status_code=403, detail=questions.WORDS["paired"])
     source = body.source.strip() or "fleet"
     if (found["state"] == "pending" or parked) and not await hisline.may_answer(found, devices.origin_for(caller, source)):
         raise HTTPException(status_code=423, detail=f"{fleet.by_role('desktop') or 'the desktop'} is locked: unlock it to answer this, or answer from your phone or Telegram")
@@ -1748,9 +1752,8 @@ def list_modules(_: None = Depends(require_token)):
 @app.get("/v1/components")
 def list_components(_: None = Depends(require_token)):
     """Every component of the hub, whether it is on, and what one that is off still needs (docs/components.md)."""
-    rows = components.listing()
-    return {"components": rows, "on": [row["id"] for row in rows if row["on"]],
-            "shown": components.showing()}
+    rows, shown = components.listing(), components.showing()
+    return {"components": rows, "on": [row["id"] for row in rows if row["on"]], "shown": shown, "screens": components.screens(shown)}
 
 
 @app.get("/v1/flights/next")
@@ -1896,7 +1899,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
             said, hint = questions.answer_line(answered), answered.get("threads") or None
             questions.attach_answer(user_id, answered)
     if found is not None and answered is None:
-        left_open = answering_mod.still_open_note(found, verdict)
+        left_open = answering_mod.elsewhere_note(found) or answering_mod.still_open_note(found, verdict)
     beside = ([left_open] if left_open else []) + questions.run_note(answered)
 
     async def on_step(label):
@@ -2580,7 +2583,7 @@ def split_personas():
 
 
 app.include_router(pins.routes)
-parts.mount(app, [Depends(require_token)])
+parts.mount(app, [Depends(require_token)], gate)
 parts.check()
 modules.listed()
 

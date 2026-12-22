@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from ... import clock, closing, settings as app_settings
+from ... import clock, closing, components, settings as app_settings
 from . import hooknames
 from . import phone
 from ...events import publish
@@ -34,6 +34,8 @@ async def phone_report_v1(request: Request, caller: dict = Depends(require_token
             body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
+    if not components.on("phone"):
+        components.forget()
     sender = ((caller or {}).get("device") or {}).get("id")
     if sender is not None:
         app_settings.set_setting("phone.report_device", str(sender))
@@ -197,6 +199,8 @@ async def phone_report(request: Request):
             body["location"] = earlier["location"]
     app_settings.set_setting("phone.report", json.dumps(body))
     app_settings.set_setting("phone.received", str(time.time()))
+    if not components.on("phone"):
+        components.forget()
     return {"ok": True}
 
 

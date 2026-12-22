@@ -1,13 +1,14 @@
+import type { CameraStatus } from "./camera";
+import type { SaidHistory, SaidStanding } from "./practice";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { Connection, ConnectionChange, Gate, NewConnection, SignInStart } from "./connections";
+import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { SkillList, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
   BrainInfo,
-  CameraStatus,
   ChatReply,
   Device,
   Fact,
@@ -25,10 +26,9 @@ import type {
   Character,
   PairStatus,
   Paired,
+  PartsShown,
   Pending,
   QueuedLine,
-  SaidHistory,
-  SaidStanding,
   Section,
   StandingRule,
   Task,
@@ -188,7 +188,13 @@ export class Hub {
 
   /** The ids of the hub's components that have a place in the app (docs/components.md). */
   async shownComponents(): Promise<string[]> {
-    return (await this.request<{ shown?: string[] }>("GET", "/v1/components")).shown ?? [];
+    return (await this.partsShown()).shown;
+  }
+
+  /** The same with the pages those components add to the menu. */
+  async partsShown(): Promise<PartsShown> {
+    const { shown = [], screens = [] } = await this.request<Partial<PartsShown>>("GET", "/v1/components");
+    return { shown, screens };
   }
 
   async putSections(sections: Section[]): Promise<Section[]> {
@@ -447,8 +453,10 @@ export class Hub {
     return this.connected("POST", `/${encodeURIComponent(id)}/ask`);
   }
 
-  gateTools(id: string, tools: string[], gate: Gate): Promise<Connection[]> {
-    return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools, gate });
+  /** Always allowing a tool counts only for the one in the list he saw. */
+  gateTools(id: string, tools: Pick<ConnectionTool, "tool" | "print">[], gate: Gate): Promise<Connection[]> {
+    const seen = Object.fromEntries(tools.map((tool) => [tool.tool, tool.print]));
+    return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools: tools.map((tool) => tool.tool), gate, seen });
   }
 
   skills(): Promise<SkillList> {
