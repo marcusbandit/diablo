@@ -22,7 +22,7 @@ import secrets
 import sqlite3
 import time
 
-from . import db, history, owner, personas
+from . import db, history, owner
 
 KINDS = {"html": "Web page", "markdown": "Document", "svg": "Drawing", "chart": "Chart", "table": "Table", "code": "Code"}
 CHARTS = ("line", "area", "bar", "pie")
