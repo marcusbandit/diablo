@@ -109,8 +109,9 @@ found = {"on": components.on("kettle"), "cups": settings.get("kettle.cups"), "ta
          "closed": client.get("/v1/kettle").status_code, "open": client.get("/v1/kettle/steam").json()}
 server.app.dependency_overrides[server.require_token] = lambda: {}
 found["route"] = client.get("/v1/kettle").json()
-found["main"] = [asyncio.run(run()) for run in parts.loops(False, components.on)]
-found["standby"] = [asyncio.run(run()) for run in parts.loops(True, components.on)]
+mine = lambda part: part == "kettle" and components.on(part)
+found["main"] = [asyncio.run(run()) for run in parts.loops(False, mine)]
+found["standby"] = [asyncio.run(run()) for run in parts.loops(True, mine)]
 found["notice"] = asyncio.run(notices.send(notices.Notice("Boil water.")))["skipped"]
 found["offered"] = ["kettle_boil" in [spec["name"] for spec in mcp_server.tools()],
                     "kettle_boil" in [entry["function"]["name"] for entry in agent.tools()]]
