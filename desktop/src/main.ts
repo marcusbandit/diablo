@@ -1,6 +1,6 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, screen, session, shell, systemPreferences, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type WebContents } from "electron";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, screen, session, shell, systemPreferences, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { readFile } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { APP_PATH, askHub, firstHub, loopback, readAddress } from "./address.ts";
 import { CALLS, CHANGED, type ConnectNow, type DesktopState } from "./calls.ts";
 import { findHubs } from "./find.ts";
@@ -17,8 +17,11 @@ const MAC = process.platform === "darwin";
 const get = ((input: string, init?: RequestInit) => net.fetch(input, init)) as typeof fetch;
 const OUT = join(app.getAppPath(), "out");
 const asset = (name: string) => join(OUT, "assets", name);
-const connectFile = join(OUT, "connect", "index.html");
-const connectUrl = pathToFileURL(connectFile).href;
+const OWN = "diablo-app";
+const connectUrl = `${OWN}://connect/index.html`;
+
+/** The app's own page has an address of its own, so the browser part never needs to read files. */
+protocol.registerSchemesAsPrivileged([{ scheme: OWN, privileges: { standard: true, secure: true } }]);
 
 app.setAppUserModelId("com.marcusrosado.diablo.desktop");
 const store = new Store(join(app.getPath("userData"), "diablo.json"));
@@ -106,7 +109,7 @@ function drawMenu(): void {
 }
 
 function openConnect(): void {
-  void win?.loadFile(connectFile).catch(() => undefined);
+  void win?.loadURL(connectUrl).catch(() => undefined);
 }
 
 function openHub(path = APP_PATH): void {
@@ -236,6 +239,21 @@ function guardSession(): void {
   s.setDevicePermissionHandler(() => false);
 }
 
+const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+
+function serveOwnPage(): void {
+  protocol.handle(OWN, async (request) => {
+    const { host, pathname } = new URL(request.url);
+    const name = pathname.slice(1);
+    const type = TYPES[extname(name)];
+    if (host !== "connect" || !type || !/^[\w-]+(?:\.[\w-]+)+$/.test(name)) return new Response(null, { status: 404 });
+    return readFile(join(OUT, "connect", name)).then(
+      (body) => new Response(new Uint8Array(body), { headers: { "Content-Type": type } }),
+      () => new Response(null, { status: 404 }),
+    );
+  });
+}
+
 function answer<T>(name: string, page: "hub" | "connect", work: (value: unknown) => T | Promise<T>): void {
   ipcMain.handle(name, (e: IpcMainInvokeEvent, value: unknown) => {
     const frame = e.senderFrame && { url: e.senderFrame.url, top: e.senderFrame === e.sender.mainFrame };
@@ -291,6 +309,7 @@ else {
   app.on("web-contents-created", (_e, contents) => guard(contents));
   void app.whenReady().then(() => {
     guardSession();
+    serveOwnPage();
     answerPages();
     drawMenu();
     const icon = nativeImage.createFromPath(asset(MAC ? "trayTemplate.png" : "tray.png"));

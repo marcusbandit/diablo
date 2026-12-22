@@ -36,7 +36,8 @@ The page comes from the hub, so it gets as little of the computer as it can work
   without a modifier key, since that would take a letter from every other program.
 - Each call is checked in the main process: it has to come from the main window's top frame, from the
   paired hub's origin, under `/app/`. The screen that asks for the hub has three calls of its own, which
-  the hub's page cannot reach.
+  the hub's page cannot reach. It is served from an address of its own, `diablo-app://`, so no page can read
+  files.
 - Of the browser's permissions it gets notifications, sound from the microphone, copying to the clipboard
   and full screen. The camera, the location, USB, Bluetooth and the rest are refused.
 - The window never leaves the hub's origin. `http`, `https`, `mailto` and `tel` links go to the system; every other kind is

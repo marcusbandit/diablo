@@ -3,7 +3,7 @@ import { CALLS, CHANGED, type ConnectCalls, type DesktopCalls, type DesktopState
 
 const call = (name: string) => (value?: unknown) => ipcRenderer.invoke(name, value);
 
-if (location.protocol === "file:") {
+if (location.protocol === "diablo-app:") {
   const connect: ConnectCalls = {
     now: call(CALLS.now) as ConnectCalls["now"],
     find: call(CALLS.find) as ConnectCalls["find"],

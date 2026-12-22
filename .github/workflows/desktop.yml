@@ -90,6 +90,8 @@ jobs:
       - name: installer
         working-directory: desktop
         run: bun install --frozen-lockfile && bun run pack
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
       - name: use it
         working-directory: desktop
         run: |

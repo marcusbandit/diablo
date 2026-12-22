@@ -55,6 +55,13 @@ const out = async (cmd: string[]) => {
   return (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
 };
 
+/** What a click on the window's own close button does. */
+async function closeWindow(): Promise<void> {
+  if (process.platform === "win32") await out(["taskkill", "/IM", "Diablo.exe"]);
+  else if (process.platform === "darwin") console.log(await out(["osascript", "-e", 'tell application "System Events" to tell process "Diablo" to click (first button of window 1 whose subrole is "AXCloseButton")']));
+  else console.log(await out(["uv", "run", "-q", "--no-project", "--with", "python-xlib", join(import.meta.dir, "x11-close.py")]));
+}
+
 /** The hub is written for Linux. On Windows its file locks do nothing, and it goes without uvloop. */
 let needs = join(REPO, "requirements.txt");
 const env = { ...process.env };
@@ -70,7 +77,7 @@ start();
 try {
   await until("the fake hub", () => fetch(`${HUB}/v1/health`).then((r) => r.ok), 90_000);
 
-  let p = await page((u) => u.startsWith("file:"));
+  let p = await page((u) => u.startsWith("diablo-app:"));
   await p.waitForSelector("#address");
   check("the first start asks for the hub", (await p.textContent("h1"))?.length);
   check("the page that asks has no calls of the hub's page", await p.evaluate(() => !("diabloDesktop" in window) && !("require" in window)));
@@ -149,7 +156,9 @@ try {
       }
     };
   });
-  await p.evaluate(() => window.close());
+  /** Playwright tells every page it is in front. Here the page has to know when it is not. */
+  await (await p.context().newCDPSession(p)).send("Emulation.setFocusEmulationEnabled", { enabled: false });
+  await closeWindow();
   await until("the window to hide", () => p.evaluate(() => document.visibilityState === "hidden"));
   check("closing the window keeps the page running", await p.evaluate(() => !!document.querySelector(".linkdot.live")));
   await hubCall("/v1/chat", { text: "hello", source: "web", section: "diablo", client_id: crypto.randomUUID() });
@@ -165,7 +174,7 @@ try {
   await Bun.sleep(700);
   await shot(p, "5-notified");
 
-  await p.evaluate(() => window.close());
+  await closeWindow();
   await until("the window to hide again", () => p.evaluate(() => document.visibilityState === "hidden"));
   const second = start();
   await until("the window to come back", () => p.evaluate(() => document.visibilityState === "visible"));

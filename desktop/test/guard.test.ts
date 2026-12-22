@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { doorFor, isPage, mayUse } from "../src/guard.ts";
 
 const HUB = "http://hubbox:8755";
-const CONNECT = "file:///opt/diablo/connect/index.html";
+const CONNECT = "diablo-app://connect/index.html";
 
 test("only the hub's own pages open in the app", () => {
   expect(doorFor(`${HUB}/app/#/tasks`, HUB)).toBe("inside");
@@ -40,6 +40,6 @@ describe("who may call", () => {
     expect(isPage({ url: `${HUB}/app/`, top: true }, true, "connect", at)).toBe(false);
     expect(isPage({ url: CONNECT, top: true }, true, "hub", at)).toBe(false);
     expect(isPage({ url: CONNECT, top: true }, true, "connect", at)).toBe(true);
-    expect(isPage({ url: "file:///tmp/other.html", top: true }, true, "connect", at)).toBe(false);
+    expect(isPage({ url: "diablo-app://connect/other.html", top: true }, true, "connect", at)).toBe(false);
   });
 });
