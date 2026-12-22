@@ -90,10 +90,18 @@ export function Shell() {
   }, [hub, loadSections, loadCounts, loadBrain]);
 
   useEffect(() => {
-    const back = () => document.visibilityState === "visible" && loadSections(true);
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      loadSections(true);
+      loadBrain();
+    };
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [loadSections]);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+    };
+  }, [loadSections, loadBrain]);
 
   useEffect(() => {
     if (link !== "live") return;
