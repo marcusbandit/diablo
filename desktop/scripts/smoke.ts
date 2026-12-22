@@ -46,10 +46,23 @@ let browser: Browser | null = null;
 async function page(where: (url: string) => boolean): Promise<Page> {
   return until("the app's window", async () => {
     if (!browser?.isConnected()) browser = await chromium.connectOverCDP(`http://127.0.0.1:${DEBUG}`, { timeout: 3000 });
-    return browser.contexts().flatMap((c) => c.pages()).find((p) => where(p.url()));
-  }, 40_000);
+    const found = browser.contexts().flatMap((c) => c.pages()).find((p) => where(p.url()));
+    if (!found) await browser.close();
+    return found;
+  }, 40_000).catch(async (e) => {
+    console.log("open:", await fetch(`http://127.0.0.1:${DEBUG}/json`).then((r) => r.text(), String));
+    throw e;
+  });
 }
 const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name}.png`), timeout: 10_000 }).catch((e) => console.log(`no picture of ${name}: ${e}`));
+async function narrow(p: Page, name: string): Promise<void> {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 780, deviceScaleFactor: 1, mobile: false });
+  await Bun.sleep(300);
+  await shot(p, name);
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+  await cdp.detach();
+}
 const out = async (cmd: string[]) => {
   const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
   return (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
@@ -101,6 +114,11 @@ if (process.platform === "win32") {
 }
 const startHub = () => Bun.spawn(["uv", "run", "-q", "--python", "3.12", "--no-project", "--with-requirements", needs, "web/dev/fakehub.py", "--host", "0.0.0.0", "--port", String(PORT), "--pace", "0.3", "--data", join(data, "hub")], { cwd: REPO, env, stdout: "ignore", stderr: Bun.file(join(SHOTS, "hub.log")) });
 let hub = startHub();
+/** Linux without a desktop has nothing that shows notifications, so a stand-in does, and clicks them. */
+const shown: string[] = [];
+const desk = process.platform === "linux" ? Bun.spawn(["uv", "run", "-q", "--no-project", "--with", "dbus-fast", join(import.meta.dir, "notify-server.py")], { stdout: "pipe", stderr: "inherit" }) : null;
+if (desk) void (async () => { for await (const part of desk.stdout) shown.push(new TextDecoder().decode(part)); })();
+if (desk) await until("the stand-in for the desktop", () => shown.length > 0, 60_000);
 start();
 try {
   await until("the fake hub", () => fetch(`${HUB}/v1/health`).then((r) => r.ok), 90_000);
@@ -113,6 +131,7 @@ try {
   await p.click("#go");
   check("what is no address is refused", await p.waitForSelector(".status.bad"));
   await shot(p, "1-find");
+  await narrow(p, "1-find-narrow");
 
   const { code } = await hubCall("/v1/pair/code");
   await p.fill("#address", `${HUB}/app/pair.html?code=${code}`);
@@ -148,6 +167,7 @@ try {
   await p.waitForSelector("text=This computer");
   await Bun.sleep(400);
   await shot(p, "4-settings");
+  await narrow(p, "4-settings-narrow");
 
   const login = await bridge((d) => d.change({ login: true }));
   if (process.platform === "win32") check("start at login is in the registry", /diablo/i.test(await out(["reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"])));
@@ -196,9 +216,12 @@ try {
   const told = await until("a notification", () => q.evaluate(() => (window as never as Told).seen[0]), 60_000);
   await Bun.sleep(2500);
   check(`a reply is a notification: ${told.title}`, /replied/.test(told.title));
-  const shown = await q.evaluate(() => (window as never as Told).seen[0].shown);
-  check(`the system took it: ${shown}`, shown === "shown");
-  await q.evaluate(() => (window as never as { last: Notification }).last.dispatchEvent(new Event("click")));
+  if (desk) check("the system took it", await until("it to be shown", () => shown.join("").includes(told.title)));
+  else {
+    const state = await q.evaluate(() => (window as never as Told).seen[0].shown);
+    check(`the system took it: ${state}`, state === "shown");
+    await q.evaluate(() => (window as never as { last: Notification }).last.dispatchEvent(new Event("click")));
+  }
   await until("the window to come back", () => q.evaluate(() => document.visibilityState === "visible"));
   check("a click on it opens the right place", /#\/s\//.test(await until("the place", () => q.evaluate(() => /#\/s\//.test(location.hash) && location.hash))));
   await Bun.sleep(700);
@@ -225,6 +248,7 @@ try {
   if (process.platform === "win32") await out(["taskkill", "/F", "/T", "/IM", "Diablo.exe"]);
   else await out(["pkill", "-f", data]);
   hub.kill();
+  desk?.kill();
   await hub.exited;
   rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }

@@ -15,7 +15,8 @@ Get it from the newest `desktop-app-v*` release. The steps for each system are i
   opens, with the code filled in when a pairing link was used.
 - **The hub is away.** The window says so and goes on by itself when the hub answers again.
 - **Closing the window** hides it. It stays connected so notifications arrive. Quit is in the tray.
-- **The shortcut** is Ctrl+Shift+D, on a Mac Control+Shift+D. It hides the window when it is in front.
+- **The shortcut** is Ctrl+Shift+D, on a Mac Control+Shift+D. It hides the window when it is in front. On GNOME with
+  Wayland it needs the AppImage added to the applications, with Gear Lever for one.
 - **Settings, App, This computer** in the web app has start at login, the shortcut, the version and the hub.
 - **Links** to anything but the hub open in the normal browser.
 - **Updates.** It looks at this repo's releases at the start and every six hours. On Windows and Linux it
@@ -95,6 +96,7 @@ the packaged app against `web/dev/fakehub.py` and uses it: it chooses the hub, p
 page may and may not do, gets a notification, clicks it, and leaves pictures in `desktop/captures/`. It needs
 `web/dist` and uv.
 
-`.github/workflows/desktop.yml` does this on a Mac, a Windows and a Linux runner when `desktop/` changes.
+`.github/workflows/desktop.yml` does this on a Mac, a Windows and a Linux runner when `desktop/` changes. A
+change to a file of web/ or design/ that its build reads only runs the short check.
 To publish, raise `version` in `desktop/package.json`; the merge makes the release
 `desktop-app-vX.Y.Z` with the installers attached. A push that leaves the version alone builds nothing.

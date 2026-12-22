@@ -117,9 +117,6 @@ jobs:
         run: bun install --frozen-lockfile && bun run pack
         env:
           CSC_FOR_PULL_REQUEST: "true"
-      - name: something to show notifications
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends dunst
       - name: use it
         working-directory: desktop
         run: |
