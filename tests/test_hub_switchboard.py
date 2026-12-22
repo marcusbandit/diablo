@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, db, mcp_server, settings, t3link, watch
+from hub.parts.t3 import store as t3store
 
 
 def _iso(ts):
@@ -53,7 +54,7 @@ class TestJudge(unittest.TestCase):
 
 class TestWatchLoop(DbCase):
     def test_event_turn_is_delivered_and_closed(self):
-        db.add_watch("t1", "sparebox", "timer app", "main")
+        t3store.add_watch("t1", "sparebox", "timer app", "main")
         now = time.time()
         data = {"thread": {"activeRunId": None}, "recentRuns": [{"status": "completed", "completedAt": _iso(now + 5)}]}
         delivered = []
@@ -67,7 +68,7 @@ class TestWatchLoop(DbCase):
             asyncio.run(watch.check_once(deliver))
         self.assertEqual(delivered, [("The timer app is done, sir.", "t1")])
         self.assertIn("[t3 event]", ask.call_args.args[1])
-        self.assertEqual(db.open_watches(), [])
+        self.assertEqual(t3store.open_watches(), [])
 
 
 class FakeStream:
@@ -293,7 +294,7 @@ class TestMcpServer(DbCase):
                 "name": "watch_t3_thread", "arguments": {"environment": "sparebox", "thread_id": "t9", "title": "app"},
             }})
         self.assertFalse(reply["isError"])
-        self.assertEqual(db.open_watches()[0]["conv"], "web-x")
+        self.assertEqual(t3store.open_watches()[0]["conv"], "web-x")
 
 
 if __name__ == "__main__":

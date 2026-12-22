@@ -12,7 +12,8 @@ from unittest import mock
 
 import httpx
 
-from hub import brains, db, devices, events, lockguard, mcp_server, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
+from hub import brains, db, devices, events, lockguard, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
+from hub.parts.t3 import store as t3store, watching
 
 REPO = "example/app"
 HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/example/diablo"}}
@@ -137,7 +138,7 @@ class Case(unittest.TestCase):
             mock.patch.object(pulls, "fetch_checks", side_effect=lambda *a: self.world.fetch_checks(*a)),
             mock.patch.object(events, "publish"),
             mock.patch.object(watch.brains, "ask", self.ask),
-            *(mock.patch.object(module, "time", clock) for module in (db, t3settle, tasks, watch)),
+            *(mock.patch.object(module, "time", clock) for module in (db, t3store, t3settle, tasks, watch)),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -153,12 +154,12 @@ class Case(unittest.TestCase):
 
     def launch(self, thread_id="mcp:a", project=APP, prs=(), status="completed", said="", **fields):
         self.world.thread(thread_id, project, prs, **fields)
-        db.add_watch(thread_id, "box-a", "Timer app", "main")
+        t3store.add_watch(thread_id, "box-a", "Timer app", "main")
         self.world.run(thread_id, status, said)
         self.tick()
 
     def state(self, thread_id="mcp:a"):
-        return db.get_watch(thread_id)["state"]
+        return t3store.get_watch(thread_id)["state"]
 
     def card(self, thread_id="mcp:a"):
         return tasks.public(db.get_task(thread_id))
@@ -192,7 +193,7 @@ class TestPullRequestState(Case):
         self.launch(project=HUB, prs=[self.world.pr(1, "merged")])
         self.world.threads["mcp:a"]["thread"]["settled"] = False
         self.world.github_down = True
-        db.add_watch("mcp:a", "box-a", "Timer app", "main")
+        t3store.add_watch("mcp:a", "box-a", "Timer app", "main")
         self.world.run("mcp:a")
         for _ in range(5):
             self.tick(HOUR)
@@ -341,7 +342,7 @@ class TestWaitingOnABlindWatch(Case):
         link = self.world.pr(7, **(pr or {}))
         self.world.ci(7, *ci)
         self.world.thread("mcp:a", project, [link])
-        db.add_watch("mcp:a", "box-a", "Timer app", "main")
+        t3store.add_watch("mcp:a", "box-a", "Timer app", "main")
         self.world.run("mcp:a", said=said)
         self.world.wait_on("mcp:a", job, kind=kind)
         self.tick()
@@ -500,7 +501,7 @@ class TestWaitingOnABlindWatch(Case):
 
     def test_a_watch_already_reported_as_done_is_looked_into_too(self):
         self.waiting(ci=("failure",))
-        db.set_watch("mcp:a", "done", db.get_watch("mcp:a")["created"])
+        t3store.set_watch("mcp:a", "done", t3store.get_watch("mcp:a")["created"])
         self.tick(t3settle.RECHECK_S + 60)
         self.assertEqual((len(self.world.sent), self.state()), (1, "open"))
 
@@ -629,7 +630,7 @@ class TestBrokenOff(Case):
 
     def merged_long_ago(self, thread_id):
         self.world.thread(thread_id, HUB, [self.world.pr(7)])
-        db.add_watch(thread_id, "box-a", "Timer app", "main")
+        t3store.add_watch(thread_id, "box-a", "Timer app", "main")
         self.world.run(thread_id)
         self.world.merged(7)
         self.world.github[7]["merged_at"] = iso(self.world.now + 60)
@@ -780,7 +781,7 @@ class TestHeld(Case):
         self.assertEqual((self.state(), self.card()["step"]), ("kept", W["step_taken"]))
 
     def test_it_does_not_hold_a_restart_or_a_self_test_fix(self):
-        self.assertEqual(db.open_watches(), [])
+        self.assertEqual(t3store.open_watches(), [])
         self.assertFalse(selftest.fix_running({"thread": "mcp:a"}))
 
     def test_diablo_knows_it_waits_on_him(self):
@@ -794,7 +795,7 @@ class TestHeld(Case):
         self.assertEqual(len(self.turns()), 1)
 
     def test_a_late_read_of_the_thread_leaves_the_question_up(self):
-        stale = dict(db.get_watch("mcp:a"), state="open")
+        stale = dict(t3store.get_watch("mcp:a"), state="open")
         tasks.observe(stale, self.world.call("box-a", "t3_thread_read", {"threadId": "mcp:a"}))
         self.assertEqual(self.card()["state"], "waiting")
 
@@ -855,7 +856,7 @@ class TestNothingIsDropped(Case):
         self.assertEqual((self.state(), self.labels()), ("held", ["Keep checking", "Let it go"]))
 
     def test_a_thread_t3_no_longer_has_is_gone(self):
-        db.add_watch("missing", "box-a", "Typo", "main")
+        t3store.add_watch("missing", "box-a", "Typo", "main")
         self.tick()
         self.assertEqual(self.state("missing"), "open")
         self.tick(HOUR)
@@ -900,7 +901,7 @@ class TestProtections(Case):
 
     def test_one_he_steered_while_it_worked_is_still_finished(self):
         self.world.thread("mcp:a", HUB, [self.world.pr(7)])
-        db.add_watch("mcp:a", "box-a", "Timer app", "main")
+        t3store.add_watch("mcp:a", "box-a", "Timer app", "main")
         self.world.run("mcp:a", "running")
         self.tick()
         self.world.run("mcp:a", by="user")
@@ -950,17 +951,17 @@ class TestProtections(Case):
 
     def test_new_work_in_a_watched_thread_starts_the_count_anew(self):
         self.launch(project=HUB, prs=[self.world.pr(7, draft=True)], said="NEEDS ALEX: Ship it?")
-        db.add_watch("mcp:a", "box-a", "Timer app", "main")
-        self.assertEqual(t3settle.record_of(db.get_watch("mcp:a")), {"created": db.get_watch("mcp:a")["created"]})
+        t3store.add_watch("mcp:a", "box-a", "Timer app", "main")
+        self.assertEqual(t3settle.record_of(t3store.get_watch("mcp:a")), {"created": t3store.get_watch("mcp:a")["created"]})
 
 
 class TestWatchTool(Case):
     def test_an_id_without_its_prefix_is_put_right(self):
         self.world.thread("mcp:a")
-        self.assertEqual(mcp_server.real_thread_id("box-a", "a"), "mcp:a")
-        self.assertEqual(mcp_server.real_thread_id("box-a", "mcp:a"), "mcp:a")
+        self.assertEqual(watching.real_thread_id("box-a", "a"), "mcp:a")
+        self.assertEqual(watching.real_thread_id("box-a", "mcp:a"), "mcp:a")
         self.world.thread("plain")
-        self.assertEqual(mcp_server.real_thread_id("box-a", "plain"), "plain")
+        self.assertEqual(watching.real_thread_id("box-a", "plain"), "plain")
 
 
 if __name__ == "__main__":

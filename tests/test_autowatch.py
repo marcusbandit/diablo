@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import autowatch, brains, db, mcp_server, tasks
+from hub.parts.t3 import store as t3store, watching
 
 THREAD = "mcp:0000-1111"
 
@@ -37,7 +38,7 @@ class Case(unittest.TestCase):
         return event
 
     def watched(self):
-        return [(one["thread_id"], one["env"], one["title"]) for one in db.open_watches()]
+        return [(one["thread_id"], one["env"], one["title"]) for one in t3store.open_watches()]
 
 
 class TestWatch(Case):
@@ -49,7 +50,7 @@ class TestWatch(Case):
         self.assertEqual((db.get_task(THREAD)["title"], db.get_task(THREAD)["state"]), ("Warm light", "working"))
 
     def test_a_message_is_watched_again_and_keeps_its_title(self):
-        db.add_watch(THREAD, "deskbox", "Warm light", "main")
+        t3store.add_watch(THREAD, "deskbox", "Warm light", "main")
         db._conn.execute("UPDATE t3_watches SET state = 'done'")
         self.call("t3_thread_send", {"threadId": THREAD, "message": "go on"})
         self.result(blocks=False)
@@ -58,7 +59,7 @@ class TestWatch(Case):
     def test_the_same_event_twice_watches_once(self):
         self.call()
         event = self.result()
-        with mock.patch.object(db, "add_watch", side_effect=AssertionError("twice")):
+        with mock.patch.object(t3store, "add_watch", side_effect=AssertionError("twice")):
             self.session.stray(event)
 
     def test_a_failed_call_or_another_tool_is_not_watched(self):
@@ -74,7 +75,7 @@ class TestWatch(Case):
         self.call()
         self.result()
         with mock.patch.object(mcp_server, "save_task", tasks.save):
-            mcp_server.watch({"environment": "deskbox", "thread_id": THREAD, "title": "Lamp work", "kind": "partner"})
+            watching.watch({"environment": "deskbox", "thread_id": THREAD, "title": "Lamp work", "kind": "partner"})
         self.assertEqual(self.watched(), [(THREAD, "deskbox", "Lamp work")])
         self.assertEqual(db._conn.execute("SELECT COUNT(*) FROM t3_watches").fetchone()[0], 1)
         self.call("t3_thread_send", {"threadId": THREAD, "message": "more"}, use="u4")
@@ -85,7 +86,7 @@ class TestWatch(Case):
 
     def test_a_crash_is_logged_and_the_turn_goes_on(self):
         self.call()
-        with mock.patch.object(db, "add_watch", side_effect=RuntimeError("boom")), mock.patch.object(autowatch.rules, "log") as log:
+        with mock.patch.object(t3store, "add_watch", side_effect=RuntimeError("boom")), mock.patch.object(autowatch.rules, "log") as log:
             self.result()
         self.assertEqual(log.call_args.args[:2], ("watch", "crashed"))
         self.session.note_system({"type": "user", "message": {"content": ["odd", None]}})

@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, standby
+from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, standby, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -525,7 +525,7 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
     if lamps_line:
         state.append(lamps_line)
     try:
-        watches = db.watches_in("open", "asking", "held")
+        watches = watchlist.rows("open", "asking", "held")
     except Exception:
         watches = []
     watching = "T3 threads you watch: " + ("; ".join(

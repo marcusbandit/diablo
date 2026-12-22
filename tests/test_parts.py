@@ -26,12 +26,12 @@ from hub.part import Loop, Part, Tool
 HUB = ROOT / "hub"
 LEFT = {
     "core imports a part": 122,
-    "a part imports one it does not need": 67,
+    "a part imports one it does not need": 66,
     "modules in an import cycle": 105,
     "files outside their part": 89,
     "tool names in the core": 55,
     "setting keys in the core": 24,
-    "tables in the core": 1,
+    "tables in the core": 0,
     "routes in the core": 23,
     "rooms and panels in the core": 51,
 }

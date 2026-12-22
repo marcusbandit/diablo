@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, db, events, server, t3threads
+from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -142,14 +143,14 @@ class TestSummarize(unittest.TestCase):
 
 class TestThreadsEndpoint(Case):
     def seed(self):
-        db.add_watch("mcp:abc", "deskbox", "Presence", "main")
-        db.add_watch("mcp:old", "sparebox", "Old", "main")
+        t3store.add_watch("mcp:abc", "deskbox", "Presence", "main")
+        t3store.add_watch("mcp:old", "sparebox", "Old", "main")
         with db._lock:
             db._conn.execute("UPDATE t3_watches SET state = 'done', created = ? WHERE thread_id = 'mcp:old'",
                              (time.time() - 2 * t3threads.WINDOW_S,))
             db._conn.execute("UPDATE t3_watches SET created = created - 600 WHERE thread_id = 'mcp:abc'")
             db._conn.commit()
-        db.add_watch("mcp:ask", "sparebox", "Asks", "main")
+        t3store.add_watch("mcp:ask", "sparebox", "Asks", "main")
 
     @staticmethod
     def call(env, name, args, timeout):
@@ -186,7 +187,7 @@ class TestThreadsEndpoint(Case):
         self.assertEqual(picked[0]["thread_id"], "old-ask")
 
     def test_an_unreachable_or_odd_read_keeps_the_row(self):
-        db.add_watch("mcp:abc", "lapbox", "Presence", "main")
+        t3store.add_watch("mcp:abc", "lapbox", "Presence", "main")
         for answer in (RuntimeError("no t3 link to lapbox"), "thread not found", {"thread": "nope"}):
             t3threads._rows, t3threads._read_at = {}, 0.0
             effect = answer if isinstance(answer, Exception) else None

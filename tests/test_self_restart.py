@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, charter, db, devices, mailbox, mcp_server, selfrestart, server, settings, standby, watch
+from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -116,9 +117,9 @@ class TestSafety(RestartCase):
         self.assertTrue(selfrestart.assess("main")["safe"])
 
     def test_thread_waiting_on_a_question_blocks_and_running_thread_only_listed(self):
-        db.add_watch("t-run", "sparebox", "Build", "main")
-        db.add_watch("t-ask", "deskbox", "Review", "main")
-        db.set_watch("t-ask", "asking")
+        t3store.add_watch("t-run", "sparebox", "Build", "main")
+        t3store.add_watch("t-ask", "deskbox", "Review", "main")
+        t3store.set_watch("t-ask", "asking")
         verdict = selfrestart.assess("main")
         self.assertFalse(verdict["safe"])
         self.assertEqual(len(verdict["reasons"]), 1)
@@ -128,7 +129,7 @@ class TestSafety(RestartCase):
         self.assertIn("approval or question", status["t-ask"])
 
     def test_running_thread_alone_does_not_block(self):
-        db.add_watch("t-run", "sparebox", "Build", "main")
+        t3store.add_watch("t-run", "sparebox", "Build", "main")
         verdict = selfrestart.assess("main")
         self.assertTrue(verdict["safe"])
         self.assertEqual([t["thread_id"] for t in verdict["threads"]], ["t-run"])
@@ -366,11 +367,11 @@ class TestWatchesSurviveARestart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = str(Path(tmp) / "diablo.db")
             db.init(path)
-            db.add_watch("thread-1", "sparebox", "Build the thing", "main")
-            db.add_watch("thread-2", "deskbox", "Review", "web-3")
-            db.set_watch("thread-2", "asking")
+            t3store.add_watch("thread-1", "sparebox", "Build the thing", "main")
+            t3store.add_watch("thread-2", "deskbox", "Review", "web-3")
+            t3store.set_watch("thread-2", "asking")
             db.init(path)
-            kept = {w["thread_id"]: w["state"] for w in db.open_watches()}
+            kept = {w["thread_id"]: w["state"] for w in t3store.open_watches()}
             self.assertEqual(kept, {"thread-1": "open", "thread-2": "asking"})
             finished = {
                 "thread": {"activeRunId": None},

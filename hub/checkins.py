@@ -1039,9 +1039,9 @@ def meal_ask_line(now=None, path=None):
 
 
 def still_waiting(thread_id):
-    from . import db
+    from . import watchlist
 
-    return any(w["thread_id"] == thread_id and w["state"] == "asking" for w in db.open_watches())
+    return any(w["thread_id"] == thread_id and w["state"] == "asking" for w in watchlist.running())
 
 
 def say(line, persona, ask):

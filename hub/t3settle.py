@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 
 from . import db, owner, pulls, settings, t3link, tasks
+from .parts.t3 import store
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +202,7 @@ def keep_record(thread_id, record):
 
 
 def _mark(watch, state, record=None):
-    if not db.set_watch(watch["thread_id"], state, watch["created"]):
+    if not store.set_watch(watch["thread_id"], state, watch["created"]):
         logger.info("t3 thread %s was watched again meanwhile, left to its new watch", watch["thread_id"])
         return step("open")
     keep_record(watch["thread_id"], record if state in ("done", "open", "held") else None)
@@ -617,8 +618,8 @@ def send(watch, record, message, line, now, request, run):
         record["unsent"] = int(record.get("unsent") or 0) + 1
         keep_record(watch["thread_id"], record)
         return False
-    db.add_watch(watch["thread_id"], watch["env"], watch["title"], watch["conv"])
-    fresh = db.get_watch(watch["thread_id"])
+    store.add_watch(watch["thread_id"], watch["env"], watch["title"], watch["conv"])
+    fresh = store.get_watch(watch["thread_id"])
     keep_record(watch["thread_id"], dict(record, created=fresh["created"], sent=sent + 1, mine_at=now, unsent=0,
                                           after=run))
     tasks.save(watch["thread_id"], {"state": "working", "step": line})
@@ -703,7 +704,7 @@ def gone(watch):
 
 def holds(thread_id):
     """Whether the thread's card rightly waits on the owner with a question of the hub's."""
-    watch = db.get_watch(thread_id)
+    watch = store.get_watch(thread_id)
     return bool(watch and watch["state"] == "held" and enabled())
 
 
@@ -714,7 +715,7 @@ def answered(text):
     if not said.startswith("about "):
         return None
     hits = []
-    for watch in db.watches_in("held"):
+    for watch in store.watches_in("held"):
         card = db.get_task(watch["thread_id"]) or {}
         ask = card.get("ask") or {}
         for option in ask.get("options") or []:
@@ -729,7 +730,7 @@ def answer(thread_id, label, now=None):
     """Carry his pick on a held card to its thread. The line to say back."""
     now = now or time.time()
     with _step:
-        watch = db.get_watch(thread_id)
+        watch = store.get_watch(thread_id)
         if not watch or watch["state"] != "held":
             return WORDS["reply_failed"]
         record = record_of(watch)
@@ -754,7 +755,7 @@ def answer(thread_id, label, now=None):
         fresh = {"created": watch["created"], "since": now, "asks": int(record.get("asks") or 0)}
         request = f"answer-{thread_id}-{float(record.get('asked_at') or 0):.0f}"
         if send(watch, fresh, message, WORDS["step_resumed"], now, request, record.get("run") or ""):
-            keep = record_of(db.get_watch(thread_id))
+            keep = record_of(store.get_watch(thread_id))
             keep_record(thread_id, dict(keep, sent=0))
             return WORDS["reply_sent"]
         ask = dict(ask, id=f"finish-{int(now)}-retry")
@@ -771,12 +772,12 @@ def recheck(read, now=None):
     now = now or time.time()
     clear(read, now)
     asked = revive(read, now)
-    due = [w for w in db.watches_in("done", "held")
+    due = [w for w in store.watches_in("done", "held")
            if now - (w["checked"] or 0) >= (HELD_EVERY_S if w["state"] == "held" else RECHECK_S)]
     up = {env: t3link.is_up(env) for env in {w["env"] for w in due}}
     for listed in due:
         with _step:
-            watch = db.get_watch(listed["thread_id"])
+            watch = store.get_watch(listed["thread_id"])
             if not watch or (watch["state"], watch["created"]) != (listed["state"], listed["created"]):
                 continue
             if up[listed["env"]]:
@@ -889,7 +890,7 @@ def clear(read, now):
     for card in db.list_tasks(("failed",), limit=200):
         if not str(card.get("source") or "").startswith("t3:"):
             continue
-        watch = db.get_watch(card["id"]) or {"thread_id": card["id"], "env": card.get("machine") or "", "state": ""}
+        watch = store.get_watch(card["id"]) or {"thread_id": card["id"], "env": card.get("machine") or "", "state": ""}
         if watch["state"] in ("open", "asking", "done", "held"):
             continue
         try:
@@ -935,7 +936,7 @@ def revive(read, now):
     if now - _revived[0] < RECHECK_S:
         return asked
     _revived[0] = now
-    for watch in db.watches_in("settled"):
+    for watch in store.watches_in("settled"):
         by_env.setdefault(watch["env"], []).append(watch)
     for env, watches in by_env.items():
         if not t3link.is_up(env):

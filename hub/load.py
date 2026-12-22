@@ -176,13 +176,13 @@ def restarts(path, now=None):
 
 
 def hub_counts():
-    from . import brains, busy, db
+    from . import brains, busy, watchlist
 
     turns = list(busy.running.values())
     helpers = sum(1 for turn in turns if str(turn.get("step") or "").split(":")[0].split(" on ")[0].strip() in ("Task", "Agent"))
     lanes = sum(len(lanes.all()) for lanes in list(brains._lanes.values()))
     try:
-        watched = len(db.open_watches())
+        watched = len(watchlist.running())
     except Exception:
         watched = None
     return {"turns": len(turns), "sessions": len(brains._sessions) + lanes, "subagents": helpers, "watched_threads": watched}

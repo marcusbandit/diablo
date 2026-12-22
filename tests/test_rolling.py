@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, db, rolling, route, threads
+from hub.parts.t3 import store as t3store
 
 from test_threads import Case, FakeSession, jev_pick
 
@@ -281,7 +282,7 @@ class TestWindow(Case):
     def test_the_watched_threads_are_said_when_they_change(self):
         watch = {"title": "Fix the bus app", "env": "lapbox", "state": "open"}
         seen = {}
-        with mock.patch.object(db, "watches_in", return_value=[watch]) as watches:
+        with mock.patch.object(t3store, "watches_in", return_value=[watch]) as watches:
             given = []
             self.assertIn("Fix the bus app", threads.assemble(threads.Pick(), recent_ids=set(), seen=seen, given=given))
             rolling.carried(seen, [], given)
