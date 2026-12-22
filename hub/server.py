@@ -963,10 +963,12 @@ def folded_out(his, section, reply_id):
 
 def written_beside(body, question, edited, again, section):
     """The artifact a line is about, or None. An edit and an answer again keep the one of the first time, and what
-    the answers they take the place of made of it is not built on."""
+    the answers they take the place of made of it is not built on. The link stays with the line while the part is off."""
     first = question if question is not None else (edited if body.artifact is None else None)
     if first is not None:
         kept = (first["meta"] or {}).get("about")
+        if kept and not parts.hooks("written beside"):
+            return {"link": kept, "note": "", "closed": "", "persona": "", "packs": ()}
         try:
             return parts.ask("written beside", kept, () if not kept else [again] if again is not None else
                                    db.section_messages(section["id"], first["id"], 500, MAIN_SOURCES))
@@ -1095,7 +1097,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + [replies.note(replied, persona)]
     if beside is not None:
         shut = await asyncio.to_thread(desk_is_shut, origin)
-        notes = list(notes or []) + [beside["closed" if shut else "note"]]
+        notes = [*(notes or []), *filter(None, [beside["closed" if shut else "note"]])] or None
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
