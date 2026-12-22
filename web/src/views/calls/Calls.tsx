@@ -8,6 +8,7 @@ import { LiveTalk } from "../talk/LiveTalk";
 import { Stepper } from "../talk/Stepper";
 import { PastTalk } from "../talk/PastTalk";
 import { useLive } from "../talk/useLive";
+import { WORDS as T } from "../talk/words";
 import { WORDS as W } from "./words";
 
 const LIMIT = { step: 1, most: 100 };
@@ -181,7 +182,7 @@ function Coming({ call }: { call: PhoneCall }) {
     <article className="nod-card talk-live">
       <header>
         <span className="pulse" aria-hidden />
-        <b>{fill(T.rings, { name: call.who })}</b>
+        <b>{fill(T.rings.call ?? "", { name: call.who })}</b>
         <button type="button" className="button danger" onClick={() => void hub.hangUpPhone().catch((e: unknown) => toast(errorText(e), "fail"))}>
           {T.hang_up.call}
         </button>
