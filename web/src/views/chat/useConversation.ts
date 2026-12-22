@@ -304,6 +304,8 @@ export function useConversation(id: string, at?: number) {
   const answered = useMemo(() => new Set(messages.filter((m) => m.role === "assistant").map(clientIdOf)), [messages]);
   return {
     messages: page,
+    /** The same without the answers that came after its end, which are no sign of how far he has read. */
+    stretch: messages,
     old,
     again,
     loaded,

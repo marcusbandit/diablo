@@ -114,6 +114,19 @@ export const WORDS = {
     next: "Next picture",
     previous: "Previous picture",
   },
+  notifications: {
+    on: "Notifications on",
+    off: "Notifications off",
+    turn_on: "Turn on notifications",
+    turn_off: "Turn off notifications",
+    blocked: "Your browser blocks notifications for this page",
+    insecure: "Browser notifications need HTTPS, so alerts show inside the page",
+    reply: "{who} replied",
+    question: "{who} has a question",
+    scheduled: "Scheduled work finished",
+    open: "Open",
+    new_line: "New",
+  },
 };
 
 /** Puts values into the {places} of a line. */

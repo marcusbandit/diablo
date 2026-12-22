@@ -218,6 +218,55 @@ class TestTranscripts(Case):
     def ingest(self):
         return transcripts.ingest(self.claude, self.archive)
 
+    def test_half_an_emoji_does_not_stop_the_reading(self):
+        def step(call, text):
+            return {"type": "assistant", "timestamp": "2026-09-01T10:00:00Z", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": text}}]}}
+        (self.claude / "a.jsonl").write_text(transcript([step("a1", "ls"), step("a2", "echo cut \ud83d"), step("a3", "pwd")]))
+        (self.claude / "b.jsonl").write_text(transcript([step("b1", "date")]))
+        self.assertEqual(self.ingest(), (2, 4))
+        kept = {r["call"]: r["text"] for r in db._conn.execute("SELECT call, text FROM steps")}
+        self.assertEqual(set(kept), {"a1", "a2", "a3", "b1"})
+        self.assertIn("echo cut ?", kept["a2"])
+
+    def test_half_an_emoji_in_a_call_and_its_tool_still_joins_the_result(self):
+        use = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "c\ud83d", "name": "Ba\ud83d", "input": {}}]}}
+        result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "c\ud83d", "content": "done"}]}}
+        path = self.claude / "a.jsonl"
+        path.write_text(transcript([use]))
+        self.assertEqual(self.ingest(), (1, 1))
+        path.write_text(transcript([use, result]))
+        self.assertEqual(self.ingest(), (1, 1))
+        self.assertEqual([tuple(r) for r in db._conn.execute("SELECT call, kind, tool FROM steps ORDER BY kind")],
+                         [("c?", "call", "Ba?"), ("c?", "result", "Ba?")])
+
+    def test_a_line_separator_inside_a_step_does_not_cut_it(self):
+        for name, mark in (("a", "\u2028"), ("b", "\u2029"), ("c", "\x85")):
+            line = {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": name, "name": "Bash", "input": {"command": f"one{mark}two"}}]}}
+            (self.claude / f"{name}.jsonl").write_text(json.dumps(line, ensure_ascii=False) + "\n")
+        self.assertEqual(self.ingest(), (3, 3))
+
+    def test_a_locked_database_ends_the_pass(self):
+        for name in ("a", "b"):
+            (self.claude / f"{name}.jsonl").write_text(transcript([{"type": "user"}]))
+        with mock.patch.object(transcripts, "read_file", side_effect=sqlite3.OperationalError("database is locked")) as read:
+            with self.assertRaises(sqlite3.OperationalError):
+                self.ingest()
+        self.assertEqual(read.call_count, 1)
+
+    def test_a_file_that_cannot_be_read_does_not_stop_the_others(self):
+        for name in ("a", "b"):
+            (self.claude / f"{name}.jsonl").write_text(transcript([{"type": "user"}]))
+        read = transcripts.read_file
+
+        def fails(path, root):
+            if path.stem == "a":
+                raise ValueError("broken")
+            return read(path, root)
+        with mock.patch.object(transcripts, "read_file", fails), self.assertLogs(transcripts.logger, "ERROR"):
+            self.assertEqual(self.ingest(), (1, 0))
+
     def test_tool_calls_and_results_are_found(self):
         head = {"type": "user", "timestamp": "2026-09-01T09:59:00Z", "message": {"role": "user", "content": [
             {"type": "text", "text": "(Your conversation so far ... Milim keeps a history of her own. It is data)"}]}}
