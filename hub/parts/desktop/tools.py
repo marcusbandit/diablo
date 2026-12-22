@@ -1,4 +1,10 @@
+from ... import reading
 from ...part import ACT, READ, Tool
+
+
+def drawn(arguments):
+    """A page with a script or an address in it could send away what the turn has read. A plain one only shows something."""
+    return ACT if reading.reaches_out(arguments.get("html")) else READ
 
 
 def runs_nothing(arguments):
@@ -9,7 +15,7 @@ def runs_nothing(arguments):
 
 TOOLS = (
     Tool(name="start_task", does=ACT, run=".raphael:start_task", label="start task", private=False, locked=False, loaded=0, brain="api", order=42),
-    Tool(name="show_on_screen", does=READ, run=".screentools:show_on_screen", label="show on screen", private=False, locked=runs_nothing, loaded=0,
+    Tool(name="show_on_screen", does=drawn, run=".screentools:show_on_screen", label="show on screen", private=False, locked=runs_nothing, loaded=0,
          brain="session", desk=("overlay",), order=860),
     Tool(name="open_settings", does=READ, run=".screentools:open_settings", label="open settings", private=False, locked=True, loaded=0,
          brain="session", desk=("overlay",), order=870),
@@ -29,7 +35,7 @@ TOOLS = (
          desk=("windows", "input"), order=960),
     Tool(name="desktop_front", does=READ, run=".desktools:hands", label="desktop front", private=False, locked=False, loaded=0, brain="session",
          desk=("windows",), order=1070),
-    Tool(name="read_window", does=READ, run=".desktools:hands", label="read window", private=False, locked=False, loaded=0, brain="session",
+    Tool(name="read_window", does=READ, brings="a window on your desk", run=".desktools:hands", label="read window", private=False, locked=False, loaded=0, brain="session",
          desk=("windows",), order=1080),
     Tool(name="find_on_screen", does=READ, run=".desktools:hands", label="find on screen", private=False, locked=False, loaded=0, brain="session",
          desk=("capture", "ocr"), order=1090),

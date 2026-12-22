@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, devices, fleet, questions, server, settings, toolcall
+from hub import components, db, devices, fleet, gate, outside, questions, server, settings, toolcall, tools
 from hub.parts.browser import acting, calls, handing, link, reading, setup, store
 from hub.parts.connections import keyring
 
@@ -288,6 +288,19 @@ class ActingWithIt(Case):
         self.assertEqual(len(questions.pending("main")), 1)
         self.assertEqual([(each["site"], each["what"]) for each in store.done()], [("garden.example.com", "Cancel plan")])
 
+    def test_a_card_says_when_a_mail_was_read_before_and_when_a_key_goes_out(self):
+        outside.mark("main", "a mail you received")
+        self.answers["/act"]["asks"]["card"] = {**CARD, "fields": [{"name": "Note", "value": "4242 4242 4242 4242"}]}
+        self.tool("browser_act", steps=[CANCEL])
+        fields = {field["label"]: field["value"] for field in questions.pending("main")[0]["approval"]["fields"]}
+        self.assertIn("a mail you received", fields[outside.WHY])
+        self.assertTrue(fields[outside.HOLDS])
+
+    def test_what_it_writes_on_a_page_is_weighed_and_a_click_is_not(self):
+        act = tools.BY_NAME["browser_act"]
+        self.assertEqual([gate.does(act, {"steps": steps}) for steps in ([CANCEL], [CANCEL, {"do": "key", "text": "Enter"}], [{"do": "type", "on": "e1", "text": "his address"}], [{}], None)],
+                         ["read", "read", "act", "act", "act"])
+
     def test_he_hears_what_is_known_when_the_browser_fails_halfway(self):
         for code, words in (("slow", "What came of the steps is not known"), ("stopped", "What came of the steps is not known"), ("nothing_open", "Nothing was done")):
             self.answers["/act"] = httpx.Response(409, json={"problem": code})
@@ -343,6 +356,7 @@ class ActingWithIt(Case):
         self.assertEqual(questions.pending("main"), [])
         settings.set_setting("fish.api_key", "a-key-of-his-voice")
         self.asked.clear()
+        outside.end("main")
         self.assertIn("a key goes to no site", self.tool("browser_act", steps=[{"do": "type", "on": "e1", "text": "a-key-of-his-voice"}]))
         self.assertEqual(self.asked, [])
 

@@ -69,6 +69,7 @@ class WishIn(BaseModel):
     do: Literal["make", "move", "cancel", "answer"]
     wish: Wish
     persona: Short = ""
+    sure: bool = True
     room: bool = False
 
 
@@ -178,7 +179,7 @@ def signed_in_here(request: Request):
 def wish(body: WishIn, _: dict = Depends(require_token)):
     """What Diablo is to do in his calendars. Done at once, or put on a card when others hear of it."""
     try:
-        done = doing.wanted({"do": body.do, **body.wish.model_dump(exclude_none=True)}, persona=body.persona or None, room=body.room)
+        done = doing.wanted({"do": body.do, **body.wish.model_dump(exclude_none=True)}, persona=body.persona or None, sure=body.sure, room=body.room)
     except doing.Cannot as reason:
         raise HTTPException(status_code=400, detail=str(reason))
     return {"said": done["said"]} if "said" in done else {"question": done["question"]["id"]}

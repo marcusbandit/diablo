@@ -286,6 +286,54 @@ def code(subject, body):
     return found.code if found else ""
 
 
+# A link in a mail that lets whoever holds it in: a new password, or a sign in with no password at all.
+LETS_IN_RE = re.compile(r"(?<![\w-])(?:reset|forgot(?:ten)?|recover\w*|change|choose|create|set|nulstil\w*|gendan\w*|glemt|skift|vælg|opret)(?:\s+[\w'’]+){0,4}?\s+(?:password|passcode|adgangskode\w*|kodeord\w*)(?![\w-])"
+                        r"|(?<![\w-])(?:password|adgangskode|kodeord)\s*-?\s*(?:reset|recovery|nulstilling)(?![\w-])"
+                        r"|(?<![\w-])(?:magic|sign[- ]?in|log[- ]?in|login|one[- ]?time)[- ]?(?:link|url)(?![\w-])|(?<![\w-])(?:click|tap|klik|tryk)\b[^.\n]{0,40}\b(?:to|for at) (?:sign|log)(?:ge)?[- ]?(?:in|ind|på)(?![\w-])", re.I)
+LINK_RE = re.compile(r"https?://|<a\s", re.I)
+
+
+KEY_LINK_RE = re.compile(r"[?&#/](?:[\w-]*(?:token|magic|reset|recover|verif|confirm|sign-?in|log-?in|auth|activat|otp|invit|passw|session|secret|ticket|nonce)[\w-]*|key|code|sig|hash|t)(?:[=/?&#]|$)"
+                         r"|[=/][\w-]*(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}", re.I)
+WHOLE_LINK_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+|(?<![\w@.-])(?:[\w-]+\.)+[a-z]{2,}/[^\s<>\"')\]]+|(?<!\S)[?&][\w-]+=[^\s<>\"')\]]+", re.I)
+PREFIXED_RE = re.compile(r"(?<![\w-])[A-Z]{1,3}-\d{4,8}(?![\w-])")
+AROUND_RE = re.compile(rf"(?:{LABEL})", re.I)
+
+
+# A mail that says here is your code, also when no code is found in it: find() is there to tell him one it is sure of, and what
+# it misses would be handed over.
+TALKS_OF_ONE_RE = re.compile(r"(?<![\w-])(?:(?:log[- ]?in|sign[- ]?in|verification|security|authentication|authenticator|one[- ]?time|2fa|two[- ]factor|confirmation|temporary|access|engangs|bekræftelses|login|sikkerheds|adgangs)"
+                             r"[- ]?(?:code|kode|number|nummer|pin|passcode|password|phrase)|(?:your|din) (?:code|kode|pin|passcode|otp))\s*(?:is\b|er\b|:|below|nedenfor|here\b)", re.I)
+
+
+def lets_in(subject, body=""):
+    """Whether this mail is there to let somebody in: it holds a login code, or its subject speaks of a new password or a
+    link to sign in with."""
+    subject = str(subject or "")
+    text = " ".join(plain_text(subject) + plain_text(body or ""))
+    said = any(not SALE_RE.search(text[max(0, found.start() - 120):found.end() + 120]) and not (BOOKING_RE.search(text) and not LOGIN_LABEL_RE.search(found[0])) for found in TALKS_OF_ONE_RE.finditer(text))
+    return bool(said or find(subject, body or "") or LETS_IN_RE.search(subject) or PREFIXED_RE.search(subject) and AROUND_RE.search(subject))
+
+
+def shut(body):
+    """The text of a mail with every link taken out that could let somebody in. When the mail speaks of a new password or of
+    signing in by a link, that is all of them."""
+    body = str(body or "")
+    every = LETS_IN_RE.search(body)
+    return WHOLE_LINK_RE.sub(lambda found: "(a link, left out)" if every or KEY_LINK_RE.search(found[0]) else found[0], body)
+
+
+def hidden(message):
+    """What the brain reads of a stored message: a code the hub told him stands on his card, and is no word of any turn."""
+    text = str(message["text"] or "")
+    for block in (message["meta"] or {}).get("objects") or [] if isinstance(message["meta"], dict) else []:
+        code_told = str(block.get("code") or "") if isinstance(block, dict) and block.get("kind") != "code" else ""
+        if code_told:
+            spaced = r"[\s-]*".join(map(re.escape, normal(code_told) or code_told))
+            text = re.sub(rf"(?<!\w){spaced}(?!\w)", "(left out)", text, flags=re.I)
+    return text
+
+
 def booking_pin(subject, body):
     """A booking or door PIN in this mail, or an empty string."""
     for item in candidates(subject, body):

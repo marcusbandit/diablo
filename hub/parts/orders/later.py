@@ -48,10 +48,12 @@ async def due(now):
 
 async def put_up(row, held_by):
     asked = cards.ask_step(row)
+    source = doing.source(store.get(row["order_id"]), row["data"]["event"])
     store.move(row["id"], "asked", "asked", question=asked["id"])
     if held_by:
         schedules._set_run(row["run"], asked=[*held_by["asked"], asked["id"]])
-    await deliver.deliver(asked["question"], cards.KIND, objects=[questions.public(asked)])
+    await deliver.deliver(asked["question"], cards.KIND, objects=[questions.public(asked)],
+                          meta={"brought": source} if source else None)
 
 
 def take(question):
