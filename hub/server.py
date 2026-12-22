@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 
 from . import deliver as delivery, settingsroutes
-from . import brainroutes
+from . import brainroutes, session, toolroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -57,6 +57,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(brainroutes.router)
+app.include_router(toolroutes.router)
 app.include_router(settingsroutes.router)
 app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
 
@@ -746,7 +747,7 @@ def list_devices(caller: dict = Depends(require_token)):
 def approve_device(device_id: int, caller: dict = Depends(require_token)):
     """A device paired with the hub's own token counts as his from now on. Only he may say so, on one that already does."""
     if not devices.his(caller):
-        raise HTTPException(status_code=403, detail="approve it on a device that is already yours, or in Telegram")
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device or in Telegram.")
     if not deviceask.approve(device_id):
         raise HTTPException(status_code=404, detail="no such device is waiting")
     return {"ok": True}
@@ -1400,11 +1401,14 @@ def run_gated(body: GateIn, caller: dict = Depends(require_token)):
 
 
 @app.post("/v1/gate/check")
-def check_gated(body: GateIn, caller: dict = Depends(require_token)):
+def check_gated(body: GateIn, x_diablo_token: Optional[str] = Header(default=None), x_diablo_session: Optional[str] = Header(default=None)):
     """Whether a call may run in its session, for a turn that read text from outside (hub/outside.py) and for a connector that
     writes to somebody: {"run", "said"}. A yes it had is used up."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may ask this")
+    who = session.whose(x_diablo_session)
+    if who is None and not (devices.authorized(x_diablo_token) or {}).get("master"):
+        raise HTTPException(status_code=403, detail="only a session of his brain may ask this")
+    if who is not None:
+        body = body.model_copy(update={"conv": who.conv, "guard": who.guard, "turn": who.turn, "persona": who.persona})
     told = toolcall.outside.turn(body.guard)
     ctx = toolcall.Call(brain="session", conv=body.conv, guard=body.guard, persona=body.persona or told.get("persona") or None,
                         turn=body.turn or told.get("turn") or None)
@@ -2251,7 +2255,7 @@ def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_toke
     if not master and app_settings.machine_only(key):
         raise HTTPException(status_code=403, detail="only the machine token changes this address")
     if app_settings.held(key) and not devices.his(caller):
-        raise HTTPException(status_code=403, detail="this says who he is, so it changes only on a device he approved")
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device.")
     before = components.showing()
     dropped = []
     if master:
@@ -2660,6 +2664,7 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
 @app.on_event("shutdown")
 async def on_shutdown():
     await brains.close_all()
+    session.serve("")
 
 
 def split_personas():
@@ -2698,6 +2703,7 @@ async def on_startup():
     events.bind(asyncio.get_running_loop())
     closing.install()
     load.start()
+    session.serve(devices.own_url() + toolroutes.PATH)
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     db.listeners.append(livewords.message_added)

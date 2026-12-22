@@ -1,11 +1,10 @@
 """The brain's two tools: a picture is made at once, a video after his yes to its price."""
 
 import logging
-import os
 
 import httpx
 
-from ... import devices
+from ... import devices, session
 from ...config import get_config
 from . import catalog, making, safety
 from .catalog import PICTURE, VIDEO, money
@@ -65,7 +64,7 @@ def picture(arguments, ctx, post=None):
     if ctx.brain != "session":
         return make(arguments, ctx.conv, ctx.turn, ctx.persona)
     post = post or httpx.post
-    body = {"arguments": arguments, "conv": ctx.conv, "turn": os.environ.get("DIABLO_TURN") or "", "persona": ctx.persona or ""}
+    body = {"arguments": arguments, "conv": ctx.conv, "turn": session.told("DIABLO_TURN"), "persona": ctx.persona or ""}
     try:
         response = post(f"{devices.public_url()}/v1/pictures/make", headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")}, json=body, timeout=WAIT_S)
     except (httpx.ConnectError, httpx.ConnectTimeout):
@@ -80,8 +79,9 @@ def picture(arguments, ctx, post=None):
 def video_card(arguments):
     """What he says yes to: everything that is sent, how long, by whom, and the price."""
     asked, model, expected = making.video_wanted(arguments)
-    fields = [{"label": "Price", "value": money(expected)}, {"label": "Length", "value": f"{asked['seconds']} seconds"},
-              {"label": "Shape", "value": asked["shape"].capitalize()}, {"label": "Model", "value": f"{model.name} on {catalog.PROVIDERS[model.provider]}"}]
+    # Four lines at most, since the gate may have two more to say (hub/outside.py).
+    fields = [{"label": "Price", "value": money(expected)},
+              {"label": "Video", "value": f"{asked['seconds']} seconds, {asked['shape']}, {model.name} on {catalog.PROVIDERS[model.provider]}"}]
     if asked["first"]:
         fields.append({"label": "Starts from", "value": asked["starts"]})
     if asked["artifact"]:

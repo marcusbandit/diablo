@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import changes, chatapps, components, db, deliver, devices, files, gate, parts, questions, sections, server, settings, settingsinfo, toolcall, usage
+from hub import changes, chatapps, components, db, deliver, devices, files, gate, parts, questions, sections, server, session, settings, settingsinfo, toolcall, usage
 from hub.parts.artifacts import artifacts, media
 from hub.parts.pictures import catalog, making, providers, safety, store, tool
 
@@ -383,7 +383,7 @@ class Videos(Case):
         self.assertEqual(self.provider.asked, [])
         self.assertEqual(card["question"], "Make this video for $0.35?")
         shown = {field["label"]: field["value"] for field in card["approval"]["fields"]}
-        self.assertEqual((shown["Price"], shown["Length"], shown["Model"]), ("$0.35", "5 seconds", "Gemini Omni 1.2 Flash on OpenRouter"))
+        self.assertEqual((shown["Price"], shown["Video"]), ("$0.35", "5 seconds, wide, Gemini Omni 1.2 Flash on OpenRouter"))
         self.assertEqual(card["approval"]["body"], "A fox runs through the snow")
         self.assertIn("started, 5 seconds for $0.35", self.tool("video_make", **self.ASKED))
         self.assertEqual(self.provider.asked[0][3]["duration"], 5)
@@ -497,7 +497,7 @@ class Videos(Case):
         made = self.fox()
         asked = {**self.ASKED, "picture": made, "seconds": 40}
         card = self.yes(**asked)
-        self.assertIn({"label": "Length", "value": "15 seconds"}, card["approval"]["fields"])
+        self.assertIn({"label": "Video", "value": "15 seconds, wide, Gemini Omni 1.2 Flash on OpenRouter"}, card["approval"]["fields"])
         self.assertIn({"label": "Starts from", "value": "Fox, version 1"}, card["approval"]["fields"])
         self.assertIn("started", self.tool("video_make", **asked))
         self.assertEqual(self.provider.asked[1][3]["frame_images"][0]["frame_type"], "first_frame")
@@ -572,6 +572,10 @@ class Keeping(Case):
         with mock.patch.object(tool, "get_config", return_value={"hub_token": "hub-token"}):
             for answer, words in ((httpx.ReadTimeout("slow"), "may be made and paid all the same"), (httpx.ConnectError("away"), "cannot be reached")):
                 self.assertIn(words, tool.picture({}, toolcall.Call(brain="session"), post=mock.Mock(side_effect=answer)))
+            post = mock.Mock(return_value=httpx.Response(200, json={"text": "made"}))
+            with session.of(session.Session(conv="main", turn="t9")):
+                self.assertEqual(tool.picture({"prompt": "a fern"}, toolcall.Call(brain="session"), post=post), "made")
+            self.assertEqual(post.call_args.kwargs["json"]["turn"], "t9")
 
 
 if __name__ == "__main__":

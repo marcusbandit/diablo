@@ -1,11 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type SyntheticEvent } from "react";
 
 /** A dialog over the page: it keeps the focus, and Escape or a click beside it closes it. */
 export function Modal({ label, className = "", onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
   /** The browser closes it by itself on a second Escape. When the page still wants it, it opens again. */
-  const closed = () => {
-    if (box.current?.open) return;
+  const closed = (e: SyntheticEvent) => {
+    if (e.target !== e.currentTarget || box.current?.open) return;
     onClose();
     requestAnimationFrame(() => box.current && !box.current.open && box.current.showModal());
   };
@@ -25,6 +25,8 @@ export function Modal({ label, className = "", onClose, children }: { label: str
       className={`modal ${className}`}
       aria-label={label}
       onCancel={(e) => {
+        // React sends this up to a dialog around this one too, and only the one on top closes.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

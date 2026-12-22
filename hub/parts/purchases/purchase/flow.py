@@ -28,7 +28,7 @@ import secrets
 import time
 from pathlib import Path
 
-from .... import localenv, lockguard, questions
+from .... import localenv, lockguard, questions, session
 from . import providers
 from .base import FINISHED, Bought, Cart, HisTurn, Line, Offer, ProviderError
 
@@ -373,7 +373,7 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None, 
     do the rest himself where a shop wants that."""
     now = time.time() if now is None else now
     quote_id = str(quote_id or "").strip()
-    conv = conv or os.environ.get("DIABLO_CONVERSATION") or "main"
+    conv = conv or session.told("DIABLO_CONVERSATION") or "main"
     if lockguard.armed(guard or conv).get("restricted"):
         audit("refused", quote=quote_id, reason="locked desk")
         return lockguard.reason("purchase_confirm")

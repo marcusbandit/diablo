@@ -508,7 +508,7 @@ async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     if len(args) == 2 and args[0] == "approve" and args[1].isdigit():
         done = await asyncio.to_thread(deviceask.approve, int(args[1]))
-        await update.effective_message.reply_text(f"Device {args[1]} is yours now." if done else f"No device {args[1]} is waiting.")
+        await update.effective_message.reply_text(f"Device {args[1]} is approved." if done else f"No device {args[1]} is waiting.")
         return
     await update.effective_message.reply_text(devices.devices_text())
 

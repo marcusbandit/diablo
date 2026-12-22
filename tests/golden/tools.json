@@ -114,6 +114,9 @@
    "picture_make",
    "video_make",
    "desk_call",
+   "publish_put",
+   "publish_down",
+   "publish_list",
    "play_at_desk",
    "review_wake_clips",
    "stage_window",
@@ -263,6 +266,9 @@
    "picture_make",
    "video_make",
    "desk_call",
+   "publish_put",
+   "publish_down",
+   "publish_list",
    "play_at_desk",
    "review_wake_clips",
    "stage_window",
@@ -415,6 +421,9 @@
    "browser_fill_login",
    "picture_make",
    "video_make",
+   "publish_put",
+   "publish_down",
+   "publish_list",
    "group_read",
    "artifact_create",
    "artifact_update",
@@ -4096,6 +4105,46 @@
    }
   },
   {
+   "name": "publish_put",
+   "description": "Put an artifact of his online for anyone with its address, or replace the one that is there with its newest version. It works for a web page, a document, a drawing and a chart. He sees a card with exactly what goes out and says yes first. The result has the address.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "artifact": {
+      "type": "string",
+      "description": "the artifact's id"
+     }
+    },
+    "required": [
+     "artifact"
+    ]
+   }
+  },
+  {
+   "name": "publish_down",
+   "description": "Take an artifact that is online down again. Its address stops working at once; the artifact itself stays with him.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "artifact": {
+      "type": "string",
+      "description": "the artifact's id"
+     }
+    },
+    "required": [
+     "artifact"
+    ]
+   }
+  },
+  {
+   "name": "publish_list",
+   "description": "Everything of his that is online now, with its address and version.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
    "name": "play_at_desk",
    "description": "Play audio files on Alex's desk speakers, such as Fish voice samples you generated: files on this box or on the desktop box (wav, mp3, ogg, opus or flac), played in the order given through the ears' own speaker queue. Your spoken reply waits until the last clip has played, so it never talks over them, and his name cuts them off. It answers at once with their total length. Never play sound on the desk with pw-play, paplay, aplay or mpv over ssh; use this.",
    "inputSchema": {
@@ -4862,6 +4911,7 @@
         "people",
         "artifacts",
         "pictures",
+        "publish",
         "t3-pulls",
         "t3-issues",
         "t3-scheduled",

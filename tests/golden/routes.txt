@@ -12,6 +12,7 @@ DELETE /v1/keys/{service} remove_key require_token
 DELETE /v1/orders/{number} delete_order require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
 DELETE /v1/pins/{message_id} drop_pin require_token
+DELETE /v1/publish/pages/{artifact} remove require_token
 DELETE /v1/queue/{client_id} take_back require_token
 DELETE /v1/schedules/{number} delete_schedule require_token
 DELETE /v1/skills/{name} forget require_token
@@ -103,6 +104,8 @@ GET /v1/pictures pictures require_token
 GET /v1/pins list_pins require_token
 GET /v1/proactive proactive_view require_token
 GET /v1/profile read_profile require_token
+GET /v1/publish publish require_token
+GET /v1/publish/pages/{artifact} look require_token
 GET /v1/questions list_questions require_token
 GET /v1/queue queue require_token
 GET /v1/read read_marks require_token
@@ -208,7 +211,7 @@ POST /v1/facts/{fact_id}/restore restore_fact require_token
 POST /v1/feeling feeling require_token
 POST /v1/files upload_file require_token
 POST /v1/furigana furigana_readings require_token
-POST /v1/gate/check check_gated require_token
+POST /v1/gate/check check_gated open
 POST /v1/gate/run run_gated require_token
 POST /v1/group/lines say his require_token
 POST /v1/group/members add his require_token
@@ -247,6 +250,10 @@ POST /v1/phone/trip phone_trip_report require_token
 POST /v1/pictures/make make require_token
 POST /v1/proactive proactive_change require_token
 POST /v1/proxy/completions proxy_completions require_api_token
+POST /v1/publish/connect connect require_token
+POST /v1/publish/disconnect disconnect require_token
+POST /v1/publish/down down require_token
+POST /v1/publish/pages/{artifact} put require_token
 POST /v1/purchases/page buy require_token
 POST /v1/questions ask_question require_token
 POST /v1/questions/cancel cancel_question require_token
@@ -269,6 +276,7 @@ POST /v1/screen/items/{item_id} screen_item_change require_token
 POST /v1/screen/marks screen_marks require_token
 POST /v1/screen/open screen_open require_token
 POST /v1/screen/text screen_text require_token
+POST /v1/session/tools tools open
 POST /v1/skills write require_token
 POST /v1/skills/install install require_token
 POST /v1/skills/look look require_token
