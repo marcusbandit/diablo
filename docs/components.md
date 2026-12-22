@@ -80,6 +80,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | groceries | Shopping list | nothing | panel groceries and its tools |
 | taste | His taste | nothing | panel taste and its tools |
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
+| skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
