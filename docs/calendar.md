@@ -45,7 +45,8 @@ his. Registering one needs a directory, which a private Microsoft account withou
   "web". Otherwise it is an address on 127.0.0.1 that nobody answers, he pastes it, and the kind is "desktop".
   Signing in again goes the way his app knows.
 - Signing in with an account that is there already keeps it as one. Its old tokens are not handed back then, since Google
-  ends the new ones along with them. Removing an account does hand them back.
+  ends the new ones along with them. The same goes for a sign in that fails while an account stands on the same app. Removing an
+  account does hand them back.
 - He is asked to see and change events and to see the list of calendars, nothing else of his account.
 
 - **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after

@@ -119,6 +119,27 @@ def give_back(kind, tokens, about):
     signin.give_back(DOORS[kind].address, tokens, about, net.transport)
 
 
+def take(account, tokens, about):
+    """Puts new tokens in the place of an account's old ones. One renewal at a time: one under way would hand the old ones back, and
+    at Google that ends the new ones too."""
+    with signin.turn_of(secret.named(account["id"])):
+        secret.put(account, tokens, about)
+
+
+def shares(kind, client, mail):
+    """Whether an account that is kept may stand on the same grant as a sign in with this app, which ends for both when its tokens are
+    handed back. An address that is not known may be anybody's."""
+    return any(each["kind"] == kind and (not mail or each["user"].lower() == mail.lower()) and keyring.about(secret.named(each["id"]), each["address"]).get("client") == client
+               for each in store.accounts())
+
+
+def every(found, name):
+    """The rows of one page. A page without them is no answer, not an empty calendar."""
+    if not isinstance(found.get(name), list):
+        raise Problem("strange")
+    return [each for each in found[name] if isinstance(each, dict)]
+
+
 def let_go(account):
     signin.let_go(link(account), net.transport)
 
@@ -129,9 +150,9 @@ def keep(account):
 
 
 def told(account):
-    """Notes that he is told this sign in is over. Whether he was not told before."""
+    """Notes that he is told this sign in is over. Whether it is, and he was not told before. A token refused once is not the end of it."""
     about = keyring.about(secret.named(account["id"]), account["address"])
-    return not about.get("told") and keyring.note(secret.named(account["id"]), about.get("grant"), told=True)
+    return bool(about.get("out")) and not about.get("told") and keyring.note(secret.named(account["id"]), about.get("grant"), told=True)
 
 
 def rows(found, shaped, whole):

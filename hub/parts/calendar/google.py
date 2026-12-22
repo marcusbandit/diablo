@@ -32,7 +32,7 @@ def _every(account, path, **params):
     found = []
     for _ in range(PAGES):
         page = ask(account, "GET", path, params=params)
-        found += [each for each in page.get("items") or [] if isinstance(each, dict)]
+        found += signing.every(page, "items")
         if not page.get("nextPageToken"):
             return found, True
         params["pageToken"] = page["nextPageToken"]

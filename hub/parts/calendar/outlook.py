@@ -20,7 +20,7 @@ def _every(account, path, **params):
     found, given = [], {"params": params}
     for _ in range(PAGES):
         page = ask(account, "GET", path, **given)
-        found += [each for each in page.get("value") or [] if isinstance(each, dict)]
+        found += signing.every(page, "value")
         if not page.get("@odata.nextLink"):
             return found, True
         path, given = str(page["@odata.nextLink"]), {}
