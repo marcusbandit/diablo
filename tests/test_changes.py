@@ -79,6 +79,20 @@ class TwoHubs(unittest.TestCase):
 
 
 class TestDelta(TwoHubs):
+    def test_a_main_hub_from_before_the_links_leaves_none_that_miss_a_line(self):
+        db.add_message("voice", "user", "one", {"threads": ["t1"]})
+        self.copy()
+        db.add_message("voice", "user", "two", {"threads": ["t1"]})
+        found = self.asked()
+        del found["tables"]["message_threads"], found["counts"]["message_threads"], found["counts"]["message_threads_from"]
+        found["lines"] = [line for line in found["lines"] if line[1] != "message_threads"]
+        self.on(self.spare)
+        db.take_changes(found)
+        self.assertEqual(db.thread_counts()["t1"]["count"], 2)
+        while db.link_messages():
+            pass
+        self.assertEqual(db.thread_counts()["t1"]["count"], 2)
+
     def test_a_usage_report_reads_the_calls_a_pull_changed(self):
         for n in range(3):
             db.add_usage(86400 * 30.5 + n, "groq", "m", "tokens", 1, 2, 3, 0.5, "desk", True)
@@ -312,12 +326,12 @@ class TestDelta(TwoHubs):
         self.on(self.spare)
         write, waited = changes._write, []
 
-        def slowly(conn, delta, searched):
+        def slowly(conn, *delta):
             taking = threading.Thread(target=db.delete_message, args=(kept,))
             taking.start()
             taking.join(0.2)
             waited.append((taking, taking.is_alive()))
-            write(conn, delta, searched)
+            write(conn, *delta)
         with mock.patch.object(changes, "_write", side_effect=slowly):
             db.take_changes(found)
         waited[0][0].join(10)

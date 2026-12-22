@@ -2,7 +2,7 @@ import type { Message } from "@diablo/hub";
 import { memo } from "react";
 import { Blocks, knownBlocks } from "../../blocks";
 import { clock, fullDate } from "../../lib/format";
-import { blocksOf, stepsOf } from "../../lib/messages";
+import { blocksOf, notesOf, stepsOf } from "../../lib/messages";
 import type { Row } from "../../lib/versions";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
@@ -47,7 +47,7 @@ export const Entry = memo(function Entry({ row, busy, on }: { row: Row; busy: bo
         ) : role === "assistant" ? (
           <>
             {text ? <Markdown source={text} /> : null}
-            <Steps steps={stepsOf(message)} />
+            <Steps steps={stepsOf(message)} notes={notesOf(message)} />
             {knownBlocks(blocks).length ? (
               <div className="results">
                 <Blocks blocks={blocks} />

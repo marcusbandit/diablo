@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import brainroutes
+from . import brainroutes, settingsroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -26,7 +26,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, grams, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import parts
@@ -36,8 +36,9 @@ from . import heard as heard_place
 from . import followup
 from . import voiced as voiced_lines
 from . import green
-from . import livewords
+from . import liveturns, livewords
 from . import origin as origin_mod
+from . import turnroutes
 from .modules import purchase
 from . import settings as app_settings
 from . import context as history_context
@@ -61,6 +62,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(brainroutes.router)
+app.include_router(settingsroutes.router)
+app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
 
 
 @app.middleware("http")
@@ -504,7 +507,7 @@ def ping_interval(value: Optional[int]) -> int:
 
 
 @app.get("/v1/events")
-async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, x_diablo_token: Optional[str] = Header(default=None)):
+async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, text: bool = False, x_diablo_token: Optional[str] = Header(default=None)):
     token = x_diablo_token or token
     caller = devices.authorized(token)
     if caller is None:
@@ -512,6 +515,8 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
     desk = desk_caller(caller)
     q: asyncio.Queue = asyncio.Queue()
     _subs.add(q)
+    if text:
+        events.readers.add(q)
     every = ping_interval(ping)
 
     async def gen():
@@ -537,8 +542,12 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                     yield ": ping\n\n"
         finally:
             _subs.discard(q)
+            events.readers.discard(q)
 
     return StreamingResponse(closing.cut(gen()), media_type="text/event-stream")
+
+
+app.include_router(turnroutes.router(require_token, lambda caller, value: for_desk(caller, value)))
 
 
 @app.get("/v1/health")
@@ -1183,6 +1192,7 @@ def folded_out(his, section, reply_id):
             "threads": [], "persona": (his["meta"] or {}).get("persona") or personas.DIABLO, "answered_by": reply_id}
 
 
+@liveturns.closing
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
                     section, source, edited, again, question, replied=None, on_intro=None, on_cover=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
@@ -1308,11 +1318,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
         images = images + file_images
-    where = {"kind": "turn", "section": section["id"], "source": source}
-    publish(dict(where, state="thinking"))
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona)
 
     async def on_step(label):
-        publish(dict(where, state="doing", step=label, tool=events.plain_step(label)))
+        live.step(label)
         if on_work is not None and source == "voice":
             await on_work(label)
 
@@ -1337,6 +1346,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
+                                **({"on_text": live.writer} if live.writer is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
     except Exception:
@@ -1345,23 +1355,21 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             db.delete_message(user_id)
         if answering is not None:
             questions.reopen(answering)
-        publish(dict(where, state="failed"))
         raise HTTPException(status_code=502, detail="the agent failed")
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
-        publish(dict(where, state="failed"))
         raise
     if turn.folded is not None:
         reply_id = await turn.folded.reply()
         turn.line.stored(reply_id)
-        publish(dict(where, state="done", id=reply_id))
+        live.end("done", id=reply_id)
         return folded_out(db.get_message(user_id), section, reply_id)
     if answering is not None and turn.error and not turn.text.strip():
         questions.reopen(answering)
     if again is not None and turn.error and not turn.text.strip():
-        publish(dict(where, state="failed"))
         raise HTTPException(status_code=502, detail=f"the agent failed: {turn.error[:200]}")
+    keep_cut_off(turn, live)
     reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
     intro_said = gate.said if gate is not None else ""
     said_early = list(turn.said) if early else []
@@ -1381,6 +1389,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["failed"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
+    if live.notes:
+        meta["notes"] = list(live.notes)
     if turn.threads:
         meta["threads"] = turn.threads
     if again is not None:
@@ -1397,7 +1407,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
-    publish(dict(where, state="failed" if turn.error and not turn.text.strip() else "done", id=reply_id))
+    live.end("failed" if turn.error and not turn.text.strip() else "done", id=reply_id)
     out = {
         "reply": reply,
         **cued("expressive", reply),
@@ -1432,6 +1442,17 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if answering is not None:
         out["answered"] = answering["id"]
     return out
+
+
+def keep_cut_off(turn, live):
+    """What he had written of a typed reply that was cut off: his Stop makes it the reply, and a reply that
+    broke off keeps it beside its steps."""
+    if live.writer is None or not turn.error or turn.text.strip():
+        return
+    if turn.error == "stopped":
+        turn.text = live.writer.left()
+    else:
+        live.writer.aside()
 
 
 def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona, aloud=None, before=None):
@@ -4059,7 +4080,9 @@ async def on_startup():
         questions.listeners.append(duereminders.on_question)
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
+    asyncio.create_task(threads.link_all())
     asyncio.create_task(transcripts.run())
+    asyncio.create_task(grams.run(db._reading))
     asyncio.create_task(backup.run())
     asyncio.create_task(watch.run(deliver))
     if on("t3"):
