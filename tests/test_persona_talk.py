@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, character, charter, db, mcp_server, personas, rolling, talk, threads
+from hub import brains, doors, charter, db, mcp_server, personas, rolling, talk, threads
 
 
 class Case(unittest.TestCase):
@@ -108,7 +108,7 @@ class TestBrainTurn(Case):
         self.assertEqual((reply, error), ("Of course.", ""))
         self.assertEqual(seen["persona"], "milim")
         self.assertIsNone(seen["on_say"])
-        self.assertFalse(character.spoken(seen["origin"]))
+        self.assertFalse(doors.spoken(seen["origin"]))
         self.assertIn("a message from Diablo", seen["text"])
         self.assertIn("Do not call talk_to_diablo", seen["text"])
         self.assertTrue(seen["text"].endswith("Remind him at nine?"))

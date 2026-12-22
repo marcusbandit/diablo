@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, claudeauth, claudeusage, context, cues, db, duty, events, footprint, jev, llm, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, threads, turnnotes, usage
+from . import agent, character, claudeauth, claudeusage, context, cues, db, doors, duty, events, footprint, jev, llm, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, threads, turnnotes, usage
 from . import followup, intro, learn, quick, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -1831,9 +1831,7 @@ def his_turn(origin):
 
 
 def spoken(origin):
-    from . import character
-
-    return character.spoken(origin)
+    return doors.spoken(origin)
 
 
 def wants_beat(text):

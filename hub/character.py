@@ -22,7 +22,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import owner
+from . import lockguard, owner
+from .doors import desk_spoken
 
 KEY = "persona.character"
 PREFIX = "persona."
@@ -116,8 +117,6 @@ def set_guests(present, hours=None):
 def guest_order(present, hours=None, conv="main"):
     """The guests tool. A voice at the desk may start or lengthen guest mode, never end or shorten it:
     a guest saying "they've left" must not undo it. Ending takes a typed turn, or the timeout."""
-    from . import lockguard
-
     state = lockguard.armed(conv)
     if desk_spoken(state.get("origin")) and guests():
         try:
@@ -139,17 +138,6 @@ def guest_line(origin):
 
 def protected(key):
     return str(key or "").startswith(PREFIX)
-
-
-def spoken(origin):
-    origin = str(origin or "")
-    return "spoken aloud" in origin or "voice note" in origin
-
-
-def desk_spoken(origin):
-    """Said aloud into the desk microphone, which guests can speak into. A voice note comes from his
-    own phone, so guest mode does not hold it."""
-    return "spoken aloud" in str(origin or "")
 
 
 def touches(value, tags=()):
@@ -259,8 +247,6 @@ def refused(limit=10):
 def refusal(name, conv, arguments=None, where="hub"):
     """The refusal text when guests are over, this conversation's turn came from the desk microphone, and
     the call would change his character."""
-    from . import lockguard
-
     state = lockguard.armed(conv)
     if not state.get("spoken", state.get("restricted", False)) or not guests() or not held(name, arguments):
         return None
@@ -273,8 +259,6 @@ def refusal(name, conv, arguments=None, where="hub"):
 def hook_command(conv, root=None, python=None):
     """The hook's shell line. With no guest file nobody is over, which costs one test; a typed turn
     costs one grep. Only a spoken turn while the file is there asks Python, which reads until when."""
-    from . import lockguard
-
     root = root or str(Path(__file__).resolve().parent.parent)
     python = python or sys.executable
     path, over = shlex.quote(str(lockguard.state_path(conv))), shlex.quote(str(GUESTS))

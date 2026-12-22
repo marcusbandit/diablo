@@ -1,7 +1,7 @@
 """The rules that hold by themselves, whatever the model remembers: one PreToolUse layer for them all.
 
 The charter asks for manners; these are the few things a session of the hub must not be able to forget.
-lockguard.hook_settings() puts entries() behind the lock guard in every claude session, of both voices,
+guards.hook_settings() puts entries() behind the lock guard in every claude session, of both voices,
 resumed ones too, and hub/agent.py asks refusal() for the API brains. T3 threads run outside the hub and
 are not bound by any of it.
 
@@ -17,7 +17,7 @@ when they cannot decide: a crash, a command that cannot be read or a file that c
 in a refusal that says so. The last only ever lets the call through.
 
 A plain command costs one sh that looks for a telling word (hub/rules.sh). Only a match starts Python. A further hook
-for the same layer, such as one for mail, adds its entry in lockguard.hook_settings() too.
+for the same layer, such as one for mail, adds its entry in guards.hook_settings() too.
 
 Each time a rule fires it is written to rules.jsonl beside the lock guard's log: which rule, what it did
 and the kind of thing, never the command, the text or the detail itself.

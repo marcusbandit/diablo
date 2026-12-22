@@ -10,6 +10,9 @@ import contextvars
 import re
 import time
 
+from . import devices
+from .doors import CLIENT_SOURCES
+
 LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
 
 CLIENTS = {
@@ -47,9 +50,6 @@ def _slug(value, limit=24):
 
 def _plain(value, limit=FIELD_CHARS):
     return " ".join(str(value or "").split())[:limit]
-
-
-CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
 
 
 def client_of(source, client=""):
@@ -201,8 +201,6 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
     show: the lock guard reads devices.origin_for, which never sees them. aloud says the phone reads the
     reply out by itself; it is never a sign that he spoke.
     """
-    from . import devices
-
     client = client_of(source, client)
     device = _plain(((caller or {}).get("device") or {}).get("name")) or devices.clean_host(machine)
     if client == "ears":
@@ -264,8 +262,6 @@ def with_screen(rec, screen):
     word = LOCK_WORDS.get(str(screen or "").strip().lower())
     if not word or not isinstance(rec, dict):
         return rec
-    from . import devices
-
     device = str(rec.get("device") or "").lower()
     read = devices.desk_host()
     if device and rec.get("client") != "ears" and read not in device:

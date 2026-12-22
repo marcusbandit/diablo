@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, footprint, lockguard, mailbox, mailcodes, mailtools, mcp_server, packs, parcels, personas, questions, standing
+from hub import db, footprint, guards, lockguard, mailbox, mailcodes, mailtools, mcp_server, packs, parcels, personas, questions, standing
 from hub.modules import mail
 
 ACCOUNTS = {"home": "you@example.com", "work": "work@example.org"}
@@ -368,7 +368,7 @@ class TestTheConnector(unittest.TestCase):
         pack = packs.render("mail", {})
         for name in names:
             self.assertIn(name, pack)
-        self.assertNotIn(lockguard.GMAIL, pack)
+        self.assertNotIn(guards.GMAIL, pack)
 
 
 if __name__ == "__main__":

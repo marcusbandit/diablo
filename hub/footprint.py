@@ -16,7 +16,7 @@ brain home.
     T3 tools           every one of every server, the ones T3 adds later too: he wants its whole
                        reach, so nothing here may deny one
     connectors         all but CONNECTORS_LEFT_OUT. Gmail is one: his mail goes through Himalaya
-                       (hub/mailtools.py); hub/lockguard.py refuses the connector by hook if it shows up
+                       (hub/mailtools.py); hub/guards.py refuses the connector by hook if it shows up
     skill list         names and descriptions within SKILL_LIST_CHARS; over that the CLI keeps
                        every name and drops descriptions, so it cannot grow with each learned one
     shell output       clipped to BASH_CHARS; the CLI keeps the rest in a file and says where.
@@ -33,7 +33,7 @@ import json
 import os
 from pathlib import Path
 
-from . import charter, lockguard, transcripts
+from . import charter, guards, transcripts
 
 BUILTINS = ("Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TaskStop")
 RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
@@ -55,7 +55,7 @@ def box_hooks():
 
 def session_settings(guard):
     """The --settings json: the lock guard's hooks first, then the box's own, and what not to load."""
-    settings = json.loads(lockguard.hook_settings(guard))
+    settings = json.loads(guards.hook_settings(guard))
     hooks = settings.setdefault("hooks", {})
     for event, entries in box_hooks().items():
         hooks[event] = hooks.get(event, []) + entries
