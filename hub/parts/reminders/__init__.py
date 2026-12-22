@@ -1,4 +1,5 @@
 from ...part import Loop, Part, Row, program
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -11,6 +12,7 @@ PART = Part(
     modules=("reminders",),
     tools=TOOLS,
     loops=(Loop("due reminders"), Loop("schedules", ".schedules:run")),
+    settings=SETTINGS,
     tables=".tables:TABLES",
     routes=".routes:router",
     doc="reminders/README.md",

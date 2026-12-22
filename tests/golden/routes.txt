@@ -14,6 +14,8 @@ GET /v1/activity activity_state require_token
 GET /v1/app/apk/{tag} app_apk require_token
 GET /v1/app/release app_release require_token
 GET /v1/approvals/rules list_rules require_token
+GET /v1/artifacts listing require_token
+GET /v1/artifacts/{artifact_id} one require_token
 GET /v1/brain read_brain require_token
 GET /v1/brain/choices brain_choices require_token
 GET /v1/brain/models/{interface} brain_models require_token
@@ -108,6 +110,7 @@ GET /v1/whoami whoami require_token
 GET /v1/workout/days workout_days require_token
 GET /v1/workspaces list_workspaces require_token
 GET /v1/workspaces/{ws_id}/todos list_todos require_token
+PATCH /v1/artifacts/{artifact_id} change require_token
 PATCH /v1/facts/{fact_id} edit_fact require_token
 PATCH /v1/schedules/{number} change_schedule require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
@@ -115,6 +118,9 @@ POST /api/phone phone_report open
 POST /api/phone/request phone_request open
 POST /v1/act act require_token
 POST /v1/activity activity_report require_token
+POST /v1/artifacts/take take require_token
+POST /v1/artifacts/tool tool require_token
+POST /v1/artifacts/{artifact_id}/restore restore require_token
 POST /v1/brain/reset reset_brain require_token
 POST /v1/camera/power camera_power require_token
 POST /v1/chat chat require_token
