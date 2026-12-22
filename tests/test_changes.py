@@ -138,7 +138,7 @@ class TestDelta(TwoHubs):
         found = self.asked()
         self.on(self.spare)
         self.assertEqual(healthstore.health_totals("steps", "count", 0, 100)[0]["total"], 5)
-        changes.apply(found)
+        db.take_changes(found)
         self.assertEqual(healthstore.health_totals("steps", "count", 0, 100)[0]["total"], 9)
 
     def test_the_mirror_keeps_and_searches_on_its_own_after_a_delta(self):
