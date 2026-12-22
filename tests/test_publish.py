@@ -19,9 +19,9 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient
 
 from hub import components, db, devices, duty, gate, owner, outside, questions, server, settings, streamer, toolcall
-from hub.parts.artifacts import artifacts
+from hub.parts.artifacts import artifacts, chart
 from hub.parts.connections import keyring
-from hub.parts.publish import chart, cloudflare, hosts, online, pages, scan, store, tool
+from hub.parts.publish import cloudflare, hosts, online, pages, scan, store, tool
 from hub.parts.publish.tools import TOOLS
 
 REAL_COMPONENTS = True

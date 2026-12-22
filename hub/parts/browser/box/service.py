@@ -63,6 +63,7 @@ class Desk:
             Route("/touch", self.answered(self.touch), methods=["POST"]),
             Route("/done", self.answered(self.done, page=False), methods=["POST"]),
             Route("/sign-in", self.answered(self.sign_in), methods=["POST"]),
+            Route("/buy", self.answered(self.buy), methods=["POST"]),
             Route("/vault", self.answered(self.vault, page=False)),
             Route("/vault/keep", self.answered(self.keep, page=False), methods=["POST"]),
             Route("/vault/drop", self.answered(self.drop, page=False), methods=["POST"]),
@@ -135,6 +136,9 @@ class Desk:
 
     async def sign_in(self, said):
         return await self.window.sign_in(self.who(said), said.get("site"), said.get("sites"))
+
+    async def buy(self, said):
+        return await self.window.buy(self.who(said), str(said.get("how") or "read"), str(said.get("digest") or ""))
 
     async def vault(self, said):
         return self.window.vault.told()

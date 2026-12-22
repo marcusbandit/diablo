@@ -1818,16 +1818,17 @@
   },
   {
    "name": "purchase_search",
-   "description": "Find something Alex could buy from a shop, as offers with short ids, cheapest first by the estimated total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything else he does not want this time. Offers over his per order cap are left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. It buys nothing.",
+   "description": "Find something Alex could buy from a shop, as offers with short ids, cheapest first by the estimated total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything else he does not want this time. Offers over his per order cap are left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. It buys nothing. With provider web there is no search: it tells how to buy from any other shop.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "provider": {
       "type": "string",
       "enum": [
-       "ubereats"
+       "ubereats",
+       "web"
       ],
-      "description": "the shop: ubereats (food delivered from restaurants near him). Default ubereats"
+      "description": "the shop: ubereats (food delivered from restaurants near him); web (anything from any shop on the web, through your own browser). Default ubereats"
      },
      "query": {
       "type": "string",
@@ -1860,13 +1861,20 @@
   },
   {
    "name": "purchase_quote",
-   "description": "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks Alex with an approval card showing the shop, merchant, items and total. You never ask about a purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a size; required ones he did not name get the cheapest. End your turn after it with one short line.",
+   "description": "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks Alex with an approval card showing the shop, merchant, items and total. You never ask about a purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a size; required ones he did not name get the cheapest. With provider web it takes no offer: it quotes what is in the cart on the page open in your browser, which has to be the last one before paying. End your turn after it with one short line.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "offer_id": {
       "type": "string",
       "description": "the offer id from purchase_search"
+     },
+     "provider": {
+      "type": "string",
+      "enum": [
+       "web"
+      ],
+      "description": "web, for the page open in your browser"
      },
      "options": {
       "type": "array",
@@ -1879,10 +1887,7 @@
       "type": "integer",
       "description": "how many, 1 to 5, default 1"
      }
-    },
-    "required": [
-     "offer_id"
-    ]
+    }
    }
   },
   {

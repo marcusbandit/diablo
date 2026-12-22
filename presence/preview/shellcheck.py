@@ -74,7 +74,8 @@ QUICKSHELL = {
     default property list<QtObject> parts
     signal started()
     signal exited(int code, int status)
-    function write(s) {}
+    property var wrote: []
+    function write(s) { wrote.push(s); }
     function signal(n) {}
 }""",
         "SocketServer": 'QtObject { property bool active: false; property string path: ""; property Component handler: null }',
@@ -383,6 +384,53 @@ def pictures(shell, rig):
     shell.cards([])
     shell.js("root.wordsDone = true; cards.quietMs = 700")
     shell.wait(1500)
+
+
+def artifact(shell):
+    """A web page he keeps, made and then updated, opened from the bubble: the web view gets the artifact itself."""
+    shell.js("root.setPanel({ open: false, card: null }); root.prefsKnown = true")
+    shell.cards([])
+    shell.cursor(420, 560)
+    shell.ears("speaking")
+    kept = {"kind": "artifact", "title": "Tea timer", "version": "v1", "facts": ["Web page"], "artifact": "0123456789ab", "n": 1, "type": "html"}
+    told = lambda: [json.loads(line) for line in json.loads(shell.js("JSON.stringify(webview.wrote)"))]
+    drawn = """(() => { const out = []; const walk = item => { if (item.visible === false) return; if (item.text && item.font !== undefined) out.push(item.text);
+        Array.from(item.children ?? []).forEach(walk); }; walk(%s); return JSON.stringify(out); })()"""
+    for n, line in ((1, "Your tea timer, sir."), (2, "It counts to five now, sir.")):
+        shell.cards([{"id": f"A{n}", "kind": "reply", "title": "Diablo", "persona": "diablo", "big": "", "lines": [line], "at": time.time(), "ttl": 60,
+                      "visuals": [dict(kept, version=f"v{n}", n=n)]}])
+        shell.wait(900)
+        words = json.loads(shell.js(drawn % "cards"))
+        shell.shot(f"artifact-row-{n}")
+        check("WEB PAGE" in words and f"v{n}" in words, f"version {n} is a row that says what it is", words)
+        shell.js("""(() => { const walk = item => { if (item.opened !== undefined && item.items?.length) item.opened(item.items[0], 0);
+            Array.from(item.children ?? []).forEach(walk); }; walk(cards); })()""")
+        shell.wait(1200)
+        last = told()[-1]
+        spot = json.loads(shell.js("JSON.stringify({ w: Math.round(panel.pageArea.width), h: Math.round(panel.pageArea.height), cw: panel.width, ch: panel.height, covered: panel.pageArea.covered })"))
+        check(last["page"] == "artifact:0123456789ab" and (last["w"], last["h"]) == (spot["w"], spot["h"]), f"version {n} opened: the web view gets the artifact", last)
+        check(spot["covered"] and spot["w"] > 0.9 * spot["cw"] and spot["h"] > 0.65 * spot["ch"], f"version {n} opened: the page fills the card", spot)
+        words = json.loads(shell.js(drawn % "panel"))
+        check("Tea timer" in words and not {f"v{n}", "Web page"} & set(words), f"version {n} opened: no figure stands where the page goes", words)
+    before = last["stamp"]
+    shell.js("""root.hubLine('{"artifact": "ba9876543210"}')""")
+    shell.wait(200)
+    check(told()[-1]["stamp"] == before, "a change to another artifact leaves the page alone", told()[-1])
+    shell.js("""root.hubLine('{"artifact": "0123456789ab"}')""")
+    shell.wait(200)
+    check(told()[-1]["stamp"] == before + 1, "a change to the open one draws it again", told()[-1])
+    shell.js("""root.hubLine('{"artifact": ""}')""")
+    shell.wait(200)
+    check(told()[-1]["stamp"] == before + 2, "so does the hub coming back", told()[-1])
+    shell.shot("artifact-spot")
+    shell.js("webview.running = false; webview.exited(1, 0)")
+    shell.wait(1900)
+    words = json.loads(shell.js(drawn % "panel"))
+    check(shell.js("panel.words.undrawn") in words, "with nothing to draw the page the card says so", words)
+    shell.shot("artifact-undrawn")
+    shell.js("root.setPanel({ open: false, card: null })")
+    shell.cards([])
+    shell.wait(600)
 
 
 PLACES = {
@@ -895,6 +943,7 @@ SECTIONS = {
     "docked": lambda shell, rig: docked(shell),
     "text": lambda shell, rig: text_panel(shell),
     "pictures": pictures,
+    "artifact": lambda shell, rig: artifact(shell),
     "places": lambda shell, rig: places_map(shell),
     "ageing": lambda shell, rig: ageing(shell),
 }

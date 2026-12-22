@@ -663,6 +663,11 @@ ShellRoot {
             root.hubToken = Quickshell.env("DIABLO_HUB_TOKEN") || got.hub.token || "";
             return;
         }
+        if (got.artifact !== undefined) {
+            if (got.artifact ? root.bigPage === `artifact:${got.artifact}` : root.bigPage.startsWith("artifact:"))
+                root.artifactStamp++;
+            return;
+        }
         if (got.hubload !== undefined) {
             root.hubLoad = got.hubload;
             return;
@@ -1116,12 +1121,21 @@ ShellRoot {
                 item.covered = true;
         }
 
+        // It died: it gets a rest before it is started again, and the card says so meanwhile.
+        property bool down: false
+        readonly property Timer rest: Timer {
+            interval: 10000
+            onTriggered: web.down = false
+        }
+
         function put(t: var) {
+            if (web.down)
+                return;
             let msg = { page: "" };
             if (t && t.item && t.item.width > 0) {
                 const p = t.item.mapToItem(null, 0, 0);
                 msg = { page: t.page, x: Math.round(t.x + p.x), y: Math.round(t.y + p.y), w: Math.round(t.item.width), h: Math.round(t.item.height),
-                    monitor: t.monitor };
+                    monitor: t.monitor, stamp: t.stamp ?? 0 };
             }
             const line = JSON.stringify(msg);
             if (line === web.sent && msg.page !== "")
@@ -1144,8 +1158,13 @@ ShellRoot {
         onExited: {
             web.sent = "";
             web.cover(null);
+            web.down = true;
+            web.rest.restart();
         }
     }
+
+    // Counts up when the artifact in the central card changed, so the web view fetches it again.
+    property int artifactStamp: 0
 
     WebPage {
         id: webview
@@ -1164,7 +1183,7 @@ ShellRoot {
     function bigTarget(): var {
         const spot = root.windowOpen ? root.windowSpot()
             : follow.visible && root.floating && panelGrow.xScale > 0.999 ? { x: 0, y: 0, monitor: follow.screen?.name ?? "" } : null;
-        return spot ? Object.assign({ page: root.bigPage, item: panel.pageArea }, spot) : null;
+        return spot ? Object.assign({ page: root.bigPage, item: panel.pageArea, stamp: root.bigPage.startsWith("artifact:") ? root.artifactStamp : 0 }, spot) : null;
     }
 
     // The newest card beside him with a page.

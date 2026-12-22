@@ -253,12 +253,11 @@ class TestMoney(Case):
         self.assertTrue(questions.public(questions.ask("main", BUY))["money"])
 
     def test_the_card_of_a_purchase_says_it_spends_money(self):
-        flow = parts.other("purchases", "flow") if any("flow" in part.offers for part in parts.PARTS if part.id == "purchases") else None
-        if flow is None:
-            from hub.parts.purchases.purchase import flow
-        cart = mock.Mock(total=12000, merchant="Example Lamps", eta="", lines=[], fees=[], subtotal=12000)
-        with mock.patch.object(flow, "items_text", return_value="1 lamp"), mock.patch.object(flow, "total_text", return_value="120 kr"):
-            self.assertTrue(questions.clean(flow._ask_card("pq1", mock.Mock(TITLE="Example"), cart))["money"])
+        from hub.parts.purchases.purchase import base, flow, providers
+
+        cart = base.Cart(merchant="Example Lamps", total=12000, subtotal=12000, fees=[], lines=[base.Line(title="Lamp", quantity=1, price=12000)])
+        for name in ("ubereats", "web"):
+            self.assertTrue(questions.clean(flow._ask_card("pq1", providers.get(name), cart))["money"], name)
 
 
 class TestHisWords(Case):

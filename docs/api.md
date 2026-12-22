@@ -918,6 +918,8 @@ Pages, documents, drawings, charts, tables, code, pictures and videos Diablo mad
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
+- `GET /v1/artifacts/{id}/page` is the newest version as one HTML page that stands by itself, for the desktop:
+  `{id, title, kind, version, shown, page}`. `page` is empty when there is nothing in it to show. A deleted one is a 404.
 - `PATCH /v1/artifacts/{id}` with any of `{"title", "pinned", "deleted"}` renames, pins, or marks deleted and back.
 - `POST /v1/artifacts/{id}/restore {"version", "base_version"?}` puts an old version back as a new one. With
   `base_version` it is a 409 when that is no longer the newest.
@@ -984,6 +986,8 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
 - `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
   machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
   broken file aside. All three are for paired devices only.
+- `POST /v1/purchases/page` with `{tool, arguments, conv, guard, turn, persona}` runs purchase_quote and purchase_confirm of a session for the web shop
+  (docs/purchases.md) and answers `{text}`.
 
 ## Pictures
 
