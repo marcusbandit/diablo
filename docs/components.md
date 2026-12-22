@@ -204,6 +204,8 @@ reference, `".file:name"` in the same folder:
     options that settle it with no line in the chat, and `anywhere`, whether any conversation may withdraw it.
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
+  - `happened`, `async (event)`, and `waited for`, `(kind)`: something a part tells of happened, and whether work he asked for
+    waits on that kind (hub/happened.py, `triggers` below).
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `charter end`, `()`: a line at the end of the charter that is read anew for each one.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
@@ -273,6 +275,22 @@ reference, `".file:name"` in the same folder:
   `Step("*kettle*", "the kettle", "boiling water")`, a pattern for the name, the label and what the hub is doing.
 - `grants` are its kinds of approval he may answer Always, `Grant("kettle.boil", "Boil for {name}")` with the words
   the rule shows as (hub/standing.py).
+- `triggers` are the kinds of events the part tells of, so he can have work started by one (hub/happened.py):
+
+      triggers=(Trigger("kettle.boiled", "The kettle has boiled", "Tea water is ready.",
+                        fields=(Field("cups", "Cups"),)),)
+
+  It then tells of each one as it happens, on the main hub:
+
+      await happened.tell(happened.Event("kettle.boiled", key=f"{boil_id}", title="2 cups are ready", fields={"cups": 2}))
+
+  `key` is what makes it one event: an event told twice with the same key, also after a restart, starts one run. `title`,
+  `text` and `fields` may hold what a stranger wrote, and reach the brain as data. `about` ties together events on the same
+  thing, such as a chat. A trigger whose words only he and his machines write says `own=True`. Any other names the field that
+  holds who wrote it, `who="from"`, and its events say `proven=True` when the part checked that sender. What Diablo did himself is never told, so work cannot start itself again. Before a look that costs
+  something, `happened.waited_for("kettle.boiled")` says whether anything waits on it. Both are quick: what an event starts
+  runs by itself later. tell() is awaited on the hub's own loop, so a look that runs in a thread hands its events back first. It
+  never raises, and answers False for an event that was not taken in and is worth telling again.
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 
