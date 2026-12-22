@@ -192,6 +192,8 @@ export type LiveTurn = {
   client_id?: string;
   message: number | null;
   persona: string | null;
+  /** A waiting line can be added to its reply. */
+  joins?: boolean;
   since: number;
   state: "thinking" | "doing";
   n: number;
@@ -213,6 +215,8 @@ export type QueuedLine = {
   attachments?: string[];
   edits?: number;
   reply_to?: number;
+  /** The turn whose reply could not take it in. */
+  alone?: string;
 };
 
 export type UploadedFile = {

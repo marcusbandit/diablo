@@ -234,7 +234,7 @@ export function SectionView({
               lines={[...lined, ...waiting.filter(joining).map(asQueued)]}
               queue={queue}
               editing={target?.kind === "queued" ? target.clientId : null}
-              joins={(x) => x.edits == null && live.some((t) => t.state !== "done" && !!t.id && !t.spoken && (t.persona || "diablo") === (x.persona || "diablo"))}
+              joins={(x) => x.edits == null && live.some((t) => t.state !== "done" && !!t.joins && t.id !== x.alone && (t.persona || "diablo") === (x.persona || "diablo"))}
               onEdit={(x) => {
                 if (target?.kind === "queued" && target.clientId === x.client_id) return;
                 aim({ kind: "queued", clientId: x.client_id, held: x.state === "held", message: { id: 0, role: "user", text: x.text, ts: x.created, meta: { attachments: x.attachments?.map((file) => ({ id: file })) } } });

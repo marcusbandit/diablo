@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hub import brains, busy, db, events, lineup, liveturns, personas, questions, server, settings
-from test_followup import Case
+from test_followup import Case, FakeClaude
+from test_typed_stream import ASK, Stream
 
 MASTER = {"master": True}
 
@@ -54,7 +55,7 @@ class Lane(Case):
         finally:
             live.end("done")
 
-    async def stop_turn(self, section, persona, wanted=None):
+    async def stop_turn(self, section, persona):
         self.stopped.append((section, persona))
         if self.unready:
             self.unready -= 1
@@ -242,23 +243,6 @@ class TestChange(Lane):
         asyncio.run(run())
         self.assertEqual(self.ran, ["first", "a"])
 
-    def test_a_reply_still_being_prepared_is_stopped_once_it_can_be(self):
-        self.unready = 3
-
-        async def run():
-            self.busy_with("a")
-            await self.still()
-            await lineup.send_now("a")
-            await self.until(lambda: "a" in self.gates)
-            self.assertEqual(len(self.stopped), 4)
-            await self.finish("a")
-            await asyncio.sleep(0.02)
-            self.assertEqual(len(self.stopped), 4, "the one after it is left alone")
-
-        with mock.patch.object(lineup, "STOP_AGAIN_S", 0.005):
-            asyncio.run(run())
-        self.assertEqual(self.ran, ["first", "a"])
-
     def test_stop_with_nothing_running_says_so(self):
         self.unready = 1
 
@@ -267,6 +251,96 @@ class TestChange(Lane):
             self.assertEqual(lineup._stopping, set())
 
         asyncio.run(run())
+
+    def test_a_running_line_keeps_its_lane(self):
+        """Who gets a line without a name or a subject hangs on who answered last, and that runs out."""
+        async def run():
+            with mock.patch.object(personas, "recent", return_value=personas.MILIM):
+                self.type("and the day after?")
+                await self.still()
+            self.assertEqual(personas.route("and the day after?"), personas.DIABLO)
+            self.assertEqual(lineup.listing()[0]["persona"], personas.MILIM)
+            self.type("Diablo, go on")
+            await self.still()
+            self.assertEqual(self.ran, ["and the day after?", "Diablo, go on"])
+            await self.finish(*self.ran)
+
+        asyncio.run(run())
+
+
+class TestStop(Stream):
+    """Stop, against the real brain and a fake CLI, while a turn is still being prepared."""
+
+    def setUp(self):
+        super().setUp()
+        self.held = {}
+        ask = brains._ask
+
+        async def slow(conv, text, *args, **kwargs):
+            if text in self.held:
+                await self.held[text].wait()
+            return await ask(conv, text, *args, **kwargs)
+
+        for store in (busy.running, lineup._tasks):
+            store.clear()
+            self.addCleanup(store.clear)
+        lineup._looking["soon"] = False
+        for patch in (mock.patch.object(brains, "_ask", slow), mock.patch.object(lineup, "STOP_AGAIN_S", 0.002),
+                      mock.patch.object(lineup, "run_line", server.run_queued), mock.patch.object(lineup, "stop_turn", server.stop_in),
+                      mock.patch.object(busy, "ended", [lineup.look_soon]), mock.patch.object(liveturns, "ended", [lineup.look_soon]),
+                      mock.patch.object(lineup.standby, "is_standby", return_value=False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def reply(self, client_id):
+        return db.by_client_id(client_id, "diablo")[1]
+
+    def test_it_ends_before_it_has_a_brain(self):
+        async def run():
+            self.held[ASK] = asyncio.Event()
+            with self.claude(FakeClaude(lambda lines: "It is free.", tool=False)):
+                task = asyncio.create_task(self.type(ASK))
+                await self.until(lambda: liveturns.running)
+                self.assertTrue(await lineup.stop("diablo"))
+                self.held[ASK].set()
+                await asyncio.wait_for(task, 5)
+
+        asyncio.run(run())
+        self.assertTrue(self.reply("c1")["meta"]["stopped"])
+
+    def test_a_spoken_line_after_it_is_left_alone(self):
+        async def run():
+            self.held[ASK] = asyncio.Event()
+            cli = FakeClaude(lambda lines: "It is noon.")
+            with self.claude(cli):
+                typed = asyncio.create_task(self.type(ASK))
+                await self.until(lambda: liveturns.running)
+                self.assertTrue(await lineup.stop("diablo"))
+                spoken = asyncio.create_task(self.type("What time is it?", client_id="v1", source="voice"))
+                await asyncio.wait_for(cli.working.wait(), 5)
+                self.held[ASK].set()
+                await asyncio.sleep(0.05)
+                cli.work.set()
+                await asyncio.wait_for(asyncio.gather(typed, spoken), 5)
+
+        asyncio.run(run())
+        self.assertEqual(self.reply("v1")["text"], "It is noon.")
+        self.assertTrue(self.reply("c1")["meta"]["stopped"])
+
+    def test_send_now_stops_a_line_that_has_only_just_started(self):
+        async def run():
+            self.held[ASK] = asyncio.Event()
+            with self.claude(FakeClaude(lambda lines: "It is noon.", tool=False)):
+                for text, client_id in ((ASK, "c1"), ("What time is it?", "c2")):
+                    lineup.add({"text": text, "client_id": client_id, "source": "web"}, MASTER)
+                await self.until(lambda: lineup._tasks)
+                await lineup.send_now("c2")
+                self.held[ASK].set()
+                await self.until(lambda: not lineup.listing())
+
+        asyncio.run(run())
+        self.assertTrue(self.reply("c1")["meta"]["stopped"])
+        self.assertEqual(self.reply("c2")["text"], "It is noon.")
 
 
 class TestPersona(Lane):
@@ -328,6 +402,20 @@ class TestAnswers(Lane):
         asyncio.run(run())
         self.assertIsNone(self.written["one"])
         self.assertTrue(before <= self.written["two"] <= time.time())
+
+    def test_nor_one_typed_while_the_question_was_not_in_a_reply_yet(self):
+        card = questions.ask("main", {"question": "Shall I remove the old lamp packages?", "command": "sudo pacman -Rns lampd"})
+        asked = questions.get(card["id"])
+        self.assertEqual(questions.seen_at(asked), float("inf"))
+        written = time.time()
+        time.sleep(0.01)
+        blocks = questions.claim("main", 0)
+        db.add_message("web", "assistant", questions.put("", blocks), {"section": "diablo", "objects": blocks})
+        self.assertLess(questions.stamp(asked), written)
+        self.assertGreater(questions.seen_at(questions.get(card["id"])), written)
+        found, _ = asyncio.run(server.answering_mod.match("main", "yes, do it", before=written))
+        self.assertIsNone(found)
+        self.assertEqual(questions.get(card["id"])["state"], "pending")
 
     def through_the_queue(self, asked_first):
         async def run():

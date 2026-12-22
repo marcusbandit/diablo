@@ -509,11 +509,11 @@ or the hub was away for more than 45 seconds). A line is gone once its reply is 
 `now` with it sends it at once, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
 /v1/queue/{client_id}/now` sends it now. `POST /v1/queue/{client_id}/join` adds it to the typed reply being
 written with that persona: his line then has that reply's id in `meta.answered_by`. If that reply is over before
-the line is read, the line gets a turn of its own; 409 when there is no such reply. 409 once he is at it, 404 when there is none. The standby keeps no
+the line is read, or cannot take it (the turn's id is then in `alone`), the line waits in its place again; 409 when no reply takes one. 409 once he is at it, 404 when there is none. The standby keeps no
 queue and answers 503: send the line to `POST /v1/chat` then (hub/lineup.py).
 `GET /v1/turns` answers `{"turns": [{turn, section, source, client_id, message, persona, since, state, n,
 steps: [{step, tool}], notes: [{after, text}], text}], "now"}`, the chat turns running now, oldest first.
-`message` is the id of his line, `text` what a typed reply says so far and `notes` what he wrote on the
+`message` is the id of his line, `joins` is true when a waiting line can be added to its reply, `text` what a typed reply says so far and `notes` what he wrote on the
 way to more work, each `after` that many steps. A stored reply has the same `notes` in its meta.
 `GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,

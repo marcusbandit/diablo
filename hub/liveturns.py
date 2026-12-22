@@ -163,16 +163,18 @@ class Writer:
 
 
 class Live:
-    """quiet: a line added to another reply (hub/lineup.py, join) is no turn of its own until show().
-    line: the followup.Line of a typed turn, which is how such a line finds it."""
+    """quiet: a line added to another reply (hub/lineup.py, join), which is no turn of its own.
+    line: the followup.Line of a typed turn. joins: a waiting line can be added to its reply."""
 
-    def __init__(self, section, source, client_id=None, message=None, persona=None, quiet=False, line=None):
+    def __init__(self, section, source, client_id=None, message=None, persona=None, quiet=False, line=None, joins=False):
         self.id = uuid.uuid4().hex[:12]
         self.where = {"kind": "turn", "section": section, "source": source, "turn": self.id}
         if client_id is not None:
             self.where["client_id"] = str(client_id)
         if persona is not None:
             self.where["persona"] = persona
+        if joins:
+            self.where["joins"] = True
         self.message = message
         self.since = time.time()
         self.state = "thinking"
@@ -183,15 +185,10 @@ class Live:
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
         self.line = line
-        self.quiet = True
+        self.quiet = quiet
         if opened.get() is not None:
             opened.get().append(self)
         if not quiet:
-            self.show()
-
-    def show(self):
-        if self.quiet and not self.over:
-            self.quiet = False
             running[self.id] = self
             self._tell(state="thinking")
 
@@ -204,7 +201,6 @@ class Live:
         events.publish_text({"kind": "turn_text", "section": self.where["section"], "turn": self.id, "n": self.n, **what})
 
     def step(self, label):
-        self.show()
         self.state = "doing"
         tool = events.plain_step(label)
         self.steps = (self.steps + [{"step": label, "tool": tool}])[-STEPS_KEPT:]
@@ -212,7 +208,6 @@ class Live:
 
     def write(self, text):
         """The reply reads text now. Only what changed goes out: from `at` on, it is `add`."""
-        self.show()
         if text == self.text:
             return
         same = alike(self.text, text)

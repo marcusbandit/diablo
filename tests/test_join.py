@@ -102,6 +102,7 @@ class Join(Stream):
                 self.assertEqual(no.exception.status, 409)
                 with mock.patch.object(lineup, "joinable", return_value=mock.Mock(line=self.over(), where={"persona": "diablo"})):
                     lineup.join("c2")
+                await self.waits("c2")
                 cli.work.set()
                 await self.empty()
 
@@ -109,6 +110,9 @@ class Join(Stream):
         self.assertIsNotNone(self.his("c1")[1])
         self.assertIsNotNone(self.his("c2")[1])
         self.assertEqual({event["client_id"] for event in self.seen() if event["kind"] == "turn"}, {"c1", "c2"})
+
+    async def waits(self, client_id):
+        await self.until(lambda: (lineup.get(client_id) or {}).get("state") == "waiting")
 
     def over(self):
         line = followup.Line(brains.MAIN, ASK, "diablo")
@@ -151,6 +155,30 @@ class Join(Stream):
         self.assertTrue(reply["meta"]["stopped"])
         self.assertEqual((own, more["meta"]["answered_by"]), (None, reply["id"]))
 
+    def test_stop_gives_a_question_it_answered_back_to_him(self):
+        db.listeners.append(server.questions.link)
+        self.addCleanup(db.listeners.remove, server.questions.link)
+        card = server.questions.ask("main", {"question": "Which table?", "options": [{"label": "Garden"}, {"label": "Window"}]})
+        db.add_message("web", "assistant", "Which table?", {"section": "diablo", "objects": server.questions.claim("main", 0)})
+
+        async def run():
+            cli = FakeClaude(lambda lines: "", tool=True)
+            cli.written.clear()
+            with self.claude(cli):
+                self.line("Wait with the menu until I have picked.", "c1", persona="diablo")
+                await asyncio.wait_for(cli.working.wait(), 5)
+                self.line("Garden", "c2", persona="diablo")
+                lineup.join("c2")
+                await self.fed()
+                self.assertEqual(server.questions.get(card["id"])["state"], "answered")
+                cli.work.set()
+                await self.until(lambda: any(fed.acked for session in brains._sessions.values() for fed in session.fed))
+                await server.stop_in("diablo")
+                await self.empty()
+
+        asyncio.run(run())
+        self.assertEqual(server.questions.get(card["id"])["state"], "pending")
+
     def test_a_typed_turn_is_never_among_the_spoken_lines(self):
         async def run():
             async with self.working() as cli:
@@ -184,6 +212,128 @@ class Join(Stream):
                 cli.work.set()
 
         asyncio.run(run())
+
+    def test_a_line_that_reply_cannot_take_waits_and_is_not_offered_it_again(self):
+        async def run():
+            async with self.working() as cli:
+                with mock.patch.object(followup, "same_limits", return_value=False):
+                    lineup.join("c2")
+                    await self.waits("c2")
+                turn = liveturns.snapshot()["turns"][0]
+                self.assertEqual((turn["joins"], lineup.listing()[1]["alone"]), (True, turn["turn"]))
+                self.assertEqual(len(liveturns.snapshot()["turns"]), 1)
+                self.assertIsNone(self.his("c2")[0], "it is no message yet")
+                with self.assertRaises(lineup.Problem):
+                    lineup.join("c2")
+                self.assertEqual(lineup.change("c2", text="And six?")["text"], "And six?")
+                cli.work.set()
+                await self.empty()
+
+        asyncio.run(run())
+        self.assertEqual(self.his("c2")[0]["text"], "And six?")
+        self.assertIsNotNone(self.his("c2")[1])
+
+    def test_nothing_joins_the_api_brain_or_an_answer_given_again(self):
+        async def run():
+            async with self.working() as cli:
+                with mock.patch.object(brains, "backend", return_value="api"):
+                    lineup.join("c2")
+                    await self.waits("c2")
+                cli.work.set()
+                await self.empty()
+            reply = self.his("c1")[1]
+            cli = FakeClaude(lambda lines: "Still free.")
+            with self.claude(cli):
+                task = asyncio.create_task(server.run_chat(server.ChatIn(text=ASK, regenerates=reply["id"], source="web"), MASTER))
+                await asyncio.wait_for(cli.working.wait(), 5)
+                self.line("Is it inside?", "c3")
+                self.assertNotIn("joins", liveturns.snapshot()["turns"][0])
+                with self.assertRaises(lineup.Problem):
+                    lineup.join("c3")
+                cli.work.set()
+                await asyncio.wait_for(task, 5)
+                await self.empty()
+
+        asyncio.run(run())
+
+    def test_what_he_sends_now_goes_before_a_line_the_stopped_reply_had_not_read(self):
+        asked = []
+
+        async def run():
+            async with self.working() as cli:
+                lineup.join("c2")
+                await self.fed()
+                self.line("Cancel all that.", "c3")
+                with self.claude(FakeClaude(lambda lines: asked.append(lines[0]) or "Done.", tool=False)):
+                    await lineup.send_now("c3")
+                    await self.empty()
+                cli.task.cancel()
+
+        asyncio.run(run())
+        self.assertEqual([next(text for text in ("Cancel all that.", MORE) if text in line) for line in asked], ["Cancel all that.", MORE])
+
+    def test_a_line_whose_reply_was_never_stored_stays_as_failed(self):
+        real = db.add_message
+
+        def broken(source, role, text, meta=None):
+            if role == "assistant":
+                raise OSError("the disk is full")
+            return real(source, role, text, meta)
+
+        async def run():
+            async with self.working() as cli:
+                lineup.join("c2")
+                await self.fed()
+                with mock.patch.object(db, "add_message", broken), self.assertLogs(level="ERROR"):
+                    cli.work.set()
+                    await self.until(lambda: [line["state"] for line in lineup.listing()] == ["failed", "failed"])
+
+        asyncio.run(run())
+        self.assertIsNone(self.his("c2")[0])
+
+
+class Together(Stream):
+    """Two of his messages with one reply, once it is stored."""
+
+    def setUp(self):
+        super().setUp()
+        self.first = db.add_message("web", "user", ASK, {"section": "diablo", "client_id": "c1", "attachments": [{"id": "a" * 16}]})
+        self.second = db.add_message("web", "user", MORE, {"section": "diablo", "client_id": "c2", "attachments": [{"id": "b" * 16}]})
+        self.reply = db.add_message("web", "assistant", "It is free and seats four.", {"section": "diablo", "client_id": "c1"})
+        db.set_answered_by([self.second], self.reply)
+        self.seen_files = []
+        for patch in (mock.patch.object(server.files, "get", side_effect=lambda file_id: {"id": file_id, "name": f"{file_id[0]}.txt"}),
+                      mock.patch.object(server.files, "for_turn", side_effect=lambda records, text: (self.seen_files.extend(r["id"][0] for r in records), ([], []))[1])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ask(self, **body):
+        lines = []
+
+        async def run():
+            with self.claude(FakeClaude(lambda read: lines.extend(read) or "It seats six.", tool=False)):
+                return await server.run_chat(server.ChatIn(source="web", **body), MASTER)
+
+        return asyncio.run(run()), lines[0]
+
+    def test_retry_looks_at_the_files_of_both(self):
+        _, read = self.ask(text=ASK, regenerates=self.reply)
+        self.assertIn(MORE, read)
+        self.assertEqual(self.seen_files, ["a", "b"])
+
+    def test_an_edit_of_the_second_answers_the_first_again(self):
+        out, read = self.ask(text="And does it seat six?", edits=self.second)
+        self.assertIn(ASK, read)
+        self.assertEqual(self.seen_files, ["a"])
+        self.assertEqual(db.get_message(self.first)["meta"]["answered_by"], out["id"])
+        self.assertNotIn("superseded_by", db.get_message(self.first)["meta"])
+        self.assertEqual(db.get_message(self.reply)["meta"]["superseded_by"], out["user_id"])
+        self.assertEqual(db.get_message(out["user_id"])["meta"].get("attachments"), None)
+
+    def test_an_edit_of_the_first_withdraws_both(self):
+        out, read = self.ask(text="Is the garden table free?", edits=self.first)
+        self.assertNotIn("still stands", read)
+        self.assertEqual(db.get_message(self.second)["meta"]["superseded_by"], out["user_id"])
 
 
 if __name__ == "__main__":

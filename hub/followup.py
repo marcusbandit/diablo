@@ -14,8 +14,8 @@ persona finds it (earlier). What happens then depends on how far the first one g
     said, or being said      the new turn's bracket quotes what he heard of it, up to where he cut
                              it off (heard_note), and it says only what is new.
 
-A typed turn has a Line too, but never in `lines`: only a typed line he asked to have added to that reply
-joins it (hub/lineup.py, join), and a spoken one never finds it.
+A typed turn has a Line too, but never in `lines`, so no spoken one finds it: it is how his Stop finds the
+turn it was meant for (hub/lineup.py, stop), and how a typed line he wants in that reply gets there (join).
 
 A line about something else runs beside the busy turn when Jev is sure of it, as before
 (brains.runs_beside), and gets a full answer of its own. Where Jev is wrong or unsure the notes let
@@ -54,6 +54,7 @@ class Line:
         self.session = None
         self.into = None
         self.started = False
+        self.stopped = False
         self.threads = []
         self.over = asyncio.Event()
         self.replied = asyncio.Event()

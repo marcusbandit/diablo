@@ -95,7 +95,7 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, typed=No
         if typed.into is not None:
             return brains.Turn(text="", backend="fake", folded=joins)
     if joins is not None:
-        kwargs["on_own"]()
+        raise brains.Unjoined()
     try:
         turn = await fake_turn(conv, text, on_step, typed, **kwargs)
         turn.covered = [line for line in added.get(typed, ()) if not turn.error]

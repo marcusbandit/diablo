@@ -2158,10 +2158,20 @@ def background(coro):
 _background = set()
 
 
+class Unjoined(Exception):
+    """The reply a typed line was to be added to did not take it in. started: it had read the line before it
+    broke off. alone: that reply never can take it."""
+
+    def __init__(self, started=False, alone=False):
+        super().__init__("not added to that reply")
+        self.started = started
+        self.alone = alone
+
+
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
                answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
-               typed=None, joins=None, on_own=None):
+               typed=None, joins=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2172,7 +2182,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
     unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
     typed: the followup.Line of a typed turn, which is never registered there, so no spoken line finds it.
-    joins: that of the reply he wants this typed one added to; on_own() is called when it gets its own after all."""
+    joins: that of the reply he wants this typed one added to. The line has no turn of its own then: Unjoined
+    is raised when that reply does not take it."""
+    if joins is not None and (typed is None or backend() != "claude"):
+        raise Unjoined(alone=True)
     started = time.time()
     earlier = joins if joins is not None else followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
@@ -2180,7 +2193,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if carries_on:
         earlier = went_from
         unsaid = unsaid if unsaid is None else went_unsaid
-    quiet = carries_on or bool(answers) and getattr(answers, "quiet", True)
+    quiet = carries_on or joins is not None or bool(answers) and getattr(answers, "quiet", True)
     if line is not None and (unsaid or followup.others(line)):
         # The ears say no quick line while another answer is on its way, so none is written: noted as
         # said, it would be missing from the answer.
@@ -2373,10 +2386,12 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             if handover:
                 give_back_handover(conv, handover)
             raise
-        into = mine_too.into
-        if joins is not None and joined == "stopped":
-            # He stopped that reply. A line it had read went down with it, any other still has its turn.
-            joined, into = (joined, earlier.working()) if mine_too.started else (None, None)
+        into = mine_too.into or (earlier.working() if joins is not None else None)
+        if joins is not None and (joined is None or joined == "stopped" and not mine_too.started):
+            mail_heard(mail_ids, False)
+            if handover:
+                give_back_handover(conv, handover)
+            raise Unjoined(started=mine_too.started, alone=earlier.guard is not None and not followup.same_limits(earlier.guard, guard))
         if joined:
             mail_heard(mail_ids, joined is True)
             if handover and joined is not True:
@@ -2397,8 +2412,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             just_written = followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"),
                                                 meta.get("client_id") if carries_on else None)
             unsaid = [pair for pair in unsaid if pair[1]["id"] != written] + just_written
-    if on_own is not None:
-        on_own()
     if unsaid and apart:
         notes = list(notes or []) + [followup.waiting_note(unsaid)]
     elif unsaid and on_cover is not None and (time.time() - (arrived or started) < followup.COVER_WITHIN_S or just_written):
@@ -2473,7 +2486,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 answered.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
             if notes:
                 text = "\n".join([note for note in notes if note != rules] + [text])
-            if beside:
+            if typed is not None and typed.stopped:
+                # He stopped it before there was a brain to stop.
+                turn = Turn(backend=chosen, error="stopped")
+            elif beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
                                       guard=guard, key=asking, **({"on_say": on_say} if on_say else {}),
                                       **({"on_text": on_text} if on_text is not None else {}), **mine)

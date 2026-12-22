@@ -1096,8 +1096,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     if source == "voice" and question is None:
         text = hearing.fix(text)
     if question is not None and not attached:
-        kept = [a.get("id") for a in (question["meta"] or {}).get("attachments") or [] if isinstance(a, dict)]
-        attached = [record for record in (files.get(file_id) for file_id in kept) if record is not None]
+        attached = files_of([question] + joined_lines(again, section["id"]))
     if body.client_id is not None:
         earlier, answered = db.by_client_id(body.client_id, section["id"])
         if answered is not None:
@@ -1269,20 +1268,25 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     withdrawn = []
     if edited is not None:
         # An answer given again is newer than the lines after its question, and goes only with its question.
-        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
+        withdrawn = [m for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
                      if m["id"] < user_id and not (isinstance((m["meta"] or {}).get("question"), int) and m["meta"]["question"] < edited["id"])]
+    left_alone = also_answered(withdrawn, section["id"])
+    if left_alone:
+        attached = attached + [record for record in files_of(left_alone) if record["id"] not in {each["id"] for each in attached}]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
     shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
     if back_line:
         notes = [back_line]
-    if written is not None:
+    if written is not None and joins is None:
         notes = list(notes or []) + [lineup.waited_note(written)]
     if section["id"] != sections.MAIN_ID:
         origin, shown = f"{origin}, section {section['name']}", f"{shown}, section {section['name']}"
         notes = list(notes or []) + [sections.note_for(section)]
     if edited is not None:
         notes = list(notes or []) + [edit_note(edited["text"])]
+    if left_alone:
+        notes = list(notes or []) + [left_alone_note(left_alone)]
     if again is not None:
         notes = list(notes or []) + [again_note(again["text"])]
     if left_open:
@@ -1310,8 +1314,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + file_notes
         images = images + file_images
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
-    typed = followup.Line(conv, text, persona, user_id, origin) if source != "voice" and question is None and not his_line else None
-    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=typed)
+    typed = followup.Line(conv, text, persona, user_id, origin) if source != "voice" and not his_line else None
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=typed,
+                          joins=typed is not None and question is None and brains.backend() == "claude")
 
     async def on_step(label):
         live.step(label)
@@ -1340,9 +1345,14 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
                                 **({"typed": typed} if typed is not None else {}),
-                                **({"joins": joins.line, "on_own": live.show} if joins is not None and typed is not None else {}),
+                                **({"joins": joins.line} if joins is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
+    except brains.Unjoined:
+        db.delete_message(user_id)
+        if answering is not None:
+            questions.reopen(answering)
+        raise
     except Exception:
         logger.exception("chat handler failed")
         if question is None:
@@ -1358,9 +1368,17 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         reply_id = await turn.folded.reply()
         if turn.line is not None:
             turn.line.stored(reply_id)
-        elif reply_id is not None and turn.error:
+        elif reply_id is None:
+            # That reply was never stored, so this line stays in the queue as failed.
+            db.delete_message(user_id)
+        elif turn.error:
             # The reply he stopped had read this line: Retry asks both again.
             db.set_answered_by([user_id], reply_id)
+        lost = turn.line is None and reply_id is None
+        if answering is not None and (turn.error or lost):
+            questions.reopen(answering)
+        if lost:
+            raise HTTPException(status_code=502, detail="the agent failed")
         live.end("done", id=reply_id)
         return folded_out(db.get_message(user_id), section, reply_id)
     if answering is not None and turn.error and not turn.text.strip():
@@ -1404,7 +1422,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     heard_place.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
-    db.supersede(withdrawn, user_id)
+    db.supersede([each["id"] for each in withdrawn], user_id)
+    if left_alone:
+        db.set_answered_by([each["id"] for each in left_alone], reply_id)
     live.end("failed" if turn.error and not turn.text.strip() else "done", id=reply_id)
     out = {
         "reply": reply,
@@ -2195,6 +2215,24 @@ def joined_lines(reply, section_id):
     return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") in ids]
 
 
+def also_answered(withdrawn, section_id):
+    """His earlier lines that a withdrawn reply answered beside a withdrawn one, so they stand without an answer."""
+    gone = {each["id"] for each in withdrawn}
+    shared = {(each["meta"] or {}).get("answered_by") for each in withdrawn if each["role"] == "user"}
+    found = {}
+    for reply in withdrawn:
+        if reply["role"] == "assistant" and reply["id"] in shared:
+            found.update({each["id"]: each for each in [asked_before(reply, section_id)] + joined_lines(reply, section_id)
+                          if each is not None and each["id"] not in gone})
+    return [found[each] for each in sorted(found)]
+
+
+def files_of(messages):
+    """The files his messages carried that are still there, each once."""
+    ids = dict.fromkeys(a.get("id") for each in messages for a in (each["meta"] or {}).get("attachments") or [] if isinstance(a, dict))
+    return [record for record in (files.get(file_id) for file_id in ids) if record is not None]
+
+
 def asked_before(reply, section_id):
     """The question a reply answered: the line it was sent for, else his newest message in the section
     before it, or the one before the lines that joined it."""
@@ -2219,6 +2257,12 @@ def edit_note(old):
     return (f"({owner.called()} edited an earlier message of his. It said: \"{short(old)}\". This message replaces it:"
             " treat the old one and every answer that came after it as withdrawn, and answer this version as if"
             " it had been sent then.)")
+
+
+def left_alone_note(lines):
+    told = "; ".join(f"\"{each['text']}\"" for each in lines)
+    return (f"(One of the withdrawn answers was also the answer to what {owner.called()} wrote before that message, and that still"
+            f" stands: {told}. Answer it again in this same reply. Nothing you already did for it is done again.)")
 
 
 def again_note(old):
@@ -3407,11 +3451,10 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     return {"stopped": await lineup.stop(section["id"], body.persona or None, using=stop_in)}
 
 
-async def stop_in(section_id, persona=None, wanted=None):
-    """wanted() says whether what should be stopped still runs, asked again right before it is."""
+async def stop_in(section_id, persona=None):
     conv = sections.conv_for(section_id)
     await asyncio.to_thread(questions.take_back, conv, "stop")
-    return await brains.stop(conv, persona) if wanted is None or wanted() else False
+    return await brains.stop(conv, persona)
 
 
 async def run_queued(line, caller, joins=None, written=None):
