@@ -25,14 +25,14 @@ import { useStream } from "./chat/useStream";
 import { WORDS } from "./chat/words";
 import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
-import type { Turn } from "./turns";
+import { runningIn, type Turn } from "./turns";
 
 const editTray = (room: string, message: Message) => `${room}/${message.id}`;
 
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
 export function SectionView({
   section,
-  turn,
+  turns,
   sections,
   go,
   brain,
@@ -40,7 +40,7 @@ export function SectionView({
   onOpenApprovals,
 }: {
   section: Section;
-  turn: Turn | undefined;
+  turns: Turn[];
   sections: Section[];
   go: (sectionId: string) => void;
   brain?: BrainInfo | null;
@@ -51,7 +51,8 @@ export function SectionView({
   const toast = useToast();
   const id = section.id;
   const chat = useConversation(id);
-  const { messages, old, loaded, more, older, asks, again, waiting, saying, loadOlder, refresh, retry, drop } = chat;
+  const turn = runningIn(turns, id);
+  const { messages, old, loaded, more, older, asks, again, waiting, saying, answered, loadOlder, refresh, retry, drop } = chat;
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
   const [saved] = useState(() => loadDraft(id));
@@ -63,7 +64,7 @@ export function SectionView({
   const edited = target?.kind === "edit" ? target.message : null;
   const files = useAttachments(edited ? editTray(id, edited) : id, edited ? filesIn(edited.meta).length : 0);
   const clearFiles = files.clear;
-  const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold));
+  const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turns, loaded, again], () => loadOlder(hold));
 
   useEffect(() => {
     saveDraft(id, { text: draft, target, aside: kept.current });
@@ -173,6 +174,8 @@ export function SectionView({
     const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
     return standing(messages, leaving).filter((m) => m.id !== again);
   }, [messages, waiting, again]);
+  // A finished reply gives way to the stored one the moment that is on the page.
+  const live = turns.filter((t) => t.section === id && !(t.clientId && answered.has(t.clientId)) && !(t.reply && messages.some((m) => m.id === t.reply)));
   const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
   const rows = useMemo(() => arrange(visible, old.length ? mergeMessages(old, messages) : messages, picks), [visible, old, messages, picks]);
 
@@ -195,8 +198,10 @@ export function SectionView({
                 {saying.map((s) => (
                   <SpokenRow key={s.clientId} line={s} />
                 ))}
-                {turn ? <Working turn={turn} /> : null}
-                {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
+                {live.map((t) => (
+                  <Working key={t.id} turn={t} />
+                ))}
+                {loaded && !visible.length && !waiting.length && !saying.length && !live.length ? (
                   <div className="emptystate">
                     <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
                     <h2>How may I help, sir?</h2>
