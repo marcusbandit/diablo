@@ -14,6 +14,16 @@ WHY = {
 SAID = {
     "cap": "The standing order {title} has reached {cap} runs today, so I will leave the rest until tomorrow.",
     "nothing": "There was nothing to do.",
+    "blind": "I cannot check {tool} for the standing order {title}. {why}",
+}
+LOOK = {
+    "new": "{tool}, something new, every {count} minutes",
+    "changed": "{tool}, something new or changed, every {count} minutes",
+    "no_text": "It gave an answer without any text",
+    "too_long": "It lists more than {count} things",
+    "odd": "Its answer cannot be read",
+    "error": "It answered with an error",
+    "other": "Its answer is not a list like the ones before",
 }
 MAY = {
     "grocery_add": "Add to the shopping list",
@@ -41,6 +51,8 @@ READ = {
     "meal_status": "Read your meals",
     "taste_list": "Read what you like",
     "calendar_list": "Read your calendar",
+    "calendar_agenda": "Read your calendar",
+    "calendar_find": "Read your calendar",
     "mail_recent": "Read your mail",
     "mail_search": "Read your mail",
     "mail_read": "Read your mail",
@@ -58,6 +70,7 @@ CARD = {
     "yes_change": "Change it",
     "no": "Leave it",
     "field_when": "When",
+    "field_inputs": "Inputs",
     "field_only_if": "Only if",
     "field_may": "Without asking",
     "field_cap": "At most",
