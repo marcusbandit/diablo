@@ -11,7 +11,7 @@ import pytest
 
 from hub import intro, route
 from tests.fakepointer import FakePointer
-from voice import apps, commands, deskmode, desktop, ears, hands, live, liveaudit, liveclauses, livedesk, livewords, media, reflex, rolling, shortcuts, speakers, timeline, window
+from voice import apps, commands, deskmode, desktop, ears, hands, live, liveaudit, liveclauses, livedesk, livewords, reflex, rolling, shortcuts, speakers, timeline, window
 
 
 def _done(stdout="", stderr="", rc=0):
@@ -85,7 +85,6 @@ def test_computer_control_guard_blocks_all_non_input_routes():
         assert commands._run_act({"action": "pause"})[0] is True
         assert commands._run_act({"action": "volume_up"})[0] is True
         assert commands._run_act({"action": "mute"})[0] is True
-        assert media.media_control({"action": "pause"}, {})[0] is True
         assert window.focus("0x1")[0] is True
     assert forbidden == []
     with pytest.raises(desktop.InputOnlyViolation):

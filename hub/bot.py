@@ -27,7 +27,7 @@ HELP_TEXT = (
     "Write to me, send a photo, or a voice note when transcription is set up.\n"
     "/new starts a fresh conversation\n"
     "/stop stops what I am doing\n"
-    "/brain shows or switches the brain: /brain claude, /brain opencode, /brain api, /brain claude opus high\n"
+    "/brain shows or switches the brain: /brain claude, /brain api, /brain claude opus high\n"
     "/model <name> pins one model for every message, /model auto lets me pick the model per message\n"
     "/t3 shows the T3 Code links, /t3 refresh renews them\n"
     "/pair makes a one-time code that pairs a phone or a browser, /devices lists them and revokes one\n"
@@ -47,6 +47,7 @@ EDIT_EVERY = 2.5
 POLL_DOWN_S = 300
 MODEL_ALIASES = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-1"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+RETIRED_BACKENDS = ("opencode",)
 
 COMMANDS = [
     ("new", "start a fresh conversation"),
@@ -497,6 +498,9 @@ def apply_brain(args):
         elif lower in brains.BACKENDS:
             settings.set_setting("brain.backend", lower)
             changed.append(f"brain {lower}")
+        elif lower in RETIRED_BACKENDS:
+            changed.append(f"brain {lower} is retired, nothing changed")
+            break
         elif lower in EFFORTS:
             settings.set_setting("brain.claude.effort", lower)
             changed.append(f"effort {lower}")
@@ -505,8 +509,6 @@ def apply_brain(args):
             if current == "claude":
                 settings.set_setting("brain.claude.model", MODEL_ALIASES.get(lower, word))
                 settings.set_setting("route.enabled", "off")
-            elif current == "opencode":
-                settings.set_setting("brain.opencode.model", word)
             else:
                 settings.set_setting("llm_model", word)
             changed.append(f"model {MODEL_ALIASES.get(lower, word)}")
@@ -517,9 +519,8 @@ async def _on_brain(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
     args = context.args or []
-    if args:
-        apply_brain(args)
-    await update.effective_message.reply_text(brains.describe())
+    retired = [line for line in apply_brain(args) if "retired" in line] if args else []
+    await update.effective_message.reply_text("\n".join([*retired, brains.describe()]))
 
 
 async def _on_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
