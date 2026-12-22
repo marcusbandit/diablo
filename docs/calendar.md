@@ -125,7 +125,7 @@ before it, and `news.py` makes the news out of that:
   somebody does to it after that is told. After a write without an answer they stay for half an hour.
 - What was not taken in is told again the next minute, with the same key.
 
-What these say is what somebody else wrote, so none is `proven`. `who` is the name and address of whoever created the event, empty
+What these say is what somebody else wrote, so none is `proven`. `who` is the address of whoever created the event, and the text has the name with it; it is empty
 when that is him and "not known" when the calendar does not say.
 
 The routes are in docs/api.md, "Calendars".

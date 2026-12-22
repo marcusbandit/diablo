@@ -9,7 +9,8 @@ from unittest import mock
 import httpx
 
 from hub import happened
-from hub.parts.calendar import accounts, news, store, telling
+from hub.parts.calendar import accounts, news, shape, store, telling
+from tests import test_orders
 from tests.test_calendars import BERLIN
 from tests.test_calendars_signin import MAIL, timed
 from tests.test_calendars_tools import SAM, TODAY, Tools
@@ -56,8 +57,8 @@ class TestChanges(News):
         self.add(location="Room 4", description="Bring the plan", **SAMS)
         self.assertEqual(self.read(), [("new", "", "Planning")])
         event = self.heard[0]
-        self.assertEqual((event.fields["who"], event.fields["calendar"], event.proven), ("Sam <sam@example.com>", MAIL, False))
-        for each in ("When: Monday 21 December, 10:00 to 11:00", "Where: Room 4", "With: Sam <sam@example.com>", "Bring the plan"):
+        self.assertEqual((event.fields["who"], event.fields["calendar"], event.proven), ("sam@example.com", MAIL, False))
+        for each in ("When: Monday 21 December, 10:00 to 11:00", "Where: Room 4", "Created by: Sam <sam@example.com>", "With: Sam <sam@example.com>", "Bring the plan"):
             self.assertIn(each, event.text)
         self.assertEqual(self.read(), [])
 
@@ -232,6 +233,9 @@ class TestChanges(News):
         for each, by in (({"host": host, "his": False}, "Sam <sam@example.org>"), ({"host": {"name": "", "mail": MAIL}, "his": True, "maker": host}, "Sam <sam@example.org>"),
                          ({"host": {"name": "", "mail": MAIL}, "his": True}, ""), ({"host": None, "his": True}, "not known")):
             self.assertEqual(telling.maker(each), by)
+        for each, by in (({"host": host, "his": False}, "sam@example.org"), ({"host": {"name": "", "mail": MAIL}, "his": True}, ""), ({"host": None, "his": True}, "not known"),
+                         ({"host": {"name": "sam@example.org", "mail": ""}, "his": False}, "not known")):
+            self.assertEqual(telling.address(each), by)
 
     def test_one_switched_on_again_starts_over(self):
         calendar = store.calendars()[0]
@@ -271,6 +275,26 @@ class TestSoon(News):
         with mock.patch.object(telling, "soon_out", side_effect=RuntimeError("no")):
             asyncio.run(telling.round())
         self.assertEqual([each.kind for each in self.heard], ["calendar.new"])
+
+
+class TestOrder(test_orders.Case):
+    """A standing order of his on what a calendar tells."""
+
+    def moved(self, mail):
+        start = dt.datetime(2026, 12, 21, 10, tzinfo=BERLIN)
+        was, now = (dict(shape.event(key="m", title="Planning", start=at, end=at + dt.timedelta(hours=1), host=shape.person("Sam", mail), his=False), **{"in": "Work"})
+                    for at in (start, start + dt.timedelta(hours=4)))
+        return telling.event({"change": news.MOVED, "event": now, "was": was, "at": time.time()})
+
+    def test_one_on_who_and_what_changed_starts(self):
+        self.order(kind="calendar.changed", filters={"who": "sam@example.com", "change": "moved"})
+        self.assertTrue(happened.waited_for("calendar.changed"))
+        self.assertFalse(happened.waited_for("calendar.new"))
+        self.tell(self.moved("sam@example.org"))
+        self.assertEqual(self.runs(), [])
+        self.tell(self.moved("sam@example.com"))
+        self.assertEqual([run["state"] for run in self.runs()], ["done"])
+        self.assertIn("It was: Monday 21 December, 10:00 to 11:00", self.prompts[0])
 
 
 class TestDeclared(unittest.TestCase):

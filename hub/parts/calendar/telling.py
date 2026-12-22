@@ -35,6 +35,12 @@ def maker(each):
     return UNKNOWN if not by else "" if by["mail"].lower() in his else _name(by)
 
 
+def address(each):
+    """The address of who created an event, as an order asks for it. A name is no proof of anybody, so it does not stand in."""
+    by = each["host"] if not each["his"] else each.get("maker") or each["host"]
+    return maker(each) and (by and by["mail"] or UNKNOWN)
+
+
 def _when(each):
     return shown(*times(each).values())
 
@@ -64,7 +70,7 @@ def _begins(each):
 
 def _made(kind, item, key, at, **fields):
     each = item["event"]
-    return happened.Event(kind, hashlib.sha256(repr(key).encode()).hexdigest(), each["title"], _text(item), {"who": maker(each), "calendar": each["in"], **fields}, about=each["uid"] or each["series"] or each["key"], at=at)
+    return happened.Event(kind, hashlib.sha256(repr(key).encode()).hexdigest(), each["title"], _text(item), {"who": address(each), "calendar": each["in"], **fields}, about=each["uid"] or each["series"] or each["key"], at=at)
 
 
 def event(item):
