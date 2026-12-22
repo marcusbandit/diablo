@@ -1,8 +1,8 @@
 # diablo-reminders
 
-Durable reminders for Diablo, Marcus's butler agent on diablo-pi. Diablo sets a
+Durable reminders for Diablo, the owner's butler agent on the hub box. Diablo sets a
 reminder with a tool call, and at the due time a small systemd unit sends it to
-Marcus's app in Diablo's voice, through the hub, with Telegram as the fallback
+the owner's app in Diablo's voice, through the hub, with Telegram as the fallback
 while the hub is down. The reminders live in sqlite on disk, so restarting
 diablo-hub.service, a crash or a Pi reboot loses nothing and repeats nothing.
 
@@ -27,7 +27,7 @@ diablo-reminders.service (systemd user unit, own process)
 - Store: `~/.local/state/diablo/reminders.db`, overridden by `REMIND_DB`.
 - The app: each reminder goes to the hub's `POST /v1/notify` with kind `reminder`
   and the delivery's own client id, using the hub's `hub_token` from
-  `config.toml` and `REMIND_HUB_URL`. The hub stores it in the main
+  `config.toml` and `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, from the box's local.env. The hub stores it in the main
   conversation, pings the phone, shows it as a card on the desktop and says it
   there (hub/duereminders.py, Due reminders in docs/proactive.md). A repeat of
   the same client id is stored, pinged and said once. "sent" here means the hub
@@ -153,16 +153,17 @@ completion is `_remind` in `~/.local/share/zsh/site-functions`, bash completion
 in `~/.local/share/bash-completion/completions/remind`; both complete
 subcommands, `--repeat` values and, for `cancel` and `home`, the live reminder ids.
 
-## Install on diablo-pi
+## Install on the hub box
 
 ```
-deploy/install.sh            # default host diablo-pi
+deploy/install.sh            # the hub box: DIABLO_PI, else the hub in DIABLO_FLEET
+deploy/install.sh hubbox     # or name the ssh host
 ```
 
 It copies the code to `~/.local/lib/diablo-reminders`, writes the
 `~/.local/bin/remind` wrapper and both completions, installs
-`deploy/diablo-reminders.service` as a systemd user unit (bandit has linger, so
-it starts at boot), enables and restarts it. It needs no sudo, keeps the stored
+`deploy/diablo-reminders.service` as a systemd user unit (the hub's user has linger,
+so it starts at boot), enables and restarts it. It needs no sudo, keeps the stored
 reminders, and leaves diablo-hub alone. Running it again updates in place.
 
 Logs: `journalctl --user -u diablo-reminders`.
