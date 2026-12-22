@@ -5,7 +5,7 @@ import logging
 import time
 
 from ... import deliver, loops
-from . import accounts, signing, store
+from . import accounts, signing, store, telling
 from .words import OUT
 
 logger = logging.getLogger(__name__)
@@ -45,5 +45,6 @@ async def run():
                 await deliver.deliver(OUT.format(name=name))
         except Exception:
             logger.exception("could not look at the calendars")
+        await telling.round()
         if not await loops.rest(ROUND_S):
             return

@@ -95,8 +95,11 @@ def calendars(account_id=None):
 
 
 def change_calendar(calendar_id, **fields):
+    """One he switches on is read as if for the first time, so what changed while it was off is no news."""
     named = [name for name in CALENDAR if name in fields]
     with db.write() as conn:
+        if "shown" in fields:
+            conn.execute("UPDATE calendar_calendars SET synced = NULL WHERE id = ? AND shown != ?", (calendar_id, int(fields["shown"])))
         return conn.execute(f"UPDATE calendar_calendars SET {', '.join(f'{name} = ?' for name in named)} WHERE id = ?", (*(fields[name] for name in named), calendar_id)).rowcount == 1
 
 
@@ -124,18 +127,25 @@ def keep_calendars(account_id, listed):
             conn.execute("DELETE FROM calendar_calendars WHERE id = ?", (old["id"],))
 
 
-def replace(calendar_id, found, whole=True):
-    """Puts what a calendar holds now in the place of what was known of it. whole says whether all of it could be read.
-    Only what differs is written: a standby is sent every line that changes."""
+def replace(calendar_id, found, whole=True, began=None):
+    """Puts what a calendar holds now in the place of what was known of it. whole says whether all of it could be read, began
+    when the read did, which is what says how far ahead it reached.
+    Only what differs is written: a standby is sent every line that changes. What was read before and now, for news.py: when, whether
+    it was whole both times, and the events by their keys, None when nothing differs or the calendar is gone."""
     now = {each["key"]: (each["day"], each["last"], each["start"], json.dumps(each)) for each in found}
     with db.transaction() as conn:
-        if not conn.execute("UPDATE calendar_calendars SET synced = ?, whole = ? WHERE id = ?", (time.time(), int(whole), calendar_id)).rowcount:
-            return
+        before = conn.execute("SELECT synced, whole FROM calendar_calendars WHERE id = ?", (calendar_id,)).fetchone()
+        if before is None:
+            return None
+        conn.execute("UPDATE calendar_calendars SET synced = ?, whole = ? WHERE id = ?", (began or time.time(), int(whole), calendar_id))
         had = {row["key"]: (row["day"], row["last"], row["start"], row["data"]) for row in conn.execute("SELECT key, day, last, start, data FROM calendar_events WHERE calendar = ?", (calendar_id,))}
         conn.executemany("DELETE FROM calendar_events WHERE calendar = ? AND key = ?", [(calendar_id, key) for key in had.keys() - now.keys()])
         conn.executemany("INSERT INTO calendar_events (calendar, key, day, last, start, data) VALUES (?, ?, ?, ?, ?, ?)"
                          " ON CONFLICT (calendar, key) DO UPDATE SET day = excluded.day, last = excluded.last, start = excluded.start, data = excluded.data",
                          [(calendar_id, key, *row) for key, row in now.items() if had.get(key) != row])
+    if had == now:
+        return None
+    return {"before": before["synced"], "whole": bool(whole), "was_whole": bool(before["whole"]), "had": {key: json.loads(row[3]) for key, row in had.items()}, "now": {each["key"]: each for each in found}}
 
 
 def events(first, last, shown=True):
