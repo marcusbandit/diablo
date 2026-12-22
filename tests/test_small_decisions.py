@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, db, jev, learn, mailbox, models, plainwords, practice, settings, think
+from hub import answers, db, jev, learn, mailbox, models, practice, settings, think
+from hub.parts.workout import plainwords
 from hub.jev import choose as real_choose
 
 WORD = {"id": "x", "kind": answers.MEAN, "line": "みず", "reading": "みず", "meaning": "water", "accept": ["water"]}

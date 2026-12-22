@@ -19,7 +19,7 @@ FILES = {
     "food": "modules.food modules.pizza",
     "purchases": "modules.purchase",
     "practice": "practice practice_aids practice_lines practice_scenes practice_settings practice_tones practice_words "
-                "coach tutor teaching wordtap green accent_lesson confirmwords pitch",
+                "coach tutor teaching wordtap green accent_lesson",
     "accent": "accent",
     "people": "modules.people",
     "reminders": "modules.reminders duereminders reminderfit moments",
@@ -29,7 +29,7 @@ FILES = {
     "selftest": "selftest modules.selftest",
     "spendwatch": "spendwatch",
     "autoship": "autoship",
-    "workout": "modules.workout modules.exercises plainwords",
+    "workout": "modules.workout modules.exercises",
     "meals": "modules.meals modules.goals modules.deficit modules.mealsync creatine creatinefill",
     "groceries": "modules.groceries",
     "taste": "modules.taste",

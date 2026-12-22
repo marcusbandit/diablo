@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from hub import confirmwords
+from hub.parts.practice import confirmwords
 
 CASES = json.loads((Path(__file__).resolve().parent.parent / "app" / "test" / "confirm-cases.json").read_text())
 

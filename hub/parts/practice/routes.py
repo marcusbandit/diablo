@@ -7,7 +7,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ... import coach, confirmwords, furigana, green, parts, practice, practice_settings, stt, wordtap
+from ... import coach, furigana, green, parts, practice, practice_settings, stt, wordtap
+from . import confirmwords
 
 router = APIRouter()
 

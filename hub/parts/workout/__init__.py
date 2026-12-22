@@ -39,4 +39,5 @@ PART = Part(
     used=trained,
     settings=SETTINGS,
     routes=".routes:router",
+    writable=(("POST", "/v1/resolve"),),
 )

@@ -22,7 +22,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from . import localenv, parts, pitch, settings
+from . import localenv, parts, settings
+from .parts.practice import pitch
 from .parts.practice import store
 from .lang import ja
 

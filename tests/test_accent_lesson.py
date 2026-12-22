@@ -10,7 +10,8 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import accent, accent_lesson, answers, coach, db, devices, duty, pitch, practice, practice_tones, server, settings
+from hub import accent, accent_lesson, answers, coach, db, devices, duty, practice, practice_tones, server, settings
+from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
 

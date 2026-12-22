@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_modules import HEADERS, ModuleCase
 
-from hub import plainwords, server
+from hub import server
+from hub.parts.workout import plainwords
 from hub.modules import workout
 
 

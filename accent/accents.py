@@ -1,6 +1,6 @@
 """Which accents count as right for a line, from two dictionaries beside the one the contour comes from.
 
-The contour on his screen is Open JTalk's (hub/pitch.py). Many words have two accents in use, and now and then that
+The contour on his screen is Open JTalk's (hub/parts/practice/pitch.py). Many words have two accents in use, and now and then that
 dictionary has an old one. UniDic (BSD) and the Kanjium list (CC BY-SA 4.0), put together from printed accent
 dictionaries, say which others there are. accepted() gives the accents that are right for every phrase, or None for a
 phrase whose own accent no dictionary backs: that one is never called wrong.
