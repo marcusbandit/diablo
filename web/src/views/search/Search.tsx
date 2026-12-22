@@ -8,7 +8,7 @@ import { useToast } from "../../lib/toast";
 import { fill, WORDS } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
 import { Marked } from "../../ui/Marked";
-import { roomOf } from "./history";
+import { channelsOf, roomOf } from "./history";
 
 const W = WORDS.search;
 const PAGE = 40;
@@ -17,29 +17,29 @@ const WHO = [
   { id: "diablo", name: "Diablo" },
   { id: "milim", name: "Milim" },
 ];
-const CHANNELS = [
-  { id: "", name: W.any_channel },
-  { id: "voice", name: W.channel_voice },
-  { id: "web", name: W.channel_web },
-  { id: "phone", name: W.channel_phone },
-  { id: "telegram", name: W.channel_telegram },
-  { id: "schedule", name: W.channel_schedule },
-];
 
-export function Search({ q, rooms }: { q: string; rooms: Section[] }) {
+export function Search({ route, rooms }: { route: { q: string }; rooms: Section[] }) {
   const { hub } = useHub();
   const toast = useToast();
-  const [query, setQuery] = useState(q);
+  const [query, setQuery] = useState(route.q);
   const [persona, setPersona] = useState("");
   const [channel, setChannel] = useState("");
   const [found, setFound] = useState<HistoryLine[] | null>(null);
-  const [asked, setAsked] = useState("");
+  const [failed, setFailed] = useState("");
+  const [channels, setChannels] = useState<{ id: string; name: string }[]>([]);
+  /** The search the shown lines answer: older ones may only be added to the same one. */
+  const [asked, setAsked] = useState({ term: "", persona: "", channel: "" });
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const ticket = useRef(0);
   const term = query.trim();
 
-  useEffect(() => setQuery(q), [q]);
+  // Each visit is a new route, also with the words of the last one.
+  useEffect(() => setQuery(route.q), [route]);
+
+  useEffect(() => {
+    hub.history({ limit: 1 }).then((page) => setChannels(channelsOf(page.channels)), () => {});
+  }, [hub]);
 
   const load = useCallback(
     (before?: number) => {
@@ -50,15 +50,18 @@ export function Search({ q, rooms }: { q: string; rooms: Section[] }) {
           if (mine !== ticket.current) return;
           const lines = [...page.messages].reverse();
           setFound((have) => (before && have ? [...have, ...lines] : lines));
-          setAsked(term);
+          setAsked({ term, persona, channel });
+          setFailed("");
           setMore(page.more);
           setBusy(false);
         },
         (e) => {
           if (mine !== ticket.current) return;
-          setFound((have) => have ?? []);
           setBusy(false);
-          toast(errorText(e), "fail");
+          if (before) return toast(errorText(e), "fail");
+          setFound(null);
+          setMore(false);
+          setFailed(errorText(e));
         },
       );
     },
@@ -79,7 +82,8 @@ export function Search({ q, rooms }: { q: string; rooms: Section[] }) {
     return () => clearTimeout(timer);
   }, [term, load]);
 
-  const words = wordsOf(asked);
+  const words = wordsOf(asked.term);
+  const current = asked.term === term && asked.persona === persona && asked.channel === channel;
 
   return (
     <div className="page nod-page searchpage">
@@ -100,10 +104,10 @@ export function Search({ q, rooms }: { q: string; rooms: Section[] }) {
       </div>
       <div className="filter-toolbar">
         <Tabs options={WHO} value={persona} onChange={setPersona} />
-        <Tabs options={CHANNELS} value={channel} onChange={setChannel} />
+        {channels.length > 2 ? <Tabs options={channels} value={channel} onChange={setChannel} /> : null}
       </div>
       {!term ? null : !found ? (
-        <div className="empty-card">{W.searching}</div>
+        <div className="empty-card">{(!busy && failed) || W.searching}</div>
       ) : !found.length ? (
         <div className="empty-card">
           <strong>{busy ? W.searching : W.none}</strong>
@@ -117,7 +121,7 @@ export function Search({ q, rooms }: { q: string; rooms: Section[] }) {
             </div>
           ))}
           {more ? (
-            <button type="button" className="button" disabled={busy} onClick={() => load(found[found.length - 1].id)}>
+            <button type="button" className="button" disabled={busy || !current} onClick={() => load(found[found.length - 1].id)}>
               {busy ? W.searching : W.older}
             </button>
           ) : null}

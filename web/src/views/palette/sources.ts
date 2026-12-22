@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/hub";
 import { WORDS } from "../../lib/words";
 import type { PaletteSource } from "./registry";
 import { openPanel } from "./store";
@@ -31,9 +32,21 @@ const pages: PaletteSource = {
 const actions: PaletteSource = {
   id: "actions",
   title: W.group_actions,
-  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar }) => [
+  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, toast }) => [
     ...(route.view === "section"
-      ? [{ id: "stop", title: W.act_stop, icon: "stop", words: "cancel halt", run: () => void hub.stopTurn(route.id).catch(() => {}) }]
+      ? [
+          {
+            id: "stop",
+            title: W.act_stop,
+            icon: "stop",
+            words: "cancel halt",
+            run: () =>
+              void hub.stopTurn(route.id).then(
+                (stopped) => !stopped && toast("Nothing was running here"),
+                (e) => toast(errorText(e), "fail"),
+              ),
+          },
+        ]
       : []),
     {
       id: "theme",

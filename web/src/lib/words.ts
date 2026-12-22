@@ -39,6 +39,7 @@ export const WORDS = {
     channel_telegram: "Telegram",
     channel_web: "Web",
     channel_phone: "Phone",
+    channel_fleet: "App",
     channel_schedule: "Scheduled",
     open_in: "Open in {room}",
   },

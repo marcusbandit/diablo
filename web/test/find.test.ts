@@ -4,7 +4,7 @@ import { parseRoute, routeHash } from "../src/lib/route";
 import { fill } from "../src/lib/words";
 import { matching, type PaletteEntry } from "../src/views/palette/registry";
 import { panelFor } from "../src/views/palette/shortcuts";
-import { roomOf } from "../src/views/search/history";
+import { channelsOf, roomOf } from "../src/views/search/history";
 
 const entry = (title: string, more: Partial<PaletteEntry> = {}): PaletteEntry => ({ id: title, title, run: () => {}, ...more });
 const press = (key: string, more = {}) => ({ key, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...more });
@@ -69,6 +69,10 @@ describe("search", () => {
     expect(roomOf({ section: "home", channel: "web" })).toBe("home");
     expect(roomOf({ section: "", channel: "telegram" })).toBe("diablo");
     expect(roomOf({ section: "", channel: "api" })).toBeNull();
+  });
+  test("the channels are the ones the hub holds, named or not", () => {
+    expect(channelsOf({ voice: 3, desktop: 9, "": 4, web: 0 }).map((c) => [c.id, c.name])).toEqual([["", "All channels"], ["desktop", "Desktop"], ["voice", "Voice"]]);
+    expect(channelsOf()).toHaveLength(1);
   });
   test("fills the places of a line", () => {
     expect(fill("Open in {room}, {what}", { room: "Home" })).toBe("Open in Home, {what}");
