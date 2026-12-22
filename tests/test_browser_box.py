@@ -978,12 +978,13 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         await self.window.open("main", "http://bank.example.org/ways")
         self.assertEqual(set(await self.covered(tab, "each => each.id")), {"plain", "coded", "drawn", "gone", "one", "two"})
         self.assertNotIn("ulip", json.dumps(await self.window.read(tab)).lower())
-        for address in ("closed", "low", "fixed"):
+        for address in ("closed", "low", "fixed", "loud"):
             await self.window.open("main", f"http://bank.example.org/{address}")
             await tab.page.wait_for_timeout(200)
             with self.assertRaises(window.Trouble, msg=address) as trouble:
                 await self.window.look(tab)
             self.assertEqual(trouble.exception.code, "no_picture", address)
+        self.assertEqual(await tab.page.locator("p").get_attribute("style"), "transition-duration: 2s;")
         await self.window.open("main", "http://garden.example.com/")
         self.assertEqual(await self.covered(tab, "each => each.tagName"), [])
 
