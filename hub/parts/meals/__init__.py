@@ -40,6 +40,6 @@ PART = Part(
     },
     tables=".store:TABLES",
     routes=".routes:router",
-    keys=("meals",),
+    keys=("meals", "weight"),
     topics=(Topic("food", "a meal, a recipe or what to eat", 150),),
 )

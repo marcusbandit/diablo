@@ -263,6 +263,8 @@ READS = ("get", "setting", "peek", "set_setting", "_settings_get")
 
 def settings_read(tree):
     """The keys of settings a file reads or writes, with * for what is only known when it runs."""
+    held = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign) for target in node.targets
+            if isinstance(target, ast.Name)}
     for call in ast.walk(tree):
         if not isinstance(call, ast.Call) or not call.args:
             continue
@@ -272,6 +274,7 @@ def settings_read(tree):
                 continue
         elif getattr(named, "id", "") not in READS:
             continue
+        arg = held.get(arg.id, arg) if isinstance(arg, ast.Name) else arg
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
             yield arg.value
         elif isinstance(arg, ast.JoinedStr):
@@ -444,13 +447,16 @@ class TestParts(unittest.TestCase):
                     self.assertTrue(holders & {reader, *allowed(reader)} or not holders and key in CORE_KEPT, f"{name} reads {key}")
 
     def test_what_the_brain_reads_of_a_part_names_no_tool_that_may_be_off(self):
+        texts = [(part.id, passage.text) for part in parts.PARTS if part.charter for passage in part.load(part.charter)]
         for part in parts.PARTS:
-            there = {part.id, *allowed(part.id)}
-            texts = [passage.text for passage in (part.load(part.charter) if part.charter else ())]
-            texts += [part.load(pack.text) for pack in part.packs if isinstance(pack, Pack) and pack.text]
-            for text in texts:
-                named = named_tools(charter.said(text, there.__contains__) or "")
-                self.assertEqual({tool: whose for tool, whose in named.items() if whose and whose not in there}, {}, part.id)
+            for pack in part.packs:
+                if isinstance(pack, Pack) and pack.text:
+                    beside = [other.id for other in parts.PARTS if pack.name in other.packs]
+                    texts += [(holder, part.load(pack.text)) for holder in (part.id, *beside)]
+        for holder, text in texts:
+            there = {holder, *allowed(holder)}
+            named = named_tools(charter.said(text, there.__contains__) or "")
+            self.assertEqual({tool: whose for tool, whose in named.items() if whose and whose not in there}, {}, holder)
 
     def test_a_skill_of_the_core_needs_no_part(self):
         for path in (HUB / "skills").rglob("*.md"):

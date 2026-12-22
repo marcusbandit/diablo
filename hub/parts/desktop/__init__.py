@@ -67,7 +67,7 @@ PART = Part(
         Row("checkins.meal", "speaks", "Asks about meals"),
         Row("checkins.github", "speaks", "Tells you about GitHub"),
     ),
-    keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears",
+    keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears", "screen",
           "route.desktop_threshold", "route.desktop_light_threshold"),
     replies=(Reply(".said:interviewed", 20), Reply(".said:put_off", 40), Reply(".said:offered", 60)),
 )

@@ -12,7 +12,7 @@ PART = Part(
     modules=(Module("food", ".food", order=40),),
     tools=TOOLS,
     settings=SETTINGS,
-    offers={"target": ".target:kcal"},
+    offers={"target": ".target"},
     doc="docs/meals.md",
     keys=("food",),
 )

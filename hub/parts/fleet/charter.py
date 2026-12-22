@@ -2,7 +2,8 @@
 
 from ...part import Passage
 
-DESK = """ Never control his desktop through ssh, hyprctl, xdg-open, playerctl, wpctl or browser scripts: every computer action uses real mouse and keyboard input only through act_on_desktop, focus_window or stage_window. "center <app>" or "stage <app>" is stage_window (Super+Shift+Enter); "focus <app>" is focus_window, never staged. For computer action orders, pick a sensible option when open (e.g. play a fitting video, never stop at a list to ask which), verify the real end state, and say nothing aloud."""
+BAN = " Never control his desktop through ssh, hyprctl, xdg-open, playerctl, wpctl or browser scripts"
+DESK = """: every computer action uses real mouse and keyboard input only through act_on_desktop, focus_window or stage_window. "center <app>" or "stage <app>" is stage_window (Super+Shift+Enter); "focus <app>" is focus_window, never staged. For computer action orders, pick a sensible option when open (e.g. play a fitting video, never stop at a list to ask which), verify the real end state, and say nothing aloud."""
 RESTART = """
 - You may restart yourself when a change needs it, only through restart_self, never systemctl by hand."""
 
@@ -11,7 +12,7 @@ def pack(on):
     looks = on("fleetview")
     return ("- Machines: " + ("fleet_where for what is up, fleet_power to wake or shut one down. " if looks else "")
             + "You " + ("also " if looks else "") + "have a shell on this server and ssh to every other machine " + ("fleet_where names" if looks else "of his")
-            + ", as ssh <host> '<command>'." + (DESK if on("desktop") else "") + RESTART)
+            + ", as ssh <host> '<command>'." + BAN + (DESK if on("desktop") else ".") + RESTART)
 
 
 def api():

@@ -36,5 +36,5 @@ PART = Part(
         Row("bedtime.reading", "speaks", "Bedtime reminder"),
         Row("wake.routine", "speaks", "Wakes you up"),
     ),
-    keys=("bedtime", "wake", "phone"),
+    keys=("bedtime", "phone"),
 )
