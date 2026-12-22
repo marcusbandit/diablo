@@ -1,6 +1,7 @@
 import { clock } from "../../lib/format";
 import type { Outgoing } from "../../lib/outbox";
 import { Icon } from "../../ui/Icon";
+import { SentFiles } from "../attach/Sent";
 import { WORDS } from "./words";
 
 /** A line of his that the hub has not answered yet and does not show. */
@@ -14,6 +15,7 @@ export function PendingRow({ line, onRetry, onDrop }: { line: Outgoing; onRetry:
       </span>
       <div className="msgbody">
         <div className="you">{line.text}</div>
+        <SentFiles files={line.files ?? []} />
         {failed ? (
           <div className="sendfail" role="status">
             <span title={line.error}>{WORDS.notSent}</span>
