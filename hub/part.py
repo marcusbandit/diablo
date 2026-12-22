@@ -206,7 +206,8 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *self.hooks.values()) if ref)
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *self.hooks.values(),
+                                 *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
 
     @property
     def pack_names(self):
