@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import inspect
 import json
 import random
@@ -14,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.speed import seed
-from hub import db, questions, server, threads
+from hub import db, questions, server, threads, usagedays
 
 
 class Speed(unittest.TestCase):
@@ -361,6 +362,121 @@ class TestReadConnections(Speed):
                 conn.execute("DELETE FROM settings")
         self.assertEqual(db._reading._idle, [])
         self.assertIsNone(db.get_setting("lamp"))
+
+
+class TestUsageDays(Speed):
+    """The sums kept per day add up to what one query over every call gives."""
+
+    COLUMNS = (
+        "COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost,"
+        " SUM(ok = 1 AND cost IS NULL) AS unpriced"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.dice = random.Random(916)
+        self.midnight = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+        for _ in range(600):
+            self.call(self.midnight + self.dice.uniform(-20, 0.4) * 86400)
+        for edge in (-3 * 86400, -3 * 86400 - 0.001, 0, -0.001):
+            self.call(self.midnight + edge)
+
+    def call(self, ts, conn=None):
+        dice = self.dice
+        row = (ts, dice.choice(("groq", "fish", "claude")), dice.choice(("a", "b", "", None)), "tokens", dice.randrange(9) / 2,
+               dice.randrange(50), dice.randrange(50), dice.choice((None, 0.25, 0.5)), "desk", dice.randrange(2))
+        if conn is None:
+            return db.add_usage(*row)
+        conn.execute("INSERT INTO usage_calls (ts, service, model, unit, units, tokens_in, tokens_out, cost, origin, ok)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", row)
+        conn.commit()
+
+    def asked(self, query, *args):
+        return [dict(row) for row in db._conn.execute(query, args)]
+
+    def same(self):
+        for since in (0, self.midnight - 25 * 86400, self.midnight - 3 * 86400, self.midnight - 5.3 * 86400, self.midnight, self.midnight + 9e6):
+            for until in (None, self.midnight, self.midnight - 86400 * 2.5, self.midnight + 100, self.midnight - 40 * 86400):
+                rows = self.asked(
+                    "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
+                    " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
+                    " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced,"
+                    " MAX(CASE WHEN ok = 1 AND cost IS NULL THEN ts END) AS unpriced_at"
+                    " FROM usage_calls WHERE ts >= ? AND ts < ? GROUP BY service", since, 1e12 if until is None else until)
+                self.assertEqual(db.usage_totals(since, until), {row["service"]: row for row in rows}, (since, until))
+            self.assertEqual(db.usage_days(since), self.asked(
+                f"SELECT service, date(ts, 'unixepoch', 'localtime') AS day, {self.COLUMNS}"
+                " FROM usage_calls WHERE ts >= ? GROUP BY service, day ORDER BY day, service", since))
+            self.assertEqual(db.usage_models(since), self.asked(
+                f"SELECT service, model, {self.COLUMNS}"
+                " FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC, service, model", since))
+
+    def test_they_match_the_whole_log(self):
+        self.same()
+        self.same()
+
+    def test_no_calls_at_all_is_nothing(self):
+        db.prune_usage(self.midnight + 86400)
+        self.assertEqual((db.usage_totals(0), db.usage_days(0), db.usage_models(0)), ({}, [], []))
+        self.call(self.midnight - 86400)
+        self.same()
+
+    def test_a_call_logged_late_counts_on_its_day(self):
+        self.same()
+        self.call(self.midnight - 4.5 * 86400)
+        self.same()
+        other = sqlite3.connect(self.path)
+        self.addCleanup(other.close)
+        self.call(self.midnight - 1, other)
+        self.same()
+
+    def test_pruned_calls_are_gone(self):
+        self.same()
+        db.prune_usage(self.midnight - 6.5 * 86400)
+        self.same()
+
+    def test_calls_another_process_pruned_are_gone(self):
+        self.same()
+        other = sqlite3.connect(self.path)
+        self.addCleanup(other.close)
+        other.execute("DELETE FROM usage_calls WHERE ts < ?", (self.midnight - 6.5 * 86400,))
+        other.commit()
+        self.same()
+
+    def test_a_database_put_in_place_is_read_anew(self):
+        kept = self.path + ".kept"
+        db.snapshot_to(kept)
+        with sqlite3.connect(kept) as other:
+            other.execute("UPDATE usage_calls SET units = units + 1, cost = 3")
+        other.close()
+        self.same()
+        db.swap_in(kept)
+        self.same()
+
+    def test_a_time_beyond_the_last_call_is_nothing(self):
+        for since in (time.time() + 1e6, time.time() * 1000):
+            self.assertEqual((db.usage_totals(since), db.usage_days(since), db.usage_models(since)), ({}, [], []))
+
+    def test_a_call_with_a_wrong_clock_does_not_read_every_day_between(self):
+        self.call(86400 * 3.5)
+        self.call(self.midnight + 86400 * 20000)
+        self.same()
+        asked = []
+        with db._reading() as conn:
+            conn.set_trace_callback(asked.append)
+        self.addCleanup(conn.set_trace_callback, None)
+        db.usage_totals(0)
+        self.assertLess(len(asked), 30)
+
+    def test_a_past_day_is_read_once(self):
+        db.usage_totals(0)
+        summed = []
+        real = usagedays._sums
+        usagedays._sums = lambda conn, start, end: summed.append(start) or real(conn, start, end)
+        self.addCleanup(setattr, usagedays, "_sums", real)
+        db.usage_days(self.midnight - 10 * 86400)
+        db.usage_models(0)
+        self.assertTrue(all(start >= self.midnight for start in summed), summed)
 
 
 if __name__ == "__main__":
