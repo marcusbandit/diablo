@@ -21,6 +21,7 @@ RUN, SPLIT_RUN, TAIL = 5, 7, 3
 UNITS = {"kr": "kr", "kroner": "kr", "krone": "kr", "dkk": "kr", "euro": "eur", "euros": "eur", "eur": "eur", "€": "eur", "dollar": "usd", "dollars": "usd", "usd": "usd", "$": "usd",
          "pund": "gbp", "pound": "gbp", "pounds": "gbp", "gbp": "gbp", "£": "gbp"}
 PRICE = re.compile(r"\b(koster|pris(en)?|betale[rs]?|depositum|gebyr(et)?|costs?|price|pay|fee|deposit|charge)\b", re.I)
+THANKS = re.compile(r"\b(mange )?(tusinde?|million\w*) (tak|thanks)\b|\bthanks a million\b|\ba (thousand|million) thanks\b", re.I)
 SUM = re.compile(r"\d[\d.,]*\d|\d|[^\W\d]+|[€$£]|,-")
 
 
@@ -78,6 +79,11 @@ def numbers(text, times=True):
     return found
 
 
+def digits_in(text):
+    """All the numbers in a text in a row, short ones too."""
+    return "".join(part for row in runs(text) for part in row)
+
+
 def ends_in_number(text):
     """Whether these words stop in what may be the middle of a long number."""
     row = list(runs(TIME.sub(" then ", text)))[-1]
@@ -112,7 +118,7 @@ def counts(token):
 
 def amounts(text):
     """The sums of money in a text, as (how much, of what). A sum that cannot be read is None, and one whose money is not named is of ""."""
-    tokens = SUM.findall(TIME.sub(" then ", DATE.sub(" then ", joined(text))))
+    tokens = SUM.findall(TIME.sub(" then ", DATE.sub(" then ", joined(THANKS.sub(" ", text)))))
     found, at = [], 0
     priced = bool(PRICE.search(text))
     while at < len(tokens):
