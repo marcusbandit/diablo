@@ -62,6 +62,16 @@ def note(meeting, **fields):
         conn.execute(f"UPDATE online_meetings SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?", (*fields.values(), meeting))
 
 
+def move(meeting, asked, at):
+    """Gives one that has not begun another time, or calls it off when he already sits in that meeting around then, or will."""
+    with db.transaction() as conn:
+        row = conn.execute("SELECT link FROM online_meetings WHERE id = ? AND state = ?", (meeting, COMING)).fetchone()
+        others = conn.execute("SELECT at FROM online_meetings WHERE id != ? AND link = ? AND state IN (?, ?, ?)", (meeting, row["link"], *OPEN)).fetchall() if row else []
+        if any(abs(other["at"] - at) < 3600 for other in others):
+            return conn.execute("UPDATE online_meetings SET state = ?, ended = ? WHERE id = ?", (CALLED_OFF, time.time(), meeting)).rowcount > 0
+        return conn.execute("UPDATE online_meetings SET asked = ?, at = ? WHERE id = ? AND state = ?", (json.dumps(asked, ensure_ascii=False), at, meeting, COMING)).rowcount > 0
+
+
 def call_off(meeting, now=None):
     """Takes one out that has not begun. False when it has, or when there is none."""
     with db.write() as conn:

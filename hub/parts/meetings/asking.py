@@ -4,7 +4,7 @@ import datetime as dt
 import time
 from dataclasses import asdict, dataclass
 
-from ... import owner
+from ... import happened, owner, parts, upcoming
 from ..dialogue import holding
 from ..dialogue.words import DANISH, LANGUAGES
 from . import store
@@ -13,6 +13,7 @@ from .words import BRIEF, CHAT, MAY_SAY, NOTHING, SERVICES, SHOWN
 
 TITLE_CHARS, TEXT_CHARS, NAME_CHARS = 120, 1200, 60
 PAST_S, AHEAD_S = 4 * 3600, 60 * 86400
+BEFORE_S = 60
 
 
 class Problem(ValueError):
@@ -108,6 +109,36 @@ def card(arguments):
     }
 
 
+def begins_now(where):
+    """When the event he joins for begins, now that it may have been moved. As it was when nobody can tell, None when it is gone. The others of a
+    repeat are other meetings."""
+    was, calendars = where.get("begins"), parts.hooks("calendar")
+    if not was or not calendars:
+        return was
+    day = dt.datetime.fromtimestamp(was, owner.zone()).date()
+    found = timed(calendars, day, day)
+    if any(each["starts"] == was and (its(each, where) or upcoming.bare(each["title"]) == upcoming.bare(where["event"])) for each in found):
+        return was
+    mine = [each["starts"] for each in found if its(each, where)]
+    if not mine:
+        mine = [each["starts"] for each in timed(calendars, dt.datetime.now(owner.zone()).date(), day + dt.timedelta(seconds=AHEAD_S)) if its(each, where)]
+    return min(mine, key=lambda at: abs(at - was), default=None)
+
+
+def timed(calendars, first, last):
+    return [each for hook in calendars for each in hook(first.isoformat(), last.isoformat()) if each.get("starts") is not None]
+
+
+def its(entry, where):
+    name = "one" if entry.get("repeats") else "uid"
+    return bool(where.get(name)) and str(entry.get(name) or "")[:happened.KEY_CHARS] == where[name]
+
+
+def stands(where):
+    """Whether the event he joins for still begins then."""
+    return begins_now(where) == where.get("begins")
+
+
 def reserve(arguments, where):
     """Writes down a meeting he joins. Raises Problem."""
     asked = wanted(arguments)
@@ -117,6 +148,6 @@ def reserve(arguments, where):
     try:
         return store.begin(asked.link, asked.service, asked.title, {**asked.kept(), "where": where}, asked.at)
     except store.Twice:
-        raise Problem("he already joins that one") from None
+        raise Problem("that one is joined or planned already") from None
     except store.Full:
         raise Problem("too many meetings are waiting already") from None

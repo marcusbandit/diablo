@@ -10,7 +10,12 @@ page of the web app and turns it on there.
 highest price, the task, what may be told, what may be agreed to, and the first words. His yes is bound to exactly that: another number or one more
 word is another card. What stands on the card is all the one on the line knows.
 
-A standing order cannot call. The orders part has no calls to offer, so one that needs a call holds and asks him with the card.
+A standing order calls only when his own sentence names the person and the reason (`ordered.py`). The whole call is fixed on the card of the
+order: number, task, what may be told and agreed to, the longest time and the highest price, next to the words of his it rests on. What the other one hears
+as the reason has to stand in his sentence too when both are in one language. A run says when, and nothing else, so a mail that set it off never reaches the
+call. It is only set off by somebody he named who is proven to be the one, or by his own machines (docs/orders.md). It calls once a day at most, between 8 and
+21, and not at all once the call can cost more than he said yes to. A call that comes too early, too late or while the line is taken is made by
+itself once it can, up to a day later. One that will not be made he hears about, and it does not count for the day.
 
 The tool only writes a row, with the highest price and the price a minute set aside. The loop in `calling.py` takes it, dials, talks and hangs up, one call
 at a time.

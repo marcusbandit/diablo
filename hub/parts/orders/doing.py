@@ -1,18 +1,31 @@
 """Does what a standing order does: a tool of the hub, a mail, work in a project. Each is written down before it is done, so a
 run taken up again after a restart does none of them twice."""
 
+import datetime as dt
 import hashlib
 import json
+import logging
+import time
 
-from ... import components, gate, models, parts, permissions, toolcall, tools
-from . import authority, store
-from .words import DOING, SOURCE
+from ... import components, gate, models, owner, parts, permissions, toolcall, tools
+from . import authority, store, taking
+from .words import DOING, OFF, SAID, SOURCE
 
+logger = logging.getLogger(__name__)
 TITLE_CHARS = 80
+WAIT_S = 24 * 3600
 
 
 class Undone(Exception):
     """It was not done, in words for the one who asked."""
+
+
+class Missed(Undone):
+    """A call or a meeting that will not be. `line` tells him so."""
+
+    def __init__(self, do, order, why):
+        super().__init__(why)
+        self.line = SAID["missed"][do].format(to=authority.whole_name(order, do), why=why)
 
 
 def digest(do, arguments):
@@ -98,6 +111,67 @@ def send(draft, order, event, run, yes):
     except Exception as error:
         raise Undone(str(error)) from None
     return DOING["sent"].format(to=draft["address"])
+
+
+def whole(do, order, event, run):
+    """Does one of authority.WHOLE, exactly as his yes to the order fixed it: what the run hears, and what he is told beyond it. A call that has to wait, for the
+    morning or for the line, is put by for later.py. Raises Missed when it will not be, and then it counts as never tried."""
+    try:
+        fresh = store.claim(order, run, do, event, do)
+    except Exception:
+        logger.exception("a standing order could not write down what it does")
+        raise Missed(do, order, DOING["broke"]) from None
+    if not fresh:
+        raise Undone(DOING["again"])
+    return begin(do, order, event, run)
+
+
+def begin(do, order, event, run):
+    """What whole() does once it is written down, now or when it has waited. Nothing of more than a day ago sets it off, unless he tries it by hand."""
+    part, to = authority.whole(do), authority.whole_name(order, do)
+    try:
+        allowed(do)
+        if part is None:
+            raise Undone(OFF[do])
+        if event["at"] < time.time() - WAIT_S and not store.by_hand(run):
+            raise Undone(DOING["old"])
+        if do == authority.CALL and store.did(order["id"], do, taking.midnight(), run):
+            raise Undone(DOING["today"])
+        part.start(authority.given(order, do), {"conv": room(order), "origin": "", "run": run}, event)
+    except Exception as error:
+        if not isinstance(error, (Undone, ValueError)):
+            logger.exception("a standing order could not do %s", do)
+            error = DOING["broke"]
+        at = getattr(error, "again_at", 0)
+        waits = at and at < event["at"] + WAIT_S
+        if waits and noted(store.hold, order["id"], run, "whole", {"do": do, "event": event}, at):
+            return DOING["waits"].format(why=error, time=clock(at)), SAID["waits"].format(to=to, why=error, time=clock(at))
+        noted(store.release, run, do, do)
+        raise Missed(do, order, DOING["broke"] if waits else error) from None
+    noted(store.reclaim, run, do, do)
+    return DOING[do].format(to=to), ""
+
+
+def noted(write, *what):
+    """Writes down how it went. What he is told does not hang on that. False when it could not be written."""
+    try:
+        write(*what)
+        return True
+    except Exception:
+        logger.exception("a standing order could not write down how it went")
+        return False
+
+
+def clock(at):
+    return f"{dt.datetime.fromtimestamp(at, owner.zone()):%A at %H:%M}"
+
+
+def what_came(do, order, run):
+    """What he is told of one of authority.WHOLE that this run began before the hub restarted. It is not tried again."""
+    part, to = authority.doer(do), authority.whole_name(order, do)
+    for each in store.held("run = ? AND what = 'whole' AND state = 'held'", (run,)):
+        return SAID["waits"].format(to=to, why=DOING["waited"], time=clock(each["at"]))
+    return "" if part is not None and part.began(run) else SAID["unsure"][do].format(to=to)
 
 
 def start(project, title, order, event, run, yes):

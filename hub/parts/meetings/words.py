@@ -32,6 +32,7 @@ WHY_NOT = {
     "key": "{box} no longer knows this hub, so meetings have to be set up again.",
     "head": "I had no voice or no head for it, so I did not join.",
     "late": "I was too late for it.",
+    "gone": "It is no longer in your calendar at that time.",
     "crashed": "The meeting page broke down.",
     "early": "The meeting was over before anybody else was there.",
 }

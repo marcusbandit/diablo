@@ -154,9 +154,19 @@ def asked_for(now=None):
 def his_language():
     """English, or Danish when his last line was Danish."""
     said = next((str(row.get("text") or "") for row in reversed(db.messages_since(time.time() - ASKED_S, 60)) if row.get("role") == "user"), "")
-    spoken = WORDS.findall(said.lower())
+    return "Danish" if home(said) == "da" else "English"
+
+
+def home(text):
+    """Whether a line is English or Danish, as en or da. English when it could be both."""
+    return leans(text) or "en"
+
+
+def leans(text):
+    """The language the small words of a line are in, or "" when they do not tell."""
+    spoken = WORDS.findall(str(text).lower())
     english, danish = (sum(word in HOME[name] for word in spoken) for name in ("en", "da"))
-    return "Danish" if danish > english else "English"
+    return "da" if danish > english else "en" if english > danish else ""
 
 
 async def rewrite(text, language):

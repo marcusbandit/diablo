@@ -66,9 +66,9 @@ def changed():
     events.publish({"kind": "calls"})
 
 
-def start(arguments, where):
+def start(arguments, where, minutes=None):
     """Has a call made that he said yes to. Raises Problem while nothing was done."""
-    call = asking.reserve(arguments, where)
+    call = asking.reserve(arguments, where, minutes)
     changed()
     wake()
     return call

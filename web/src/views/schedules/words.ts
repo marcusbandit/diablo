@@ -100,6 +100,8 @@ export const WORDS = {
     work: "Start work",
     work_in: "Start work in",
     work_same: "The project it is about",
+    call: "Call {name}",
+    join: "Join {name}",
     cap: "Max runs a day",
     today: "{count} of {cap} runs today",
     try: "Run on {what}",

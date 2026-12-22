@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from ... import brains, components, devices, owner, questions
-from . import authority, cards, doing, quiet, store
+from . import authority, cards, doing, quiet, store, taking
 from .words import TOLD
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ class Run:
     steps: list = field(default_factory=list)
     acted: bool = False
     calls: int = 0
+    lines: dict = field(default_factory=dict)
     one: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -72,8 +73,14 @@ def outward_specs():
     return found
 
 
+def whole_specs(order):
+    """What his yes fixed down to the last word. There is nothing to fill in."""
+    return [{"name": each["do"], "description": TOLD[each["do"]].format(to=each["to"]), "inputSchema": {"type": "object", "properties": {}}}
+            for each in order["may"] if each["do"] in authority.WHOLE and authority.whole(each["do"])]
+
+
 def listed(run):
-    return [doing.spec(name) for name in [*authority.reads(run.order), *authority.there(authority.ACTS)]] + outward_specs()
+    return [doing.spec(name) for name in [*authority.reads(run.order), *authority.there(authority.ACTS)]] + outward_specs() + whole_specs(run.order)
 
 
 def use(run, name, arguments):
@@ -95,6 +102,8 @@ def use(run, name, arguments):
             said = mailed(run, arguments)
         elif name == authority.START and components.on("t3"):
             said = started(run, arguments)
+        elif authority.given(run.order, name):
+            said = wholly(run, name)
         else:
             return TOLD["no_tool"]
     except doing.Undone as error:
@@ -122,6 +131,8 @@ def mailed(run, arguments):
         return held(run, authority.SEND, draft)
     if authority.SEND in store.made_by(run.id):
         return TOLD["one"]
+    if spent(run, authority.SEND):
+        return TOLD["today"]
     run.acted = True
     return doing.send(draft, run.order, run.event, run.id, f"{run.id}-mail")
 
@@ -134,8 +145,28 @@ def started(run, arguments):
         return held(run, authority.START, {"project": project, "title": title or run.order["title"]})
     if authority.START in store.made_by(run.id):
         return TOLD["one"]
+    if spent(run, authority.START):
+        return TOLD["today"]
     run.acted = True
     return doing.start(project, title, run.order, run.event, run.id, f"{run.id}-work")
+
+
+def spent(run, do):
+    """Whether an order that may call did this today. Its card says once a day, and that holds for all that others see, while its runs are only ended by a call."""
+    return not run.manual and authority.given(run.order, authority.CALL) is not None and store.did(run.order["id"], do, taking.midnight(), run.id)
+
+
+def wholly(run, do):
+    """One of authority.WHOLE. What did not come of it he hears from the hub itself, whatever the run makes of it."""
+    before, run.acted = run.acted, True
+    try:
+        if not authority.may_whole(run.order, run.event, do):
+            raise doing.Missed(do, run.order, TOLD["stranger"])
+        said, run.lines[do] = doing.whole(do, run.order, run.event, run.id)
+        return said
+    except doing.Missed as missed:
+        run.acted, run.lines[do] = before, missed.line
+        return TOLD["missed"].format(why=missed)
 
 
 def held(run, do, arguments):

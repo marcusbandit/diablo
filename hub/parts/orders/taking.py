@@ -3,7 +3,8 @@
 Each order takes an event once, by its key, across a restart too. It leaves out what any order made itself, and what comes
 back within COOL_S on something it already acted on where others see it, such as a machine's answer to its mail or the next
 failed build of the work it started. It runs at most `cap` times a day, and one with a condition looks at no more than
-LOOKS_MOST things a day.
+LOOKS_MOST things a day. A run in which nothing came of a meeting does not count, and one that may call runs until it has called. There are
+TRIES_MOST runs a day of these.
 """
 
 import datetime as dt
@@ -21,6 +22,7 @@ from .words import SAID, WHY
 KIND = "order"
 COOL_S = 6 * 3600
 LOOKS_MOST = 200
+TRIES_MOST = 10
 
 
 def waited_for(kind):
@@ -60,9 +62,9 @@ def take(order, event):
         return left(order, event, client_id, why)
     if order["only_if"]:
         if store.seen_since(order["id"], midnight()) + len(started(order)) >= LOOKS_MOST:
-            return over(order, event, client_id, LOOKS_MOST)
-    elif today(order) >= order["cap"]:
-        return over(order, event, client_id, order["cap"])
+            return over(order, event, client_id, ("cap", LOOKS_MOST))
+    elif full(order):
+        return over(order, event, client_id, full(order))
     return start(order, event, client_id)
 
 
@@ -82,10 +84,11 @@ def left(order, event, client_id, why):
     return False
 
 
-def over(order, event, client_id, most):
+def over(order, event, client_id, limit):
     """The day's runs are used up, also for a run that stands there and only now turned out to fit. He hears it once a day, and
-    only the first one left out stands in the history."""
-    why, stands = WHY["cap"].format(cap=most), schedules.get_run(client_id)
+    only the first one left out stands in the history. `limit` is what full() found."""
+    kind, most = limit
+    why, stands = WHY[kind].format(cap=most), schedules.get_run(client_id)
     if schedules._runs("schedule = ? AND state = 'did_not_run' AND error = ? AND due >= ?", (-order["id"], why, midnight())):
         if not event.get("once"):
             store.see(order["id"], print_of(event))
@@ -96,7 +99,7 @@ def over(order, event, client_id, most):
         schedules._set_run(client_id, state="did_not_run", error=why, finished=time.time())
     else:
         left(order, event, client_id, why)
-    deliver.store(SAID["cap"].format(title=order["title"], cap=most), KIND, meta={"schedule": {"id": -order["id"], "title": order["title"]}})
+    deliver.store(SAID[kind].format(title=order["title"], cap=most), KIND, meta={"schedule": {"id": -order["id"], "title": order["title"]}})
     return False
 
 
@@ -109,14 +112,38 @@ def started(order):
 
 
 def begun(order, but=""):
-    """How many runs of today got to work, another one left out. running.turn() marks each with the condition it met."""
-    return len([run for run in started(order) if "met" in run["options"] and run["client_id"] != but])
+    """The runs of today that got to work, another one left out. running.turn() marks each with the condition it met."""
+    return [run for run in started(order) if "met" in run["options"] and run["client_id"] != but]
+
+
+def sure(order):
+    """The runs of today that are sure to get to work, since there is no condition to meet."""
+    return [] if order["only_if"] else [run for run in started(order) if "met" not in run["options"] and run["state"] in schedules.LIVE]
+
+
+def full(order, but=""):
+    """What of the day is used up, as (the word for it, the limit), or None. For a run that is about to begin only the ones before it count (`but`)."""
+    if authority.given(order, authority.CALL):
+        if called(order, but):
+            return "called", 1
+    elif counted(order, but) >= order["cap"]:
+        return "cap", order["cap"]
+    most = max(TRIES_MOST, order["cap"])
+    return ("cap", most) if (authority.fixes(order) and len(begun(order, but)) + (0 if but else len(sure(order))) >= most) else None
+
+
+def called(order, but=""):
+    """Whether this order made its call of the day, or has one waiting."""
+    return store.did(order["id"], authority.CALL, midnight(), but, waits=True)
+
+
+def counted(order, but=""):
+    return len([run for run in begun(order, but) if not run["options"].get("vain")]) + (0 if but else len(sure(order)))
 
 
 def today(order):
-    """How many runs of today count: those that got to work, and those sure to when there is no condition to meet."""
-    sure = [] if order["only_if"] else [run for run in started(order) if "met" not in run["options"] and run["state"] in schedules.LIVE]
-    return begun(order) + len(sure)
+    """How many runs of today count, or for an order that may call its calls."""
+    return int(called(order)) if authority.given(order, authority.CALL) else counted(order)
 
 
 def acted(order, event, but=""):

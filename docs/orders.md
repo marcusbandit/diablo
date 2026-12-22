@@ -77,6 +77,13 @@ worth nothing once it ends. For each call the gateway decides (`authority.py`):
   event and what `may` names, which its card then says, so nothing else of his can end up in an answer to a stranger.
 - **Things of his own hub**, such as the shopping list, a reminder or the lights, are done when `may` names them.
   An order that sends something out does not hear what such a tool answered.
+- **A phone call and a seat in an online meeting** are fixed down to the last word on the card of the order, and his own sentence has to name
+  the person and the reason, or the meeting. A run has nothing to fill in, so what set it off never gets into them (docs/calls.md, docs/meetings.md).
+  What sets one off has to be an event nobody else can write, or a filter says whose word counts and that sender is proven. An event in his calendar
+  proves nothing about who made it, so only one he made himself sets off a call, and never a change, since nothing says who made that. An order that could never pass this is refused when it is made. What did not
+  come of a call or a meeting the hub tells him itself in the conversation, whatever the run says and wherever its answers go. When the hub restarted between writing a call down and
+  making it, he hears that nobody can tell, and it is not tried again. Something of more than a day ago sets off neither, unless he tries the order by hand.
+  Any edit but the name, the model or where the answer goes drops the call that waits and the seat that was taken, and he is told.
 - **What others see**, a mail or work in a project, goes only to whom `may` names, once in each run. `sender` is the address
   the mail came from, and only when the mail's sender was checked and the answer goes to that very address. Work starts only for
   an event nobody else can write, or when a filter says whose word counts and that sender is proven. The thread is given his
@@ -100,7 +107,8 @@ that counts as his can say yes, change it or let it run again: the hub's own tok
   told what is done already. A run that did anything is not tried again after an outage.
 - **In a circle.** An order leaves out the thread an order started and the mail an order sent. Something on the same thing it
   acted on in the last six hours, or whose work is still going, is left with a line in the history.
-- **Without end.** After `cap` runs the rest of the day is left, and he is told once. An order with a condition looks at no more than
+- **Without end.** After `cap` runs the rest of the day is left, and he is told once. An order that may call has one call a day instead: a run in which
+  nobody was called uses up nothing, a call that waits counts, and there are at most ten runs. Its mail and its work go out once a day too. An order with a condition looks at no more than
   200 things a day.
 - **At night.** A card and a ring of the phone wait until his quiet hours are over (`mail.quiet_hours`, else `proactive.night`). The
   line in the conversation makes no sound.

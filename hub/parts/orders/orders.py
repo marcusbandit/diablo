@@ -4,13 +4,13 @@ his apps and for chat."""
 import time
 import uuid
 
-from ... import components, happened, questions
+from ... import components, deliver, happened, questions
 from ..reminders import schedules
 from ..reminders.schedules import Problem
-from . import authority, hooks, polling, store, taking
-from .words import READ, WHY
+from . import authority, doing, hooks, polling, store, taking
+from .words import READ, SAID, WHY
 
-CAP, CAP_MOST = 10, 100
+CAP, CAP_MOST, CALLS_MOST = 10, 100, 1
 TITLE_CHARS, TEXT_CHARS, IF_CHARS, FILTER_CHARS = 80, 2000, 300, 200
 OPTIONS = ("model", "effort", "lands", "notify")
 WHAT_RUNS = ("text", "kind", "filters", "only_if", "look", "may", "cap")
@@ -43,15 +43,22 @@ def draft(given, old=None):
     if not 1 <= cap <= CAP_MOST:
         raise Problem(400, f"cap is from 1 to {CAP_MOST} runs a day")
     try:
-        may = authority.clean(whole.get("may"), trigger)
+        may = authority.clean(whole.get("may"), trigger, text, old)
     except authority.Unfit as error:
         raise Problem(400, str(error)) from None
+    if any(each["do"] == authority.CALL for each in may):
+        cap = min(cap, CALLS_MOST)
+    narrowed = filters(whole.get("filters"), trigger)
+    new = old is None or any(old[name] != value for name, value in (("kind", trigger.kind), ("filters", narrowed), ("may", may)))
+    never = new and authority.hopeless(may, trigger, narrowed, lambda: trigger.kind != hooks.KIND or hooks.vouched(narrowed["hook"]))
+    if never:
+        raise Problem(400, never)
     options = schedules.options_of({**((old or {}).get("options") or {}), **schedules._checked({name: given.get(name) for name in OPTIONS})})
     if trigger.kind == hooks.KIND:
         hooks.known((whole.get("filters") or {}).get("hook"), ((old or {}).get("filters") or {}).get("hook"))
     look = polling.clean(given.get("look"), (old or {}).get("look")) if trigger.kind == polling.KIND else {}
     title = one_line(whole.get("title"), TITLE_CHARS, "the name") or schedules.title_of({}, text)
-    return {"title": title, "text": schedules._plain(text), "kind": trigger.kind, "filters": filters(whole.get("filters"), trigger),
+    return {"title": title, "text": schedules._plain(text), "kind": trigger.kind, "filters": narrowed,
             "only_if": one_line(whole.get("only_if"), IF_CHARS, "the condition"), "look": look, "may": may, "cap": cap,
             "options": {name: options[name] for name in OPTIONS}}
 
@@ -109,8 +116,14 @@ def edit(number, **given):
     changed = store.change(number, **new, **({} if stands else {"newest": None}))
     if old["look"] != changed["look"]:
         store.keep_look(number, next=0)
-    if any(old[name] != changed[name] for name in WHAT_A_CARD_SAYS):
+    other = any(old[name] != changed[name] for name in WHAT_A_CARD_SAYS)
+    if other:
         let_go("order_id = ? AND what = 'step' AND state IN ('held', 'asked')", number)
+    dos = [do for do in authority.WHOLE if other or authority.given(old, do) != authority.given(changed, do)]
+    if dos:
+        waited = let_go("order_id = ? AND what = 'whole' AND state = 'held'", number)
+        for do in {each["data"]["do"] for each in waited} | set(authority.taken_out(old, dos, doing.room(old))):
+            deliver.store(SAID["dropped"][do].format(to=authority.whole_name(old, do), title=changed["title"]), taking.KIND, meta={"schedule": {"id": -number, "title": changed["title"]}})
     schedules.changed()
     return public(changed)
 
@@ -134,6 +147,7 @@ def act(number, verb):
         for run in schedules._runs("schedule = ? AND state IN ('waiting', 'retry')", (-number,)):
             schedules._move(run["client_id"], ("waiting", "retry"), state="did_not_run", error=why, finished=time.time(), next_try=None)
         let_go("order_id = ? AND state IN ('held', 'asked')", number)
+        authority.taken_out(order, authority.WHOLE, doing.room(order))
         if verb == "delete":
             store.remove(number)
     schedules.changed()
@@ -141,10 +155,14 @@ def act(number, verb):
 
 
 def let_go(where, number):
-    """Drops what an order has put by for later, with the cards that are up."""
-    for each in store.held(where, (number,)):
-        if store.move(each["id"], each["state"], "dropped") and each["question"]:
+    """Drops what an order has put by for later, with the cards that are up. A call that waited was never made. Gives what it dropped."""
+    gone = [each for each in store.held(where, (number,)) if store.move(each["id"], each["state"], "dropped")]
+    for each in gone:
+        if each["question"]:
             questions.cancel(question_id=each["question"])
+        if each["what"] == "whole":
+            store.release(each["run"], each["data"]["do"], each["data"]["do"])
+    return gone
 
 
 def try_it(number):
@@ -153,7 +171,7 @@ def try_it(number):
     order = the(number)
     if not order["newest"] or not taking.fits(order, order["newest"]):
         raise Problem(409, WHY["nothing"])
-    taking.start(order, order["newest"], f"order-{number}-try-{uuid.uuid4().hex[:12]}", manual=True)
+    taking.start(order, order["newest"], f"order-{number}{store.TRY}{uuid.uuid4().hex[:12]}", manual=True)
     return public(the(number))
 
 

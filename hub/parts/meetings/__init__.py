@@ -23,6 +23,7 @@ PART = Part(
     setup=("/v1/meetings", "/v1/meetings/setup"),
     kept=("/v1/meetings/leave", "/v1/meetings/coming/{meeting}"),
     his=("meetings.*",),
+    offers={"ordered": ".ordered"},
     hooks={"restart reasons": ".sitting:restart_reasons", "setting changed": ".sitting:setting"},
     loops=(Loop("online meetings", ".sitting:keep", unfinished=".sitting:unfinished"), Loop("the seat in meetings", ".setup:keep")),
     packs=(
