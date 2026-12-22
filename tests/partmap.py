@@ -10,7 +10,7 @@ FILES = {
     "hue": "hue modules.lights",
     "mail": "mailbox mailnews mailack mailtools modules.mail",
     "peer": "modules.jorbis",
-    "mailcodes": "mailcode mailcodes",
+    "mailcodes": "mailcodes",
     "parcels": "parcels modules.parcels",
     "standby": "standby",
     "camera": "camera",

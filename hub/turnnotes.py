@@ -15,8 +15,9 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, kw_only=True)
 class Asked:
-    """The turn a note is for. his: he wrote or said the line himself, and no guest did. aloud: it is
-    answered by voice. machine: the hub wrote it."""
+    """The turn a note is for. his: the line is no work of the hub's or of a schedule. guest: guests are
+    over and may be the ones talking or listening, so a note says nothing private. aloud: it is answered
+    by voice. machine: the hub wrote it."""
 
     conv: str = "main"
     text: str = ""

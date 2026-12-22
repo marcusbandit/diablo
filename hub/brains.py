@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, claudeauth, claudeusage, context, cues, db, events, footprint, jev, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, threads, turnnotes, usage, llm
+from . import agent, character, claudeauth, claudeusage, context, cues, db, duty, events, footprint, jev, llm, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, threads, turnnotes, usage
 from . import followup, intro, learn, quick, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -373,7 +373,7 @@ def collect_shown(turn, tool, arguments):
 
 
 def shown_in_turn(conv, since, turn):
-    """What the tools of the turn showed him, such as photos, each handed to one turn only."""
+    """What the tools of the turn showed him, such as photos and artifacts, each handed to one turn only."""
     return [shown for hook in parts.hooks("shown in turn") for shown in hook(conv, since, turn)]
 
 
@@ -1218,7 +1218,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
     try:
         asked = questions.claim(conv, time.time() + 60, asking)
         reply = questions.put(reply, asked)
-        asked = asked + shown_in_turn(conv, started, asking)
+        asked = asked + shown_in_turn(conv, time.time() + 60, asking)
         await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
