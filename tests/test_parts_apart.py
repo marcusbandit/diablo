@@ -17,7 +17,7 @@ from hub.parts.desktop import checkins, ownwords, proactive, t3ask, waiting
 from hub import db, deskbox, needs, parts
 from hub.parts.t3 import watch
 from hub.parts.meals import creatinefill
-from hub.parts.reminders import duereminders, reminderfit
+from hub.parts.reminders import duereminders, ledger, reminderfit
 from hub.parts.fleetview import fleetview
 from hub.parts.selftest import selftest
 from hub.parts.meals import deficit, goals, mealdays, meals, mealsync
@@ -34,7 +34,7 @@ class ApartTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
         db.init(str(root / "diablo.db"))
-        for module in (bedtime, checkins, duereminders, proactive, waiting, wakeup):
+        for module in (bedtime, checkins, ledger, proactive, waiting, wakeup):
             patch = mock.patch.object(module, "STATE", root / f"{module.__name__}.json")
             patch.start()
             self.addCleanup(patch.stop)

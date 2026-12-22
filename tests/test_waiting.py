@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from hub import deskbox, answering, brains, db, devices, duty, events, needs, personas, questions, server, settings, tasks
 from hub.parts.desktop import checkins, choices, deskcards, interview, proactive, waiting
 from hub.parts.t3 import t3settle
-from hub.parts.reminders import duereminders
+from hub.parts.reminders import duereminders, ledger
 from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         patches = [
             mock.patch.object(events, "publish", self.events.append),
             mock.patch.object(proactive, "STATE", Path(self.tmp.name) / "proactive.json"),
-            mock.patch.object(duereminders, "STATE", Path(self.tmp.name) / "due.json"),
+            mock.patch.object(ledger, "STATE", Path(self.tmp.name) / "due.json"),
             mock.patch.object(deskbox, "call", side_effect=self.desk),
             mock.patch.object(interview, "asking", return_value=None),
             mock.patch.object(choices, "show", side_effect=lambda q, *a: self.drawn.append(q["id"])),
