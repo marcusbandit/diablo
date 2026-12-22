@@ -1,17 +1,22 @@
 """The routes of the Browser page (docs/api.md, Browser). The key of the browser is in no answer."""
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, StrictBool
+import contextlib
 
-from ... import devices, settings
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, StrictBool
+
+from ... import closing, devices, events, settings
 from ...web import for_desk, require_token
 from ..connections.gateway import Turn
-from . import acting, link, opening, setup, store
+from . import acting, handing, link, opening, setup, store
 from .link import Problem
 from .words import PROBLEMS, said
 
 router = APIRouter()
-STATUS = {"device": 403, "busy": 409}
+MEDIA = "multipart/x-mixed-replace; boundary=frame"
+STATUS = {"device": 403, "busy": 409, "box_away": 503, "not_his": 409, "nothing_open": 409}
 
 
 class SetupIn(BaseModel):
@@ -40,6 +45,35 @@ class ActIn(FromTurn):
     steps: list[dict]
 
 
+class HandIn(FromTurn):
+    why: str = "other"
+    what: str = ""
+
+
+class TakeIn(BaseModel):
+    conv: str = "main"
+    width: int = 0
+    height: int = 0
+    address: str = ""
+
+
+class DoneIn(BaseModel):
+    conv: str = "main"
+    hold: str
+
+
+class TouchIn(BaseModel):
+    conv: str = "main"
+    hold: str
+    do: str
+    x: float = 0
+    y: float = 0
+    dx: float = 0
+    dy: float = 0
+    text: str = Field("", repr=False)
+    yes: bool = False
+
+
 def refuse(code):
     raise HTTPException(status_code=STATUS.get(code, 400), detail=said(code, link.box()))
 
@@ -56,7 +90,7 @@ def everything(caller):
     return for_desk(caller, {
         "state": "working" if step else "ready" if paired else "new", "step": step, "steps": list(setup.STEPS),
         "problem": said(problem, box) if problem in PROBLEMS else "", "box": box, "boxes": setup.boxes(), "on": link.ready(),
-        "pages": store.pages() if paired else [], "done": store.done() if paired else [],
+        "pages": store.pages() if paired else [], "done": store.done() if paired else [], "waits": handing.waits() if paired else None,
     })
 
 
@@ -105,3 +139,67 @@ def open_page(body: OpenIn, caller: dict = Depends(require_token)):
 def act(body: ActIn, caller: dict = Depends(require_token)):
     """browser_act of a session. A step that needs his yes gets a card, whoever calls."""
     return {"text": acting.act(body.steps, body.whose())}
+
+
+@router.post("/v1/browser/hand-over")
+def hand_over(body: HandIn, caller: dict = Depends(require_token)):
+    """browser_hand_over of a session."""
+    return {"text": handing.hand_over(body.why, body.what, body.whose())}
+
+
+def live(caller, path, conv, body=None):
+    """What he does on a page he took over. Never for the hub's own token: he may be typing a password."""
+    his(caller)
+    try:
+        return handing.live(path, conv, body)
+    except Problem as problem:
+        refuse(problem.code)
+
+
+@router.post("/v1/browser/live/take")
+def take(body: TakeIn, caller: dict = Depends(require_token)):
+    if body.address:
+        his(caller)
+        with contextlib.suppress(Problem):
+            handing.live("/done", body.conv)
+        live(caller, "/open", body.conv, {"address": body.address, "his": True})
+    return live(caller, "/take", body.conv, {"width": body.width, "height": body.height})
+
+
+@router.get("/v1/browser/live")
+async def watch(hold: str, conv: str = "main", caller: dict = Depends(require_token)):
+    his(caller)
+    try:
+        pictures = await handing.frames(conv, hold)
+    except Problem as problem:
+        refuse(problem.code)
+    return StreamingResponse(closing.cut(pictures), media_type=MEDIA, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.post("/v1/browser/live/touch")
+async def touch(body: TouchIn, caller: dict = Depends(require_token)):
+    return await run_in_threadpool(live, caller, "/touch", body.conv, body.model_dump(exclude={"conv"}))
+
+
+@router.post("/v1/browser/live/done")
+def done(body: DoneIn, caller: dict = Depends(require_token)):
+    found = live(caller, "/done", body.conv, {"hold": body.hold})
+    events.publish({"kind": "browser"})
+    return found
+
+
+@router.get("/v1/browser/logins")
+def logins(caller: dict = Depends(require_token)):
+    try:
+        return for_desk(caller, link.ask("/logins", wait=20))
+    except Problem as problem:
+        refuse(problem.code)
+
+
+@router.delete("/v1/browser/logins/{site}")
+def forget(site: str, caller: dict = Depends(require_token)):
+    """Anybody who may call the hub may sign a site out, since that only ever takes something away from Diablo."""
+    try:
+        return for_desk(caller, link.ask("/forget", {"site": site}, wait=60))
+    except Problem as problem:
+        refuse(problem.code)

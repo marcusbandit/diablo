@@ -13,6 +13,11 @@ export function openAsk(ask: Ask, pick?: number) {
   router.push({ pathname: "/ask", params: { key: ask.key, ...(pick != null ? { pick: String(pick) } : {}) } });
 }
 
+/** Opens the page an ask is about, in Diablo's browser. */
+export function openWebPage(ask: Ask) {
+  router.push({ pathname: "/webpage", params: { conv: String(ask.q?.conv ?? "main"), key: ask.key } });
+}
+
 /** A short answer button. His pick is filled in the attention colour; the rest sit quiet, darker on a bubble so they show. */
 export function Chip({ label, strong, onPress, disabled, onBubble, icon }: { label: string; strong?: boolean; onPress: () => void; disabled?: boolean; onBubble?: boolean; icon?: ReactNode }) {
   return (
@@ -114,6 +119,7 @@ export const AskRow = memo(function AskRow({ ask, showKind = true }: { ask: Ask;
       ) : null}
       {ask.options.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2), marginTop: space(1) }}>
+          {ask.q?.page === "browser" ? <Chip label={S.webPage.open} strong disabled={busy} onPress={() => openWebPage(ask)} /> : null}
           {ask.options.map((o, i) => (
             <Chip key={i} label={o.label} strong={o.recommended} disabled={busy} onPress={() => tap(i)} />
           ))}

@@ -26,6 +26,11 @@ KEYS = ("Enter", "Escape", "Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRig
 FREE, ASKS, PAYS = "free", "asks", "pays"
 SALT = secrets.token_bytes(16)
 
+SECRET = r"""field => {
+  const about = (field.getAttribute('autocomplete') || '').toLowerCase();
+  return field.type === 'password' || field.hasAttribute('data-was-secret') || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test(about)
+    || ['text', 'tel', 'number'].includes(field.type) && /passw|passcode|adgangskode|kodeord|(^|[^a-z])(pwd|cvc|cvv)/i.test(`${field.name || ''} ${field.id || ''}`);
+}"""
 ABOUT = r"""(el, how) => {
   const clean = (text, most = 300) => (text || '').replace(/\s+/g, ' ').trim().slice(0, most);
   const CONTROL = 'a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=radio],[role=option]';
@@ -33,10 +38,7 @@ ABOUT = r"""(el, how) => {
   if (at.tagName === 'LABEL' && at.control) at = at.control;
   const tag = at.tagName.toLowerCase();
   const kind = (at.getAttribute('type') || (tag === 'button' ? 'submit' : '')).toLowerCase();
-  const secret = field => {
-    const about = (field.getAttribute('autocomplete') || '').toLowerCase();
-    return field.type === 'password' || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test(about);
-  };
+  const secret = SECRET;
   const named = field => clean(field.getAttribute('aria-label') || (field.labels && field.labels[0] && field.labels[0].innerText) || field.placeholder || field.name || field.id, 80);
   const own = clean(at.getAttribute('aria-label') || (['submit', 'button', 'reset'].includes(kind) && tag === 'input' ? at.value : '') || at.innerText || at.title || at.getAttribute('alt') || (at.querySelector('img[alt]') || {}).alt || (at.labels ? named(at) : ''));
   const form = at.form || at.closest('form');
@@ -89,7 +91,7 @@ ABOUT = r"""(el, how) => {
     fields, hidden, long, around: all.startsWith(line) ? about : `${line}\n${about}`, nth: twins.indexOf(at), banner, origin: location.origin,
     searches: at.type === 'search' || ['searchbox', 'combobox'].includes(at.getAttribute('role')) || Boolean(at.closest('[role=search],search')) || /search|søg|sök|suche|find|query|filter/i.test([named(at), at.name, at.id].join(' ')),
   };
-}"""
+}""".replace("SECRET", SECRET)
 
 PICKED = "each => [...document.querySelectorAll('input[type=radio]')].filter(one => one.name === each.name && one.form === each.form).findIndex(one => one.checked)"
 PICK = """(each, at) => { const all = [...document.querySelectorAll('input[type=radio]')].filter(one => one.name === each.name && one.form === each.form); each.checked = false; if (all[at]) all[at].checked = true; }"""

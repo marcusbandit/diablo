@@ -947,15 +947,28 @@ A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers with the whole of it and publishes
 `{"kind": "browser"}`. A refusal has its reason in plain words. No answer holds the browser's key.
 
-- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages, done}`. `state` is `new`, `working` or `ready`,
+- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages, done, waits}`. `state` is `new`, `working` or `ready`,
   `step` what the setup does now, one of `steps`, `problem` why the last one failed, `boxes` the machines it can run on, and
-  `pages` the last twenty he opened, `{id, at, site, title}`, and `done` the last twenty steps taken after a yes, `{id, at, site, what}`.
+  `pages` the last twenty he opened, `{id, at, site, title}`, and `done` the last twenty steps taken after a yes, `{id, at, site, what}`. `waits` is the page he was asked to take over,
+  `{conv, question, site, why, words}`, or null.
 - `POST /v1/browser/setup` with `{box}` starts setting it up there and answers at once, or 409 when that is under way.
   Paired devices only.
 - `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
 - `POST /v1/browser/stop` closes it now, with every page in it.
 - `POST /v1/browser/open` with `{address, conv, guard, turn, persona}` and `POST /v1/browser/act` with `{steps, ...}` are browser_open and
   browser_act of a session, whose tools run beside the hub. Both answer `{text}`, and a step that needs a yes puts its card in `conv`.
+- `POST /v1/browser/hand-over` with `{why, what, ...}` is browser_hand_over of a session. The card it asks is for paired devices only and carries `page: "browser"`
+  and its `conv`: a client opens the live page of that conversation from it.
+- `POST /v1/browser/live/take` with `{conv, width, height, address?}` takes the page of a conversation over at that size, after opening
+  `address` when there is one. It answers `{hold, n, address, title, writes, field, dialog, width, height}`: `writes` is `text` or `secret` while a field has the
+  focus, `field` names that field, and `dialog` is the site's own question, `{text, kind}`. `hold` names this taking over and goes with every call below: once
+  another screen took the page, those get 409. `n` counts up, so the newer of two answers is known. Paired devices only, as the three below.
+- `GET /v1/browser/live?conv=&hold=` is the page as `multipart/x-mixed-replace` JPEGs, with the same answer as a part in JSON whenever it changed. It ends when
+  the page is given back, closes, or was not touched for ten minutes.
+- `POST /v1/browser/live/touch` with `{conv, hold, do, x, y, dx, dy, text, yes}` does one thing on it and answers the same. `do` is `tap`, `scroll`, `type`,
+  `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
+- `POST /v1/browser/live/done` with `{conv, hold}` gives it back.
+- `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
 
 ## Pictures
 
@@ -1176,6 +1189,10 @@ and the `may` of the list is what an order can be given, `[{do, title}]`.
 - `GET /v1/orders/{id}/runs?before=&limit=` is its history.
 - With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.
 - `POST /v1/orders/propose`, for the hub token alone, puts a new order or a change up as a card.
+- `GET /v1/hooks` answers `{"hooks": [{id, name, created, signed, calls: [{at, state, title, why}]}], "writable"}`, the web addresses an order
+  can start on. For a device that counts as his alone: `POST /v1/hooks {"name"}`, `GET /v1/hooks/{id}/address` for the whole address,
+  `PUT /v1/hooks/{id}/key {"key"}` for the key its calls are signed with, `POST /v1/hooks/{id}/test` and `DELETE /v1/hooks/{id}`.
+- `POST /h/{secret}` is the address itself, for any program and with no token. 200 `{"ok": true}`, 401 for a bad signature, 404, 413 over 64 KB, 429.
 - `POST /v1/orders/mcp` is for the runs themselves, each with a key of its own. Anyone else gets a 404.
 
 ## Messages he sends on his own
