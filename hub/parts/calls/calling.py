@@ -2,7 +2,7 @@
 (hub/parts/dialogue), hangs up and tells him what came of it.
 
 Nothing that goes wrong with one call ends the loop. What could not be written down is closed at the next round, and a call the phone company never said was over is
-let go again for LET_GO_S, and counts at its highest price until then.
+let go again for LET_GO_S, and counts at its highest price until then. What came of a call is told again for TELL_S, until he has it.
 
 The longest a call takes is held four times over: the conversation says goodbye before it, the line ends at it, a hub that starts again ends what the one before it left open, and
 the phone company drops a call whose hub is gone, since nobody answers its session timer.
@@ -13,7 +13,7 @@ import json
 import logging
 import time
 
-from ... import deliver, events, loops, settings
+from ... import components, deliver, events, loops, settings
 from ..dialogue import holding, summing
 from ..dialogue import store as said
 from . import asking, providers, store
@@ -26,6 +26,8 @@ ROUND_S = 30
 GRACE_S = 45
 LET_GO_S = 3600
 CLOSING_S = 3
+TELL_S = 24 * 3600
+TELLING_S = 600
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -43,6 +45,7 @@ WHY_NOT = {
 CUT = "The hub restarted in the middle of it."
 OFF = "Calls were turned off."
 STOPPED = "You stopped it before anybody answered."
+STOPPED_LATE = "You stopped it as somebody answered."
 _going = {"loop": None, "wake": None, "call": "", "talk": None, "dialling": None, "stopped": ""}
 
 
@@ -55,7 +58,7 @@ def phone():
 
 def ready():
     """Whether he turned calls on and there is an account to call from."""
-    return settings.is_on(settings.get("calls.use")) and providers.keyed() and bool(settings.get("calls.user"))
+    return components.wanted(components.BY_ID["calls"]) and settings.is_on(settings.get("calls.use")) and providers.keyed() and bool(settings.get("calls.user"))
 
 
 def changed():
@@ -77,12 +80,17 @@ def wake():
 
 
 def restart_reasons():
-    return ["he is making a phone call"] if store.open_ones() else []
+    return ["he is making a phone call"] if store.open_ones() or store.untold(time.time() - TELLING_S) else []
+
+
+def on_the_line():
+    """Whether a call waits, goes on or may still be on the line, which nobody could end without the account."""
+    return bool(store.open_ones() or store.hanging(time.time() - LET_GO_S))
 
 
 def unfinished():
-    """Whether a call waits, goes on or may still be on the line, which the loop finishes with the part off too."""
-    return bool(store.open_ones() or store.hanging(time.time() - LET_GO_S))
+    """Whether there is a call to make, to end or to tell him about, which the loop finishes with the part off too."""
+    return on_the_line() or bool(store.untold(time.time() - TELL_S))
 
 
 async def keep():
@@ -116,6 +124,8 @@ async def tidy():
                 await over(row, store.FAILED, 0.0, "The hub restarted before it was made.")
         else:
             await over(row, store.FAILED if row["state"] == store.CALLING else store.DONE, None, WHY_NOT["failed"] if mine else CUT)
+    for row in await asyncio.to_thread(store.untold, now - TELL_S):
+        await told(row, row["state"], row["problem"])
 
 
 async def let_go(row):
@@ -167,10 +177,10 @@ async def hold(row):
     try:
         line = await dialled(row, account, asked, seconds)
         if isinstance(line, str):
-            return store.FAILED, providers.cost(row["price"], 0, talk.characters), line, ""
+            return store.FAILED, providers.cost(row["price"], 1 if row["answered"] else 0, talk.characters), line, ""
         if _going["stopped"] == row["id"]:
             await line.hang_up("he")
-            return store.FAILED, providers.cost(row["price"], 0, talk.characters), STOPPED, ""
+            return store.FAILED, providers.cost(row["price"], 1, talk.characters), STOPPED_LATE, ""
         clock, row["answered"] = asyncio.get_running_loop().time, time.time()
         began, noting = clock(), asyncio.create_task(answered(row))
         why = await talk.run(line)
@@ -205,6 +215,7 @@ async def dialled(row, account, asked, seconds):
     try:
         return await dialling
     except sip.Problem as problem:
+        row["answered"] = time.time() if problem.answered else None
         return WHY_NOT.get(problem.code, WHY_NOT["failed"])
     except asyncio.CancelledError:
         if asyncio.current_task().cancelling():
@@ -221,23 +232,29 @@ async def over(row, state, cost, problem, why=""):
         await said.surely(said.note, row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
     await said.surely(store.note, row["id"], state=state, cost=cost, problem=problem, ended=now)
     changed()
+    await told(row, state, problem)
+
+
+async def told(row, state, problem):
     try:
         await tell(row, state, problem)
+        await said.surely(store.note, row["id"], told=time.time())
     except Exception:
         log.exception("he could not be told how a call went")
 
 
 async def tell(row, state, problem):
-    found = None
-    if row["dialogue"] and state == store.DONE:
+    found, text = None, row["result"]
+    if not text and row["dialogue"] and state == store.DONE:
         asked = row["asked"]
         found = await summing.read(row["dialogue"], asking.name(), f"A call to {row['who']} about {asked['why']}.\n{asked['task']}", SCHEMA, TASK)
-    text = " ".join(each for each in (f"I called {row['who']}.", problem, *((found["result"], found["left"]) if found else [await said.surely(unsaid, row, state)])) if each)
+    text = text or " ".join(each for each in (f"I called {row['who']}.", problem, *((found["result"], found["left"]) if found else [await said.surely(unsaid, row, state)])) if each)
     await said.surely(store.note, row["id"], result=text)
     if row["dialogue"]:
         await said.surely(said.note, row["dialogue"], result=text)
     changed()
-    await said.patient(lambda: deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}", meta={"brought": THEIRS} if found else None))
+    await said.patient(lambda: deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}",
+                                               meta={"brought": THEIRS} if state == store.DONE else None))
 
 
 def unsaid(row, state):
@@ -260,8 +277,13 @@ def call_off():
     return True
 
 
+def setting(key):
+    """He switched calls, or the whole part, off: one that nobody has answered yet is called off. Any thread may ask."""
+    if key in ("calls.use", "components.calls", "components.dialogue") and not ready():
+        turned_off()
+
+
 def turned_off():
-    """He switched calls off: one that nobody has answered yet is called off. Any thread may ask."""
     loop = _going["loop"]
     if loop is not None and not loop.is_closed():
         loop.call_soon_threadsafe(call_off)

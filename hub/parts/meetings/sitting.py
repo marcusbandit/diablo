@@ -1,7 +1,8 @@
 """Sits in the meetings he said yes to, one at a time: a tool writes the row (asking.py), and the loop here waits for its time, takes a seat (seats.py),
 has the conversation (hub/parts/dialogue), leaves, and gives him the notes (notes.py).
 
-Nothing that goes wrong with one meeting ends the loop. What could not be written down is closed at the next round."""
+Nothing that goes wrong with one meeting ends the loop. What could not be written down is closed at the next round, and what came of one is
+told again for TELL_S, until he has it."""
 
 import asyncio
 import json
@@ -25,6 +26,8 @@ CLOSING_S = 3
 LATE_S = 1800
 LIVE_S = 6
 HOURS_MOST = 8
+TELL_S = 24 * 3600
+TELLING_S = 600
 _going = {"loop": None, "wake": None, "meeting": "", "talk": None, "joining": None, "stopped": ""}
 
 
@@ -54,8 +57,12 @@ def wake():
 
 
 def unfinished():
-    """Whether he sits in one, which the loop finishes with the part off too."""
-    return bool(store.in_state(store.JOINING, store.THERE))
+    """Whether he sits in one or has yet to say how one went, which the loop finishes with the part off too."""
+    return bool(store.in_state(store.JOINING, store.THERE) or store.untold(time.time() - TELL_S))
+
+
+def restart_reasons():
+    return ["he is writing the notes of a meeting"] if store.untold(time.time() - TELLING_S) else []
 
 
 async def keep():
@@ -85,6 +92,8 @@ async def tidy():
         if not mine:
             await seats.let_go()
         await over(row, store.DONE if row["state"] == store.THERE else store.FAILED, WHY_NOT["crashed"] if mine else CUT)
+    for row in await asyncio.to_thread(store.untold, time.time() - TELL_S):
+        await told(row, row["state"], row["problem"], row["ended"])
 
 
 async def one(row):
@@ -181,25 +190,30 @@ async def over(row, state, problem, why=""):
         await said.surely(said.note, row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
     await said.surely(store.note, row["id"], state=state, problem=problem, ended=now, people=json.dumps(row["people"], ensure_ascii=False))
     changed()
+    await told(row, state, problem, now)
+
+
+async def told(row, state, problem, now):
     try:
         await tell(row, state, problem, now)
+        await said.surely(store.note, row["id"], told=time.time())
     except Exception:
         log.exception("he could not be told how a meeting went")
 
 
 async def tell(row, state, problem, now):
-    found = artifact = None
-    if state == store.DONE:
+    found, artifact, text = None, await asyncio.to_thread(notes.kept, row), row["result"]
+    if not text and state == store.DONE:
         found = await notes.read(row)
         artifact = await said.surely(notes.keep, row, found, now) if found else None
     begin = f"I was in {row['title']}." if state == store.DONE else f"I did not get into {row['title']}."
-    text = " ".join(each for each in (begin, problem, found["result"] if found else await said.surely(unsaid, row, state), KEPT if artifact else "") if each)
+    text = text or " ".join(each for each in (begin, problem, found["result"] if found else await said.surely(unsaid, row, state), KEPT if artifact else "") if each)
     await said.surely(store.note, row["id"], result=text, artifact=artifact["id"] if artifact else "")
     if row["dialogue"]:
         await said.surely(said.note, row["dialogue"], result=text)
     changed()
     await said.patient(lambda: deliver.deliver(text, "report", objects=[notes.shown(artifact)] if artifact else None, origin=(row["asked"].get("where") or {}).get("origin") or "",
-                                               client_id=f"meeting-{row['id']}", meta={"brought": THEIRS} if found else None))
+                                               client_id=f"meeting-{row['id']}", meta={"brought": THEIRS} if state == store.DONE else None))
 
 
 def unsaid(row, state):
@@ -222,8 +236,13 @@ def turn_back():
     return True
 
 
+def setting(key):
+    """He switched meetings, or a part they cannot do without, off: one he is still joining is left. Any thread may ask."""
+    if key in ("meetings.use", "components.meetings", "components.dialogue", "components.browser") and not seats.ready():
+        turned_off()
+
+
 def turned_off():
-    """He switched meetings off: one he is still joining is left. Any thread may ask."""
     loop = _going["loop"]
     if loop is not None and not loop.is_closed():
         loop.call_soon_threadsafe(turn_back)

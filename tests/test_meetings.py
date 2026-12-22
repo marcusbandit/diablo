@@ -12,7 +12,7 @@ import types
 import pytest
 from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice, run
 
-from hub import db, deliver, events, gate, owner, settings, think
+from hub import db, deliver, events, gate, owner, parts, settings, think
 from hub.parts.artifacts import artifacts
 from hub.parts.browser import link as browser
 from hub.parts.connections import keyring
@@ -304,7 +304,28 @@ def test_a_restart_in_the_middle_leaves_and_keeps_the_notes_so_far(monkeypatch, 
     assert left and "restarted" in world.told[0][0] and store.get(meeting)["artifact"] and not sitting.unfinished()
 
 
-@pytest.mark.parametrize("how", ["leave", "off"])
+def test_a_restart_while_the_notes_are_written_loses_nothing(monkeypatch, world):
+    async def people(line):
+        await line.say("Budgettet er 40000 kroner.")
+        await asyncio.sleep(3)
+        await line.hang_up("they")
+
+    read = sitting.notes.read
+
+    async def reading(_):
+        assert sitting.restart_reasons()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(sitting.notes, "read", reading)
+    with pytest.raises(asyncio.CancelledError):
+        sat(monkeypatch, people)
+    assert not world.told and sitting.unfinished()
+    monkeypatch.setattr(sitting.notes, "read", read)
+    asyncio.run(sitting.tidy())
+    assert len(world.told) == 1 and store.recent()[0]["artifact"] and not sitting.unfinished() and not sitting.restart_reasons()
+
+
+@pytest.mark.parametrize("how", ["leave", "off", "part off"])
 def test_he_is_called_back_while_nobody_has_let_him_in(monkeypatch, world, how):
     async def soon(seen):
         await joining(seen)
@@ -313,7 +334,10 @@ def test_he_is_called_back_while_nobody_has_let_him_in(monkeypatch, world, how):
         if how == "leave":
             return await waiting.stop()
         sitting._going["loop"] = asyncio.get_running_loop()
-        sitting.turned_off()
+        key = "meetings.use" if how == "off" else "components.meetings"
+        settings.set_setting(key, "off")
+        for hook in parts.hooks("setting changed"):
+            hook(key)
 
     row, seen = sat(monkeypatch, nobody, beside=soon)
     assert row["state"] == store.FAILED and seen.line is None and "called it off" in world.told[0][0] and not talk.live
@@ -345,9 +369,13 @@ def test_a_locked_database_neither_leaves_him_there_nor_ends_the_loop(monkeypatc
     monkeypatch.setattr(store, "note", note)
     asyncio.run(sitting.tidy())
     assert not sitting.unfinished() and len(world.told) == 1
-    monkeypatch.setattr(deliver, "deliver", locked(deliver.deliver))
+    heard = deliver.deliver
+    monkeypatch.setattr(deliver, "deliver", locked(heard))
     row, _ = sat(monkeypatch, people)
-    assert row["state"] == store.DONE and row["artifact"] and len(world.told) == 1
+    assert row["state"] == store.DONE and row["artifact"] and len(world.told) == 1 and sitting.unfinished()
+    monkeypatch.setattr(deliver, "deliver", heard)
+    asyncio.run(sitting.tidy())
+    assert len(world.told) == 2 and store.get(row["id"])["artifact"] == row["artifact"] and not sitting.unfinished()
 
 
 def test_one_that_began_long_ago_is_not_joined_when_the_hub_comes_back(monkeypatch, world):

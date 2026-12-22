@@ -73,5 +73,14 @@ def keep(row, found, ended):
     return shelf.create("markdown", row["title"], written(row, found, ended), conv=(row["asked"].get("where") or {}).get("conv") or "")
 
 
+def kept(row):
+    """The notes of a meeting that were written before, or None, also when he deleted them since."""
+    shelf = parts.other("artifacts", "artifacts") if row["artifact"] else None
+    try:
+        return shelf.get(row["artifact"]) if shelf else None
+    except shelf.ArtifactProblem:
+        return None
+
+
 def shown(artifact):
     return parts.other("artifacts", "artifacts").block(artifact)

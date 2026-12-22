@@ -169,6 +169,7 @@ class Call:
             if self.dialog is None:
                 parting = later(self._give_up())
             else:
+                error.answered = True
                 self.finish("he")
                 parting = self.closing
             if isinstance(error, asyncio.CancelledError):

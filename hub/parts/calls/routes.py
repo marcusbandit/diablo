@@ -100,8 +100,8 @@ def foreign(text):
 
 def free():
     """The account stays while a call goes on over it, or nobody could hang that one up."""
-    if store.open_ones():
-        raise HTTPException(status_code=409, detail="A call is going on.")
+    if calling.on_the_line():
+        raise HTTPException(status_code=409, detail="A call is going on." if store.open_ones() else "The last call may still be on the line. Try again in an hour.")
 
 
 def keep_account(where, password, wanted):

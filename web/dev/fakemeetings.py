@@ -103,7 +103,7 @@ def seed(now):
             row = {**store.get(meeting), "joined": now - before, "people": ["Kim Example", "Robin Example"]}
             kept = notes.keep(row, {**FOUND, "decisions": ["The fence is painted in May."], "todo": [{"who": "Alex Example", "what": "brings the brushes", "by": "May"}], "open": [], "topics": []}, now - before + 1500)["id"]
         said.note(dialogue, state=said.OVER, began=now - before, ended=now - before + 1500, result=result)
-        store.note(meeting, state=state, dialogue=dialogue, artifact=kept, result=result, joined=now - before if kept else None, ended=now - before + 1500)
+        store.note(meeting, state=state, dialogue=dialogue, artifact=kept, result=result, joined=now - before if kept else None, ended=now - before + 1500, told=now)
 
 
 def answer(text, conv="main"):

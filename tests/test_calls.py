@@ -9,7 +9,7 @@ import types
 import pytest
 from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice, run
 
-from hub import db, deliver, devices, events, gate, loops, settings, think, tools
+from hub import db, deliver, devices, events, gate, loops, parts, settings, think, tools
 from hub.parts.calls import PART, asking, calling, numbers, providers, routes, store, tool
 from hub.parts.connections import keyring
 from hub.parts.dialogue import holding, talk
@@ -22,8 +22,8 @@ CTX = types.SimpleNamespace(conv="main", guard="main", turn="t", persona="diablo
 
 
 class Problem(Exception):
-    def __init__(self, code):
-        self.code = code
+    def __init__(self, code, answered=False):
+        self.code, self.answered = code, answered
 
 
 class Held(FakeLine):
@@ -91,7 +91,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(said, "TRIES", (0.1, 0.1))
     calling._going.update(loop=None, wake=None, call="", talk=None, dialling=None, stopped="")
     talk.live.clear()
-    return types.SimpleNamespace(told=told, changes=changes)
+    return types.SimpleNamespace(told=told, changes=changes, deliver=deliver_)
 
 
 def made(monkeypatch, script, answers="Tak. [hang up]", arguments=None, beside=None):
@@ -223,6 +223,13 @@ def test_he_hangs_up_while_it_rings(monkeypatch, world):
     assert row["state"] == store.FAILED and "stopped" in world.told[0] and phone.line is None and not talk.live
 
 
+def by_the_begun_minute(price):
+    """Signs in to a company of his own choice."""
+    keyring.put(providers.KEY, "sip.example.com", "example-password")
+    for key, value in {"calls.provider": "other", "calls.host": "sip.example.com", "calls.price": price, "calls.month_cap": "100"}.items():
+        settings.set_setting(key, value)
+
+
 def test_he_hangs_up_the_moment_they_pick_up(monkeypatch, world):
     before = calling.dialled
 
@@ -232,8 +239,16 @@ def test_he_hangs_up_the_moment_they_pick_up(monkeypatch, world):
         return line
 
     monkeypatch.setattr(calling, "dialled", dialled)
+    by_the_begun_minute("0.5")
     row, phone = made(monkeypatch, nobody)
     assert phone.line.ended == "he" and row["state"] == store.FAILED and said.lines(row["dialogue"]) == []
+    assert row["cost"] >= 0.5 and "before" not in world.told[0]
+
+
+def test_a_call_that_fails_after_their_yes_costs_a_begun_minute(monkeypatch, world):
+    row, _ = made(monkeypatch, Problem("refused", answered=True))
+    assert row["cost"] >= providers.cost(row["price"], 1, 0) > 0
+    assert made(monkeypatch, Problem("refused"))[0]["cost"] < row["cost"]
 
 
 def test_a_call_that_waits_for_the_one_before_is_called_off(monkeypatch, world):
@@ -260,15 +275,49 @@ def test_a_talk_that_is_over_is_not_the_one_he_hangs_up(monkeypatch, world):
     assert row["state"] == store.DONE
 
 
-def test_switching_calls_off_stops_one_nobody_has_answered(monkeypatch, world):
+def by_the_page(client):
+    assert client.put("/v1/calls", json={"on": False}).status_code == 200
+
+
+def by_the_part(client):
+    settings.set_setting("components.calls", "off")
+    for hook in parts.hooks("setting changed"):
+        hook("components.calls")
+
+
+@pytest.mark.parametrize("switch", [by_the_page, by_the_part])
+def test_switching_calls_off_stops_one_nobody_has_answered(monkeypatch, client, world, switch):
     async def soon(phone):
         while not phone.dialled:
             await asyncio.sleep(0.1)
         calling._going["loop"] = asyncio.get_running_loop()
-        calling.turned_off()
+        switch(client)
 
     row, phone = made(monkeypatch, nobody, beside=soon)
     assert row["state"] == store.FAILED and phone.line is None
+
+
+def test_a_call_that_waits_is_not_made_with_the_part_off(monkeypatch, world):
+    settings.set_setting("components.calls", "off")
+    row, phone = made(monkeypatch, nobody)
+    assert not phone.dialled and row["state"] == store.FAILED
+
+
+def test_the_hub_lets_go_of_a_call_before_anything_else(monkeypatch):
+    from hub import server
+
+    done = []
+
+    def noted(name):
+        async def note(*_):
+            done.append(name)
+        return note
+
+    monkeypatch.setattr(server.loops, "end", noted("loops"))
+    monkeypatch.setattr(server.brains, "close_all", noted("brains"))
+    monkeypatch.setattr(server.sandbox, "close", lambda: None)
+    asyncio.run(server.on_shutdown())
+    assert done == ["loops", "brains"]
 
 
 def test_calls_switched_off_while_he_gets_ready_are_not_dialled(monkeypatch, world):
@@ -315,7 +364,10 @@ def test_what_cannot_be_written_or_told_never_ends_the_loop(monkeypatch, world):
 
     monkeypatch.setattr(deliver, "deliver", locked(deliver.deliver))
     row, _ = made(monkeypatch, person)
-    assert row["state"] == store.DONE and row["cost"] is not None and "booked" in row["result"] and world.told == []
+    assert row["state"] == store.DONE and row["cost"] is not None and "booked" in row["result"] and world.told == [] and calling.unfinished()
+    monkeypatch.setattr(deliver, "deliver", world.deliver)
+    asyncio.run(calling.tidy())
+    assert "booked" in world.told[0] and not calling.unfinished()
     note = store.note
     monkeypatch.setattr(store, "note", locked(note, lambda _, fields: fields.get("state") == store.DONE))
     row, _ = made(monkeypatch, person)
@@ -407,7 +459,28 @@ def test_a_clock_that_is_behind_dials_nobody_twice(monkeypatch, world):
     assert phone.let == [{}] and not phone.dialled and store.get(call)["state"] == store.DONE
 
 
-def test_a_hang_up_nobody_confirmed_is_tried_again_and_counts_in_full(monkeypatch, world):
+def test_a_restart_while_a_call_is_summed_up_loses_nothing(monkeypatch, world):
+    async def person(line):
+        await line.say("Restaurant Havnen.")
+        await line.until("det.")
+        await line.hang_up("they")
+
+    read = calling.summing.read
+
+    async def summing(*_, **__):
+        assert calling.restart_reasons()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(calling.summing, "read", summing)
+    with pytest.raises(asyncio.CancelledError):
+        made(monkeypatch, person)
+    assert world.told == [] and calling.unfinished()
+    monkeypatch.setattr(calling.summing, "read", read)
+    asyncio.run(calling.tidy())
+    assert len(world.told) == 1 and "booked" in world.told[0] and not calling.unfinished() and not calling.restart_reasons()
+
+
+def test_a_hang_up_nobody_confirmed_is_tried_again_and_counts_in_full(monkeypatch, client, world):
     async def person(line):
         await line.until("det.")
         await calling.stop()
@@ -422,6 +495,7 @@ def test_a_hang_up_nobody_confirmed_is_tried_again_and_counts_in_full(monkeypatc
     store.note(row["id"], ended=time.time() - calling.GRACE_S - 1)
     asyncio.run(calling.tidy())
     assert len(phone.let) == 1 and calling.unfinished()
+    assert client.delete("/v1/calls/account").status_code == 409
     phone.gone = True
     asyncio.run(calling.tidy())
     assert len(phone.let) == 2 and not calling.unfinished() and store.spent() == row["expected"]
@@ -462,14 +536,16 @@ def test_a_hub_that_goes_down_stops_the_ringing(monkeypatch, world):
 def test_the_price_of_a_call_stays_what_it_was_when_he_said_yes(monkeypatch, client):
     async def person(line):
         await line.until("det.")
-        assert client.delete("/v1/calls/account").status_code == 409
-        assert client.put("/v1/calls/account", json={"provider": "mifon", "user": "x", "password": "y"}).status_code == 409
-        settings.set_setting("calls.provider", "")
+        answers.append(client.delete("/v1/calls/account").status_code)
+        answers.append(client.put("/v1/calls/account", json={"provider": "mifon", "user": "x", "password": "y"}).status_code)
+        settings.set_setting("calls.price", "0.01")
         await asyncio.sleep(60)
         await line.hang_up("they")
 
+    answers = []
+    by_the_begun_minute("2")
     row, _ = made(monkeypatch, person, "[wait]")
-    assert row["cost"] > 0.03 and client.delete("/v1/calls/account").status_code == 200
+    assert answers == [409, 409] and 4 < row["cost"] < 5 and client.delete("/v1/calls/account").status_code == 200
 
 
 def test_a_company_of_his_own_is_counted_in_begun_minutes():
@@ -509,6 +585,13 @@ def test_he_signs_in_to_a_phone_account_and_the_password_never_comes_back(client
     assert found.status_code == 200 and "a-good-password" not in found.text and client.phone.checked[-1].caller == "+4532123456"
     assert client.put("/v1/calls", json={"on": True, "month_cap": 8, "most_minutes": 5}).json()["month_cap"] == 8
     assert providers.keyed() and "a-good-password" not in json.dumps(settings.get_all())
+
+
+def test_a_busy_database_holds_up_nobody_while_he_signs_in(monkeypatch, client):
+    kept, keep = [], routes.keep_account
+    monkeypatch.setattr(routes, "keep_account", lambda *details: kept.append(asyncio._get_running_loop()) or keep(*details))
+    assert client.put("/v1/calls/account", json={"provider": "zadarma", "user": "1234", "password": "a-good-password"}).status_code == 200
+    assert kept == [None]
 
 
 def test_only_he_changes_anything_and_anybody_turns_it_off(client):

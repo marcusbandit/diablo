@@ -1,4 +1,5 @@
-"""The meetings: what he said yes to, when, how far one got, and the notes that came of it. `run` is the run of the hub that sits in it."""
+"""The meetings: what he said yes to, when, how far one got, and the notes that came of it. `run` is the run of the hub that sits in it, and `told` is
+when he heard how it went."""
 
 import json
 import secrets
@@ -23,7 +24,8 @@ CREATE TABLE IF NOT EXISTS online_meetings (
     run TEXT NOT NULL DEFAULT '',
     created REAL NOT NULL,
     joined REAL,
-    ended REAL
+    ended REAL,
+    told REAL
 );
 CREATE INDEX IF NOT EXISTS online_meetings_created ON online_meetings (created);
 CREATE INDEX IF NOT EXISTS online_meetings_state ON online_meetings (state);
@@ -86,6 +88,12 @@ def get(meeting):
 def in_state(*states):
     with db.read() as conn:
         return [shaped(row) for row in conn.execute(f"SELECT * FROM online_meetings WHERE state IN ({', '.join('?' * len(states))}) ORDER BY at", states)]
+
+
+def untold(since):
+    """The ones that ended after `since`, and nobody has told him yet what came of them."""
+    with db.read() as conn:
+        return [shaped(row) for row in conn.execute("SELECT * FROM online_meetings WHERE state IN (?, ?) AND told IS NULL AND ended > ? ORDER BY ended", (DONE, FAILED, since))]
 
 
 def recent(limit=20):

@@ -7,7 +7,7 @@ import json
 import logging
 import time
 
-from ... import settings
+from ... import components, settings
 from ..browser import link as browser
 from ..browser.link import Problem
 from ..connections import keyring
@@ -38,7 +38,7 @@ def key():
 
 
 def ready():
-    return bool(key()) and settings.is_on(settings.get("meetings.use"))
+    return components.wanted(components.BY_ID["meetings"]) and bool(key()) and settings.is_on(settings.get("meetings.use"))
 
 
 def ask(path, body=None, wait=JOIN_S, at=None):

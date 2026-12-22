@@ -26,7 +26,7 @@ at a time.
 - `calls.most_minutes` is 10. Diablo says goodbye before it, the line ends at it, and a hub that restarts in the middle ends what the
   one before it left open. When the hub stays away, the phone company drops the call by itself, since nobody answers its session
   timer. A phone company that ignores that timer is limited by the money on the account. A hub that goes down stops the ringing first,
-  and holds its own restart back while a call goes on.
+  and holds its own restart back while a call goes on and until he heard what came of it.
 - He hangs up on the Calls page from the moment the call waits. Switching calls off stops one nobody has answered yet. The account
   cannot be changed while a call goes on over it.
 
