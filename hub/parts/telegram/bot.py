@@ -862,3 +862,19 @@ async def start_bot(cfg, token):
         logger.warning("could not set the telegram command menu")
     await app.start()
     await app.updater.start_polling(drop_pending_updates=True, error_callback=poll.on_error)
+
+
+async def stop_bot():
+    """Ends the polling and what it opened, so nothing he writes there is read any more."""
+    global _app, _loop
+    app, _app, _loop = _app, None, None
+    if app is None:
+        return
+    try:
+        if app.updater.running:
+            await app.updater.stop()
+        if app.running:
+            await app.stop()
+        await app.shutdown()
+    except Exception:
+        logger.exception("the telegram bot did not stop cleanly")

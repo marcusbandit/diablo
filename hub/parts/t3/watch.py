@@ -3,7 +3,7 @@ import json
 import logging
 import time
 
-from ... import brains, clock, components, fleet, owner, parts, settings, tasks
+from ... import brains, clock, components, fleet, loops, owner, parts, settings, tasks
 from . import cards, store, t3link, t3settle, threadstate
 
 logger = logging.getLogger(__name__)
@@ -262,7 +262,8 @@ async def run():
             await check_once(deliver.event)
         except Exception:
             logger.exception("watch loop failed")
-        await asyncio.sleep(POLL_SECONDS)
+        if not await loops.rest(POLL_SECONDS):
+            return
 
 
 async def keep_links():
@@ -272,4 +273,5 @@ async def keep_links():
             logger.info("t3 links: %s", report)
         except Exception:
             logger.exception("t3 link refresh failed")
-        await asyncio.sleep(REFRESH_SECONDS)
+        if not await loops.rest(REFRESH_SECONDS):
+            return

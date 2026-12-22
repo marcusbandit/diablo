@@ -64,7 +64,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import owner, parts, settings
+from ... import loops, owner, parts, settings
 from . import bedtime
 
 logger = logging.getLogger(__name__)
@@ -647,6 +647,14 @@ class Loop:
                 save(state, self.path)
         logger.info("wake: %d held reminder(s) released, %d kept: %s", sent, len(back), why)
 
+    async def let_go(self):
+        """Its part goes off, and nothing looks at what is held any more: all of it goes out now, wherever he is."""
+        with self.lock:
+            state = load(self.path)
+            state["held"] = [dict(item, retry_at=0, home_only=False) for item in state.get("held") or []]
+            save(state, self.path)
+        await self.release_all(time.time(), "the part is off")
+
 
 _loop = None
 _lock = threading.Lock()
@@ -694,4 +702,6 @@ async def run():
             await _loop.tick()
         except Exception:
             logger.exception("wake look failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            await _loop.let_go()
+            return

@@ -40,7 +40,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, owner, settings
+from ... import deskbox, loops, owner, settings
 from . import mailack, mailstore, mailwords
 
 log = logging.getLogger(__name__)
@@ -423,4 +423,5 @@ async def run():
                 await asyncio.to_thread(tick)
         except Exception:
             log.exception("mail news: look failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            return

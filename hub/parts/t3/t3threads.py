@@ -11,7 +11,7 @@ import logging
 import re
 import time
 
-from ... import clock, events
+from ... import clock, events, loops
 from . import cards, store, t3link
 from .threadstate import newest_pr, open_link, state_of
 
@@ -141,7 +141,8 @@ async def run():
     while True:
         if events.subscribers:
             await _fresh_quietly()
-        await asyncio.sleep(FRESH_S)
+        if not await loops.rest(FRESH_S):
+            return
 
 
 # ---------------------------------------------------------------- threads for voice

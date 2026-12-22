@@ -81,11 +81,15 @@ def always_open():
     return {path for part in PARTS for path in part.always_open}
 
 
-def loops(standby, on):
-    """The coroutine functions to start on this hub, of the parts that are on (components.on)."""
+def loops_of(standby):
+    """The background work there may be on this hub, as (part, loop)."""
     here = "standby" if standby else "main"
-    return [part.load(loop.run) for part in PARTS for loop in part.loops
-            if loop.where in (here, "both") and (loop.always or on(part.id))]
+    return [(part, loop) for part in PARTS for loop in part.loops if loop.where in (here, "both")]
+
+
+def loops(standby, on):
+    """The coroutine functions that run on this hub, of the parts that are on (components.on)."""
+    return [part.load(loop.run) for part, loop in loops_of(standby) if loop.always or on(part.id)]
 
 
 def hooks(name):

@@ -39,7 +39,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import deskbox, owner, parts, personas, settings, upcoming
+from ... import deskbox, loops, owner, parts, personas, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -341,4 +341,5 @@ async def run():
             await _loop.tick()
         except Exception:
             logger.exception("bedtime look failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            return

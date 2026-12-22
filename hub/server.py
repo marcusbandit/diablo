@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, memory, modules, needs, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -2632,11 +2632,11 @@ async def on_startup():
     logger.info("components on: %s", ", ".join(components.active()))
     if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
-    questions.listeners += [hook for hook in (needs.on_question, *parts.hooks("question")) if hook not in questions.listeners]
+    questions.listeners += [hook for hook in (needs.on_question, questions.tell_parts) if hook not in questions.listeners]
     mirror = duty.is_standby()
-    keep = [run() for run in parts.loops(mirror, components.on)]
+    keep = [loops.keep(mirror, functools.partial(asyncio.to_thread, brains.ensure_skills))]
     if mirror:
-        logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", duty.primary_url())
+        logger.warning("standby hub for %s: only the work of a standby runs", duty.primary_url())
     else:
         threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
         keep += [threads.migrate(), threads.link_all(), transcripts.run(), grams.run(db._reading), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]

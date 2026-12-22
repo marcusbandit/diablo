@@ -44,7 +44,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ... import clock, images, owner, parts, settings, think
+from ... import clock, images, loops, owner, parts, settings, think
 from . import creatine, deficit, goals, store
 from .entries import KEYS, KINDS, MAX_WHAT, MEAL, NUTRIENTS, clean, day_sums, imported, kind_of, places, shape, short, sum_amounts
 from .mealdays import day_rows, recent_days
@@ -656,7 +656,8 @@ async def sorter():
         except Exception as error:
             log_.warning("the meal log could not be sorted: %s", error)
             wait = SORT_RETRY_S
-        await asyncio.sleep(wait)
+        if not await loops.rest(wait):
+            return
 
 
 def twin_words(meal):

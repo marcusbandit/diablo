@@ -884,6 +884,15 @@ def decision(question):
     return decisions[picked[0]]
 
 
+def tell_parts(question):
+    """A listener for the parts that are on (the "question" hook)."""
+    for hook in parts.hooks("question"):
+        try:
+            hook(question)
+        except Exception:
+            logger.exception("question listener failed")
+
+
 def cancel(conv=None, question_id=None, now=None):
     """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None."""
     if question_id:

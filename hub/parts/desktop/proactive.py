@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from ... import deskbox, settings
+from ... import deskbox, loops, settings
 from . import waiting
 from .deskcards import CONV, KIND, OFFER_TTL_S
 
@@ -432,4 +432,5 @@ async def run():
             await asyncio.to_thread(_loop.tick)
         except Exception:
             logger.exception("proactive look failed")
-        await asyncio.sleep(config()["poll_s"])
+        if not await loops.rest(config()["poll_s"]):
+            return

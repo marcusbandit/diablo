@@ -70,7 +70,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import clock, deskbox, localenv, origin as origins, owner, parts, personas, settings, snooze
+from ... import clock, deskbox, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
 from . import choices, proactive, t3ask, waiting
 from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, reply_choice as yes_or_no, short
 
@@ -1429,4 +1429,5 @@ async def run():
             await asyncio.to_thread(_loop.tick)
         except Exception:
             logger.exception("check-in look failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            return
