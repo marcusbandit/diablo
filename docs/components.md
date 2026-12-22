@@ -127,6 +127,8 @@ reference, `".file:name"` in the same folder:
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
   hub it imports from the core, such as hub/deliver.py to reach the owner.
+- `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
+  the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

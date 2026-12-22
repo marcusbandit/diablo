@@ -840,6 +840,38 @@ A client attaches files to a message by uploading each one first, then naming th
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.
 
+## Interfaces and models
+
+An interface is the way to a model: `claude` (Claude Code on the hub's box, the default), `default` (the
+provider in `llm_base_url`, `llm_api_key` and `llm_model`), or a provider kept under `provider.<id>.*`:
+`openrouter`, `openai`, `gemini`, `groq`, `mistral`, `ollama`, and any other with a stored `base_url`.
+hub/brainlist.py, served by hub/brainroutes.py.
+
+- `GET /v1/brain` answers `{backend, interface, model, name, effort, router, describe}`. With `router` true (Auto)
+  the hub picks the model for each message, and `model` is what it uses with Auto off.
+- `PUT /v1/brain {"interface"?, "model"?, "effort"?, "auto"?}` stores a pick and answers the same as the GET. It
+  counts from the next message. Picking a Claude Code model turns Auto off, so that model answers every line;
+  `"auto": true` turns it back on. A provider's model has to give one real reply first: 502 and nothing changes when
+  it does not. 409 for an interface with no key, and for a level alone while Auto picks it; 400 for a level the
+  model does not take. `backend` (`claude` or `api`) still works in place of `interface`, and `api` is then stored
+  without a trial. Clients get a `brain` event.
+- `GET /v1/brain/models/{interface}` answers `{interface, models: [{id, name, levels, default_level, more}]}`.
+  Claude Code tells its own list; a provider's comes from its `/models`, without what cannot chat or use tools.
+  `levels` is empty for a model that takes none, and `more` marks the older ones. Lists are kept for an hour,
+  `?refresh=true` reads one again. 400 for a refused key, 409 without one, 502 for a provider that does not answer.
+- `GET /v1/brain/choices` is the GET above with `interfaces`, `parts` and `fallbacks`. No provider is asked. An
+  interface has `ready` and, when it is not, `problem`: `not_installed`, `signed_out`, `no_key` or `no_address`. `key`
+  and `address_key` name the settings to write; `key_set` says whether there is a key, which is never sent.
+- `PUT /v1/brain/parts/{id} {"model", "effort"?}` gives one part its own Claude Code model: the router's tiers and
+  spoken lines (group `auto`), and mail, scheduled tasks and the rest (group `work`). An empty body puts the default
+  back. A part with `can_follow` and no `model` runs on whatever answers the chat.
+- `PUT /v1/brain/fallbacks/{failed|signed_out} {"interface", "model"}` says who answers when a Claude turn fails, and
+  while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody. With no key for the
+  sign-in one, `signed_out` is the same as `failed`.
+
+The api brain thinks as hard as `brain.api.effort` says, `low` unless changed. A model that refuses a reasoning
+level is asked again without one.
+
 ## Scheduled work
 
 Messages he writes ahead and tasks Diablo runs on a cadence. The reminder service (reminders/README.md) keeps every
@@ -872,7 +904,8 @@ message, reply}`, times in Unix seconds, `reply` cut to one line and `message` t
 - `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one.
   `due` is a local wall time (`2026-12-24T09:00`), a clock time (`09:00`) or `+20m`; a cron or manual one needs none.
   `lands` is `room`, the default, or `history`, which keeps the answer on the run alone. `notify` rings the phone when a
-  run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the hub.
+  run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the
+  model of the `scheduled` part (Interfaces and models), then the hub.
 - `PATCH /v1/schedules/{id}` changes any of those but the kind. An empty `model`, `effort` or `name` clears it. A clock
   time alone keeps the day a weekly one runs on.
 - `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
