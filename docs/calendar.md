@@ -1,14 +1,80 @@
 # Diablo's calendar
 
-Plans over time that the hub keeps itself (`hub/parts/study/calendar.py`). It never reads or writes
-Google Calendar. Two things are in it so far: dated entries, and a study plan.
+Two parts keep it. `hub/parts/calendar` holds a copy of the owner's own calendars, whichever service they
+are at. `hub/parts/study` keeps what only Diablo knows: dated entries such as exams and deadlines, and a
+study plan. Whoever asks what is coming up gets both as one.
+
+## His own calendars
+
+The part is on once an account is connected, and everything else works without it.
+
+| Kind | What he gives | Reads | Writes |
+|---|---|---|---|
+| `caldav` | an address, a name and an app password: iCloud, Fastmail, Nextcloud, mailbox.org | yes | yes |
+| `google` | a sign in, with an app of his own | yes | yes |
+| `outlook` | a sign in, with an app of his own | yes | yes |
+| `ics` | a secret iCal address | yes | no |
+
+`DIABLO_CALENDAR_ICS` in the hub's local.env is one more `ics` account, with the id `feed`, there while the
+address is. Google takes no app password over CalDAV, so its way in without a sign in is the secret address.
+
+### Signing in at Google and Microsoft
+
+Neither lets an app register itself, so he makes one there once and gives the hub what it goes by
+(`signing.py`). What the ways cost him, and why it is this one:
+
+| Way | Steps | Writes | |
+|---|---|---|---|
+| an app of his own, Google's "Personal mode" | one page at Google, then sign in | yes | taken |
+| an app in testing at Google | the same and a consent screen | yes | signs him out every 7 days |
+| a device code | the same app | no | Google leaves calendars out of it |
+| Google's own MCP server | the same app | yes | no fewer steps |
+| an app password over CalDAV | | | Google takes none |
+| a secret iCal address | copy one address | no | there as `ics` |
+
+An app in Personal mode lets in only the account that made it, so each Google account has its own. It needs no
+check by Google. The 7 day limit is of apps in testing with outside users, which this is not. Google's pages do
+not say so of Personal mode in as many words, so the hub also tells him once when a sign in ends, and signing in again keeps
+his app. At Microsoft it is a public app without a secret, since those run out, and one app serves every account of
+his. Registering one needs a directory, which a private Microsoft account without Azure has to make first.
+
+- The rest is the sign in of his connections (docs/connections.md): PKCE, tokens in the keyring, renewed before they
+  end. `signin.opened` starts it for an app that is known, and a sign in ends only at the page of the part that
+  began it.
+- The way back is the hub's own page when he has the web app open over https, and then his app at Google is of the kind
+  "web". Otherwise it is an address on 127.0.0.1 that nobody answers, he pastes it, and the kind is "desktop".
+  Signing in again goes the way his app knows.
+- Signing in with an account that is there already keeps it as one. Its old tokens are not handed back then, since Google
+  ends the new ones along with them. The same goes for a sign in that fails while an account stands on the same app. Removing an
+  account does hand them back.
+- He is asked to see and change events and to see the list of calendars, nothing else of his account.
+
+- **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after
+  fifteen, and replaces the window of each calendar in one step: a month back and 400 days ahead. So a
+  question never waits for the network, a calendar is never half there, and with the network down the last
+  copy answers. A calendar not reached for an hour is named as such on the `[upcoming]` line, and
+  the morning is then not known to be free.
+- **Repeats** (`repeats.py`, `ics.py`). Every occurrence in the window is a row of its own, with its
+  exceptions, extra dates and moved occurrences. A rule stands on the clock of its zone, so nine in the
+  morning stays nine over both changes of the hour. A zone only the file knows, such as Outlook's
+  "W. Europe Standard Time", is read from the file. A rule nobody here reads (`BYWEEKNO`, by the hour)
+  keeps its first day, and the line says not every event is listed.
+- **Twice the same** (`agenda.py`). Events with the same start and the same iCal id or title are one, also when
+  one is Diablo's own exam. The one he may change stands for the others. What he declined is left out.
+- **Keys** stand in the file of his connections (`hub/parts/connections/keyring.py`) under
+  `calendar-<account>`, never in the database, an answer, a log or a prompt. A password goes only to the
+  server he named and to hosts beside it, such as iCloud's `p01-caldav`.
+- What a calendar says is what others wrote. Square brackets in a title become round ones on the
+  `[upcoming]` line, so a title cannot pose as a note of the hub.
+
+The routes are in docs/api.md, "Calendars".
 
 ## Dated entries
 
 One row each in `calendar_entries`: `kind` (`exam`, `deadline`, `event`), `title`, `day`, `until` for
 something over several days, `at` for a time, `ref` (the course an exam belongs to), `note` and
 `unconfirmed`. The tools are `calendar_add` (an `id` changes one), `calendar_list` and
-`calendar_remove`.
+`calendar_remove`. They are kept by `hub/parts/study/calendar.py` and never go to his own calendars.
 
 Entries in the next day also ride on the `[upcoming]` line of every turn of his (hub/upcoming.py, docs/proactive.md "The morning's plan").
 
