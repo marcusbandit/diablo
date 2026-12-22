@@ -400,10 +400,12 @@ class TestStandby(Case):
         self.assertEqual(numbers[kept["id"]], {1: 1, 2: 3, 3: 4, 4: 5})
         self.assertEqual(self.contents(kept["id"]), ["one", "home", "away A", "away B", "away A"])
         self.assertEqual(artifacts.get(kept["id"])["versions"][0]["restored"], 3)
-        said = [{"id": 1, "meta": {"objects": [{**artifacts.block(kept), "n": 2, "version": "v2"}, {"kind": "code"}]}}, {"id": 2, "meta": None}]
+        said = [{"id": 1, "meta": {"objects": [{**artifacts.block(kept), "n": 2, "version": "v2"}, {"kind": "code"}]}}, {"id": 2, "meta": None},
+                {"id": 3, "meta": {"about": {"id": kept["id"], "title": "x", "version": 2}}}, {"id": 4, "meta": {"about": {"id": "gone", "version": 2}}}]
         moved = artifacts.renumbered(said, numbers)
         self.assertEqual([(o.get("n"), o.get("version")) for o in moved[0]["meta"]["objects"]], [(3, "v3"), (None, None)])
         self.assertEqual(moved[1], said[1])
+        self.assertEqual([m["meta"]["about"]["version"] for m in moved[2:]], [3, 2])
 
     def test_each_mark_keeps_its_newest_change(self):
         one, two = self.make("One", now=10.0), self.make("Two", now=11.0)

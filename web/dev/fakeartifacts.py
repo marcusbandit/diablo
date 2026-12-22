@@ -1,6 +1,7 @@
 """Invented artifacts for the fake hub: one of every kind, a page that runs scripts and one that breaks."""
 
 import json
+import re
 
 from hub import artifacts
 from hub.parts.artifacts.tool import announce
@@ -125,8 +126,18 @@ def seed(now):
     return {name: artifacts.block(found) for name, found in made.items()}
 
 
-def answer(text):
-    """What the canned brain makes of a request, or None: a word is enough to try each path."""
+def answer(text, notes=None):
+    """What the canned brain makes of a request, or None. A line written beside an artifact really changes it, so
+    the new version, the reply and a page that is mended can all be tried."""
+    about = re.search(r"\bid ([0-9a-f]{12})\b.* base_version (\d+)", " ".join(notes or []), re.S)
+    if about:
+        found = artifacts.get(about[1])
+        content = found["content"].replace('"lst"', '"list"')
+        if content == found["content"]:
+            content += "\n<style>:root { --bg: #12233b }</style>\n" if found["kind"] == "html" else "\n"
+        found = artifacts.update(about[1], int(about[2]), content=content, note=text[:80])
+        announce(found)
+        return "Done.", [artifacts.block(found)]
     if "make a page" not in text.lower():
         return None
     found = artifacts.create("html", "Tea timer again", TIMER, conv="main")

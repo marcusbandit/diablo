@@ -107,7 +107,7 @@ export function themeCss(style: Style): string {
  * Runs in the page before anything of its own. The app's side treats all it sends as a stranger's words
  * (readFrame), because the page can send the same. It gives the page a storage that forgets, since an
  * opaque origin has none and many pages break without it, takes away the ways out a CSP does not stop
- * in every browser, and reports errors and clicked links. Text, not a function, so no build step rewrites it.
+ * in every browser, and reports errors, clicked links and the text he marks. Text, not a function, so no build step rewrites it.
  *
  * The page may change every built-in, so whatever guards something uses plain indexing and what it took
  * before the page ran.
@@ -299,6 +299,13 @@ const PRELUDE = String.raw`((page) => {
   window.addEventListener("unhandledrejection", (e) => {
     tell({ kind: "error", text: text((e.reason && e.reason.message) || e.reason), line: 0 });
   });
+  let marked = "";
+  const mark = () => {
+    const now = String(window.getSelection() || "").trim().slice(0, 2000);
+    if (now !== marked) tell({ kind: "mark", text: marked = now });
+  };
+  window.addEventListener("pointerdown", () => { marked = ""; });
+  for (const name of ["pointerup", "keyup"]) window.addEventListener(name, () => setTimeout(mark, 0));
 
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) tell({ kind: "escape" }); });
 
@@ -391,7 +398,11 @@ export function stillDoc(html: string, style: Style): string {
   return `${start(QUIET, style)}<style>a[data-href]{color:var(--accent);text-decoration:underline}</style>${still}`;
 }
 
-export type FrameNews = { kind: "error"; text: string; line: number } | { kind: "link"; url: string } | { kind: "escape" };
+export type FrameNews =
+  | { kind: "error"; text: string; line: number }
+  | { kind: "link"; url: string }
+  | { kind: "mark"; text: string }
+  | { kind: "escape" };
 
 /** What the page in `frame` says, or null for anything else. The page can write whatever it likes here, so it
  * is only ever shown or quoted, never obeyed: a link opens after he has seen where it goes. */
@@ -401,6 +412,7 @@ export function readFrame(event: { source: unknown; data: unknown }, frame: unkn
   if (data.artifact !== 1) return null;
   if (data.kind === "error" && typeof data.text === "string" && data.text.trim())
     return { kind: "error", text: data.text.trim().slice(0, 500), line: typeof data.line === "number" && data.line > 0 ? Math.floor(data.line) : 0 };
+  if (data.kind === "mark" && typeof data.text === "string") return { kind: "mark", text: data.text.trim().slice(0, 2000) };
   if (data.kind === "escape") return { kind: "escape" };
   if (data.kind !== "link" || typeof data.url !== "string" || data.url.length > 2000) return null;
   try {
