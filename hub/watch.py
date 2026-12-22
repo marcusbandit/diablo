@@ -128,21 +128,11 @@ def read_thread(watch):
 
 
 async def check_once(deliver):
-    tasks.prune()
-    try:
-        if components.on("t3"):
-            await _check_watches(deliver)
-            for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
-                await tell_held(deliver, watch, step)
-    finally:
-        try:
-            for card in await asyncio.to_thread(tasks.sweep):
-                if card.get("expired"):
-                    logger.warning("waiting task card %s (%s) expired: %s, %s", card["id"], card["title"], card["step"], card["result"])
-                elif card.get("result"):
-                    logger.info("task card %s (%s) finished: %s, %s", card["id"], card["title"], card["step"], card["result"])
-        except Exception:
-            logger.exception("task sweep failed")
+    if not components.on("t3"):
+        return
+    await _check_watches(deliver)
+    for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
+        await tell_held(deliver, watch, step)
 
 
 HELD = {
@@ -268,15 +258,17 @@ async def check_wakes(deliver):
             await deliver(turn.text.strip(), {"conv": job.get("conv") or brains.MAIN, "thread_id": "wake"})
 
 
-async def run(deliver):
+async def run():
+    from . import deliver
+
     while True:
         try:
             if components.on("t3"):
-                await check_wakes(deliver)
+                await check_wakes(deliver.event)
         except Exception:
             logger.exception("wake check failed")
         try:
-            await check_once(deliver)
+            await check_once(deliver.event)
         except Exception:
             logger.exception("watch loop failed")
         await asyncio.sleep(POLL_SECONDS)

@@ -11,7 +11,7 @@ PART = Part(
     ),
     modules=("health",),
     tools=TOOLS,
-    loops=(Loop("Health Connect meals"),),
+    loops=(Loop("Health Connect meals", "...modules.mealsync:run"),),
     settings=SETTINGS,
     doc="docs/health.md",
 )

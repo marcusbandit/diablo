@@ -12,7 +12,7 @@ PART = Part(
     ),
     modules=("selftest",),
     tools=TOOLS,
-    loops=(Loop("self-test"),),
+    loops=(Loop("self-test", "...selftest:run"),),
     switch="DIABLO_SELFTEST",
     settings=SETTINGS,
     doc="docs/selftest.md",

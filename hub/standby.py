@@ -373,7 +373,8 @@ async def step(client, main_sources, now=None):
             _activate(main_sources)
 
 
-async def run(main_sources):
+async def run(main_sources=db.MAIN_SOURCES):
+    load()
     async with httpx.AsyncClient() as client:
         while True:
             try:

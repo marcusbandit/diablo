@@ -111,7 +111,7 @@ class Loop:
     such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both."""
 
     name: str
-    run: str = ""
+    run: str
     where: str = "main"
 
 
@@ -131,6 +131,7 @@ class Part:
     used: object = None
     order: int = 1000
     settings: dict = field(default_factory=dict)
+    hooks: dict = field(default_factory=dict)
     tables: str = ""
     upgrade: str = ""
     routes: str = ""
@@ -138,7 +139,7 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops)) if ref)
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops), *self.hooks.values()) if ref)
 
     @property
     def folder(self):

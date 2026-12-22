@@ -28,6 +28,9 @@ TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
 
 
+EVENT_KINDS = {"wake": "wake", "autoship": "autoship", "restart": "restart"}
+
+
 def mode():
     value = str(settings.get("delivery.telegram") or "replies").strip().lower()
     return value if value in MODES else "replies"
@@ -82,6 +85,25 @@ def store(text, kind, objects=None, client_id=None, source=SOURCE, meta=None):
     if client_id:
         stored["client_id"] = str(client_id)
     return db.add_message(source, "assistant", text, stored)
+
+
+async def event(text, watched):
+    """A turn the hub started itself, like a T3 event: delivered to the app, with any question it asked hung
+    under the stored message, so every app draws its card. A web chat's event also stays in that chat."""
+    from . import brains, events
+
+    conv = watched.get("conv") or brains.MAIN
+    kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
+    asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
+    text = questions.put(text, asked)
+    if conv.startswith("web-"):
+        chat_id = conv[4:]
+        db.add_message("api", "assistant", text, {"chat": chat_id, "t3_event": watched["thread_id"],
+                                                  **({"objects": asked} if asked else {})})
+        events.publish({"kind": "message", "chat": chat_id, "role": "assistant"})
+        await deliver(text, kind)
+        return
+    await deliver(text, kind, objects=asked or None)
 
 
 async def deliver(text, kind="report", objects=None, origin="", client_id=None, buttons=None, markup="plain",

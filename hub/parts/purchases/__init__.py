@@ -10,6 +10,6 @@ PART = Part(
     ),
     modules=("purchase",),
     tools=TOOLS,
-    loops=(Loop("order tracking"),),
+    loops=(Loop("order tracking", "...modules.purchase:run"),),
     doc="docs/purchases.md",
 )

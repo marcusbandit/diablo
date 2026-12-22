@@ -7,7 +7,7 @@ says what it needs, and only once it has that and is not switched off does it br
 - its panels in the app (feature modules in `hub/modules/`)
 - its tools (hub/tools.py), for the claude sessions and the api brain
 - its packs and its text in the charter (hub/charter.py, hub/packs.py)
-- its background loops, started in `on_startup` (hub/server.py)
+- its background loops, started with the hub
 
 So a hub with only the core set up starts without errors and offers no tool that reaches a machine,
 a bridge or a service it does not have. Each one is a folder
@@ -130,6 +130,11 @@ reference, `".file:name"` in the same folder:
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
   hub it imports from the core, such as hub/deliver.py to reach the owner.
+- `hooks` name the functions that answer a moment in the core or in another part. A part that wants
+  to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
+  - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
+    the notice, add to it, or answer itself, and then nothing is sent.
+  - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

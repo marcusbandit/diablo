@@ -9,7 +9,7 @@ PART = Part(
     modules=("meals",),
     tools=TOOLS,
     packs=("food",),
-    loops=(Loop("meal sorter"),),
+    loops=(Loop("meal sorter", "...modules.meals:sorter"),),
     used=("meals",),
     settings=SETTINGS,
 )

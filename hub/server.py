@@ -25,8 +25,9 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, autoship, closing, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
+from . import notices
 from . import owner
 from . import parts
 from . import streamer
@@ -37,7 +38,6 @@ from . import voiced as voiced_lines
 from . import green
 from . import livewords
 from . import origin as origin_mod
-from .modules import purchase
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -46,7 +46,6 @@ from .web import require_api_token, require_token
 logger = logging.getLogger(__name__)
 
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
-PLACEHOLDER_TOKENS = {"", "CHANGE_ME", "..."}
 MAIN_SOURCES = db.MAIN_SOURCES
 
 app = FastAPI(title="Diablo hub")
@@ -2596,16 +2595,7 @@ async def phone_command_send(request: Request, _: dict = Depends(require_token))
         spec, wait = modules.phone.parse_request(body)
     except modules.phone.CommandError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    return await phone_send(spec, wait, checked=True)
-
-
-async def phone_send(spec, wait=bedtime.WAIT_S, checked=False):
-    """Queues a spec for the phone, tells it over the event stream, and waits for its answer."""
-    queue = modules.phone.queue
-    record = queue.add(spec if checked else modules.phone.validate_spec(spec))
-    publish({"kind": "phone_command", "id": record["id"], "spec": record["spec"], "expires": record["expires"]})
-    record = await queue.wait(record["id"], wait)
-    return queue.answer(record)
+    return await modules.phone.send(spec, wait, checked=True)
 
 
 @app.get("/v1/phone/commands")
@@ -3098,52 +3088,8 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
-    if kind == "reminder" and not body.passed and duereminders.parse_client(body.client_id) and not standby.is_standby() \
-            and duereminders.entry(body.client_id) is None:
-        what = await asyncio.to_thread(wakeup.intercept, body.client_id, text, body.home_only, body.origin)
-        if what == "drop":
-            return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": "he was already up"}
-        if what == "hold":
-            return {"ok": True, "id": None, "telegram": False, "repeat": False, "asleep": True}
-    return await _notify(body, text, kind)
-
-
-async def _release_held(item):
-    """A reminder the wake routine held while he slept goes out the way it would have when it came due. An answer
-    of held (only for when he is home, and he is out) keeps it with the routine for later."""
-    body = NotifyIn(text=item["text"], kind="reminder", origin=item.get("origin") or "", client_id=item["client_id"],
-                    home_only=bool(item.get("home_only")))
-    return await _notify(body, body.text.strip(), "reminder")
-
-
-async def _notify(body, text, kind):
-    if kind == "reminder" and checkins.creatine_reminder(text) and await asyncio.to_thread(checkins.creatine_done):
-        logger.info("a creatine reminder stayed quiet: he took it today")
-        return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
-    due = None
-    if kind == "reminder" and duereminders.parse_client(body.client_id):
-        if body.home_only and not body.passed and duereminders.entry(body.client_id) is None:
-            found = await asyncio.to_thread(athome.look)
-            changed = await asyncio.to_thread(duereminders.called_off, body.client_id)
-            if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
-                return {"ok": True, "id": None, "telegram": False, "repeat": False, "held": True, "why": found["why"],
-                        "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
-        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text, at_home=body.home_only,
-                                      late=body.passed)
-        if duereminders.skipped(due):
-            return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": due["why"]}
-        text = duereminders.as_now(due, text) if due else text
-    block = (await asyncio.to_thread(duereminders.question_block, due)) if due else None
-    done = await delivery.deliver(text, kind, objects=[block] if block else None, origin=body.origin,
-                                  client_id=body.client_id)
-    if due is not None and not standby.is_standby():
-        pushing = asyncio.create_task(duereminders.push(body.client_id, phone_send))
-        _pushes.add(pushing)
-        pushing.add_done_callback(_pushes.discard)
-    return {"ok": True, "id": done["id"], "telegram": done["telegram"], "repeat": done["repeat"]}
-
-
-_pushes = set()
+    return await notices.send(notices.Notice(text=text, kind=kind, origin=body.origin, client_id=body.client_id,
+                                             home_only=body.home_only, passed=body.passed, mirror=standby.is_standby()))
 
 
 _scheduled = set()
@@ -3959,27 +3905,6 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
     return {"ok": True, "keep_up": body.keep_up}
 
 
-EVENT_KINDS = {"wake": "wake", "autoship": "autoship", "restart": "restart"}
-
-
-async def deliver(text, watched):
-    """A turn the hub started itself, like a T3 event: delivered to the app (hub/deliver.py), with any
-    question it asked hung under the stored message, so every app draws its card. A web chat's event
-    also stays in that chat."""
-    conv = watched.get("conv") or brains.MAIN
-    kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
-    asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
-    text = questions.put(text, asked)
-    if conv.startswith("web-"):
-        chat_id = conv[4:]
-        db.add_message("api", "assistant", text, {"chat": chat_id, "t3_event": watched["thread_id"],
-                                                  **({"objects": asked} if asked else {})})
-        publish({"kind": "message", "chat": chat_id, "role": "assistant"})
-        await delivery.deliver(text, kind)
-        return
-    await delivery.deliver(text, kind, objects=asked or None)
-
-
 # The fleet phone app posts its reports here and listens on /api/events for {"cmd":"report"}.
 # Open on the tailnet like the old viewer was, since the app sends no token; nothing here reads location back out.
 _phone_streams = set()
@@ -4060,6 +3985,9 @@ parts.mount(app, [Depends(require_token)])
 parts.check()
 
 
+_loops = set()
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
@@ -4085,75 +4013,26 @@ async def on_startup():
         app.mount("/app", StaticFiles(directory=web_dir, html=True), name="app")
     if devices.weak_master():
         logger.warning("hub_token is shorter than 32 characters; replace it with a long random value")
-    on = components.on
     logger.info("components on: %s", ", ".join(components.active()))
     if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
-    if selfrestart.under_systemd() and on("autoship"):
-        asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
-    for run in parts.loops(standby.is_standby(), on):
-        asyncio.create_task(run())
-    if standby.is_standby():
-        standby.load()
-        asyncio.create_task(standby.run(MAIN_SOURCES))
+    mirror = standby.is_standby()
+    keep = [run() for run in parts.loops(mirror, components.on)]
+    if mirror:
         logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", standby.primary_url())
-        return
-    if choices.on_question not in questions.listeners:
-        questions.listeners.append(choices.on_question)
-    if duereminders.on_question not in questions.listeners:
-        questions.listeners.append(duereminders.on_question)
-    threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
-    asyncio.create_task(threads.migrate())
-    asyncio.create_task(transcripts.run())
-    asyncio.create_task(backup.run())
-    asyncio.create_task(watch.run(deliver))
-    if on("t3"):
-        asyncio.create_task(watch.keep_links())
-        asyncio.create_task(t3threads.run())
-    asyncio.create_task(selfrestart.announce(deliver))
-    asyncio.create_task(sweep_questions())
-    if on("desktop"):
-        asyncio.create_task(proactive.run())
-        asyncio.create_task(interview.run())
-        asyncio.create_task(checkins.run())
-    if on("meals"):
-        asyncio.create_task(modules.meals.sorter())
-    if on("health"):
-        asyncio.create_task(modules.mealsync.run())
-    if on("reminders"):
-        asyncio.create_task(duereminders.run(phone_send))
-    if on("phone"):
-        asyncio.create_task(bedtime.run(phone_send))
-        asyncio.create_task(wakeup.run(phone_send, _release_held))
-    if on("practice"):
-        asyncio.create_task(practice.run())
-    if on("purchases"):
-        asyncio.create_task(purchase.run())
-    if on("selftest"):
-        from . import selftest
-
-        asyncio.create_task(selftest.run(delivery.deliver))
-    if on("spendwatch"):
-        from . import spendwatch
-
-        asyncio.create_task(spendwatch.run(delivery.deliver))
-    if on("mail"):
-        from . import mailbox, mailnews
-
-        mailbox.start()
-        asyncio.create_task(mailnews.run())
-    if on("mailcodes"):
-        from . import mailcodes
-
-        asyncio.create_task(mailcodes.run())
-    cfg = get_config()
-    token = app_settings.get("telegram_bot_token") or str(cfg.get("telegram_bot_token") or "")
-    if token in PLACEHOLDER_TOKENS or not on("telegram"):
-        logger.warning("no telegram bot, running api only")
-        return
-    asyncio.create_task(_run_bot(cfg, token))
+    else:
+        if choices.on_question not in questions.listeners:
+            questions.listeners.append(choices.on_question)
+        if duereminders.on_question not in questions.listeners:
+            questions.listeners.append(duereminders.on_question)
+        threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
+        keep += [threads.migrate(), transcripts.run(), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]
+    for loop in keep:
+        task = asyncio.create_task(loop)
+        _loops.add(task)
+        task.add_done_callback(_loops.discard)
 
 
 async def sweep_questions(every=30):
@@ -4163,12 +4042,3 @@ async def sweep_questions(every=30):
         except Exception:
             logger.exception("question sweep failed")
         await asyncio.sleep(every)
-
-
-async def _run_bot(cfg, token):
-    try:
-        from . import bot
-
-        await bot.start_bot(cfg, token)
-    except Exception:
-        logger.exception("telegram bot failed, api keeps running")

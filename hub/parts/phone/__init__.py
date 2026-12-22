@@ -12,7 +12,8 @@ PART = Part(
     modules=("phone",),
     tools=TOOLS,
     packs=("phone",),
-    loops=(Loop("bedtime"), Loop("wake-up")),
+    loops=(Loop("bedtime", "...bedtime:run"), Loop("wake-up", "...wakeup:run")),
+    hooks={"reminder": "...wakeup:due"},
     settings=SETTINGS,
     doc="docs/phone.md",
 )

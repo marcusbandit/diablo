@@ -19,7 +19,7 @@ PART = Part(
         check("telegram_bot_token", token, "a bot token: the telegram_bot_token setting or config.toml"),
     ),
     tools=TOOLS,
-    loops=(Loop("telegram bot"),),
+    loops=(Loop("telegram bot", ".loops:bot"),),
     settings=SETTINGS,
     doc="docs/setup.md",
 )

@@ -11,7 +11,8 @@ PART = Part(
     ),
     modules=("reminders",),
     tools=TOOLS,
-    loops=(Loop("due reminders"),),
+    loops=(Loop("due reminders", "...duereminders:run"),),
+    hooks={"notice": "...duereminders:notice"},
     settings=SETTINGS,
     doc="reminders/README.md",
 )
