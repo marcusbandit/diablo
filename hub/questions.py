@@ -1293,7 +1293,7 @@ WORDS = {
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "whole": "The whole command",
-    "paired": "Answer this one in Telegram or on a device you approved.",
+    "paired": "Answer this one in Telegram or on an approved device.",
     "money": "This spends money. Answer it in the Diablo app.",
 }
 ALWAYS_WORDS = {"always", "altid"}

@@ -747,7 +747,7 @@ def list_devices(caller: dict = Depends(require_token)):
 def approve_device(device_id: int, caller: dict = Depends(require_token)):
     """A device paired with the hub's own token counts as his from now on. Only he may say so, on one that already does."""
     if not devices.his(caller):
-        raise HTTPException(status_code=403, detail="approve it on a device that is already yours, or in Telegram")
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device or in Telegram.")
     if not deviceask.approve(device_id):
         raise HTTPException(status_code=404, detail="no such device is waiting")
     return {"ok": True}
@@ -2255,7 +2255,7 @@ def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_toke
     if not master and app_settings.machine_only(key):
         raise HTTPException(status_code=403, detail="only the machine token changes this address")
     if app_settings.held(key) and not devices.his(caller):
-        raise HTTPException(status_code=403, detail="this says who he is, so it changes only on a device he approved")
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device.")
     before = components.showing()
     dropped = []
     if master:
