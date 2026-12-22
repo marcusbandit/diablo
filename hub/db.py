@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import cues, personas
+from . import cues, parts, personas
 
 _lock = threading.Lock()
 _conn = None
@@ -358,6 +358,46 @@ CREATE TABLE IF NOT EXISTS calendar_entries (
     updated REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS calendar_entries_day ON calendar_entries (day);
+CREATE TABLE IF NOT EXISTS artifacts (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    lang TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL,
+    conv TEXT NOT NULL DEFAULT '',
+    persona TEXT NOT NULL DEFAULT '',
+    pinned REAL,
+    deleted REAL,
+    created REAL NOT NULL,
+    updated REAL NOT NULL,
+    title_at REAL NOT NULL,
+    pinned_at REAL NOT NULL,
+    deleted_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS artifacts_updated ON artifacts (updated);
+CREATE TABLE IF NOT EXISTS artifact_versions (
+    artifact TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    by TEXT NOT NULL DEFAULT '',
+    restored INTEGER,
+    created REAL NOT NULL,
+    PRIMARY KEY (artifact, version)
+);
+CREATE TABLE IF NOT EXISTS artifact_touched (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    artifact TEXT NOT NULL,
+    conv TEXT NOT NULL,
+    turn TEXT NOT NULL DEFAULT '',
+    at REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS artifacts_kept BEFORE DELETE ON artifacts
+BEGIN SELECT RAISE(ABORT, 'an artifact is only ever marked deleted'); END;
+CREATE TRIGGER IF NOT EXISTS artifact_versions_kept BEFORE DELETE ON artifact_versions
+BEGIN SELECT RAISE(ABORT, 'every version of an artifact is kept'); END;
+CREATE TRIGGER IF NOT EXISTS artifact_versions_fixed BEFORE UPDATE ON artifact_versions
+BEGIN SELECT RAISE(ABORT, 'a version of an artifact never changes'); END;
 """
 
 
@@ -390,18 +430,18 @@ def _open(db_path):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
-    conn.executescript(_SCHEMA)
-    _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
+    parts.upgrade(conn)
+    conn.executescript(_SCHEMA + parts.tables())
+    add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     for table in PRACTICE_TABLES:
-        _add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
+        add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
     _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
-    from . import artifacts, history
+    from . import history
 
     history.install(conn)
-    artifacts.install(conn)
     return conn
 
 
@@ -430,9 +470,11 @@ def _keyed_by_lang(conn, table, key):
 PRACTICE_TABLES = ("japanese_words", "japanese_tries", "japanese_cards", "japanese_grammar", "japanese_said")
 
 
-def _add_columns(conn, table, columns):
-    """Columns a database from an older hub lacks, added empty: no row is rewritten."""
+def add_columns(conn, table, columns):
+    """Columns a database from an older hub lacks, added empty: no row is rewritten. A table that is not there yet is left to its SQL."""
     have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if not have:
+        return
     for name, kind in columns.items():
         if name not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")

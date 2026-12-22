@@ -1,0 +1,44 @@
+"""What the hub's routes share: who may call one."""
+
+from typing import Optional
+
+from fastapi import Header, HTTPException
+
+from . import devices, lockguard, streamer
+
+
+def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
+    caller = devices.authorized(x_diablo_token)
+    if caller is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    return caller
+
+
+def require_api_token(
+    x_diablo_token: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+) -> dict:
+    supplied = x_diablo_token
+    if not supplied and authorization:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() == "bearer" and value.strip():
+            supplied = value.strip()
+    caller = devices.authorized(supplied)
+    if caller is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    return caller
+
+
+def for_desk(caller, value):
+    """A response scrubbed of his private details while streamer mode is on and the reader sits at the desk."""
+    return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
+
+
+def desk_caller(caller):
+    """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
+    if (caller or {}).get("master"):
+        return True
+    try:
+        return bool(lockguard.kind_of(devices.origin_for(caller, "desktop")))
+    except Exception:
+        return True

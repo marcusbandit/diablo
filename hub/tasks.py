@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 
-from . import db, events, localenv, owner, questions
+from . import db, events, fleet, localenv, owner, questions
 
 logger = logging.getLogger(__name__)
 
@@ -610,3 +610,82 @@ def observe(watch, data, step=None, ask=None):
         elif not known:
             fields.update(kind="partner", kind_source="guess")
     return save(watch["thread_id"], fields)
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "update_task",
+        "description": "Create or update a task card for work that is not a watched T3 thread, like an errand that takes a while or a job on another machine. {owner} sees every card live in his apps, so the card is the report: never narrate the same thing in your reply. Without id it creates a card and answers its id; with id it updates that card. Watched T3 threads keep their own cards, do not make one for them. A card that waits on him carries its question and options; one left waiting with no question expires within the hour.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "the task id from an earlier call, to update it"},
+                "title": {"type": "string", "description": "a few words naming the work; needed to create"},
+                "kind": {"type": "string", "enum": ["self_improvement", "partner"], "description": "self_improvement for work on yourself, partner for his projects or anything he asked for"},
+                "state": {"type": "string", "enum": ["queued", "working", "waiting", "done", "failed"]},
+                "step": {"type": "string", "description": "the current step in one short line"},
+                "result": {"type": "string", "description": "the outcome in one line, mostly for partner work"},
+                "machine": {"type": "string", "description": f"where it runs, like {' or '.join(host for host in (fleet.work_host(), fleet.by_role('desktop')) if host) or 'the name of a machine'}"},
+                "pr": {"type": "string", "description": "a pull request url"},
+                "issue": {"type": "string", "description": "an issue url"},
+                "thread": {"type": "string", "description": "a link that opens the work"},
+                "question": {"type": "string", "description": "what you wait on him for, needed with state waiting; the apps show it with its options as buttons"},
+                "options": {"type": "array", "description": "two to four short option labels for the question", "items": {"type": "string"}},
+                "recommended": {"type": "string", "description": "the label of the option you recommend"},
+            },
+        },
+    },
+    {
+        "name": "list_tasks",
+        "description": "Read everything that waits on him, the same list as Needs you in his apps (questions, due reminders, approvals, waiting cards), and the task cards he sees in his apps and in the central card on his desktop: every running watched T3 thread and update_task card, plus the ones that finished in the last 12 hours and failures he has not seen, with state, current step, time taken and machine. The central card drops finished ones after a few minutes, so a done card here may no longer be on his screen. Use it when he asks what is running, what waits on him, or how a piece of work is going, and answer in a line or two.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "state": {"type": "string", "enum": ["queued", "working", "waiting", "done", "failed"], "description": "only cards in this state; leave out for all"},
+            },
+        },
+    },
+])
+
+
+def update_tool(arguments, ctx):
+    """The update_task tool: checks what the brain gave and writes the card, through the hub when the caller runs beside it."""
+    writer = ctx.save_task or save
+    task_id = str(arguments.get("id") or "").strip()
+    if not task_id and not str(arguments.get("title") or "").strip():
+        return "a new task needs a title"
+    if task_id and db.get_task(task_id) is None and not str(arguments.get("title") or "").strip():
+        return f"no task {task_id}; give a title to create one"
+    if arguments.get("kind") and arguments["kind"] not in KINDS:
+        return f"kind is one of {', '.join(KINDS)}"
+    if arguments.get("state") and arguments["state"] not in STATES:
+        return f"state is one of {', '.join(STATES)}"
+    fields = {key: arguments[key] for key in ("title", "kind", "state", "step", "result", "machine") if arguments.get(key) is not None}
+    links = {key: arguments[key] for key in ("pr", "issue", "thread") if arguments.get(key)}
+    if links:
+        fields["links"] = links
+    if arguments.get("question"):
+        options = arguments.get("options")
+        if not isinstance(options, list) or not 2 <= len(options) <= OPTIONS_MAX:
+            return "a question needs a list of two to four options"
+        if fields.get("state", "waiting") != "waiting":
+            return "a question goes on a waiting card; leave state out or give waiting"
+        ask = clean_ask({"question": arguments["question"], "options": options,
+                               "recommended": arguments.get("recommended")})
+        if not ask or len(ask["options"]) != len(options):
+            return "a question needs two to four options, each a short label"
+        fields["ask"] = ask
+        fields["state"] = "waiting"
+    known = db.get_task(task_id) if task_id else None
+    state = fields.get("state") or (known or {}).get("state")
+    if state == "waiting" and not fields.get("ask") and not (known or {}).get("ask"):
+        return "a waiting card needs the question it waits on: give question, options and recommended"
+    if not task_id:
+        fields.setdefault("kind", "partner")
+        fields.setdefault("source", "tool")
+    task = writer(task_id or new_id(), fields)
+    return f"task {task['id']} saved: {task['state']}, {task['kind']}. Its card shows it; no need to tell him"
+
+
+def list_tool(arguments):
+    return spoken_listing(arguments.get("state"))

@@ -257,8 +257,6 @@
    "artifact_change"
   ],
   "api": [
-   "guests",
-   "streamer_mode",
    "save_fact",
    "recall_facts",
    "forget_fact",
@@ -353,6 +351,8 @@
    "self_test",
    "ask_user",
    "cancel_question",
+   "guests",
+   "streamer_mode",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -651,7 +651,7 @@
   },
   {
    "name": "emit_object",
-   "description": "Emit a structured object into the ledger instead of describing it in words. kind readout: cells of big values and small keys, for statuses and rates. kind code: a code snippet. kind table: a table with head and rows. kind places: where to go or what to do, drawn as one map with a card per place, so never list them again in prose. Each place has a name, lat and lon (look real ones up first, never guess coordinates), and fill what you know: address, kind_label (like cafe or museum), note (one line on why it fits what he asked), price (a rough cost like free, about 60 kr or $$), hours (like open until 22:00) and url (the place's own https page). Rank them best first, at most 12. Give origin with lat and lon (and a label like the station he is at) when you know where he is or where he asked about, and the card shows how far each place is by walking. title is a few words like Coffee near the station. Every card has an Open in Google Maps button, made for you. His app draws it; on a turn from his app reply in one short line, and Telegram gets the list as text by itself. kind git: commits with kind add, chg or fix, a short text, an rtime and a state like shipped or working. kind artifact: a build with a version and facts. kind converter: a currency converter with a, b and the rate. kind diff: a unified diff in diff, drawn with added and removed lines. kind image: a picture, from path (a file on this machine, png, jpeg, webp, gif or svg, under 20 MB), url (https) or file (an id from an attachment), with an optional caption. kind list: items, each a title with an optional detail line and a trailing value. kind flight: a booking drawn as a boarding pass, for every question about his flights, from mail, calendar or a booking lookup: airline, booking (the reference), passengers, status, legs (each flight of the booking in order, outbound and return in one object) and notices (what the airline says, each with the options it offers as buttons and a deadline). Times are local at that airport as HH:MM with the zone, dates as YYYY-MM-DD; leave out what you do not know rather than guessing. His app draws it; on a turn from his app reply in one short line, never the details again in prose. kind html: a whole web page in html, drawn sandboxed in the desktop app's chat, for overviews, status boards, tables and charts: styles apply, but no script runs and nothing loads from the network, so put the data, the css and any drawing in the page itself as plain html and svg. The page may use the app's theme as css variables (--bg, --raised, --sunken, --ink, --muted, --faint, --line, --accent, --ok, --warn, --fail, --font-sans, --font-mono). height is a hint in pixels for the inline view. At most 512 KB. A page he will keep, click in or have changed later is an artifact instead (artifact_create)",
+   "description": "Emit a structured object into the ledger instead of describing it in words. kind readout: cells of big values and small keys, for statuses and rates. kind code: a code snippet. kind table: a table with head and rows. kind places: where to go or what to do, drawn as one map with a card per place, so never list them again in prose. Each place has a name, lat and lon (look real ones up first, never guess coordinates), and fill what you know: address, kind_label (like cafe or museum), note (one line on why it fits what he asked), price (a rough cost like free, about 60 kr or $$), hours (like open until 22:00) and url (the place's own https page). Rank them best first, at most 12. Give origin with lat and lon (and a label like the station he is at) when you know where he is or where he asked about, and the card shows how far each place is by walking. title is a few words like Coffee near the station. Every card has an Open in Google Maps button, made for you. His app draws it; on a turn from his app reply in one short line, and Telegram gets the list as text by itself. kind git: commits with kind add, chg or fix, a short text, an rtime and a state like shipped or working. kind artifact: a build with a version and facts. kind converter: a currency converter with a, b and the rate. kind diff: a unified diff in diff, drawn with added and removed lines. kind image: a picture, from path (a file on this machine, png, jpeg, webp, gif or svg, under 20 MB), url (https) or file (an id from an attachment), with an optional caption. kind list: items, each a title with an optional detail line and a trailing value. kind flight: a booking drawn as a boarding pass, for every question about his flights, from mail, calendar or a booking lookup: airline, booking (the reference), passengers, status, legs (each flight of the booking in order, outbound and return in one object) and notices (what the airline says, each with the options it offers as buttons and a deadline). Times are local at that airport as HH:MM with the zone, dates as YYYY-MM-DD; leave out what you do not know rather than guessing. His app draws it; on a turn from his app reply in one short line, never the details again in prose. kind html: a whole web page in html, drawn sandboxed in the desktop app's chat, for overviews, status boards, tables and charts: styles apply, but no script runs and nothing loads from the network, so put the data, the css and any drawing in the page itself as plain html and svg. The page may use the app's theme as css variables (--bg, --raised, --sunken, --ink, --muted, --faint, --line, --accent, --ok, --warn, --fail, --font-sans, --font-mono). height is a hint in pixels for the inline view. At most 512 KB. A page he will keep, click in or have changed later is an artifact instead",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4296,25 +4296,6 @@
     },
     "required": [
      "message"
-    ]
-   }
-  },
-  {
-   "name": "guests",
-   "description": "Guest mode: present true when Alex says guests or friends are over, false when they have left. While guests are over, a spoken order to change how you speak waits.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "present": {
-      "type": "boolean"
-     },
-     "hours": {
-      "type": "number",
-      "description": "how long it lasts (default 12)"
-     }
-    },
-    "required": [
-     "present"
     ]
    }
   },

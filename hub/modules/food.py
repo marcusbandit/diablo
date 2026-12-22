@@ -41,7 +41,6 @@ log_ = logging.getLogger(__name__)
 
 ID = "food"
 TITLE = "Food delivery"
-WRITES = ()
 
 BASE = "https://www.ubereats.com/_p/api/"
 LOCALE = "dk"

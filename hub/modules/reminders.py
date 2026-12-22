@@ -11,7 +11,6 @@ from .common import ActFailed, Cache, unavailable
 ID = "reminders"
 TITLE = "Reminders"
 NAMES = ("add_reminder", "list_reminders", "update_reminder", "cancel_reminder")
-WRITES = ("add_reminder", "update_reminder", "cancel_reminder")
 _cache = Cache(10, keep_none=True)
 CACHES = (_cache,)
 HELD = "When you are home"
@@ -137,7 +136,7 @@ def call(name, arguments):
     except ValueError as error:
         return f"not set: {error}"
     reply = run(argv)
-    if name in WRITES:
+    if name != "list_reminders":
         _cache.clear()
         from .. import upcoming
 

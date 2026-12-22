@@ -33,7 +33,6 @@ STALE_S = 3600
 BAR_DAYS = 14
 DAY_ROLL_H = 7
 PUSH_UPS = ("pushups", "declinepushups", "widepushups", "diamondpushups", "inclinepushups", "pseudoplanchepushups")
-WRITES = ("workout_log", "workout_config", "workout_card")
 CARD_TIMEOUT_S = 8
 CARD_CONNECT_S = 4
 MAX_SETS = 20

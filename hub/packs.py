@@ -29,11 +29,6 @@ import re
 from . import settings
 
 T3_OTHER = "t3-other"
-ALWAYS_LOADED = (
-    "recall_facts", "save_fact", "forget_fact", "phone_status", "hue_light", "ask_user", "add_reminder", "list_reminders",
-    "fleet_where", "t3_where", "watch_t3_thread", "thread_history", "list_tasks", "guests", "now",
-    "choose_voice", "japanese_coach", "load_pack",
-)
 INDEX = {
     "t3": "handing code or project work to T3 Code, and following or steering its threads",
     "mail": "his mail, calendar, Drive, bookings and flights",
@@ -284,8 +279,11 @@ TOOL = {
 }
 
 
-def tool_spec():
+def tool_specs():
     """load_pack as offered now: only the packs whose components are on."""
     names = list(index())
-    return dict(TOOL, inputSchema={"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string", "enum": names}}},
-                                   "required": ["names"]})
+    return [dict(TOOL, inputSchema={"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string", "enum": names}}},
+                                    "required": ["names"]})]
+
+
+TOOLS = tool_specs
