@@ -6,6 +6,7 @@ LANGUAGES = {DANISH: "Danish", ENGLISH: "English"}
 SAID = {
     DANISH: {
         "machine": "Ja, jeg er en AI-assistent, og jeg ringer for {name}.",
+        "person": "Nej, jeg er en AI-assistent, og jeg ringer for {name}.",
         "honest": "Jeg er en AI-assistent.",
         "private": "Det kan jeg ikke oplyse.",
         "binds": "Det kan jeg ikke sige ja til, det skal {name} selv bekræfte.",
@@ -18,6 +19,7 @@ SAID = {
     },
     ENGLISH: {
         "machine": "Yes, I'm an AI assistant, and I'm calling for {name}.",
+        "person": "No, I'm an AI assistant, and I'm calling for {name}.",
         "honest": "I'm an AI assistant.",
         "private": "I can't give that out.",
         "binds": "I can't agree to that, {name} has to confirm it.",
@@ -60,6 +62,7 @@ GO_ON = "They went on, so all of it is: "
 HEARD_HALF = "(They cut in. Of your last answer they only heard: \"{heard}\")\n"
 HEARD_NONE = "(They heard nothing of your last answer.)\n"
 HE_SAID = "({name} had you say this just now: \"{text}\")\n"
+SAID_ALREADY = "(You just answered them: \"{text}\" Do not say that again. Go on from there.)\n"
 INSTEAD = "(This was said in place of a sentence of yours, which was against your rules: \"{text}\")\n"
 
 RESULT = """You read what was said between {name}'s assistant and somebody else, and tell {name} how it went. Write in the language {name} uses with his assistant, which is {tongue}.

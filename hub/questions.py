@@ -334,6 +334,10 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="",
     whole = whole_texts(question, given, str(raw.get("body") or "").strip()) if not found and not exact else None
     if whole:
         out["whole"] = whole
+    page = raw.get("page")
+    if exact and isinstance(page, dict) and re.fullmatch(r"[0-9a-f]{12}", str(page.get("artifact") or "")) and isinstance(page.get("version"), int):
+        # What would go online, for the apps that can open it whole. Only the hub's own card may name one.
+        out["page"] = {"artifact": page["artifact"], "version": page["version"]}
     if found:
         out.update(kind=found[0], target=found[1], detail=found[2],
                    name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
@@ -626,6 +630,7 @@ def public(question):
             "target": approval.get("target") or "",
             "scope": scope_label(approval),
             "always_label": always_label(approval),
+            **({"page": approval["page"]} if approval.get("page") else {}),
         }
     if question.get("answer"):
         out["answer"] = question["answer"]
@@ -636,7 +641,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False, gate="", exact=False, page=""):
+        about=None, paired=False, gate="", notes=(), once=False, exact=False, page=""):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -648,8 +653,9 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
     and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
-    too, and its yes covers that call and nothing else. exact alone only shows everything as it is. page is the id of a part's
-    page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
+    too, and its yes covers that call and nothing else. notes are fields the hub itself puts under the approval, and once
+    takes Always off it, for what holds a key or a code (outside.noted). exact alone only shows everything
+    as it is. page is the id of a part's page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
 
     In a room with several assistants no card offers Always, since that holds for all of them.
 
@@ -659,6 +665,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     body = clean(arguments, kinds)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
+    if once and body.get("approval"):
+        body["approval"]["always"] = False
     approval = body.get("approval") or {}
     if doors.room(conv) and not (paired or gate) and (approval or body.get("plain")):
         raise ValueError(doors.ELSEWHERE)
@@ -668,6 +676,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
     if paired or gate or exact:
         body = clean(arguments, kinds, exact=True)
+    if notes and body.get("approval"):
+        body["approval"]["fields"] += notes
     if doors.room(conv) and body.get("approval"):
         body["approval"]["always"] = False
     persona = personas.valid(persona)
@@ -1153,6 +1163,9 @@ def reopen(question, now=None):
     return _change(current, state, now, expect="answered") or get(question["id"], now)
 
 
+ANSWERS = "[answer to question "
+
+
 def answer_line(question):
     """The structured line Diablo gets as the answer turn. One for a task card says which, since the hub
     asked it and not he."""
@@ -1404,11 +1417,13 @@ def tool_text(question):
             "again once he is back, so never ask it again yourself. Withdraw it with cancel_question when it no longer matters.")
 
 
-def call(name, arguments, conv, turn=None, persona=None):
+def call(name, arguments, conv, turn=None, persona=None, guard=""):
     """ask_user and cancel_question, for the api brain and for the MCP server when the hub is away."""
     if name == "ask_user":
+        from .outside import noted
+
         try:
-            return tool_text(ask(conv, arguments, turn=turn, persona=persona))
+            return tool_text(ask(conv, arguments, turn=turn, persona=persona, **noted(arguments, guard or conv)))
         except ValueError as error:
             return f"not asked: {error}"
     if name == "cancel_question":
@@ -1496,4 +1511,4 @@ TOOLS = owner.fill_all([{
 def ask_tool(name, arguments, ctx):
     if ctx.ask is not None:
         return ctx.ask(name, arguments, ctx.conv)
-    return call(name, arguments, ctx.conv, turn=ctx.turn, persona=ctx.persona)
+    return call(name, arguments, ctx.conv, turn=ctx.turn, persona=ctx.persona, guard=ctx.guard)

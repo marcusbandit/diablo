@@ -5,7 +5,7 @@ if [ "$1" = bash ]; then
         *) exit 0 ;;
     esac
 fi
-printf '%s' "$p" | timeout 25 env PYTHONPATH="$3" DIABLO_HUB_DB="$4" "$2" -S -m hub.rules hook "$5"
+printf '%s' "$p" | timeout 25 env PYTHONPATH="$3" DIABLO_HUB_DB="$4" "$2" -P -S -m hub.rules hook "$5"
 r=$?
 case $r in
     0 | 2) exit $r ;;

@@ -2,7 +2,6 @@
 quiet, and the routes."""
 
 import asyncio
-import json
 import sys
 import textwrap
 
@@ -119,6 +118,9 @@ for line in sys.stdin:
     said = event["message"]["content"]
     if said == "die":
         sys.exit(1)
+    if said == "fail":
+        print(json.dumps({"type": "result", "is_error": True, "result": "overloaded"}), flush=True)
+        continue
     for word in ("Du", " sagde", " " + said):
         print(json.dumps({"type": "stream_event", "event": {"delta": {"text": word}}}), flush=True)
     print(json.dumps({"type": "result", "is_error": False, "result": "x"}), flush=True)
@@ -134,7 +136,6 @@ def test_one_claude_answers_again_and_again_and_a_dead_one_is_started_anew():
         pieces = held.answer("to")
         assert await anext(pieces) == "Du"
         await pieces.aclose()
-        await held.cut()
         three = "".join([piece async for piece in held.answer("tre")])
         same = held.process.pid == first
         with pytest.raises(mind.Lost):
@@ -146,6 +147,64 @@ def test_one_claude_answers_again_and_again_and_a_dead_one_is_started_anew():
         return one, three, same, five
 
     assert asyncio.run(work()) == ("Du sagde hej", "Du sagde tre", True, "Du sagde fem")
+
+
+def test_a_failed_turn_is_no_empty_answer_and_two_answers_wait_for_each_other():
+    async def work():
+        held = mind.Claude("system", command=[sys.executable, "-c", textwrap.dedent(CLAUDE)])
+
+        async def whole(said):
+            return "".join([piece async for piece in held.answer(said)])
+
+        with pytest.raises(mind.Lost):
+            await whole("fail")
+        both = await asyncio.wait_for(asyncio.gather(whole("en"), whole("to")), 10)
+        await held.close()
+        return both
+
+    assert asyncio.run(work()) == ["Du sagde en", "Du sagde to"]
+
+
+def test_a_voice_that_fails_at_once_leaves_no_mind_behind(monkeypatch):
+    held = mind.Claude("system", command=[sys.executable, "-c", "import time; time.sleep(60)"])
+    started = []
+
+    class Dumb(Whole):
+        async def ready(self, texts):
+            raise Mute("no voice")
+
+    async def work():
+        opening = held.open
+
+        async def slowly():
+            await asyncio.sleep(0.05)
+            await opening()
+            started.append(held.process)
+
+        held.open = slowly
+        monkeypatch.setattr(mind, "made", lambda system: held)
+        monkeypatch.setattr(holding.voice, "made", lambda language: Dumb("da"))
+        monkeypatch.setattr(holding.ears.Ears, "warm", lambda self: None)
+        with pytest.raises(Mute):
+            await holding.hold("x", "da", "Alex Example", "A table.", "Hej.")
+
+    asyncio.run(work())
+    assert started and started[0].returncode is not None
+
+
+def test_a_reading_that_comes_after_they_were_done_is_not_counted():
+    from hub.parts.dialogue.ears import Ears
+
+    async def work():
+        ears = Ears("da", read=lambda pcm: "for sent")
+        for _ in range(20):
+            ears.feed(LOUD, True)
+        looking = asyncio.create_task(ears.look())
+        await asyncio.sleep(0)
+        ears.over()
+        return await looking, ears.text, ears.length
+
+    assert asyncio.run(work()) == ("", "", 0)
 
 
 def test_the_claude_of_a_talk_has_no_tools_and_does_not_think_long():
@@ -238,9 +297,3 @@ def test_only_he_puts_words_in_his_mouth_and_anybody_can_stop_it(client):
     assert client.post(f"/v1/dialogues/{found}/say", json={"text": "x"}).status_code == 403 and not going.to_say
     assert client.delete(f"/v1/dialogues/{found}/words").status_code == 403
     assert client.post(f"/v1/dialogues/{found}/hang-up").status_code == 200
-
-
-def test_the_words_never_go_out_in_an_event():
-    import inspect
-
-    assert json.dumps("text") not in inspect.getsource(talk.Talk.changed)

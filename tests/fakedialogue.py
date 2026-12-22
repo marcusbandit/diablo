@@ -25,8 +25,11 @@ class Jumping(selectors.DefaultSelector):
     def __init__(self):
         super().__init__()
         self.now = 0.0
+        self.working = 0
 
     def select(self, timeout=None):
+        if self.working:
+            return super().select(timeout if timeout is None else min(timeout, 0.001))
         if timeout:
             self.now += timeout
         return super().select(0 if timeout is not None else 1)
@@ -39,6 +42,16 @@ class Clock(asyncio.SelectorEventLoop):
 
     def time(self):
         return self.jumping.now
+
+    def run_in_executor(self, *work):
+        """Time stands still while a thread works."""
+        self.jumping.working += 1
+        done = super().run_in_executor(*work)
+        done.add_done_callback(self.rested)
+        return done
+
+    def rested(self, _):
+        self.jumping.working -= 1
 
 
 def run(work):
@@ -179,32 +192,30 @@ class FakeEars(Ears):
 
 
 class FakeMind:
-    """`answers` is a function of what he is told, giving the whole answer. It comes word by word."""
+    """`answers` is a function of what he is told, giving the whole answer. It comes word by word, one answer at a time as with the real ones. `lost` turns
+    fail before their first word, and `breaks_after` is after how many words the first answer breaks off."""
 
-    def __init__(self, answers, first=0.6, each=0.03):
-        self.answers, self.first, self.each = answers, first, each
-        self.asked, self.cuts, self.lost = [], 0, 0
-        self.cutting = False
+    def __init__(self, answers, first=0.6, each=0.03, breaks_after=0):
+        self.answers, self.first, self.each, self.breaks_after = answers, first, each, breaks_after
+        self.asked, self.lost = [], 0
+        self.turn = asyncio.Lock()
 
     async def open(self):
         return
 
     async def answer(self, said):
         self.asked.append(said)
-        self.cutting = False
-        await asyncio.sleep(self.first)
-        if self.lost:
-            self.lost -= 1
-            raise Lost("gone")
-        for word in self.answers(said).split(" "):
-            if self.cutting:
-                return
-            yield word + " "
-            await asyncio.sleep(self.each)
-
-    async def cut(self):
-        self.cuts += 1
-        self.cutting = True
+        async with self.turn:
+            await asyncio.sleep(self.first)
+            if self.lost:
+                self.lost -= 1
+                raise Lost("gone")
+            for at, word in enumerate(self.answers(said).split(" ")):
+                if self.breaks_after and at == self.breaks_after:
+                    self.breaks_after = 0
+                    raise Lost("gone in the middle")
+                yield word + " "
+                await asyncio.sleep(self.each)
 
     async def close(self):
         return

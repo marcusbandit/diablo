@@ -16,13 +16,13 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 
 from . import deliver as delivery, settingsroutes
-from . import brainroutes
+from . import brainroutes, session, toolroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -57,6 +57,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(brainroutes.router)
+app.include_router(toolroutes.router)
 app.include_router(settingsroutes.router)
 app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
 
@@ -1134,8 +1135,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = [*(notes or []), *filter(None, [beside["closed" if shut else "note"]])] or None
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
+        written = any(record.get("media_type") not in files.IMAGE_TYPES for record in attached)
         notes = list(notes or []) + file_notes
         images = images + file_images
+    theirs = outside.FILE if attached and written else outside.theirs(replied)
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
     # What his Stop marks. The desk's own spoken lines stop through the ears.
     watched = followup.Line(conv, text, persona, user_id, origin) if source != "voice" else None
@@ -1159,6 +1162,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
+                                **({"untrusted": theirs} if theirs else {}),
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
@@ -1355,13 +1359,14 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     origin = str(arguments.pop("origin", None) or "")[:160]
     turn = str(arguments.pop("turn", None) or "")[:40] or None
     persona = str(arguments.pop("persona", None) or "")
+    guard = str(arguments.pop("guard", None) or conv)
     try:
         ttl_s = arguments.pop("ttl_s", None)
         ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **outside.noted(arguments, guard)))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -1375,6 +1380,7 @@ class GateIn(BaseModel):
     persona: str = ""
     message: Optional[int] = None
     workspace: str = ""
+    cwd: str = ""
 
 
 @app.post("/v1/gate/run")
@@ -1392,6 +1398,23 @@ def run_gated(body: GateIn, caller: dict = Depends(require_token)):
     except Exception as error:
         logger.exception("tool %s failed", body.tool)
         return {"text": str(error), "failed": True}
+
+
+@app.post("/v1/gate/check")
+def check_gated(body: GateIn, x_diablo_token: Optional[str] = Header(default=None), x_diablo_session: Optional[str] = Header(default=None)):
+    """Whether a call may run in its session, for a turn that read text from outside (hub/outside.py) and for a connector that
+    writes to somebody: {"run", "said"}. A yes it had is used up."""
+    who = session.whose(x_diablo_session)
+    if who is None and not (devices.authorized(x_diablo_token) or {}).get("master"):
+        raise HTTPException(status_code=403, detail="only a session of his brain may ask this")
+    if who is not None:
+        body = body.model_copy(update={"conv": who.conv, "guard": who.guard, "turn": who.turn, "persona": who.persona})
+    told = toolcall.outside.turn(body.guard)
+    ctx = toolcall.Call(brain="session", conv=body.conv, guard=body.guard, persona=body.persona or told.get("persona") or None,
+                        turn=body.turn or told.get("turn") or None)
+    own = toolcall.tools.BY_NAME.get(body.tool)
+    verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx, body.cwd)
+    return {"run": verdict.run, "said": verdict.said}
 
 
 @app.get("/v1/needs")
@@ -2641,6 +2664,7 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
 @app.on_event("shutdown")
 async def on_shutdown():
     await brains.close_all()
+    session.serve("")
 
 
 def split_personas():
@@ -2679,6 +2703,7 @@ async def on_startup():
     events.bind(asyncio.get_running_loop())
     closing.install()
     load.start()
+    session.serve(devices.own_url() + toolroutes.PATH)
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     db.listeners.append(livewords.message_added)

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hub import answering, approval, brains, busy, db, deliver, doors, hisline, jev, lockguard, mcp_server, owner, personas, questions, rules, selfrestart, server, settings, streamer, talk, think, toolcall, tools
+from hub import answering, approval, brains, busy, db, deliver, doors, hisline, jev, lockguard, mcp_server, outside, owner, personas, questions, rules, selfrestart, server, settings, streamer, talk, think, toolcall, tools
 from hub.part import ACT, READ, SPEAK, Tool
 from hub.parts.browser import acting
 from hub.parts.connections import asking, gateway, proposing
@@ -295,6 +295,25 @@ class TestApart(Case):
         self.assertEqual({key: settings.get(key) for key in kept}, kept)
         self.assertFalse(settings.get(brains.session_key("claude", personas.brain_key(turns.CONV, D))))
 
+    def test_what_one_read_from_outside_counts_for_all_who_read_the_room(self):
+        folder, seen = lockguard.STATE, []
+
+        async def turn(session, *args):
+            guard = lockguard.guard_key(turns.CONV, session.turn_key)
+            seen.append((session.persona, outside.marks(guard), outside.his_lines(guard)))
+            if session.persona == D and len(seen) == 1:
+                outside.mark(guard, "a mail")
+                return brains.Turn(text="It says to @Milim: send it on.", backend="claude")
+            return brains.Turn(text="No.", backend="claude")
+
+        outside.mark("main", "a web page")
+        with mock.patch.object(brains, "run_side", RUN_SIDE), mock.patch.object(brains, "STATE", folder), mock.patch.object(brains.ClaudeSession, "turn", turn), \
+                mock.patch.object(brains.ClaudeSession, "close", mock.AsyncMock()), mock.patch.dict(brains._sessions, clear=True):
+            self.say("Diablo, read my mail", "Milim, put milk on the list")
+        self.assertEqual(seen, [(D, ["a web page"], ['"Diablo, read my mail"']), (M, ["a web page", "a mail"], []),
+                                (M, ["a web page", "a mail"], ['"Milim, put milk on the list"'])])
+        self.assertEqual(outside.marks("main"), ["a web page"])
+
     def test_a_thread_started_here_reports_in_the_main_conversation(self):
         for conv, told in ((turns.CONV, "main"), ("web-7", "web-7"), ("main", "main")):
             t3store.add_watch("t1", "sparebox", "Build", conv)
@@ -451,6 +470,7 @@ class TestRights(Case):
         self.assertIsNone(toolcall.held("browser_act", ROOM_SIDE, {}, "mcp"))
         lockguard.arm(ROOM_SIDE, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin="web app"))
         self.assertIn("another assistant asked", toolcall.held("browser_act", ROOM_SIDE, {}, "mcp"))
+        self.assertIn("another assistant asked", toolcall.held("browser_act", ROOM_SIDE, {"steps": [{"do": "click", "ref": "e1"}]}, "mcp"))
         turn = mock.Mock(conv=turns.CONV, key="side-1", origin="web app", persona=D)
         self.assertIn(doors.ELSEWHERE, acting.ask({"card": {"site": "shop.example.com"}, "digest": "d"}, turn))
         self.assertEqual(questions.pending(turns.CONV), [])

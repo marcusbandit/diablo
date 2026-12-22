@@ -1,11 +1,18 @@
 """What was said with others, line by line, and how it ended. The sound is never kept. The words go after KEEP_DAYS, or at once when the other one wants
 none; what came of it stays."""
 
+import asyncio
 import json
+import logging
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from ... import db, settings
+
+log = logging.getLogger("diablo.dialogue")
+PEN = ThreadPoolExecutor(1, "dialogue")
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS dialogues (
@@ -37,6 +44,21 @@ CREATE INDEX IF NOT EXISTS dialogue_lines_of ON dialogue_lines (dialogue, id);
 OPEN, OVER = "open", "over"
 THEY, HE, OWNER, NOTE = "they", "he", "owner", "note"
 FIELDS = "id, kind, title, about, language, state, created, began, ended, why, result, kept"
+
+
+async def written(work, *details, **fields):
+    """Does one thing with the database on the one thread that writes for talks, in its turn, since a write can wait for another one and the sound must not."""
+    return await asyncio.get_running_loop().run_in_executor(PEN, partial(work, *details, **fields))
+
+
+def later(work, *details, **fields):
+    """The same, for what nobody waits for."""
+    PEN.submit(work, *details, **fields).add_done_callback(failed)
+
+
+def failed(done):
+    if done.exception() is not None:
+        log.error("something about a talk could not be written down", exc_info=done.exception())
 
 
 def begin(kind, title, about, language, now=None):

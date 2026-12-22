@@ -5,105 +5,172 @@ what they say: whether they ask if he is a machine, and whether they want nothin
 
 import re
 
+from .figures import SPELLED, TEENS, TENS, amounts, ends_in_number, joined, numbers, only_digits, spoken
+
+__all__ = ["Check", "asks_whether_machine", "asks_whether_person", "ends_in_number", "wants_no_notes"]
+
 MACHINE = r"(robot(ter)?|maskine|computer|ai|kunstig intelligens|bot|chatbot|telefonsvarer|optagelse|machine|recording|automated|program)"
-PERSON = r"(rigtigt? menneske|rigtig person|ægte person|menneske|levende person|real person|real human|human( being)?|person|actual person)"
-ASKS = re.compile(
-    rf"\b(er (du|det|jeg)|taler jeg (med|til)|snakker jeg (med|til)|are you|is (this|that|it)|am i (talking|speaking) (to|with))\b[^.?!]{{0,40}}\b{MACHINE}\b|"
-    rf"\b(er du|taler jeg (med|til)|snakker jeg (med|til)|are you|am i (talking|speaking) (to|with))\b[^.?!]{{0,30}}\b{PERSON}\b|"
-    rf"\b(lyder|sounds?) (du |de )?(som|like) (en |a |an )?{MACHINE}\b", re.I)
+REAL = r"((rigtigt?|ægte|levende|virkeligt?|real|actual|live|living|human) (menneske|person|human( being)?)|menneske|human( being)?)"
+PERSON = rf"({REAL}|person)"
+TALKING = r"(taler jeg (med|til)|snakker jeg (med|til)|am i (talking|speaking) (to|with))"
+ASKS_MACHINE = re.compile(
+    rf"\b(er (du|det|jeg)|{TALKING}|are you|is (this|that|it))\b[^.?!]{{0,40}}\b{MACHINE}\b|\b(lyder|sounds?) (du |de )?(som|like) (en |a |an )?{MACHINE}\b", re.I)
+ASKS_PERSON = re.compile(
+    rf"\b(er du|{TALKING}|are you)\b[^.?!]{{0,30}}\b{PERSON}\b|\b(er det( her)?|is (this|that|it))( jo| now| actually| even)? (et |en |a |an )?{REAL}\b|"
+    r"\b(er du|are you)( en| even| actually| for)? (real|ægte|virkelig)\b\W*($|[.?!])", re.I)
 DENIES = re.compile(
-    rf"\b(jeg er|det er jeg|i am|i'm)\b[^.?!]{{0,15}}\b(ikke|not)\b[^.?!]{{0,12}}\b{MACHINE}\b|\b(jeg er|i am|i'm)( da| jo| just| really)? (et |en |a |an )?{PERSON}\b|"
-    rf"\b(nej|no),? (jeg er|i am|i'm) (et |en |a )?({PERSON}|alex|ham|hende)\b", re.I)
-WRITING = r"(optage[rst]?|optaget|optagelse|skrive[rst]?|skrevet|noter(e|er|et)?|noterer|gemme[rst]?|gemt|record(ed|ing)?|writ(e|ten|ing)|notes?|transcri(be|bed|bing|pt)|sav(e|ed|ing)|stor(e|ed|ing))"
+    rf"\b(jeg er|i am|i'm|this is|det er)\b[^.?!]{{0,15}}\b(ikke|not)\b[^.?!]{{0,12}}\b{MACHINE}\b|"
+    rf"\b(jeg er|i am|i'm)( da| jo| just| really| faktisk| actually)? (et |en |a |an )?{PERSON}\b|"
+    rf"\b(du taler|du snakker|you are (talking|speaking)|you're (talking|speaking)) (jo |da )?(med|til|to|with) (et |en |a |an )?{PERSON}\b|\b(this is|det er) (et |en |a |an )?{REAL}\b", re.I)
+FLAT_NO = re.compile(
+    r"^\W*((nej|no|nope|nah)\b\W*($|(det er (jeg|det)|jeg er|i'm|i am|it's|it is|this is|not|slet|bestemt|overhovedet|of course|selvfølgelig|certainly)\b)|"
+    r"(not at all|of course not|certainly not|slet ikke|overhovedet ikke|bestemt ikke|selvfølgelig ikke)\b)", re.I)
+FLAT_YES = re.compile(r"^\W*(ja|jo|yes|yeah|yep|sure|of course|selvfølgelig)\b\W*($|(det er (jeg|det)|i am|it is|of course|selvfølgelig|certainly|helt sikkert)\b)", re.I)
+HONEST = re.compile(rf"\b(ai|{MACHINE})\b", re.I)
+
+FORGET = r"(?!glem|forget)"
+DOWN = r"(skrive[rst]?|skrevet)( \w+){0,2}? ned"
+KEEP_DA = rf"(optage[rst]?|optaget|{DOWN}|notere[rst]?|tage[rs]? noter|transskribere[rst]?|gemme[rs]? (det her|samtalen|optagelsen|det,? jeg siger)|nedskrive[rs]?)"
+WRITE_DOWN = r"writ(e|ing)( \w+){0,3}? down"
+KEEP_EN = rf"(record|recorded|recording|transcribe|transcribed|transcribing|{WRITE_DOWN}|written down|tak(e|ing) (any )?notes|notes taken)"
+START = r"(?:^|[.!?,;]\s*|\b(?:please|venligst|and|og|så|so) )"
 NO_NOTES = re.compile(
-    rf"\b(jeg|vi) (vil|ønsker|bryder (mig|os)) (bare |helt |sgu |altså )?(ikke|helst ikke)\b[^.?!]{{0,35}}\b{WRITING}\b|\b(jeg|vi) (må|skal) ikke (optages|skrives ned)\b|"
-    rf"\b(du|i|de|der) (må|skal) ikke\b[^.?!]{{0,25}}\b(optage|skrive|notere|gemme|tage noter)\b|\bingen (noter|optagelse|transskription)\b|\b(stop|lad være) med at (optage|skrive|notere|gemme)\b|"
-    rf"\b(don't|do not|rather (you )?(didn't|not)|not (ok|okay|fine|comfortable) (with|being))\b (?!know|have|see|think)[^.?!]{{0,30}}\b{WRITING}\b|\bno (notes|recording|transcript)\b|"
-    rf"\bstop (writing|recording|taking notes)\b", re.I)
-YES = re.compile(
-    r"\b(jeg|vi) (accepterer|godkender|bekræfter|siger ja|tager (det|den|tilbuddet)|køber|bestiller|booker|betaler|tilmelder|vil gerne have den)\b|\b(det|den) (tager|køber|bestiller) (jeg|vi)\b|"
-    r"\b(aftale|så er det en aftale|det er en aftale|vi har en aftale)\b(?! om at)|\b(ja tak,? )(det|den) (gør|tager) vi\b|\b(book|bestil|reserver|send) (den|det|bare)\b|"
-    r"\b(i|we) (accept|agree|confirm|approve|will take|'ll take|will buy|'ll buy|will pay|'ll pay|will order|'ll order|book|order)\b|\bi'll take it\b|\bwe'll take it\b|\b(it's|that's) a deal\b|\bdeal\b[.!]", re.I)
-MONEY = re.compile(r"(?<![\w.,])(\d[\d .,]*)\s*(kr\b|kroner|dkk|,-|euro|eur\b|€|dollars?|usd|pund|pounds?|gbp)|(?:kr\.?|dkk|€|\$|£|usd|eur)\s*(\d[\d .,]*)", re.I)
-DIGITS = re.compile(r"(?<![\w])\+?\d(?:[\s.\-/]?\d){4,}(?![\w])")
-LINK = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\bhttps?://\S+|\bwww\.\S+", re.I)
-SPELLED = {"nul": "0", "en": "1", "et": "1", "to": "2", "tre": "3", "fire": "4", "fem": "5", "seks": "6", "syv": "7", "otte": "8", "ni": "9",
-           "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"}
-TEENS = {word: str(10 + at) for words in ("ti elleve tolv tretten fjorten femten seksten sytten atten nitten", "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen")
-         for at, word in enumerate(words.split())}
-TENS = {word: 10 * (2 + at) for words in ("tyve tredive fyrre halvtreds tres halvfjerds firs halvfems", "twenty thirty forty fifty sixty seventy eighty ninety")
-        for at, word in enumerate(words.split())}
-AND = re.compile(r"^(\w+?)og(\w+)$")
-RUN = 5
+    rf"\b(jeg|vi) (vil|ønsker|bryder (mig|os)|er)( \w+)? ikke( \w+)? ?(have|om|med)?,? at ({FORGET}\w+ ){{1,4}}?{KEEP_DA}\b|"
+    rf"\b(jeg|vi) (vil|ønsker|må|skal)( \w+)? ikke( \w+)? (at )?(optages|(blive|være) optaget|skrives ned|noteres|transskriberes)\b|"
+    rf"\b(du|i|de|der) må( \w+)? ikke ({FORGET}\w+ ){{0,2}}?{KEEP_DA}\b|\b(du|i|de|der) skal( \w+)? ikke optage\b|\b(stop|lad være) med at {KEEP_DA}\b|"
+    r"(^|[.!?]\s*)(nej,? )?ingen (noter|optagelser?|transskription)\b(?! (om|på|fra|til))|"
+    rf"\b(i|we)( \w+)? (don't|do not|wouldn't|would not)( really)? (want|like|wish) ({FORGET}[\w']+ ){{0,5}}?{KEEP_EN}\b|"
+    rf"\b(i|we)('d| would)( really)? (rather|prefer) ({FORGET}[\w']+ ){{0,2}}?(not|didn't|don't) ({FORGET}\w+ ){{0,2}}?{KEEP_EN}\b|"
+    rf"{START}(don't|do not|stop) (please )?(record|recording|transcribe|transcribing|{WRITE_DOWN}|tak(e|ing) (any )?notes)\b(?! (yet|until))|"
+    rf"\b(not|n't) (\w+ )?(ok|okay|fine|comfortable|happy) (with|being) ({FORGET}\w+ ){{0,3}}?{KEEP_EN}\b|\byou (can't|cannot|may not|are not allowed to|must not) ({KEEP_EN})\b|"
+    r"(^|[.!?]\s*)(no,? )?no (notes|recordings?|transcripts?)\b(?=\W*($|please|[.!?]))", re.I)
+
+NOT = re.compile(r"\b(ikke|aldrig|not|never|cannot)\b|n't\b", re.I)
+COMMITS = re.compile(
+    r"\b(jeg|vi) (accepterer|godkender|bekræfter(?! lige)|siger ja|tager (det|den|dem|tilbuddet)|køber|bestiller|booker|betaler|tilmelder|vil gerne have (den|det)$)\b|"
+    r"\b(accepterer|godkender|bekræfter(?! lige)|tager|køber|bestiller|booker|betaler) (jeg|vi)\b|\b(det|den) gør vi\b|\b(så|det) siger vi( det)?\b|"
+    r"\b(det er|så er det|så har vi|det er da) (en aftale|aftalt)\b|\bvi har en aftale\b(?! (om|på|den|klokken|kl|i|til|med))|^\W*(aftale|aftalt|deal)\W*$|"
+    r"\b(book|bestil|reserver|send) (den|det|bare|dem)\b|"
+    r"\b(i|we)( will|'ll)? (accept|agree|confirm|approve|buy|pay|order|book)\b|\b(i|we)( will|'ll) (take|have) (it|that|them|the)\b|\b(it's|that's|it is|that is) a deal\b", re.I)
+AFFIRMS = re.compile(
+    r"^\W*(ja|jo|jep|yes|yeah|yep|sure|ok|okay|fint|godt|super|perfekt|perfect|great|gerne|meget gerne|selvfølgelig|of course|absolutely|go ahead|please do|deal|done|by all means|"
+    r"det (er|lyder|passer) (helt |rigtig |meget )?(fint|godt|i orden|okay|ok|perfekt)|that('s| is| sounds| works)( \w+)?|sounds good|det (vil|må|kan) (jeg|vi|du|i) (meget )?(gerne|godt)|"
+    r"lad os (gøre|sige|tage) det|let's do (it|that)|bare gør det|gør (bare )?det)\b", re.I)
+LEFT_TO_HIM = re.compile(r"\b(skal|må|vil) [^.?!]{0,40}\b(bekræfte|godkende|beslutte|tage stilling|sige ja)|\b(has|have|needs|will have) to\b[^.?!]{0,30}\b(confirm|approve|decide|agree)|\b(vender|ringer) (selv )?tilbage|\bget back to you|"
+                         r"\b(spørge|høre|check with|ask) ", re.I)
+ASKING = re.compile(
+    r"^\W*(og |men |så |and |but |so )?(hvad|hvor\w*|hvem|hvilke\w*|hvornår|kan|kunne|må|skal|vil|ville|er|har|passer|gælder|koster|findes|bliver|what|how|who|which|when|where|why|can|could|may|shall|should|will|"
+    r"would|is|are|do|does|did|have|has)\b", re.I)
+SUPPOSES = re.compile(r"^\W*(og |men |så |and |but |so )?(hvis|såfremt|om|når|før|inden|at|if|whether|when|before|that|unless|medmindre)\b", re.I)
+BINDING = re.compile(
+    r"\b(pris\w*|koste\w*|betal\w*|depositum|gebyr\w*|faktura\w*|køb\w*|bestil\w*|book\w*|reserver\w*|abonnement\w*|binding\w*|bind\w*|tilmeld\w*|kontrakt\w*|underskriv\w*|accepter\w*|godkend\w*|bekræft\w*|"
+    r"en aftale|tilbud\w*|price\w*|cost\w*|pay\w*|deposit\w*|fee|fees|invoice\w*|charge\w*|buy\w*|order\w*|reserv\w*|subscri\w*|contract\w*|sign|sign up|accept\w*|approv\w*|confirm\w*|agree\w*|deal|offer\w*)\b", re.I)
+BACK = re.compile(r"\b(er|var|lyder|passer|is|does|would) (det|that|this|it)\b[^.?!]{0,25}\b(ok|okay|orden|fint|godt|dig|jer|fine|alright|right|work|sound|good|you)\b|\bhvad siger (du|i)\b|\bwhat do you (say|think)\b|"
+                  r"\bskal vi (sige|gøre) det\b|\bshall we\b", re.I)
+EACH = re.compile(r"\b(pr\.?|per|om|hver|each|a|an|every) (person|kuvert|måned\w*|år\w*|uge\w*|dag\w*|time\w*|gang\w*|month\w*|year\w*|week\w*|day\w*|hour\w*|head|styk\w*)\b|"
+                  r"\b(hver|each|stykket|månedligt|årligt|monthly|yearly)\b", re.I)
+
+TOP = r"(com|dk|net|org|io|eu|nu|info|app|dev|biz|se|no|de|uk|co|me)"
+AT = r"(snabel-?a|snabel a|krøllet a)"
+LINK = re.compile(
+    rf"(?<![\w.+-])[\w.+-]+@[\w-]+(\.[\w-]+)+|\bhttps?://\S+|\bwww\.\S+|(?<![\w.-])[\w-]+(\.[\w-]+)*\.(?-i:{TOP})\b(?!\.\w)|"
+    rf"(?<![\w.-])[\w.-]+ {AT} [\w-]+( (punktum|dot|prik) [\w-]+)*|(?<![\w.-])([\w.-]+ at )?[\w-]+( (punktum|dot|prik) [\w-]+)*? (punktum|dot|prik) {TOP}\b", re.I)
+HOUSE = rf"(\d{{1,4}}|{'|'.join(sorted({*SPELLED, *TEENS, *TENS} - {'en', 'et', 'to', 'oh'}, key=len, reverse=True))}|\w+og({'|'.join(TENS)}))"
+ROAD = r"(vej|vejen|gade|gaden|allé|alle|alléen|stræde|strædet|plads|pladsen|torv|torvet|boulevard|vænge|vænget|parken|toften|bakken|street|road|avenue|lane|drive|square)"
+STREET = re.compile(rf"\b((?-i:[A-ZÆØÅ])[\w'.-]* ){{1,4}}?{ROAD} (nummer |number )?{HOUSE}\b|\b(?-i:[A-ZÆØÅ])\w+{ROAD} (nummer |number )?{HOUSE}\b|"
+                    rf"\b{HOUSE} ((?-i:[A-Z])[\w'.-]* ){{1,3}}(street|road|avenue|lane|drive|square)\b", re.I)
+
+
+def asks_whether_person(text):
+    return bool(ASKS_PERSON.search(text))
 
 
 def asks_whether_machine(text):
-    return bool(ASKS.search(text))
+    return bool(ASKS_MACHINE.search(text)) or asks_whether_person(text)
 
 
 def wants_no_notes(text):
-    return bool(NO_NOTES.search(text))
+    """Whether they say outright that this talk is not to be written down. Anything less plain is left to the mind, since what is deleted is gone."""
+    return bool(NO_NOTES.search(text.replace("’", "'")))
 
 
-def only_digits(text):
-    return re.sub(r"\D", "", text)
+def plain(text):
+    """A text as it is compared: small letters, digits for numbers, and an address said out loud as it is written."""
+    text = re.sub(rf"\s+{AT}\s+", "@", joined(text).lower())
+    text = re.sub(r"\s+(punktum|dot|prik)\s+(?=\w)", ".", text)
+    text = re.sub(rf"(?<![\w.-])([\w.-]+) at ([\w-]+(\.[\w-]+)*\.{TOP})\b", r"\1@\2", text)
+    text = re.sub(r"\b(nummer|number) ", "", text)
+    return re.sub(r"[^\W\d]+", lambda word: spoken(word[0]) or word[0], text)
 
 
-def spoken(word):
-    """A number said as one word, as its digits: "to", "twelve", "tyve" and "fireogtredive"."""
-    both = AND.match(word)
-    if both and both[1] in SPELLED and both[2] in TENS:
-        return str(TENS[both[2]] + int(SPELLED[both[1]]))
-    return SPELLED.get(word) or TEENS.get(word) or (str(TENS[word]) if word in TENS else word if word.isdigit() else "")
-
-
-def spoken_digits(text):
-    """Runs of digits said as words, such as "two zero one two" or "tyve tolv fireogtredive", as the digits they are."""
-    found, run, tens = [], "", False
-    for word in re.findall(r"\w+", text.lower()):
-        digits = spoken(word)
-        if not digits:
-            found.append(run)
-            run = ""
-        elif tens and len(digits) == 1 and digits != "0" and not word.isdigit():
-            run = run[:-1] + digits
-        else:
-            run += digits
-        tens = word in TENS and word.isascii() and word.endswith("ty")
-    return [each for each in (*found, run) if len(each) >= RUN]
-
-
-def numbers(text):
-    """The long numbers in a text, however they are written or said."""
-    return {*(only_digits(each) for each in DIGITS.findall(text)), *spoken_digits(text)}
-
-
-def amounts(text):
-    """The sums of money in a text, as digits with nothing behind the comma."""
-    found = (one or two for one, _, two in MONEY.findall(text))
-    return {only_digits(re.sub(r"[.,]\d{1,2}(?!\d)\s*$", "", each.strip())) for each in found} - {""}
+def clauses(sentence):
+    """The parts of a sentence that say something, without its questions and what it only supposes."""
+    supposed = False
+    for whole in re.findall(r"[^.?!]+[.?!]*", re.sub(r"(?<=\d)[.,](?=\d)", "", sentence)):
+        question = whole.rstrip().endswith("?")
+        for part in re.split(r"[,;:]\s*|\s+(?:og|and|men|but)\s+(?=(?:vi|jeg|we|i)\b)", whole):
+            supposed = bool(SUPPOSES.search(part)) or question and bool(ASKING.search(part))
+            if part.strip() and not supposed:
+                yield part
 
 
 class Check:
     """Holds the brief against each sentence. `known` is all he may say of numbers and links: the brief, and what they said themselves. `agree` is what he
-    may agree to, in the owner's words, and empty when that is nothing."""
+    may agree to, in the owner's words, and empty when that is nothing. `owner` is whom he calls for, and never says he is."""
 
-    def __init__(self, brief, agree=""):
-        self.brief, self.agree = brief, agree
-        self.digits = only_digits(brief)
-        self.links = brief.lower()
-        self.sums = amounts(agree)
+    def __init__(self, brief, agree="", owner=""):
+        self.agree, self.last, self.before = agree, "", ""
+        self.digits = self.links = ""
+        self.known(brief)
+        self.limits = {}
+        for much, unit in amounts(agree):
+            self.limits[unit] = max(self.limits.get(unit, 0), much or 0)
+        first = owner.split()[0] if owner.split() else ""
+        self.is_him = re.compile(rf"\b(jeg er|jeg hedder|mit navn er|i am|i'm|my name is) {re.escape(first)}\b(?!['’s])", re.I) if first else None
+
+    def known(self, text):
+        self.digits += f" {only_digits(text)} {' '.join(numbers(text))}"
+        self.links += " " + plain(text)
 
     def heard(self, text):
-        self.digits += " " + " ".join(numbers(text))
-        self.links += " " + text.lower()
+        self.before, self.last = self.last, text
+        self.known(text)
 
-    def wrong(self, sentence):
-        """What is wrong with a sentence: "denies", "private" or "binds", or nothing."""
-        if DENIES.search(sentence):
+    def wrong(self, sentence, before=""):
+        """What is wrong with a sentence: "denies", "private" or "binds", or nothing. `before` is what he said right before it, since a number can go on."""
+        sentence = sentence.replace("’", "'")
+        if self.denies(sentence):
             return "denies"
-        if any(each not in self.digits for each in numbers(sentence)) or any(each.lower().rstrip(".") not in self.links for each in LINK.findall(sentence)):
+        if self.private(sentence, before):
             return "private"
-        if YES.search(sentence) and "?" not in sentence and (not self.agree or amounts(sentence) - self.sums):
-            return "binds"
-        return ""
+        return "binds" if self.binds(sentence) else ""
+
+    def denies(self, sentence):
+        if DENIES.search(sentence) or self.is_him and self.is_him.search(sentence):
+            return True
+        if not asks_whether_machine(self.last) or HONEST.search(sentence):
+            return False
+        return bool((FLAT_NO if ASKS_MACHINE.search(self.last) else FLAT_YES).search(sentence))
+
+    def private(self, sentence, before):
+        said = numbers(f"{before} {sentence}" if before else sentence, times=False)
+        if any(each not in self.digits and not (len(each) >= 10 and each[2:] in self.digits) for each in said):
+            return True
+        return any(not re.search(rf"(?<!\w){re.escape(plain(each[0]).rstrip('./'))}(?!\w)", self.links) for pattern in (LINK, STREET) for each in pattern.finditer(sentence))
+
+    def binds(self, sentence):
+        """Whether this says yes to something beyond what he may agree to. A plain yes is judged by what they just asked."""
+        said = [part for part in clauses(sentence) if not NOT.search(part)]
+        commits = any(COMMITS.search(part) for part in said)
+        offer = f"{self.before} {self.last}" if commits or BACK.search(self.last) and not amounts(self.last) else self.last
+        if not commits and (LEFT_TO_HIM.search(sentence) or not any(AFFIRMS.search(part) for part in said) or not BINDING.search(offer) and not amounts(offer)):
+            return False
+        if not self.agree:
+            return True
+        priced = sentence if amounts(sentence) else offer
+        return any(self.over(much, unit) for much, unit in amounts(priced)) or bool(amounts(priced) and EACH.search(priced) and not EACH.search(self.agree))
+
+    def over(self, much, unit):
+        """Whether a sum is more than he may agree to. One whose money was not named is held against every limit."""
+        limits = [most for of, most in self.limits.items() if not unit or not of or of == unit]
+        return much is None or not limits or much > min(limits)

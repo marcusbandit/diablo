@@ -64,7 +64,7 @@ PACKS = (
     Pack(name="t3-worktrees", what="queued messages, T3 workflows and worktrees", render=".packs:render", order=160),
     Pack(name="t3-projects", what="listing, reading, changing or deleting T3 projects", render=".packs:render", order=170),
     Pack(name="t3-settings", what="T3's own settings, theme, linked machines and MCP servers", render=".packs:render", order=180),
-    Pack(name=OTHER, what="whatever T3 can do that is not named here", render=".packs:render", order=190),
+    Pack(name=OTHER, what="anything else in T3", render=".packs:render", order=190),
 )
 
 

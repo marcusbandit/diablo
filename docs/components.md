@@ -92,6 +92,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
 | pictures | Pictures and videos | artifacts; switched on on the Pictures page, with an OpenRouter or Gemini key | tools picture_make and video_make, pack pictures, the Pictures page, three rows in Settings, the loop that brings videos home (docs/pictures.md) |
 | dialogue | Talking to others | nothing | the conversation calls and meetings are held with: ears, mind, voice, what may be said, and the words that are kept (docs/dialogue.md) |
+| publish | Online | artifacts, connections; a Cloudflare token given on the Online page | puts an artifact online at an address of its own: tools publish_put, publish_down and publish_list, pack publish, the Online page (docs/publish.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
@@ -184,8 +185,8 @@ reference, `".file:name"` in the same folder:
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `turn note`, `(asked)`: a line for the brain on how things stand, as a `Note` with its place among the others
-    (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line and a function that is told whether that
-    turn answered him.
+    (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line, a function that is told whether that
+    turn answered him, and where the line's words are from when somebody else wrote them, as `brings` says it.
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
   - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
@@ -361,7 +362,20 @@ reference, `".file:name"` in the same folder:
   it says something else by then, such as another total, he is asked again.
 - A tool that did nothing at all raises `gate.NotDone("why")`, and his yes stays good for another try. One that may
   have done it answers in text.
-- `asks=True` is for a tool that puts up a card of its own and checks the yes itself, as mail_send does. Do not add one.
+- `brings` says where the text it answers with was written when that is outside, such as `"a mail you received"` or
+  `"a web page"`, as it stands after "This came from" on his card. It may be a function of the arguments. **Every tool that shows
+  the brain something a stranger can write has it**: a page, a mail, a chat, an invitation, a shop, a transcript. From then on
+  the turn is marked (hub/outside.py): a call that changes something runs only when his own words ask for it, and else puts
+  up a card that says where the text came from. A tool with `locked=True`, such as the lights, and everything that is `READ` stay free. The
+  mark lasts an hour from the last thing read, over his next lines too: what those ask for is his own words.
+- `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
+  for is left undone with no card.
+- A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",
+  untrusted="a mail you received")` when text of somebody else is in its prompt.
+- A message of the hub's to him that holds somebody else's words, such as the sender of a mail, has the same in its meta:
+  `deliver.deliver(..., meta={"brought": "a mail you received"})`. A turn within the hour reads it too, and is marked.
+- `asks=True` is for a tool that puts up a card of its own and checks the yes itself, as mail_send does. Do not add one. A
+  call of it that is only `ACT` is weighed in a marked turn like any other.
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
   in hub/part.py.

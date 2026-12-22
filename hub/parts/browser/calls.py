@@ -1,17 +1,15 @@
 """How a tool reaches the hub: one of a session runs beside it and asks it to do the work, one of the hub's own brain is in it."""
 
-import os
-
 import httpx
 
-from ... import devices
+from ... import devices, session
 from ...config import get_config
 from ..connections.gateway import Turn
 
 
 def through_hub(path, body, ctx, wait):
     """A tool of a session runs beside the hub, so it asks the hub to do it."""
-    turn = {"conv": ctx.conv, "guard": ctx.guard or "main", "turn": os.environ.get("DIABLO_TURN") or "", "persona": ctx.persona or ""}
+    turn = {"conv": ctx.conv, "guard": ctx.guard or "main", "turn": session.told("DIABLO_TURN"), "persona": ctx.persona or ""}
     try:
         reply = httpx.post(f"{devices.public_url()}{path}", json={**body, **turn}, timeout=wait, headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")})
         said_back = reply.json()

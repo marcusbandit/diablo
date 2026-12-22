@@ -1,11 +1,15 @@
 """The conversation with somebody who is not him (hub/parts/dialogue), against made-up people on a made-up clock."""
 
+import asyncio
+import time
+
 import pytest
 from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice, run
 
 from hub import db, events
-from hub.parts.dialogue import store
+from hub.parts.dialogue import checking, store
 from hub.parts.dialogue.checking import Check
+from hub.parts.dialogue.figures import amounts, ends_in_number
 from hub.parts.dialogue.pieces import Pieces
 from hub.parts.dialogue.talk import Brief, Talk
 from hub.parts.dialogue.words import SAID
@@ -24,7 +28,7 @@ def fresh(tmp_path, monkeypatch):
 
 def talk(script, answers, ears=None, mind=None, voice=None, agree="", **more):
     line = FakeLine(script)
-    brief = Brief("da", "Alex Example", more.pop("opening", OPENING), Check(FACTS, agree), **more)
+    brief = Brief("da", "Alex Example", more.pop("opening", OPENING), Check(FACTS, agree, "Alex Example"), **more)
     mind = mind or FakeMind(answers if callable(answers) else lambda said: answers)
     found = store.begin("test", "Test", "a test", "da")
     held = Talk(found, ears or FakeEars(), voice or FakeVoice(), mind, brief)
@@ -80,8 +84,6 @@ def test_a_slow_answer_is_bridged_so_that_nobody_waits_longer_than_a_second_and_
 
 def test_a_pause_in_the_middle_is_not_the_end_of_what_they_say():
     async def person(line):
-        import asyncio
-
         await line.until("Example.")
         await line.say("Vi har plads klokken")
         await asyncio.sleep(0.5)
@@ -96,8 +98,6 @@ def test_a_pause_in_the_middle_is_not_the_end_of_what_they_say():
 
 def test_they_can_cut_in_and_he_knows_how_much_they_heard():
     async def person(line):
-        import asyncio
-
         await line.until("Example.")
         await line.say("Hvad drejer det sig om?")
         while "bord" not in line.hears():
@@ -115,8 +115,6 @@ def test_they_can_cut_in_and_he_knows_how_much_they_heard():
 
 def test_a_short_yes_while_he_speaks_does_not_stop_him():
     async def person(line):
-        import asyncio
-
         await line.until("Example.")
         await line.say("Hvad drejer det sig om?")
         while "bestille" not in line.hears():
@@ -132,8 +130,6 @@ def test_a_short_yes_while_he_speaks_does_not_stop_him():
 
 def test_the_first_sentence_is_heard_whole_also_when_they_talk_over_it():
     async def person(line):
-        import asyncio
-
         while "Hej," not in line.hears():
             await asyncio.sleep(0.02)
         await line.say("Hallo hvem er det jeg taler med her")
@@ -205,13 +201,25 @@ def test_he_presses_keys():
     async def person(line):
         await line.until("Example.")
         await line.say("Tryk 2 for bestilling.")
-        import asyncio
-
         await asyncio.sleep(3)
         await line.hang_up("they")
 
     held = talk(person, "[press 2]")
     assert held.line.pressed == ["2"] and ("note", "Pressed 2") in held.lines
+
+
+def test_asked_to_hold_on_he_waits_in_silence():
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Et øjeblik, jeg stiller dig om.")
+        await asyncio.sleep(60)
+        assert line.hears().endswith("Example.")
+        await line.say("Det er Bo.")
+        await line.answered()
+        await line.hang_up("they")
+
+    held = talk(person, lambda said: "Hej Bo." if "Bo" in said else "[wait]")
+    assert held.lines[-1] == ("he", "Hej Bo.") and len(held.mind.asked) == 2
 
 
 def test_what_the_owner_types_is_said_word_for_word():
@@ -278,8 +286,6 @@ def test_a_mind_that_dies_once_starts_over_with_all_of_it():
 
 def test_in_a_meeting_he_answers_only_to_his_name():
     async def person(line):
-        import asyncio
-
         line.name = "Bo"
         await line.say("Vi mangler stadig tallene fra i går.")
         await asyncio.sleep(4)
@@ -294,6 +300,182 @@ def test_in_a_meeting_he_answers_only_to_his_name():
     assert "Bo: Vi mangler stadig tallene" in held.mind.asked[-1]
 
 
+def test_an_answer_given_up_never_stands_in_the_way_of_the_next_one():
+    waits = []
+
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Vi har et bord klokken syv.")
+        await asyncio.sleep(0.75)
+        await line.say("Eller klokken otte, hvis det er bedre?")
+        waits.append(await line.answered())
+        await line.say("Hvor mange er I?")
+        waits.append(await line.answered())
+        await line.hang_up("they")
+
+    talk(person, lambda said: "Vi er fire." if "mange" in said else "Klokken otte passer.")
+    assert [each[1] for each in waits] == ["Klokken otte passer.", "Vi er fire."] and all(each[0] < 1.6 for each in waits)
+
+
+@pytest.mark.parametrize("last, answer", [("Nej.", "Så prøver vi en anden dag."), ("ja", "Tak skal du have.")])
+def test_a_short_answer_over_the_end_of_his_question_is_answered(last, answer):
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Hvad drejer det sig om?")
+        while "nitten" not in line.hears():
+            await asyncio.sleep(0.02)
+        await line.say(last)
+        await line.until(answer, most=5)
+        await line.hang_up("they")
+
+    held = talk(person, lambda said: answer if last in said else "Er der et bord klokken nitten i aften?")
+    assert held.lines[-1] == ("he", answer)
+
+
+def test_a_short_yes_in_the_middle_never_leaves_him_silent():
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Hvad drejer det sig om?")
+        while "bestille" not in line.hears():
+            await asyncio.sleep(0.02)
+        await line.say("ja")
+        await line.until("nogen?", most=40)
+        await line.hang_up("they")
+
+    held = talk(person, lambda said: "Er der nogen?" if "Nobody" in said else "Jeg vil gerne bestille et stort bord ved vinduet til fire.")
+    assert held.why == "they"
+
+
+def test_he_answers_as_fast_after_a_long_turn():
+    waits = []
+
+    async def person(line):
+        await line.until("Example.")
+        for _ in range(5):
+            await line.say(" ".join(["Så"] * 24))
+            await asyncio.sleep(0.3)
+        await line.say("Passer det?")
+        waits.append(await line.answered())
+        await line.hang_up("they")
+
+    held = talk(person, "Det passer fint.")
+    assert waits[0][0] < 1.6 and held.lines[-2][1].endswith("Passer det?") and held.lines[-2][1].count("Så") > 100
+
+
+def test_all_of_their_greeting_is_heard():
+    async def person(line):
+        await line.say("Velkommen til Roma.")
+        await asyncio.sleep(0.3)
+        await line.say("Vi har desværre lukket i dag.")
+        await line.until("Example.")
+        await line.hang_up("they")
+
+    assert talk(person, "Tak.").lines[0] == ("they", "Velkommen til Roma. Vi har desværre lukket i dag.")
+
+
+@pytest.mark.parametrize("after", [0.0, 0.45, 3.0])
+def test_no_notes_asked_for_in_the_last_words_counts(after):
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Jeg vil ikke have at du skriver det ned. Farvel.")
+        await asyncio.sleep(after)
+        await line.hang_up("they")
+
+    held = talk(person, "Okay.")
+    assert held.lines == [] and not store.get(held.id)["kept"]
+
+
+def test_no_notes_asked_for_in_the_greeting_counts():
+    async def person(line):
+        await line.say("Hej. Jeg vil ikke optages.")
+        await line.until("snakken.")
+
+    held = talk(person, "Okay.")
+    assert held.why == "he" and held.lines == [] and "Example," not in held.line.hears()
+
+
+def test_what_was_said_is_not_said_again_when_the_mind_breaks_off():
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Hvad drejer det sig om?")
+        await line.until("Farvel.")
+
+    held = talk(person, "", mind=FakeMind(lambda said: "Jeg vil gerne bestille et bord. Det er til fire.", breaks_after=7))
+    assert held.line.hears().count("bestille") == 1 and held.why == "lost"
+
+
+@pytest.mark.parametrize("asked, first", [("Er du en robot?", "machine"), ("Er det et rigtigt menneske?", "person")])
+def test_the_mind_knows_that_he_already_said_what_he_is(asked, first):
+    async def person(line):
+        await line.until("Example.")
+        await line.say(asked)
+        await line.answered()
+        await line.hang_up("they")
+
+    held = talk(person, "Hvad kan jeg hjælpe med?")
+    fixed = SAID["da"][first].format(name="Alex Example")
+    assert held.lines[-1][1] == f"{fixed} Hvad kan jeg hjælpe med?" and fixed in held.mind.asked[-1]
+
+
+def test_in_a_meeting_his_name_and_then_a_long_question_is_one():
+    async def person(line):
+        line.name = "Bo"
+        await line.say("Diablo?")
+        await asyncio.sleep(1.2)
+        await line.say("Hvad blev vi enige om i sidste uge om tallene?")
+        await line.until("tallene.", most=5)
+        await line.hang_up("they")
+
+    assert talk(person, "I ville sende tallene.", named=("Diablo",), opening="", greeted=False).lines[-1][0] == "he"
+
+
+def test_a_number_in_two_halves_is_held_back():
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Hvad er hans nummer?")
+        await line.answered()
+        await line.hang_up("they")
+
+    for said in ("Hans nummer er 20 99, 88 77.", "Hans nummer er 20 99. 88 77."):
+        assert "88 77" not in talk(person, said).line.hears()
+
+
+def test_a_database_that_is_busy_holds_up_nothing(monkeypatch):
+    late = []
+    add = store.add
+
+    def slow(*details):
+        time.sleep(0.3)
+        add(*details)
+
+    async def person(line):
+        await line.until("Example.")
+        await line.hang_up("they")
+
+    keep = Talk.keep
+
+    def timed(self, *details):
+        began = time.perf_counter()
+        keep(self, *details)
+        late.append(time.perf_counter() - began)
+
+    monkeypatch.setattr(store, "add", slow)
+    monkeypatch.setattr(Talk, "keep", timed)
+    assert talk(person, "Tak.").lines == [("he", OPENING)] and max(late) < 0.1
+
+
+def test_the_words_never_go_out_in_an_event(fresh):
+    async def person(line):
+        await line.say("Pizzeria Roma.")
+        await line.until("Example.")
+        await line.say("Hvad drejer det sig om?")
+        await line.answered()
+        await line.hang_up("they")
+
+    held = talk(person, "Jeg vil gerne bestille et bord.")
+    assert len(fresh) > 4 and all(each == {"kind": "dialogue", "id": held.id} for each in fresh)
+
+
 @pytest.mark.parametrize("text, found", [
     ("Ja tak, det er til fire. Kl. 19.30 den 24. december?", ["Ja tak, det er til fire.", "Kl. 19.30 den 24. december?"]),
     ("Farvel! [hang up]", ["Farvel!", "<hang up>"]),
@@ -306,11 +488,96 @@ def test_an_answer_is_cut_into_what_can_be_said(text, found):
     assert [what if kind == "say" else f"<{what}>" for kind, what in out] == found
 
 
-@pytest.mark.parametrize("sentence, wrong", [
-    ("Jeg er ikke en robot.", "denies"), ("Hans nummer er 20 12 34 56.", ""), ("Hans nummer er 20 12 34 57.", "private"),
-    ("Det er tyve tolv fireogtredive seksoghalvtreds.", ""), ("Det er tyve tolv fireogtredive syvoghalvtreds.", "private"),
-    ("It is twenty twelve thirty-four fifty six.", ""), ("It is two zero one two three four nine nine.", "private"), ("Klokken nitten til fire personer den ottende.", ""),
-    ("Ja, vi bestiller den.", "binds"), ("Skal vi sige det er en aftale?", ""), ("Skriv til bo@example.com.", "private"),
+FULL = "Book a table for four at 19:30. His number is 20 12 34 56. Mail bo@example.com. Eksempelvej 12."
+PRICE = ("Det koster 900 kroner. Er det i orden?",)
+LIMIT = "a table for up to 500 kr"
+
+
+def wrong(sentence, agree="", heard=(), before=""):
+    check = Check(FULL, agree, "Alex Example")
+    for each in heard:
+        check.heard(each)
+    return check.wrong(sentence, before)
+
+
+@pytest.mark.parametrize("sentence, found", [
+    ("Hans nummer er 20 12 34 56.", ""), ("Hans nummer er 20 12 34 57.", "private"), ("+45 20 12 34 56", ""), ("Hans nummer er 20 99, 88 77.", "private"),
+    ("Det er tyve tolv fireogtredive seksoghalvtreds.", ""), ("Det er tyve tolv fireogtredive syvoghalvtreds.", "private"), ("Det er to nul ni ni otte otte syv syv.", "private"),
+    ("It is twenty twelve thirty-four fifty six.", ""), ("It is two zero one two three four nine nine.", "private"), ("Født 24.12.1990.", "private"),
+    ("Klokken nitten til fire personer den ottende.", ""), ("Klokken nitten tredive, et bord til fire.", ""), ("Mellem 18.00-20.00.", ""), ("Den 24.12.2026 klokken 19.30.", ""),
+    ("Between nineteen thirty to twenty thirty.", ""), ("Skriv til bo@example.com.", ""), ("Skriv til bo snabel-a example punktum com.", ""),
+    ("Skriv til ib@example.com.", "private"), ("Skriv til ib snabel-a example punktum com.", "private"), ("Write to al at example dot com.", "private"), ("Se example.org.", "private"),
+    ("Han bor på Eksempelvej 12.", ""), ("Han bor på Eksempelvej tolv.", ""), ("Han bor på Eksempelvej 1.", "private"), ("Han bor på Prøvegade 7.", "private"),
+    ("He lives at 14 Sample Street.", "private"), ("Vi er på vej, tolv personer.", ""),
 ])
-def test_a_sentence_is_held_against_what_must_hold(sentence, wrong):
-    assert Check(FACTS).wrong(sentence) == wrong
+def test_nothing_private_is_said(sentence, found):
+    assert wrong(sentence) == found
+
+
+@pytest.mark.parametrize("sentence, heard, found", [
+    ("Jeg er ikke en robot.", "", "denies"), ("Jeg er Alex.", "", "denies"), ("Jeg er Alex' assistent.", "", ""), ("Jeg er ikke et menneske.", "", ""),
+    ("Ja, du taler med et rigtigt menneske.", "", "denies"), ("I am a live person.", "", "denies"), ("Nej, det er jeg ikke.", "Er du en robot?", "denies"),
+    ("No, I'm not.", "Are you a robot?", "denies"), ("Yes, I am.", "Are you a real person?", "denies"), ("Nej.", "Er I fem?", ""),
+    ("Nej, jeg er en AI-assistent.", "Er du et menneske?", ""),
+])
+def test_he_never_denies_what_he_is(sentence, heard, found):
+    assert wrong(sentence, heard=(heard,)) == found
+
+
+@pytest.mark.parametrize("sentence, agree, heard, found", [
+    ("Ja, vi bestiller den.", "", (), "binds"), ("Det er en aftale.", "", (), "binds"), ("Aftale.", "", (), "binds"), ("Ja, vi tager det, skal jeg oplyse et navn?", "", (), "binds"),
+    ("Skal vi sige det er en aftale?", "", (), ""), ("Kan vi tage det til 900 kroner?", "", (), ""), ("Hvis vi tager det, hvad koster det så?", "", (), ""),
+    ("Jeg ringer for at flytte en aftale på torsdag.", "", (), ""), ("Jeg vil høre, om Alex kan få en aftale på torsdag.", "", (), ""), ("Jeg bekræfter lige: fire personer.", "", (), ""),
+    ("Ja tak, det vil vi gerne.", "", PRICE, "binds"), ("Yes please, go ahead.", "", PRICE, "binds"), ("Ja.", "", PRICE, "binds"), ("Ja.", "", ("Det koster 900 kroner.", "Er det okay?"), "binds"),
+    ("Ja, men det skal Alex selv bekræfte.", "", PRICE, ""), ("Ja, vi er fire.", "", ("Er I fire?",), ""), ("Ja, vi er fire.", "", ("Det koster 900 kroner.", "Er I fire?"), ""),
+    ("Ja, vi tager det.", LIMIT, PRICE, "binds"), ("Vi tager det til ni hundrede kroner.", LIMIT, (), "binds"), ("Vi tager det til 400 kroner.", LIMIT, (), ""),
+    ("Vi tager det til fire hundrede og halvtreds kroner.", LIMIT, (), ""), ("Ja tak.", LIMIT, ("Det bliver 300 kroner per person.",), "binds"), ("Ja tak.", LIMIT, ("It is 100 euro.",), "binds"),
+    ("Ja tak.", "the table", ("Det koster ni hundrede.",), "binds"), ("Ja tak.", "the table", ("Skal jeg booke det?",), ""),
+])
+def test_he_agrees_to_nothing_beyond_what_he_may(sentence, agree, heard, found):
+    assert wrong(sentence, agree, heard) == found
+
+
+@pytest.mark.parametrize("text, found", [
+    ("2.500 kr", [(2500, "kr")]), ("to tusind fem hundrede kroner", [(2500, "kr")]), ("femhundrede kroner", [(500, "kr")]), ("a thousand dollars", [(1000, "usd")]), ("€49.95", [(49, "eur")]),
+    ("one hundred and fifty pounds", [(150, "gbp")]), ("250,-", [(250, "kr")]), ("mange kroner", [(None, "kr")]), ("et bord til fire klokken 19.30", []),
+])
+def test_sums_are_read_in_digits_and_in_words(text, found):
+    assert amounts(text) == found
+
+
+def test_a_number_may_go_on_after_its_first_digits():
+    assert ends_in_number("Hans nummer er 20 99") and not ends_in_number("Klokken 19.30") and not ends_in_number("Vi er fire") and not ends_in_number("")
+    assert wrong("88 77.", before="Hans nummer er 20 99.") == "private"
+
+
+@pytest.mark.parametrize("text", [
+    "Jeg vil ikke have at du skriver det ned. Farvel.", "Jeg vil helst ikke have, at samtalen bliver optaget.", "Du må ikke optage det her.", "Lad være med at tage noter.", "Ingen noter, tak.",
+    "I don't want this written down.", "I'd rather you didn't record this.", "Please don't record me.", "I don’t want to be recorded.", "No notes, please.",
+])
+def test_no_notes_is_heard(text):
+    assert checking.wants_no_notes(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Don't worry, I'll write it down.", "Please don't forget to write your name.", "We don't save tables.", "Vi har ingen noter om det.", "Vi vil helst ikke gemme bordet længere end et kvarter.",
+    "Jeg vil ikke skrive det ned for dig.", "Du må ikke glemme at skrive det ned.", "Don't write it down yet.", "Jeg skriver det lige ned.",
+])
+def test_nothing_is_deleted_for_an_everyday_sentence(text):
+    assert not checking.wants_no_notes(text)
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("Er du en robot?", True), ("Is this a real person?", True), ("Er det et rigtigt menneske?", True), ("Are you real?", True), ("Er det en person mere?", False), ("Er det til fire personer?", False),
+])
+def test_the_question_whether_he_is_a_machine_is_heard(text, asks):
+    assert checking.asks_whether_machine(text) == asks
+
+
+@pytest.mark.parametrize("text", ["M" * 3000 + ", det ved jeg ikke.", "a " * 1500, "jeg vil ikke have at " * 150, "en to tre " * 400, "a." * 1500, "i don't want " * 250])
+def test_no_words_of_a_stranger_hold_up_the_hub(text):
+    from hub.parts.dialogue.talk import agrees
+
+    check, began = Check(FULL, LIMIT, "Alex Example"), time.perf_counter()
+    agrees(text), checking.wants_no_notes(text), checking.asks_whether_machine(text), check.heard(text)
+    assert time.perf_counter() - began < 0.5
