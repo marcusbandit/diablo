@@ -56,6 +56,14 @@ class Mail(ParcelCase):
         self.assertIn("Friday at seven?", first.text)
         self.assertFalse(second.proven)
 
+    def test_a_mail_nobody_took_in_is_told_again_at_the_next_look(self):
+        self.mail(2)
+        with mock.patch.object(happened, "tell", mock.AsyncMock(return_value=False)):
+            self.poll()
+        self.poll()
+        self.poll()
+        self.assertEqual([event.key for event in self.heard], ["<2@example.com>"])
+
     def test_an_answer_belongs_to_the_mail_it_began_with(self):
         self.mail(2, extra="References: <first@example.com> <second@example.com>\nIn-Reply-To: <second@example.com>\n")
         self.poll()
@@ -94,6 +102,11 @@ class GitHub(DbCase):
         self.assertEqual([(event.kind, event.fields.get("from"), event.fields["repo"]) for event in heard],
                          [("github.issue", "sam-example", f"{ME}/hub"), ("github.build", None, f"{ME}/hub")])
 
+    def test_a_run_of_a_fork_is_nobody_s_failed_build(self):
+        for of in ("stranger/hub", None):
+            failed = dict(run(9, "failure"), head_repository={"full_name": of} if of else None)
+            self.assertEqual(checkins.github_events(ME, fake_github(NOON, runs=[failed]), NOON), [])
+
     def folder(self):
         import tempfile
 
@@ -110,6 +123,27 @@ class Threads(DbCase):
                 mock.patch.object(watch.brains, "ask", mock.AsyncMock(return_value=brains.Turn(text="Done."))):
             asyncio.run(watch.check_once(mock.AsyncMock()))
         self.assertEqual([(event.kind, event.about, event.fields["state"]) for event in heard], [("t3.thread", "t1", "done")])
+
+
+    def test_one_that_failed_or_waits_on_him_after_its_run_is_told_too(self):
+        for reason, state in (("failed", "failed"), ("stopped", "failed"), ("thread", "asking")):
+            with self.subTest(reason):
+                heard = hears(self)
+                t3store.add_watch("t2", "sparebox", "Settings page", "main")
+                held = watch.t3settle.step("held", {"id": "finish-1"}, reason)
+                with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=fake_t3(DIABLO, run_status="failed", completed=time.time() + 5)), \
+                        mock.patch.object(watch.t3settle, "advance", return_value=held), mock.patch.object(watch, "tell_held", mock.AsyncMock()):
+                    asyncio.run(watch.check_once(mock.AsyncMock()))
+                self.assertEqual([event.fields["state"] for event in heard], [state])
+
+    def test_each_question_of_one_run_is_an_event_of_its_own(self):
+        heard = hears(self)
+        seen = {"thread": {"updatedAt": "x"}, "recentRuns": [{"runId": "r1"}]}
+        one = {"thread_id": "t1", "env": "sparebox", "title": "Settings page", "created": 1}
+        for ask in ("q1", "q2"):
+            asyncio.run(watch.stopped(one, seen, {"id": ask}, "it waits", "asking"))
+        asyncio.run(watch.stopped(one, seen, None, "it ended", "done"))
+        self.assertEqual([event.key for event in heard], ["t1:r1:q1:asking", "t1:r1:q2:asking", "t1:r1:done"])
 
 
 class Devices(DbCase):

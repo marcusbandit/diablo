@@ -1,6 +1,7 @@
 import type { NewOrder, Order, OrderGrant, OrderTrigger } from "@diablo/hub";
 
 const SENDER = "sender";
+export const MAIL = "mail";
 
 /** What the form holds. The people it may write to and the projects it may start work in are texts, null while that is not allowed. */
 export type OrderDraft = {
@@ -48,7 +49,7 @@ export function mayOf(d: OrderDraft, trigger?: OrderTrigger): OrderGrant[] {
   const work = d.work === null ? [] : listed(d.work);
   return [
     ...d.does.map((each) => ({ do: each, to: "" })),
-    ...(d.sender && trigger?.who ? [{ do: "send_mail", to: SENDER }] : []),
+    ...(d.sender && trigger?.kind === MAIL ? [{ do: "send_mail", to: SENDER }] : []),
     ...(d.mail === null ? [] : listed(d.mail).map((to) => ({ do: "send_mail", to }))),
     ...work.map((to) => ({ do: "start_work", to })),
     ...(d.work !== null && !work.length && hasRepo(trigger) ? [{ do: "start_work", to: "" }] : []),

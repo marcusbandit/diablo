@@ -31,14 +31,16 @@ his connectors and no other MCP server. Its only tools come from `gateway.py`, o
 worth nothing once it ends. For each call the gateway decides (`authority.py`):
 
 - **Reading** is free, for an order that sends nothing out by itself. One that may send a mail or start work reads only the
-  event and what `may` names, so nothing of his can end up in an answer to a stranger.
+  event and what `may` names, which its card then says, so nothing else of his can end up in an answer to a stranger.
 - **Things of his own hub**, such as the shopping list, a reminder or the lights, are done when `may` names them.
+  An order that sends something out does not hear what such a tool answered.
 - **What others see**, a mail or work in a project, goes only to whom `may` names, once in each run. `sender` is the address
   the mail came from, and only when the mail's sender was checked and the answer goes to that very address. Work starts only for
   an event nobody else can write, or when a filter says whose word counts and that sender is proven. The thread is given his
   sentence, and the event as data.
 - **Everything else** is not done. It is held, and a card asks him with all of it on it, at most three from one run. The hub then
-  does exactly what the card shows, once. Buying, paying, a shell and changing what Diablo remembers are never offered.
+  does exactly what the card shows, once. An edit of what the order is about takes its cards
+  down. Buying, paying, a shell and changing what Diablo remembers are never offered.
 
 The card or the form that makes an order lists what it may do. When that sends something out or starts work, only a device
 he paired can say yes, change it or let it run again: the hub's own token, which the brain can reach, gets a 403.

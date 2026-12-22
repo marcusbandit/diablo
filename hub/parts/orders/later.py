@@ -7,7 +7,7 @@ import time
 
 from ... import closing, components, deliver, loops, questions
 from ..reminders import schedules
-from . import authority, cards, doing, gateway, store
+from . import authority, cards, doing, gateway, quiet, store
 from .words import STEP
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,10 @@ async def run():
 
 
 async def due(now):
-    for row in store.held("state = 'held' AND at <= ?", (now,)):
+    rows = store.held("state = 'held' AND at <= ?", (now,))
+    if rows and quiet.after(now) > now:
+        return
+    for row in rows:
         held_by = schedules.get_run(row["run"])
         if gateway.going(row["run"]) or held_by and held_by["state"] in schedules.LIVE:
             continue

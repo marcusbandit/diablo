@@ -1,16 +1,17 @@
 """What a run of a standing order may do. His sentence is the authority, and the card he said yes to wrote it out: a list of
 {"do", "to"}. What a mail or an alert says is data and adds nothing to it.
 
-    READS     free for an order that sends nothing out by itself. One that does reads only what its list names, so a
-              stranger's words can never have it answer with something of his
-    ACTS      things of his own hub: done at once when the list names them, else he is asked
+    READS     free for an order that sends nothing out by itself. One that does reads only what its list names, and the card
+              says so, so a stranger's words can never have it answer with something of his
+    ACTS      things of his own hub: done at once when the list names them, else he is asked. An order that sends something
+              out never hears what such a tool said, since that can hold things of his
     OUTWARD   what others see: a mail, work in a repository. Once a run, and only to exactly whom the list names
 
 Anything else, such as buying, paying, a shell or a fact to remember, no run is ever offered.
 """
 
 from ... import components, standing, tools
-from .words import MAY
+from .words import MAY, READ
 
 READS = ("now", "recall_facts", "brain_search", "brain_read", "list_tasks", "list_reminders", "grocery_list", "meal_status", "taste_list",
          "calendar_list", "mail_recent", "mail_search", "mail_read", "parcels", "workout_stats", "health_status", "phone_status", "fleet_where")
@@ -20,6 +21,7 @@ LEFT_OUT = {"add_reminder": ("task",), "mail_acknowledge": ("all",)}
 SEND, START = "send_mail", "start_work"
 OUTWARD = (SEND, START)
 SENDER = "sender"
+MAIL = "mail"
 
 
 class Unfit(ValueError):
@@ -50,7 +52,7 @@ def clean(raw, trigger):
             to = SENDER if to.lower() in (SENDER, "the sender") else standing.address(to)
             if not to:
                 raise Unfit("a mail goes to one address, or to the sender")
-            if to == SENDER and not trigger.who:
+            if to == SENDER and trigger.kind != MAIL:
                 raise Unfit("there is no sender to answer here")
         elif do == START:
             to = to[:80]
@@ -68,9 +70,11 @@ def outward(may):
 
 
 def words(may):
-    """The list as he reads it, what it reads left out."""
+    """The list as he reads it. What it reads stands there when it sends something out; else it may read all of READS anyway."""
     said = []
     for each in may:
+        if each["do"] in READS and outward(may) and READ.get(each["do"]) and READ[each["do"]] not in said:
+            said.append(READ[each["do"]])
         key = {(SEND, True): "send_mail_sender", (START, True): "start_work_event"}.get((each["do"], each["to"] in (SENDER, "")), each["do"])
         if key in MAY:
             said.append(MAY[key].format(to=each["to"]))

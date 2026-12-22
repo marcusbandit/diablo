@@ -8,12 +8,13 @@ from ... import components, happened, questions
 from ..reminders import schedules
 from ..reminders.schedules import Problem
 from . import authority, store, taking
-from .words import WHY
+from .words import READ, WHY
 
 CAP, CAP_MOST = 10, 100
 TITLE_CHARS, TEXT_CHARS, IF_CHARS, FILTER_CHARS = 80, 2000, 300, 200
 OPTIONS = ("model", "effort", "lands", "notify")
 WHAT_RUNS = ("text", "kind", "filters", "only_if", "may", "cap")
+WHAT_A_CARD_SAYS = ("text", "kind", "filters", "only_if")
 
 
 def one_line(value, limit, what):
@@ -99,7 +100,11 @@ def create(source="app", **given):
 def edit(number, **given):
     here()
     old = the(number)
-    changed = store.change(number, **draft(given, old))
+    new = draft(given, old)
+    stands = old["newest"] and taking.fits(new, old["newest"])
+    changed = store.change(number, **new, **({} if stands else {"newest": None}))
+    if any(old[name] != changed[name] for name in WHAT_A_CARD_SAYS):
+        let_go("order_id = ? AND what = 'step' AND state IN ('held', 'asked')", number)
     schedules.changed()
     return public(changed)
 
@@ -120,20 +125,25 @@ def act(number, verb):
         why = WHY["deleted" if verb == "delete" else "paused"]
         for run in schedules._runs("schedule = ? AND state IN ('waiting', 'retry')", (-number,)):
             schedules._move(run["client_id"], ("waiting", "retry"), state="did_not_run", error=why, finished=time.time(), next_try=None)
-        for each in store.held("order_id = ? AND state IN ('held', 'asked')", (number,)):
-            if store.move(each["id"], each["state"], "dropped") and each["question"]:
-                questions.cancel(question_id=each["question"])
+        let_go("order_id = ? AND state IN ('held', 'asked')", number)
         if verb == "delete":
             store.remove(number)
     schedules.changed()
     return public(order)
 
 
+def let_go(where, number):
+    """Drops what an order has put by for later, with the cards that are up."""
+    for each in store.held(where, (number,)):
+        if store.move(each["id"], each["state"], "dropped") and each["question"]:
+            questions.cancel(question_id=each["question"])
+
+
 def try_it(number):
     """Runs it now on the newest thing it fits, whatever ran on that before. Called on the hub's own loop."""
     here()
     order = the(number)
-    if not order["newest"]:
+    if not order["newest"] or not taking.fits(order, order["newest"]):
         raise Problem(409, WHY["nothing"])
     taking.start(order, order["newest"], f"order-{number}-try-{uuid.uuid4().hex[:12]}", manual=True)
     return public(the(number))
@@ -151,7 +161,7 @@ def listing():
     last = {}
     for run in schedules._runs("kind = ?", (taking.KIND,), "ORDER BY due, rowid"):
         last[-run["schedule"]] = run
-    return {"orders": [public(order, last.get(order["id"])) for order in store.every()], "triggers": triggers(), "may": authority.offered(),
+    return {"orders": [public(order, last.get(order["id"])) for order in store.every()], "triggers": triggers(), "may": authority.offered(), "reads": [{"do": name, "title": title} for name, title in READ.items()],
             "writable": components.main_hub()}
 
 

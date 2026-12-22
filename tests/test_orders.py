@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -162,7 +163,7 @@ class Taking(Case):
             ({"category": "work"}, False), ({"from": "example.com", "subject": "invoice"}, False),
         ):
             with self.subTest(filters):
-                self.assertEqual(taking.fits({"filters": filters}, {"who": "from", "fields": mail().fields}), fits)
+                self.assertEqual(taking.fits({"kind": "mail", "filters": filters}, {"kind": "mail", "who": "from", "fields": mail().fields}), fits)
 
     def test_a_name_that_only_ends_like_the_domain_is_someone_else(self):
         self.assertFalse(taking.meets("news@notexample.com", "example.com", True))
@@ -174,6 +175,49 @@ class Taking(Case):
         self.fits = False
         self.tell(mail(), mail())
         self.assertEqual((len(self.judged), self.prompts, self.runs(), self.room()), (1, [], [], []))
+
+    def test_the_condition_is_asked_before_the_cap_counts(self):
+        self.order(cap=2, only_if="it is about a parcel")
+        fits = iter((False, False, True, True, True))
+        self.patch(think, "ask", lambda *args, **kwargs: {"fits": next(fits)})
+        self.tell(*(mail(f"<{number}@example.com>") for number in range(5)))
+        self.assertEqual(len(self.prompts), 2)
+        self.assertEqual(sorted(run["state"] for run in self.runs()), ["did_not_run", "done", "done"])
+        self.assertEqual(len([line for line in self.room() if "2 runs today" in line]), 1)
+
+    def test_a_restart_during_the_condition_asks_it_again_and_after_it_does_not(self):
+        self.order(only_if="it is about a parcel", lands="history")
+        row = taking.row_of(store.get(1), {**mail(at=time.time()).__dict__, "who": "from", "own": False, "trigger": "New mail"}, "order-1-x")
+        schedules._add_run({**row, "state": "running", "attempt": 1, "hub": schedules.host()})
+        self.fits = False
+        self.assertIsNone(asyncio.run(running.turn(schedules.get_run("order-1-x"), True)))
+        self.assertEqual((len(self.judged), self.prompts), (1, []))
+        schedules._add_run({**row, "client_id": "order-1-y", "state": "running", "attempt": 1, "hub": schedules.host()})
+        self.fits = True
+        for resumed in (False, True):
+            asyncio.run(running.turn(schedules.get_run("order-1-y"), resumed))
+        self.assertEqual((len(self.judged), len(self.prompts)), (2, 2))
+
+    def test_an_outage_while_the_condition_is_asked_is_tried_again(self):
+        self.order(only_if="it is about a parcel")
+        self.patch(think, "ask", mock.Mock(side_effect=RuntimeError("claude failed: API Error: 529 overloaded")))
+        self.tell(mail())
+        self.assertEqual((self.runs()[0]["state"], self.room()), ("retry", []))
+
+    def test_a_run_that_waited_while_the_order_became_another_does_nothing(self):
+        self.order()
+        real = self.work
+
+        def work(*args, **kwargs):
+            orders.edit(1, filters={"from": "boss@example.org"})
+            return real(*args, **kwargs)
+
+        self.patch(think, "work", work)
+        self.tell(mail("<1@example.com>"), mail("<2@example.com>"))
+        self.assertEqual((len(self.prompts), self.runs()[0]["state"]), (1, "did_not_run"))
+        self.assertIsNone(store.get(1)["newest"])
+        with self.assertRaises(schedules.Problem):
+            orders.try_it(1)
 
     def test_the_daily_cap(self):
         self.order(cap=2)
@@ -312,6 +356,50 @@ class May(Case):
         self.tell(mail("<2@example.com>"))
         self.assertIn("calendar_list", self.listed)
 
+    def test_an_order_that_sends_says_what_it_reads_and_hears_nothing_from_what_it_does(self):
+        asked = cards.propose({"text": "Tell them when I am free", "kind": "mail", "may": [{"do": "mail_search"}, {"do": "mail_read"}, {"do": "send_mail", "to": "sender"}]})
+        self.assertEqual({field["label"]: field["value"] for field in asked["approval"]["fields"]}["Without asking"], "Read your mail; Reply to sender")
+        self.order(may=[{"do": "mail_acknowledge"}, {"do": "send_mail", "to": "sender"}])
+        self.does = [("mail_acknowledge", {"description": "zzz"})]
+        self.tell(mail())
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("mail_acknowledge done", self.answers[0])
+
+    def test_a_card_shows_all_of_a_long_text(self):
+        whole = "\n".join(f"Line {number}" for number in range(40))
+        self.order(may=[])
+        self.does = [("brain_log", {"text": whole})]
+        self.tell(mail())
+        self.later()
+        card = self.card()
+        self.assertIn(whole, card["approval"]["body"])
+        self.assertFalse(card["approval"]["cut"] or card.get("paired"))
+        asked = cards.propose({"text": whole, "kind": "mail"})
+        self.assertEqual(asked["approval"]["body"], whole)
+
+    def test_an_edit_takes_down_the_cards_that_showed_the_old_words(self):
+        self.order(text="Look into it", kind="t3.thread", may=[])
+        self.does = [("start_work", {"project": "example/kettle", "title": "Fix the tests"})]
+        self.tell(happened.Event("t3.thread", key="t9:1:done", title="Done", about="t9", fields={"state": "done"}))
+        self.later()
+        card = self.card()
+        self.assertIn({"label": "Title", "value": "Fix the tests"}, card["approval"]["fields"])
+        orders.edit(1, cap=3)
+        self.assertEqual(self.card()["id"], card["id"])
+        orders.edit(1, text="Delete the old branches")
+        self.assertEqual(questions.pending(), [])
+        with self.assertRaises(questions.Refused):
+            later.take(self.answer(card))
+        self.assertEqual(self.started, [])
+
+    def test_a_card_that_comes_due_at_night_waits_for_the_morning(self):
+        self.order(may=[])
+        self.does = [("grocery_add", {"items": ["parcel"]})]
+        self.tell(mail())
+        self.patch(quiet, "after", lambda now=None: (now or time.time()) + 3600)
+        self.later()
+        self.assertEqual(questions.pending(), [])
+
     def test_a_failed_build_starts_work_with_his_words_and_the_rest_as_data(self):
         self.order(text="Look into it", kind="github.build", may=[{"do": "start_work"}])
         self.does = [("start_work", {"project": "example/kettle", "title": "Fix the tests"}), ("start_work", {"project": "other", "title": "x"})]
@@ -439,9 +527,18 @@ class Cards(Case):
         cards.take(self.answer(asked))
         self.assertEqual((store.get(1)["text"], store.get(1)["cap"]), ("Something else", 3))
 
+    def test_a_second_change_keeps_how_the_first_one_answers(self):
+        self.order()
+        cards.propose({"lands": "history", "notify": True}, 1)
+        asked = cards.propose({"cap": 5}, 1)
+        cards.take(self.answer(asked))
+        kept = store.get(1)
+        self.assertEqual((kept["cap"], kept["options"]["lands"], kept["options"]["notify"]), (5, "history", True))
+
     def test_what_cannot_be_an_order(self):
         for given in ({"kind": "nothing"}, {"text": ""}, {"may": [{"do": "run_shell"}]}, {"may": [{"do": "send_mail", "to": "all"}]}, {"cap": 1000},
-                      {"filters": {"colour": "red"}}, {"filters": {"category": "nonsense"}}, {"kind": "github.build", "may": [{"do": "send_mail", "to": "sender"}]}):
+                      {"filters": {"colour": "red"}}, {"filters": {"category": "nonsense"}}, {"kind": "github.build", "may": [{"do": "send_mail", "to": "sender"}]},
+                      {"kind": "github.issue", "may": [{"do": "send_mail", "to": "sender"}]}):
             with self.subTest(given), self.assertRaises(schedules.Problem):
                 self.order(**given)
 
@@ -509,6 +606,14 @@ class Kept(Case):
             self.assertIn(name, tools.BY_NAME)
             self.assertEqual(tools.BY_NAME[name].brain, "")
         self.assertEqual({name for name in authority.ACTS if name not in authority.MAY}, set())
+        self.assertEqual({name for name in authority.READS if name not in authority.READ}, {"now"})
+
+    def test_a_session_that_takes_too_long_says_only_that(self):
+        with mock.patch("hub.think.claude_bin", return_value="/bin/claude"), mock.patch("hub.claudeauth.env", return_value={}), \
+                mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired(["claude", "--system-prompt", "secret words"], 5)):
+            with self.assertRaises(RuntimeError) as raised:
+                think._run([], "x", "opus", "high", 5)
+        self.assertEqual(str(raised.exception), "claude timed out after 5 seconds")
 
 
 if __name__ == "__main__":

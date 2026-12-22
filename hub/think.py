@@ -68,7 +68,10 @@ def _run(arguments, prompt, model, effort, timeout):
     env.pop("CLAUDECODE", None)
     env.pop("ANTHROPIC_API_KEY", None)
     with tempfile.TemporaryDirectory(prefix="diablo-think-") as cwd:
-        done = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
+        try:
+            done = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"claude timed out after {timeout} seconds") from None
     try:
         return json.loads(done.stdout)
     except ValueError:

@@ -1077,7 +1077,7 @@ pause, a run now and a delete are done at once.
 Work Diablo starts by himself when something happens (docs/orders.md). Their runs are runs as above, with `kind` `order`,
 `schedule` the order's number below zero, and `because`, what happened, in one line. The event `schedules` covers them too.
 
-`GET /v1/orders` answers `{"orders", "triggers", "may", "writable"}`; 404 on a hub without them. An order is
+`GET /v1/orders` answers `{"orders", "triggers", "may", "reads", "writable"}`; 404 on a hub without them. An order is
 
     {id, title, text, kind, filters, only_if, may, cap, model, effort, lands, notify, status, created, when, may_words, there, newest, today, last}
 

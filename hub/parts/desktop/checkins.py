@@ -742,7 +742,7 @@ def own_ci(event):
 def github_events(me, get, now, own=()):
     """What on GitHub is worth a line right now, as {"key", "line", "event"}, event being it as something that happened: review requests from a person,
     issues a stranger opened on his repos, and the newest run of a workflow on a repo's default branch
-    when it failed, except in Diablo's own repo. get(path, params) returns the decoded JSON or raises.
+    when it failed, except in Diablo's own repo. A fork's branch can have that name too, and its runs count for nothing. get(path, params) returns the decoded JSON or raises.
     Pull requests otherwise, bots and his own doing never count."""
     own_repo = localenv.own_repo().lower()
     mine = {me.lower(), *(login.lower() for login in own)}
@@ -774,6 +774,9 @@ def github_events(me, get, now, own=()):
         runs = (get(f"/repos/{repo['full_name']}/actions/runs", {"branch": branch, "per_page": 20}) or {}).get("workflow_runs") or []
         newest = {}
         for run in runs:
+            of = str((run.get("head_repository") or {}).get("full_name") or "")
+            if of.lower() != repo["full_name"].lower():
+                continue
             if run.get("status") == "completed" and run.get("workflow_id") not in newest:
                 newest[run.get("workflow_id")] = run
         for run in newest.values():

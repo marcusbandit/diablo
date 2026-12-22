@@ -24,7 +24,7 @@ def propose(given, number=None, origin="", persona=None):
     if old:
         for earlier in waiting(number):
             if earlier["action"]["was"] == shape(old):
-                given = {**earlier["action"]["draft"], **{name: value for name, value in given.items() if value is not None}}
+                given = {**earlier["action"]["draft"], **earlier["action"]["draft"]["options"], **{name: value for name, value in given.items() if value is not None}}
             questions.cancel(question_id=earlier["id"])
     draft = orders.draft(given, old)
     may = "; ".join(authority.words(draft["may"]))
@@ -44,7 +44,7 @@ def propose(given, number=None, origin="", persona=None):
             "options": [{"label": CARD["yes_new" if new else "yes_change"]}, {"label": CARD["no"]}], "allow_text": False,
             "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": draft["text"], "approve": 0},
         }, ttl_s=CARD_S, action={"kind": KIND, "id": number, "draft": draft, "was": shape(old), "trigger": trigger.kind}, origin=origin, turn="",
-            persona=persona or None, paired=authority.outward(draft["may"]))
+            persona=persona or None, paired=authority.outward(draft["may"]), exact=True)
     except ValueError as error:
         raise Problem(400, str(error)) from None
     deliver.store(asked["question"], KIND, [questions.public(asked)], meta={"pushed": False, "persona": personas.of(persona)})
@@ -98,7 +98,7 @@ def step(order, held):
                   (STEP["field_subject"], given["subject"])]
         body = given["text"]
     elif do == authority.START:
-        fields = [(STEP["field_does"], STEP["does_work"]), (STEP["field_project"], given["project"])]
+        fields = [(STEP["field_does"], STEP["does_work"]), (STEP["field_project"], given["project"]), (STEP["field_title"], given["title"])]
         body = order["text"]
     else:
         fields = [(STEP["field_does"], MAY[do])]
@@ -113,4 +113,4 @@ def ask_step(row):
     """Puts up the card of something held. The question."""
     order = store.get(row["order_id"])
     return questions.ask(f"order-step-{row['id']}", step(order, row["data"]), ttl_s=CARD_S, action={"kind": STEP_KIND, "id": row["id"]}, turn="",
-                         paired=row["data"]["do"] in authority.OUTWARD)
+                         paired=row["data"]["do"] in authority.OUTWARD, exact=True)

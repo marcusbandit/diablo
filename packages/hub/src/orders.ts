@@ -41,5 +41,5 @@ export type Order = OrderParts & {
   last: ScheduleRun | null;
 };
 
-export type OrderList = { orders: Order[]; triggers: OrderTrigger[]; may: { do: string; title: string }[]; writable: boolean };
+export type OrderList = { orders: Order[]; triggers: OrderTrigger[]; may: { do: string; title: string }[]; reads: { do: string; title: string }[]; writable: boolean };
 export type NewOrder = Pick<OrderParts, "text" | "kind"> & Partial<OrderParts>;

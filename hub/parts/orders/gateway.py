@@ -81,7 +81,7 @@ def use(run, name, arguments):
     now = store.get(run.order["id"])
     if now is None or now["status"] != store.ACTIVE and not run.manual or not components.on("orders"):
         return TOLD["stopped"]
-    if any(now[part] != run.order[part] for part in ("text", "may", "kind", "filters")):
+    if any(now[part] != run.order[part] for part in ("text", "may", "kind", "filters", "only_if")):
         return TOLD["stopped"]
     run.calls += 1
     if run.calls > CALLS_MOST:
@@ -111,7 +111,8 @@ def acted(run, name, arguments):
     if not authority.named(run.order, name):
         return held(run, name, arguments)
     run.acted = True
-    return doing.act(name, arguments, run.order, run.event, run.id)
+    said = doing.act(name, arguments, run.order, run.event, run.id)
+    return TOLD["unseen"] if authority.outward(run.order["may"]) else said
 
 
 def mailed(run, arguments):
@@ -130,7 +131,7 @@ def started(run, arguments):
     if not project:
         raise doing.Undone(TOLD["no_project"])
     if not authority.may_start(run.order, run.event, project):
-        return held(run, authority.START, {"project": project, "title": title})
+        return held(run, authority.START, {"project": project, "title": title or run.order["title"]})
     if authority.START in store.made_by(run.id):
         return TOLD["one"]
     run.acted = True

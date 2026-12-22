@@ -32,12 +32,24 @@ async def turn(row, resumed):
     if order is None or order["status"] != store.ACTIVE and not row["manual"]:
         schedules._set_run(row["client_id"], state="did_not_run", error=WHY["paused" if order else "deleted"], finished=time.time())
         return None
+    if not taking.fits(order, event):
+        schedules._set_run(row["client_id"], state="did_not_run", error=WHY["changed"], finished=time.time())
+        return None
     try:
-        if order["only_if"] and not resumed and not await asyncio.to_thread(meets, order, event):
-            return passed(row, order, event)
+        if order["only_if"] and row["options"].get("met") != order["only_if"]:
+            if not await asyncio.to_thread(meets, order, event):
+                return passed(row, order, event)
+            if not row["manual"] and taking.today(order) >= order["cap"]:
+                taking.over(order, event, row["client_id"], order["cap"])
+                return None
+            row = {**row, "options": {**row["options"], "met": order["only_if"]}}
+            schedules._set_run(row["client_id"], options=row["options"])
         return await worked(row, order, event, resumed)
     except think.SignInNeeded as error:
         return brains.Turn(error=str(error), auth=True)
+    except Exception as error:
+        logger.warning("standing order %s: %s", order["id"], error)
+        return brains.Turn(error=str(error) or type(error).__name__)
 
 
 def meets(order, event):
@@ -84,7 +96,7 @@ async def worked(row, order, event, resumed):
 def prompt(order, event, may=(), done=()):
     """His words, and what happened between two marks nobody can guess."""
     return ORDER.format(text=order["text"], may="; ".join(may) or ORDER_NONE, now=f"{dt.datetime.now(owner.zone()):%A %d %B %Y %H:%M}",
-                        done=f"\n\nDone already in this run, not to be done again: {', '.join(done)}." if done else "",
+                        done=f"\n\nBegun already in this run, not to be done again: {', '.join(done)}." if done else "",
                         event=doing.fenced(doing.event_text(event), secrets.token_hex(8)))
 
 

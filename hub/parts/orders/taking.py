@@ -58,8 +58,11 @@ def take(order, event):
     why = acted(order, event)
     if why:
         return left(order, event, client_id, why)
-    if today(order) >= order["cap"] or order["only_if"] and store.seen_since(order["id"], midnight()) >= LOOKS_MOST:
-        return over(order, event, client_id)
+    if order["only_if"]:
+        if store.seen_since(order["id"], midnight()) + len(started(order)) >= LOOKS_MOST:
+            return over(order, event, client_id, LOOKS_MOST)
+    elif today(order) >= order["cap"]:
+        return over(order, event, client_id, order["cap"])
     return start(order, event, client_id)
 
 
@@ -79,14 +82,20 @@ def left(order, event, client_id, why):
     return False
 
 
-def over(order, event, client_id):
-    """The day's runs are used up. He hears it once a day, and only the first one left out stands in the history."""
-    why = WHY["cap"].format(cap=order["cap"])
+def over(order, event, client_id, most):
+    """The day's runs are used up, also for a run that stands there and only now turned out to fit. He hears it once a day, and
+    only the first one left out stands in the history."""
+    why, stands = WHY["cap"].format(cap=most), schedules.get_run(client_id)
     if schedules._runs("schedule = ? AND state = 'did_not_run' AND error = ? AND due >= ?", (-order["id"], why, midnight())):
         store.see(order["id"], print_of(event))
+        if stands:
+            schedules.drop(client_id)
         return False
-    left(order, event, client_id, why)
-    deliver.store(SAID["cap"].format(title=order["title"], cap=order["cap"]), KIND, meta={"schedule": {"id": -order["id"], "title": order["title"]}})
+    if stands:
+        schedules._set_run(client_id, state="did_not_run", error=why, finished=time.time())
+    else:
+        left(order, event, client_id, why)
+    deliver.store(SAID["cap"].format(title=order["title"], cap=most), KIND, meta={"schedule": {"id": -order["id"], "title": order["title"]}})
     return False
 
 
@@ -94,8 +103,13 @@ def midnight():
     return dt.datetime.now(owner.zone()).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
 
+def started(order):
+    return schedules._runs("schedule = ? AND state != 'did_not_run' AND manual = 0 AND due >= ?", (-order["id"], midnight()))
+
+
 def today(order):
-    return len(schedules._runs("schedule = ? AND state != 'did_not_run' AND manual = 0 AND due >= ?", (-order["id"], midnight())))
+    """How many runs of today count. One that still waits to hear whether it meets the condition does not yet."""
+    return len([run for run in started(order) if not order["only_if"] or run["options"].get("met") or run["state"] not in schedules.LIVE])
 
 
 def acted(order, event):
@@ -108,7 +122,8 @@ def acted(order, event):
 
 
 def fits(order, event):
-    return all(meets(event["fields"].get(name, ""), wanted, name == event["who"]) for name, wanted in order["filters"].items())
+    """Whether this is what the order starts on, as the order is now."""
+    return event["kind"] == order["kind"] and all(meets(event["fields"].get(name, ""), wanted, name == event["who"]) for name, wanted in order["filters"].items())
 
 
 def meets(value, wanted, who):

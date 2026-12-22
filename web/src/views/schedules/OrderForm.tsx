@@ -5,7 +5,7 @@ import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { Field, HowFields, Pick } from "./fields";
-import { CAP_MOST, orderOf, orderReady, type OrderDraft } from "./order";
+import { CAP_MOST, MAIL, orderOf, orderReady, type OrderDraft } from "./order";
 import { sentence } from "./ScheduleForm";
 import { WORDS } from "./words";
 
@@ -128,7 +128,12 @@ export function OrderForm({ row, start, list, kinds, onClose, onSaved }: { row?:
                   {each.title}
                 </Chip>
               ))}
-              {mail && trigger?.who ? (
+              {list.reads.filter((each) => start.does.includes(each.do)).map((each) => (
+                <Chip key={each.do} on={draft.does.includes(each.do)} onClick={() => flip(each.do)}>
+                  {each.title}
+                </Chip>
+              ))}
+              {mail && trigger?.kind === MAIL ? (
                 <Chip on={draft.sender} onClick={() => set({ sender: !draft.sender })}>
                   {O.sender}
                 </Chip>

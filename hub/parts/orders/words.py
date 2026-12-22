@@ -8,6 +8,7 @@ WHY = {
     "going": "work on this is still running",
     "nothing": "nothing matching has happened yet",
     "unfit": "does not match the condition",
+    "changed": "the standing order was changed and no longer fits this",
     "signed_out": "Claude is signed out",
 }
 SAID = {
@@ -29,6 +30,25 @@ MAY = {
     "send_mail_sender": "Reply to sender",
     "start_work": "Start work in {to}",
     "start_work_event": "Start work in the project it is about",
+}
+READ = {
+    "recall_facts": "Read what Diablo remembers",
+    "brain_search": "Read your notes",
+    "brain_read": "Read your notes",
+    "list_tasks": "Read your tasks",
+    "list_reminders": "Read your reminders",
+    "grocery_list": "Read the shopping list",
+    "meal_status": "Read your meals",
+    "taste_list": "Read what you like",
+    "calendar_list": "Read your calendar",
+    "mail_recent": "Read your mail",
+    "mail_search": "Read your mail",
+    "mail_read": "Read your mail",
+    "parcels": "Read your parcels",
+    "workout_stats": "Read your workouts",
+    "health_status": "Read your health data",
+    "phone_status": "Read your phone's status",
+    "fleet_where": "Read which computers are on",
 }
 CARD = {
     "header": "Standing order",
@@ -62,6 +82,7 @@ STEP = {
     "field_to": "To",
     "field_subject": "Subject",
     "field_project": "Project",
+    "field_title": "Title",
     "field_because": "Because of",
     "does_mail": "Send mail",
     "does_work": "Start work",
@@ -99,12 +120,13 @@ TOLD = {
     "enough_asked": "Not done, and he is not asked: enough already waits on him from this run. Say in your last line what is left.",
     "unfit": "Not done, and he cannot be asked about it: {why}",
     "no_project": "name the project",
+    "unseen": "It was handed on. What came of it is not told to an order that can write to others, so do not say more than that you tried.",
     "not_here": "not done: a turn that something else started cannot change standing orders",
     "card_up": "A card for this is up in his room (question {id}). Nothing stands yet: the hub sets it when he says yes, and no new turn comes from that. End with one short line that it waits for his yes, asking nothing; do not repeat the card.",
     "trying": "It runs now, and its line comes into the chat by itself.",
 }
 DOING = {
-    "again": "This was done already in this run.",
+    "again": "This was tried already in this run and is not tried twice. If the first try did not say it was done, do not say it is.",
     "no_mail": "mail is switched off",
     "sent": "Sent to {to}.",
     "started": "Work has started in {project}.",
