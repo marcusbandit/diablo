@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS mails (
     replied TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0,
+    told INTEGER NOT NULL DEFAULT 1,
     UNIQUE(account, uid)
 );
 CREATE TABLE IF NOT EXISTS approvals (
@@ -175,6 +176,9 @@ def conn():
         _conn.row_factory = sqlite3.Row
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(SCHEMA_SQL)
+        if "told" not in {row["name"] for row in _conn.execute("PRAGMA table_info(mails)")}:
+            with _conn:
+                _conn.execute("ALTER TABLE mails ADD COLUMN told INTEGER NOT NULL DEFAULT 1")
     return _conn
 
 

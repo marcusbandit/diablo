@@ -607,7 +607,7 @@ def public(question):
         out["paired"] = True
     if money.spends(question):
         out["money"] = True
-    if question.get("paired") or question.get("gate"):
+    if question.get("paired") or question.get("gate") or question.get("exact"):
         out["exact"] = True
     if question.get("page"):
         out.update(page=question["page"], conv=question["conv"])
@@ -662,7 +662,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
-    if paired or gate:
+    if paired or gate or exact:
         body = clean(arguments, kinds, exact=True)
     persona = personas.valid(persona)
     for old in pending(conv, now):
