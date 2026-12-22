@@ -169,11 +169,11 @@ def one_project(found):
 # ---------------------------------------------------------------- making and opening it
 def launch(project, call=None):
     """Makes an idle thread in the project. {"thread": id, "link": t3code link, "env"}. Raises on failure."""
-    from . import t3link, t3threads
+    from . import t3link, threadstate
 
     data = (call or t3link.call_tool)(project["env"], "t3_thread_launch", {"projectId": project["id"], "title": TITLE}, 30)
     data = data if isinstance(data, dict) else {}
-    link = t3threads.open_link({"link": data.get("link")}) or t3threads.open_link(data.get("thread") or {})
+    link = threadstate.open_link({"link": data.get("link")}) or threadstate.open_link(data.get("thread") or {})
     thread = str(data.get("threadId") or (data.get("thread") or {}).get("id") or "")
     if not thread:
         raise RuntimeError(f"T3 gave no thread back: {str(data)[:160]}")

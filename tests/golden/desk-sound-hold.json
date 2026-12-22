@@ -1,0 +1,245 @@
+{
+ "hush, all well": {
+  "gave": [
+   "spotify",
+   "firefox",
+   "firefox"
+  ],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5"
+  ]
+ },
+ "hold, all well": {
+  "gave": [
+   "spotify",
+   "firefox",
+   "firefox"
+  ],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox status timeout=5"
+  ]
+ },
+ "a dim hold, all well": {
+  "gave": [],
+  "ran": []
+ },
+ "a player that stays paused, all well": {
+  "gave": null,
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5",
+   "2 times:",
+   "  run playerctl -p spotify status timeout=5",
+   "  sleep 0.12",
+   "  run playerctl -p spotify play timeout=5",
+   "4 times:",
+   "  run playerctl -p firefox status timeout=5",
+   "  sleep 0.12",
+   "  run playerctl -p firefox play timeout=5"
+  ]
+ },
+ "hush, no PipeWire tools": {
+  "gave": [
+   "spotify",
+   "firefox",
+   "firefox"
+  ],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5"
+  ]
+ },
+ "hold, no PipeWire tools": {
+  "gave": [
+   "spotify",
+   "firefox",
+   "firefox"
+  ],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox status timeout=5"
+  ]
+ },
+ "a dim hold, no PipeWire tools": {
+  "gave": [],
+  "ran": []
+ },
+ "a player that stays paused, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5",
+   "2 times:",
+   "  run playerctl -p spotify status timeout=5",
+   "  sleep 0.12",
+   "  run playerctl -p spotify play timeout=5",
+   "4 times:",
+   "  run playerctl -p firefox status timeout=5",
+   "  sleep 0.12",
+   "  run playerctl -p firefox play timeout=5"
+  ]
+ },
+ "hush, nothing answers": {
+  "gave": [],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "hold, nothing answers": {
+  "gave": [],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "a dim hold, nothing answers": {
+  "gave": [],
+  "ran": []
+ },
+ "a player that stays paused, nothing answers": {
+  "gave": null,
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "hush, everything hangs": {
+  "gave": [],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "hold, everything hangs": {
+  "gave": [],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "a dim hold, everything hangs": {
+  "gave": [],
+  "ran": []
+ },
+ "a player that stays paused, everything hangs": {
+  "gave": null,
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "hush, volumes cannot be set": {
+  "gave": [
+   "spotify",
+   "firefox",
+   "firefox"
+  ],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5"
+  ]
+ },
+ "hold, volumes cannot be set": {
+  "gave": [
+   "spotify",
+   "firefox",
+   "firefox"
+  ],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox status timeout=5"
+  ]
+ },
+ "a dim hold, volumes cannot be set": {
+  "gave": [],
+  "ran": []
+ },
+ "a player that stays paused, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5",
+   "run playerctl -p spotify pause timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox pause timeout=5",
+   "run playerctl -p spotify play timeout=5",
+   "2 times:",
+   "  run playerctl -p firefox play timeout=5",
+   "2 times:",
+   "  run playerctl -p spotify status timeout=5",
+   "  sleep 0.12",
+   "  run playerctl -p spotify play timeout=5",
+   "4 times:",
+   "  run playerctl -p firefox status timeout=5",
+   "  sleep 0.12",
+   "  run playerctl -p firefox play timeout=5"
+  ]
+ },
+ "hush, no players": {
+  "gave": [],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "hold, no players": {
+  "gave": [],
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ },
+ "a dim hold, no players": {
+  "gave": [],
+  "ran": []
+ },
+ "a player that stays paused, no players": {
+  "gave": null,
+  "ran": [
+   "run playerctl -a -f '{{playerName}} {{status}}' status timeout=5"
+  ]
+ }
+}

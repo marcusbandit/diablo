@@ -16,11 +16,10 @@ failed turn.
 import json
 import logging
 import re
-import subprocess
 import time
 from pathlib import Path
 
-from . import snapshot
+from . import platform, snapshot
 
 log = logging.getLogger("diablo.surroundings")
 
@@ -112,17 +111,12 @@ def screenshot(monitors=None):
     if not focused:
         return None
     mon = focused[0]
-    # grim's -s is relative to the output's logical size, which is pixels over its scale.
     logical = float(mon.get("width") or SHOT_WIDTH) / float(mon.get("scale") or 1.0)
     scale = min(1.0, SHOT_WIDTH / logical) if logical else 1.0
-    from . import clean
-
-    try:
-        done = clean.grim(["-o", str(mon.get("name")), "-s", f"{scale:.4f}", "-t", "jpeg", "-q", str(SHOT_QUALITY), "-"], timeout=5.0)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        log.debug("no screenshot: %s", error)
-        return None
-    return done.stdout if done.returncode == 0 and done.stdout else None
+    shot, why = platform.standing().capture.monitor(mon.get("name"), scale, SHOT_QUALITY)
+    if why:
+        log.debug("no screenshot: %s", why)
+    return shot
 
 
 class Snapshot:

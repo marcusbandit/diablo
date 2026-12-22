@@ -292,8 +292,8 @@ def eaten_rows(report=None, now=None):
 def net(report, rows, now):
     """Eaten minus burned so far today, or None while nothing is logged or the burn is read too long ago to
     stand against the food, as in the app."""
-    meals = parts.other("meals", "meals")
-    if meals is None or report.get("total_kcal") is None or now - report["until"] > meals.BURN_LATE_S:
+    mealdays = parts.other("meals", "mealdays")
+    if mealdays is None or report.get("total_kcal") is None or now - report["until"] > mealdays.BURN_LATE_S:
         return None
     known = [m["kcal"] for m in rows if m["kcal"] is not None]
     return sum(known) - report["total_kcal"] if known else None

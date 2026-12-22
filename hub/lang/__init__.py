@@ -7,13 +7,12 @@ and the standard its pitch accent is drawn after (pitch_standard, None for a lan
 second language is one more file beside ja.py and one line in PROFILES. Code that only makes sense for
 one language asks the profile, never a hard-coded "ja".
 
-The setting practice.language names the language practised now, ja when it is unset or unknown.
+The practice part says which language is practised now (hub/parts/practice/language.py), ja when nothing does.
 """
 
 from . import ja
 from .profile import Profile as Profile
 
-SETTING = "practice.language"
 DEFAULT = "ja"
 PROFILES = {profile.code: profile for profile in (ja.PROFILE,)}
 
@@ -27,18 +26,12 @@ def get(code):
     return PROFILES.get(str(code or "").strip().lower())
 
 
-def active(get_setting=None):
-    """The profile of the language practised now: practice.language, or Japanese when it is unset,
-    unknown or the settings cannot be read (a voice box without the hub's database)."""
+def active():
+    """The profile of the language practised now, or Japanese when no part names one or it cannot be read
+    (a voice box without the hub's database)."""
     try:
-        if get_setting is None:
-            from .. import settings
-            get_setting = settings.get
-        code = get_setting(SETTING)
+        from .. import parts
+        code = parts.ask("language practised")
     except Exception:
         code = None
     return get(code) or PROFILES[DEFAULT]
-
-
-def is_active(code, get_setting=None):
-    return active(get_setting).code == code

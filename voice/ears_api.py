@@ -46,7 +46,6 @@ loopback are refused, which closes DNS rebinding. It binds to loopback only.
 import json
 import logging
 import re
-import subprocess
 import tempfile
 import threading
 import time
@@ -54,7 +53,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import chime, clips, duck, nearmiss, wake, wakeclips
+from . import clips, duck, nearmiss, platform, wake, wakeclips
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -501,9 +500,8 @@ class Controller:
             wake.write_wav(path, audio)
             self.playing_until = time.monotonic() + len(audio) / wake.RATE + 1.0
             try:
-                self.player = subprocess.Popen([*chime.PLAYER, str(path)],
-                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError as error:
+                self.player = platform.standing().audio.play_file(path)
+            except (OSError, platform.Unsupported) as error:
                 self.playing_until = 0.0
                 path.unlink(missing_ok=True)
                 raise RuntimeError(f"pw-play failed: {error}")

@@ -22,7 +22,7 @@ languages and manner) stands in the charter itself.
 
 import fnmatch
 
-from . import parts, settings
+from . import charter, mcp_server, parts, settings
 
 PACKS = {pack.name: pack for pack in parts.packs()}
 INDEX = {name: pack.what for name, pack in PACKS.items()}
@@ -82,8 +82,6 @@ def forced(text="", machine=False, **state):
 
 
 def house_tools(name):
-    from . import mcp_server
-
     listed = [tool["name"] for tool in mcp_server.tools() if not tool.get("_meta")]
     found = [tool for pattern in PACKS[name].tools for tool in listed if fnmatch.fnmatch(tool, pattern)]
     return [f"mcp__diablo__{tool}" for tool in dict.fromkeys(found)]
@@ -91,8 +89,6 @@ def house_tools(name):
 
 def render(name, live=None):
     """One pack as it goes into a turn, or "" for a name nobody knows."""
-    from . import charter
-
     if name not in index():
         return ""
     pack = PACKS[name]

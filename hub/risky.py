@@ -14,9 +14,8 @@ import shlex
 import subprocess
 from typing import NamedTuple
 
-from . import shellread
+from . import shellread, tools
 
-SHELL_TOOLS = {"Bash", "run_shell", "fleet_run"}
 T3 = re.compile(r"^mcp__t3-(.+?)__(\w+)$")
 T3_DELETE = re.compile(r"^(?:t3_)?(?:(project|thread|worktree)s?_(?:delete|remove)|(?:delete|remove)_(project|thread|worktree)s?)$")
 T3_WORD = re.compile(r"t3_\w*(?:delete|remove)\w*|\b(?:project|thread|worktree)\.(?:delete|remove)\b")
@@ -68,12 +67,12 @@ class Unclear(ValueError):
 def found(name, arguments, cwd=""):
     """Every risky Action in one tool call, in order and without repeats."""
     arguments = arguments if isinstance(arguments, dict) else {}
-    short = str(name or "").split("__")[-1]
+    shell = tools.shell(name)
     tool = T3.match(str(name or ""))
     if tool:
         out = in_t3(tool[1], tool[2], arguments)
-    elif short in SHELL_TOOLS:
-        host = str(arguments.get("host") or "").split(".")[0].lower() if short == "fleet_run" else ""
+    elif shell:
+        host = str(arguments.get("host") or "").split(".")[0].lower() if shell == "host" else ""
         out = in_shell(str(arguments.get("command") or ""), host, "" if host else str(cwd or ""))
     else:
         out = []

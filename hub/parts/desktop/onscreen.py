@@ -31,7 +31,7 @@ import time
 import uuid
 
 from ... import db, settings
-from . import textplace
+from . import choices, pointing, textplace
 
 logger = logging.getLogger(__name__)
 
@@ -383,8 +383,6 @@ def show(item_id, seconds=None, publish=None):
     publish = publish or _publish
     seconds = SHOW_S if not seconds or seconds <= 0 else min(float(seconds), MAX_SHOW_S)
     if item["kind"] in MARKS_KINDS:
-        from . import choices, pointing
-
         beats = restore_beats(item, seconds)
         if beats:
             choices.replaced(beats[0]["show"])

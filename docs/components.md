@@ -176,6 +176,9 @@ reference, `".file:name"` in the same folder:
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
+  - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
+    `wake`, `hands` (tool names), `worker`, `git` and `memory`.
+  - `last phone report`, `()`, and `phone that reports`, `()`: what his phone sent last, and the id of the device it came from.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
   - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
   - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.
@@ -195,8 +198,9 @@ reference, `".file:name"` in the same folder:
   - `asking him`, `(now)`, and `reply awaited`, `(now)`: whether something is in front of him that he has yet to answer.
   - `speaking up`, `()`: how quiet he must have been, and the hours of the night, before the hub says something of its own (hub/deskbox.py).
   - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/parts/mail/mailbox.py).
-  - `coaching`, `()`, `green words`, `()`, and `practice words`, `()`: whether a lesson is running, the words he has learned, and those he can be asked.
-  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
+  - `coaching`, `()`, `practice words`, `()`, and `language practised`, `()`: whether a lesson is running, the words he can be asked, and the code of the language he practises.
+  - `opening line`, `(line, text, rng)`: the prepared first line of a reply, opened with a word he has learned.
+  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/guards.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/parts/accent/accent.py).
   - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what
@@ -224,6 +228,14 @@ reference, `".file:name"` in the same folder:
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
   start, so the page knows whose they are (hub/settingsinfo.py).
+- `topics` are what a line of his may be about that the part looks after, `Topic("kettle", "tea or hot water", order=95)`,
+  and its `intro_lines.json` holds the first sentences for it, as hub/intro_lines.json does for the core's (hub/intro.py).
+- `cards` are its kinds of card that stay off a stream (hub/streamer.py), `Card("kettle", private=True)`; private
+  holds back an object of that kind in a reply too.
+- `steps` say what a step is called that none of its tools declares, such as one of a connector:
+  `Step("*kettle*", "the kettle", "boiling water")`, a pattern for the name, the label and what the hub is doing.
+- `grants` are its kinds of approval he may answer Always, `Grant("kettle.boil", "Boil for {name}")` with the words
+  the rule shows as (hub/standing.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 
@@ -245,6 +257,8 @@ reference, `".file:name"` in the same folder:
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
   in hub/part.py.
+- `shell` says the tool runs its `command` as a shell line, `here` or on the `host` it is given, so the
+  guards read it (docs/rules.md). `guests` holds it back from a spoken turn while guests are over.
 
 What the brain reads about it stands in the folder's `charter.py`:
 

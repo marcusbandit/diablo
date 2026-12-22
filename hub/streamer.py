@@ -2,8 +2,8 @@
 
 The audience sees his screen and hears his speakers, so every way Diablo reaches the desk goes through
 here while the mode is on: the lines the ears speak and the reply they put on the card (scrub), the cards
-and events the presence draws (scrub_event), and the lines the hub speaks by itself (desk_call holds
-them). Tools that read his private life (mail, health, calendar, where he and his phone are, the room
+and events the presence draws (scrub_event), and the lines the hub speaks by itself (a call to the
+desk holds them). Tools that read his private life (mail, health, calendar, where he and his phone are, the room
 camera, his vault and old chats) are refused on a turn from the desk (refusal), and the turn carries a
 line that tells the brain he is live (line). His phone, the watch and Telegram are not on stream and
 stay untouched.
@@ -23,8 +23,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import owner, tools
+from . import doors, lockguard, owner, tools
 from .coretools import PRIVATE_OBJECTS
+from .parts import PARTS
 
 STATE = Path.home() / ".local" / "state" / "diablo"
 PATH = STATE / "streamer.json"
@@ -38,7 +39,7 @@ DETAILS_THREAD = "streamer-details"
 SCRUB_MAX = 400_000
 
 BUILTIN_TOOLS = {"Bash", "Read", "Grep", "Glob"}
-DROPPED_CARDS = {"mail", "parcel", "reminder"}
+DROPPED_CARDS = {card.kind for part in PARTS for card in part.cards}
 DESK_VERBS = {"say", "tell", "ask"}
 QUICK_EVENTS = {"live_words"}
 
@@ -158,8 +159,6 @@ def report_obs(live, what=(), unsure=False, host=""):
 def order(state, conv="main"):
     """The streamer_mode tool. A voice at the desk may turn the mode on, never off or to auto: a stream's
     text to speech alert plays through the speakers the microphone hears."""
-    from . import character, lockguard
-
     state = str(state or "").strip().lower()
     if state in ("true", "yes", "start"):
         state = "on"
@@ -168,7 +167,7 @@ def order(state, conv="main"):
     if state not in MODES:
         return "refused: state is on, off or auto"
     armed = lockguard.armed(conv)
-    if state != "on" and character.desk_spoken(armed.get("origin")) and armed.get("spoken", True):
+    if state != "on" and doors.desk_spoken(armed.get("origin")) and armed.get("spoken", True):
         return ("refused: streamer mode ends only from a typed message (his phone, Telegram or the desktop app); a "
                 "voice in the room could be a stream alert. Tell him so in one line.")
     found = set_mode(state)
@@ -183,8 +182,6 @@ def at_desk(state):
     """Whether a turn's armed state belongs to the desk on stream. Not knowing counts as the desk."""
     if not isinstance(state, dict) or not state.get("origin"):
         return True
-    from . import lockguard
-
     try:
         return bool(lockguard.kind_of(state["origin"]))
     except Exception:
@@ -206,8 +203,6 @@ def refusal(name, conv, arguments=None, where="hub"):
     short = tools.short(name)
     if not (str(name or "") in BUILTIN_TOOLS or tools.marked("private", short, arguments)) or not on():
         return None
-    from . import lockguard
-
     if not at_desk(lockguard.armed(conv)):
         return None
     log("refused", short, where)
@@ -361,8 +356,6 @@ def log(what, detail="", where=""):
 
 def hook_command(conv, root=None, python=None):
     """The hook's shell line: one test while the mode file is missing, else Python decides."""
-    from . import lockguard
-
     root = root or str(Path(__file__).resolve().parent.parent)
     python = python or sys.executable
     full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.streamer hook {shlex.quote(str(conv))}"

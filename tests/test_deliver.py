@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from hub import brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, settings
 from hub.parts.telegram import bot
-from hub.parts.mail import mailbox
+from hub.parts.mail import mailbox, mailwords
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
 from hub.parts.telegram import voicenotes
@@ -130,7 +130,7 @@ class TestDeliver(Case):
         stored = self.last()
         self.assertEqual(stored["text"], "Alex \\*Example\\*: Wants the report(https://evil.example) by Friday\n"
                          "[Open in Gmail](https://mail.example.com/m?a=1&b=2), you@example.com")
-        self.assertEqual(mailbox.mail_line({**mail, "summary": "", "due_words": "today 15:00"}), "Alex *Example* Due today 15:00.")
+        self.assertEqual(mailwords.mail_line({**mail, "summary": "", "due_words": "today 15:00"}), "Alex *Example* Due today 15:00.")
         self.assertEqual(stored["meta"]["objects"], [mail])
         self.assertEqual(mail["id"], "mail7")
         self.assertEqual(mail["url"], "https://mail.example.com/m?a=1&b=2")

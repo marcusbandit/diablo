@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import duck, echo, wake
+from . import duck, echo, platform, wake
 from .config import gvoice_dir
 
 log = logging.getLogger("diablo.speakers")
@@ -44,11 +44,7 @@ SILENCE_TAIL_S = 1.6
 
 
 def default_sink():
-    try:
-        return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True,
-                              timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    return platform.standing().audio.default_output()
 
 
 class Speakers:
@@ -75,7 +71,7 @@ class Speakers:
             return
         try:
             self.proc = self._spawn()
-        except OSError as error:
+        except (OSError, platform.Unsupported) as error:
             self.proc = None
             log.warning("speaker tap failed, running without it: %s", error)
             return
@@ -84,13 +80,7 @@ class Speakers:
         log.info("speaker tap on %s.monitor", self.sink)
 
     def _spawn(self):
-        return subprocess.Popen(
-            # parec, not pw-record: pw-record --target does not resolve a ".monitor" name and
-            # quietly records the default source instead, which is the microphone.
-            ["parec", f"--device={self.sink}.monitor", "--format=float32le", f"--rate={wake.RATE}",
-             "--channels=1", "--raw", "--latency-msec=40"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        )
+        return platform.standing().audio.monitor(wake.RATE, self.sink)
 
     def _watch(self):
         """Follows the default sink when it changes, such as headphones plugged in."""
@@ -172,6 +162,7 @@ class Speakers:
 
 
 def _playerctl(*args):
+    """What the Linux media seam asks the players with."""
     try:
         return subprocess.run(["playerctl", *args], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
@@ -186,18 +177,16 @@ class Hush:
 
     def __enter__(self):
         # One call for every player's status, so a slow player costs one timeout, not several.
-        for line in _playerctl("-a", "-f", "{{playerName}} {{status}}", "status").splitlines():
-            player, _, status = line.strip().rpartition(" ")
-            if player and status == "Playing":
-                _playerctl("-p", player, "pause")
-                self.paused.append(player)
+        for player in platform.standing().media.playing():
+            platform.act("media", "tell", player, "pause")
+            self.paused.append(player)
         if self.paused:
             log.info("paused %s", ", ".join(self.paused))
         return self
 
     def __exit__(self, *exc):
         for player in self.paused:
-            _playerctl("-p", player, "play")
+            platform.act("media", "tell", player, "play")
         self.paused = []
 
 
@@ -210,8 +199,11 @@ _gvoice = None
 
 
 def gvoice_media(path=GVOICE_MEDIA):
-    """gvoice's media module, loaded once from its checkout, or None."""
+    """gvoice's media module, loaded once from its checkout, or None. It drives the players and the mixer with
+    programs of its own, so only a platform that has both loads it."""
     global _gvoice
+    if not {"media", "mixer"} <= platform.standing().capabilities():
+        return None
     if _gvoice is None:
         try:
             import importlib.util
@@ -444,11 +436,10 @@ class SoundHold:
             if not player:
                 continue
             for attempt in range(2):
-                status = _playerctl("-p", player, "status").strip()
-                if status != "Paused":
+                if platform.standing().media.status(player) != "Paused":
                     break
                 time.sleep(0.12)
-                _playerctl("-p", player, "play")
+                platform.act("media", "tell", player, "play")
                 log.info("retried resume on %s (%d)", player, attempt + 1)
 
     def _give_back(self):

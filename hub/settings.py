@@ -2,7 +2,7 @@ import logging
 import re
 import threading
 
-from . import db, fishaudio, fleet, localenv, models, parts
+from . import db, fleet, localenv, models, parts, personas
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +39,12 @@ DEFAULTS = {
     "milim.kokoro_ja_voice": "jf_alpha",
     "tts.order": "fish,cartesia,openai,kokoro,piper",
     "fish.api_key": "",
-    "fish.model": fishaudio.MODEL,
-    "fish.voice_id": fishaudio.VOICE,
-    "milim.fish_voice_id": fishaudio.MILIM_VOICE,
+    "fish.model": personas.FISH_MODEL,
+    "fish.voice_id": personas.FISH_DEFAULTS[personas.DIABLO],
+    "milim.fish_voice_id": personas.FISH_DEFAULTS[personas.MILIM],
     "fish.latency": "balanced",
-    "fish.speed": str(fishaudio.SPEED),
-    "milim.fish_speed": str(fishaudio.MILIM_SPEED),
+    "fish.speed": personas.FISH_SPEED_DEFAULTS[personas.DIABLO],
+    "milim.fish_speed": personas.FISH_SPEED_DEFAULTS[personas.MILIM],
     "fish.volume": "0",
     "speech_rate": "1.0",
     "rank.imp": "",

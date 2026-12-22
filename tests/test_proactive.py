@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, db, deskbox, devices, duty, events, questions, server, settings
-from hub.parts.desktop import proactive
+from hub.parts.desktop import deskcards, proactive
 from voice import ears_api, quiet
 
 TOKEN = "test-token"
@@ -162,16 +162,16 @@ class ReplyCase(unittest.TestCase):
         for text in ("Yes", "yeah sure", "Diablo, yes please", "go ahead", "play some music", "why not", "ok",
                      "sure, why not", "yeah why not", "ok why not then"):
             with self.subTest(text=text):
-                self.assertEqual(proactive.reply_choice(text), 0)
+                self.assertEqual(deskcards.reply_choice(text), 0)
         for text in ("No", "not now", "no thanks", "nah", "maybe later", "No, I'm fine"):
             with self.subTest(text=text):
-                self.assertEqual(proactive.reply_choice(text), 1)
+                self.assertEqual(deskcards.reply_choice(text), 1)
 
     def test_anything_else_goes_to_the_brain(self):
         for text in ("what's the weather", "no, what time is it in Tokyo", "why not the lights", "yes and turn the lights off please now",
                      "play the new Daft Punk album", ""):
             with self.subTest(text=text):
-                self.assertIsNone(proactive.reply_choice(text))
+                self.assertIsNone(deskcards.reply_choice(text))
 
 
 class LoopBase(unittest.TestCase):
