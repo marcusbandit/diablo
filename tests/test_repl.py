@@ -1,13 +1,14 @@
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pool.brains import Brains
+from pool.brains import Brains, ModelError
 from pool.repl import (
     Sessions,
     describe,
@@ -315,6 +316,14 @@ class TestRelaunch(unittest.TestCase):
         with mock.patch("pool.repl.os.execv") as execv:
             agent = self.agent()
             agent.client.message = lambda *args, **kwargs: {"info": {"role": "assistant"}, "parts": []}
+            gate = threading.Event()
+            self.addCleanup(gate.set)
+
+            def held():
+                gate.wait(10)
+                raise ModelError("held until the test is done")
+
+            agent.brain = held
             agent.busy = True
             agent.buffer = "/relaunch"
             agent.submit()
