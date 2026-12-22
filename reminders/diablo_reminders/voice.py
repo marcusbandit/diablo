@@ -41,7 +41,7 @@ def render(delivery, now):
     return clean("\n\n".join(lines))
 
 
-SOURCES = {"cli": "Marcus set it by hand", "diablo": "you set it in a conversation"}
+SOURCES = {"cli": "Marcus set it by hand", "diablo": "you set it in a conversation", "app": "Marcus set it in the app"}
 
 
 def task(delivery, now):
@@ -50,8 +50,13 @@ def task(delivery, now):
     due = schedule.parse_wall(delivery["due_local"])
     origin = SOURCES.get(delivery.get("source") or "", "set earlier")
     head = f"[scheduled task #{delivery['reminder_id']} for {schedule.describe(due, now, with_year=True)}, {origin}"
-    if is_late(delivery["due_at"], now):
+    if delivery.get("manual"):
+        head += ", he asked for it now"
+    elif is_late(delivery["due_at"], now):
         head += ", running late"
+    missed = int(delivery.get("missed") or 0)
+    if missed:
+        head += f", the one run for this and {missed} earlier {'time' if missed == 1 else 'times'} that passed"
     head += "] Do this now, yourself, then say in one or two lines what you did:"
     return clean(f"{head}\n{str(delivery['text']).strip()}")
 
@@ -59,7 +64,8 @@ def task(delivery, now):
 def stale_task(delivery, now):
     """A task more than two hours past its time is not run blind; Marcus hears it was missed instead."""
     due = schedule.parse_wall(delivery["due_local"])
-    return clean(f"A task you scheduled for {schedule.describe(due, now)} could not run in time, so I left it alone: "
+    noun = "message" if delivery.get("kind") == "message" else "task"
+    return clean(f"A {noun} you scheduled for {schedule.describe(due, now)} could not run in time, so I left it alone: "
                  f"{str(delivery['text']).strip()}\nTell me if it should still happen.")
 
 
