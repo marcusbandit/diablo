@@ -20,7 +20,7 @@ import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
 import { Search } from "./search/Search";
-import { drawn, SCREENS } from "./parts";
+import { drawn, MEMORY, SCREENS } from "./parts";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
@@ -31,8 +31,6 @@ import { runningIn, turnWords } from "./turns";
 import { useTurns } from "./useTurns";
 
 const MAIN = "diablo";
-/** Where the hub's menu has the memory (hub/part.py Screen). */
-const MEMORY = 40;
 
 function useRoute(): [Route, (r: Route) => void] {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash, MAIN));
@@ -137,7 +135,7 @@ export function Shell() {
 
   useEffect(() => {
     setDrawer(false);
-  }, [openId, route.view]);
+  }, [openId, route.view, page]);
 
   useEffect(() => {
     if (!drawer) return;

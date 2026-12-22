@@ -1,0 +1,408 @@
+{
+ "undo close elsewhere": {
+  "gave": [
+   true,
+   "reopened Kitty"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Kitty env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "undo focus": {
+  "gave": [
+   true,
+   "went back"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x -112 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "undo stage": {
+  "gave": [
+   true,
+   "put the stage back"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x -112 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "2 times:",
+   "  run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 42:1 28:1 28:0 42:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "3 times:",
+   "  run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x 112 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x -112 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x -11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "undo workspace": {
+  "gave": [
+   true,
+   "went back"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 2:1 2:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "undo move to workspace": {
+  "gave": [
+   true,
+   "put it back on workspace 1"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 42:1 2:1 2:0 42:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "undo pause": {
+  "gave": [
+   true,
+   "undid: pause"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow timeout=3",
+   "run playerctl -a metadata --format '{{playerInstance}}|{{status}}|{{artist}}|{{title}}|{{xesam:url}}' timeout=3",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "undo volume up": {
+  "gave": [
+   true,
+   "undid: volume_up"
+  ],
+  "ran": [
+   "run ydotool key -d 12 114:1 114:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "undo mute": {
+  "gave": [
+   true,
+   "undid: mute"
+  ],
+  "ran": [
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 113:1 113:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "undo copy": {
+  "gave": [
+   false,
+   "I can't undo copy"
+  ],
+  "ran": []
+ },
+ "undo volume to 35": {
+  "gave": [
+   false,
+   "I can't undo set the sound to 35 percent"
+  ],
+  "ran": []
+ },
+ "undo scroll": {
+  "gave": [
+   true,
+   "undid: scroll_down"
+  ],
+  "ran": [
+   "run ydotool mousemove --wheel -x 0 -y 5 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "again volume up": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 115:1 115:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "again copy": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key -d 12 29:1 46:1 46:0 29:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "undo typing": {
+  "gave": [
+   true,
+   "undid: typed something"
+  ],
+  "ran": [
+   "run ydotool key -d 12 29:1 44:1 44:0 29:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ }
+}

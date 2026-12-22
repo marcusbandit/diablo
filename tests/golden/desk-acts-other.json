@@ -1,0 +1,98 @@
+{
+ "a window that asks to save": {
+  "gave": [
+   false,
+   "the editor is still open, it may be asking to save"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 16:1 16:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "15 times:",
+   "  run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "  sleep 0.1",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4"
+  ]
+ },
+ "the sound is at the top": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 115:1 115:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "already muted": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "2 times:",
+   "  run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "nothing plays": {
+  "gave": [
+   false,
+   "nothing is playing anywhere"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow timeout=3",
+   "run playerctl -a metadata --format '{{playerInstance}}|{{status}}|{{artist}}|{{title}}|{{xesam:url}}' timeout=3",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "nothing to skip": {
+  "gave": [
+   false,
+   "nothing is playing anywhere"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "already paused": {
+  "gave": [
+   true,
+   "already paused"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow timeout=3",
+   "run playerctl -a metadata --format '{{playerInstance}}|{{status}}|{{artist}}|{{title}}|{{xesam:url}}' timeout=3",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "no window has focus": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key -d 12 29:1 46:1 46:0 29:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "the link will not open": {
+  "gave": [
+   false,
+   "xdg-open failed: [Errno 2] No such file or directory: 'xdg-open'"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "start xdg-open t3code://threads/here/abc env=own detached"
+  ]
+ }
+}

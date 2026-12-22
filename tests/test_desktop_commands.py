@@ -6,7 +6,7 @@ import numpy as np
 from unittest import mock
 
 from hub import brains, charter, jev, route
-from voice import commands, ears
+from voice import commands, desktop, ears
 
 DESKTOP = {
     "windows": [
@@ -526,8 +526,8 @@ class TestFeedbackAndReopen(unittest.TestCase):
         self.assertEqual(act["action"], "reopen_window")
 
     def test_terminals_paste_with_shift(self):
-        self.assertTrue(commands._terminal("kitty"))
-        self.assertFalse(commands._terminal("com.t3tools.T3Code"))
+        self.assertTrue(desktop._terminal("kitty"))
+        self.assertFalse(desktop._terminal("com.t3tools.T3Code"))
 
 
 class TestHistoryAndUndo(unittest.TestCase):
@@ -906,7 +906,7 @@ class TestHeardOverMusic(unittest.TestCase):
 
     def test_a_player_the_hold_paused_counts_as_playing(self):
         out = "spotify\tPaused\nfirefox.instance_1_253\tPaused\nanibeam\tStopped\n"
-        with mock.patch.object(commands, "_run", return_value=(True, out)), \
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=out, stderr="")), \
                 mock.patch.object(type(ears.speakers._shared), "paused", new_callable=mock.PropertyMock,
                                   return_value=["Spotify"]):
             status = commands.player_status()

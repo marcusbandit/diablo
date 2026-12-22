@@ -65,15 +65,30 @@ class Windows(Protocol):
         """The screens."""
 
     def look(self, part: str, timeout: float = 10, instance: int | None = None) -> dict | list | None:
-        """"active", "windows" or "monitors" as the compositor tells it, hidden and unmapped windows too.
+        """"active", "windows", "monitors" or "workspace" as the compositor tells it, hidden and unmapped windows too.
         None when it did not answer, so nothing focused ({}) and no answer stay apart. instance picks
         one compositor when several run."""
 
     def find(self, target: str) -> tuple:
         """(window, why) for the window whose class or title holds the words."""
 
+    def bring(self, address: str) -> tuple:
+        """Gives a window the focus."""
+
     def focus(self, address: str) -> tuple:
-        """Brings a window forward."""
+        """Gives a window the focus and puts the pointer in its middle."""
+
+    def stage(self, address: str) -> tuple:
+        """Puts a window on the stage, the big middle place of the layout."""
+
+    def holder(self, address: str) -> str:
+        """The address of the window on the stage of this window's workspace, or ""."""
+
+    def workspace(self, number: int, carry: bool = False) -> tuple:
+        """Goes to a workspace by number, 1 to 10; carry takes the focused window along."""
+
+    def close(self) -> tuple:
+        """Asks the focused window to close."""
 
     def cursor(self) -> tuple | None:
         """(x, y) of the pointer."""
@@ -157,6 +172,9 @@ class Launch(Protocol):
     def find_app(self, query: str) -> dict | None: ...
 
     def open_app(self, name: str) -> tuple: ...
+
+    def start(self, name: str) -> tuple:
+        """Goes to the window of an app, or starts it by its own name, without looking it up."""
 
     def open(self, target: str) -> tuple:
         """Opens a link or a file with its default app."""
