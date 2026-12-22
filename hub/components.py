@@ -20,6 +20,7 @@ import shutil
 import threading
 import time
 from dataclasses import asdict
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -197,9 +198,21 @@ def desk_lacks():
     return found
 
 
-def lacked(tool):
+@dataclass(frozen=True)
+class Seen:
+    """What was on at one moment, and what his desktop lacked then, for what is built from both and kept."""
+
+    active: frozenset
+    lacks: frozenset
+
+    def __call__(self, cid):
+        return cid in self.active
+
+
+def lacked(tool, is_on=None):
     """What a tool needs of his desktop that it has not got, in words."""
-    return [deskcan.says(name) for name in tool.desk if name in desk_lacks()]
+    lacks = is_on.lacks if isinstance(is_on, Seen) else desk_lacks() if tool.desk else ()
+    return [deskcan.says(name) for name in tool.desk if name in lacks]
 
 
 def on(cid):
@@ -285,7 +298,7 @@ def _owners(kind, name):
 def tool_on(name, is_on=None):
     """False only for a tool that belongs to a component that is off, or needs what his desktop has not got."""
     owner = tools.part_of(name)
-    return not owner or (is_on or on)(owner) and not lacked(tools.get(name))
+    return not owner or (is_on or on)(owner) and not lacked(tools.get(name), is_on)
 
 
 def module_on(module_id, is_on=None):
@@ -303,7 +316,7 @@ def _pack_tools(name):
 def pack_on(name, is_on=None):
     """A pack is off with its components, and when his desktop can run none of the tools it is about."""
     owners, named = _owners("pack_names", name), _pack_tools(name)
-    return (not owners or any((is_on or on)(comp.id) for comp in owners)) and (not named or not all(map(lacked, named)))
+    return (not owners or any((is_on or on)(comp.id) for comp in owners)) and (not named or not all(lacked(tool, is_on) for tool in named))
 
 
 def why_off(tool):

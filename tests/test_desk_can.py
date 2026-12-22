@@ -127,6 +127,14 @@ class TestTools(Case):
         self.assertNotIn("screen", packs.index())
         self.assertNotIn("- screen:", charter.built()[0])
 
+    def test_the_charter_is_built_from_the_word_it_is_kept_under(self):
+        nothing = frozenset(deskcan.WORDS)
+        charter._built.cache_clear()
+        self.addCleanup(charter._built.cache_clear)
+        with mock.patch.object(components, "desk_lacks", side_effect=[frozenset(), nothing, nothing]):
+            self.assertIn("- screen:", charter.built()[0])
+            self.assertNotIn("- screen:", charter.built()[0])
+
     def test_a_part_may_need_the_desk_as_a_whole(self):
         kettle = part.Part("kettle", "Kettle", (part.desk("overlay"), part.desk("notify", "a way to tell him")))
         self.assertTrue(components._state(kettle)["on"])

@@ -193,7 +193,9 @@ CHARTER, MILIM_CHARTER, PACKED = build()
 
 @lru_cache(maxsize=8)
 def _built(active, lacks=frozenset()):
-    return build(lambda name: name in active)
+    from . import components
+
+    return build(components.Seen(active, lacks))
 
 
 def built():
