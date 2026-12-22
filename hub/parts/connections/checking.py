@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 
-from ... import deliver
+from ... import deliver, loops
 from . import asking, keyring, servers, signin, store, wire
 from .words import SIGN_IN
 
@@ -64,10 +64,12 @@ async def look(now=None):
 
 
 async def run():
-    await asyncio.sleep(FIRST_S)
+    if not await loops.rest(FIRST_S):
+        return
     while True:
         try:
             await look()
         except Exception:
             logger.exception("could not look at the connections")
-        await asyncio.sleep(ROUND_S)
+        if not await loops.rest(ROUND_S):
+            return
