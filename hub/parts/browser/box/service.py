@@ -72,6 +72,7 @@ class Desk:
             if not self.key or not hmac.compare_digest(request.headers.get(KEY, "").encode(), self.key.encode()):
                 return JSONResponse({"problem": "key"}, status_code=403)
             self.inside += 1
+            refused = False
             try:
                 said = {}
                 if request.method == "POST":
@@ -81,12 +82,13 @@ class Desk:
                 found = await work(said if isinstance(said, dict) else {})
                 return found if isinstance(found, Response) else JSONResponse(found)
             except Trouble as trouble:
+                refused = trouble.code in ("not_his", "nothing_open")
                 return JSONResponse({"problem": trouble.code, "detail": trouble.detail}, status_code=409)
             except ValueError:
                 return JSONResponse({"problem": "address"}, status_code=400)
             finally:
                 self.inside -= 1
-                self.used = self.clock()
+                self.used = self.used if refused else self.clock()
 
         return route
 
@@ -103,12 +105,13 @@ class Desk:
         return await self.health(said)
 
     async def open(self, said):
-        return await self.window.open(self.who(said), said.get("address"), said.get("sites"), str(said.get("yes") or ""))
+        return await self.window.open(self.who(said), said.get("address"), said.get("sites"), str(said.get("yes") or ""), his=said.get("his") is True)
 
     async def read(self, said):
         tab = await self.window.tab(self.who(said))
         async with tab.lock:
             self.window.free(tab)
+            await self.window.stay(tab, said.get("sites"))
             return await self.window.read(tab, int(said.get("part") or 1), str(said.get("find") or "")[:200])
 
     async def act(self, said):
@@ -119,6 +122,7 @@ class Desk:
         tab = await self.window.tab(self.who(said))
         async with tab.lock:
             self.window.free(tab)
+            await self.window.stay(tab, said.get("sites"))
             return Response(await self.window.look(tab, bool(said.get("whole"))), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     async def hold(self, said):
@@ -128,14 +132,14 @@ class Desk:
         return await self.window.take(self.who(said), said.get("width"), said.get("height"))
 
     async def frames(self, said):
-        wheel = await self.window.wheel(self.who(said))
+        wheel = await self.window.wheel(self.who(said), said.get("hold"))
         return StreamingResponse(wheel.frames(), media_type=MEDIA, headers={"Cache-Control": "no-store"})
 
     async def touch(self, said):
-        return await (await self.window.wheel(self.who(said))).touch(said)
+        return await self.window.touch(self.who(said), said)
 
     async def done(self, said):
-        return await self.window.done(self.who(said))
+        return await self.window.done(self.who(said), said.get("hold"))
 
     async def logins(self, said):
         return {"logins": await self.window.logins()}

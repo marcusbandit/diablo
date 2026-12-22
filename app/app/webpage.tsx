@@ -65,12 +65,10 @@ export default function PageInHand() {
   const up = Math.max(0, Math.min(box.height - area.height, near * box.height - area.height / 2));
 
   useEffect(() => {
+    setTyped("");
     if (writes) input.current?.focus();
-    else {
-      setTyped("");
-      setNear(0);
-    }
-  }, [writes, page.view?.address]);
+    else setNear(0);
+  }, [writes, page.view?.field, page.view?.address]);
 
   const leave = async (done: boolean) => {
     if (leaving) return;
@@ -142,6 +140,7 @@ export default function PageInHand() {
               finger.current = null;
               if (!at || at.moved || !page.view) return;
               setNear(at.y / box.height);
+              setTyped("");
               page.touch({ do: "tap", x: at.x / box.width, y: at.y / box.height });
             }}
             onResponderTerminate={() => void (finger.current = null)}

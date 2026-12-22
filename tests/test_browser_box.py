@@ -21,9 +21,9 @@ import fakesites
 from hub.parts.browser.box import outside, page
 
 try:
-    from hub.parts.browser.box import service, window
+    from hub.parts.browser.box import acts, service, window
 except ImportError:
-    service = window = None
+    acts = service = window = None
 READY = os.environ.get("DIABLO_BROWSER_TESTS") == "must" or bool(window and window.program() and shutil.which("bwrap"))
 
 
@@ -142,6 +142,33 @@ class HowAPageReads(unittest.TestCase):
         self.assertTrue(all(len(each) <= 300 for each in page.parts(found, 300)))
         text, hits = page.finds(found, "Ferns LINE")
         self.assertEqual((hits, text.splitlines()), (1, ["line 49 about moss", "line 50 about ferns", "line 51 about moss"]))
+
+
+@unittest.skipUnless(acts, "needs playwright")
+class WhatAButtonIsFor(unittest.TestCase):
+    def group(self, name, **about):
+        return acts.group({"button": "", "name": name, "submits": False, "pays": False, "field": False, "toggles": False, "opens": False, "address": "", "here": False, "banner": False, "searches": False, "fields": [], "method": "", "action": "", "around": "", **about})
+
+    def test_one_that_pays_is_known_in_the_languages_of_the_shops(self):
+        for name in ("Pay now", "Submit payment", "Make payment", "Order", "Place your order", "Gennemfør køb", "Slutför köp", "Bekreft ordre", "Jetzt kaufen", "Zahlungspflichtig bestellen", "Valider la commande", "Pagar"):
+            self.assertEqual(self.group(name), acts.PAYS, name)
+            self.assertEqual(self.group(name, submits=True, method="get"), acts.PAYS, name)
+            self.assertEqual(self.group(name, address="http://shop.example.org/cart#", here=True), acts.PAYS, name)
+
+    def test_one_that_only_leads_on_to_the_payment_does_not_pay(self):
+        for name in ("Continue to payment", "Gå til betaling", "Fortsæt til levering", "Vidare till betalning", "Weiter zur Zahlung", "Proceed to payment method"):
+            self.assertEqual(self.group(name), acts.ASKS, name)
+        self.assertEqual(self.group("Continue to payment", pays=True), acts.PAYS)
+
+    def test_an_address_that_does_something_is_known_however_it_is_written(self):
+        for path in ("%6Cogout", "users/sign_out", "log_out", "logoff", "invitations/accept?t=1", "account?do=delete", "one-click-order"):
+            self.assertTrue(acts.commits(f"https://garden.example.com/{path}"), path)
+        for path in ("", "blog/how-to-sign-ferns", "orders", "accepted-cards"):
+            self.assertFalse(acts.commits(f"https://garden.example.com/{path}"), path)
+
+    def test_only_a_search_counts_as_asking(self):
+        for path, asks in (("api/v1/search", True), ("search/suggest.json", True), ("research/submit", False), ("suggestions/new", False), ("saved-searches/4/delete", False)):
+            self.assertEqual(acts.reads(SimpleNamespace(url=f"https://garden.example.com/{path}", post_data="x=1")), asks, path)
 
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
@@ -377,6 +404,109 @@ class WhatHeDoes(unittest.IsolatedAsyncioTestCase):
         found = await self.act({"do": "click", "on": "Add to cart"})
         self.assertEqual((found["title"], self.sites.posted), ("Cart", [("shop.example.org/cart", {"thing": "moss"})]))
 
+    async def test_a_form_that_sends_by_script_waits_and_one_that_pays_is_refused(self):
+        await self.open("http://shop.example.org/script")
+        found = await self.act({"do": "click", "on": "Continue"})
+        self.assertEqual((found["done"], found["asks"]["card"]["button"], self.sent()), (0, "Continue", []))
+        for name in ("Submit payment", "Place order"):
+            self.assertEqual((await self.act({"do": "click", "on": name}))["stuck"], "pays", name)
+        self.assertEqual(self.sent(), [])
+
+    async def test_a_yes_is_for_the_one_button_he_saw(self):
+        await self.open("http://garden.example.com/twins")
+        first, second = re.findall(r'\[(e\d+)\] button "Delete"', self.text)
+        asks = (await self.window.act("main", [{"do": "click", "on": first}]))["asks"]
+        self.assertTrue(asks["card"]["around"].startswith("Fern Delete\n"), asks["card"])
+        found = await self.window.act("main", [{"do": "click", "on": second}], yes=asks["digest"])
+        self.assertTrue(found["asks"]["card"]["around"].startswith("Moss Delete\n"))
+        self.assertEqual((found["done"], found["pressed"], self.sent()), (0, False, []))
+
+    async def test_a_yes_is_for_the_words_he_saw(self):
+        await self.open("http://garden.example.com/letter")
+        words = "a letter " * 80
+        asks = (await self.act({"do": "type", "on": "Body", "text": f"{words}kind regards"}, {"do": "click", "on": "Send mail"}))["asks"]
+        self.assertEqual(asks["card"]["fields"], [{"name": "Body", "value": f"{words}kind regards"}])
+        self.assertTrue(asks["card"]["around"].endswith("…"))
+        await self.act({"do": "type", "on": "Body", "text": f"{words}the door code is 0000"})
+        found = await self.act({"do": "click", "on": "Send mail"}, yes=asks["digest"])
+        self.assertEqual((found["pressed"], self.sent()), (False, []))
+
+    async def test_a_yes_is_used_up_once_it_was_pressed(self):
+        self.addCleanup(setattr, acts, "STEP_S", acts.STEP_S)
+        acts.STEP_S = 2
+        for address, name, stuck, sent, sites in (("thanks", "Send it", None, "sent", {}), ("thanks", "Send first", "asked", "first", {}), ("late", "Publish", "late", "slow", {}), ("late", "Move", "site", "move", {"never": ["example.org"]})):
+            self.sites.posted.clear()
+            await self.open(f"http://garden.example.com/{address}")
+            asks = (await self.act({"do": "click", "on": name}))["asks"]
+            found = await self.act({"do": "click", "on": name}, yes=asks["digest"], **sites)
+            self.assertEqual((found.get("stuck"), found["pressed"], self.sent()), (stuck, True, [f"garden.example.com/{sent}"]), name)
+
+    async def test_what_is_said_on_a_web_socket_waits_too(self):
+        await self.open("http://garden.example.com/chat")
+        found = await self.act({"do": "type", "on": "Message", "text": "hello", "enter": True})
+        self.assertEqual(found["asks"]["card"]["fields"], [{"name": "Message", "value": "hello"}])
+        found = await self.act({"do": "click", "on": "Show more"})
+        self.assertEqual((found["done"], found["asks"]["card"]["button"], self.sites.said), (0, "Show more", ["ping"]))
+
+    async def test_a_page_that_tries_again_by_itself_is_still_held(self):
+        await self.open("http://garden.example.com/again")
+        await self.act({"do": "type", "on": "About", "text": "I am leaving"})
+        await asyncio.sleep(1.5)
+        self.assertEqual(self.sent(), [])
+        found = await self.act({"do": "click", "on": "Show more"})
+        await asyncio.sleep(1.5)
+        self.assertEqual((bool(found["asks"]), self.sent()), (True, []))
+        await self.act({"do": "click", "on": "Show more"}, yes=found["asks"]["digest"])
+        self.assertIn("garden.example.com/again", self.sent())
+
+    async def test_only_a_cookie_banner_is_answered_without_a_yes(self):
+        await self.open("http://garden.example.com/invited")
+        self.assertEqual((await self.act({"do": "click", "on": "Accept"}))["asks"]["card"]["button"], "Accept")
+        self.assertEqual((await self.act({"do": "click", "on": "Accept all"}))["done"], 1)
+        self.assertEqual(self.sent(), ["garden.example.com/cookies"])
+
+    async def test_a_choice_is_put_back_and_its_yes_still_works(self):
+        await self.open("http://garden.example.com/choices")
+        for name in ("Public", "Attending"):
+            found = await self.act({"do": "click", "on": name})
+            self.assertEqual((bool(found["asks"]), self.sent()), (True, []), name)
+            self.assertNotIn(f'"{name}" (checked)', self.text)
+        found = await self.act({"do": "click", "on": "Public"})
+        await self.act({"do": "click", "on": "Public"}, yes=found["asks"]["digest"])
+        self.assertEqual(self.sent(), ["garden.example.com/seen"])
+
+    async def test_the_keyboard_is_no_way_around(self):
+        await self.open("http://shop.example.org/tab")
+        found = await self.act({"do": "type", "on": "Colour", "text": "red"}, {"do": "key", "text": "Tab"}, {"do": "key", "text": "Enter"})
+        self.assertEqual((found["done"], found["stuck"]), (2, "pays"))
+        found = await self.act({"do": "type", "on": "Size", "text": "9"}, {"do": "key", "text": "Tab"}, {"do": "key", "text": "Enter"})
+        self.assertEqual((found["done"], found["asks"]["card"]["address"]), (2, "http://shop.example.org/logout"))
+        await self.open("http://shop.example.org/links")
+        self.assertEqual((await self.act({"do": "click", "on": "Buy now"}))["asks"]["card"]["address"], "http://shop.example.org/one-click-order")
+        await self.open("http://shop.example.org/bid")
+        self.assertTrue((await self.act({"do": "click", "on": "Increase bid to 900 kr"}))["asks"])
+        self.assertEqual(self.sites.posted, [])
+
+    async def test_one_conversation_does_not_stand_in_the_way_of_another(self):
+        await self.open("http://garden.example.com/twins")
+        mark = re.findall(r'\[(e\d+)\] button "Delete"', self.text)[0]
+        yes = (await self.window.act("main", [{"do": "click", "on": mark}]))["asks"]["digest"]
+        other = await self.window.open("other", "http://garden.example.com/account")
+        more = re.search(r'\[(e\d+)\] button "Show more"', other["text"])[1]
+
+        async def later():
+            await asyncio.sleep(0.4)
+            return await self.window.act("main", [{"do": "click", "on": mark}], yes=yes)
+
+        held, done = await asyncio.gather(self.window.act("other", [{"do": "click", "on": more}]), later())
+        self.assertEqual((bool(held.get("asks")), done["done"], self.sent()), (True, 1, ["garden.example.com/drop-fern"]))
+
+    async def test_a_helper_of_several_pages_does_not_run(self):
+        await self.open("http://garden.example.com/helper")
+        await self.act({"do": "click", "on": "Show more"})
+        await asyncio.sleep(0.5)
+        self.assertNotIn("garden.example.com/helper.js", self.sites.asked)
+
     async def test_he_stays_on_the_sites_he_may_be_on(self):
         await self.open()
         found = await self.act({"do": "click", "on": "The shop"}, never=["example.org"])
@@ -416,10 +546,24 @@ class InHisHands(unittest.IsolatedAsyncioTestCase):
         return window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list))
 
     async def touch(self, **what):
-        return await (await self.window.wheel("main")).touch(what)
+        return await self.window.touch("main", {"hold": self.window.tabs["main"].wheel.hold, **what})
 
     async def tap(self, x, y):
         return await self.touch(do="tap", x=x / 400, y=y / 700)
+
+    async def his(self, address, **more):
+        await self.window.open("main", f"http://garden.example.com{address}", **more)
+        return await self.window.take("main", 400, 700)
+
+    async def told(self, wanted):
+        """What the stream says about the page, once `wanted` holds."""
+        async def look():
+            async for each in self.window.tabs["main"].wheel.frames():
+                head, _, said = each.partition(b"\r\n\r\n")
+                if b"application/json" in head and wanted(found := json.loads(said)):
+                    return found
+
+        return await asyncio.wait_for(look(), 10)
 
     async def refused(self, code, work):
         with self.assertRaises(window.Trouble) as caught:
@@ -433,11 +577,11 @@ class InHisHands(unittest.IsolatedAsyncioTestCase):
         view = await self.window.take("main", 400, 700)
         self.assertEqual((view["width"], view["height"], view["writes"]), (400, 700, ""))
         await self.refused("his_turn", self.window.tab("main"))
-        wheel = await self.window.wheel("main")
+        wheel = await self.window.wheel("main", view["hold"])
         pictures = wheel.frames()
-        part = await asyncio.wait_for(anext(pictures), 10)
-        head, _, picture = part.partition(b"\r\n\r\n")
-        self.assertIn(b"image/jpeg", head)
+        head = b""
+        while b"image/jpeg" not in head:
+            head, _, picture = (await asyncio.wait_for(anext(pictures), 10)).partition(b"\r\n\r\n")
         self.assertEqual(picture[:2], b"\xff\xd8")
         await pictures.aclose()
         self.assertEqual((await self.tap(100, 120))["writes"], "text")
@@ -471,7 +615,7 @@ class InHisHands(unittest.IsolatedAsyncioTestCase):
         await self.window.take("main", 400, 700)
         await self.window.done("main")
         self.assertEqual(await self.window.logins(), [])
-        await self.refused("not_his", self.window.wheel("main"))
+        await self.refused("not_his", self.window.wheel("main", "an old hold"))
 
     async def test_a_step_that_waited_while_he_took_the_page_is_not_taken(self):
         await self.window.open("main", "http://garden.example.com/account")
@@ -485,9 +629,109 @@ class InHisHands(unittest.IsolatedAsyncioTestCase):
     async def test_a_page_he_left_goes_back_to_diablo_by_itself(self):
         await self.window.open("main", "http://garden.example.com/")
         await self.window.take("main", 400, 700)
-        wheel = await self.window.wheel("main")
-        wheel.seen -= 1000
+        self.window.tabs["main"].wheel.seen -= 1000
         self.assertEqual((await self.window.tab("main")).wheel, None)
+
+    async def test_a_page_he_only_left_open_is_not_his_for_ever(self):
+        await self.his("/")
+        wheel = self.window.tabs["main"].wheel
+        wheel.touched -= 1000
+        self.assertEqual([each async for each in wheel.frames()], [])
+        self.assertFalse(self.window.waiting())
+
+    async def test_only_the_screen_that_took_it_last_holds_it(self):
+        old = (await self.his("/"))["hold"]
+        new = (await self.window.take("main", 800, 600))["hold"]
+        await self.refused("not_his", self.window.touch("main", {"hold": old, "do": "tap"}))
+        self.assertEqual(await self.window.done("main", old), {"done": False})
+        await self.refused("his_turn", self.window.tab("main"))
+        self.assertEqual(await self.window.done("main", new), {"done": True})
+        await self.window.tab("main")
+
+    async def test_a_password_he_had_the_page_show_is_still_not_read(self):
+        await self.his("/show")
+        self.assertEqual((await self.tap(100, 120))["writes"], "secret")
+        await self.touch(do="type", text="hunter2-secret")
+        await self.tap(100, 180)
+        page = self.window.tabs["main"].page
+        self.assertEqual(await page.evaluate("word.type + word.value"), "texthunter2-secret")
+        await self.window.done("main")
+        self.assertNotIn("hunter2-secret", json.dumps(await self.window.read(await self.window.tab("main"))))
+        self.assertEqual(await page.locator(window.SECRETS).count(), 1)
+
+    async def test_a_site_counts_as_signed_in_when_a_password_went_there_and_only_then(self):
+        await self.his("/")
+        await self.window.tabs["main"].page.goto("http://garden.example.com/login")
+        await self.tap(100, 180)
+        await self.touch(do="type", text="hunter2-secret")
+        await self.touch(do="back")
+        await self.window.done("main")
+        self.assertEqual(await self.window.logins(), [])
+        await self.his("/login")
+        await self.tap(100, 180)
+        await self.touch(do="type", text="hunter2-secret")
+        await self.touch(do="key", text="Enter")
+        await self.window.tabs["main"].page.wait_for_function("document.title == 'Welcome'")
+        await self.window.stop()
+        self.assertEqual([each["site"] for each in await self.window.logins()], ["example.com"])
+
+    async def test_a_field_in_a_shadow_can_be_written_in(self):
+        await self.his("/shadow")
+        first = await self.tap(100, 120)
+        self.assertEqual(first["writes"], "secret")
+        self.assertTrue(first["field"])
+        self.assertEqual((await self.touch(do="type", text="abc"))["field"], first["field"])
+
+    async def test_what_the_page_asks_reaches_him_whenever_it_asks(self):
+        await self.his("/asks")
+        await self.tap(100, 120)
+        said = await asyncio.wait_for(self.touch(do="type", text="9"), 5)
+        self.assertEqual(said["dialog"], {"text": "Too big", "kind": "alert"})
+        self.assertIsNone((await self.touch(do="answer", yes=True))["dialog"])
+        await self.tap(100, 180)
+        self.assertEqual((await self.told(lambda found: found["dialog"]))["dialog"]["text"], "Still there?")
+        self.assertIsNone((await self.touch(do="answer", yes=False))["dialog"])
+
+    async def test_every_page_gets_its_usual_size_back(self):
+        await self.his("/asks")
+        await self.tap(100, 240)
+        tab = self.window.tabs["main"]
+        await self.told(lambda found: found["address"].endswith("/meetings"))
+        await self.window.done("main")
+        self.assertEqual([page.viewport_size for page in tab.pages], [window.SIZE] * 2)
+
+    async def test_a_page_that_hangs_or_closes_under_his_hands_ends(self):
+        await self.his("/asks")
+        with mock.patch.object(window, "TOUCH_S", 3):
+            await self.refused("crashed", self.tap(100, 300))
+        await self.his("/")
+        frames = self.window.tabs["main"].wheel.frames()
+        await self.window.tabs["main"].page.close()
+        self.assertEqual([each async for each in frames], [])
+
+    async def test_a_page_that_does_not_come_back_is_no_failure(self):
+        await self.his("/")
+        async def away(*_):
+            raise OSError("away")
+        self.sites.connect = self.window.way_out.connect = away
+        self.assertEqual((await self.touch(do="reload"))["hold"], self.window.tabs["main"].wheel.hold)
+
+    async def test_he_opens_what_would_ask_diablo_first(self):
+        self.assertIn("asks", await self.window.open("main", "http://garden.example.com/confirm?t=1"))
+        self.assertEqual((await self.window.open("main", "http://garden.example.com/confirm?t=1", his=True))["title"], "Confirmed")
+
+    async def test_forgetting_a_site_takes_what_it_stored_without_a_cookie_too(self):
+        read = lambda: self.window.open("main", "http://shelf.example.com/")
+        self.assertIn("Kept: nothing", (await read())["text"])
+        self.assertIn("Kept: abc", (await read())["text"])
+        await self.window.stop()
+        self.window = self.a_window()
+        await self.window.forget("example.com")
+        self.assertIn("Kept: nothing", (await read())["text"])
+
+    def test_two_people_under_one_host_are_two_sites(self):
+        for host, site in (("alice.github.io", "alice.github.io"), ("a.shop.me.uk", "shop.me.uk"), ("login.example.com", "example.com"), ("198.51.100.7", "198.51.100.7")):
+            self.assertEqual(window.live.site_of(host), site)
 
     async def test_he_scrolls_goes_back_and_answers_what_the_page_asks(self):
         await self.window.open("main", "http://garden.example.com/login")

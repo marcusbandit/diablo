@@ -37,10 +37,12 @@ PROBLEMS = {
     "long": "That is too long to write.",
     "covered": "It could not be used: something lies over it, or it does not react.",
     "pays": "That button pays, and you do not press those.",
+    "late": "It was pressed, but the site had not answered yet. Read the page before you do anything else.",
+    "asked": "It was pressed and something was sent. Then the site asked a question, and the answer was no. Read the page.",
     "saves": "That choice would be saved at the site at once, so it was put back.",
     "time": "The browser has had its {detail} minutes for this turn. Tell him how far you got.",
     "his_turn": "He has the page in his hands now. Wait for his answer to the card.",
-    "not_his": "The page is not open for you. Open it again.",
+    "not_his": "This page was given back or opened on another screen. Open it again.",
     "nothing_open": "No page is open. Open one first.",
 }
 

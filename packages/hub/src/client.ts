@@ -4,6 +4,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { ChatApp, ChatCode, ChatStep } from "./chats";
 import type { BrowserLogin, BrowserTouch, BrowserView, OwnBrowser } from "./browser";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
@@ -421,6 +422,28 @@ export class Hub {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
   }
 
+  async chatApps(): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("GET", "/v1/chatapps")).apps;
+  }
+
+  async setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 })).apps;
+  }
+
+  /** Tries what he typed so far. The steps as they are from here on. */
+  async checkChatApp(id: string, values: Record<string, string>): Promise<ChatStep[]> {
+    return (await this.request<{ steps: ChatStep[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}/check`, { values }, { timeoutMs: 45_000 })).steps;
+  }
+
+  /** A code he sends the bot, so it knows his account. */
+  chatCode(id: string): Promise<ChatCode> {
+    return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}/code`);
+  }
+
+  async leaveChatApp(id: string): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`)).apps;
+  }
+
   connections(): Promise<Connection[]> {
     return this.connected("GET", "");
   }
@@ -487,17 +510,17 @@ export class Hub {
     return this.request("POST", "/v1/browser/live/take", about, { timeoutMs: 60_000 });
   }
 
-  touchBrowser(conv: string, touch: BrowserTouch): Promise<BrowserView> {
-    return this.request("POST", "/v1/browser/live/touch", { conv, ...touch }, { timeoutMs: 45_000 });
+  touchBrowser(conv: string, hold: string, touch: BrowserTouch): Promise<BrowserView> {
+    return this.request("POST", "/v1/browser/live/touch", { conv, hold, ...touch }, { timeoutMs: 45_000 });
   }
 
-  async leaveBrowser(conv: string): Promise<void> {
-    await this.request("POST", "/v1/browser/live/done", { conv }, { timeoutMs: 45_000 });
+  async leaveBrowser(conv: string, hold: string): Promise<void> {
+    await this.request("POST", "/v1/browser/live/done", { conv, hold }, { timeoutMs: 45_000 });
   }
 
-  /** The page as a multipart stream of JPEGs, read with a fetch whose body streams (parts.ts). */
-  browserStream(conv: string): { uri: string; headers: Record<string, string> } {
-    return { uri: `${this.base}/v1/browser/live?conv=${encodeURIComponent(conv)}`, headers: this.headers(true) };
+  /** The page as a multipart stream of JPEGs, with a BrowserView in JSON whenever that changed, read with a fetch whose body streams (parts.ts). */
+  browserStream(conv: string, hold: string): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/browser/live?conv=${encodeURIComponent(conv)}&hold=${encodeURIComponent(hold)}`, headers: this.headers(true) };
   }
 
   async browserLogins(): Promise<BrowserLogin[]> {

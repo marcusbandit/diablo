@@ -13,8 +13,9 @@ export type BrowserWait = { conv: string; question: string; site: string; why: "
 /** A site his browser is signed in to. */
 export type BrowserLogin = { site: string; since: number; used: number };
 
-/** The page he has in his hands. `writes` says whether what he types lands in a field, and whether that one hides it. */
-export type BrowserView = { address: string; title: string; writes: "" | "text" | "secret"; dialog: { text: string; kind: string } | null; width: number; height: number };
+/** The page he has in his hands. `writes` says whether what he types lands in a field, and whether that one hides it, and `field`
+ * which one it is. `hold` names this taking over and goes with all he does. `n` counts up. */
+export type BrowserView = { hold: string; n: number; address: string; title: string; writes: "" | "text" | "secret"; field: string; dialog: { text: string; kind: string } | null; width: number; height: number };
 
 /** One thing he does on it. `x` and `y` run from 0 to 1. */
 export type BrowserTouch =

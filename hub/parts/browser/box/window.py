@@ -31,6 +31,8 @@ SIZE = {"width": 1280, "height": 900}
 OPEN_S, SETTLE_S, QUIET_S = 25, 5, 1.5
 SNAPSHOT_S, READ_S = 12, 25
 ACT_S = 60
+TOUCH_S = 30
+SITES, HOSTS = 400, 60
 WAIT_S = 3600
 PICTURE_QUALITY = 70
 WHOLE_PIXELS = 6000
@@ -39,11 +41,7 @@ FLAGS = ["--disable-quic", "--disable-dev-shm-usage", "--force-webrtc-ip-handlin
          "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
 PREFERENCES = {"https_only_mode_enabled": False, "https_first_balanced_mode_enabled": False, "credentials_enable_service": False, "credentials_enable_autosignin": False,
                "profile": {"password_manager_enabled": False}, "autofill": {"profile_enabled": False, "credit_card_enabled": False}}
-SECRET = """field => {
-  const about = (field.getAttribute('autocomplete') || '').toLowerCase();
-  return field.type === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(about + ' ');
-}"""
-SECRETS = "input[type=password], [autocomplete*='cc-' i], [autocomplete*='one-time-code' i], [autocomplete*='current-password' i], [autocomplete*='new-password' i]"
+SECRETS = "input[type=password], [data-was-secret], input:is([name*=passw i], [id*=passw i], [name*=passcode i], [id*=passcode i], [name*=adgangskode i], [id*=adgangskode i], [name*=kodeord i], [id*=kodeord i], [name*=pwd i], [id*=pwd i], [name*=cvc i], [id*=cvc i], [name*=cvv i], [id*=cvv i]):not([type=checkbox], [type=submit], [type=button], [type=hidden]), [autocomplete*='cc-' i], [autocomplete*='one-time-code' i], [autocomplete*='current-password' i], [autocomplete*='new-password' i]"
 
 
 class Trouble(Exception):
@@ -79,8 +77,9 @@ class Tab:
     """The page of one conversation. A page that opens another hands its place to it until that one closes. `opening` until it was opened
     once, so that no other conversation takes its place before."""
 
-    def __init__(self, page):
+    def __init__(self, page, context):
         self.page = page
+        self.guard, self.acted, self.listening = acts.Guard(self, context), False, set()
         self.opening = True
         self.under = []
         self.used = time.monotonic()
@@ -104,6 +103,9 @@ class Tab:
         self.under.append(self.page)
         self.page, self.status = page, 0
         self.watch(page)
+        work = asyncio.ensure_future(self.guard.listen(page))
+        self.listening.add(work)
+        work.add_done_callback(self.listening.discard)
 
     def closed(self, page):
         self.under = [each for each in self.under if each is not page]
@@ -134,6 +136,7 @@ class Tab:
 
     async def end(self):
         pages, self.under, self.wheel = self.pages, [], None
+        await self.guard.off()
         for page in pages:
             with contextlib.suppress(Error, TimeoutError):
                 await asyncio.wait_for(page.close(), SETTLE_S)
@@ -144,7 +147,8 @@ class Window:
         self.home = Path(home)
         self.way_out = way_out or WayOut()
         self.trust_any = trust_any
-        self.signed = live.Signed(self.home)
+        self.signed, self.been = live.Signed(self.home), live.Signed(self.home, "hosts")
+        self.hosts = self.been.every()
         self.playwright = self.context = None
         self.tabs = {}
         self.turn, self.making = asyncio.Lock(), asyncio.Lock()
@@ -185,6 +189,7 @@ class Window:
                 raise Trouble("no_start") from None
             context.on("close", lambda *_: self._gone())
             context.on("page", self.came)
+            await context.add_init_script("delete globalThis.SharedWorker")
             with contextlib.suppress(OSError, ValueError, Error):
                 await context.add_cookies(json.loads((self.home / "cookies.json").read_text()))
             self.context = context
@@ -206,11 +211,23 @@ class Window:
             return
         with contextlib.suppress(Error):
             write(self.home / "cookies.json", [each for each in await self.context.cookies() if each.get("expires", -1) == -1])
+            self.been.write(dict(list(self.hosts.items())[-SITES:]))
+
+    def visited(self, frame):
+        """Remembers every host of a site, since what a page stored under one of them must go too when he forgets the site."""
+        found = urlsplit(frame.url)
+        if found.scheme in ("http", "https") and found.hostname:
+            site = live.site_of(found.hostname)
+            hosts = self.hosts.pop(site, [])
+            self.hosts[site] = [*[each for each in hosts if each != found.hostname], found.hostname][-HOSTS:]
 
     async def stop(self):
         async with self.turn:
             context = self.context
             if context is not None:
+                for tab in list(self.tabs.values()):
+                    with contextlib.suppress(Error, Trouble):
+                        await self.give_back(tab)
                 await self.keep()
                 with contextlib.suppress(Error):
                     await context.close()
@@ -219,6 +236,8 @@ class Window:
 
     def came(self, page):
         """Closes a page no conversation has, such as the windows an advertisement opens."""
+        page.on("framenavigated", self.visited)
+
         async def close():
             async with self.making:
                 ours = page is self.own or any(page in tab.pages for tab in self.tabs.values())
@@ -266,7 +285,9 @@ class Window:
                 self.tabs.pop(name, None)
                 await each.end()
             try:
-                held = self.tabs[who] = Tab(await self.context.new_page())
+                page = await self.context.new_page()
+                held = self.tabs[who] = Tab(page, self.context)
+                await held.guard.listen(page)
                 return held
             except (Error, AttributeError):
                 self._gone()
@@ -311,10 +332,10 @@ class Window:
             raise Trouble("nowhere", found.hostname)
         return address
 
-    async def open(self, who, address, sites=None, yes=""):
-        """Opens an address and reads it. One that would do something by being opened alone waits for his yes."""
+    async def open(self, who, address, sites=None, yes="", his=False):
+        """Opens an address and reads it. One that would do something by being opened alone waits for his yes, unless he opens it himself."""
         address = await self.allowed(address, sites)
-        if acts.commits(address) and yes != acts.sum_of(address):
+        if not his and acts.commits(address) and yes != acts.sum_of(address):
             return {"asks": {"digest": acts.sum_of(address), "card": acts.opens(address)}, "done": 0}
         tab = await self.tab(who, new=True)
         async with tab.lock:
@@ -342,18 +363,18 @@ class Window:
         tab = await self.tab(who)
         async with tab.lock:
             self.free(tab)
-            tab.waits, done, out = 0.0, 0, {}
+            tab.waits, tab.acted, done, out = 0.0, False, 0, {}
 
             async def follow(tab, address):
                 await self.go(tab, await self.allowed(address, sites))
 
-            hands = acts.Hands(tab, self.context, follow, self.settle)
+            hands = acts.Hands(tab, follow, self.settle)
             try:
                 async with asyncio.timeout(ACT_S):
                     for at, step in enumerate(steps[:acts.STEPS]):
                         await hands.take(step if isinstance(step, dict) else {}, yes if at == 0 else "")
-                        await self.stay(tab, sites)
                         done += 1
+                        await self.stay(tab, sites)
             except acts.Asks as asks:
                 tab.waits = time.monotonic() + WAIT_S
                 out = {"asks": {"digest": asks.digest, "card": asks.card}}
@@ -370,12 +391,13 @@ class Window:
             except Trouble as trouble:
                 page = {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1}
                 out = {"stuck": trouble.code, "detail": trouble.detail, **out}
-            return {**page, "done": done, **out}
+            return {**page, "done": done, "pressed": tab.acted, **out}
 
     async def go(self, tab, address):
         """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
         and Playwright gives up on the first: then the second is waited for."""
         page = tab.page
+        await tab.guard.off()
         try:
             answer = await page.goto(address, wait_until="commit", timeout=OPEN_S * 1000)
             tab.status = answer.status if answer else 0
@@ -423,7 +445,7 @@ class Window:
     async def secret(self, page, ref):
         """Whether a field holds something he never gets to read. One that cannot be asked counts as one."""
         try:
-            return await page.locator(f"aria-ref={ref}").evaluate(SECRET, timeout=2000)
+            return await page.locator(f"aria-ref={ref}").evaluate(acts.SECRET, timeout=2000)
         except Error:
             return True
 
@@ -456,38 +478,48 @@ class Window:
         async with tab.lock:
             if tab.wheel is not None:
                 await self.give_back(tab)
-            tab.wheel = live.Wheel(tab)
+            await tab.guard.off()
+            tab.wheel = live.Wheel(tab, self.signed.add)
             try:
                 async with self.within(tab, READ_S):
                     await tab.wheel.start(width, height, SIZE)
+                    return await tab.wheel.state()
             except Error:
                 tab.wheel = None
                 raise Trouble("crashed") from None
-            return await tab.wheel.state()
 
-    async def wheel(self, who):
+    async def wheel(self, who, hold):
+        """The page as this screen holds it. Raises Trouble when it was given back, or taken by another screen."""
         tab = await self.tab(who, his=True)
-        if tab.wheel is None:
+        if tab.wheel is None or tab.wheel.hold != hold:
             raise Trouble("not_his")
         return tab.wheel
 
+    async def touch(self, who, said):
+        wheel = await self.wheel(who, said.get("hold"))
+        try:
+            async with self.within(wheel.tab, TOUCH_S):
+                return await wheel.touch(said)
+        except Error:
+            raise Trouble("nothing_open" if wheel.tab.page.is_closed() else "crashed") from None
+
     async def give_back(self, tab):
-        """The page is Diablo's again. A site he got through the door of is remembered as one he is signed in to."""
+        """The page is Diablo's again."""
         wheel, tab.wheel = tab.wheel, None
         if wheel is None:
             return
         async with self.within(tab, READ_S):
             await wheel.end()
             tab.waits = time.monotonic() + WAIT_S
-            host = urlsplit(tab.page.url).hostname
-            if wheel.wall == "login" and host and await live.wall(tab.page) != "login":
-                self.signed.add(live.site_of(host))
         await self.keep()
 
-    async def done(self, who):
+    async def done(self, who, hold=None):
+        """Gives a page back. A screen says which hold it means, and one that lost the page to another ends nothing."""
         tab = await self.tab(who, his=True)
-        await self.give_back(tab)
-        return {"done": True}
+        ends = tab.wheel is not None and hold in (None, tab.wheel.hold)
+        if ends:
+            await self.give_back(tab)
+        return {"done": ends}
 
     async def logins(self):
         return [{"site": site, **when} for site, when in sorted(self.signed.every().items(), key=lambda each: -each[1]["used"])]
@@ -497,6 +529,7 @@ class Window:
         site = live.site_of(site)
         await self.start()
         ours = [each["domain"].lstrip(".") for each in await self.context.cookies() if live.site_of(each["domain"].lstrip(".")) == site]
+        ours += self.hosts.pop(site, [])
         for who, tab in list(self.tabs.items()):
             if live.site_of(urlsplit(tab.page.url).hostname) == site:
                 self.tabs.pop(who, None)
@@ -516,6 +549,7 @@ class Window:
             with contextlib.suppress(Error):
                 await page.close()
             self.own = None
+        self.hosts.pop(site, None)
         self.signed.drop(site)
         await self.keep()
 
