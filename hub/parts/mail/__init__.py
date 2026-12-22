@@ -20,7 +20,7 @@ PART = Part(
     modules=("mail",),
     tools=TOOLS,
     packs=("mail",),
-    loops=(Loop("mailbox"), Loop("mail news")),
+    loops=(Loop("mailbox", "...mailbox:run"), Loop("mail news", "...mailnews:run")),
     uses=(
         Uses("mail.people", "Mail from people", "mail.model.priority", "mail.effort.priority"),
         Uses("mail.machines", "Automated mail", "mail.model.default", "mail.effort.default"),
