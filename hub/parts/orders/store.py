@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS order_things (
 ACTIVE, PAUSED = "active", "paused"
 JSON_COLUMNS = {"filters": {}, "look": {}, "may": [], "options": {}, "newest": None}
 CHANGES = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "options", "status", "newest")
+SIGNED = 0
 KEEP_S = 90 * 86400
 AWAY_S = 30 * 86400
 LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0.0, "shape": ""}
@@ -159,10 +160,10 @@ def see(number, event):
         return conn.execute("INSERT OR IGNORE INTO order_seen (order_id, event, at) VALUES (?, ?, ?)", (number, event, time.time())).rowcount == 1
 
 
-def forget(number, event=None):
-    """Takes a see() back, or all of them."""
+def forget(number, event):
+    """Takes a see() back."""
     with db.write() as conn:
-        conn.execute("DELETE FROM order_seen WHERE order_id = ? AND (? IS NULL OR event = ?)", (number, event, event))
+        conn.execute("DELETE FROM order_seen WHERE order_id = ? AND event = ?", (number, event))
 
 
 def made(order, run, tool, event, ref=""):
@@ -267,7 +268,9 @@ def know(number, prints, now):
 
 
 def prune(now):
+    """Lets go of what is old. A signed body stays known for good: forgotten, it would count as new when it came again."""
     with db.write() as conn:
-        for table, kept in (("order_seen", KEEP_S), ("order_made", KEEP_S), ("order_things", AWAY_S)):
+        conn.execute("DELETE FROM order_seen WHERE at < ? AND order_id != ?", (now - KEEP_S, SIGNED))
+        for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S)):
             conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - kept,))
         conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))

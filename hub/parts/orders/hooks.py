@@ -4,7 +4,7 @@ starts nothing. What a call says is data.
 
 The secret and the signature key stand with the keys of his connections, in a file no setting, backup or standby has; the
 table keeps only a print of the secret, to find the address by. A signature covers the body and nothing else, so a signed
-body that came before starts the order as one nobody vouches for."""
+body that came before starts the order as one nobody vouches for, at whichever address with that key it comes in."""
 
 import hashlib
 import hmac
@@ -28,7 +28,7 @@ KEY_CHARS = (8, 200)
 BODY_BYTES = 64 * 1024
 MINUTE_S, A_MINUTE = 60, 30
 STRANGERS = 20
-READS_AT_ONCE = 4
+READS_AT_ONCE, READS_IN_ALL = 30, 90
 AGAIN_S = 10
 CALLS_KEPT = 50
 CALLS_SHOWN = 10
@@ -147,7 +147,6 @@ def delete(number):
     with db.write() as conn:
         conn.execute("DELETE FROM order_calls WHERE hook = ?", (number,))
         conn.execute("DELETE FROM order_hooks WHERE id = ?", (number,))
-    store.forget(-number)
     keyring().drop(f"{PLACE}-{number}")
     schedules.changed()
     return {"id": hook["id"], "name": hook["name"]}
@@ -230,7 +229,8 @@ def waits(hook):
 
 
 async def take(hook, raw, headers):
-    """One call, once its body is in. What became of it. Only one with a good signature counts towards the pace of an address that asks for it."""
+    """One call, once its body is in. What became of it. At an address that asks for a signature only a good one counts towards
+    its pace, and a signed body that came before has a pace of its own."""
     keys = kept(hook["id"])
     if not keys.get("secret"):
         return GONE
@@ -238,15 +238,18 @@ async def take(hook, raw, headers):
     if good is False:
         note(hook, UNSIGNED)
         return UNSIGNED
-    if not room(hook["id"], A_MINUTE):
-        note(hook, BUSY)
-        return BUSY
     number = next((headers[name] for name in NUMBERS if headers.get(name)), "")
     mark = hashlib.sha256(number.encode() if number else raw).hexdigest()
     if came_before(hook, mark, number):
         return AGAIN
-    body = hashlib.sha256(raw).hexdigest()
-    first, key = bool(good) and store.see(-hook["id"], body), mark if number else secrets.token_hex(8)
+    body = print_of(f"{keys.get('key')} {hashlib.sha256(raw).hexdigest()}")
+    first = bool(good) and store.see(store.SIGNED, body)
+    if not room(f"again {hook['id']}" if good and not first else hook["id"], A_MINUTE):
+        if first:
+            store.forget(store.SIGNED, body)
+        note(hook, BUSY)
+        return BUSY
+    key = mark if number else body if first else secrets.token_hex(8)
     try:
         event = event_of(hook, said(raw, headers.get("content-type") or ""), first, key)
     except RecursionError:
@@ -254,7 +257,7 @@ async def take(hook, raw, headers):
     state = TAKEN if waits(hook) else UNUSED
     if not await happened.tell(event):
         if first:
-            store.forget(-hook["id"], body)
+            store.forget(store.SIGNED, body)
         return FAILED
     note(hook, state, event.title, mark)
     return state

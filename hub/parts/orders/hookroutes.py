@@ -59,17 +59,14 @@ async def body_of(request):
 async def called(secret: str, request: Request):
     if not components.main_hub():
         raise HTTPException(status_code=503, detail="the main hub is away")
-    who = f"from {request.client.host if request.client else ''}"
     hook = await asyncio.to_thread(hooks.of, secret) if components.on("orders") else None
     if hook is None:
-        full = not hooks.room(who, hooks.STRANGERS)
+        full = not hooks.room(f"from {request.client.host if request.client else ''}", hooks.STRANGERS)
         raise HTTPException(status_code=429 if full else 404, detail="too many calls" if full else "Not Found")
-    busy = hooks.full(hook["id"], hooks.A_MINUTE)
-    if busy or hooks.full(f"bad {who}", hooks.STRANGERS) or reading[who] >= hooks.READS_AT_ONCE:
-        if busy:
-            await asyncio.to_thread(hooks.note, hook, hooks.BUSY)
+    if hooks.full(hook["id"], hooks.A_MINUTE) or reading[hook["id"]] >= hooks.READS_AT_ONCE or reading.total() >= hooks.READS_IN_ALL:
+        await asyncio.to_thread(hooks.note, hook, hooks.BUSY)
         raise HTTPException(status_code=429, detail="too many calls")
-    reading[who] += 1
+    reading[hook["id"]] += 1
     try:
         raw = await asyncio.wait_for(body_of(request), READ_S)
     except asyncio.TimeoutError:
@@ -77,16 +74,13 @@ async def called(secret: str, request: Request):
     except ClientDisconnect:
         raise HTTPException(status_code=400, detail="cut off") from None
     finally:
-        reading[who] -= 1
-        if not reading[who]:
-            del reading[who]
+        reading[hook["id"]] -= 1
+        if not reading[hook["id"]]:
+            del reading[hook["id"]]
     if raw is None:
-        hooks.room(f"bad {who}", hooks.STRANGERS)
         await asyncio.to_thread(hooks.note, hook, hooks.LARGE)
         raise HTTPException(status_code=413, detail="too large")
     state = await hooks.take(hook, raw, request.headers)
-    if state == hooks.UNSIGNED:
-        hooks.room(f"bad {who}", hooks.STRANGERS)
     if state in ANSWERS:
         raise HTTPException(status_code=ANSWERS[state][0], detail=ANSWERS[state][1])
     return {"ok": True}

@@ -8,6 +8,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -139,6 +140,15 @@ class Calling(Hooked):
         with db.read() as conn:
             return [dict(row) for row in conn.execute("SELECT * FROM order_calls")]
 
+    def test_bodies_that_never_end_hold_up_only_their_own_address(self):
+        self.made("Oven")
+        hookroutes.reading[1] = hooks.READS_AT_ONCE
+        self.addCleanup(hookroutes.reading.clear)
+        self.call(status=429)
+        self.assertEqual(self.states(), ["busy"])
+        self.call(path=self.address(2))
+        self.assertEqual(dict(hookroutes.reading), {1: hooks.READS_AT_ONCE})
+
     def test_guessing_is_slowed_down(self):
         for number in range(hooks.STRANGERS):
             self.call(path=f"/h/guess-{number}", status=404)
@@ -166,13 +176,40 @@ class Signing(Hooked):
         self.assertEqual((schedules.history(-1), self.states()), ([], ["signature"]))
 
     def test_bad_ones_never_keep_a_good_one_out(self):
-        for _ in range(hooks.STRANGERS):
+        for _ in range(hooks.A_MINUTE + 1):
             self.call(self.raw, status=401)
-        self.call(self.raw, status=429)
-        with mock.patch.object(hooks, "STRANGERS", 100):
-            for _ in range(hooks.A_MINUTE + 1):
-                self.call(self.raw, status=401)
-            self.call(self.raw, **{"x-signature": self.sign(self.raw)})
+        self.call(self.raw, **{"x-signature": self.sign(self.raw)})
+        self.call(path=self.address(self.made("Oven")["id"]))
+
+    def test_old_ones_sent_again_never_keep_a_new_one_out(self):
+        for number in range(hooks.A_MINUTE + 1):
+            self.call(self.raw, **{"x-signature": self.sign(self.raw), "x-request-id": str(number)})
+        self.call(self.raw, status=429, **{"x-signature": self.sign(self.raw), "x-request-id": "once more"})
+        self.call(b"new", **{"x-signature": self.sign(b"new")})
+
+    def test_a_body_is_known_for_good_and_at_every_address_with_that_key(self):
+        self.bell()
+        other = self.made("Oven")
+        self.client.put(f"/v1/hooks/{other['id']}/key", json={"key": KEY}, headers=self.paired)
+        self.order(kind="web.hook", text="Look at the oven", filters={"hook": "Oven"})
+        self.call(self.raw, **{"x-signature": self.sign(self.raw), "x-request-id": "1"})
+        store.prune(time.time() + 10 * store.KEEP_S)
+        self.call(self.raw, **{"x-signature": self.sign(self.raw), "x-request-id": "2"})
+        self.call(self.raw, path=self.address(other["id"]), **{"x-signature": self.sign(self.raw)})
+        self.assertEqual([store.get(number)["newest"]["proven"] for number in (1, 2)], [False, False])
+
+    def test_one_that_half_failed_starts_no_order_twice(self):
+        self.bell()
+        tell = hooks.happened.tell
+
+        async def half(event):
+            await tell(event)
+            return False
+        good = {"x-signature": self.sign(self.raw)}
+        with mock.patch.object(hooks.happened, "tell", half):
+            self.call(self.raw, status=503, **good)
+        self.call(self.raw, **good)
+        self.assertEqual((len(schedules.history(-1)), store.get(1)["newest"]["proven"]), (1, True))
 
     def test_one_sent_again_is_not_vouched_for(self):
         self.bell()
