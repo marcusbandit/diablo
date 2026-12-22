@@ -100,10 +100,34 @@ def measure(db, path, runs):
     for route in ("/v1/history", "/v1/history?q=zqxjkw", "/v1/history?q=kitchen%20lamp", "/v1/search?q=zqxjkw",
                   "/v1/search?q=kitchen", "/v1/threads", "/v1/sections/diablo/messages"):
         work["GET " + route] = lambda route=route: get(route)
+    work["a standby's minute, 30 changed rows"] = standby_minute(db, path)
     for name, act in work.items():
         act()
         found[name] = timed(act, runs)
     return found
+
+
+def standby_minute(db, path):
+    """What the main hub does for its standby after a minute of small writes."""
+    copy = path + ".copy"
+    try:
+        from hub import changes
+    except ImportError:
+        changes = None
+    else:
+        changes.ensure()
+
+    def minute():
+        after = changes.cursor() if changes else None
+        for n in range(30):
+            db.set_setting(f"state.item{n}", str(time.time()))
+        if changes:
+            assert changes.delta(*after)["lines"]
+            return
+        db.snapshot_to(copy)
+        os.unlink(copy)
+
+    return minute
 
 
 if __name__ == "__main__":
