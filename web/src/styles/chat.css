@@ -154,6 +154,7 @@
 
 .msgsteps li.note,
 .worksteps li.note {
+  list-style: none;
   color: var(--nod-ink);
   overflow-wrap: anywhere;
 }
