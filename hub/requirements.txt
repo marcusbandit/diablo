@@ -4,6 +4,7 @@ httpx
 python-telegram-bot>=21
 aiosqlite
 uvloop
+markdown-it-py
 sudachipy
 sudachidict_core
 pyopenjtalk-plus

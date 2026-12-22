@@ -33,11 +33,13 @@ jobs:
       - name: typecheck and build
         run: bun run --filter web build
       - uses: astral-sh/setup-uv@v6
-      - name: the page sandbox holds in Chrome and Firefox
+      - name: the page sandbox holds in Chrome and Firefox, and a page online stays itself
         run: |
           uv run -q --no-project --with playwright==1.66.1 playwright install firefox
           uv run -q --no-project --with playwright==1.66.1 python web/test/sandbox.py chrome
           uv run -q --no-project --with playwright==1.66.1 python web/test/sandbox.py firefox
+          uv run -q --no-project --with playwright==1.66.1 python web/test/online.py chrome
+          uv run -q --no-project --with playwright==1.66.1 python web/test/online.py firefox
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:

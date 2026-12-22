@@ -31,7 +31,7 @@ PART = Part(
     packs=(
         Pack(
             name="pictures",
-            what="making pictures and videos",
+            what="pictures and videos",
             when="he asks for a picture, a photo, a drawing or a video to be made or changed",
             tools=("picture_make", "video_make"),
             text=".charter:pack",
