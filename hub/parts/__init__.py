@@ -61,7 +61,8 @@ def mount(app, guards):
 
 
 def writable():
-    """The writes a standby takes over for the main hub while that is down, as (method, path)."""
+    """The writes a standby takes over for the main hub while that is down, as (method, path), with * for any
+    method on everything below the path."""
     return {route for part in PARTS for route in part.writable}
 
 

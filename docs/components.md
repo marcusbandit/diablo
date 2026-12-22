@@ -67,6 +67,7 @@ saying which component it belongs to and what it lacks.
 | meals | Meals | nothing | panel meals and its tools; pack food; the meal sorter |
 | groceries | Shopping list | nothing | panel groceries and its tools |
 | taste | His taste | nothing | panel taste and its tools |
+| artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -130,7 +131,7 @@ reference, `".file:name"` in the same folder:
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
   for on every one. A route that answers without it goes in a second router, `open_routes`. A
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
-- `writable` are the writes a standby takes over while the main hub is down, as `(method, path)`, and
+- `writable` are the writes a standby takes over while the main hub is down, as `(method, path)` (`("*", "/v1/kettle/")` for everything below it), and
   `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
