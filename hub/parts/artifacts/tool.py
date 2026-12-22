@@ -1,11 +1,10 @@
 """The brain's artifact tools, on top of the store (hub/parts/artifacts/artifacts.py)."""
 
 import logging
-import os
 
 import httpx
 
-from ... import devices, events, personas
+from ... import devices, events, personas, session
 from .artifacts import WRITTEN, ArtifactProblem, change, create, get, label, listing, restore, show, update
 from .media import KINDS
 from ...config import get_config
@@ -209,5 +208,5 @@ def through_hub(name, arguments, conv, turn, persona, post=None):
 
 def tool(name, arguments, ctx):
     if ctx.brain == "session":
-        return through_hub(name, arguments, ctx.conv, os.environ.get("DIABLO_TURN"), ctx.persona)
+        return through_hub(name, arguments, ctx.conv, session.told("DIABLO_TURN"), ctx.persona)
     return call(name, arguments, ctx.conv, turn=ctx.turn, persona=ctx.persona)
