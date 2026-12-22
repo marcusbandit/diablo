@@ -70,6 +70,19 @@ def for_desk(caller, value):
     return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
 
 
+def messages_for_desk(caller, messages):
+    """Stored messages without the blocks a desk on stream must not show. The words are the reader's to scrub (for_desk)."""
+    if not (streamer.on() and desk_caller(caller)):
+        return messages
+    out = []
+    for message in messages:
+        meta = message.get("meta")
+        if isinstance(meta, dict) and isinstance(meta.get("objects"), list):
+            message = {**message, "meta": {**meta, "objects": [each for each in meta["objects"] if streamer.keep_visual(each)]}}
+        out.append(message)
+    return out
+
+
 def desk_caller(caller):
     """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
     if (caller or {}).get("master"):

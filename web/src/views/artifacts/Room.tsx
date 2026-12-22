@@ -2,6 +2,7 @@ import type { ArtifactListed } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KIND_ICONS } from "../../blocks/artifact";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
+import { useFileUrl } from "../../lib/fileUrl";
 import { ago, fullDate } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { openArtifact, useOpenArtifact } from "../../lib/openArtifact";
@@ -10,10 +11,29 @@ import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 
 const KINDS: Record<string, string> = {
-  html: W.kind_html, markdown: W.kind_markdown, svg: W.kind_svg, chart: W.kind_chart, table: W.kind_table, code: W.kind_code,
+  html: W.kind_html, markdown: W.kind_markdown, svg: W.kind_svg, chart: W.kind_chart, table: W.kind_table, code: W.kind_code, image: W.kind_image, video: W.kind_video,
 };
 
+/** The picture itself, or the still of a video, fetched once its row comes near. */
+function Thumb({ file }: { file: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  const { url } = useFileUrl(near ? file : null);
+  useEffect(() => {
+    if (near || !box.current) return;
+    const watch = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && setNear(true), { rootMargin: "300px" });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, [near]);
+  return (
+    <span className="artthumb" ref={box}>
+      {url ? <img src={url} alt="" /> : null}
+    </span>
+  );
+}
+
 function Entry({ found, on, now, onMark }: { found: ArtifactListed; on: boolean; now: number; onMark: () => void }) {
+  const thumb = found.kind === "video" ? found.poster : found.file;
   const mark = found.deleted ? W.bring_back : found.pinned ? W.unpin : W.pin;
   return (
     <li className={`artentry ${on ? "on" : ""}`}>
@@ -34,6 +54,7 @@ function Entry({ found, on, now, onMark }: { found: ArtifactListed; on: boolean;
             <span className="artcardfacts" title={fullDate(found.written)}>{`${found.label}, ${ago(found.written, now)}`}</span>
           </span>
         </span>
+        {thumb ? <Thumb file={thumb} /> : null}
         <span className={`artsnippet ${found.kind === "code" ? "mono" : ""}`}>{found.snippet}</span>
       </a>
       <button type="button" className={`ghost arttool ${found.pinned ? "on" : ""}`} aria-label={`${mark} ${found.title}`} title={mark} data-mark={found.id} onClick={onMark}>

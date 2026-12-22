@@ -65,6 +65,7 @@ describe("token bootstrap", () => {
   test("names the browser like pair.html does", () => {
     expect(deviceLabel("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe("Firefox on Linux");
     expect(deviceLabel("Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36")).toBe("Chrome on Android");
+    expect(deviceLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36 DiabloApp/0.1.0")).toBe("Diablo app on macOS");
   });
 });
 

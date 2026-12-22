@@ -1,6 +1,8 @@
 import { routeHash, type Route } from "../../lib/route";
 import type { Theme } from "../../lib/theme";
+import { desktop } from "../../lib/desktop";
 import { BrainSettings } from "./BrainSettings";
+import { DesktopSettings } from "./DesktopSettings";
 import { KeySettings } from "./KeySettings";
 import { Card, Failed, Line, Setting, Switch, useSettings } from "./rows";
 import { W } from "./words";
@@ -13,16 +15,19 @@ const LINKS: [Route, string][] = [
 
 function AppSettings({ theme, onTheme }: { theme: Theme; onTheme: () => void }) {
   return (
-    <Card>
-      <Switch label={W.darkMode} on={theme === "dark"} onFlip={onTheme} />
-      {LINKS.map(([route, label]) => (
-        <Line key={label} label={label}>
-          <a className="button small" href={routeHash(route)} aria-label={`${W.open} ${label}`}>
-            {W.open}
-          </a>
-        </Line>
-      ))}
-    </Card>
+    <>
+      <Card>
+        <Switch label={W.darkMode} on={theme === "dark"} onFlip={onTheme} />
+        {LINKS.map(([route, label]) => (
+          <Line key={label} label={label}>
+            <a className="button small" href={routeHash(route)} aria-label={`${W.open} ${label}`}>
+              {W.open}
+            </a>
+          </Line>
+        ))}
+      </Card>
+      {desktop() ? <DesktopSettings /> : null}
+    </>
   );
 }
 

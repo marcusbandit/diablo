@@ -1,5 +1,5 @@
 import type { Block } from "@diablo/hub";
-import { ArtifactBlock } from "./artifact";
+import { ArtifactBlock, Shown } from "./artifact";
 import { Converter } from "./cards";
 import { Actions, Asks, Code, Diff, Git, Html, Image, Notice, Question } from "./content";
 import { Bars, Devices, Goal, List, Machines, Progress, Readout, Stats, Table } from "./data";
@@ -24,7 +24,7 @@ export const registry: Record<string, BlockView> = {
   git: Git,
   goal: Goal,
   html: Html,
-  image: Image,
+  image: ({ block }) => (block.artifact ? <Shown block={block} /> : <Image block={block} />),
   lamps: Lamps,
   list: List,
   machines: Machines,
