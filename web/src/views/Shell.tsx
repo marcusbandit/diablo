@@ -21,7 +21,8 @@ import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
 import { Usage } from "./Usage";
-import { applyTurnEvent, turnWords, type Turns } from "./turns";
+import { runningIn, turnWords } from "./turns";
+import { useTurns } from "./useTurns";
 
 const MAIN = "diablo";
 
@@ -50,7 +51,7 @@ export function Shell() {
   const sections = useMemo(() => (all ? roomsKept(all) : null), [all]);
   const rooms = useMemo(() => roomsShown(all ?? []), [all]);
   const [parts, setParts] = useState<string[]>([]);
-  const [turns, setTurns] = useState<Turns>({});
+  const turns = useTurns();
   const [unread, setUnread] = useState<Record<string, boolean>>({});
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
@@ -102,7 +103,6 @@ export function Shell() {
     if (e.kind === "sections") loadSections();
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
     if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
-    if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
     if (e.kind === "question" || e.kind === "task") loadCounts();
     if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
       const s = e.section;
@@ -192,10 +192,11 @@ export function Shell() {
       <SectionView
         key={section.id}
         section={section}
-        turn={turns[section.id]}
+        turns={turns}
         sections={sections}
         go={goSection}
         brain={brain}
+        canAttach={!parts.length || parts.includes("attachments")}
         onOpenApprovals={() => go({ view: "approvals" })}
       />
     );
@@ -292,7 +293,7 @@ export function Shell() {
         <div className="sidegroup">Rooms</div>
         <ul className="sections">
           {rooms.map((s) => {
-            const turn = turns[s.id];
+            const turn = runningIn(turns, s.id);
             const on = openId === s.id;
             return (
               <li key={s.id}>

@@ -174,6 +174,9 @@ def observe(event, now=None):
                 try:
                     changed = _observe(conn, event, time.time() if now is None else now)
                     conn.commit()
+                except BaseException:
+                    conn.rollback()
+                    raise
                 finally:
                     db._lock.release()
             elif conn is not None:

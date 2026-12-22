@@ -18,4 +18,5 @@ PART = Part(
     packs=("health",),
     used=trained,
     settings=SETTINGS,
+    keys=("workout",),
 )

@@ -22,4 +22,5 @@ PART = Part(
     loops=(Loop("telegram bot", ".loops:bot"),),
     settings=SETTINGS,
     doc="docs/setup.md",
+    keys=("telegram_bot_token", "delivery"),
 )

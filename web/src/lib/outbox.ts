@@ -1,4 +1,4 @@
-import type { Message } from "@diablo/hub";
+import type { Message, UploadedFile } from "@diablo/hub";
 import { clientIdOf } from "./messages";
 
 /**
@@ -13,6 +13,7 @@ export type Outgoing = {
   state: "sending" | "failed";
   error?: string;
   attachments?: string[];
+  files?: UploadedFile[];
   edits?: number;
   replyTo?: number;
 };

@@ -13,4 +13,5 @@ PART = Part(
     tools=TOOLS,
     packs=("fleet",),
     settings=SETTINGS,
+    keys=("fleet",),
 )
