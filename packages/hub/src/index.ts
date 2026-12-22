@@ -8,6 +8,7 @@ export * from "./chats";
 export * from "./browser";
 export * from "./calendars";
 export * from "./calls";
+export * from "./meetings";
 export * from "./connections";
 export * from "./group";
 export * from "./orders";

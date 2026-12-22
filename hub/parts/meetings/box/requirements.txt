@@ -1,0 +1,4 @@
+playwright==1.66.1
+starlette
+uvicorn
+websockets

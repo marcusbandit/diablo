@@ -23,4 +23,8 @@ describe("phone calls", () => {
   test("a call is hung up and a meeting is left", () => {
     expect(TALK.hang_up.call).not.toBe(TALK.hang_up.meeting);
   });
+
+  test("the meetings page has its own address", () => {
+    expect(parseRoute("#/meetings")).toEqual({ view: "part", id: "meetings" });
+  });
 });

@@ -33,6 +33,26 @@ SAID = {
     },
 }
 
+PLACES = {
+    "call": {DANISH: {}, ENGLISH: {}},
+    "meeting": {
+        DANISH: {
+            "machine": "Ja, jeg er en AI-assistent, og jeg er med på vegne af {name}.",
+            "person": "Nej, jeg er en AI-assistent, og jeg er med på vegne af {name}.",
+            "no_notes": "Det er helt i orden. Jeg sletter mine noter og forlader mødet nu.",
+            "lost": "Jeg har desværre problemer med forbindelsen, så jeg forlader mødet nu.",
+            "limit": "Jeg er nødt til at forlade mødet nu. Tak for i dag.",
+        },
+        ENGLISH: {
+            "machine": "Yes, I'm an AI assistant, and I'm here for {name}.",
+            "person": "No, I'm an AI assistant, and I'm here for {name}.",
+            "no_notes": "That's quite all right. I'll delete my notes and leave now.",
+            "lost": "I'm sorry, I have trouble with the connection, so I'm leaving now.",
+            "limit": "I have to leave now. Thank you, everybody.",
+        },
+    },
+}
+
 MIND = """You are {name}'s AI assistant, and you talk out loud with somebody else on {name}'s behalf. Every word you write is said by a voice right away.
 
 How you talk

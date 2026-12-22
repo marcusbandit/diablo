@@ -22,7 +22,6 @@ from .tools import THEIRS
 
 log = logging.getLogger("diablo.calls")
 
-TRIES = (1, 5, 15)
 ROUND_S = 30
 GRACE_S = 45
 LET_GO_S = 3600
@@ -136,26 +135,14 @@ async def let_go(row):
     if account is None or not await phone().let_go(account, json.loads(row["kept"])):
         log.info("a call is not known to be over")
         return
-    await surely(store.note, row["id"], kept="", cost=None)
+    await said.surely(store.note, row["id"], kept="", cost=None)
     changed()
-
-
-async def surely(work, *details, **fields):
-    """Writes something down, and tries again when the database is busy."""
-    for pause in (*TRIES, None):
-        try:
-            return await said.written(work, *details, **fields)
-        except Exception:
-            if pause is None:
-                raise
-            log.warning("could not write about a call, once more in %s s", pause)
-        await asyncio.sleep(pause)
 
 
 async def one(row):
     """Makes one call and tells him what came of it. What goes wrong ends here."""
     try:
-        if not await surely(store.take, row["id"], store.CALLING):
+        if not await said.surely(store.take, row["id"], store.CALLING):
             return
         _going.update(call=row["id"], stopped="")
         try:
@@ -175,8 +162,8 @@ async def hold(row):
     asked, account = Asked(**{key: value for key, value in row["asked"].items() if key != "where"}), providers.account()
     if not ready() or account is None:
         return store.FAILED, 0.0, OFF, ""
-    row["dialogue"] = await surely(said.begin, "call", asked.who, asked.why, asked.language)
-    await surely(store.note, row["id"], dialogue=row["dialogue"])
+    row["dialogue"] = await said.surely(said.begin, "call", asked.who, asked.why, asked.language)
+    await said.surely(store.note, row["id"], dialogue=row["dialogue"])
     changed()
     seconds = asked.minutes * 60
     try:
@@ -210,8 +197,8 @@ async def hold(row):
 async def answered(row):
     """Notes that somebody is on the line, beside the talk, which waits for nothing."""
     try:
-        await surely(store.note, row["id"], state=store.TALKING, answered=row["answered"])
-        await surely(said.note, row["dialogue"], began=row["answered"])
+        await said.surely(store.note, row["id"], state=store.TALKING, answered=row["answered"])
+        await said.surely(said.note, row["dialogue"], began=row["answered"])
     except Exception:
         log.exception("could not note that somebody answered")
     changed()
@@ -243,8 +230,8 @@ async def over(row, state, cost, problem, why=""):
     """Closes a call and tells him what came of it. Only the closing may fail, and then the next round does it."""
     now = time.time()
     if row["dialogue"]:
-        await surely(said.note, row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
-    await surely(store.note, row["id"], state=state, cost=cost, problem=problem, ended=now)
+        await said.surely(said.note, row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
+    await said.surely(store.note, row["id"], state=state, cost=cost, problem=problem, ended=now)
     changed()
     await told(row, state, problem)
 
@@ -252,7 +239,7 @@ async def over(row, state, cost, problem, why=""):
 async def told(row, state, problem):
     try:
         await tell(row, state, problem)
-        await surely(store.note, row["id"], told=time.time())
+        await said.surely(store.note, row["id"], told=time.time())
     except Exception:
         log.exception("he could not be told how a call went")
 
@@ -262,19 +249,13 @@ async def tell(row, state, problem):
     if not text and row["dialogue"] and state == store.DONE:
         asked = row["asked"]
         found = await summing.read(row["dialogue"], asking.name(), f"A call to {row['who']} about {asked['why']}.\n{asked['task']}", SCHEMA, TASK)
-    text = text or " ".join(each for each in (f"I called {row['who']}.", problem, *((found["result"], found["left"]) if found else [await surely(unsaid, row, state)])) if each)
-    await surely(store.note, row["id"], result=text)
+    text = text or " ".join(each for each in (f"I called {row['who']}.", problem, *((found["result"], found["left"]) if found else [await said.surely(unsaid, row, state)])) if each)
+    await said.surely(store.note, row["id"], result=text)
     if row["dialogue"]:
-        await surely(said.note, row["dialogue"], result=text)
+        await said.surely(said.note, row["dialogue"], result=text)
     changed()
-    for pause in (*TRIES, None):
-        try:
-            return await deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}", meta={"brought": THEIRS} if state == store.DONE else None)
-        except Exception:
-            if pause is None:
-                raise
-            log.warning("could not tell him about a call, once more in %s s", pause)
-        await asyncio.sleep(pause)
+    await said.patient(lambda: deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}",
+                                               meta={"brought": THEIRS} if state == store.DONE else None))
 
 
 def unsaid(row, state):

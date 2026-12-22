@@ -84,6 +84,7 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - pictures: pictures and videos
 - calls: phoning people
 - publish: artifacts online
+- meetings: online meetings
 - t3-pulls: pull requests and their checks, through T3
 - t3-issues: a project's issues, through T3
 - t3-scheduled: T3 work on a schedule

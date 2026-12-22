@@ -69,6 +69,7 @@ import fakebrowser  # noqa: E402
 import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakecalls  # noqa: E402
+import fakemeetings  # noqa: E402
 import fakepictures  # noqa: E402
 import fakepublish  # noqa: E402
 import fakeskills  # noqa: E402
@@ -185,7 +186,7 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
         if "crash" not in text.lower() and "goes wrong" not in text.lower():
-            made = await asyncio.to_thread(fakecalls.answer, text, conv) or await asyncio.to_thread(fakepublish.answer, text, conv) or await asyncio.to_thread(fakepictures.answer, text, conv) or fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
+            made = await asyncio.to_thread(fakecalls.answer, text, conv) or await asyncio.to_thread(fakemeetings.answer, text, conv) or await asyncio.to_thread(fakepublish.answer, text, conv) or await asyncio.to_thread(fakepictures.answer, text, conv) or fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
             reply = made[0] if made else "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
             for word in re.findall(r"\S+\s*", reply) if writer else []:
                 writer.add(word)
@@ -524,6 +525,7 @@ def seed():
     add("diablo", "assistant", "Both are done.", now - 1715, {"objects": [made["timer"], made["costs"]]})
     drawn = fakepictures.seed(data, now)
     fakecalls.seed(now)
+    fakemeetings.seed(now)
     add("diablo", "user", "Draw a fox in the snow, make it smaller, and let it run in a video", now - 1712)
     add("diablo", "assistant", "The picture is there, and the video too.", now - 1710, {"objects": [drawn["fox"], drawn["runs"]]})
     question = questions.ask("main", {
@@ -597,6 +599,7 @@ async def seeded():
     fakebrowser.ready()
     fakepictures.ready(data)
     fakecalls.ready()
+    fakemeetings.ready()
     fakepublish.ready()
     fakecalendars.ready()
     fakeskills.ready()

@@ -63,10 +63,13 @@ jobs:
       - name: tests of his own browser
         env:
           DIABLO_BROWSER_TESTS: must
-        run: >
-          uv run -q --python 3.12 --no-project --with-requirements hub/parts/browser/box/requirements.txt
-          --with-requirements requirements.txt --with pytest --with httpx
-          python -m pytest -q tests/test_browser_box.py tests/test_browser_shop.py -p no:cacheprovider -o faulthandler_timeout=90
+        run: |
+          uv run -q --python 3.12 --no-project --with-requirements hub/parts/browser/box/requirements.txt \
+            --with-requirements requirements.txt --with pytest --with httpx \
+            python -m pytest -q tests/test_browser_box.py tests/test_browser_shop.py -p no:cacheprovider -o faulthandler_timeout=90
+          uv run -q --python 3.12 --no-project --with-requirements hub/parts/meetings/box/requirements.txt \
+            --with-requirements requirements.txt --with pytest --with httpx \
+            python -m pytest -q tests/test_meeting_box.py -p no:cacheprovider -o faulthandler_timeout=90
 
   presence:
     runs-on: ubuntu-latest

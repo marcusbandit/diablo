@@ -8,7 +8,7 @@ from .shape import event, person
 API = "https://graph.microsoft.com/v1.0"
 ANSWERS = {"accepted": "yes", "organizer": "yes", "declined": "no", "tentativelyAccepted": "maybe"}
 HEADERS = {"Prefer": 'outlook.timezone="UTC", IdType="ImmutableId"'}
-FIELDS = "id,iCalUId,subject,bodyPreview,location,start,end,isAllDay,isCancelled,attendees,organizer,isOrganizer,responseStatus,seriesMasterId,showAs,webLink"
+FIELDS = "id,iCalUId,subject,bodyPreview,location,start,end,isAllDay,isCancelled,attendees,organizer,isOrganizer,responseStatus,seriesMasterId,showAs,webLink,onlineMeeting"
 PAGES = 100
 PREVIEW_CHARS, MORE = 255, "... (the rest is only in Outlook)"
 
@@ -86,4 +86,4 @@ def shaped(raw, mine=()):
         key=raw["id"], uid=raw.get("iCalUId") or "", title=raw.get("subject"), start=start, end=end, place=(raw.get("location") or {}).get("displayName"), note=_preview(raw.get("bodyPreview")),
         people=[dict(each, me=each["mail"].lower() in mine) for each in people], host=_who(raw.get("organizer")) if raw.get("organizer") else None, his=his, series=raw.get("seriesMasterId") or "",
         answer=ANSWERS.get((raw.get("responseStatus") or {}).get("response"), "open"),
-        free=raw.get("showAs") in ("free", "workingElsewhere"), maybe=raw.get("showAs") == "tentative", link=raw.get("webLink") or "", ref=raw["id"])
+        free=raw.get("showAs") in ("free", "workingElsewhere"), maybe=raw.get("showAs") == "tentative", link=raw.get("webLink") or "", ref=raw["id"], online=(raw.get("onlineMeeting") or {}).get("joinUrl") or "")

@@ -11,6 +11,7 @@ DELETE /v1/group/lines clear his require_token
 DELETE /v1/group/members/{member} remove his require_token
 DELETE /v1/hooks/{number} delete_hook his require_token
 DELETE /v1/keys/{service} remove_key require_token
+DELETE /v1/meetings/coming/{meeting} call_off require_token
 DELETE /v1/orders/{number} delete_order require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
 DELETE /v1/pins/{message_id} drop_pin require_token
@@ -90,6 +91,7 @@ GET /v1/load load_now require_token
 GET /v1/meals meals_state require_token
 GET /v1/meals/days meals_days require_token
 GET /v1/meals/goal meals_goal require_token
+GET /v1/meetings meetings require_token
 GET /v1/memory memory_page require_token
 GET /v1/memory/export memory_export require_token
 GET /v1/messages list_messages require_token
@@ -239,6 +241,8 @@ POST /v1/japanese/words japanese_word_cuts require_token
 POST /v1/lights lights_control require_token
 POST /v1/meals meals_log require_token
 POST /v1/meals/photo meals_photo require_token
+POST /v1/meetings/leave leave require_token
+POST /v1/meetings/setup set_up require_token
 POST /v1/messages post_message require_token
 POST /v1/notify notify require_token
 POST /v1/orders add_order require_token
@@ -329,6 +333,7 @@ PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/connections/{connection_id}/tools gate require_token
 PUT /v1/hooks/{number}/key sign_hook his require_token
 PUT /v1/keys/{service} write_key require_token
+PUT /v1/meetings change require_token
 PUT /v1/permissions/{tool} write_permission require_token
 PUT /v1/pictures change require_token
 PUT /v1/pins/{message_id} put_pin require_token

@@ -12,7 +12,7 @@ export function LiveStrip({ route }: { route: string }) {
   if (!talk || !page || route === page) return null;
   return (
     <a className="talk-strip" href={page}>
-      <Icon name={talk.kind === "call" ? "call" : "chat"} size={16} />
+      <Icon name={talk.kind === "call" ? "call" : "meeting"} size={16} />
       <span>{called(talk)}</span>
       {talk.began ? <Lasted since={talk.began} /> : null}
       <b>{W.open}</b>

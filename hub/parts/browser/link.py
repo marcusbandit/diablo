@@ -75,14 +75,15 @@ def minutes():
         return 10
 
 
-def ask(path, body=None, wait=ANSWER_S, transport=None, at=None):
-    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet.
-    Those that are not SHUT also carry the key to what he saved, which every page is searched for. Raises Problem."""
+def ask(path, body=None, wait=ANSWER_S, transport=None, at=None, header=HEADER):
+    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet, or of the service
+    beside it that sits in meetings, which has a `header` of its own. Those of the browser that are not SHUT also carry the key to what he saved, which
+    every page is searched for. Raises Problem."""
     where = address()
     where, key = at or (where, keyring.get(KEYS, where) if where else "")
     if not key:
         raise Problem("off")
-    headers = {HEADER: key, **({} if path in SHUT else {VAULT: vault_key(key)})}
+    headers = {header: key, **({} if path in SHUT or header != HEADER else {VAULT: vault_key(key)})}
     try:
         with httpx.Client(timeout=httpx.Timeout(wait, connect=CONNECT_S), transport=transport, trust_env=False) as client:
             answer = client.get(f"{where}{path}", headers=headers) if body is None else client.post(f"{where}{path}", headers=headers, json=body)

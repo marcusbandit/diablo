@@ -8,6 +8,7 @@ import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyR
 import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { BrowserKeep, BrowserLogin, BrowserTouch, BrowserVault, BrowserView, OwnBrowser } from "./browser";
 import type { Calls, CallsChange, PhoneAccount, Talk } from "./calls";
+import type { Meetings, MeetingsChange } from "./meetings";
 import type { Online, OnlineLook } from "./online";
 import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
@@ -650,6 +651,28 @@ export class Hub {
   /** Ends the call, also while it still rings. */
   async hangUpPhone(): Promise<void> {
     await this.request("POST", "/v1/calls/hang-up");
+  }
+
+  meetings(): Promise<Meetings> {
+    return this.request("GET", "/v1/meetings");
+  }
+
+  changeMeetings(change: MeetingsChange): Promise<Meetings> {
+    return this.request("PUT", "/v1/meetings", change);
+  }
+
+  /** Puts his seat in meetings beside his browser. How far it is comes with a `meetings` event. */
+  setUpMeetings(): Promise<Meetings> {
+    return this.request("POST", "/v1/meetings/setup");
+  }
+
+  /** Leaves the meeting, also while he waits to be let in. */
+  async leaveMeeting(): Promise<void> {
+    await this.request("POST", "/v1/meetings/leave", undefined, { timeoutMs: 40_000 });
+  }
+
+  callOffMeeting(id: string): Promise<Meetings> {
+    return this.request("DELETE", `/v1/meetings/coming/${encodeURIComponent(id)}`);
   }
 
   /** The conversations with others that go on right now. A `dialogue` event comes with every change. */

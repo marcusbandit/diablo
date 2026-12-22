@@ -1,12 +1,12 @@
-import type { Calls as Found, CallsChange, PhoneCall, PhoneProvider, Talk } from "@diablo/hub";
+import type { Calls as Found, CallsChange, PhoneCall, PhoneProvider } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ago } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
-import { Lines } from "../talk/Lines";
 import { LiveTalk } from "../talk/LiveTalk";
+import { Stepper } from "../talk/Stepper";
+import { PastTalk } from "../talk/PastTalk";
 import { useLive } from "../talk/useLive";
 import { WORDS as T } from "../talk/words";
 import { WORDS as W } from "./words";
@@ -30,23 +30,6 @@ function Payoff() {
         ))}
       </div>
       <div className="web-answer">{W.answer}</div>
-    </div>
-  );
-}
-
-function Stepper({ label, value, busy, less, more }: { label: string; value: string; busy: boolean; less?: () => void; more?: () => void }) {
-  return (
-    <div className="pic-pick">
-      <span>{label}</span>
-      <span className="pic-limit">
-        <button type="button" className="button small" aria-label={`${W.less}: ${label}`} disabled={busy || !less} onClick={less}>
-          <Icon name="minus" size={15} />
-        </button>
-        <output>{value}</output>
-        <button type="button" className="button small" aria-label={`${W.more}: ${label}`} disabled={busy || !more} onClick={more}>
-          <Icon name="add" size={15} />
-        </button>
-      </span>
     </div>
   );
 }
@@ -199,7 +182,7 @@ function Coming({ call }: { call: PhoneCall }) {
     <article className="nod-card talk-live">
       <header>
         <span className="pulse" aria-hidden />
-        <b>{fill(T.rings, { name: call.who })}</b>
+        <b>{fill(T.rings.call ?? "", { name: call.who })}</b>
         <button type="button" className="button danger" onClick={() => void hub.hangUpPhone().catch((e: unknown) => toast(errorText(e), "fail"))}>
           {T.hang_up.call}
         </button>
@@ -212,53 +195,11 @@ const paid = (call: PhoneCall): string => (call.cost !== null ? `€${call.cost.
 
 /** One call of the past. A tap opens what was said. */
 function Past({ call, now }: { call: PhoneCall; now: number }) {
-  const { hub } = useHub();
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const [talk, setTalk] = useState<Talk | null>(null);
-  const show = () => {
-    setOpen(!open);
-    if (!open && call.dialogue) hub.talk(call.dialogue).then(setTalk, (e: unknown) => toast(errorText(e), "fail"));
-  };
-  const forget = async () => {
-    try {
-      await hub.forgetTalk(call.dialogue);
-      setTalk(await hub.talk(call.dialogue));
-      toast(T.forgotten);
-    } catch (e) {
-      toast(errorText(e), "fail");
-    }
-  };
   const running = OPEN.includes(call.state);
   return (
-    <li className="call-row">
-      <button type="button" className="call-open" aria-expanded={open} onClick={show}>
-        <span className="web-title">
-          {call.who}
-          {running || call.state === "failed" ? <span className={`status-pill plan-state ${running ? "" : "muted"}`}>{running ? W.running : W.failed}</span> : null}
-        </span>
-        <span className="web-site">{paid(call)}</span>
-        <time dateTime={new Date(call.created * 1000).toISOString()}>{ago(call.created, now)}</time>
-        <Icon name="chevron" size={13} />
-      </button>
-      {open ? (
-        <div className="call-said">
-          <p>{call.result || call.problem || call.why}</p>
-          {talk?.lines.length ? (
-            <>
-              <Lines talk={talk} />
-              {talk.live ? null : (
-                <button type="button" className="button small" onClick={() => void forget()}>
-                  {T.forget}
-                </button>
-              )}
-            </>
-          ) : talk ? (
-            <span className="web-site">{T.no_words}</span>
-          ) : null}
-        </div>
-      ) : null}
-    </li>
+    <PastTalk title={call.who} pill={running ? W.running : call.state === "failed" ? W.failed : ""} running={running} side={paid(call)} at={call.created} now={now} dialogue={call.dialogue}>
+      {call.result || call.problem || call.why}
+    </PastTalk>
   );
 }
 
