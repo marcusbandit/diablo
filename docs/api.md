@@ -892,8 +892,9 @@ From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hu
 `POST /v1/schedules/propose`, for the hub token alone, puts a new schedule up as a question card with approval
 fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
 (hub/schedulecards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
-A tap on yes makes the change, and so does a short yes in the chat within 15 minutes while it is the only card and
-the last thing he was asked. A line in the room says what was set. A schedule that changed after its card went up is
+A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
+he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
+yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
 left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
 pause, a run now and a delete are done at once.
 

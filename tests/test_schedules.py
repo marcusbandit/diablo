@@ -18,8 +18,8 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import (agent, brains, closing, db, deliver, devices, lockguard, questions, route, schedulecards, schedules,
-                 scheduletools, server, standby)
+from hub import (agent, bot, brains, closing, db, deliver, devices, lockguard, proactive, questions, route, schedulecards,
+                 schedules, scheduletools, server, standby)
 from hub.modules import reminders
 
 TOKEN = "test-token"
@@ -691,10 +691,68 @@ class TestFromChat(Service):
         questions.ask("main", {"header": "Lamp", "question": "Shall I turn it off?", "options": ["Yes", "No"]}, now=time.time() + 1)
         self.assertEqual(schedulecards.said("yes")[0], None)
 
-    def test_the_same_again_takes_the_place_of_its_card(self):
-        for _ in range(2):
-            self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
-        self.assertEqual(len(schedulecards.cards()), 1)
+    def test_a_yes_to_a_later_question_in_plain_words_is_not_for_the_card(self):
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        self.assertEqual(schedulecards.said("yes please")[1], 0)
+        db.add_message("fleet", "user", "what is on the list?", {"section": "elsewhere"})
+        self.assertEqual(schedulecards.said("yes please")[1], 0)
+        db.add_message("fleet", "user", "what is on the list?", {"section": "diablo"})
+        db.add_message("fleet", "assistant", "Milk. Shall I clear the list?", {"section": "diablo"})
+        self.assertEqual(schedulecards.said("yes please"), (None, None))
+        self.tap(0)
+        self.assertEqual(len(self.listed()), 1)
+
+    def test_a_yes_goes_to_what_he_was_asked_last(self):
+        offer = questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
+                              action={"kind": proactive.KIND, "act": "none"}, now=time.time() - 5)
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        self.assertTrue(schedulecards.newer(offer))
+        self.assertEqual(schedulecards.said("yes")[1], 0)
+        questions.cancel(question_id=offer["id"])
+        questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
+                      action={"kind": proactive.KIND, "act": "none"}, now=time.time() + 1)
+        self.assertEqual(schedulecards.said("yes"), (None, None))
+
+    def test_only_the_very_same_takes_the_place_of_its_card(self):
+        for due in ("08:00", "08:00", "20:00"):
+            self.tool("schedule_work", kind="task", text="Sort the notes", due=due, repeat="daily")
+        self.assertEqual(len(schedulecards.cards()), 2)
+
+    def test_two_changes_to_one_schedule_come_on_one_card(self):
+        number = self.add()["id"]
+        self.tool("change_schedule", id=number, action="edit", text="Sort the mail")
+        self.tool("change_schedule", id=number, action="edit", repeat="weekdays")
+        self.assertEqual((self.shown()["When"], schedulecards.cards()[0]["approval"]["body"]), ("every weekday at 08:00", "Sort the mail"))
+        self.tap(0)
+        self.assertEqual((self.listed()[0]["text"], self.listed()[0]["recurrence"]), ("Sort the mail", "weekdays"))
+
+    def test_a_cron_one_starts_on_the_date_the_card_shows(self):
+        start = (dt.date.today() + dt.timedelta(days=60)).isoformat()
+        self.tool("schedule_work", kind="task", text="Sort the notes", due=f"{start}T00:00", repeat="cron 0 9 * * *")
+        first = self.shown()["First run"]
+        self.tap(0)
+        self.assertEqual(schedulecards.local_words(self.listed()[0]["next"]), first)
+        self.assertTrue(self.listed()[0]["next"].startswith(start))
+
+    def test_telegram_gets_the_card_and_its_tap_counts(self):
+        message = mock.AsyncMock()
+        app = mock.MagicMock(bot=mock.AsyncMock())
+        app.bot.send_message.return_value = mock.MagicMock(message_id=7)
+        with mock.patch.object(bot, "_app", app), mock.patch.object(bot, "owner", return_value="1"):
+            for line in ("tap", "yes"):
+                body = {"kind": "task", "text": f"Sort the notes, {line}", "due": "08:00", "repeat": "daily", "origin": "telegram"}
+                self.assertEqual(self.client.post("/v1/schedules/propose", json=body).status_code, 200)
+                card, = schedulecards.cards()
+                self.assertEqual(card["telegram"]["message"], 7)
+                if line == "yes":
+                    self.assertTrue(asyncio.run(bot.schedule_said(message, "yes")))
+                    continue
+                query = mock.AsyncMock(data=f"q:{card['id']}:0")
+                with mock.patch.object(bot, "allowed", return_value=True):
+                    asyncio.run(bot._on_question_tap(mock.MagicMock(callback_query=query), None))
+                query.message.reply_text.assert_awaited_once()
+        self.assertEqual(len(self.listed()), 2)
+        self.assertFalse(asyncio.run(bot.schedule_said(message, "yes")))
 
     def test_an_edit_shows_the_time_it_will_get(self):
         saturday = self.add(due="2026-01-03T09:00", repeat="weekly")

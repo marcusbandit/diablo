@@ -2,7 +2,7 @@ import { goesOut, laterTimes } from "../src/views/composer/later";
 import type { Schedule } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
-import { addDays, changeOf, draftOf, draftOfIdea, dueOf, emptyDraft, newOf, nextOn, repeatOf, repeatsWords, timed, wallNow, weekday, whenWords } from "../src/views/schedules/when";
+import { addDays, changeOf, draftOf, draftOfIdea, dueOf, emptyDraft, newOf, nextOn, repeatOf, repeatsWords, timed, wallNow, weekday, whenWords, plainLine } from "../src/views/schedules/when";
 
 const ZONE = "Europe/Copenhagen";
 const NOW = { date: "2026-12-22", time: "10:00" };
@@ -89,4 +89,9 @@ test("the times to send later are the ones still to come", () => {
   expect(due("2026-12-28", "08:00")).toEqual(["+60m", "2026-12-28T18:00", "2026-12-29T09:00"]);
   const at = (next: string) => goesOut(next, "UTC", new Date("2026-12-23T10:00:00Z"));
   expect([at("2026-12-24T09:00:00Z"), at("2026-12-28T09:00:00Z")]).toEqual(["Goes out tomorrow at 09:00", "Goes out Mon 28 Dec at 09:00"]);
+||||||| e4e54a0c
+
+test("a run's one line has no Markdown marks", () => {
+  expect(plainLine("Moved **14 notes**. Two left: - `ideas` - [train times](https://example.com/a)")).toBe("Moved 14 notes. Two left: - ideas - train times");
+  expect(plainLine("## Today 2 - 1 is 1")).toBe("Today 2 - 1 is 1");
 });
