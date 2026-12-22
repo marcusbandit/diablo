@@ -1846,14 +1846,14 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         return ""
     combo = commands.pressed_combo(text)
     if combo is not None:
-        out = commands.desktop.press_key(combo)
+        ok, why = commands.press(combo)
         tl.mark("act_done")
-        tl.note(act="press", outcome=f"pressed {combo}" if out == "ok" else f"press failed: {out}")
-        if out == "ok":
+        tl.note(act="press", outcome=f"pressed {combo}" if ok else f"press failed: {why}")
+        if ok:
             commands.remember("press", f"pressed {combo}")
             feedback.done(f"Pressed {combo}")
             return ""
-        quiet_error(out)
+        quiet_error(why)
         return ""
     tab = commands.tab_name(text)
     if tab is not None:

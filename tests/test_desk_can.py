@@ -63,6 +63,15 @@ class TestWhatItSaid(Case):
                 settings.set_setting(deskcan.KEY, kept)
                 self.assertEqual(deskcan.lacks(), frozenset())
 
+    def test_the_last_word_holds_while_the_settings_cannot_be_read(self):
+        self.hear({"overlay": False})
+        self.assertEqual(components.desk_lacks(), {"overlay"})
+        with mock.patch.object(settings, "get", side_effect=OSError("locked")), mock.patch.object(components, "TTL_S", 0):
+            self.assertEqual(components.desk_lacks(), {"overlay"})
+            components.forget()
+            self.assertEqual(components.desk_lacks(), frozenset())
+        self.assertEqual(components.desk_lacks(), {"overlay"})
+
     def test_it_is_the_desktop_that_counts(self):
         self.assertFalse(self.hear(NONE, "lapbox"))
         self.assertFalse(self.hear(NONE, ""))

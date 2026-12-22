@@ -34,7 +34,8 @@ A tool of a component that is off is not offered. A call that names it anyway ge
 saying which component it belongs to and what it lacks. Its routes all give the same answer: a 404 whose
 `detail` says that line and whose `X-Diablo-Off` header names the component. It takes no part in a turn
 either: its hooks, its plain orders and its replies to a line stay out, all but the hooks that keep what
-is stored right (`KEPT` in hub/parts). Listeners to `question` follow on the next start, as loops do.
+is stored right or watch what still runs (`KEPT` in hub/parts). A card he was shown before stays open and says why its part
+cannot carry it out. A standby answers for a part it lacks itself, since the main hub may have it. Listeners to `question` follow on the next start, as loops do.
 
 A tool of a part that is on can still be off by itself, when his desktop cannot do what it needs. The ears
 say what the desk's platform has got with every report (`can`, docs/platform.md), and the hub keeps the last
@@ -189,7 +190,6 @@ reference, `".file:name"` in the same folder:
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
-  - `mail goes out with`, `()`: the tool that sends a mail he said yes to, as ask_user names it.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
     `wake`, `hands` (tool names), `worker`, `git` and `memory`.
   - `last phone report`, `()`, and `phone that reports`, `()`: what his phone sent last, and the id of the device it came from.
@@ -214,7 +214,7 @@ reference, `".file:name"` in the same folder:
   - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/parts/mail/mailbox.py).
   - `coaching`, `()`, `practice words`, `()`, and `language practised`, `()`: whether a lesson is running, the words he can be asked, and the code of the language he practises.
   - `opening line`, `(line, text, rng)`: the prepared first line of a reply, opened with a word he has learned.
-  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
+  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/guards.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/parts/accent/accent.py).
   - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what

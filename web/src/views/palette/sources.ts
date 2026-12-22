@@ -1,9 +1,11 @@
+import type { PartScreen } from "@diablo/hub";
 import { KIND_ICONS } from "../../blocks/artifact";
 import { ARTIFACT_WORDS } from "../../lib/artifactWords";
 import { excerpt } from "../../lib/find";
 import { errorText } from "../../lib/hub";
 import { openArtifact } from "../../lib/openArtifact";
 import { WORDS } from "../../lib/words";
+import { MEMORY } from "../parts";
 import type { PaletteSource } from "./registry";
 import { openPanel } from "./store";
 
@@ -19,18 +21,22 @@ const rooms: PaletteSource = {
 const pages: PaletteSource = {
   id: "pages",
   title: W.group_pages,
-  entries: ({ go, screens }) => [
-    { id: "search", title: WORDS.search.title, icon: "search", words: "find history messages", run: () => go({ view: "search", q: "" }) },
-    { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
-    { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
-    { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
-    { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
-    ...screens.map((s) => ({ id: s.id, title: s.title, icon: s.icon, words: s.words, run: () => go({ view: "part", id: s.id }) })),
-    { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
-    { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
-    { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
-    { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
-  ],
+  entries: ({ go, screens }) => {
+    const page = (s: PartScreen) => ({ id: s.id, title: s.title, icon: s.icon, words: s.words, run: () => go({ view: "part", id: s.id }) });
+    return [
+      { id: "search", title: WORDS.search.title, icon: "search", words: "find history messages", run: () => go({ view: "search", q: "" }) },
+      { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
+      { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
+      { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
+      ...screens.filter((s) => s.place < MEMORY).map(page),
+      { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
+      ...screens.filter((s) => s.place >= MEMORY).map(page),
+      { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
+      { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
+      { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
+      { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
+    ];
+  },
 };
 
 const artifacts: PaletteSource = {

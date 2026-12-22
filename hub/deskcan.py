@@ -34,11 +34,12 @@ def hear(host, said):
 
 
 def lacks():
-    """The capabilities his desktop said it has not got."""
+    """The capabilities his desktop said it has not got. Raises when the settings cannot be read."""
     from . import settings
 
+    kept = settings.get(KEY)
     try:
-        kept = json.loads(settings.peek(KEY) or "null")
+        kept = json.loads(kept or "null")
         if kept["host"] != clean_host(settings.desktop_host()):
             return frozenset()
         return frozenset(name for name, value in kept["can"].items() if value is False)

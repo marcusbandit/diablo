@@ -33,8 +33,3 @@ def restart_reasons():
     if not rows:
         return []
     return [f"{len(rows)} approval{'s' if len(rows) != 1 else ''} (request {', '.join('#' + str(r['id']) for r in rows[:5])}) not settled yet"]
-
-
-def sender():
-    """The tool that sends a mail he said yes to."""
-    return "mail_send"

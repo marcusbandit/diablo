@@ -57,7 +57,6 @@ PART = Part(
         "restart reasons": ".asked:restart_reasons",
         "instead of Gmail": ".mailtools:instead_of_gmail",
         "mail fields": ".mailtools:card_fields",
-        "mail goes out with": ".asked:sender",
     },
     offers={"mailbox": ".mailbox", "mailnews": ".mailnews"},
     settings=SETTINGS,

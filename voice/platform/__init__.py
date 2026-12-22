@@ -16,7 +16,7 @@ log = logging.getLogger("diablo.platform")
 AUTO = "auto"
 NAMES = ("linux_hyprland", "null", "macos", "windows")
 
-__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "build", "current", "pick", "standing"]
+__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "act", "build", "current", "pick", "standing"]
 
 
 def pick(wanted=AUTO, environ=None, system=None):
@@ -77,3 +77,11 @@ def standing():
     except (OSError, ValueError):
         cfg = {}
     return current(cfg, {"HYPRLAND_INSTANCE_SIGNATURE": "any"})
+
+
+def act(seam, action, *args, **kwargs):
+    """(ok, why) of one action through the standing adapter. A platform without that seam says so instead of raising."""
+    try:
+        return getattr(getattr(standing(), seam), action)(*args, **kwargs)
+    except Unsupported as error:
+        return False, str(error)

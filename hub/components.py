@@ -33,9 +33,14 @@ TTL_S = 30.0
 
 
 def _settings_get(key):
+    """A setting, or "" when it cannot be read, which states() then hears of."""
     from . import settings
 
-    return settings.peek(key)
+    try:
+        return settings.get(key)
+    except Exception:
+        _unread.failed = True
+        return ""
 
 
 def _brain():
@@ -64,6 +69,7 @@ BY_ID = {c.id: c for c in COMPONENTS}
 _lock = threading.Lock()
 _cache = {"at": 0.0, "states": None}
 _desk = {"at": 0.0, "lacks": None}
+_unread = threading.local()
 
 
 def _path(raw):
@@ -156,12 +162,17 @@ def _state(comp, seen=()):
 
 
 def states(fresh=False):
-    """Every component's state, read again at most every TTL_S seconds."""
+    """Every component's state, read again at most every TTL_S seconds. While the settings cannot be read the last one
+    known holds, and what was made of the failed read is not kept."""
     now = time.monotonic()
     with _lock:
         if not fresh and _cache["states"] is not None and now - _cache["at"] < TTL_S:
             return _cache["states"]
+    _unread.failed = False
     found = {comp.id: _state(comp) for comp in COMPONENTS}
+    if _unread.failed:
+        with _lock:
+            return _cache["states"] or found
     with _lock:
         _cache.update(at=now, states=found)
     return found
@@ -174,12 +185,17 @@ def forget():
 
 
 def desk_lacks():
-    """What his desktop said it cannot do, read again as seldom as the states are."""
+    """What his desktop said it cannot do, read again as seldom as the states are, and the last one known while the
+    settings cannot be read."""
     now = time.monotonic()
     with _lock:
         if _desk["lacks"] is not None and now - _desk["at"] < TTL_S:
             return _desk["lacks"]
-    found = deskcan.lacks()
+    try:
+        found = deskcan.lacks()
+    except Exception:
+        with _lock:
+            return _desk["lacks"] or frozenset()
     with _lock:
         _desk.update(at=now, lacks=found)
     return found
@@ -195,7 +211,15 @@ def on(cid):
     return bool(found and found["on"])
 
 
-parts.running = lambda cid: on(cid)
+def running(cid):
+    """Whether a part does its share of a turn: while it is on. A standby stands in for a hub that may have what this box
+    lacks, so there it does unless he switched it off."""
+    from . import duty
+
+    return on(cid) or cid in BY_ID and duty.is_standby() and enabled(BY_ID[cid])
+
+
+parts.running = lambda cid: running(cid)
 
 
 def shown(cid):
