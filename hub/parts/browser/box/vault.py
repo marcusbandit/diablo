@@ -1,8 +1,8 @@
 """His passwords, code seeds and cards, on the browser's box alone, and the hand that types them.
 
 They come in from a device he paired and never go out again: the hub is told the site and the first two characters of the name.
-A value is typed only into a field whose own frame, and the page around it, are on the site it was saved for. All that leaves for
-the hub passes `veil`, so a page that shows a value back to him does not show it to Diablo.
+A value is typed only into a field whose own frame, and the page around it, are on the very site it was saved for, and whose form goes
+there too. All that leaves for the hub passes `veil`, so a page that shows a value back to him does not show it to Diablo.
 """
 
 import asyncio
@@ -12,14 +12,16 @@ import contextlib
 import csv
 import hashlib
 import hmac
+import html
 import io
 import json
 import re
 import secrets
 import struct
+import threading
 import time
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.async_api import Error
 
@@ -32,6 +34,7 @@ SEEN_S = 600
 LOGINS, CARDS = 3000, 10
 STEPS = 4
 AFTER_S = 1.0
+TAKES_S = 12
 TILLS = ("stripe.com", "stripe.network", "adyen.com", "adyenpayments.com", "quickpay.net", "klarna.com", "klarnacdn.net", "braintreegateway.com", "braintree-api.com", "nets.eu", "dibspayment.eu",
          "bambora.com", "worldline-solutions.com", "checkout.com", "shopifycs.com", "shopify.com", "mollie.com", "epay.eu", "epay.dk", "onpay.io", "reepay.com", "frisbii.com", "pensopay.com", "squarecdn.com", "squareup.com",
          "worldpay.com", "cybersource.com", "authorize.net", "payex.com", "swedbankpay.com", "valitor.com", "paypal.com")
@@ -56,34 +59,105 @@ FIELDS = r"""() => {
   };
   window.__fields = all;
   const near = all.find(field => field.type === 'password');
-  return all.map((field, at) => ({at, kind: kind(field) || (near && field.form && field.form === near.form && ['text', 'tel', ''].includes(field.type) && all.indexOf(near) === at + 1 ? 'name' : ''), filled: Boolean(field.value), tag: field.tagName,
-    to: field.form ? new URL(field.form.getAttribute('action') || '', document.baseURI).href : '', options: field.tagName === 'SELECT' ? [...field.options].map(each => [each.value, each.textContent.trim()]) : []}));
+  const part = field => field.form || field.closest('section,article,main,dialog,[role=dialog]') || document.body;
+  const about = field => [part(field).innerText, field.form && field.form.getAttribute('action'), part(field).id, part(field).className].join(' ').slice(0, 3000);
+  return all.map((field, at) => ({at, kind: kind(field) || (near && field.form && field.form === near.form && ['text', 'tel', ''].includes(field.type) && all.indexOf(near) === at + 1 ? 'name' : ''), tag: field.tagName,
+    form: field.form ? [...document.forms].indexOf(field.form) : -1, twice: all.filter(each => each.type === 'password' && each.form === field.form).length > 1, about: field.type === 'password' || kind(field) !== 'name' ? '' : about(field),
+    options: field.tagName === 'SELECT' ? [...field.options].map(each => [each.value, each.textContent.trim()]) : []}));
 }"""
-SEND = r"""field => {
-  const form = field.form;
-  const button = form && [...form.elements].find(each => (each.type === 'submit' || each.type === 'image') && !each.disabled && each.getBoundingClientRect().width > 4);
-  return button || field;
+BUTTON = r"""
+  const form = field.form, all = form ? [...form.elements].filter(each => each.type === 'submit' || each.type === 'image') : [];
+  const button = all.find(each => !each.disabled && each.getBoundingClientRect().width > 4);
+"""
+SEND = f"field => {{ {BUTTON} return button || field; }}"
+GOES = f"""field => {{ {BUTTON}
+  const used = button || all.find(each => !each.disabled), own = used && used.getAttribute('formaction');
+  return form ? new URL(own || form.getAttribute('action') || '', document.baseURI).href : ''; }}"""
+SIGNS = re.compile(r"\b(log ?in|log ?on|sign ?in|continue|next|log ind|login|fortsæt|næste|logga in|logg inn|anmelden|weiter|einloggen|connexion|username|user name|brugernavn)\b", re.I)
+LISTS = re.compile(r"\b(newsletters?|subscribe|nyhedsbrev\w*|tilmeld\w*|sign ?up|register|registrer|create (an )?account|opret|join)\b", re.I)
+WRONG = re.compile(r"\b(incorrect|wrong|invalid|not recogni[sz]ed|(do|does|did)(n't| not) match|forkert\w*|ugyldig\w*|try again|prøv igen|(login|log ?in|sign ?in) failed|could not (log|sign) you in|too many attempts|locked|spærret|fejlede)\b", re.I)
+INSIDE = re.compile(r"\b(log ?out|sign ?out|log ?off|log ud|logga ut|logg ut|abmelden|déconnexion|(my|your) (account|profile|orders)|min (konto|profil|side)|mine ordrer|you are (now )?(signed|logged) in|du er (nu )?logget ind)\b|^\s*(welcome|velkommen|hi|hello|hej)\b(?! to\b)", re.I | re.M)
+APART = re.compile(r"[\s+\-]+")
+WRITTEN = re.compile(r"(?:%[0-9a-f]{2})+|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\u[0-9a-f]{4}|\\[\"\\/]|[\s+\-]+", re.I)
+
+
+ALL_TEXT = r"""() => {
+  const out = [];
+  const walk = root => { out.push(root.textContent || ''); for (const each of root.querySelectorAll('*')) if (each.shadowRoot) walk(each.shadowRoot); };
+  walk(document.documentElement);
+  return out.join('\\n');
 }"""
 
 
 class Refused(Exception):
-    """Nothing was typed. The name of why is one of hub/parts/browser/words.py."""
+    """It is not done. The name of why is one of hub/parts/browser/words.py."""
 
 
 def host_of(address):
     """The host an entry belongs to: example.com for https://www.example.com/login. Empty when there is none."""
     text = str(address or "").strip().lower()
     try:
-        host = (urlsplit(text if "://" in text else f"https://{text}").hostname or "").strip(".")
-    except ValueError:
+        found = urlsplit(text if "://" in text else f"https://{text}")
+        host = (found.hostname or "").strip(".").encode("idna").decode()
+    except (ValueError, UnicodeError):
         return ""
-    return host.removeprefix("www.") if "." in host and re.fullmatch(r"[\w.-]+", host) else ""
+    return host.removeprefix("www.") if found.scheme in ("http", "https") and "." in host and re.fullmatch(r"[a-z0-9_.-]+", host) else ""
 
 
 def belongs(host, saved):
-    """Whether a page of this host may have what was saved for `saved`: that host itself, or one under it."""
+    """Whether a host is this one or stands under it."""
     host = str(host or "").lower().strip(".").removeprefix("www.")
     return bool(saved) and (host == saved or host.endswith(f".{saved}"))
+
+
+def same(host, saved):
+    """Whether a page of this host may have what was saved for `saved`: only that very host, with or without its www. Under a
+    host may stand the page of a stranger, as at wordpress.com."""
+    return bool(saved) and str(host or "").lower().strip(".").removeprefix("www.") == saved
+
+
+def written(token):
+    """What a piece of text stands for that an address, a page or JSON wrote in another way."""
+    token = token[0]
+    if token[0] == "%":
+        return APART.sub("", unquote(token))
+    if token[0] == "&":
+        return APART.sub("", html.unescape(token))
+    if token[0] == "\\":
+        return APART.sub("", chr(int(token[2:], 16)) if token[1] in "uU" else token[1])
+    return ""
+
+
+def bare(text):
+    """A text without what may differ between two ways to write the same value: capitals, spaces, dashes and escapes."""
+    return WRITTEN.sub(written, text).lower()
+
+
+def places(text, needles):
+    """Where in a text any of these bare values stands, as (start, end)."""
+    out, at, last = [], [], 0
+    for token in WRITTEN.finditer(text):
+        at += [(place, place + 1) for place in range(last, token.start()) for _ in text[place].lower()]
+        at += [token.span()] * len(written(token).lower())
+        last = token.end()
+    at += [(place, place + 1) for place in range(last, len(text)) for _ in text[place].lower()]
+    plain = bare(text)
+    for needle in needles:
+        start = plain.find(needle)
+        while start >= 0:
+            out.append((at[start][0], at[start + len(needle) - 1][1]))
+            start = plain.find(needle, start + len(needle))
+    return out
+
+
+def hide(text, needles):
+    """A text without these values."""
+    out, last = [], 0
+    for start, end in sorted(places(text, needles)):
+        if start >= last:
+            out += [text[last:start], HIDDEN]
+        last = max(last, end)
+    return "".join(out) + text[last:]
 
 
 def code_of(seed, now=None):
@@ -114,17 +188,25 @@ def right_number(number):
     return 12 <= len(digits) <= 19 and sum(sum(divmod(digit * 2, 10)) if at % 2 else digit for at, digit in enumerate(reversed(digits))) % 10 == 0
 
 
+def lines_of(rows):
+    try:
+        yield from rows
+    except csv.Error:
+        raise Refused("csv") from None
+
+
 def from_csv(text):
     """The logins of a password manager's CSV, as (site, name, password, seed)."""
+    csv.field_size_limit(1_000_000)
     names = {"site": ("url", "login_uri", "website", "web site", "uri", "urls", "location"), "name": ("username", "login_username", "user", "login", "email"),
              "password": ("password", "login_password"), "seed": ("otpauth", "totp", "login_totp", "otp", "one-time password", "2fa")}
-    rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")))
     heads = {str(head or "").strip().lower(): head for head in rows.fieldnames or []}
     held = {key: next((heads[each] for each in options if each in heads), None) for key, options in names.items()}
     if not held["site"] or not held["password"]:
         raise Refused("csv")
     out = []
-    for row in rows:
+    for row in lines_of(rows):
         one = {key: str(row.get(head) or "").strip() if head else "" for key, head in held.items()}
         out.append((one["site"].split(",")[0].split("\n")[0], one["name"], str(row.get(held["password"]) or ""), one["seed"]))
     return out
@@ -134,6 +216,7 @@ class Vault:
     def __init__(self, home):
         self.path = Path(home) / "vault.json"
         self.shown = {}
+        self.turn = threading.RLock()
 
     def held(self):
         try:
@@ -142,6 +225,8 @@ class Vault:
             found = {}
         except (OSError, ValueError):
             raise Refused("vault") from None
+        if not isinstance(found, dict):
+            raise Refused("vault")
         return {"logins": list(found.get("logins") or []), "cards": list(found.get("cards") or [])}
 
     def write(self, held):
@@ -152,7 +237,7 @@ class Vault:
         """What may leave the box about them."""
         held = self.held()
         return {
-            "logins": [{"id": each["id"], "site": each["site"], "name": hint(each["name"]), "code": bool(each.get("seed"))} for each in sorted(held["logins"], key=lambda each: each["site"])],
+            "logins": [{"id": each["id"], "site": each["site"], "name": hint(each["name"]), "code": bool(each.get("seed")), "refused": bool(each.get("refused"))} for each in sorted(held["logins"], key=lambda each: each["site"])],
             "cards": [{"id": each["id"], "name": f"•••• {each['number'][-4:]}", "until": f"{each['month']:02d}/{each['year'] % 100:02d}"} for each in held["cards"]],
         }
 
@@ -164,20 +249,29 @@ class Vault:
         found = from_csv(text)
         return self._logins(found), len(found)
 
+    @contextlib.contextmanager
+    def changing(self):
+        """What is held, to be changed. Written when the work on it ends well, and by one at a time."""
+        with self.turn:
+            held = self.held()
+            yield held
+            self.write(held)
+
     def _logins(self, found, strict=False):
-        held, kept = self.held(), 0
-        for site, name, password, seed in found:
-            host, name, ready = host_of(site), str(name or "").strip(), seed_of(seed)
-            if not host or not password or len(password) > 500 or len(name) > 300 or seed and not ready and strict:
-                if strict:
-                    raise Refused("login_site" if not host else "login_seed" if seed and not ready else "login_empty")
-                continue
-            held["logins"] = [each for each in held["logins"] if (each["site"], each["name"]) != (host, name)]
-            held["logins"].append({"id": secrets.token_hex(6), "site": host, "name": name, "password": password, "seed": ready, "at": time.time()})
-            kept += 1
-        if len(held["logins"]) > LOGINS:
-            raise Refused("vault_full")
-        self.write(held)
+        kept = 0
+        with self.changing() as held:
+            for site, name, password, seed in found:
+                host, name, ready = host_of(site), str(name or "").strip(), seed_of(seed)
+                short = len(bare(password)) < LEAST
+                if not host or short or len(password) > 500 or len(name) > 300 or seed and not ready and strict:
+                    if strict:
+                        raise Refused("login_site" if not host else "login_seed" if seed and not ready else "login_short" if password and short else "login_empty")
+                    continue
+                held["logins"] = [each for each in held["logins"] if (each["site"], each["name"]) != (host, name)]
+                held["logins"].append({"id": secrets.token_hex(6), "site": host, "name": name, "password": password, "seed": ready, "at": time.time()})
+                kept += 1
+            if len(held["logins"]) > LOGINS:
+                raise Refused("vault_full")
         return kept
 
     def keep_card(self, number, month, year, holder=""):
@@ -191,24 +285,31 @@ class Vault:
             raise Refused("card_number")
         if not 1 <= month <= 12 or (year, month) < time.localtime()[:2] or year > time.localtime()[0] + 25:
             raise Refused("card_date")
-        held = self.held()
-        held["cards"] = [each for each in held["cards"] if each["number"] != number][-CARDS + 1:]
-        held["cards"].append({"id": secrets.token_hex(6), "number": number, "month": month, "year": year, "holder": str(holder or "").strip()[:100]})
-        self.write(held)
+        with self.changing() as held:
+            held["cards"] = [each for each in held["cards"] if each["number"] != number][-CARDS + 1:]
+            held["cards"].append({"id": secrets.token_hex(6), "number": number, "month": month, "year": year, "holder": str(holder or "").strip()[:100]})
 
     def drop(self, entry):
-        held = self.held()
-        self.write({key: [each for each in rows if each["id"] != entry] for key, rows in held.items()})
+        with self.changing() as held:
+            for key, rows in held.items():
+                held[key] = [each for each in rows if each["id"] != entry]
+
+    def refused(self, login):
+        """Remembers that the site did not take a login. It is not used again until he saves it anew."""
+        with self.changing() as held:
+            for each in held["logins"]:
+                if each["id"] == login["id"]:
+                    each["refused"] = True
 
     def login(self, host):
-        """The login for a page of this host: the one saved for the closest host. Raises Refused when there is none or more than one."""
-        found = [each for each in self.held()["logins"] if belongs(host, each["site"])]
+        """The login for a page of this very host. Raises Refused when there is none, more than one, or one the site did not take before."""
+        found = [each for each in self.held()["logins"] if same(host, each["site"])]
         if not found:
             raise Refused("no_login")
-        closest = max(len(each["site"]) for each in found)
-        found = [each for each in found if len(each["site"]) == closest]
         if len(found) > 1:
             raise Refused("two_logins")
+        if found[0].get("refused"):
+            raise Refused("not_taken")
         return found[0]
 
     def card(self):
@@ -221,50 +322,50 @@ class Vault:
         return code
 
     def values(self):
-        """Every value that may not leave: as it is, as it stands in an address and in JSON, the longest first, and a pattern for the
-        ones made of digits, which a page likes to space out."""
+        """Every value that may not leave, bare and as it stands, the longest first. Raises Refused when they cannot be read, since then nobody
+        knows what a page may show."""
         now = time.monotonic()
         self.shown = {code: at for code, at in self.shown.items() if now - at < SEEN_S}
-        try:
-            held = self.held()
-        except Refused:
-            held = {"logins": [], "cards": []}
-        plain = {value for each in held["logins"] for value in (each["password"], each.get("seed", "").rstrip("=")) if len(value) >= LEAST}
-        forms = {form for value in plain for form in (value, quote(value, safe=""), json.dumps(value)[1:-1])}
-        digits = [each["number"] for each in held["cards"]] + list(self.shown)
-        return sorted(forms, key=len, reverse=True), re.compile("|".join(r"[\s-]?".join(each) for each in digits)) if digits else None
+        held = self.held()
+        plain = {value for each in held["logins"] for value in (each["password"], each.get("seed", "").rstrip("="))} | {each["number"] for each in held["cards"]} | set(self.shown)
+        return sorted({form for value in plain for form in (bare(value), APART.sub("", value).lower()) if len(form) >= LEAST}, key=len, reverse=True)
+
+    def on_it(self, text):
+        """The values that stand in a text."""
+        plain = bare(text)
+        return [form for form in self.values() if form in plain]
 
     def veil(self, found):
         """An answer for the hub with every value of the vault taken out of it."""
-        forms, digits = self.values()
+        forms = self.values()
 
         def one(each):
             if isinstance(each, str):
-                for form in forms:
-                    if form in each:
-                        each = each.replace(form, HIDDEN)
-                return digits.sub(HIDDEN, each) if digits else each
+                plain = bare(each)
+                here = [form for form in forms if form in plain]
+                return hide(each, here) if here else each
             if isinstance(each, dict):
                 return {key: one(value) for key, value in each.items()}
             return [one(value) for value in each] if isinstance(each, (list, tuple)) else each
 
-        return one(found) if forms or digits else found
+        return one(found) if forms else found
 
     async def covers(self, page):
-        """What of a page a picture may not show: every place that has a value of the vault on it."""
-        forms, digits = self.values()
+        """What of a page a picture may not show: every place that has a value of the vault on it. Raises Error for a frame that cannot be
+        asked, since then there is no picture."""
         out = []
-        if not forms and digits is None:
+        if not self.values():
             return out
         for frame in page.frames:
-            with contextlib.suppress(Error):
-                text = await frame.evaluate("() => document.documentElement.innerText || ''")
-                fields = frame.locator("input,textarea")
-                values = await fields.evaluate_all("fields => fields.map(field => field.value || '')")
-                here = [re.escape(form) for form in forms if form in text] + ([digits.pattern] if digits and digits.search(text) else [])
-                if here:
-                    out.append(frame.get_by_text(re.compile("|".join(here))))
-                out += [fields.nth(at) for at, value in enumerate(values) if any(form in value for form in forms) or digits and digits.search(value)]
+            if frame.is_detached():
+                continue
+            here = self.on_it(await frame.evaluate(ALL_TEXT))
+            fields = frame.locator("input,textarea,select,button")
+            values = await fields.evaluate_all("fields => fields.map(field => [field.value, field.placeholder].join(' '))")
+            out += [fields.nth(at) for at, value in enumerate(values) if self.on_it(value)]
+            if here:
+                spots = frame.get_by_text(re.compile("|".join(r"[\s+-]*".join(re.escape(each) for each in form) for form in here), re.I))
+                out.append(spots if await spots.count() else frame.locator("html"))
         return out
 
 
@@ -283,7 +384,7 @@ class Typist:
         self.vault, self.tab, self.settle, self.plain = vault, tab, settle, plain
 
     def on(self, address, saved):
-        return (secure(address) or self.plain) and belongs(urlsplit(address).hostname, saved)
+        return address.startswith(("https://", "http://") if self.plain else "https://") and same(urlsplit(address).hostname, saved)
 
     async def fields(self, fits):
         """The fields of every frame that `fits` lets through, as (frame, field)."""
@@ -295,10 +396,12 @@ class Typist:
         return out
 
     async def put(self, frame, field, value, fits):
-        """Types one value. The field is held on to while its frame's address is checked, so a page that moves on in between gets nothing."""
+        """Types one value. The field is held on to first, and dies when its page moves on. Then the driver, not the page, says where the
+        frame and the page around it are."""
         handle = (await frame.evaluate_handle("at => window.__fields[at]", field["at"])).as_element()
-        if handle is None or not fits(await handle.evaluate("field => field.ownerDocument.defaultView.location.href")):
+        if handle is None or await handle.owner_frame() is not frame or not fits(frame.url) or not fits(self.tab.page.url):
             raise Refused("moved")
+        await self.goes(handle, fits)
         if field["tag"] == "SELECT":
             choice = next((each[0] for each in field["options"] if any(re.sub(r"\D", "", part).lstrip("0") in (str(value), str(value)[-2:]) for part in each if re.search(r"\d", part))), None)
             if choice is None:
@@ -308,7 +411,14 @@ class Typist:
             await handle.fill(str(value), timeout=5000)
         return handle
 
-    async def send(self, handle):
+    async def goes(self, handle, fits):
+        """Refuses a form that would be sent somewhere else."""
+        where = await handle.evaluate(GOES)
+        if where and not fits(where):
+            raise Refused("sends_away")
+
+    async def send(self, handle, fits):
+        await self.goes(handle, fits)
         button = (await handle.evaluate_handle(SEND)).as_element()
         if button and await button.evaluate("(button, field) => button !== field", handle):
             await button.click(timeout=8000)
@@ -318,53 +428,88 @@ class Typist:
         await self.settle(self.tab)
 
     async def sign_in(self, site):
-        """Signs in on the page that is open, over as many pages as the site makes of it. `site` is what he said yes to. A password
-        goes in once only: a site that asks for it again did not take it, and trying more often would lock him out."""
+        """Signs in on the page that is open, over as many pages as the site makes of it. `site` is what he said yes to, so it is the very host
+        of the page. A password goes in once only: a site that asks for it again did not take it, and trying more often would lock him out."""
         host = urlsplit(self.tab.page.url).hostname
-        if not belongs(host, host_of(site)):
+        if not same(host, host_of(site)):
             raise Refused("other_site")
-        login = self.vault.login(host)
-        done = set()
+        login, done = self.vault.login(host), set()
+        try:
+            why = await self.signing(login, done)
+        except Refused as refused:
+            why = str(refused)
+        if why == "not_taken" and "code" not in done:
+            self.vault.refused(login)
+        return {"signed": not why, "typed": bool(done), "why": why, "name": hint(login["name"]), "site": login["site"]}
 
+    async def signing(self, login, done):
+        """Types what the pages ask for, and keeps in `done` what went in. Why he is not signed in, or nothing when he is."""
         def fits(address):
             return self.on(address, login["site"])
 
         for _ in range(STEPS):
             page = self.tab.page
             if not fits(page.url):
-                return self.ended(login, done, "" if "password" in done else "moved")
+                return await self.outcome() if "password" in done else "moved"
             if await live.wall(page) == "captcha":
-                return self.ended(login, done, "captcha")
-            found = await self.fields(fits)
-            wanted = {"name": login["name"], "password": login["password"], "code": login.get("seed")}
-            here = {kind: next((each for each in found if each[1]["kind"] == kind), None) for kind in wanted}
+                return "captcha"
+            here = self.asked(await self.fields(fits))
             if here["password"] and "password" in done:
-                return self.ended(login, done, "not_taken")
+                return "not_taken"
             if here["code"] and ("code" in done or not login.get("seed")):
-                return self.ended(login, done, "not_taken" if "code" in done else "code")
+                return "not_taken" if "code" in done else "code"
+            wanted = {"name": login["name"], "password": login["password"], "code": login.get("seed")}
             ready = [kind for kind in ("name", "password", "code") if here[kind] and wanted[kind] and kind not in done]
             if not ready or not (here["password"] or here["code"]) and "password" in done:
                 break
             last = None
             for kind in ready:
-                frame, field = here[kind]
-                if field["to"].startswith("http") and not fits(field["to"]):
-                    raise Refused("sends_away")
-                last = await self.put(frame, field, self.vault.code(login) if kind == "code" else wanted[kind], fits)
+                last = await self.put(*here[kind], self.vault.code(login) if kind == "code" else wanted[kind], fits)
                 done.add(kind)
-            await self.send(last)
-        return self.ended(login, done, "" if "password" in done else "no_form")
+            await self.send(last, fits)
+            await self.taken(ready, fits)
+        return await self.outcome() if "password" in done else "no_form"
 
     @staticmethod
-    def ended(login, done, why):
-        return {"signed": bool("password" in done and not why), "typed": bool(done), "why": why, "name": hint(login["name"]), "site": login["site"]}
+    def asked(found):
+        """The fields a sign in wants filled: the one password of a form with the name beside it, or a name alone on a form that is there
+        to sign in. A form with two passwords is there to choose one."""
+        password = next((each for each in found if each[1]["kind"] == "password" and not each[1]["twice"]), None)
+        names = [each for each in found if each[1]["kind"] == "name"]
+        if password:
+            name = next((each for each in names if each[0] is password[0] and each[1]["form"] == password[1]["form"]), None)
+        else:
+            name = next((each for each in names if SIGNS.search(each[1]["about"]) and not LISTS.search(each[1]["about"])), None)
+        return {"name": name, "password": password, "code": next((each for each in found if each[1]["kind"] == "code"), None)}
+
+    async def taken(self, sent, fits):
+        """Waits while the page still asks for what was just sent, since some take their time."""
+        until = time.monotonic() + TAKES_S
+        while time.monotonic() < until:
+            here = self.asked(await self.fields(fits))
+            if not any(here[kind] for kind in sent if kind != "name" or len(sent) == 1):
+                return
+            with contextlib.suppress(Error):
+                if WRONG.search((await self.tab.page.inner_text("body", timeout=2000))[:5000]):
+                    return
+            await asyncio.sleep(0.5)
+
+    async def outcome(self):
+        """What the page after the last one says: nothing when it is clear that he is in, else why it is not."""
+        with contextlib.suppress(Error):
+            text = (await self.tab.page.inner_text("body", timeout=3000))[:20000]
+            if INSIDE.search(text):
+                return ""
+            if WRONG.search(text):
+                return "not_taken"
+        return "unsure"
 
     async def pay_with_card(self, shop):
         """Fills in a card on a page of this shop, or of a payment service in it. Never its security code: he types that.
         Whether there was a place for a card, and whether it wants the code."""
         def fits(address):
             host = urlsplit(address).hostname
-            return (secure(address) or self.plain) and (belongs(host, shop) or any(belongs(host, till) for till in TILLS))
+            return address.startswith(("https://", "http://") if self.plain else "https://") and (same(host, shop) or any(belongs(host, till) for till in TILLS))
 
         if not fits(self.tab.page.url):
             raise Refused("moved")
