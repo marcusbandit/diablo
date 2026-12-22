@@ -10,14 +10,19 @@ from ... import happened
 from .words import LOOK
 
 LISTS = ("items", "results", "data", "events", "entries", "records", "rows", "issues", "messages", "tasks", "cards", "files", "pages", "threads")
-ONE = ("id", "uid", "uuid", "key", "iCalUID", "ical_uid", "guid")
-KEYS = (*ONE, "number", "url", "link", "href")
+IDS = ("id", "uid", "uuid", "key", "iCalUID", "ical_uid", "guid")
+KEYS = (*IDS, "number", "url", "link", "href")
 TITLES = ("title", "summary", "subject", "name", "text", "description", "message")
 MOST = 5000
 KEY_CHARS = 80
+NONE, LIST, POINTS, ONE, WORDS = "none", "list", "points", "one", "words"
+SURE, LOOSE = (LIST, POINTS), (ONE, WORDS)
 POINT = re.compile(r"^(\s*)(?:[-*\u2022]|\d{1,4}[.)])\s+(.*\S)")
 COUNTED = re.compile(r"^(found|showing|listing|total)\b.*\d", re.IGNORECASE)
-NOTHING = re.compile(r"^(no|none|nothing|0)\b", re.IGNORECASE)
+COUNTS = re.compile(r"^((you have|there are|there is)\b.*\d|\d+ \w+( found| listed| in total)?[.:]?$)", re.IGNORECASE)
+NOTHING = re.compile(r"^((there (are|is|were|was)|you have|found) )?((currently|still) )?(no|none|nothing|0)\b", re.IGNORECASE)
+TROUBLE = re.compile(r"\b(access|permission|connect|token|auth|sign|log ?in|valid|respon|such|error|fail|limit|quota)", re.IGNORECASE)
+ERROR = re.compile(r"^(error|exception|traceback)\b[^:(]{0,40}[:(]", re.IGNORECASE)
 
 
 class Unreadable(ValueError):
@@ -40,29 +45,33 @@ def print_of(value):
 
 
 def rows(value):
-    """The single things in a value: the list it is or holds, else the value itself."""
+    """What form a value has and the single things in it: those of the list it is or holds, or the value itself."""
     if isinstance(value, list):
-        return value
+        return LIST, value
+    if value in (None, "", {}):
+        return NONE, []
     if not isinstance(value, dict):
-        return [] if value is None else [value]
+        return (WORDS if isinstance(value, str) else ONE), [value]
+    if any(value.get(name) not in (None, "") for name in IDS) and not any(isinstance(value.get(name), list) for name in LISTS):
+        return LIST, [value]
     lists = {name: each for name, each in value.items() if isinstance(each, list)}
+    if value.get("error") and not any(lists.values()):
+        return ONE, [value]
     named = next((lists[name] for name in LISTS if name in lists), None)
     if named is not None:
-        return named
-    if any(value.get(name) not in (None, "") for name in ONE):
-        return [value]
+        return LIST, named
     if lists:
         held = [one for each in lists.values() for one in each]
-        return [one for one in held if isinstance(one, dict)] or held
+        return LIST, [one for one in held if isinstance(one, dict)] or held
     inside = [each for each in value.values() if isinstance(each, dict)]
     if len(inside) == 1 and any(isinstance(each, list) for each in inside[0].values()):
         return rows(inside[0])
-    return [value] if value else []
+    return ONE, [value]
 
 
 def said(text):
-    """The single things in an answer in words: its points, each with what stands under it, else its paragraphs, else its lines.
-    A line that only introduces or counts them is none."""
+    """The same for an answer in words: its points, each with what stands under it, else its paragraphs, else its lines. A line
+    that only introduces or counts them is none. Raises Unreadable when it only tells of an error."""
     try:
         return rows(load(text))
     except ValueError:
@@ -70,22 +79,26 @@ def said(text):
     lines = text.expandtabs().splitlines()
     points = [found for found in map(POINT.match, lines) if found]
     if points:
-        return pointed(lines, min(len(found.group(1)) for found in points))
+        return POINTS, pointed(lines, min(len(found.group(1)) for found in points))
     parts = [" ".join(part.split()) for part in re.split(r"\n\s*\n", text) if part.strip()]
     parts = parts if len(parts) > 1 else [line.strip() for line in lines if line.strip()]
-    if parts and (parts[0].endswith(":") or COUNTED.match(parts[0])):
+    if parts and ERROR.match(parts[0]):
+        raise Unreadable(LOOK["error"])
+    if parts and (parts[0].endswith(":") or COUNTED.match(parts[0]) or len(parts) > 1 and COUNTS.match(parts[0])):
         parts = parts[1:]
-    return [] if len(parts) == 1 and NOTHING.match(parts[0]) else parts
+    if not parts or len(parts) == 1 and NOTHING.match(parts[0]) and not TROUBLE.search(parts[0]):
+        return NONE, []
+    return WORDS, parts
 
 
 def pointed(lines, least):
-    """The points furthest to the left, each with the lines under it."""
+    """The points furthest to the left, each with the lines under it. A line beside them that counts them is part of none."""
     out = []
     for line in lines:
         found = POINT.match(line)
         if found and len(found.group(1)) <= least:
             out.append(found.group(2))
-        elif out and line.strip():
+        elif out and line.strip() and not (len(line) - len(line.lstrip()) <= least and (COUNTED.match(line.strip()) or COUNTS.match(line.strip()))):
             out[-1] += f"\n{line.strip()}"
     return out
 
@@ -96,6 +109,7 @@ def text_of(block):
 
 
 def things(result):
+    """The form of an answer and the single things in it. A list counts before words that stand beside it."""
     held = result.get("structuredContent")
     if isinstance(held, dict) and len(held) == 1 and isinstance(next(iter(held.values())), str):
         return said(next(iter(held.values())))
@@ -105,7 +119,11 @@ def things(result):
     texts = [text for text in map(text_of, blocks) if text is not None]
     if blocks and not texts:
         raise Unreadable(LOOK["no_text"])
-    return [each for text in texts if text.strip() for each in said(text)]
+    parts = [part for part in (said(text) for text in texts if text.strip()) if part[0] != NONE]
+    form = next((form for form in (LIST, POINTS, WORDS, ONE) if any(part[0] == form for part in parts)), NONE)
+    if form == ONE and len(parts) > 1:
+        form, parts = LIST, [(LIST, listed) for _, listed in parts]
+    return form, [each for part, listed in parts if part == form or form == WORDS for each in listed]
 
 
 def at(thing, path):
@@ -124,9 +142,9 @@ def key_of(thing, named=""):
 
 
 def found(result, named=""):
-    """{key: {print, thing}} in the order they came. Those that share a key, such as the days of one event, are one thing; words
+    """The form of an answer and {key: {print, thing}} in the order they came. Those that share a key, such as the days of one event, are one thing; words
     that begin alike are told apart by their number. Raises Unreadable."""
-    listed, prints, out, alike = things(result), {}, {}, {}
+    (form, listed), prints, out, alike = things(result), {}, {}, {}
     if len(listed) > MOST:
         raise Unreadable(LOOK["too_long"].format(count=MOST))
     for thing in listed:
@@ -136,12 +154,7 @@ def found(result, named=""):
             key = key if alike[key] == 1 else print_of([key, alike[key]])
         prints.setdefault(key, []).append(print_of(thing))
         out.setdefault(key, {"thing": thing})
-    return {key: {"print": print_of(sorted(prints[key])), "thing": each["thing"]} for key, each in out.items()}
-
-
-def in_words(found):
-    """Whether an answer was words and no things with names in them, as an error in plain words is too."""
-    return bool(found) and all(isinstance(each["thing"], str) for each in found.values())
+    return form, {key: {"print": print_of(sorted(prints[key])), "thing": each["thing"]} for key, each in out.items()}
 
 
 def words(value):

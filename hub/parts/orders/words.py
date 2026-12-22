@@ -22,6 +22,8 @@ LOOK = {
     "no_text": "It gave an answer without any text",
     "too_long": "It lists more than {count} things",
     "odd": "Its answer cannot be read",
+    "error": "It answered with an error",
+    "other": "Its answer is not a list like the ones before",
 }
 MAY = {
     "grocery_add": "Add to the shopping list",
