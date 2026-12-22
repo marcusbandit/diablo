@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, server, settings
+from hub import brains, db, devices, gate, server, settings
 from hub.parts.mail import mailbox
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
@@ -155,8 +155,8 @@ class TestMailAgent(Case):
         self.assertEqual(len(self.checks), 1)
 
     def test_no_one_else_can_be_written_to(self):
-        said = mail.call("mail_agent", {"to": "boss@example.com", "subject": "[Agent] x", "text": "y"})
-        self.assertTrue(said.startswith("not sent"))
+        with self.assertRaisesRegex(gate.NotDone, "^not sent"):
+            mail.call("mail_agent", {"to": "boss@example.com", "subject": "[Agent] x", "text": "y"})
         self.assertEqual(self.sent, [])
 
     def test_a_failed_self_check_stops_the_mail(self):

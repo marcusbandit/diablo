@@ -694,7 +694,8 @@ to date, so a client that fetches the message later sees the current state.
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
   only options count, 423 when it comes from a locked desktop and the question is not harmless. 403 when it
   comes with the hub's token and the question takes a device he paired, as the cards of connections do
-  (`paired` on the block: draw all of its `approval` before you offer a yes).
+  (`paired` on the block). With `exact` on it, draw all of its `approval` before you offer a yes or Always.
+  An Always about a tool's call takes no `text`, and words that say no more than yes count as the yes.
   A failed turn puts the question back to pending.
 - A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
   minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,

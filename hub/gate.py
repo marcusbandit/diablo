@@ -112,12 +112,13 @@ def card(tool, arguments, kind):
     own = tool.card_of(arguments) if tool.card else {}
     if not (own.get("fields") or own.get("body") if own else fields or body):
         own = dict(own, fields=[{"label": "Tool", "value": tool.name}])
-    approval = {"fields": own.get("fields", fields), "body": own.get("body", "" if own else body), "approve": 1}
+    approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in own.get("fields", fields)],
+                "body": spelled(own.get("body", "" if own else body)), "approve": 1}
     if named and kind != MONEY:
         approval.update(kind=kind, target=tool.name, detail=named, name=named)
     return {
-        "header": own.get("header") or tool.label[:1].upper() + tool.label[1:],
-        "question": own.get("question") or (words["to"].format(to=named) if named else words["question"]),
+        "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
+        "question": spelled(own.get("question") or "") or (words["to"].format(to=named) if named else words["question"]),
         "options": [{"label": words["yes"]}, {"label": words["no"]}],
         "allow_text": True,
         "approval": approval,
@@ -154,9 +155,15 @@ def said_yes(mark):
         question = questions.get(row["question"]) or {}
         answer = question.get("answer") or {}
         yes = (question.get("approval") or {}).get("approve")
-        if question.get("state") == "answered" and answer.get("choices") == [yes] and not answer.get("text") and time.time() - float(answer.get("at") or 0) <= GOOD_S:
+        if question.get("state") == "answered" and answer.get("choices") == [yes] and not answer.get("text") and stands(question) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question["id"] if use(question["id"]) else ""
     return ""
+
+
+def stands(question):
+    """Whether the yes still holds: an Always he took back since holds for nothing, this call included."""
+    approval = question["approval"]
+    return not question["answer"].get("always") or standing.match(approval["kind"], approval["target"], approval.get("detail") or "") is not None
 
 
 def use(question_id):
@@ -177,12 +184,11 @@ def ask(tool, kind, shown, mark, ctx):
         return Verdict(False, said="Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
     try:
         asked = questions.ask(ctx.conv, shown, turn=ctx.turn or None, origin=str(lockguard.armed(ctx.guard).get("origin") or ""),
-                              persona=ctx.persona, kinds=standing.CALLS, paired=kind in PAIRED, exact=True)
+                              persona=ctx.persona, kinds=standing.CALLS, paired=kind in PAIRED, gate=tool.name)
     except ValueError as error:
         return Verdict(False, said=f"Not run, and he cannot be asked about it: {error}. Send less at once.")
     if questions.answered_by_rule(asked):
         return Verdict(True)
-    questions.note(asked["id"], gate=tool.name)
     with db.write() as conn:
         conn.execute("DELETE FROM gate_calls WHERE created < ?", (time.time() - KEEP_S,))
         conn.execute("INSERT INTO gate_calls (question, digest, created) VALUES (?, ?, ?)", (asked["id"], mark, time.time()))

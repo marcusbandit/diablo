@@ -9,5 +9,5 @@ TOOLS = (
     Tool(name="workout_exercises", does=READ, run=".workout:call", label="the workout log", private=True, locked=True, loaded=0, order=250),
     Tool(name="workout_config", does=ACT, run=".workout:call", label="workout config", private=False, locked=False, loaded=0,
          refreshes="workout", order=260),
-    Tool(name="workout_plan", does=READ, run=".workout:call", label="the workout log", private=False, locked=False, loaded=0, order=270),
+    Tool(name="workout_plan", does=lambda arguments: ACT if arguments.get("schedule") else READ, run=".workout:call", label="the workout log", private=False, locked=False, loaded=0, order=270),
 )

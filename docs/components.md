@@ -323,7 +323,7 @@ reference, `".file:name"` in the same folder:
 
   A tool that is asked about needs no code for it. The first call answers "Not run yet" and puts up a card with every
   argument on it; after his yes the brain makes the same call again and it runs once. His yes holds for exactly those
-  arguments and that card, for an hour. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
+  arguments and that card, for an hour. A plain "yes" said or typed is one; a yes with a change in it is none. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
   Telegram. Such a call runs in the hub's own process, not in the session's.
 - `to` says whom or what the call reaches: the name of an argument, or a function of the arguments that gives an
   address, a site or a number, always written the same way. With it the card offers Always, which holds for this tool and

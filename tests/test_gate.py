@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, gate, lockguard, mcp_server, questions, server, standing, toolcall, tools
+from hub import answering, approval, db, devices, gate, lockguard, mcp_server, questions, risky, server, standing, toolcall, tools
 from hub.part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 TOKEN = "test-token"
@@ -107,6 +107,44 @@ class TestHisYes(Case):
             self.assertIn("Not run yet", self.run_tool())
             questions.cancel("main")
         self.assertEqual(DONE, [])
+
+    def test_a_plain_yes_counts_however_he_gives_it(self):
+        for said in ("yes", "ja", "go ahead", "yes please", "send it", "Yes, send it."):
+            for give in (lambda: answering.record(self.card(), answering.Verdict("pick", [0], by="jev"), said, "voice"),
+                         lambda: questions.choose(self.card(), [], said, "telegram")):
+                self.run_tool()
+                self.assertIn("again now with exactly the same arguments", questions.answer_line(give()))
+                self.assertEqual(self.run_tool(), "done", said)
+
+    def test_a_yes_with_more_in_it_is_none(self):
+        for said in ("yes, but at five", "yes, to Sam", "yes, tomorrow", "no", "is that a yes?"):
+            self.run_tool()
+            questions.choose(self.card(), [], said, "telegram")
+            self.assertIn("Not run yet", self.run_tool(), said)
+            questions.cancel("main")
+        self.assertEqual(DONE, [])
+
+    def test_always_takes_no_words_and_ends_with_the_rule(self):
+        self.run_tool()
+        with self.assertRaises(questions.Problem):
+            questions.choose(self.card(), [], "only this one", always=True)
+        self.assertEqual(standing.listing(), [])
+        questions.choose(self.card(), [], always=True)
+        standing.revoke(standing.listing()[0]["id"])
+        self.assertIn("Not run yet", self.run_tool())
+        self.assertEqual(DONE, [])
+
+    def test_always_covers_a_text_too_long_for_a_card(self):
+        self.run_tool()
+        questions.choose(self.card(), [], always=True)
+        self.assertEqual(self.run_tool(arguments={"to": "Alex Example", "text": "x" * 5000}), "done")
+
+    def test_his_yes_to_a_text_is_no_yes_to_the_command_in_it(self):
+        self.have(tool("kettle_note"))
+        self.run_tool("kettle_note", {"text": "Try this:\nsudo systemctl stop nginx\nThat helped."})
+        self.yes(source="web")
+        action = risky.found("Bash", {"command": "sudo systemctl stop nginx"})[0]
+        self.assertIsNone(approval.given(action, "main"))
 
     def test_a_yes_wears_out(self):
         self.run_tool()
@@ -219,6 +257,23 @@ class TestTheCard(Case):
         said, _ = self.shown({"text": "x" * 4000})
         self.assertIn("cannot be asked", said)
         self.assertIsNone(self.card())
+
+    def test_more_than_telegram_can_hold_is_not_asked(self):
+        said, _ = self.shown({**{f"line {n}": "y" * 190 for n in range(5)}, "text": "x\n" * 1400})
+        self.assertIn("cannot be asked", said)
+
+    def test_a_question_that_would_be_cut_is_not_asked_and_what_a_card_hides_is_written_out(self):
+        own = {"question": "Order the tea?" + " and more" * 40, "fields": [{"label": "Total", "value": "120"}]}
+        self.have(tool(does=MONEY, card="tests.test_gate:priced"))
+        with mock.patch.object(sys.modules[__name__], "priced", lambda arguments: own, create=True):
+            self.assertIn("cannot be asked", self.run_tool())
+            own.update(question="Order\u202e the tea?", fields=[{"label": "Total", "value": "12\u200b0"}])
+            self.run_tool()
+        self.assertEqual((self.card()["question"], self.card()["approval"]["fields"][0]["value"]), ("Order\\u202e the tea?", "12\\u200b0"))
+
+    def test_clients_hear_that_it_has_to_be_read_in_full(self):
+        self.shown({"text": "a\nb"})
+        self.assertTrue(questions.public(self.card())["exact"])
 
 
 class TestFromASession(Case):
