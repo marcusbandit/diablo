@@ -1,5 +1,6 @@
 """What the hub runs to reach his desktop, line by line, and what it answers when that fails."""
 
+import re
 import subprocess
 import tempfile
 import unittest
@@ -152,6 +153,16 @@ class TestLock(Case):
         for answer in (SimpleNamespace(returncode=255, stdout=OPEN), QUIET, OSError("no ssh")):
             with self.subTest(answer=answer):
                 self.assertEqual(self.probe(answer), "unknown")
+
+
+class TestOneWayIn(unittest.TestCase):
+    ELSEWHERE = {"backup.py", "private.py", "parts/fleet/remote.py", "parts/t3/t3link.py", "parts/selftest/selftest.py"}
+
+    def test_one_module_reaches_the_desktop_itself(self):
+        """The rest that names ssh or scp talks to any machine of the fleet, not to his desk."""
+        hub = Path(lockguard.__file__).parent
+        found = {str(path.relative_to(hub)) for path in hub.rglob("*.py") if re.search(r"""\[["'](ssh|scp)["'],""", path.read_text())}
+        self.assertEqual(found, self.ELSEWHERE | {"deskshell.py"})
 
 
 if __name__ == "__main__":

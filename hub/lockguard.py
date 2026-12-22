@@ -113,18 +113,14 @@ def host():
 
 def probe(run=subprocess.run, target=None):
     """Ask the box now, the lock host unless another is named. Never raises; a failure is unknown."""
-    import socket
+    from . import deskshell
 
     target = target or host()
     if not target:
         return "unknown"
-    if socket.gethostname() == target:
-        argv = ["bash", "-c", PROBE]
-    else:
-        argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2", target, PROBE]
     try:
-        done = run(argv, capture_output=True, text=True, timeout=PROBE_SECONDS)
-    except (OSError, subprocess.TimeoutExpired):
+        done = deskshell.shell(PROBE, PROBE_SECONDS, target, connect=2, run=run)
+    except deskshell.Unreachable:
         return "unknown"
     if getattr(done, "returncode", 1) == 255:
         return "unknown"

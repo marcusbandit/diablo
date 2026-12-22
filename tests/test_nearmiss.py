@@ -408,7 +408,7 @@ class TestTool(unittest.TestCase):
 
         with mock.patch("hub.deskbox.host_name", return_value="desk"), \
                 mock.patch("hub.deskbox.repo_path", return_value="Projects/diablo"), \
-                mock.patch("hub.deskbox.socket.gethostname", return_value="pi"):
+                mock.patch("hub.deskshell.socket.gethostname", return_value="pi"):
             return self.mcp.review_wake_clips(arguments, run=run), calls
 
     def test_both_brains_have_it_and_the_charter_says_when(self):

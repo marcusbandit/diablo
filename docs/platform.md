@@ -43,6 +43,11 @@ The voice side's protocols in voice/platform/base.py cover audio, mixer, windows
 OCR, accessibility, clipboard, media, lock, idle, notify and launch. Overlay, services, terminal,
 IPC and camera get theirs when their step in #882 moves them.
 
+The hub reaches the desk in one way, hub/deskshell.py: a shell line run there, or a file copied there,
+over ssh or straight through bash on a hub that is that box. `deskbox.run` builds a command in the
+checkout on it, and the lock guard its probe. Nothing else in the hub calls ssh for the desk; a test
+(tests/test_desk_calls.py) holds the list of files that reach other machines themselves.
+
 ## Adapter rules
 
 - An adapter wraps what the code already does. It calls the existing function in voice/ where
