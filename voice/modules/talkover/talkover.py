@@ -90,10 +90,10 @@ class Answer:
 
 
 class Piece:
-    """A piece of a dip: from which chunk on, how much of it is speech, and the speech itself."""
+    """A piece of a dip: from which chunk on, whether a pause came before it, how much of it is speech, and the speech itself."""
 
-    def __init__(self, begin, spoken_s, voiced):
-        self.begin, self.spoken_s, self.voiced = begin, spoken_s, voiced
+    def __init__(self, begin, paused, spoken_s, voiced):
+        self.begin, self.paused, self.spoken_s, self.voiced = begin, paused, spoken_s, voiced
 
 
 def pieces(said):
@@ -112,7 +112,7 @@ def pieces(said):
         while cuts[0] - begin >= 1.5 * size:
             cuts.insert(0, cuts[0] - size)
         for first, last in zip([begin, *cuts], cuts):
-            found.append(Piece(first, sum(speech for _, speech in said[first:last]) * STEP_S, np.concatenate([said[n][0] for n in range(first, last) if near[n]])))
+            found.append(Piece(first, first == begin, sum(speech for _, speech in said[first:last]) * STEP_S, np.concatenate([said[n][0] for n in range(first, last) if near[n]])))
     return found
 
 
@@ -308,7 +308,8 @@ class Watch:
     def _look(self, clip, heard, at, before=None):
         """Whose voice is told from the speech alone: the silence round a word makes anybody's voice less their own. Two may
         talk in one dip, a "yeah" of his and somebody's answer or the other way round, and the two together sound enough like
-        him. So the last piece has to sound like him by itself, and what counts begins after the last piece that does not."""
+        him. So the last piece has to sound like him by itself, and what counts begins at the first pause after the last piece
+        that does not: with no pause between them, where the one ends and the other begins cannot be told."""
         if self.away():
             return Answer(OTHER, None, "", at)
         score, spoken_s = self._score(heard), sum(piece.spoken_s for piece in heard)
@@ -317,6 +318,8 @@ class Watch:
             return Answer(OTHER, score, "", at)
         if len(heard) > 1:
             since = next((n for n in range(len(heard), 0, -1) if not self._like_him(heard[n - 1])), 0)
+            while since and since < len(heard) and not heard[since].paused:
+                since += 1
             if since == len(heard):
                 return Answer(None, score, "", at)
         if since:

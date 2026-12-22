@@ -223,10 +223,14 @@ class TestWatch(unittest.TestCase):
         read.clear()
         answered = look(chunks(HIM, 2 * size), chunks(THEM, size))
         self.assertEqual((answered.voice, answered.text, read), (None, "", []))
-        asked = look(chunks(THEM, size), chunks(HIM, 2 * size))
+        read.clear()
+        joined = look(chunks(THEM, size), chunks(HIM, 2 * size))
+        self.assertEqual((joined.voice, joined.text, read), (None, "", []))
+        pause = [(np.zeros(talkover.FRAME, dtype=np.float32), False)] * 8
+        asked = look(chunks(THEM, size), pause, chunks(HIM, 2 * size))
         self.assertEqual(asked.voice, talkover.HIS)
         self.assertEqual(np.count_nonzero(np.isclose(read[-1], THEM)), 0)
-        self.assertAlmostEqual(asked.since, 20.0 - 2 * size * talkover.STEP_S, places=3)
+        self.assertAlmostEqual(asked.since, 20.0 - (2 * size + 1) * talkover.STEP_S, places=3)
         self.assertAlmostEqual(asked.spoken_s, 2 * size * talkover.STEP_S, places=3)
 
     def test_his_own_line_with_a_pause_in_it_still_stops_him(self):
