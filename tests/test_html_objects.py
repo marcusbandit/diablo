@@ -60,7 +60,7 @@ class TestHtmlObjectRules(unittest.TestCase):
         self.assertIn("512 KB", tool["description"])
 
     def test_the_tool_says_what_the_app_does_with_scripts(self):
-        tool = next(t["function"] for t in agent.TOOLS if t["function"]["name"] == "emit_object")
+        tool = tools.spec("emit_object")
         self.assertIn("no script runs", tool["description"])
         self.assertNotIn("inline scripts", tool["description"])
 
