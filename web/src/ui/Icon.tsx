@@ -76,6 +76,7 @@ const PATHS: Record<string, string> = {
   table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.8h.01",
   chats: "M4 5h11v8H9l-3.5 3v-3H4zM18 9h2.5v8H19v3l-3.5-3H11v-1.5",
+  browser: "M3 5h18v14H3zM3 9.5h18M6 7.2h.01M8.5 7.2h.01M11 7.2h.01",
   connections: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
   skills: "M2 9l10-5 10 5-10 5zM6 11.5V16c1.6 1.7 3.6 2.5 6 2.5s4.4-.8 6-2.5v-4.5M22 9v6",
   artifacts: "M4 4h7v7H4zM13 13h7v7h-7zM13 7.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0zM7.5 13l3.5 7H4z",
