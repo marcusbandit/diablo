@@ -246,6 +246,12 @@ def _held(connection, refused, ahead):
     return held, about, good, good and left > (min(EARLY_S, (about.get("lasts") or EARLY_S * 5) / 5) if ahead else SOON_S)
 
 
+def turn_of(connection_id):
+    """The lock whoever renews or replaces the tokens of a connection holds."""
+    with _lock:
+        return _renewing.setdefault(connection_id, threading.Lock())
+
+
 def access(connection, deadline, transport=None, refused="", ahead=False):
     """The token to use now. It is renewed when it ends or the server refused it, and with ahead a while before that.
     A renewal never takes all the time of a call, and one that works is used when it cannot be renewed. After one that failed
@@ -258,8 +264,7 @@ def access(connection, deadline, transport=None, refused="", ahead=False):
             return held["access"]
         raise Problem("no_renew")
     part = deadline if ahead else Deadline(deadline.left() * PART)
-    with _lock:
-        turn = _renewing.setdefault(connection["id"], threading.Lock())
+    turn = turn_of(connection["id"])
     if not turn.acquire(timeout=part.left()):
         if good:
             return held["access"]

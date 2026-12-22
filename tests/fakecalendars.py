@@ -12,13 +12,14 @@ OUTLOOK_CLIENT = "11111111-2222-3333-4444-555555555555"
 
 
 class Service:
-    """`given` holds the forms its token address got, `back` the tokens handed back. A token works until it is ended."""
+    """`given` holds the forms its token address got, `back` the tokens handed back, which ends every
+    token of his with this app, as at Google."""
 
     door, client, client_secret = "", "", ""
 
     def __init__(self, mail):
         self.mail, self.codes, self.live, self.given, self.back, self.asked = mail, {}, set(), [], [], []
-        self.number, self.renews, self.lasts, self.status, self.refresh = 0, True, 3600, None, ""
+        self.number, self.renews, self.lasts, self.status, self.grants = 0, True, 3600, None, set()
         self.calendars, self.events, self.page, self.wrote = [], {}, 2, []
 
     def agrees(self, url, answer="yes"):
@@ -43,7 +44,7 @@ class Service:
             challenge = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"].encode()).digest()).rstrip(b"=").decode()
             good = asked and asked["code_challenge"] == challenge and asked["redirect_uri"] == form["redirect_uri"]
         else:
-            good = self.renews and form["refresh_token"] == self.refresh
+            good = self.renews and form["refresh_token"] in self.grants
         if not good:
             return httpx.Response(400, json={"error": "invalid_grant"})
         self.number += 1
@@ -52,8 +53,9 @@ class Service:
         return httpx.Response(200, json={**found, **self.renewed(form)})
 
     def renewed(self, form):
-        self.refresh = f"refresh-token-number-{self.number}"
-        return {"refresh_token": self.refresh}
+        self.grants.discard(form.get("refresh_token"))
+        self.grants.add(f"refresh-token-number-{self.number}")
+        return {"refresh_token": f"refresh-token-number-{self.number}"}
 
     def held(self, key):
         """(the calendar, the event) an id stands for."""
@@ -66,6 +68,8 @@ class Service:
             return self.tokens(form)
         if path.endswith("/revoke"):
             self.back.append(form["token"])
+            self.live.clear()
+            self.grants.clear()
             return httpx.Response(200)
         self.asked.append(request)
         if self.status:

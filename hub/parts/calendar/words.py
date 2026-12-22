@@ -19,6 +19,7 @@ PROBLEMS = {
     "client_outlook": "That is not an application ID.",
     "client_secret": "That is not a client secret.",
     "api_off": "The Google Calendar API is off in your Google project. Turn it on there and check again.",
+    "api_off_new": "The Google Calendar API is off in your Google project. Turn it on there and sign in again.",
     "unticked": "I was not allowed to see and change your calendars. Sign in again and tick every box.",
     "other_account": "You signed in with another account than this one.",
     "standby": "The main hub is away. Try again when it is back.",
