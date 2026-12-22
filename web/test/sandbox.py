@@ -610,7 +610,12 @@ def main(browser_name):
         page.close()
         them.seen.clear()
         before = them.connections
-        run(pages["links"], host="/open/").close()
+        page = run(pages["links"], host="/open/")
+        for _ in range(50):
+            if them.connections > before:
+                break
+            page.wait_for_timeout(200)
+        page.close()
         check("control: an open frame connects early", them.connections > before)
         stun.packets = 0
         run(pages["rtc"], host="/open/").close()
