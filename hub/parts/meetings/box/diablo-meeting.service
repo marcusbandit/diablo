@@ -1,0 +1,16 @@
+[Unit]
+Description=Diablo's seat in an online meeting: runs while he is in one
+Requires=diablo-meeting.socket
+After=diablo-meeting.socket
+
+[Service]
+WorkingDirectory=@FOLDER@
+ExecStart=@FOLDER@/venv/bin/python -m meeting.service
+UMask=0077
+MemoryMax=1G
+MemorySwapMax=0
+OOMPolicy=continue
+CPUQuota=200%
+TasksMax=400
+Nice=5
+TimeoutStopSec=40
