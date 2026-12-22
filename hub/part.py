@@ -11,6 +11,8 @@ used, so a declaration imports nothing heavy.
 import importlib
 from dataclasses import dataclass, field
 
+from . import models
+
 
 @dataclass(frozen=True)
 class Need:
@@ -116,6 +118,40 @@ class Loop:
 
 
 @dataclass(frozen=True)
+class Uses:
+    """Work of the part that runs on a model he can pick on the settings page (hub/brainlist.py): the two
+    settings that hold the model and the level, and what they are until he picks. `beside` is another
+    part it is shown with, when the work comes from there."""
+
+    id: str
+    label: str
+    key: str
+    effort_key: str
+    model: str = models.OPUS
+    effort: str = models.EFFORT
+    beside: str = ""
+
+
+SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
+
+
+@dataclass(frozen=True)
+class Row:
+    """A setting he can change on the settings page (hub/settingsinfo.py), in one of its groups."""
+
+    key: str
+    group: str
+    label: str
+    type: str = SWITCH
+    # (value, label) pairs of a choice.
+    options: tuple = ()
+    low: float = None
+    high: float = None
+    step: float = None
+    unit: str = ""
+
+
+@dataclass(frozen=True)
 class Part:
     id: str
     title: str
@@ -135,6 +171,10 @@ class Part:
     upgrade: str = ""
     routes: str = ""
     open_routes: str = ""
+    uses: tuple = ()
+    # Its rows on the settings page, and how the keys of its settings start.
+    page: tuple = ()
+    keys: tuple = ()
 
     @property
     def references(self):

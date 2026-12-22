@@ -57,15 +57,15 @@ class TwoHubs(unittest.TestCase):
     def copy(self):
         """The whole copy a standby takes, with the main hub left open."""
         self.on(self.main)
-        self.assertTrue(changes.ensure())
+        self.assertTrue(db.log_changes())
         Path(self.spare).unlink(missing_ok=True)
         db.snapshot_to(self.spare)
 
     def asked(self):
         self.on(self.spare)
-        last = changes.cursor()
+        last = db.last_change()
         self.on(self.main)
-        found = changes.delta(*last)
+        found = db.changes_since(*last)
         return found if found is None else json.loads(json.dumps(found))
 
     def pull(self):
@@ -73,12 +73,38 @@ class TwoHubs(unittest.TestCase):
         self.assertIsNotNone(found)
         if found["lines"]:
             self.on(self.spare)
-            changes.apply(found)
+            db.take_changes(found)
             self.on(self.main)
         return found
 
 
 class TestDelta(TwoHubs):
+    def test_a_main_hub_from_before_the_links_leaves_none_that_miss_a_line(self):
+        db.add_message("voice", "user", "one", {"threads": ["t1"]})
+        self.copy()
+        db.add_message("voice", "user", "two", {"threads": ["t1"]})
+        found = self.asked()
+        del found["tables"]["message_threads"], found["counts"]["message_threads"], found["counts"]["message_threads_from"]
+        found["lines"] = [line for line in found["lines"] if line[1] != "message_threads"]
+        self.on(self.spare)
+        db.take_changes(found)
+        self.assertEqual(db.thread_counts()["t1"]["count"], 2)
+        while db.link_messages():
+            pass
+        self.assertEqual(db.thread_counts()["t1"]["count"], 2)
+
+    def test_a_usage_report_reads_the_calls_a_pull_changed(self):
+        for n in range(3):
+            db.add_usage(86400 * 30.5 + n, "groq", "m", "tokens", 1, 2, 3, 0.5, "desk", True)
+        self.copy()
+        db._conn.execute("UPDATE usage_calls SET cost = 2 WHERE id = 2")
+        db._conn.commit()
+        found = self.asked()
+        self.on(self.spare)
+        self.assertEqual(db.usage_totals(0)["groq"]["cost"], 1.5)
+        db.take_changes(found)
+        self.assertEqual(db.usage_totals(0)["groq"]["cost"], 3.0)
+
     def scribble(self, rng, n):
         """One write of the kinds the hub does, through its own functions."""
         ids = [row["id"] for row in db._conn.execute("SELECT id FROM messages")] or [0]
@@ -179,7 +205,7 @@ class TestDelta(TwoHubs):
         self.on(self.spare)
         db.set_setting("local", "1")
         with self.assertRaises(changes.Apart):
-            changes.apply(found)
+            db.take_changes(found)
         self.assertIsNone(db.get_setting("other"))
 
     def test_a_main_hub_back_from_a_backup_means_a_whole_copy(self):
@@ -208,8 +234,8 @@ class TestDelta(TwoHubs):
 
     def test_a_table_without_a_key_is_never_half_mirrored(self):
         db._conn.execute("CREATE TABLE loose (what TEXT)")
-        self.assertFalse(changes.ensure())
-        self.assertIsNone(changes.delta(1, 1))
+        self.assertFalse(db.log_changes())
+        self.assertIsNone(db.changes_since(1, 1))
         self.assertNotIn("changes-", standby.etag())
 
     def test_an_older_main_hub_feeds_a_newer_standby(self):
@@ -231,7 +257,7 @@ class TestDelta(TwoHubs):
         found = self.asked()
         self.on(self.spare)
         with self.assertRaises(changes.Apart):
-            changes.apply(found)
+            db.take_changes(found)
         self.assertEqual(db.get_facts(), [])
 
     def test_rows_that_do_not_add_up_write_nothing(self):
@@ -241,7 +267,7 @@ class TestDelta(TwoHubs):
         found["counts"]["facts"] = 3
         self.on(self.spare)
         with self.assertRaises(changes.Apart):
-            changes.apply(found)
+            db.take_changes(found)
         self.assertIsNone(db.get_setting("other"))
         db.delete_message(db.add_message("voice", "user", "triggers are back", None))
         self.assertEqual(len(history.search("triggers")["gone"]), 1)
@@ -273,25 +299,25 @@ class TestDelta(TwoHubs):
         other = sqlite3.connect(self.main, isolation_level=None)
         self.addCleanup(other.close)
         other.execute("BEGIN IMMEDIATE")
-        waiting = threading.Thread(target=changes.ensure)
+        waiting = threading.Thread(target=db.log_changes)
         waiting.start()
         waiting.join(0.2)
         self.assertTrue(waiting.is_alive())
         other.execute("CREATE TABLE later (id TEXT PRIMARY KEY, what TEXT)")
         other.execute("COMMIT")
         waiting.join(10)
-        self.assertTrue(changes.ensure())
-        before = changes.cursor()
+        self.assertTrue(db.log_changes())
+        before = db.last_change()
         other.execute("INSERT INTO later VALUES ('a', 'seen')")
-        self.assertEqual(len(changes.delta(*before)["lines"]), 1)
+        self.assertEqual(len(db.changes_since(*before)["lines"]), 1)
 
     def test_a_write_while_the_delta_is_read_waits_for_the_next_one(self):
         self.copy()
         db.set_setting("first", "1")
         self.on(self.spare)
-        last = changes.cursor()
+        last = db.last_change()
         self.on(self.main)
-        self.assertTrue(changes.ensure())
+        self.assertTrue(db.log_changes())
         tables = changes._tables
 
         def meanwhile(conn):
@@ -299,10 +325,10 @@ class TestDelta(TwoHubs):
             db.add_fact("likes tea", [])
             return tables(conn)
         with mock.patch.object(changes, "_tables", side_effect=meanwhile):
-            found = changes.delta(*last)
+            found = db.changes_since(*last)
         self.assertEqual(len(found["lines"]), 1)
         self.on(self.spare)
-        changes.apply(json.loads(json.dumps(found)))
+        db.take_changes(json.loads(json.dumps(found)))
         self.assertEqual((db.get_setting("first"), db.get_setting("second")), ("1", None))
         self.on(self.main)
         self.pull()
@@ -316,21 +342,21 @@ class TestDelta(TwoHubs):
         self.on(self.spare)
         write, waited = changes._write, []
 
-        def slowly(conn, delta):
+        def slowly(conn, *delta):
             taking = threading.Thread(target=db.delete_message, args=(kept,))
             taking.start()
             taking.join(0.2)
             waited.append((taking, taking.is_alive()))
-            write(conn, delta)
+            write(conn, *delta)
         with mock.patch.object(changes, "_write", side_effect=slowly):
-            changes.apply(found)
+            db.take_changes(found)
         waited[0][0].join(10)
         self.assertTrue(waited[0][1])
         self.assertEqual(len(history.search("parrot")["gone"]), 1)
 
     def test_a_hub_no_standby_asks_keeps_no_log(self):
         db.set_setting("state", "1")
-        self.assertIsNone(changes.cursor())
+        self.assertIsNone(db.last_change())
 
 
 class TestPull(TwoHubs):

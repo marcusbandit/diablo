@@ -1,5 +1,6 @@
 import logging
 import re
+import threading
 
 from . import db, fishaudio, fleet, localenv, models, parts
 
@@ -59,7 +60,16 @@ DEFAULTS = {
     "brain.claude.effort": "medium",
     "brain.fallback": "api",
     "brain.fallback.gemini": "openrouter|google/gemini-3.8-flash",
+    "brain.api.provider": "",
+    "brain.api.effort": "low",
+    "route.max_tier": "chat",
+    "brain.scheduled": "",
     "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
+    "provider.openai.base_url": "https://api.openai.com/v1",
+    "provider.gemini.base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "provider.groq.base_url": "https://api.groq.com/openai/v1",
+    "provider.mistral.base_url": "https://api.mistral.ai/v1",
+    "provider.ollama.base_url": "http://127.0.0.1:11434/v1",
     "restart.allowed": "on",
     "restart.min_interval_s": "300",
     "t3.environments": ",".join(fleet.t3_hosts()),
@@ -235,6 +245,11 @@ def get(key):
     return models.setting(key, value)
 
 
+def stored():
+    """The settings somebody set, as they are read."""
+    return [{"key": row["key"], "value": models.setting(row["key"], row["value"])} for row in db.get_all_settings()]
+
+
 def peek(key):
     """get(), or nothing while no database is open."""
     try:
@@ -250,8 +265,7 @@ def lock_host():
 
 def get_all():
     merged = dict(DEFAULTS)
-    for row in db.get_all_settings():
-        merged[row["key"]] = models.setting(row["key"], row["value"])
+    merged.update((row["key"], row["value"]) for row in stored())
     return merged
 
 
@@ -273,18 +287,23 @@ def keys_for(key):
     return keys
 
 
+# Held while an address and the key that goes to it change together (here and in hub/keys.py).
+KEYS_LOCK = threading.RLock()
+
+
 def moved_by_device(key, value):
     """A paired device points an address somewhere else: the keys that went to the old one are dropped, so none is
     ever sent to an address the device picked. Answers the keys dropped."""
-    keys = keys_for(key)
-    before = get(key)
-    set_setting(key, value)
-    if not keys or str(get(key)).strip().rstrip("/") == str(before).strip().rstrip("/"):
-        return []
-    dropped = [name for name in keys if get(name)]
-    for name in dropped:
-        db.set_setting(name, "")
-    return dropped
+    with KEYS_LOCK:
+        keys = keys_for(key)
+        before = get(key)
+        set_setting(key, value)
+        if not keys or str(get(key)).strip().rstrip("/") == str(before).strip().rstrip("/"):
+            return []
+        dropped = [name for name in keys if get(name)]
+        for name in dropped:
+            db.set_setting(name, "")
+        return dropped
 
 
 def machine_only(key):

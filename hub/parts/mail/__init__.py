@@ -1,4 +1,4 @@
-from ...part import Loop, Part, check, program
+from ...part import Loop, Part, Row, Uses, check, program
 from .tools import TOOLS
 
 
@@ -20,6 +20,16 @@ PART = Part(
     tools=TOOLS,
     packs=("mail",),
     loops=(Loop("mailbox"), Loop("mail news")),
+    uses=(
+        Uses("mail.people", "Mail from people", "mail.model.priority", "mail.effort.priority"),
+        Uses("mail.machines", "Automated mail", "mail.model.default", "mail.effort.default"),
+        Uses("mail.replies", "Mail replies", "mail.model.reply", "mail.effort.reply"),
+    ),
     switch="DIABLO_MAIL",
     doc="docs/mail.md",
+    page=(
+        Row("mail.announce", "speaks", "Tells you about important mail"),
+        Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
+    ),
+    keys=("mail",),
 )

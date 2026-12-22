@@ -69,6 +69,7 @@ saying which component it belongs to and what it lacks.
 | taste | His taste | nothing | panel taste and its tools |
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
+| attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
 ## In the app
 
@@ -130,6 +131,10 @@ reference, `".file:name"` in the same folder:
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
   hub it imports from the core, such as hub/deliver.py to reach the owner.
+- `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
+  the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
+- `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
+  start, so the page knows whose they are (hub/settingsinfo.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

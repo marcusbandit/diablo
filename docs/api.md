@@ -379,10 +379,14 @@ and answering again are new turns that say what they replace:
   withdrawn, and each of those gets `meta.superseded_by` set to the new message's id. 404 when the
   id is not his message in that section.
 - `"regenerates": <id>` answers the question behind that reply again. No new user message is
-  stored; the question is the newest user message in the section before the reply, read on the
-  hub, and `user_id` in the answer is its id. The new reply carries `meta.regenerates`, the old one
+  stored; the question is the line the reply was sent for (`meta.question`, or his line with the
+  same client id), else the newest user message in the section before the reply, read on the hub,
+  and `user_id` in the answer is its id. The new reply carries `meta.regenerates`, the old one
   `meta.superseded_by`, and the brain is told its earlier answer was discarded. A failed turn
   leaves both as they were. 404 when the id is not a reply in that section.
+
+A reply that never came is stored too: `meta.stopped` when he stopped it, `meta.failed` when the
+turn went wrong. The web app shows either with Retry, which is `regenerates`.
 
 A reply points at one earlier line, the way a chat app quotes one (hub/replies.py, #329):
 
@@ -490,6 +494,12 @@ knows where his answer lands.
 `persona` (`diablo` or `milim`) only what that one is doing there, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
+A typed reply he stopped keeps the words it had, with `stopped` in its meta.
+`GET /v1/turns` answers `{"turns": [{turn, section, source, client_id, message, persona, since, state, n,
+steps: [{step, tool}], notes: [{after, text}], text}], "now"}`, the chat turns running now, oldest first.
+`message` is the id of his line, `text` what a typed reply says so far and `notes` what he wrote on the
+way to more work, each `after` that many steps. A stored reply has the same `notes` in its meta.
+`GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
 default 15); a client that wants to notice a silent hub quickly asks for a short one.
 
@@ -856,6 +866,59 @@ Pages, documents, drawings, charts, tables and code Diablo made and the owner ke
 
 An unknown id or version is a 404.
 
+## Interfaces and models
+
+An interface is the way to a model: `claude` (Claude Code on the hub's box, the default), `default` (the
+provider in `llm_base_url`, `llm_api_key` and `llm_model`), or a provider kept under `provider.<id>.*`:
+`openrouter`, `openai`, `gemini`, `groq`, `mistral`, `ollama`, and any other with a stored `base_url`.
+hub/brainlist.py, served by hub/brainroutes.py.
+
+- `GET /v1/brain` answers `{backend, interface, model, name, effort, router, describe}`. With `router` true (Auto)
+  the hub picks the model for each message, and `model` is what it uses with Auto off.
+- `PUT /v1/brain {"interface"?, "model"?, "effort"?, "auto"?}` stores a pick and answers the same as the GET. It
+  counts from the next message. Picking a Claude Code model turns Auto off, so that model answers every line;
+  `"auto": true` turns it back on. A provider's model has to give one real reply first: 502 and nothing changes when
+  it does not. 409 for an interface with no key, and for a level alone while Auto picks it; 400 for a level the
+  model does not take. `backend` (`claude` or `api`) still works in place of `interface`, and `api` is then stored
+  without a trial. Clients get a `brain` event.
+- `GET /v1/brain/models/{interface}` answers `{interface, models: [{id, name, levels, default_level, more}]}`.
+  Claude Code tells its own list; a provider's comes from its `/models`, without what cannot chat or use tools.
+  `levels` is empty for a model that takes none, and `more` marks the older ones. Lists are kept for an hour,
+  `?refresh=true` reads one again. 400 for a refused key, 409 without one, 502 for a provider that does not answer.
+- `GET /v1/brain/choices` is the GET above with `interfaces`, `parts` and `fallbacks`. No provider is asked. An
+  interface has `ready` and, when it is not, `problem`: `not_installed`, `signed_out`, `no_key` or `no_address`. `key`
+  and `address_key` name the settings to write; `key_set` says whether there is a key, which is never sent.
+- `PUT /v1/brain/parts/{id} {"model", "effort"?}` gives one part its own Claude Code model: the router's tiers and
+  spoken lines (group `auto`), and mail, scheduled tasks and the rest (group `work`). An empty body puts the default
+  back. A part with `can_follow` and no `model` runs on whatever answers the chat.
+- `PUT /v1/brain/fallbacks/{failed|signed_out} {"interface", "model"}` says who answers when a Claude turn fails, and
+  while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody. With no key for the
+  sign-in one, `signed_out` is the same as `failed`.
+
+The api brain thinks as hard as `brain.api.effort` says, `low` unless changed. A model that refuses a reasoning
+level is asked again without one.
+
+## Settings and keys
+
+- `GET /v1/settings-info` answers `{groups: [{id, label}], settings}`, the settings worth a place on a settings page
+  (hub/settingsinfo.py), in order: `{key, group, label, type, default, value, options, secret, part, on}`. `type` is
+  `switch` (a boolean here), `choice` (`options: [{value, label, ready}]`, `ready` false when its key is missing),
+  `number` (with `low`, `high`, `step`, `unit`), `times` (`23:00-09:00`) or `text`. `on` is false while its part is
+  off. `?all=true` adds every other setting the hub has a default for, with no label or group; a key has `secret`
+  true and `set` in place of `value`.
+- `PUT /v1/settings-info/{key} {"value"}` stores one of those rows and answers it. 400 for a value it does not take.
+  `PUT /v1/settings/{key}` still stores any setting unchecked.
+- `GET /v1/keys` answers `{keys: [{id, name, group, key, set, keyless, page, address, can_move, can_remove}]}`
+  (hub/keys.py): every provider (group `models`), the voices and speech to text (`voice`), and the keys that only
+  read what was spent (`usage`). `page` is where a key is made. No answer ever holds a key.
+- `PUT /v1/keys/{id} {"key"?, "address"?, "new"?}` tries the key on its service and stores it only when the service takes it.
+  400 when it is refused, 502 when the service does not answer, 409 when the address moved meanwhile or another
+  provider has it, and nothing is stored in any of those. A new address drops the old key first. A new `id` with an
+  `address` adds an OpenAI-compatible server; with `new` true it only adds, and an `id` in use is a
+  409. `cartesia` is the OpenAI voice while `tts_provider` says so.
+- `DELETE /v1/keys/{id}` forgets a key, and with it a server added that way. 409 for the one that answers him now, and
+  for a server that stands in when Claude cannot answer.
+
 ## Scheduled work
 
 Messages he writes ahead and tasks Diablo runs on a cadence. The reminder service (reminders/README.md) keeps every
@@ -888,7 +951,8 @@ message, reply}`, times in Unix seconds, `reply` cut to one line and `message` t
 - `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one.
   `due` is a local wall time (`2026-12-24T09:00`), a clock time (`09:00`) or `+20m`; a cron or manual one needs none.
   `lands` is `room`, the default, or `history`, which keeps the answer on the run alone. `notify` rings the phone when a
-  run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the hub.
+  run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the
+  model of the `scheduled` part (Interfaces and models), then the hub.
 - `PATCH /v1/schedules/{id}` changes any of those but the kind. An empty `model`, `effort` or `name` clears it. A clock
   time alone keeps the day a weekly one runs on.
 - `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
@@ -1391,6 +1455,13 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `task`: a task card was created or changed. `{"kind": "task", "change", "task"}`, where `change`
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client
   can patch its list without a fetch. Fetch the list again after a reconnect.
+- `turn_text`: words of a typed reply, only on a stream opened with `?text=1`. `{"kind": "turn_text",
+  "section", "turn", "n", "at", "add"}`: keep the first `at` characters (UTF-16 units, as JavaScript
+  counts) of that turn's text and put `add` after them. With `note` and `after` too, the text so far was
+  said on the way to more work: move it between the steps. `turn` events carry the same `turn`, plus
+  `client_id` and `persona`, and `n` counts both kinds from 1. When a number is missing, or after a
+  reconnect, read `GET /v1/turns` and go on from its `n`. The stored message replaces the text. Nothing
+  is sent while streamer mode is on, and a spoken turn has none (hub/liveturns.py).
 - `busy`: every turn the hub runs right now, whatever started it (chat, the ears, Telegram, a T3
   or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, persona, since,
   words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.

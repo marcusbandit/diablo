@@ -1,11 +1,19 @@
-import type { BrainInfo, Section } from "@diablo/hub";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { BrainInfo, Message, Section } from "@diablo/hub";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import restingFace from "../../../assets/faces/resting/1.png";
 import { BlockContext, Blocks, type BlockCtx } from "../blocks";
+import { stopReading } from "../lib/aloud";
+import { loadDraft, saveDraft, type Target } from "../lib/draft";
 import { errorText, useHub } from "../lib/hub";
-import { newClientId, shown } from "../lib/messages";
-import { readDraft, writeDraft } from "../lib/theme";
+import { mergeMessages, newClientId } from "../lib/messages";
+import type { Outgoing } from "../lib/outbox";
 import { useToast } from "../lib/toast";
+import { arrange, standing, type Picks } from "../lib/versions";
+import { Icon } from "../ui/Icon";
+import type { OnMessage } from "./chat/Actions";
+import { Intake } from "./attach/Intake";
+import { filesIn } from "./attach/Sent";
+import { emptyTray, useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
 import { PendingRow } from "./chat/PendingRow";
 import { Rows } from "./chat/Rows";
@@ -14,53 +22,111 @@ import { SpokenRow } from "./chat/SpokenRow";
 import { SOURCE, useConversation } from "./chat/useConversation";
 import { usePanel } from "./chat/usePanel";
 import { useStream } from "./chat/useStream";
+import { WORDS } from "./chat/words";
 import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
-import type { Turn } from "./turns";
+import { runningIn, type Turn } from "./turns";
+
+const editTray = (room: string, message: Message) => `${room}/${message.id}`;
 
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
 export function SectionView({
   section,
-  turn,
+  turns,
   sections,
   go,
   brain,
+  canAttach,
   onOpenApprovals,
 }: {
   section: Section;
-  turn: Turn | undefined;
+  turns: Turn[];
   sections: Section[];
   go: (sectionId: string) => void;
   brain?: BrainInfo | null;
+  canAttach: boolean;
   onOpenApprovals?: () => void;
 }) {
   const { hub } = useHub();
   const toast = useToast();
   const id = section.id;
   const chat = useConversation(id);
-  const { messages, loaded, more, older, asks, waiting, saying, loadOlder, refresh, drop } = chat;
+  const turn = runningIn(turns, id);
+  const { messages, old, loaded, more, older, asks, again, waiting, saying, answered, loadOlder, refresh, retry, drop } = chat;
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
-  const [draft, setDraft] = useState(() => readDraft(id));
+  const [saved] = useState(() => loadDraft(id));
+  const [draft, setDraft] = useState(saved.text);
   const [focusKey, setFocusKey] = useState(0);
-  const { stream, inner, onScroll, follow, hold } = useStream([messages, chat.pending, chat.spoken, turn, loaded], () => loadOlder(hold));
+  const [target, setTarget] = useState<Target | null>(saved.target);
+  const [picks, setPicks] = useState<Picks>({});
+  const kept = useRef(saved.aside);
+  const edited = target?.kind === "edit" ? target.message : null;
+  const files = useAttachments(edited ? editTray(id, edited) : id, edited ? filesIn(edited.meta).length : 0);
+  const clearFiles = files.clear;
+  const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turns, loaded, again], () => loadOlder(hold));
 
   useEffect(() => {
-    writeDraft(id, draft);
-  }, [id, draft]);
+    saveDraft(id, { text: draft, target, aside: kept.current });
+  }, [id, draft, target]);
+
+  useEffect(() => () => stopReading(), []);
 
   const sendLine = chat.send;
   const send = useCallback(
-    (text: string, clientId?: string, attachments?: string[]) => {
+    (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
+      if (!line.text.trim()) return;
+      setPicks({});
       follow();
-      return sendLine(text, clientId, attachments);
+      sendLine(line);
     },
     [follow, sendLine],
   );
 
+  const write = useCallback((text: string) => {
+    setDraft(text);
+    setFocusKey((k) => k + 1);
+  }, []);
+
+  /** Leaves the edit or the quote. What he had written before the edit comes back. */
+  const clearTarget = useCallback(() => {
+    if (target?.kind === "edit") {
+      clearFiles();
+      write(kept.current);
+    }
+    setTarget(null);
+  }, [target, write, clearFiles]);
+
+  const latest = useRef({ draft, target });
+  latest.current = { draft, target };
+  const on = useMemo<OnMessage>(
+    () => ({
+      edit: (message: Message) => {
+        const before = latest.current.target;
+        if (before?.kind !== "edit") kept.current = latest.current.draft;
+        else if (before.message.id !== message.id) emptyTray(editTray(id, before.message));
+        setTarget({ kind: "edit", message });
+        write(message.text);
+      },
+      reply: (message: Message) => {
+        const before = latest.current.target;
+        const editing = before?.kind === "edit";
+        if (editing) emptyTray(editTray(id, before.message));
+        setTarget({ kind: "reply", message });
+        write(editing ? kept.current : latest.current.draft);
+      },
+      retry: (message: Message) => {
+        setPicks({});
+        retry(message);
+      },
+      version: (root, version) => setPicks((p) => ({ ...p, [root]: version })),
+    }),
+    [id, retry, write],
+  );
+
   const stop = useCallback(() => {
     hub.stopTurn(id).then(
-      (stopped) => !stopped && toast("Nothing was running here"),
+      (stopped) => !stopped && toast(WORDS.nothingRunning),
       (e) => toast(errorText(e), "fail"),
     );
   }, [hub, id, toast]);
@@ -81,11 +147,8 @@ export function SectionView({
         }
       },
       say: (text, now) => {
-        if (now) send(text);
-        else {
-          setDraft(text);
-          setFocusKey((k) => k + 1);
-        }
+        if (now) send({ text });
+        else write(text);
       },
       open: (moduleId) => {
         const target = sections.find((s) => s.panels?.includes(moduleId) && s.id !== id) ?? sections.find((s) => s.panels?.includes(moduleId));
@@ -103,51 +166,79 @@ export function SectionView({
         }
       },
     }),
-    [hub, id, toast, send, sections, go, refresh, follow, putPanel],
+    [hub, id, toast, send, write, sections, go, refresh, follow, putPanel],
   );
 
-  const visible = shown(messages);
+  // What a line on its way replaces is out of sight from the moment he sends it.
+  const visible = useMemo(() => {
+    const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
+    return standing(messages, leaving).filter((m) => m.id !== again);
+  }, [messages, waiting, again]);
+  // A finished reply gives way to the stored one the moment that is on the page.
+  const live = turns.filter((t) => t.section === id && !(t.clientId && answered.has(t.clientId)) && !(t.reply && messages.some((m) => m.id === t.reply)));
+  const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
+  const rows = useMemo(() => arrange(visible, old.length ? mergeMessages(old, messages) : messages, picks), [visible, old, messages, picks]);
 
   return (
     <BlockContext.Provider value={ctx}>
       <div className={`sectionview ${hasPanel ? "has-panel" : ""} ${hasPanel && showPanel ? "panel-open" : ""}`} style={{ "--section": section.accent } as React.CSSProperties}>
-        <SectionHead section={section} turn={turn} onStop={stop} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
+        <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
           <div className="chatcol">
+            {canAttach ? <Intake onFiles={files.add} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="stream" ref={stream} onScroll={onScroll}>
               <div className="streaminner" ref={inner}>
                 {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
                 {older ? <div className="streamstart">Reading older messages</div> : null}
-                <Rows messages={visible} />
+                <Rows rows={rows} busy={busy} on={on} />
                 {waiting.map((p) => (
-                  <PendingRow key={p.clientId} line={p} onRetry={() => send(p.text, p.clientId, p.attachments)} onDrop={() => drop(p.clientId)} />
+                  <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
                 ))}
                 {saying.map((s) => (
                   <SpokenRow key={s.clientId} line={s} />
                 ))}
-                {turn ? <Working turn={turn} onStop={stop} /> : null}
-                {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
+                {live.map((t) => (
+                  <Working key={t.id} turn={t} />
+                ))}
+                {loaded && !visible.length && !waiting.length && !saying.length && !live.length ? (
                   <div className="emptystate">
                     <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
                     <h2>How may I help, sir?</h2>
                   </div>
                 ) : null}
               </div>
+              {away ? (
+                <button type="button" className="tolatest" onClick={toBottom} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
+                  <Icon name="down" size={18} />
+                </button>
+              ) : null}
             </div>
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={(text, attachments) => {
-                setDraft("");
-                send(text, newClientId(), attachments);
+              onSend={(text, added) => {
+                const all = [...(edited ? filesIn(edited.meta) : []), ...added];
+                setDraft(edited ? kept.current : "");
+                setTarget(null);
+                send({
+                  text,
+                  attachments: all.length ? all.map((f) => f.id) : undefined,
+                  files: all,
+                  edits: edited?.id,
+                  replyTo: target?.kind === "reply" ? target.message.id : undefined,
+                });
               }}
-              running={!!turn}
+              running={busy}
               onStop={stop}
               placeholder={id === "diablo" ? "Talk to Diablo" : `Talk about ${section.name}`}
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}
+              files={files}
+              canAttach={canAttach}
+              target={target}
+              onClearTarget={clearTarget}
             />
           </div>
           {hasPanel ? (
