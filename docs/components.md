@@ -144,7 +144,6 @@ reference, `".file:name"` in the same folder:
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
-  hub it imports from the core, such as hub/deliver.py to reach the owner.
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
