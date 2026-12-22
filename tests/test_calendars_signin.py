@@ -73,7 +73,7 @@ class TestGoogle(SignIn):
         found = self.ask("GET")["accounts"][0]
         self.assertEqual((found["name"], found["user"], found["problem"]), ("Google", MAIL, ""))
         self.assertEqual([(each["name"], each["color"], each["shown"], each["writes"]) for each in found["calendars"]],
-                         [(MAIL, "#9fe1e7", True, True), ("Team", store.COLORS[1], True, False), ("Old", store.COLORS[2], False, True)])
+                         [(MAIL, "#9fe1e7", True, True), ("Team", store.COLORS[0], True, False), ("Old", store.COLORS[1], False, True)])
         event = agenda.between("2026-12-19", "2026-12-19")[0]
         self.assertEqual((event["title"], event["place"], event["note"], event["his"], event["others"]), ("Dentist", "Example Street 12", "Bring papers\nand & ID", True, 0))
         self.assertTrue(agenda.state()["google"])
@@ -147,7 +147,7 @@ class TestGoogle(SignIn):
     def test_signing_in_again_with_another_account_is_refused(self):
         account = self.signed()
         self.google.calendars[0] = {**self.google.calendars[0], "id": "sam@example.com"}
-        self.assertIn("another account", self.lands(self.google.agrees(self.begin(id=account["id"])["url"]), status=400))
+        self.assertIn("different account", self.lands(self.google.agrees(self.begin(id=account["id"])["url"]), status=400))
         self.assertEqual(store.accounts()[0]["user"], MAIL)
 
     def test_the_same_account_twice_stays_one(self):
@@ -159,7 +159,7 @@ class TestGoogle(SignIn):
         real = self.google.answer
         denied = httpx.Response(403, json={"error": {"code": 403, "errors": [{"reason": "insufficientPermissions"}]}})
         self.google.answer = lambda request, path, asked: denied if path[-1] == "events" else real(request, path, asked)
-        self.assertIn("tick every box", self.lands(self.google.agrees(self.begin()["url"]), status=400))
+        self.assertIn("check every box", self.lands(self.google.agrees(self.begin()["url"]), status=400))
         self.assertEqual((store.accounts(), keyring._load()), ([], {}))
         for _ in range(100):
             if len(self.google.back) == 2:
@@ -189,7 +189,7 @@ class TestGoogle(SignIn):
         account = self.signed()
         real = self.google.answer
         self.answers("events", lambda request: httpx.Response(403, json={"error": {"code": 403}}))
-        self.assertIn("tick every box", self.lands(self.google.agrees(self.begin(id=account["id"])["url"]), status=400))
+        self.assertIn("check every box", self.lands(self.google.agrees(self.begin(id=account["id"])["url"]), status=400))
         self.google.answer = real
         self.google.live.clear()
         self.assertEqual((accounts.look(account["id"]), self.titles(), self.google.back), ("", ["Dentist"], []))
@@ -236,7 +236,7 @@ class TestGoogle(SignIn):
 
         landed = self.google.agrees(self.begin(id=account["id"])["url"])
         self.google.answer = answer
-        self.assertIn("gone", self.lands(landed, status=400))
+        self.assertIn("was not found", self.lands(landed, status=400))
         self.assertEqual((store.accounts(), keyring._load()), ([], {}))
 
     def test_a_page_without_rows_is_no_empty_calendar(self):
@@ -363,7 +363,7 @@ class TestDoors(SignIn):
 
     def test_a_wrong_secret_or_a_no_leaves_nothing_behind(self):
         begun = self.begin(client=GOOGLE_CLIENT, secret="GOCSPX-another-secret-99")
-        self.assertIn("The client ID or the secret is not right.", self.lands(self.google.agrees(begun["url"]), status=400))
+        self.assertIn("The client ID or secret is not right.", self.lands(self.google.agrees(begun["url"]), status=400))
         self.assertIn("not finished", self.lands(self.google.agrees(self.begin()["url"], answer="no"), status=400))
         self.assertEqual((store.accounts(), keyring._load(), signin._open), ([], {}, {}))
 

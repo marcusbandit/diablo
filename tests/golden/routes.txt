@@ -4,6 +4,7 @@ DELETE /v1/chatapps/{app_id} leave require_token
 DELETE /v1/connections/{connection_id} remove require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
 DELETE /v1/keys/{service} remove_key require_token
+DELETE /v1/orders/{number} delete_order require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
 DELETE /v1/pins/{message_id} drop_pin require_token
 DELETE /v1/queue/{client_id} take_back require_token
@@ -28,6 +29,7 @@ GET /v1/brain/models/{interface} brain_models require_token
 GET /v1/browser browser require_token
 GET /v1/busy busy_now require_token
 GET /v1/calendars listing require_token
+GET /v1/calendars/agenda coming require_token
 GET /v1/calendars/doors doors require_token
 GET /v1/calendars/signed-in signed_in_here open
 GET /v1/camera camera_status require_token
@@ -75,6 +77,8 @@ GET /v1/messages list_messages require_token
 GET /v1/modules list_modules require_token
 GET /v1/needs list_needs require_token
 GET /v1/offline offline_snapshot require_token
+GET /v1/orders list_orders require_token
+GET /v1/orders/{number}/runs order_runs require_token
 GET /v1/pair/ask/{ask_id} pair_ask_status open
 GET /v1/pair/status pair_status require_token
 GET /v1/people/chat-images people_chat_images require_token
@@ -132,6 +136,7 @@ PATCH /v1/artifacts/{artifact_id} change require_token
 PATCH /v1/calendars/{account_id}/{calendar_id} change require_token
 PATCH /v1/connections/{connection_id} change require_token
 PATCH /v1/facts/{fact_id} edit_fact require_token
+PATCH /v1/orders/{number} change_order require_token
 PATCH /v1/schedules/{number} change_schedule his require_token
 PATCH /v1/skills/{name} switch require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
@@ -198,6 +203,10 @@ POST /v1/meals meals_log require_token
 POST /v1/meals/photo meals_photo require_token
 POST /v1/messages post_message require_token
 POST /v1/notify notify require_token
+POST /v1/orders add_order require_token
+POST /v1/orders/mcp mcp open
+POST /v1/orders/propose propose_order require_token
+POST /v1/orders/{number}/{verb} act_on_order require_token
 POST /v1/pair pair open
 POST /v1/pair/ask pair_ask open
 POST /v1/pair/code pair_code require_token

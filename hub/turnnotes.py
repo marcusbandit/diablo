@@ -31,16 +31,20 @@ class Asked:
 @dataclass(frozen=True)
 class Note:
     """One line of the bracket. order is its place among the others, and about says what it is on, for the
-    packs it calls for (hub/packs.py forced)."""
+    packs it calls for (hub/packs.py forced). brought: where its words are from when somebody else wrote them."""
 
     text: str
     order: int = 100
     about: str = ""
+    brought: str = ""
 
 
 def ahead(asked):
     """What is planned next (hub/upcoming.py)."""
-    return Note(upcoming.note(), 30) if asked.his and not asked.guest else None
+    if not asked.his or asked.guest:
+        return None
+    text, theirs = upcoming.told()
+    return Note(text, 30, brought=upcoming.THEIRS if theirs else "")
 
 
 def gather(asked):

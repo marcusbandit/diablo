@@ -1,4 +1,4 @@
-from ...part import Loop, Part, Reply, Room, Row, any_of, setting, t3
+from ...part import Field, Loop, Part, Reply, Room, Row, Trigger, any_of, setting, t3
 from .packs import PACKS
 from .settings import SETTINGS
 from .tools import TOOLS
@@ -50,5 +50,10 @@ PART = Part(
         Row("checkins.t3", "speaks", "Tells you when T3 Code needs you"),
     ),
     keys=("t3", "wake.pending"),
+    triggers=(
+        Trigger("t3.thread", "A T3 thread stops", "Work in T3 that Diablo watches is done, failed or waits on an answer.",
+                fields=(Field("state", "State", (("done", "Done"), ("failed", "Failed"), ("asking", "Needs an answer"))), Field("title", "Title")),
+                own=True, order=40),
+    ),
     replies=(Reply(".said:settled", 50), Reply(".said:opened", 70)),
 )

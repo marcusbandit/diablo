@@ -71,6 +71,7 @@ class Turn:
     folded: object = None
     unreached: str = ""
     acted: bool = False
+    brought: str = ""
 
     def __setattr__(self, name, value):
         if name == "text" and not isinstance(value, cues.Line):
@@ -1229,7 +1230,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
                 await session.close()
 
     def clean():
-        outside.end(own_guard, under)
+        outside.end(own_guard, under or conv)
         lockguard.turn_path(conv, key).unlink(missing_ok=True)
         lockguard.state_path(lockguard.guard_key(conv, key)).unlink(missing_ok=True)
         (STATE / f"mcp-{own}-{key}.json").unlink(missing_ok=True)
@@ -2067,7 +2068,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     news = await asyncio.to_thread(turnnotes.news, conv, machine, guard)
     if news.text:
         notes = list(notes or []) + [news.text]
-    brought = [each for each in (untrusted, *news.sources, *await asyncio.to_thread(outside.told_him, conv)) if each]
+    brought = [each for each in (untrusted, *news.sources, *(note.brought for note in noted), *await asyncio.to_thread(outside.told_him, conv)) if each]
     if picked is not None:
         pre["picked"] = started + picked.ms / 1000 if picked.ms else time.time()
     if picked is not None and picked.attach:

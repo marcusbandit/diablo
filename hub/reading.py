@@ -7,41 +7,56 @@ it is weighed against what he asked for, which takes a moment, and is never let 
 import ipaddress
 import os
 import re
+import subprocess
 import urllib.parse
 
 from . import plainline, sensitive
 
 FREE = set("""ls cat head tail wc stat du df ps pgrep pidof echo pwd whoami uname which type true false jq cut tr nl column diff cmp comm md5sum sha1sum sha256sum
 basename dirname realpath readlink id uptime free lsblk lscpu lsusb lspci tac seq strings sleep : cal nproc groups""".split())
+# What he may have another program for under the same name (alias cat=bat), so only options that are harmless in both.
+SHOWS = {"cat": re.compile(r"^-[AbEnstTuv]*$"),
+         "ls": re.compile(r"^(?:-\w+|--(?:all|almost-all|color(?:=\w+)?|full-time|group-directories-first|human-readable|recursive|reverse|size|sort=\w+|time-style=[\w-]+))$"),
+         "du": re.compile(r"^(?:-[a-zA-Z]+\d*|--(?:max-depth=\d+|human-readable|summarize|total|all|apparent-size|exclude=[\w.*-]+))$"),
+         "df": re.compile(r"^(?:-\w+|--(?:human-readable|total|output(?:=[\w,]+)?|type=\w+))$"),
+         "ps": re.compile(r"^(?:-\w+|--(?:sort=[\w,%+-]+|no-headers|forest|format=[\w,%=]+|(?:pid|ppid|user)(?:=[\w,]+)?))$")}
 AFTER_XARGS = {"grep", "cat", "head", "tail", "wc", "ls", "stat", "du", "basename", "dirname", "echo", "cut", "jq"}
 LOOSE = FREE | {"grep", "egrep", "fgrep", "rg", "sed", "sort"}
 QUIET_ENV = re.compile(r"^(?:(?:LANG|LC_\w+|TZ|NO_COLOR|TERM|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|HYPRLAND_INSTANCE_SIGNATURE)=[\w./:,@+-]*|COLUMNS=\d+)$", re.A)
 PASSING = re.compile(r"^/tmp/[\w-]{1,80}\.(?:txt|json|jsonl|csv|tsv|md|log|out|err|html|xml|png|jpe?g|webp|pdf|diff|patch)$")
-PART = r"(?:\\[^/|#,\n]|[^/|#,\\\n])*"
+SET = r"\[(?:\^?[\w .:;=+-]+|\[:\w+:\])\]"
+PART = rf"(?:\\[^/|#,\n]|{SET}|[^/|#,\\\n\[])*"
+SAID = rf"(?:\\(?!\1)[^\n]|{SET}|(?!\1)[^\\\n\[])*"
 STEP = (rf"(?:(?:(?:\d+|\$|/{PART}/)(?:,(?:\d+|\$|\+\d+|/{PART}/))?)?[ \t]*"
-        r"(?:[pdq=]|s([/|#,])(?:\\(?!\1)[^\n]|(?!\1)[^\\\n])*\1(?:\\(?!\1)[^\n]|(?!\1)[^\\\n])*\1[gIp\d]*)[ \t]*(?:[;\n]|$)\s*)")
+        rf"(?:[pdq=]|s([/|#,]){SAID}\1(?:\\(?!\1)[^\n]|(?!\1)[^\\\n])*\1[gIp\d]*)[ \t]*(?:[;\n]|$)\s*)")
 SED_LOOKS = re.compile(rf"^{STEP}+$")
 AWK_ACTS = re.compile(r"[>|@]|system|getline|close|ARG|SYMTAB|PROCINFO|ENVIRON|inet")
 GIT = {"status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "shortlog", "cat-file", "grep", "rev-list", "merge-base", "name-rev"}
 GIT_RUNS = ("--output", "--open-files-in-pager", "--ext-diff", "--textconv", "--filters", "--upload-pack", "--exec", "--exec-path", "--config-env")
 SHOWN = r"--(?:sort|format)=.*|--no-color|--porcelain"
-RUNS_SECTION = re.compile(r"^(?:include|includeif|alias|filter|diff|difftool|mergetool|credential|gpg|pager|man|browser|url|protocol)")
-RUNS_KEY = re.compile(r"^(?:fsmonitor|sshcommand|hookspath|pager|editor|askpass|gitproxy|uploadpack|receivepack|helper|program|external|textconv|command|driver|clean|smudge|process|vcs|update|proxy)$")
+SETS_ONLY = re.compile(r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|quotepath|compression|abbrev|untrackedcache|preloadindex)"
+                       r"|remote\..+\.(?:url|pushurl|fetch|tagopt|prune|gh-resolved)|branch\..+\.(?:remote|merge|rebase|pushremote|description|[\w-]*merge-base[\w-]*)|user\.(?:name|email)"
+                       r"|pull\.\w+|push\.\w+|fetch\.\w+|submodule\.(?:.+\.(?:url|active|branch)|active|recurse)|extensions\.(?:worktreeconfig|objectformat)|noai\.enabled)$", re.I)
+GIT_S = 5
 GIT_LISTS = {"branch": r"-[arv]+|--all|--remotes|--show-current|--merged|--no-merged|" + SHOWN, "remote": r"-v|--verbose", "tag": SHOWN}
 SYSTEMCTL = {"status", "is-active", "is-enabled", "is-failed", "list-units", "list-timers", "list-unit-files", "show", "cat"}
 CONTAINERS = {"ps", "logs", "images", "inspect", "stats", "top", "port", "version", "info"}
 HYPRCTL = {"clients", "monitors", "workspaces", "activewindow", "activeworkspace", "devices", "binds", "version", "layers", "getoption", "locked", "systeminfo"}
+GH_ABOUT = {"pr", "issue", "repo", "release", "run", "workflow", "label", "project"}
 GH = {"view", "list", "diff", "checks", "status", "item-list", "field-list"}
 CURL_FLAGS = re.compile(r"^(?:-[sSfLgikIvG46]+|--(?:silent|show-error|fail|location|globoff|include|insecure|head|verbose|compressed|get|ipv4|ipv6|http1\.1|http2))$")
-CURL_VALUED = {"-m", "--max-time", "--connect-timeout", "--retry", "-A", "--user-agent", "-H", "--header", "-X", "--request", "-w", "--write-out", "-o", "--output", "--url"}
+CURL_VALUED = {"-m", "--max-time", "--connect-timeout", "--retry", "-A", "--user-agent", "-H", "--header", "-X", "--request", "-w", "--write-out", "-o", "--output"}
 CURL_SAYS = {"-A", "--user-agent", "-H", "--header"}
+FOLDERS_MOST = 20
 NOWHERE = {"/dev/null", "/dev/stderr", "/dev/stdout"}
 ADDRESS_MOST, QUERY_MOST = 300, 200
-FETCHES = re.compile(r"(?<![\w./-])(?:curl|wget|lynx|w3m|links|https?|httpie|xh)(?=\s)")
-HUB_ITSELF = re.compile(r"^(?:https?://)?(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(?=[:/?\"']|$)", re.I)
+NAMED = r"(?:(?<![\w./-])|(?<=/bin/))"
+FETCHES = re.compile(NAMED + r"(?:curl|wget|lynx|w3m|links|https?|httpie|xh)(?=\s)")
+HUB_ITSELF = re.compile(r"^(?:https?://)?(?![^/?#\s]*@)(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(?=[:/?\"']|$)", re.I)
 URL = re.compile(r"https?://", re.I)
+BARE_URL = re.compile(r"[\w-]+(?:\.[\w-]+)*(?::\d+)?(?:[/?#]|$)", re.A)
 IN_CODE = re.compile(r"\burllib\b|\brequests\.(?:get|post)\b|\bhttpx\b|\bfetch\(", re.I)
-BRINGS = re.compile(r"(?<![\w./-])(?:gh\s+(?!auth\b|config\b|alias\b|--version)[\w-]|git\s(?:[^\n;|&]*\s)?(?:clone|submodule|remote\s+update|(?:fetch|pull)\s[^\n;|&]*(?:pull/|@))\b"
+BRINGS = re.compile(NAMED + r"(?:gh\s+(?!auth\b|config\b|alias\b|--version)[\w-]|git\s(?:[^\n;|&]*\s)?(?:clone|submodule|remote\s+update|(?:fetch|pull)\s[^\n;|&]*(?:pull/|@))\b"
                     r"|(?:npm|pnpm|yarn)\s+(?:view|info|show|search|docs)|pip3?\s+(?:index|search|download)|cargo\s+(?:search|info)|(?:paru|yay)\s+-(?:S[si]|G)|(?:dig|host|nslookup|whois|yt-dlp)\s)")
 
 
@@ -65,13 +80,18 @@ def _all_look(text, folders):
         if words[:1] == ["timeout"] and len(words) > 2 and re.fullmatch(r"\d+[smh]?", words[1]):
             words = words[2:]
         if words[:1] == ["cd"]:
-            if len(words) != 2 or words[1][:1] in ("-", "+", "") or each.loose:
+            if len(words) != 2 or words[1][:1] in ("-", "+", "") or each.loose or folders is not None and not _there(folders, words[1]):
                 return False
-            folders = folders and folders + [os.path.join(folder, words[1]) for folder in folders]
+            folders = folders and list(dict.fromkeys([*folders, *(way(os.path.join(folder, words[1])) for folder in folders for way in (os.path.normpath, os.path.realpath))]))
             continue
         if not words or not _looks(words, each, folders):
             return False
     return bool(found)
+
+
+def _there(folders, target):
+    """Whether a folder is there wherever the line may stand by now. A cd of his to one that is not can jump to another by that name."""
+    return len(folders) <= FOLDERS_MOST and all(os.path.isdir(way(os.path.join(folder, target))) for folder in folders for way in (os.path.normpath, os.path.realpath))
 
 
 def _looks(words, command, folders):
@@ -80,7 +100,8 @@ def _looks(words, command, folders):
     if command.loose and (name not in LOOSE or name == "sed" and any(SED_LOOKS.match(word) and re.search(r"[*?]", word) for word in words)):
         return False
     if name in FREE:
-        return True
+        shown = SHOWS.get(name)
+        return all(not word.startswith("-") or (shown.match(word) if shown else "pager" not in word) for word in words)
     if name == "ssh":
         return folders is not None and _ssh(words)
     if name in ("git", "gh") and (folders is None or not all(map(_his_repository, _places(folders, words if name == "git" else [])))):
@@ -108,7 +129,7 @@ def _ssh(words):
             words = words[1:]
         else:
             return False
-    return len(words) > 1 and his(words[0].rpartition("@")[2]) and not words[0].startswith("-") and _all_look(" ".join(words[1:]), None)
+    return len(words) > 1 and "\\" not in " ".join(words[1:]) and his(words[0].rpartition("@")[2]) and not words[0].startswith("-") and _all_look(" ".join(words[1:]), None)
 
 
 def _xargs(words):
@@ -204,44 +225,39 @@ def _places(folders, words):
 
 def _his_repository(place):
     """Whether git can go by the settings it finds here. Those of a folder that came from somewhere else can name a program to
-    run, also for a plain status."""
+    run, also for a plain status. A folder with a HEAD that is not called .git may be taken for a repository though it is only
+    files of one, so there it is never sure."""
     at = os.path.realpath(place)
     if (at + "/").startswith(("/tmp/", "/var/tmp/", "/dev/shm/", "/proc/")):
         return False
     while True:
         kept = os.path.join(at, ".git")
+        if os.path.lexists(os.path.join(at, "HEAD")):
+            return os.path.basename(at) == ".git" and _quiet(at)
         if os.path.isfile(kept):
             with open(kept) as pointer:
-                kept = os.path.realpath(os.path.join(at, pointer.read(4096).removeprefix("gitdir:").strip()))
-            shared = os.path.join(kept, "commondir")
-            if os.path.isfile(shared):
-                with open(shared) as pointer:
-                    return _quiet(kept) and _quiet(os.path.realpath(os.path.join(kept, pointer.read(4096).strip())))
-            return _quiet(kept)
-        if os.path.isdir(kept):
-            return _quiet(kept)
-        if os.path.exists(os.path.join(at, "HEAD")) and os.path.exists(os.path.join(at, "objects")):
-            return _quiet(at)
+                return _quiet(os.path.realpath(os.path.join(at, pointer.read(4096).removeprefix("gitdir:").strip())))
+        if os.path.lexists(kept):
+            return os.path.isfile(os.path.join(kept, "HEAD")) and _quiet(kept)
         if at == os.path.dirname(at):
             return True
         at = os.path.dirname(at)
 
 
 def _quiet(kept):
-    """Whether no setting of a repository names a program."""
-    for name in ("config", "config.worktree"):
-        path = os.path.join(kept, name)
-        if not os.path.exists(path):
+    """Whether all that a repository is set to is known to run nothing. git itself reads the settings, from the files alone."""
+    folders, shared = [kept], os.path.join(kept, "commondir")
+    if os.path.isfile(shared):
+        with open(shared) as pointer:
+            folders.append(os.path.realpath(os.path.join(kept, pointer.read(4096).strip())))
+    if any(os.path.lexists(os.path.join(folder, "hooks", "post-index-change")) for folder in folders):
+        return False
+    for path in (os.path.join(folder, name) for folder in folders for name in ("config", "config.worktree")):
+        if not os.path.lexists(path):
             continue
-        with open(path) as handle:
-            text = handle.read(200_000)
-        for line in text.lower().splitlines():
-            section = re.match(r"\s*\[\s*([\w.-]*)\s*(?:\"[^\"\\\]]*\")?\s*\](.*)", line)
-            if section is None and line.lstrip().startswith("["):
-                return False
-            key = re.match(r"\s*([\w-]*)", section[2] if section else line)[1]
-            if section and RUNS_SECTION.match(section[1]) or RUNS_KEY.match(key) or "ext::" in line:
-                return False
+        read = subprocess.run(["git", "config", "--file", path, "--no-includes", "--list", "-z"], cwd="/", stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=GIT_S)
+        if read.returncode or "ext::" in read.stdout.lower() or not all(SETS_ONLY.match(each.partition("\n")[0]) for each in read.stdout.split("\0") if each):
+            return False
     return True
 
 
@@ -277,7 +293,7 @@ def _throwaway(words):
 def _scp(words):
     """A copy from another machine of his into a file of the moment."""
     named = [word for word in words if word not in ("-q", "-p", "-C")]
-    if len(named) != 2 or named[0].startswith("-") or "://" in named[0] or ":" not in named[0].split("/")[0]:
+    if len(named) != 2 or not re.fullmatch(r"[\w@.-]+:(?!//)[\w./~-]+", named[0], re.A) or named[0].startswith("-"):
         return False
     return _passing(named[1]) and his(named[0].partition(":")[0].rpartition("@")[2])
 
@@ -309,6 +325,12 @@ def _ip(words):
     return not words or re.match(r"^(?:a|addr|address|r|route|l|link|n|neigh|rule|maddr)$", words[0]) is not None and (len(words) == 1 or words[1] in ("show", "list", "ls", "get"))
 
 
+def _hyprctl(words):
+    """Its words go to the desktop as one line, in which a ; begins another command."""
+    words = [word for word in words if word not in ("-j", "all")]
+    return bool(words) and words[0] in HYPRCTL and (len(words) == 1 or words[0] == "getoption" and len(words) == 2 and re.fullmatch(r"[\w:.-]+", words[1], re.A) is not None)
+
+
 def _date(words):
     options, others = _split(words, {"-d", "--date", "-r"})
     return all(re.match(r"^(?:-[dr].*|-[uR]|-I\w*|--date|--date=.*|--utc|--iso-8601(?:=\w+)?)$", word, re.S) for word, _ in options) and all(word.startswith("+") for word in others)
@@ -325,8 +347,6 @@ def _web(words):
                     or word in CURL_SAYS and (value.startswith("@") or sensitive.problem(value)) or word in ("-w", "--write-out") and (value.startswith("@") or "output{" in value):
                 return False
             told += len(value) if word in CURL_SAYS else 0
-            if word == "--url":
-                addresses.append(value)
             at += 2
             continue
         if word.startswith("-") and not CURL_FLAGS.match(word):
@@ -353,9 +373,9 @@ def _gh(words):
         return False
     if words[0] == "api":
         return "graphql" not in " ".join(words[1:]) and "://" not in " ".join(words[1:]) and all(not word.startswith("-") or word in ("--paginate", "--jq", "-q", "--slurp") for word in words[1:])
-    if any("://" in word and not word.startswith("https://github.com/") or re.match(r"^(?:-R|--repo=)?[\w-]+\.[\w.-]+/[^/]+/[^/]+$", word) for word in words):
+    if any(not word.startswith("https://github.com/") and (word.count("/") > 1 or "://" in word or re.match(r"[^\s/]*@", word) or word.startswith("-R=")) for word in words):
         return False
-    return not {"--web", "-w"} & set(words) and (words[0] == "search" or words[1] in GH) and not words[1].startswith("-")
+    return not {"--web", "-w"} & set(words) and (words[0] == "search" or words[0] in GH_ABOUT and words[1] in GH) and not words[1].startswith("-")
 
 
 GREP = _only(r"-[A-PR-Za-z]*\d*|--(?:include|exclude|exclude-dir|color|colour|count|line-number|ignore-case|recursive|only-matching|files-with-matches|files-without-match|after-context"
@@ -381,7 +401,7 @@ OWN = {
     "systemctl": _verb(SYSTEMCTL, r"--(?:user|system|no-pager|full|all|plain|no-legend|failed|quiet)|-[laq]+",
                        r"-[laqrn]+\d*|-[pto]|--(?:user|no-pager|full|all|plain|no-legend|failed|quiet|value)|--(?:property|type|state|lines|output)=.*"),
     "docker": _verb(CONTAINERS, after=r"-[aqsfnl]+\d*|--(?:all|quiet|no-trunc|no-stream|follow|timestamps|size)|--(?:format|filter|tail|since|until)(?:=.*)?"),
-    "hyprctl": _verb(HYPRCTL, "-j", "-j|all"), "tailscale": _verb({"status", "ip", "version", "netcheck", "whois"}, after=r"--json|--peers(?:=.*)?|--active|-4|-6"),
+    "hyprctl": _hyprctl, "tailscale": _verb({"status", "ip", "version", "netcheck", "whois"}, after=r"--json|--peers(?:=.*)?|--active|-4|-6"),
     "playerctl": _verb({"status", "metadata"}, "-a", "--format=.*|-f|-a"), "pactl": _verb({"list", "info", "get-default-sink", "get-default-source", "get-sink-volume", "get-sink-mute"}),
     "pacman": lambda words: bool(words) and re.match(r"^-(?:Q[a-z]*|S[si]+|F[lxq]*)$", words[0]) and not any(word.startswith("-") for word in words[1:]),
     "command": lambda words: words[:1] in (["-v"], ["-V"]),
@@ -394,12 +414,24 @@ def address(url):
     """Whether opening this address tells the other side no more than which page is wanted. A long one or a key in it could
     carry away what the turn has read."""
     text = str(url or "")
-    if "://" in text and not URL.match(text):
+    if not URL.match(text) and not BARE_URL.match(text) or "\\" in text:
         return False
     parts = urllib.parse.urlsplit(text if "//" in text else f"//{text}")
     told = len(parts.query) + len(parts.fragment)
     return told <= QUERY_MOST and told + len(parts.path) <= ADDRESS_MOST and len(parts.hostname or "") <= 100 and not (parts.username or parts.password) \
         and not sensitive.problem(urllib.parse.unquote(text))
+
+
+# What a page may hold and still reach nobody: these tags, with no address in them.
+REACHES_OUT = re.compile(r"//|\\|&(?!(?:amp|lt|gt|quot|nbsp|middot|times|deg|hellip|euro|pound|copy);|\s)|<\s*/?(?!(?:html|head|body|style|title|div|span|p|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption"
+                         r"|b|i|em|strong|small|mark|s|u|sub|sup|br|hr|pre|code|kbd|section|article|header|footer|main|figure|figcaption|time|blockquote|svg|g|path|circle|ellipse|rect|line|polyline|polygon|text|tspan|defs"
+                         r"|lineargradient|radialgradient|stop)[\s/>])[a-z!?]|\b(?:src|srcset|href|poster|background|action|formaction|data|ping|content|http-equiv)\s*=|\bon[a-z]+\s*=|script:|https?:|ftp:|wss?:"
+                         r"|@import|url|image-set|image\(|cross-fade|\bsrc\(", re.I)
+
+
+def reaches_out(html):
+    """Whether a page has a script or an address in it, by which it could send away what the turn has read."""
+    return REACHES_OUT.search(str(html or "")) is not None
 
 
 def brings(command):

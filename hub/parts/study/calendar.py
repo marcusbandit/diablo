@@ -13,7 +13,7 @@ import datetime
 import re
 import time
 
-from ... import owner
+from ... import owner, upcoming
 from . import calendarpage, studyplan
 from . import store
 from .studyplan import PlanError, flat
@@ -26,6 +26,7 @@ CACHES = ()
 KINDS = {"exam": "Exam", "deadline": "Deadline", "event": "Event"}
 MAX_BATCH = 80
 SOON = 12
+NEAR_DAYS = 7
 
 VARIANT = {"type": "string", "description": "the what-if to use, by name; left out, the real plan"}
 PLACE = "a season and a year, like \"autumn 2030\", \"spring 2031\", \"January 2031\" or \"June 2031\""
@@ -430,10 +431,17 @@ def shown_plan(row):
             "loose": draw(loose), "owed": draw(owed), "optional": draw(optional)}
 
 
+def beside():
+    """What his own calendars have in the days ahead, as entries: a number below zero for an id, and where each is from."""
+    found = [entry for entry in upcoming.dated(today(), today() + datetime.timedelta(days=NEAR_DAYS - 1)) if entry.get("source")]
+    return [{"id": -at, "ref": "", **{name: entry.get(name) or "" for name in ("kind", "title", "day", "until", "at", "note", "source")}, "unconfirmed": bool(entry.get("unconfirmed"))}
+            for at, entry in enumerate(found, 1)]
+
+
 def block():
+    own = [{name: e[name] for name in ("id", "kind", "title", "day", "until", "at", "ref", "note", "unconfirmed")} for e in store.calendar_entries()]
     return {"kind": "calendar", "title": TITLE, "today": today().isoformat(), "kinds": KINDS,
-            "entries": [{name: e[name] for name in ("id", "kind", "title", "day", "until", "at", "ref", "note", "unconfirmed")}
-                        for e in store.calendar_entries()],
+            "entries": sorted(own + beside(), key=lambda entry: (entry["day"], entry["at"])),
             "study": {"plans": [shown_plan(row) for row in studyplan.every()]}}
 
 
@@ -451,10 +459,10 @@ def panel(section):
     """The calendar block for app/, then plain lists of the real plan for a client that cannot draw it."""
     whole = block()
     blocks = [whole]
-    soon = store.calendar_entries(whole["today"])[:SOON]
+    soon = calendarpage.coming(whole, SOON)
     if soon:
         blocks.append({"kind": "list", "title": "Coming up", "icon": "calendar", "items": [
-            {"title": e["title"], "detail": KINDS.get(e["kind"], e["kind"]), "trailing": f"{e['day']} {e['at']}".strip()} for e in soon]})
+            {"title": e["title"], "detail": e.get("source") or KINDS.get(e["kind"], e["kind"]), "trailing": f"{e['day']} {e['at']}".strip()} for e in soon]})
     for plan in whole["study"]["plans"]:
         if plan["real"]:
             rows = [(term["name"], term["courses"]) for term in plan["terms"]] + [("Still to place", plan["owed"])]

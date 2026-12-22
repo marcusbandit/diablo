@@ -1,11 +1,13 @@
 import type { CameraStatus } from "./camera";
 import type { SaidHistory, SaidStanding } from "./practice";
+import type { NewOrder, Order, OrderList } from "./orders";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { ChatApp, ChatCode, ChatStep } from "./chats";
+import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { OwnBrowser } from "./browser";
+import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
@@ -170,6 +172,26 @@ export class Hub {
 
   async scheduleRun(id: string): Promise<WholeRun> {
     return (await this.request<{ run: WholeRun }>("GET", `/v1/schedules/runs/${encodeURIComponent(id)}`)).run;
+  }
+
+  orders(): Promise<OrderList> {
+    return this.request("GET", "/v1/orders");
+  }
+
+  addOrder(made: NewOrder): Promise<{ order: Order }> {
+    return this.request("POST", "/v1/orders", made);
+  }
+
+  changeOrder(id: number, change: Partial<NewOrder>): Promise<{ order: Order }> {
+    return this.request("PATCH", `/v1/orders/${id}`, change);
+  }
+
+  actOnOrder(id: number, act: "pause" | "resume" | "try" | "delete"): Promise<{ order: Order }> {
+    return act === "delete" ? this.request("DELETE", `/v1/orders/${id}`) : this.request("POST", `/v1/orders/${id}/${act}`);
+  }
+
+  async orderRuns(id: number, limit = 10): Promise<ScheduleRun[]> {
+    return (await this.request<{ runs: ScheduleRun[] }>("GET", `/v1/orders/${id}/runs?limit=${limit}`)).runs;
   }
 
   /** Makes a waiting device his. Only a device that already is may say so. */
@@ -436,8 +458,8 @@ export class Hub {
     return (await this.request<{ apps: ChatApp[] }>("GET", "/v1/chatapps")).apps;
   }
 
-  async setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApp[]> {
-    return (await this.request<{ apps: ChatApp[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 })).apps;
+  setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApps> {
+    return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 });
   }
 
   /** Tries what he typed so far. The steps as they are from here on. */
@@ -450,8 +472,52 @@ export class Hub {
     return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}/code`);
   }
 
-  async leaveChatApp(id: string): Promise<ChatApp[]> {
-    return (await this.request<{ apps: ChatApp[] }>("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`)).apps;
+  leaveChatApp(id: string): Promise<ChatApps> {
+    return this.request("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`);
+  }
+
+  calendars(): Promise<CalendarAccount[]> {
+    return this.planned("GET", "");
+  }
+
+  private async planned(method: string, path: string, body?: unknown): Promise<CalendarAccount[]> {
+    return (await this.request<{ accounts: CalendarAccount[] }>(method, `/v1/calendars${path}`, body, { timeoutMs: 120_000 })).accounts;
+  }
+
+  /** What is planned from today on, his calendars and what the hub keeps itself in one. */
+  agenda(days = 7): Promise<Agenda> {
+    return this.request("GET", `/v1/calendars/agenda?days=${days}`);
+  }
+
+  /** The hub reads the account before it keeps anything. */
+  addCalendars(account: NewCalendarAccount): Promise<CalendarAccount[]> {
+    return this.planned("POST", "", account);
+  }
+
+  removeCalendars(id: string): Promise<CalendarAccount[]> {
+    return this.planned("DELETE", `/${encodeURIComponent(id)}`);
+  }
+
+  checkCalendars(id: string): Promise<CalendarAccount[]> {
+    return this.planned("POST", `/${encodeURIComponent(id)}/check`);
+  }
+
+  changeCalendar(account: string, id: number, change: { shown?: boolean; color?: string }): Promise<CalendarAccount[]> {
+    return this.planned("PATCH", `/${encodeURIComponent(account)}/${id}`, change);
+  }
+
+  /** `page` is the origin the app is open at. */
+  calendarDoors(page: string): Promise<Record<"google" | "outlook", Door>> {
+    return this.request("GET", `/v1/calendars/doors?page=${encodeURIComponent(page)}`);
+  }
+
+  /** Without a `client` the app he made before is used, and with an `id` he signs in again to that account. */
+  signInCalendars(about: { kind: "google" | "outlook"; page: string; id?: string; client?: string; secret?: string }): Promise<SignInStart> {
+    return this.request("POST", "/v1/calendars/sign-in", about);
+  }
+
+  endCalendarSignIn(address: string): Promise<CalendarAccount[]> {
+    return this.planned("POST", "/signed-in", { address });
   }
 
   connections(): Promise<Connection[]> {

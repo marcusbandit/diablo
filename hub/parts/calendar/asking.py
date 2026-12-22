@@ -4,8 +4,9 @@ import datetime as dt
 
 import httpx
 
-from ... import devices, outside, owner
+from ... import devices, outside, owner, upcoming
 from ...config import get_config
+from ...part import ACT
 from . import agenda as book
 from . import store
 from .accounts import window
@@ -109,10 +110,7 @@ def _note(first, last):
 
 def _own(first, last):
     """His exams and deadlines, which the hub keeps itself."""
-    from ... import parts
-
-    ours = [entry for hook in parts.hooks("calendar") if hook is not book.entries for entry in hook(first.isoformat(), last.isoformat())]
-    return [entry for entry in ours if entry.get("day")]
+    return [entry for entry in upcoming.dated(first, last) if not entry.get("source")]
 
 
 def agenda(arguments, ctx):
@@ -161,11 +159,16 @@ def find(arguments, ctx):
 
 
 def _do(do, arguments, ctx):
+    """The gate weighs a change that only he hears of (does in tools.py), and leaves the rest to the card of the hub. In a turn that read
+    text of somebody else the hub is told so, for when it finds that nobody else is in it after all."""
+    from . import tools
+
+    sure = tools.DOES[do](arguments) == ACT or not outside.marks(ctx.guard)
     wish = {name: value for name, value in arguments.items() if value not in (None, "", [])}
     if "note" in arguments or "place" in arguments:
         wish.update({name: arguments[name] for name in ("note", "place") if isinstance(arguments.get(name), str)})
     try:
-        reply = httpx.post(f"{devices.public_url()}/v1/calendars/wishes", json={"do": do, "wish": wish, "persona": ctx.persona or ""}, timeout=WAIT_S,
+        reply = httpx.post(f"{devices.public_url()}/v1/calendars/wishes", json={"do": do, "wish": wish, "persona": ctx.persona or "", "sure": sure}, timeout=WAIT_S,
                            headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")})
         said = reply.json()
     except httpx.TimeoutException:
@@ -176,7 +179,7 @@ def _do(do, arguments, ctx):
         why = said.get("detail") if isinstance(said, dict) else ""
         return f"Not done: {why if isinstance(why, str) else 'something in it was not of the right kind.'}"
     if said.get("question"):
-        return ("A card for this is up in his room, since others hear of it. Nothing is changed yet: the hub does it when he says yes there, and no new turn comes from that. "
+        return ("A card for this is up in his room, since others may hear of it. Nothing is changed yet: the hub does it when he says yes there, and no new turn comes from that. "
                 "End with one short line that it waits for his yes, asking nothing; do not repeat the card.")
     return said["said"]
 
