@@ -8,7 +8,6 @@ import time
 
 from . import cues, personas
 
-_lock = threading.Lock()
 _conn = None
 MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
 VOICED_KEPT = 120
@@ -381,8 +380,8 @@ CREATE TRIGGER IF NOT EXISTS messages_linked AFTER INSERT ON messages BEGIN
         SELECT value, new.id FROM {_threads('new')} WHERE value IS NOT NULL;
 END;
 CREATE TRIGGER IF NOT EXISTS messages_relinked AFTER UPDATE OF meta ON messages
-WHEN (CASE WHEN json_valid(old.meta) THEN json_extract(old.meta, '$.threads') END)
-    IS NOT (CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.threads') END) BEGIN
+WHEN (CASE WHEN json_valid(old.meta) THEN json_extract(old.meta, '$.threads', '$.threads') END)
+    IS NOT (CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.threads', '$.threads') END) BEGIN
     DELETE FROM message_threads WHERE message = old.id AND thread IN (SELECT value FROM {_threads('old')});
     INSERT OR IGNORE INTO message_threads (thread, message)
         SELECT value, new.id FROM {_threads('new')} WHERE value IS NOT NULL;
@@ -390,8 +389,8 @@ END;
 CREATE TRIGGER IF NOT EXISTS messages_unlinked AFTER DELETE ON messages BEGIN
     DELETE FROM message_threads WHERE message = old.id AND thread IN (SELECT value FROM {_threads('old')});
 END;
-INSERT OR IGNORE INTO message_threads_from (id, message) SELECT 1, COALESCE(MAX(id), 0) + 1 FROM messages;
 """
+NOT_LINKED = "INSERT OR REPLACE INTO message_threads_from (id, message) SELECT 1, COALESCE(MAX(id), 0) + 1 FROM messages"
 
 _path = None
 MAIN_SOURCES = ("telegram", "fleet", "phone")
@@ -417,6 +416,15 @@ CREATE INDEX IF NOT EXISTS messages_counted ON messages (source, {PERSONA_OF}, {
 """
 
 
+def _install_links(conn):
+    """Makes the links when any part of them is missing, and then has them all filled again: link_messages()."""
+    names = re.findall(r"CREATE (?:TABLE|TRIGGER) IF NOT EXISTS (\w+)", _LINKS)
+    held = conn.execute(f"SELECT COUNT(*) FROM sqlite_master WHERE name IN ({','.join('?' * len(names))})", names).fetchone()[0]
+    if held == len(names) and conn.execute("SELECT 1 FROM message_threads_from").fetchone():
+        return
+    conn.executescript(f"BEGIN IMMEDIATE; {_LINKS} DELETE FROM message_threads; {NOT_LINKED}; COMMIT;")
+
+
 def _open(db_path):
     conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15)
     conn.row_factory = sqlite3.Row
@@ -431,7 +439,7 @@ def _open(db_path):
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
-    conn.executescript(_LINKS)
+    _install_links(conn)
     from . import history
 
     history.install(conn)
@@ -472,6 +480,29 @@ def _add_columns(conn, table, columns):
     for name, kind in columns.items():
         if name not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
+class _Writing:
+    """The lock around _conn. A call that fails inside it takes back what it wrote and has not committed, so
+    the next one never commits half of it or waits on a transaction nobody ends."""
+
+    def __init__(self):
+        self._held = threading.Lock()
+        self.acquire, self.release = self._held.acquire, self._held.release
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, kind, *_):
+        try:
+            if kind is not None and _conn is not None:
+                with contextlib.suppress(sqlite3.Error):
+                    _conn.rollback()
+        finally:
+            self.release()
+
+
+_lock = _Writing()
 
 
 class _Readers:
