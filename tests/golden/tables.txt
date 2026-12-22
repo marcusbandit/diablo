@@ -1,0 +1,100 @@
+index approval_rules_scope on approval_rules
+index calendar_entries_day on calendar_entries
+index coach_lines_client on coach_lines
+index coach_lines_session on coach_lines
+index creatine_doses_day on creatine_doses
+index creatine_doses_meal on creatine_doses
+index groceries_state on groceries
+index health_records_kind on health_records
+index japanese_said_word on japanese_said
+index japanese_tries_word on japanese_tries
+index japanese_words_due on japanese_words
+index meal_out_v on meal_out
+index meals_ts on meals
+index message_versions_id on message_versions
+index messages_gone_id on messages_gone
+index messages_ts on messages
+index questions_conv on questions
+index screen_items_show on screen_items
+index steps_ts on steps
+index study_plans_real on study_plans
+index tasks_updated on tasks
+index tastes_key on tastes
+index usage_calls_ts on usage_calls
+table activity: day TEXT, report TEXT, received REAL
+table approval_rules: id INTEGER, kind TEXT, target TEXT, detail TEXT, name TEXT, created REAL, source TEXT, uses INTEGER, last_used REAL, revoked REAL
+table calendar_entries: id INTEGER, kind TEXT, title TEXT, day TEXT, until TEXT, at TEXT, ref TEXT, note TEXT, unconfirmed INTEGER, created REAL, updated REAL
+table coach_aids: word TEXT, aid TEXT, added REAL
+table coach_bank: line TEXT, item TEXT, added REAL
+table coach_lines: id INTEGER, session INTEGER, ts REAL, role TEXT, text TEXT, meta TEXT, client_id TEXT
+table coach_sessions: id INTEGER, started REAL, ended REAL, persona TEXT, state TEXT
+table creatine_doses: id INTEGER, day TEXT, ts REAL, ml REAL, meal_id INTEGER, source TEXT, estimated INTEGER
+table devices: id INTEGER, name TEXT, token_hash TEXT, created REAL, last_seen REAL, revoked REAL, parent INTEGER
+table fact_marks: fact_id INTEGER, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL
+table facts: id INTEGER, ts REAL, text TEXT, tags TEXT
+table gone_fts: body
+table gone_fts_config: k, v
+table gone_fts_content: id INTEGER, c0
+table gone_fts_data: id INTEGER, block BLOB
+table gone_fts_docsize: id INTEGER, sz BLOB
+table gone_fts_idx: segid, term, pgno
+table groceries: id INTEGER, name TEXT, key TEXT, state TEXT, added REAL, bought REAL, ended REAL, source TEXT
+table health_records: id TEXT, kind TEXT, start REAL, end REAL, off INTEGER, origin TEXT, data TEXT, received REAL
+table japanese_cards: lang TEXT, word TEXT, how TEXT, box INTEGER, due REAL, right_count INTEGER, wrong_count INTEGER, last_right REAL, last_wrong REAL
+table japanese_grammar: id INTEGER, point TEXT, at REAL, how TEXT, lang TEXT
+table japanese_said: id INTEGER, word TEXT, line TEXT, reading TEXT, at REAL, session INTEGER, right INTEGER, problem TEXT, mora INTEGER, sure REAL, again INTEGER, detail TEXT, lang TEXT
+table japanese_tries: id INTEGER, word TEXT, at REAL, right INTEGER, how TEXT, lang TEXT
+table japanese_words: lang TEXT, word TEXT, reading TEXT, meaning TEXT, box INTEGER, due REAL, right_count INTEGER, wrong_count INTEGER, last_right REAL, last_wrong REAL, added REAL
+table meal_in: record TEXT, meal_id INTEGER, hash TEXT
+table meal_out: meal_id INTEGER, v INTEGER, hash TEXT, water INTEGER, gone INTEGER
+table meals: id INTEGER, ts REAL, text TEXT, kcal INTEGER, detail TEXT, source TEXT, created REAL
+table message_versions: version_id INTEGER, id INTEGER, text TEXT, expressive TEXT, replaced_at REAL
+table messages: id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT
+table messages_fts: body
+table messages_fts_config: k, v
+table messages_fts_content: id INTEGER, c0
+table messages_fts_data: id INTEGER, block BLOB
+table messages_fts_docsize: id INTEGER, sz BLOB
+table messages_fts_idx: segid, term, pgno
+table messages_gone: gone_id INTEGER, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL
+table pair_codes: code_hash TEXT, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER
+table profile: id INTEGER, name TEXT, embedding TEXT, threshold REAL
+table questions: id TEXT, conv TEXT, state TEXT, created REAL, updated REAL, data TEXT
+table screen_items: id INTEGER, kind TEXT, title TEXT, created REAL, updated REAL, shown REAL, visible INTEGER, until REAL, show TEXT, data TEXT
+table settings: key TEXT, value TEXT
+table sqlite_sequence: name, seq
+table steps: id INTEGER, ts REAL, session TEXT, persona TEXT, call TEXT, kind TEXT, tool TEXT, text TEXT
+table steps_fts: body
+table steps_fts_config: k, v
+table steps_fts_content: id INTEGER, c0
+table steps_fts_data: id INTEGER, block BLOB
+table steps_fts_docsize: id INTEGER, sz BLOB
+table steps_fts_idx: segid, term, pgno
+table study_plans: id INTEGER, name TEXT, is_real INTEGER, data TEXT, created REAL, updated REAL
+table t3_watches: thread_id TEXT, env TEXT, title TEXT, conv TEXT, state TEXT, created REAL, checked REAL
+table talks: id INTEGER, at REAL, caller TEXT, callee TEXT, said TEXT, reply TEXT, error TEXT
+table talks_fts: body
+table talks_fts_config: k, v
+table talks_fts_content: id INTEGER, c0
+table talks_fts_data: id INTEGER, block BLOB
+table talks_fts_docsize: id INTEGER, sz BLOB
+table talks_fts_idx: segid, term, pgno
+table tasks: id TEXT, title TEXT, kind TEXT, kind_source TEXT, machine TEXT, state TEXT, step TEXT, started_at REAL, finished_at REAL, seen_at REAL, updated_at REAL, links TEXT, result TEXT, source TEXT
+table tastes: id INTEGER, person TEXT, person_key TEXT, category TEXT, item TEXT, item_key TEXT, context TEXT, context_key TEXT, stance TEXT, note TEXT, certainty TEXT, source TEXT, aspiration TEXT, created REAL, updated REAL
+table threads: id TEXT, title TEXT, descriptor TEXT, created REAL, last_active REAL, state TEXT, merged_into TEXT, named INTEGER, described_upto INTEGER
+table transcript_reads: path TEXT, read INTEGER, persona TEXT
+table usage_calls: id INTEGER, ts REAL, service TEXT, model TEXT, unit TEXT, units REAL, tokens_in INTEGER, tokens_out INTEGER, cost REAL, origin TEXT, ok INTEGER
+table workspaces: id TEXT, name TEXT, created REAL
+table ws_chats: chat_id TEXT, workspace_id TEXT, title TEXT, state TEXT, last_touched REAL, created REAL
+table ws_todos: id INTEGER, workspace_id TEXT, text TEXT, state TEXT, created REAL
+trigger gone_indexed on messages_gone
+trigger message_versions_kept on message_versions
+trigger messages_gone_kept on messages_gone
+trigger messages_indexed on messages
+trigger messages_kept on messages
+trigger messages_reindexed on messages
+trigger messages_text_kept on messages
+trigger steps_indexed on steps
+trigger steps_kept on steps
+trigger talks_indexed on talks
+trigger talks_kept on talks
