@@ -32,7 +32,8 @@ SCHEMA = {
     },
     "required": ["result", "decisions", "todo", "open", "topics"],
 }
-SIGNS, BEGINS = re.compile(r"([\\`*_\[\]<>|~])"), re.compile(r"^(\d*)([#+.)=-])")
+SIGNS, BEGINS = re.compile(r"([\\`*_\[\]<>|~&])"), re.compile(r"^(\d*)([#+.)=-])")
+LINKS, APART = re.compile(r"(?<=:)(?=//)|(?<=www)(?=\.)|(?<=@)(?=\w)", re.I), "\u2060"
 TASK = "Write the notes of this online meeting. Say who said something where that is known and matters, and leave out small talk."
 
 
@@ -44,8 +45,9 @@ async def read(row):
 
 
 def plain(text):
-    """A piece of the notes as words alone. It comes from what strangers said and what they call themselves, so no sign in it may make a link or a heading."""
-    return BEGINS.sub(r"\1\\\2", SIGNS.sub(r"\\\1", " ".join(str(text or "").split())))
+    """A piece of the notes as words alone. It comes from what strangers said and what they call themselves, so no sign in it may make a link or a heading. A bare
+    address is a link by itself, also with its signs escaped, so it gets a joiner nobody sees."""
+    return BEGINS.sub(r"\1\\\2", LINKS.sub(APART, SIGNS.sub(r"\\\1", " ".join(str(text or "").split()))))
 
 
 def bullets(lines):

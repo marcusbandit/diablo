@@ -1,11 +1,13 @@
 """Looks after what was said with others: closes what a restart cut off, and takes old words away."""
 
 import asyncio
+import logging
 import time
 
 from ... import loops
 from . import store, talk
 
+log = logging.getLogger("diablo.dialogue")
 EVERY_S = 3600
 
 
@@ -20,7 +22,10 @@ def close_cut(now=None):
 async def run():
     await asyncio.to_thread(close_cut)
     while True:
-        await asyncio.to_thread(store.tidy)
+        try:
+            await asyncio.to_thread(store.tidy)
+        except Exception:
+            log.exception("could not look after what was said")
         if not await loops.rest(EVERY_S):
             return
 

@@ -63,7 +63,8 @@ What is written to the database goes through one thread (`store.written`, `store
 ## What is kept
 
 No sound, ever. The words are kept for `dialogue.keep_days` days, 90 until he changes it, and what came of it stays. He can delete
-the words of a talk himself. A talk that a restart of the hub cut off is closed when it starts again.
+the words of a talk himself. Words that are to go and cannot, as with a busy database, are hidden at once and tried again every hour. A small file beside
+the database names them, so that holds over a restart too. A talk that a restart of the hub cut off is closed when it starts again.
 
 The owner follows a talk while it goes on, types a line that is said word for word, and hangs up (docs/api.md, Talking to others).
 From `talk.rings(off)` on it is among the live ones, so he can call it off before anybody has answered. Events say only that a talk

@@ -22,8 +22,9 @@ says so. Meetings that come can be called off on the Meetings page. One at a tim
   the card says he may tell, and can agree to nothing.
 - When somebody says or writes that they want nothing written down, the words are deleted and he leaves. He says so in the chat, and
   out loud only when they spoke to him. The plain ways to say it are known at once (`checking.py`). A line that may mean it in other
-  words is looked at by Claude beside the talk (`objecting.py`): one that speaks of notes, recording or the assistant, and for three
-  minutes after the notice any refusal. When Claude does not answer, such a refusal counts as a no.
+  words is looked at by Claude beside the talk (`objecting.py`): for three minutes after the notice every line, and later one that speaks of
+  notes, recording or the assistant, or refuses that he listens or stays. When Claude does not answer twice, or the meeting ends first, a
+  refusal among them counts as a no. A no counts also while he is leaving.
 - He leaves when told, when the meeting ends, a minute and a half after everybody else is gone, after a quarter of an hour when nobody
   came, at the longest time (`meetings.most_hours`, 3), and when he switches meetings off.
 - What was said is a stranger's words for the brain (hub/outside.py), in `meeting_follow` and in the result.

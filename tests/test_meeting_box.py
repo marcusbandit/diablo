@@ -163,6 +163,33 @@ class WhatAPageSays(unittest.TestCase):
             self.assertEqual(rooms.fresh(before, now), new)
 
 
+@unittest.skipUnless(service, "needs playwright, starlette and websockets")
+class WhatTheSeatRemembers(unittest.TestCase):
+    def seat(self):
+        self.now, self.heard = 0.0, []
+        found = seat.Seat(None, "", "Diablo", "I take notes.", None, clock=lambda: self.now)
+        found.tell = self.heard.append
+        return found
+
+    def test_a_chat_that_is_still_filling_makes_nothing_new_again(self):
+        a, b, c, d = ("Robin", "one"), ("Kim", "two"), ("Robin", "three"), ("Kim", "four")
+        for readings, told in ((([a, b, c], [], [a, b, c]), "one two three"), (([b, a, c], [b], [b, a, c]), "two one three"), (([a, b, c], [], [d], [a, b, c, d]), "one two three four")):
+            found = self.seat()
+            for each in readings:
+                found.read(each)
+            self.assertEqual(" ".join(each["text"] for each in self.heard), told)
+
+    def test_a_notice_nobody_could_hear_of_is_kept_for_the_next_line(self):
+        found = self.seat()
+        found.tell = None
+        found.unwritten()
+        self.now = 30.0
+        self.assertTrue(found.unwritten())
+        found.tell = self.heard.append
+        found.unwritten()
+        self.assertEqual((self.heard, found.outbox), ([{"kind": "unwritten", "text": "I take notes."}], []))
+
+
 class WhatIsHeard(unittest.IsolatedAsyncioTestCase):
     def ears(self):
         self.now, self.out = 0.0, []

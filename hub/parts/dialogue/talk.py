@@ -129,7 +129,7 @@ class Talk:
         self.thought = self.speech = None
         self.opened = False
         self.to_say, self.aloud = [], []
-        self.doubtful, self.looking_at = [], None
+        self.doubtful, self.asked_about, self.looking_at = [], [], None
         self.told = []
         self.unseen = []
         self.waits = []
@@ -179,6 +179,7 @@ class Talk:
             live.pop(self.id, None)
             if not self.line.ended:
                 await self.line.hang_up("lost")
+            await self.line.gone()
             await self.end()
         return self.line.ended or "lost"
 
@@ -186,6 +187,8 @@ class Talk:
         await self.last_words()
         if self.looking_at is not None:
             await asyncio.wait({self.looking_at}, timeout=LAST_LOOK_S)
+            if self.keeps and any(refusal for _, refusal in (*self.asked_about, *self.doubtful)):
+                self.forget()
         if self.speech:
             self.stop_speaking()
         for job in list(self.jobs):
@@ -359,10 +362,10 @@ class Talk:
         if not text:
             return
         self.they(text, who)
-        if self.closing:
-            return
         if checking.wants_no_notes(text):
             return self.unkept(asked=named_in(text, self.brief.named))
+        if self.closing:
+            return
         if named_in(text, self.brief.named):
             self.owed = text
 
@@ -404,13 +407,11 @@ class Talk:
         return not self.brief.named or bool(self.owed) or named_in(text, self.brief.named) or self.spoke_from < self.called_until
 
     def typed(self, speaker, text):
-        """Somebody on the line wrote this where all can read it, such as in the chat of a meeting. It counts as said."""
-        if self.closing:
-            return
+        """Somebody on the line wrote this where all can read it, such as in the chat of a meeting. It counts as said, also while he is leaving."""
         self.they(text, speaker)
         if checking.wants_no_notes(text):
             return self.unkept(asked=named_in(text, self.brief.named))
-        if self.brief.named and named_in(text, self.brief.named):
+        if not self.closing and self.brief.named and named_in(text, self.brief.named):
             self.owed = text
 
     def they(self, text, speaker=None):
@@ -423,27 +424,30 @@ class Talk:
 
     def doubt(self, text):
         """Has a line looked at that may say, in words of its own, that nothing is to be written down. The talk goes on meanwhile."""
-        told = self.line.just_told()
-        if self.brief.doubts is None or not self.keeps or checking.wants_no_notes(text) or not self.brief.doubts.may(text, told):
+        if self.brief.doubts is None or not self.keeps or checking.wants_no_notes(text) or not self.brief.doubts.may(text, self.line.just_told()):
             return
-        self.doubtful.append((text, told and self.brief.doubts.refuses(text)))
+        self.doubtful.append((text, self.brief.doubts.refuses(text)))
         if self.looking_at is None:
             self.looking_at = self.job(self.look_at_doubts())
 
     async def look_at_doubts(self):
-        """Asks about all lines that came meanwhile at once. When nobody can tell, a refusal right after the notice counts."""
+        """Asks about all lines that came meanwhile at once, and once more when nobody can tell. Then a refusal counts."""
         try:
             while self.doubtful and self.keeps:
-                doubtful, self.doubtful = self.doubtful, []
-                try:
-                    objects = await self.brief.doubts.objects(self.lines[-LINES_BEFORE:], [text for text, _ in doubtful], self.brief.notice)
-                except Exception as error:
-                    log.warning("nobody could tell whether they want no notes: %s", type(error).__name__)
-                    objects = any(refusal for _, refusal in doubtful)
-                if objects and self.keeps:
+                self.asked_about, self.doubtful = self.doubtful, []
+                if await self.objects(self.asked_about) and self.keeps:
                     self.forget() if self.line.ended else self.unkept(asked=False)
+                self.asked_about = []
         finally:
             self.looking_at = None
+
+    async def objects(self, doubtful):
+        for _ in range(2):
+            try:
+                return await self.brief.doubts.objects(self.lines[-LINES_BEFORE:], [text for text, _ in doubtful], self.brief.notice)
+            except Exception as error:
+                log.warning("nobody could tell whether they want no notes: %s", type(error).__name__)
+        return any(refusal for _, refusal in doubtful)
 
     def done(self):
         """They are done with what they had to say."""

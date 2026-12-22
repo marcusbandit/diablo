@@ -427,6 +427,8 @@ class Seat:
         self.since = None if not self.outbox else now if self.since is None else self.since
         if self.since is None or now - self.since < UNWRITTEN_S:
             return False
+        if self.tell is None:
+            return True
         for text in self.outbox:
             self.told({"kind": "unwritten", "text": text})
         self.outbox, self.since = [], None
@@ -456,7 +458,8 @@ class Seat:
 
     def read(self, chat):
         self.tries["chat_open"] = 0
-        new, self.wrote = fresh(self.wrote, chat), chat
+        new = fresh(self.wrote, chat)
+        self.wrote = chat if new or len(chat) >= len(self.wrote) else self.wrote
         for who, text in new:
             if not self.himself(who):
                 self.count += 1
