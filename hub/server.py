@@ -28,6 +28,7 @@ from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, changes, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
+from . import parts
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -40,6 +41,7 @@ from .modules import purchase
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
+from .web import require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -487,28 +489,6 @@ class TaskIn(BaseModel):
 class ChatIn_(BaseModel):
     chat_id: str
     title: str
-
-
-def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
-    caller = devices.authorized(x_diablo_token)
-    if caller is None:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return caller
-
-
-def require_api_token(
-    x_diablo_token: Optional[str] = Header(default=None),
-    authorization: Optional[str] = Header(default=None),
-) -> dict:
-    supplied = x_diablo_token
-    if not supplied and authorization:
-        scheme, _, value = authorization.partition(" ")
-        if scheme.lower() == "bearer" and value.strip():
-            supplied = value.strip()
-    caller = devices.authorized(supplied)
-    if caller is None:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return caller
 
 
 _subs = events.subscribers
@@ -4089,6 +4069,10 @@ def split_personas():
         logger.exception("could not split the history between Diablo and Milim")
 
 
+parts.mount(app, [Depends(require_token)])
+parts.check()
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
@@ -4122,6 +4106,8 @@ async def on_startup():
         asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
+    for run in parts.loops(standby.is_standby(), on):
+        asyncio.create_task(run())
     if standby.is_standby():
         standby.load()
         asyncio.create_task(standby.run(MAIN_SOURCES))

@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import cues, personas
+from . import cues, parts, personas
 
 _lock = threading.Lock()
 _conn = None
@@ -391,10 +391,11 @@ def _open(db_path):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA journal_size_limit=67108864")
-    conn.executescript(_SCHEMA)
-    _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
+    parts.upgrade(conn)
+    conn.executescript(_SCHEMA + parts.tables())
+    add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     for table in PRACTICE_TABLES:
-        _add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
+        add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
     _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
@@ -433,9 +434,11 @@ def _keyed_by_lang(conn, table, key):
 PRACTICE_TABLES = ("japanese_words", "japanese_tries", "japanese_cards", "japanese_grammar", "japanese_said")
 
 
-def _add_columns(conn, table, columns):
-    """Columns a database from an older hub lacks, added empty: no row is rewritten."""
+def add_columns(conn, table, columns):
+    """Columns a database from an older hub lacks, added empty: no row is rewritten. A table that is not there yet is left to its SQL."""
     have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if not have:
+        return
     for name, kind in columns.items():
         if name not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
