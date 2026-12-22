@@ -303,6 +303,8 @@ export function useConversation(id: string, at?: number) {
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   return {
     messages: page,
+    /** The same without the answers that came after its end, which are no sign of how far he has read. */
+    stretch: messages,
     old,
     again,
     loaded,
