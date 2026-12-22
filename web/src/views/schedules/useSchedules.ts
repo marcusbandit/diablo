@@ -1,4 +1,4 @@
-import type { ModelInfo, OrderList, ScheduleList } from "@diablo/hub";
+import type { Hook, ModelInfo, OrderList, ScheduleList } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { LEVELS } from "../settings/words";
@@ -6,10 +6,11 @@ import { LEVELS } from "../settings/words";
 const LOOK_AGAIN_MS = 15_000;
 
 /** The list and the standing orders, null on a hub without them, read again when the hub says it changed. */
-export function useSchedules(): { list: ScheduleList | null; orders: OrderList | null; error: string; reload: () => Promise<void> } {
+export function useSchedules(): { list: ScheduleList | null; orders: OrderList | null; hooks: Hook[]; error: string; reload: () => Promise<void> } {
   const { hub, link } = useHub();
   const [list, setList] = useState<ScheduleList | null>(null);
   const [orders, setOrders] = useState<OrderList | null>(null);
+  const [hooks, setHooks] = useState<Hook[]>([]);
   const [error, setError] = useState("");
   const asked = useRef(0);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -17,10 +18,12 @@ export function useSchedules(): { list: ScheduleList | null; orders: OrderList |
   const reload = useCallback(async () => {
     const mine = ++asked.current;
     try {
-      const [found, standing] = await Promise.all([hub.schedules(), hub.orders().catch((e) => ((e as { status?: number }).status === undefined ? Promise.reject(e) : null))]);
+      const orNone = (e: unknown) => ((e as { status?: number }).status === undefined ? Promise.reject(e) : null);
+      const [found, standing, called] = await Promise.all([hub.schedules(), hub.orders().catch(orNone), hub.hooks().catch(orNone)]);
       if (mine !== asked.current) return;
       setList(found);
       setOrders(standing);
+      setHooks(called ?? []);
       setError("");
     } catch (e) {
       if (mine === asked.current) setError(errorText(e));
@@ -44,7 +47,7 @@ export function useSchedules(): { list: ScheduleList | null; orders: OrderList |
     clearTimeout(wait.current);
     wait.current = setTimeout(() => void reload(), 250);
   });
-  return { list, orders, error, reload };
+  return { list, orders, hooks, error, reload };
 }
 
 const USUAL = ["medium", "high", "xhigh"];

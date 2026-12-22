@@ -47,6 +47,9 @@ def _stt():
 
 def _usable(key, value):
     """Whether what a choice puts first is set up, so a page can leave out a voice with no key."""
+    row = BY_KEY.get(key)
+    if row is not None and row.usable:
+        return bool(components.BY_ID[part_of(key)].load(row.usable)(value))
     first = value.partition(",")[0]
     if key == "tts.order":
         return voices.configured(first, settings.get) and (first not in ("cartesia", "openai") or bool(settings.get("tts_api_key")))

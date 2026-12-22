@@ -24,13 +24,15 @@ type Props = {
   acts: CardAct[];
   remove: () => Promise<string>;
   /** The latest runs, read each time the card is open and `fresh` changed. */
-  runs: () => Promise<ScheduleRun[]>;
+  runs?: () => Promise<ScheduleRun[]>;
+  /** What an open card shows between its words and its runs. */
+  children?: ReactNode;
   fresh: unknown;
   onChanged: () => Promise<void>;
 };
 
 /** Something that runs without him: what it is, what he can do with it, and, opened, its words and its latest runs. */
-export function PlanCard({ title, icon, kind, when, text, set, paused, writable, zone, acts, remove, runs: read, fresh, onChanged }: Props) {
+export function PlanCard({ title, icon, kind, when, text, set, paused, writable, zone, acts, remove, runs: read, children, fresh, onChanged }: Props) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
@@ -43,7 +45,7 @@ export function PlanCard({ title, icon, kind, when, text, set, paused, writable,
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !read) return;
     let current = true;
     read().then((found) => current && setRuns(found), () => {});
     return () => {
@@ -101,7 +103,7 @@ export function PlanCard({ title, icon, kind, when, text, set, paused, writable,
       </div>
       {open ? (
         <div className="plan-card-more">
-          <p className="plan-text">{text}</p>
+          {text ? <p className="plan-text">{text}</p> : null}
           {set.length ? (
             <div className="plan-set">
               {set.map((words) => (
@@ -111,6 +113,7 @@ export function PlanCard({ title, icon, kind, when, text, set, paused, writable,
               ))}
             </div>
           ) : null}
+          {children}
           {runs.length ? (
             <ul className="plan-runs">
               {runs.map((run) => (

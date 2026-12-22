@@ -292,12 +292,15 @@ class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
     such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both.
-    `always` starts it with the part switched off too, for one the hub itself rests on."""
+    `always` starts it with the part switched off too, for one the hub itself rests on. `unfinished` names a function
+    that says whether something he paid for or was promised is still under way: until it is done the loop also runs with the
+    part off, and then it ends."""
 
     name: str
     run: str
     where: str = "main"
     always: bool = False
+    unfinished: str = ""
 
 
 @dataclass(frozen=True)
@@ -360,6 +363,8 @@ class Row:
     high: float = None
     step: float = None
     unit: str = ""
+    # A function of the part that says whether a choice can be picked now, such as one that needs a key.
+    usable: str = ""
 
 
 @dataclass(frozen=True)
@@ -417,7 +422,7 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(loop.run for loop in self.loops), *(reply.run for reply in self.replies), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(row.usable for row in self.page), *(loop.run for loop in self.loops), *(reply.run for reply in self.replies), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
                                  *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
 
     def answers(self, name):
