@@ -7,8 +7,8 @@ program on this box, a machine with a role in DIABLO_FLEET, something his deskto
 A tool of a component that is on is off by itself when his desktop said it lacks what that tool needs (hub/deskcan.py).
 
 Enabled is the setting `components.<id>`, on unless it says off; the older switches DIABLO_MAIL,
-DIABLO_SELFTEST, DIABLO_SPENDWATCH and DIABLO_AUTOSHIP set to 0 still turn theirs off. Tools, panels
-and packs follow at once; charter text and background loops follow on the next start.
+DIABLO_SELFTEST, DIABLO_SPENDWATCH and DIABLO_AUTOSHIP set to 0 still turn theirs off. Tools, panels,
+packs, charter text and background loops (hub/loops.py) follow at once.
 
 `python -m hub.components` prints the list, `GET /v1/components` serves it, and `diablo setup
 components` shows it.
@@ -64,6 +64,8 @@ BY_ID = {c.id: c for c in COMPONENTS}
 
 _lock = threading.Lock()
 _cache = {"at": 0.0, "states": None}
+# Called when a setting may have changed what is on.
+changed = []
 _desk = {"at": 0.0, "lacks": None}
 
 
@@ -178,6 +180,8 @@ def states(fresh=False):
 def forget():
     with _lock:
         _cache.update(at=0.0, states=None)
+    for tell in changed:
+        tell()
         _desk.update(at=0.0, lacks=None)
 
 

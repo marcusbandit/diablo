@@ -28,15 +28,15 @@ in `hub/parts`.
 A component is on when it is enabled and every need is met. Enabled is the hub setting
 `components.<id>`, on unless set to off (`PUT /v1/settings/components.<id>`). The older switches
 `DIABLO_MAIL=0`, `DIABLO_SELFTEST=0`, `DIABLO_SPENDWATCH=0` and `DIABLO_AUTOSHIP=0` still turn
-theirs off. The state is read again at most every 30 seconds: tools, panels and packs follow by
-themselves, while charter text and background loops follow on the next start of the hub.
+theirs off. Tools, panels, packs, charter text, skills and background loops follow by themselves: at once
+when a setting changed, and within 30 seconds when something outside the hub did.
 
 A tool of a component that is off is not offered. A call that names it anyway gets one line back
 saying which component it belongs to and what it lacks. Its routes all give the same answer: a 404 whose
 `detail` says that line and whose `X-Diablo-Off` header names the component. It takes no part in a turn
 either: its hooks, its plain orders and its replies to a line stay out, all but the hooks that keep what
 is stored right or watch what still runs (`KEPT` in hub/parts). A card he was shown before stays open and says why its part
-cannot carry it out. A standby answers for a part it lacks itself, since the main hub may have it. Listeners to `question` follow on the next start, as loops do.
+cannot carry it out. A standby answers for a part it lacks itself, since the main hub may have it.
 
 A tool of a part that is on can still be off by itself, when his desktop cannot do what it needs. The ears
 say what the desk's platform has got with every report (`can`, docs/platform.md), and the hub keeps the last
@@ -153,7 +153,9 @@ reference, `".file:name"` in the same folder:
   `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
-  hub it imports from the core, such as hub/deliver.py to reach the owner. `always=True` starts one
+  hub it imports from the core, such as hub/deliver.py to reach the owner. It starts when the part comes on, and
+  is cancelled where it stands once he switches the part off (hub/loops.py), so whatever it opened it closes on the
+  way out. A need that goes away by itself stops nothing. `always=True` starts one
   with the part switched off too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`, or
