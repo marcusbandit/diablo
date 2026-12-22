@@ -62,7 +62,7 @@ IDEAS = (
     {"id": "groceries", "part": "groceries", "at": "10:00", "repeat": "weekly", "day": 5},
     {"id": "week", "part": None, "at": "17:00", "repeat": "weekly", "day": 6},
 )
-ORIGIN = "scheduled task"
+ORIGIN = brains.SCHEDULED_ORIGIN
 LIVE = ("running", "waiting", "retry")
 MODEL_RE = re.compile(r"^[\w.:/\[\]-]{1,80}$")
 CLIENT_RE = re.compile(r"^task-(\d+)-")
