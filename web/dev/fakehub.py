@@ -62,6 +62,7 @@ import fakeschedules  # noqa: E402
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 import fakeartifacts  # noqa: E402
+import fakechats  # noqa: E402
 import fakebrowser  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakeskills  # noqa: E402
@@ -581,6 +582,7 @@ def seed():
 @server.app.on_event("startup")
 async def seeded():
     fakeconnections.ready()
+    fakechats.start()
     fakebrowser.ready()
     fakeskills.ready()
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):

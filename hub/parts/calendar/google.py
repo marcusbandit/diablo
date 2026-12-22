@@ -28,7 +28,7 @@ def ask(account, method, path, **given):
     return signing.ask(account, method, f"{API}/{path}", why=why, **given)
 
 
-def _every(account, path, **params):
+def every(account, path, **params):
     found = []
     for _ in range(PAGES):
         page = ask(account, "GET", path, params=params)
@@ -42,7 +42,7 @@ def _every(account, path, **params):
 def calendars(account):
     return [{"remote": each["id"], "name": each.get("summaryOverride") or each.get("summary") or each["id"], "color": each.get("backgroundColor"), "main": bool(each.get("primary")),
              "writes": each.get("accessRole") in ("owner", "writer"), "shown": bool(each.get("primary") or each.get("selected")) and not each.get("hidden")}
-            for each in _every(account, "users/me/calendarList", maxResults=250)[0] if each.get("id") and not each.get("deleted")]
+            for each in every(account, "users/me/calendarList", maxResults=250)[0] if each.get("id") and not each.get("deleted")]
 
 
 def who(account):
@@ -53,11 +53,12 @@ def who(account):
 def events(account, calendar, first, last):
     zone = owner.zone()
     low, high = (dt.datetime.combine(day, dt.time(), zone).isoformat() for day in (first, last + dt.timedelta(days=1)))
-    found, whole = _every(account, f"calendars/{signing.quoted(calendar['remote'])}/events", singleEvents="true", timeMin=low, timeMax=high, maxResults=2500)
+    found, whole = every(account, f"calendars/{signing.quoted(calendar['remote'])}/events", singleEvents="true", timeMin=low, timeMax=high, maxResults=2500)
     return signing.rows(found, shaped, whole)
 
 
-def _when(held):
+def when(held):
+    """A moment, or a day for what takes whole days."""
     if held.get("date"):
         return dt.date.fromisoformat(held["date"])
     return dt.datetime.fromisoformat(held["dateTime"]) if held.get("dateTime") else None
@@ -67,7 +68,7 @@ def shaped(raw):
     """One event of Google's as the hub has it, None for what is no event of his day."""
     if raw.get("status") == "cancelled" or raw.get("eventType") == "workingLocation":
         return None
-    start, end = _when(raw.get("start") or {}), _when(raw.get("end") or {})
+    start, end = when(raw.get("start") or {}), when(raw.get("end") or {})
     if start is None or end is None or not raw.get("id"):
         return None
     host = raw.get("organizer") or {}
