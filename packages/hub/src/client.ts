@@ -1,3 +1,4 @@
+import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type {
@@ -125,6 +126,38 @@ export class Hub {
   async questions(): Promise<Pending[]> {
     const out = await this.request<{ questions: Pending[] }>("GET", "/v1/questions");
     return out.questions ?? [];
+  }
+
+  schedules(): Promise<ScheduleList> {
+    return this.request("GET", "/v1/schedules");
+  }
+
+  addSchedule(made: NewSchedule): Promise<{ schedule: Schedule }> {
+    return this.request("POST", "/v1/schedules", made);
+  }
+
+  changeSchedule(id: number, change: ScheduleChange): Promise<{ schedule: Schedule }> {
+    return this.request("PATCH", `/v1/schedules/${id}`, change);
+  }
+
+  actOnSchedule(id: number, act: "pause" | "resume" | "run" | "delete"): Promise<{ schedule: Schedule }> {
+    return act === "delete" ? this.request("DELETE", `/v1/schedules/${id}`) : this.request("POST", `/v1/schedules/${id}/${act}`);
+  }
+
+  /** The next times a time and a cadence come to, or a change of schedule `id`. Nothing is stored; 400 says why they do not fit. */
+  comingTimes(due: string, repeat: string, count = 3, id?: number): Promise<ComingTimes> {
+    return this.request("GET", `/v1/schedules/when?${new URLSearchParams({ due, repeat, count: String(count), ...(id === undefined ? {} : { id: String(id) }) })}`);
+  }
+
+  /** Runs, newest first; before is the due time of the last one already read. */
+  async scheduleRuns(opts: { schedule?: number; before?: number; limit?: number } = {}): Promise<ScheduleRun[]> {
+    const asked = Object.entries(opts).filter(([, value]) => value !== undefined);
+    const out = await this.request<{ runs: ScheduleRun[] }>("GET", `/v1/schedules/runs?${new URLSearchParams(asked.map(([k, v]) => [k, String(v)]))}`);
+    return out.runs ?? [];
+  }
+
+  async scheduleRun(id: string): Promise<WholeRun> {
+    return (await this.request<{ run: WholeRun }>("GET", `/v1/schedules/runs/${encodeURIComponent(id)}`)).run;
   }
 
   async revokeDevice(id: number): Promise<void> {

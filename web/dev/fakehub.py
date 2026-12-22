@@ -54,6 +54,11 @@ if args.core:
     os.environ.update({"HOME": str(data / "home"), "PATH": "/nonexistent"})
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).parent))
+
+import fakeschedules  # noqa: E402
+
+fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 
@@ -542,6 +547,7 @@ def seed():
 async def seeded():
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
+        await asyncio.to_thread(fakeschedules.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 
@@ -549,4 +555,8 @@ async def seeded():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    scheduler = fakeschedules.start()
+    try:
+        uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    finally:
+        scheduler.terminate()

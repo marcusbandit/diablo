@@ -19,6 +19,7 @@ import { NotifySwitch } from "./notify/NotifySwitch";
 import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
+import { Schedules } from "./schedules/Schedules";
 import { Search } from "./search/Search";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
@@ -158,6 +159,8 @@ export function Shell() {
       ? "Approvals"
       : route.view === "tasks"
         ? "Tasks"
+        : route.view === "schedules"
+          ? "Schedules"
         : route.view === "memory"
           ? "Memory"
           : route.view === "japanese"
@@ -182,6 +185,7 @@ export function Shell() {
   if (route.view === "approvals" && route.always) main = <Standing />;
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
+  else if (route.view === "schedules") main = <Schedules />;
   else if (route.view === "memory") main = <Memory />;
   else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
@@ -276,6 +280,12 @@ export function Shell() {
               <Icon name="tasks" size={16} />
               <span className="nav-label">Tasks</span>
               {activeTasks > 0 ? <span className="nav-badge">{activeTasks}</span> : null}
+            </a>
+          </li>
+          <li>
+            <a href={routeHash({ view: "schedules" })} className={`nav-link ${route.view === "schedules" ? "on" : ""}`} title="Schedules">
+              <Icon name="calendar" size={16} />
+              <span className="nav-label">Schedules</span>
             </a>
           </li>
           <li>
