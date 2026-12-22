@@ -715,6 +715,32 @@ class TestFromChat(Service):
         self.tap(0)
         self.assertEqual(len(self.listed()), 1)
 
+    def test_a_yes_to_what_the_reply_asks_after_the_card_is_not_for_the_card(self):
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        db.add_message("fleet", "assistant", "Milk. Shall I clear the list?", {"section": "elsewhere"})
+        db.add_message("fleet", "assistant", "The card is up and waits for your yes.", {"section": "diablo"})
+        self.assertEqual(answering.card_said("yes")[1], 0)
+        db.add_message("fleet", "assistant", "The card is up. Shall I also clear the list?", {"section": "diablo"})
+        self.assertEqual(answering.card_said("yes"), (None, None))
+        self.client.post("/v1/chat", json={"text": "yes", "source": "fleet"})
+        self.assertEqual((self.listed(), len(schedulecards.waiting()), len(self.asked)), ([], 1, 1))
+        self.tap(0)
+        self.assertEqual(len(self.listed()), 1)
+
+    def test_a_command_question_counts_from_when_he_could_read_it(self):
+        words = "Shall I restart the example service?"
+        plain = questions.ask("main", {"header": "Command", "question": words, "options": ["Yes", "No"]})
+        questions._put(dict(plain, plain=True), expect="pending")
+        time.sleep(0.01)
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        self.assertLess(questions.stamp(plain), questions.stamp(schedulecards.waiting()[0]))
+        self.assertEqual(answering.card_said("yes"), (None, None))
+        reply = db.add_message("fleet", "assistant", words, {"section": "elsewhere"})
+        questions._put(dict(questions.get(plain["id"]), message=reply), expect="pending")
+        self.assertEqual(answering.card_said("yes"), (None, None))
+        questions.cancel(question_id=plain["id"])
+        self.assertEqual(answering.card_said("yes")[1], 0)
+
     def test_a_yes_goes_to_what_he_was_asked_last(self):
         offer = questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
                               action={"kind": proactive.KIND, "act": "none"}, now=time.time() - 5)

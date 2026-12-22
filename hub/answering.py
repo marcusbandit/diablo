@@ -339,7 +339,7 @@ def card_said(text, to=None, now=None):
     if choice not in (0, 1):
         return None, None
     moment = questions.stamp(card)
-    if any(questions.stamp(each) > moment for each in questions.live(None, now)) or _talked_since(moment):
+    if any(questions.seen_at(each) > moment for each in questions.live(None, now)) or _talked_since(card):
         return None, None
     return card, choice
 
@@ -349,6 +349,14 @@ def _short(text):
     return plainyes.read(text).said if len(plainyes.words(text)) <= 4 else ""
 
 
-def _talked_since(moment):
-    return any(line["role"] == "user" and (line["meta"] or {}).get("section", sections.MAIN_ID) == sections.MAIN_ID
-               for line in db.messages_since(moment))
+def _talked_since(card):
+    """Whether he said anything in the main conversation since the card went up, or Diablo asked anything there besides it."""
+    for line in db.messages_since(questions.stamp(card)):
+        meta = line["meta"] or {}
+        if meta.get("section", sections.MAIN_ID) != sections.MAIN_ID:
+            continue
+        if line["role"] == "user":
+            return True
+        if "?" in line["text"] and line["text"] != card["question"]:
+            return True
+    return False
