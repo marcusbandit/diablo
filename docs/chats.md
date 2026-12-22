@@ -7,6 +7,7 @@ with what was said at the desk, and the web app shows it with where it came from
 |---|---|---|
 | Telegram | a bot, long polling | yes |
 | Slack | an app of his own in his own workspace, socket mode | yes |
+| Discord | a bot of his own, the gateway | yes |
 
 The hub opens every line itself, so nothing of it is open to the outside. Each app is a part of its own that can be left out.
 
@@ -45,6 +46,15 @@ token. Both are tried before they are kept, in
 the keyring of the connections (hub/parts/connections/keyring.py), so no route that lists or writes settings has them.
 
 A file is fetched with the token from `files.slack.com` alone.
+
+## Discord
+
+A bot, never his own account: Discord forbids programs on a user token, and the page refuses one. The token is tried on its page,
+which then links to the invitation for a server of his. He writes to the bot in a direct message or names it in the server.
+
+The bot does not ask for the message content intent. Discord gives it the text of direct messages and of messages that name it, and
+no other. Its commands are Discord's own `/stop`, `/new`, `/status` and `/help`, whose answer only he sees. A line that breaks goes
+on where it stopped, so nothing said in between is lost. The token is in the keyring of the connections, as those of Slack are.
 
 ## Adding one
 
