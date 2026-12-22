@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, claudecli, db, devices, duty, lockguard, outside, questions, server, session, settings, toolroutes, tools
+from hub import brains, claudecli, db, devices, duty, lockguard, outside, questions, server, session, settings, toolcall, toolroutes, tools
 from hub.part import ACT, READ, Tool
+from hub.parts.browser import calls
 from hub.parts.connections import gateway
 
 ROUTES = Path(__file__).with_name("golden") / "routes.txt"
@@ -127,6 +128,11 @@ class TestWhatASessionHas(Case):
         for state, open_ in (("active", True), ("draining", True), ("mirror", False)):
             with mock.patch.object(duty, "is_standby", return_value=True), mock.patch.dict(duty.now, {"state": state}):
                 self.assertEqual({duty.allowed("POST", path) for path in (toolroutes.PATH, "/v1/gate/check")}, {open_}, state)
+
+    def test_a_step_in_his_browser_says_which_turn_asked_for_it(self):
+        with session.of(session.Session(turn="turn-7")), mock.patch.object(calls.httpx, "post", side_effect=calls.httpx.ConnectError("away")) as post:
+            self.assertIn("did not answer", calls.through_hub("/v1/browser/act", {"steps": []}, toolcall.Call(brain="session", conv="main"), 5))
+        self.assertEqual(post.call_args.kwargs["json"]["turn"], "turn-7")
 
     def test_its_connections_go_by_the_key_and_not_by_what_it_says_it_is(self):
         seen = []
