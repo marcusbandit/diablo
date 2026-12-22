@@ -319,7 +319,7 @@ def hidden(message):
     """What the brain reads of a stored message: a code the hub told him stands on his card, and is no word of any turn."""
     text = str(message["text"] or "")
     for block in (message["meta"] or {}).get("objects") or [] if isinstance(message["meta"], dict) else []:
-        code_told = str(block.get("code") or "") if isinstance(block, dict) and block.get("kind") == "mail" else ""
+        code_told = str(block.get("code") or "") if isinstance(block, dict) and block.get("kind") != "code" else ""
         if code_told:
             spaced = r"[\s-]*".join(map(re.escape, normal(code_told) or code_told))
             text = re.sub(rf"(?<!\w){spaced}(?!\w)", "(left out)", text, flags=re.I)
