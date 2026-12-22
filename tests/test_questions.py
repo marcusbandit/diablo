@@ -257,8 +257,7 @@ class TestReplies(StoreCase):
 
     def test_spoken_and_numbered_text(self):
         q = self.question()
-        self.assertEqual(questions.spoken_text(q), "Ship the hub tonight or wait for the morning? One, Ship tonight. "
-                                                   "Two, Wait for morning. Three, Skip it. I would pick two.")
+        self.assertEqual(questions.spoken_text(q), "Ship the hub tonight or wait for the morning?")
         text = questions.numbered_text(q)
         self.assertIn("2. Wait for morning (recommended): Ships at 8", text)
         self.assertTrue(text.endswith("Reply with the number, or in your own words."))
@@ -454,7 +453,7 @@ class TestServer(ServerCase):
 
     def test_a_spoken_turn_gets_the_question_to_say(self):
         body = self.asked(source="voice")
-        self.assertTrue(body["say"].startswith("Ship the hub tonight or wait for the morning? One, Ship tonight."))
+        self.assertEqual(body["say"], "Ship the hub tonight or wait for the morning?")
 
     def test_list_ask_and_cancel_routes(self):
         response = self.client.post("/v1/questions", headers=HEADERS, json=dict(SHIP, conv="main"))

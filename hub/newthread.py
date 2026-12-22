@@ -66,7 +66,7 @@ def command(text):
 
 
 def norm(name):
-    """A name as it is compared: lower case, letters and digits only. AniBeam, Ani-Beam, ani beam."""
+    """A name as it is compared: lower case, letters and digits only. Anibeam, Ani-Beam, ani beam."""
     return re.sub(r"[^0-9a-z]", "", str(name or "").lower())
 
 
