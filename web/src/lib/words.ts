@@ -7,6 +7,7 @@ export const WORDS = {
     group_pages: "Pages",
     group_actions: "Actions",
     group_messages: "Messages",
+    group_pinned: "Pinned messages",
     search_all: "Search all messages for {q}",
     act_theme_light: "Switch to light mode",
     act_theme_dark: "Switch to dark mode",
@@ -126,6 +127,16 @@ export const WORDS = {
     scheduled: "Scheduled work finished",
     open: "Open",
     new_line: "New",
+  },
+  pins: {
+    pin: "Pin",
+    unpin: "Unpin",
+    title: "Pinned messages",
+    none: "No pinned messages",
+    open: "Show pinned messages",
+    toast_pinned: "Message pinned",
+    toast_unpinned: "Message unpinned",
+    jump: "Go to message",
   },
 };
 
