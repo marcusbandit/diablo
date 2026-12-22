@@ -16,14 +16,21 @@ import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
 import { Memory } from "./memory/Memory";
 import { IntroAgain } from "./Onboarding";
+import { NotifyHost } from "./notify/NotifyHost";
+import { NotifySwitch } from "./notify/NotifySwitch";
+import { useReadMarks } from "./notify/reading";
+import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
+import { Schedules } from "./schedules/Schedules";
 import { Search } from "./search/Search";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
+import { Settings } from "./settings/Settings";
 import { Usage } from "./Usage";
-import { applyTurnEvent, turnWords, type Turns } from "./turns";
+import { runningIn, turnWords } from "./turns";
+import { useTurns } from "./useTurns";
 
 const MAIN = "diablo";
 
@@ -51,9 +58,10 @@ export function Shell() {
   const [all, setAll] = useState<Section[] | null>(null);
   const sections = useMemo(() => (all ? roomsKept(all) : null), [all]);
   const rooms = useMemo(() => roomsShown(all ?? []), [all]);
+  const { marks, unread, read } = useReadMarks(useMemo(() => (sections ?? []).map((s) => s.id), [sections]));
+  const notifications = useNotifications();
   const [parts, setParts] = useState<string[]>([]);
-  const [turns, setTurns] = useState<Turns>({});
-  const [unread, setUnread] = useState<Record<string, boolean>>({});
+  const turns = useTurns();
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
   const [theme, setTheme] = useState<Theme>(() => readTheme());
@@ -81,39 +89,48 @@ export function Shell() {
     );
   }, [hub]);
 
+  const loadBrain = useCallback(() => {
+    hub.brain().then(setBrain, () => {});
+  }, [hub]);
+
   useEffect(() => {
     loadSections();
     loadCounts();
     hub.whoami().then((me) => setHubName(me.hub), () => {});
-    hub.brain().then((b) => setBrain(b), () => {});
-  }, [hub, loadSections, loadCounts]);
+    loadBrain();
+  }, [hub, loadSections, loadCounts, loadBrain]);
 
   useEffect(() => {
-    const back = () => document.visibilityState === "visible" && loadSections(true);
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      loadSections(true);
+      loadBrain();
+    };
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [loadSections]);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+    };
+  }, [loadSections, loadBrain]);
 
   useEffect(() => {
-    if (link === "live") loadSections(true);
-  }, [link, loadSections]);
+    if (link !== "live") return;
+    loadSections(true);
+    loadBrain();
+  }, [link, loadSections, loadBrain]);
 
   const openId = route.view === "section" ? route.id : null;
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
+    if (e.kind === "brain") loadBrain();
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
     if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
-    if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
     if (e.kind === "question" || e.kind === "task") loadCounts();
-    if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
-      const s = e.section;
-      setUnread((u) => (u[s] ? u : { ...u, [s]: true }));
-    }
   });
 
   useEffect(() => {
-    if (openId) setUnread((u) => (u[openId] ? { ...u, [openId]: false } : u));
     setDrawer(false);
   }, [openId, route.view]);
 
@@ -144,6 +161,8 @@ export function Shell() {
       ? "Approvals"
       : route.view === "tasks"
         ? "Tasks"
+        : route.view === "schedules"
+          ? "Schedules"
         : route.view === "memory"
           ? "Memory"
           : route.view === "japanese"
@@ -154,6 +173,8 @@ export function Shell() {
                 ? "Devices"
                 : route.view === "character"
                   ? "Character"
+                  : route.view === "settings"
+                    ? "Settings"
                   : route.view === "intro"
                     ? "Introduction"
                     : route.view === "search"
@@ -162,22 +183,20 @@ export function Shell() {
                       ? "Artifacts"
                     : section?.name ?? "Diablo";
 
-  useEffect(() => {
-    document.title = pageTitle === "Diablo" ? "Diablo" : `${pageTitle}, Diablo`;
-  }, [pageTitle]);
-
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
 
   let main;
   if (route.view === "approvals" && route.always) main = <Standing />;
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
+  else if (route.view === "schedules") main = <Schedules />;
   else if (route.view === "memory") main = <Memory />;
   else if (route.view === "artifacts") main = <Artifacts route={route} />;
   else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
+  else if (route.view === "settings") main = <Settings section={route.section} theme={theme} onTheme={toggleTheme} />;
   else if (route.view === "intro") main = <IntroAgain onClose={() => goSection(MAIN)} />;
   else if (route.view === "search") main = <Search route={route} rooms={sections ?? []} />;
   else if (!sections) main = <div className="page nod-page"><div className="empty-card">Reaching the hub</div></div>;
@@ -197,10 +216,14 @@ export function Shell() {
       <SectionView
         key={section.id}
         section={section}
-        turn={turns[section.id]}
+        route={route.view === "section" ? route : {}}
+        mark={marks?.[section.id] ?? null}
+        onRead={(id) => read(section.id, id)}
+        turns={turns}
         sections={sections}
         go={goSection}
         brain={brain}
+        canAttach={!parts.length || parts.includes("attachments")}
         onOpenApprovals={() => go({ view: "approvals" })}
       />
     );
@@ -208,7 +231,7 @@ export function Shell() {
   if (route.view === "artifact")
     return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} section={route.section ?? MAIN} onLeave={() => goSection(MAIN)} />;
 
-  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
+  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
 
   return (
     <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -268,6 +291,12 @@ export function Shell() {
             </a>
           </li>
           <li>
+            <a href={routeHash({ view: "schedules" })} className={`nav-link ${route.view === "schedules" ? "on" : ""}`} title="Schedules">
+              <Icon name="calendar" size={16} />
+              <span className="nav-label">Schedules</span>
+            </a>
+          </li>
+          <li>
             <a
               href={routeHash({ view: "memory" })}
               className={`nav-link ${route.view === "memory" ? "on" : ""}`}
@@ -308,7 +337,7 @@ export function Shell() {
         <div className="sidegroup">Rooms</div>
         <ul className="sections">
           {rooms.map((s) => {
-            const turn = turns[s.id];
+            const turn = runningIn(turns, s.id);
             const on = openId === s.id;
             return (
               <li key={s.id}>
@@ -322,7 +351,7 @@ export function Shell() {
                   <span className="accent" />
                   <Icon name={s.icon} size={16} />
                   <span className="sectionname">{s.name}</span>
-                  {turn ? <span className="pulse" /> : unread[s.id] ? <span className="unread" aria-label="new" /> : null}
+                  {turn ? <span className="pulse" /> : !on && unread(s.id) ? <span className="unread" aria-label="new" /> : null}
                 </a>
               </li>
             );
@@ -330,6 +359,10 @@ export function Shell() {
         </ul>
 
         <div className="sidefoot">
+          <a href={routeHash({ view: "settings" })} className={`sidelink ${route.view === "settings" ? "on" : ""}`} title="Settings">
+            <Icon name="settings" size={16} />
+            <span className="nav-label">Settings</span>
+          </a>
           <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair or revoke devices">
             <Icon name="devices" size={16} />
             <span className="nav-label">Devices</span>
@@ -339,6 +372,7 @@ export function Shell() {
             <span className="nav-label">Character</span>
           </a>
           <SpeakingSwitch />
+          <NotifySwitch />
           <button type="button" className="sidelink" onClick={toggleTheme} title="Switch theme">
             <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
             <span className="nav-label">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
@@ -353,6 +387,7 @@ export function Shell() {
       <main className="main">
         <BesideChat place={routeHash(route)} section={openId ?? MAIN} chat={openId !== null}>{main}</BesideChat>
       </main>
+      <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
       <PaletteHost context={palette} />
     </div>
   );

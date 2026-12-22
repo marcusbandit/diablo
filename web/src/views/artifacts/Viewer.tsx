@@ -2,7 +2,7 @@ import { HubError, type Artifact, type ArtifactHead } from "@diablo/hub";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KIND_ICONS } from "../../blocks/artifact";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
-import { copyText } from "../../lib/clipboard";
+import { copyText } from "../../lib/copy";
 import { clock, day, fullDate, sameDay } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { newClientId } from "../../lib/messages";

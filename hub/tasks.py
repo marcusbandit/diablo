@@ -4,6 +4,7 @@ A watched T3 thread is a task whose id is the thread id; hub/watch.py and hub/t3
 update it from the thread's state. Other work is a task made with the update_task tool.
 Every change publishes {"kind": "task", "change", "task"} on /v1/events.
 """
+import asyncio
 import logging
 import re
 import secrets
@@ -33,6 +34,7 @@ QUEUED = {"queued", "pending", "requested"}
 REWATCH_S = 300
 REWATCH_GRACE_S = 120
 UNREADABLE_RETRY_S = 600
+TIDY_EVERY_S = 45
 PRUNE_EVERY_S = 3600
 UNTRACKED_S = 6 * 3600
 UNWATCHED_STEP = "No longer watched"
@@ -689,3 +691,34 @@ def update_tool(arguments, ctx):
 
 def list_tool(arguments):
     return spoken_listing(arguments.get("state"))
+
+
+still = asyncio.Lock()
+
+
+async def tidy():
+    """Drops the old finished tasks and finishes the cards nothing keeps true any more. Whoever closes a
+    watch and then writes its card holds `still` meanwhile, so no card is swept in between."""
+    async with still:
+        await _tidy()
+
+
+async def _tidy():
+    prune()
+    try:
+        for card in await asyncio.to_thread(sweep):
+            if card.get("expired"):
+                logger.warning("waiting task card %s (%s) expired: %s, %s", card["id"], card["title"], card["step"], card["result"])
+            elif card.get("result"):
+                logger.info("task card %s (%s) finished: %s, %s", card["id"], card["title"], card["step"], card["result"])
+    except Exception:
+        logger.exception("task sweep failed")
+
+
+async def run():
+    while True:
+        try:
+            await tidy()
+        except Exception:
+            logger.exception("task tidying failed")
+        await asyncio.sleep(TIDY_EVERY_S)

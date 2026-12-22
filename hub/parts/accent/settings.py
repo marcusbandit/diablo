@@ -1,0 +1,3 @@
+SETTINGS = {
+    "japanese.accent": "on",
+}

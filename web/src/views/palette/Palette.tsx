@@ -20,10 +20,12 @@ export function PaletteHost({ context }: { context: PaletteContext }) {
   const panel = usePanel();
   const now = useRef(panel);
   now.current = panel;
+  const inRoom = useRef(false);
+  inRoom.current = context.route.view === "section";
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const wanted = panelFor(e);
-      if (!wanted) return;
+      if (!wanted || (wanted === "find" && !inRoom.current)) return;
       e.preventDefault();
       if (!e.repeat) openPanel(now.current === wanted ? null : wanted);
     };

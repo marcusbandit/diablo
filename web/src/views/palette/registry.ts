@@ -26,6 +26,7 @@ export type PaletteContext = {
   theme: "dark" | "light";
   toggleTheme: () => void;
   toggleSidebar: () => void;
+  notifications: { on: boolean; set: (on: boolean) => Promise<void> };
   toast: (text: string, tone?: "ok" | "fail") => void;
 };
 

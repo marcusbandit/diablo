@@ -1,6 +1,6 @@
 import os
 
-from ...part import Loop, Part, check, env
+from ...part import Loop, Part, Row, check, env
 
 
 def under_systemd():
@@ -15,7 +15,11 @@ PART = Part(
         env("DIABLO_REPO", "DIABLO_REPO, the GitHub repo to follow"),
         check("systemd", under_systemd, "the hub running as a systemd unit"),
     ),
-    loops=(Loop("autoship"),),
+    loops=(Loop("autoship", "...autoship:run", where="both"),),
     switch="DIABLO_AUTOSHIP",
     doc="docs/api.md",
+    page=(
+        Row("autoship.enabled", "himself", "Updates himself"),
+    ),
+    keys=("autoship",),
 )

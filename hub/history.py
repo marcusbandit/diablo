@@ -241,21 +241,26 @@ def talks(persona=None):
              **({"error": r["error"]} if r["error"] else {})} for r in rows]
 
 
+def _whole(value):
+    """The text with half a character, as a cut emoji leaves, written as a question mark: SQLite refuses it."""
+    return value.encode("utf-8", "replace").decode() if isinstance(value, str) else value
+
+
 def add_steps(rows, path=None, read=None, persona=None):
     """Keeps tool steps read from a transcript, each call and result once whichever session file
     carried it (a fork repeats its parent's), and how far the file was read. Returns how many were new."""
     with db._lock:
         cur = db._conn.executemany(
             "INSERT OR IGNORE INTO steps (ts, session, persona, call, kind, tool, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [(r.get("ts"), r.get("session"), r.get("persona"), r["call"], r["kind"], r.get("tool"),
-              str(r.get("text") or "")[:STEP_CHARS]) for r in rows],
+            [tuple(map(_whole, (r.get("ts"), r.get("session"), r.get("persona"), r["call"], r["kind"], r.get("tool"),
+                                str(r.get("text") or "")[:STEP_CHARS]))) for r in rows],
         )
         added = max(0, cur.rowcount)
         if path is not None:
             db._conn.execute(
                 "INSERT INTO transcript_reads (path, read, persona) VALUES (?, ?, ?)"
                 " ON CONFLICT (path) DO UPDATE SET read = excluded.read, persona = coalesce(excluded.persona, persona)",
-                (str(path), int(read or 0), persona),
+                (str(path), int(read or 0), _whole(persona)),
             )
         db._conn.commit()
     return added
@@ -271,7 +276,7 @@ def transcript_read(path):
 def tool_of(call):
     """The tool name a stored call had, for a result whose call came in an earlier read."""
     with db._lock:
-        row = db._conn.execute("SELECT tool FROM steps WHERE call = ? AND kind = 'call'", (str(call),)).fetchone()
+        row = db._conn.execute("SELECT tool FROM steps WHERE call = ? AND kind = 'call'", (_whole(str(call)),)).fetchone()
     return row["tool"] if row else None
 
 
@@ -290,8 +295,8 @@ def match(query, every=True):
 def _hits(name, select, expression, limit):
     sql = (f"SELECT {select}, bm25({name}) AS score FROM {name} JOIN {SEARCHED[name][0]} r"
            f" ON r.{SEARCHED[name][1]} = {name}.rowid WHERE {name} MATCH ? ORDER BY score LIMIT ?")
-    with db._lock:
-        return [dict(row) for row in db._conn.execute(sql, (expression, limit)).fetchall()]
+    with db._reading() as conn:
+        return [dict(row) for row in conn.execute(sql, (expression, limit)).fetchall()]
 
 
 def search(query, limit=8, steps=5, talk_limit=4):

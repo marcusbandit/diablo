@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { copyText } from "../lib/clipboard";
+import { copyText } from "../lib/copy";
 import { Icon } from "./Icon";
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {

@@ -18,8 +18,8 @@
  * opens a tab from any sandbox, so the prelude stops those. Firefox also lets a frame go back in the tab's
  * history, which the prelude takes away, and take the keyboard, which the app takes back (keepFocus).
  *
- * One thing stays: a page that sends its own frame elsewhere is stopped, but Chrome has by then opened a
- * connection to that host, with nothing asked over it (docs/artifacts.md).
+ * One thing stays: a browser connects to a host before it finds out that the page may not go there, and the page
+ * chooses the name. docs/artifacts.md says what that can carry.
  *
  * All of it works over plain http; none of it needs a secure context. web/test/sandbox.py proves it in
  * Chrome and in Firefox.
@@ -39,21 +39,53 @@ const TAMED: Record<string, string> = {
   link: "base", meta: "base", embed: "base", frame: "base", iframe: "x-iframe", object: "x-object", portal: "x-portal", fencedframe: "x-fencedframe",
 };
 const NAMES = Object.keys(TAMED).join("|");
-const TAGS = new RegExp(`<(/?)(${NAMES})(?![\\w-])`, "gi");
 const OPENS = new RegExp(`<(?=(?:${NAMES})(?![\\w-]))(.)`, "gi");
+/** Stands after a `<` in a script that is only text to the browser, so that no tag begins there. The prelude
+ * leaves it out when the page reads that text. */
+const APART = "\uE000";
+const CODE = /^$|(java|ecma)script|^module$|json|^importmap$/i;
+const HIDES = /shadowrootmode/gi;
 
-/** A page's source without the elements it may not have. In what looks like a script the name keeps its meaning,
- * since `i<frame` is no tag: \u0066rame is the same name, the same text and the same JSON. Neither way leaves a
- * tag a browser would make an element of, so it does not matter if a page fools the search for its scripts. */
+/** Markup without the elements a page may not have. What stands in for a meta or a link says so, for the page's own
+ * lookups (the prelude). In an attribute the text stays the same. */
+function rename(markup: string): string {
+  let tag = false;
+  let quote = "";
+  return markup.replace(HIDES, "data-$&").replace(/<(\/?)([a-z][\w-]*)?|["'>]/gi, (found, slash?: string, name?: string) => {
+    const was = name?.toLowerCase() ?? "";
+    if (quote) {
+      if (found === quote) quote = "";
+      return Object.hasOwn(TAMED, was) ? `&lt;${found.slice(1)}` : found;
+    }
+    if (found === ">") tag = false;
+    else if (found[0] !== "<") quote = tag ? found : "";
+    else if (name) {
+      tag = true;
+      if (Object.hasOwn(TAMED, was)) return `<${slash}${TAMED[was]}${!slash && TAMED[was] === "base" ? ` data-tag="${was}"` : ""}`;
+    }
+    return found;
+  });
+}
+
+/** The inside of a script. In code the name keeps its meaning, since `i<frame` is no tag: \u0066rame is the same name,
+ * and the same text in a string or in JSON. */
+function respell(code: string, type: string): string {
+  const spelt = (letter: string) => `\\u00${letter.charCodeAt(0).toString(16)}`;
+  if (!CODE.test(type)) return code.replace(OPENS, `<${APART}$1`).replace(HIDES, (name) => name[0] + APART + name.slice(1));
+  return code.replace(OPENS, (_, letter: string) => `<${spelt(letter)}`).replace(HIDES, (name) => spelt(name[0]) + name.slice(1));
+}
+
+/** A page's source without the elements it may not have, and without a shadow root the prelude cannot look into.
+ * Whether something is markup, an attribute or a script is a guess, and a page can fool it. Every answer leaves no tag a
+ * browser would make such an element of, so a wrong guess only spoils the page's own text. */
 export function tame(html: string): string {
-  const rename = (part: string) => part.replace(TAGS, (_, slash: string, name: string) => `<${slash}${TAMED[name.toLowerCase()]}`);
-  const respell = (code: string) => code.replace(OPENS, (_, letter: string) => `<\\u00${letter.charCodeAt(0).toString(16)}`);
   return html
     .split(/(<script\b[^>]*>[\s\S]*?(?=<\/script|$))/i)
     .map((part, at) => {
       if (at % 2 === 0) return rename(part);
       const code = part.indexOf(">") + 1;
-      return rename(part.slice(0, code)) + respell(part.slice(code));
+      const type = /\stype\s*=\s*["']?\s*([^"'\s>]*)/i.exec(part.slice(0, code))?.[1] ?? "";
+      return rename(part.slice(0, code)) + respell(part.slice(code), type);
     })
     .join("");
 }
@@ -98,10 +130,10 @@ const PRELUDE = String.raw`((page) => {
       key: (index) => [...kept.keys()][index] ?? null,
     };
     const own = (key) => typeof key === "string" && kept.has(key);
-    const store = new Proxy({}, {
-      get: (_, key) => Object.hasOwn(does, key) ? does[key] : key === "length" ? kept.size : own(key) ? kept.get(key) : Object.prototype[key],
+    const store = new Proxy(Object.create(Storage.prototype), {
+      get: (_, key) => Object.hasOwn(does, key) ? does[key] : key === "length" ? kept.size : own(key) ? kept.get(key) : Reflect.get(Storage.prototype, key, store),
       set: (_, key, value) => { does.setItem(key, value); return true; },
-      has: (_, key) => own(key) || Object.hasOwn(does, key) || key === "length",
+      has: (_, key) => own(key) || key in Storage.prototype,
       deleteProperty: (_, key) => { does.removeItem(key); return true; },
       ownKeys: () => [...kept.keys()],
       getOwnPropertyDescriptor: (_, key) => own(key) ? { value: kept.get(key), writable: true, enumerable: true, configurable: true } : undefined,
@@ -112,7 +144,7 @@ const PRELUDE = String.raw`((page) => {
   /* What a CSP does not stop: WebRTC, and markup that goes past Trusted Types. Browsers keep adding methods for
      the latter, so all that end in HTML go, but for the ones known to ask the policy below. */
   for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "XSLTProcessor", "Sanitizer"]) if (name in window) fix(window, name, undefined);
-  const asks = ["getHTML", "insertAdjacentHTML", "setHTMLUnsafe", "parseHTMLUnsafe"];
+  const asks = ["getHTML", "insertAdjacentHTML"];
   for (const name of Object.getOwnPropertyNames(window)) {
     const type = Object.getOwnPropertyDescriptor(window, name).value;
     if (typeof type !== "function") continue;
@@ -144,7 +176,7 @@ const PRELUDE = String.raw`((page) => {
       }
       if (!swap[name]) continue;
       for (i++; i < from; i++) out += html[i];
-      out += swap[name];
+      out += html[from - 1] === "/" || swap[name] !== "base" ? swap[name] : 'base data-tag="' + name + '"';
       i = end - 1;
     }
     return out;
@@ -161,11 +193,15 @@ const PRELUDE = String.raw`((page) => {
     for (let i = 0; i < name.length; i++) last = name[i] === ":" ? "" : last + (low[name[i]] || name[i]);
     return swap[last] || name;
   };
+  const { setAttribute, getAttribute } = Element.prototype;
   const named = (on, method, at) => {
     const real = on[method];
     fix(on, method, function (a, b, c) {
-      const name = kind(at ? (b === null ? "" : "" + b) : "" + a);
-      return at ? apply(real, this, method === "createDocument" ? [a, name, c || null] : [a, name]) : apply(real, this, [name]);
+      const was = at ? (b === null ? "" : "" + b) : "" + a;
+      const name = kind(was);
+      const made = at ? apply(real, this, method === "createDocument" ? [a, name, c || null] : [a, name]) : apply(real, this, [name]);
+      if (name === "base" && method !== "createDocument") apply(setAttribute, made, ["data-tag", was.toLowerCase()]);
+      return made;
     });
   };
   named(Document.prototype, "createElement", 0);
@@ -173,6 +209,28 @@ const PRELUDE = String.raw`((page) => {
   named(DOMImplementation.prototype, "createDocument", 1);
   const define = CustomElementRegistry.prototype.define;
   fix(CustomElementRegistry.prototype, "define", function (name, made) { return apply(define, this, [name, made]); });
+
+  /* The frame's own metas have done their work. */
+  for (const meta of [...document.getElementsByTagName("meta")]) meta.remove();
+  /* A page finds its own metas and links under their old names. Only for its comfort: nothing leans on it. */
+  const old = (selector) => ("" + selector).replace(/(^|[\s,>+~(])(meta|link)(?![\w-])/gi, (_, before, name) => before + ":is(" + name + ',base[data-tag="' + name.toLowerCase() + '"])');
+  for (const type of [Document, DocumentFragment, Element]) {
+    for (const method of ["querySelector", "querySelectorAll", "matches", "closest"]) {
+      const real = type.prototype[method];
+      if (real) type.prototype[method] = function (selector) { return apply(real, this, [old(selector)]); };
+    }
+    const real = type.prototype.getElementsByTagName;
+    if (real) type.prototype.getElementsByTagName = function (name) { return /^(meta|link)$/i.test(name) ? this.querySelectorAll(name) : apply(real, this, [name]); };
+  }
+  for (const name of ["name", "content", "rel", "media"]) {
+    Object.defineProperty(HTMLBaseElement.prototype, name, { configurable: true, get() { return this.getAttribute(name) ?? ""; }, set(value) { this.setAttribute(name, value); } });
+  }
+  /* What tame put into a script that is no code is not there for who reads it. */
+  for (const [type, name] of [[Node, "textContent"], [Element, "innerHTML"], [HTMLElement, "innerText"], [HTMLScriptElement, "text"]]) {
+    const { get, set } = Object.getOwnPropertyDescriptor(type.prototype, name);
+    const mark = "APART";
+    Object.defineProperty(type.prototype, name, { configurable: true, enumerable: true, set, get() { const all = apply(get, this, []); return all && all.includes(mark) ? all.replaceAll(mark, "") : all; } });
+  }
 
   /* XML has prefixes, entities and other ways to spell a name, so there the elements go once they are made. */
   const { parseFromString } = DOMParser.prototype;
@@ -252,42 +310,56 @@ const PRELUDE = String.raw`((page) => {
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) tell({ kind: "escape" }); });
 
   /* A link never leaves by itself. A middle click, or one with a key held, would open a tab whatever the sandbox
-     says, so there the browser never gets it. For any other click the page's own handlers go first. */
-  const { preventDefault, stopPropagation, stopImmediatePropagation } = Event.prototype;
+     says, so there the browser never gets it. For any other click the page's own handlers go first. An a without an
+     address counts too, since a page may give it one while the click is on its way. */
+  const { attachShadow } = Element.prototype;
+  fix(Element.prototype, "attachShadow", function (how) { return apply(attachShadow, this, [{ ...how, mode: "open" }]); });
+  const { preventDefault, stopPropagation, stopImmediatePropagation, composedPath } = Event.prototype;
+  const nameOf = getter(Element.prototype, "localName");
+  const spaceOf = getter(Element.prototype, "namespaceURI");
+  const { getAttributeNS } = Element.prototype;
   const keys = ["ctrlKey", "shiftKey", "metaKey", "altKey"].map((name) => getter(MouseEvent.prototype, name));
   const plain = (e) => {
     try { for (let i = 0; i < 4; i++) if (keys[i](e)) return false; return true; } catch { return false; }
   };
   const linkOf = (e) => {
-    for (const node of e.composedPath()) {
-      if (!(node instanceof Element) || !(/^(a|area)$/.test(node.localName) || node instanceof (window.MathMLElement || Element))) continue;
-      const href = node.getAttribute("href") ?? node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
-      if (href !== null) return href;
+    const path = apply(composedPath, e, []);
+    for (let i = 0; i < path.length; i++) {
+      try {
+        const name = nameOf(path[i]);
+        if (name === "a" || name === "area" || spaceOf(path[i]) === "http://www.w3.org/1998/Math/MathML") return path[i];
+      } catch {} /* the document and the window have no name */
     }
     return null;
   };
+  const addressOf = (link) => apply(getAttribute, link, ["href"]) ?? apply(getAttributeNS, link, ["http://www.w3.org/1999/xlink", "href"]);
   const follow = (href) => {
+    if (href === null) return;
     if (href.startsWith("#")) location.replace("about:srcdoc" + href);
     else if (/^https?:/i.test(href)) tell({ kind: "link", url: href.slice(0, 2000) });
   };
   const settle = (e) => {
-    const href = linkOf(e);
-    if (href === null || e.defaultPrevented) return;
+    const link = linkOf(e);
+    if (link === null || e.defaultPrevented) return;
+    const href = addressOf(link);
+    if (href === null && spaceOf(link) === XHTML) return;
     apply(preventDefault, e, []);
     let kept = false;
     Object.defineProperty(e, "preventDefault", { value: () => { kept = true; } });
     setTimeout(() => { if (!kept) follow(href); }, 0);
   };
   window.addEventListener("auxclick", (e) => {
+    const link = linkOf(e);
+    if (link === null) return;
     apply(preventDefault, e, []);
-    const href = e.button === 1 ? linkOf(e) : null;
-    if (href !== null) follow(href);
+    if (e.button === 1) follow(addressOf(link));
   }, true);
   window.addEventListener("click", (e) => {
     if (!plain(e)) {
+      const link = linkOf(e);
+      if (link === null) return;
       apply(preventDefault, e, []);
-      const href = linkOf(e);
-      if (href !== null) follow(href);
+      follow(addressOf(link));
       return;
     }
     Object.defineProperty(e, "stopPropagation", { value: () => { settle(e); apply(stopPropagation, e, []); } });
@@ -297,7 +369,7 @@ const PRELUDE = String.raw`((page) => {
 
   document.currentScript.remove();
   if (page !== null) { known = page; apply(write, document, [page]); }
-})(PAGE)`.replace("TAMED", JSON.stringify(TAMED)).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, " ");
+})(PAGE)`.replace("TAMED", JSON.stringify(TAMED)).replace("APART", APART).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, " ");
 
 const SKIP_DNS = `<meta http-equiv="x-dns-prefetch-control" content="off">`;
 const start = (policy: string, style: Style) =>
@@ -320,7 +392,9 @@ export function pageDoc(html: string, style: Style, written = true): string {
 export function stillDoc(html: string, style: Style): string {
   const still = tame(html)
     .replace(/\bsrcset(?=\s*=)/gi, "data-srcset")
-    .replace(/\bhref(?=\s*=)(?!\s*=\s*["']?\s*(?:#|data:))/gi, "data-href");
+    .replace(/\bhref(?=\s*=)(?!\s*=\s*["']?\s*(?:#|data:))/gi, "data-href")
+    // A drawing may move, but not an address into a link. An entity could hide the name, so only plain ones stay.
+    .replace(/\battributeName(?=\s*=)(?!\s*=\s*(["']?)\s*(?![\w-]*:?href\b)[\w-]+(?::[\w-]+)?\s*(?:\1[\s/>]))/gi, "data-attributeName");
   return `${start(QUIET, style)}<style>a[data-href]{color:var(--accent);text-decoration:underline}</style>${still}`;
 }
 
@@ -363,7 +437,9 @@ export function keepFocus(frame: HTMLIFrameElement): () => void {
   let times = 0;
   const MOVES = ["pointermove", "pointerdown", "wheel"] as const;
   const saw = (e: FocusEvent) => {
-    if (e.target !== frame && e.target instanceof Element) last = e.target;
+    if (e.target === frame || !(e.target instanceof Element)) return;
+    last = e.target;
+    tabbed = 0; // his Tab ended here, so what the frame takes from now on he did not give it
   };
   const key = (e: KeyboardEvent) => {
     typed = e.key !== "Tab";
@@ -384,9 +460,11 @@ export function keepFocus(frame: HTMLIFrameElement): () => void {
   };
   const look = () => {
     if (document.activeElement !== frame || Date.now() - tabbed < 1000 || !matchMedia("(hover: hover)").matches) return;
+    if (!typed && matchMedia("(any-pointer: coarse)").matches) return; // a finger leaves no trace in the app
     if (!typed && (over || frame.matches(":hover"))) return;
     if (++times > 2) frame.style.visibility = "hidden";
     if (last instanceof HTMLElement && last !== frame && last.isConnected) last.focus({ preventScroll: true });
+    if (document.activeElement === frame) frame.blur();
   };
   const left = () => setTimeout(look, 0);
   document.addEventListener("focusin", saw);

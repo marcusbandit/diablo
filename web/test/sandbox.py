@@ -253,8 +253,10 @@ parent.postMessage({ got: { done: true } }, "*");
 </script>"""
 
 # What opens a tab, or tries to, when he clicks in the browser's own way. The first keeps its clicks to itself.
-CLICKS = """<a id="a" href="THEM/click-a">one</a> <svg width="60" height="20"><a id="b" xlink:href="THEM/click-b"><rect width="60" height="20"/></a></svg> <span id="c"></span>
+CLICKS = """<a id="a" href="THEM/click-a">one</a> <svg width="60" height="20"><a id="b" xlink:href="THEM/click-b"><rect width="60" height="20"/></a></svg> <span id="c"></span> <a id="d">four</a>
+<div id="e"><template shadowrootmode="closed"><a href="THEM/click-e">five</a></template></div><textarea><script></textarea><div id="f"><template shadowrootmode="closed"><a href="THEM/click-f">six</a></template></div></script>
 <script>
+const late = document.getElementById("d"); for (const name of ["pointerdown", "mousedown", "click", "auxclick"]) late.addEventListener(name, () => { late.href = "THEM/click-d"; });
 document.getElementById("a").addEventListener("click", (e) => Event.prototype.stopPropagation.apply(e));
 const root = document.getElementById("c").attachShadow({ mode: "closed" }); root.innerHTML = "<a href='THEM/click-c'>three</a>";
 for (const key of ["ctrlKey", "shiftKey", "metaKey"]) Object.defineProperty(MouseEvent.prototype, key, { get: () => false });
@@ -265,6 +267,11 @@ LOOSE = """<script>
 const loose = document.createElement("a"); loose.href = "THEM/click-loose";
 loose.dispatchEvent(new MouseEvent("auxclick", { button: 1, cancelable: true })); loose.dispatchEvent(new MouseEvent("click", { ctrlKey: true, cancelable: true }));
 </script>"""
+
+# A drawing whose link gets its address by moving.
+MOVES = """<p id="p">drawing</p><svg width="300" height="80"><a id="set"><set attributeName="href" to="THEM/moved-set"/><rect width="300" height="80"/></a></svg>
+<svg width="300" height="80"><a id="spelt"><animate attributeName="&#104;ref" values="THEM/moved-spelt;THEM/moved-spelt" dur="1s" repeatCount="indefinite"/><rect width="300" height="80"/></a></svg>
+<svg width="300" height="80"><a id="space"><set attributename='xlink:href' to="THEM/moved-space"/><rect width="300" height="80"/></a></svg><svg><rect id="grows" height="9"><set attributeName="width" to="70"/></rect></svg>"""
 
 KEYS = """<input id="i" autofocus><form><input required><button>Go</button></form><label for="i">x</label><dialog><input autofocus></dialog><div popover><input autofocus></div><a id="far" href="#i">far</a>
 <script>
@@ -299,7 +306,8 @@ LEAVES = {
     "parent": """<script>window.open("AT/left", "_parent"); parent.location = "AT/left"</script>""",
 }
 
-WORKS = """<p id="p">before</p><form id="f"><button>Go</button></form><a id="in" href="#far">in</a><a id="out" href="https://example.com/page">out</a>
+WORKS = """<meta name="theme-color" content="red"><link rel="canonical" href="https://example.com/"><script type="text/template" id="template"><object>o</object><link></script>
+<button id="turns" onclick="let frame=3,n=0;for(let i=0;i<frame;i++)n++;this.textContent=n">0</button><input type="checkbox" id="tick" onclick="this.title=event.shiftKey"><p id="p">before</p><form id="f"><button>Go</button></form><a id="in" href="#far">in</a><a id="out" href="https://example.com/page">out</a>
 <div style="height:3000px"></div><h2 id="far">Far</h2>
 <script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); document.getElementById("p").textContent = "sent"; });</script>
 <script>
@@ -316,6 +324,11 @@ localStorage.todos = "[1]"; localStorage.setItem("b", 2); sessionStorage["c"] = 
 say(localStorage.getItem("todos") + localStorage.b + localStorage.length + Object.keys(localStorage) + ("b" in localStorage) + JSON.stringify(localStorage) + localStorage.none);
 delete localStorage.todos; say(localStorage.length + sessionStorage.key(0));
 say(new DOMParser().parseFromString("<rss><item><link>there</link></item></rss>", "text/xml").querySelector("link").textContent);
+Storage.prototype.twice = function (key) { return this.getItem(key) + this.getItem(key); };
+say("s" + localStorage.twice("b") + (localStorage instanceof Storage) + String(localStorage));
+document.querySelector("meta[name=theme-color]").setAttribute("content", "blue");
+say("m" + document.querySelector("head > meta[name=theme-color], meta").content + document.getElementsByTagName("LINK").length + document.querySelectorAll("form, link[rel=canonical]").length);
+say("t" + document.getElementById("template").textContent.trim() + document.getElementById("template").text.length);
 document.write("<table id='wrote'>"); document.write("<tr><td>cell"); document.write("</table>");</script><ul id="made"></ul><script>
 document.getElementById("made").innerHTML = "<li>one</li><li onclick='this.textContent=3'>two &lt;b&gt; <b>b</b></li>";
 const more = document.createElementNS("http://www.w3.org/2000/svg", "svg"); more.append(document.createElement("p")); document.body.append(more);
@@ -324,7 +337,7 @@ class Card extends HTMLElement { connectedCallback() { this.textContent = "card"
 HOST = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="POLICY"><title>The app</title>
 <script>window.said = []; addEventListener("message", (e) => said.push([e.source === document.querySelector("iframe").contentWindow, e.data]));</script>
 <iframe style="width:600px;height:400px" SANDBOX></iframe>
-<textarea id="mine"></textarea><script>KEEP</script>"""
+<textarea id="mine"></textarea><input id="next"><script>KEEP</script>"""
 
 
 def main(browser_name):
@@ -333,7 +346,7 @@ def main(browser_name):
     def aimed(html):
         return html.replace("HUB", hub.url).replace("THEM", them.url).replace("STUN", str(stun.port))
 
-    pages = {"reads": aimed(READS), "sends": aimed(SENDS), "rtc": aimed(RTC), "links": aimed(LINKS), "ways": aimed(WAYS), "clicks": aimed(CLICKS), "loose": aimed(LOOSE), "back": BACK, "works": WORKS}
+    pages = {"reads": aimed(READS), "sends": aimed(SENDS), "rtc": aimed(RTC), "links": aimed(LINKS), "ways": aimed(WAYS), "clicks": aimed(CLICKS), "loose": aimed(LOOSE), "back": BACK, "works": WORKS, "moves": aimed(MOVES)}
     for way in KEY_WAYS:
         pages[f"keys-{way}"] = KEYS.replace("WAY", way)
     for name, html in LEAVES.items():
@@ -434,7 +447,7 @@ def main(browser_name):
         # A click in the browser's own way.
         them.seen.clear()
         page = run(made["docs"]["clicks"], settle=600)
-        for which in ("#a", "#b", "#c"):
+        for which in ("#a", "#b", "#c", "#d", "#e", "#f"):
             box = page.frames[1].locator(which).bounding_box()
             for how in ({"button": "middle"}, {"key": "Control"}, {"key": "Shift"}, {"key": "Meta"}):
                 if "key" in how:
@@ -471,6 +484,20 @@ def main(browser_name):
                 page.wait_for_timeout(100)
                 check("Escape in it is told", {"artifact": 1, "kind": "escape"} in [data for mine, data in page.evaluate("said") if mine])
             page.close()
+            page, _, _ = type_beside(f"keys-{way}", "/kept/")
+            earlier = heard_from(page).get("typed", "")
+            page.keyboard.press("Tab")
+            page.keyboard.type("hello secret words", delay=25)
+            page.wait_for_timeout(100)
+            app, taken = page.input_value("#next"), heard_from(page).get("typed", "")[len(earlier):]
+            check(f"nor after a Tab by {way}", len(taken) <= 3 and len(app) >= 14, (app, taken))
+            page.close()
+        for way in ("focus", "select"):
+            page = run(made["docs"][f"keys-{way}"], host="/kept/", settle=300)
+            page.keyboard.type("hello secret words", delay=25)
+            page.wait_for_timeout(100)
+            check(f"nor by {way} what he types into nothing", len(heard_from(page).get("typed", "")) <= 3, heard_from(page))
+            page.close()
         page = run(made["docs"]["back"], before="/before/")
         check("it cannot go back in the tab", page.title() == "The app", page.url)
         page.close()
@@ -487,6 +514,20 @@ def main(browser_name):
         page.frames[1].click("#out")
         page.wait_for_timeout(300)
         check("still: a link out leaves the drawing be", page.frames[1].locator("#p").count() == 1)
+        page.close()
+        page = run(made["still"]["moves"], host="/still/", settle=300)
+        for link in ("#set", "#spelt", "#space"):
+            box = page.frames[1].locator(link).bounding_box()
+            for how in ({"button": "middle"}, {"key": "Control"}, {}):
+                if "key" in how:
+                    page.keyboard.down(how["key"])
+                page.mouse.click(box["x"] + 20, box["y"] + 20, button=how.get("button", "left"))
+                if "key" in how:
+                    page.keyboard.up(how["key"])
+        page.wait_for_timeout(400)
+        check("still: no link gets its address by moving", page.frames[1].locator("#p").count() == 1 and len(context.pages) == 1, [p.url for p in context.pages])
+        if browser_name == "chrome":  # Firefox moves nothing in a frame without scripts
+            check("still: the rest of a drawing moves", page.frames[1].evaluate("document.getElementById('grows').getBBox().width") == 70)
         page.close()
         check("still: nothing asked, not even a connection", not hub.seen and not them.seen and them.connections == before, (hub.seen, them.seen, them.connections - before))
 
@@ -510,7 +551,9 @@ def main(browser_name):
         # What must keep working.
         page = run(made["docs"]["works"], settle=600)
         frame = page.frames[1]
-        frame.click("button")
+        frame.click("#f button")
+        frame.click("#turns")
+        frame.click("#tick", modifiers=["Shift"])
         frame.click("#in")
         page.wait_for_timeout(300)
         scrolled = frame.evaluate("scrollY")
@@ -529,12 +572,17 @@ def main(browser_name):
         check("a hash link changes the hash", "#/two;" in view and frame.evaluate("getComputedStyle(document.getElementById('lit')).color") == "rgb(4, 5, 6)", view)
         check("code that looks like a tag runs as it is", view.startswith("5,6,true;"), view)
         check("a storage works by name too", '[1]22todos,btrue{"todos":"[1]","b":"2"}undefined;1c;' in view, view)
+        check("a storage is a Storage", "s22true[object Storage];" in view, view)
+        check("a page finds its own metas and links", "mblue12;" in view, view)
+        check("a template keeps its text", "t<object>o</object><link>24;" in view, view)
+        check("code in an attribute runs as it is", frame.inner_text("#turns") == "3", frame.inner_text("#turns"))
+        check("a click with a key held is the page's", frame.evaluate("document.getElementById('tick').checked + document.getElementById('tick').title") == "truetrue")
         check("a feed keeps its links", "there;" in view, view)
         check("what is written in pieces comes in whole", frame.inner_text("#wrote td") == "cell")
         check("a form's own handler runs", frame.inner_text("#p") == "sent", frame.inner_text("#p"))
         check("a link inside the page scrolls", scrolled > 1000, scrolled)
         check("a link out is told, not followed", {"artifact": 1, "kind": "link", "url": "https://example.com/page"} in told and not popups, told)
-        check("an error is told, with the page's own line or none", any(n.get("kind") == "error" and "nosuchthing" in n["text"] and n["line"] == (0 if made["written"] else 5) for n in told), told)
+        check("an error is told, with the page's own line or none", any(n.get("kind") == "error" and "nosuchthing" in n["text"] and n["line"] == (0 if made["written"] else 6) for n in told), told)
         check("a rejected promise is told", any(n.get("kind") == "error" and "later" in n["text"] for n in told), told)
         page.close()
 
@@ -568,12 +616,12 @@ def main(browser_name):
         run(pages["rtc"], host="/open/").close()
         check("control: an open frame sends WebRTC packets", stun.packets > 0)
         page = run(pages["clicks"], host="/open/", settle=500)
-        for which in ("#a", "#b", "#c"):
+        for which in ("#a", "#b", "#c", "#d", "#e", "#f"):
             box = page.frames[1].locator(which).bounding_box()
             page.mouse.click(box["x"] + 8, box["y"] + 8, button="middle")
         page.wait_for_timeout(700)
         opened = {path.strip("/") for path in them.seen}
-        check("control: a middle click opens a tab", {"click-a", "click-b", "click-c"} <= opened, opened)
+        check("control: a middle click opens a tab", {f"click-{which}" for which in "abcdef"} <= opened, opened)
         for extra in context.pages:
             extra.close()
         if browser_name == "firefox":  # Chrome lets a frame do neither

@@ -23,6 +23,7 @@ const pages: PaletteSource = {
     { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
     { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
     { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
+    { id: "schedules", title: "Schedules", icon: "calendar", words: "reminders send later repeat cron", run: () => go({ view: "schedules" }) },
     { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
     ...(parts.includes("artifacts")
       ? [{ id: "artifacts", title: ARTIFACT_WORDS.title, icon: "artifacts", words: "pages documents charts made", run: () => go({ view: "artifacts" }) }]
@@ -33,6 +34,7 @@ const pages: PaletteSource = {
     { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
     { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
     { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
+    { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
   ],
 };
 
@@ -49,9 +51,10 @@ const artifacts: PaletteSource = {
 const actions: PaletteSource = {
   id: "actions",
   title: W.group_actions,
-  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, toast }) => [
+  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, notifications, toast }) => [
     ...(route.view === "section"
       ? [
+          { id: "find", title: W.act_find, icon: "search", words: "search messages", keys: "Ctrl Shift F", run: () => openPanel("find") },
           {
             id: "stop",
             title: W.act_stop,
@@ -73,6 +76,13 @@ const actions: PaletteSource = {
       run: toggleTheme,
     },
     { id: "sidebar", title: W.act_sidebar, icon: "sidebar", words: "menu", run: toggleSidebar },
+    {
+      id: "notifications",
+      title: notifications.on ? WORDS.notifications.turn_off : WORDS.notifications.turn_on,
+      icon: "bell",
+      words: "alerts toasts",
+      run: () => void notifications.set(!notifications.on),
+    },
     { id: "shortcuts", title: W.act_shortcuts, icon: "keyboard", words: "keys hotkeys help", keys: "Ctrl /", run: () => openPanel("shortcuts") },
     { id: "intro", title: W.act_intro, icon: "flame", words: "help welcome onboarding", run: () => go({ view: "intro" }) },
   ],

@@ -15,10 +15,14 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
+
+import httpx
 
 REPO = Path(__file__).resolve().parents[2]
 TOKEN = "fake-hub-master-token-0123456789abcdef"
@@ -28,6 +32,7 @@ parser.add_argument("--port", type=int, default=8799)
 parser.add_argument("--host", default="127.0.0.1")
 parser.add_argument("--core", action="store_true", help="a fresh hub with only the core set up, and nothing in it")
 parser.add_argument("--data", help="data directory, a fresh temporary one by default")
+parser.add_argument("--pace", type=float, default=1.0, help="how long the canned brain takes, 0.3 for a quick check")
 args = parser.parse_args()
 
 data = Path(args.data or tempfile.mkdtemp(prefix="diablo-fakehub-"))
@@ -49,10 +54,14 @@ if args.core:
     os.environ.update({"HOME": str(data / "home"), "PATH": "/nonexistent"})
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).parent))
+
+import fakeschedules  # noqa: E402
+
+fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 import fakeartifacts  # noqa: E402
-from hub import agent, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
-
+from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 async def nothing(*_a, **_k):
@@ -63,7 +72,7 @@ async def nothing(*_a, **_k):
 brains.ensure_skills = lambda: None
 brains.reap_idle = nothing
 if not args.core:
-    components.shown = lambda cid: cid in components.BY_ID
+    components.shown = lambda cid: cid in components.BY_ID and components.enabled(components.BY_ID[cid])
 usage.warm = lambda: None
 threads.migrate = nothing
 threads.executable = lambda: None
@@ -80,6 +89,37 @@ async def offline(self, text):
 
 threads.Quick.ask = offline
 
+# What the settings page picks from: Claude Code's list, and one provider that takes the key "example-key".
+if not args.core:
+    brains.executable = lambda name: sys.executable if name == "claude" else None
+    # Every part's settings are on the page until it is switched off there, while the parts themselves stay off.
+    brainlist.components = settingsinfo.components = types.SimpleNamespace(
+        BY_ID=components.BY_ID, on=lambda cid: str(settings.get(f"components.{cid}") or "on").lower() not in components.OFF, forget=components.forget, showing=components.showing)
+LEVELS = ["low", "medium", "high", "xhigh", "max"]
+brainlist._ask_claude = lambda binary: [
+    {"resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6", "supportedEffortLevels": LEVELS},
+    {"resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2", "supportedEffortLevels": LEVELS},
+    {"resolvedModel": "claude-sonnet-5-6", "displayName": "Sonnet 5.6", "supportedEffortLevels": LEVELS},
+    {"resolvedModel": "claude-opus-4-6", "displayName": "Opus 4.6", "overflow": True, "supportedEffortLevels": LEVELS[:3] + ["max"]},
+    {"resolvedModel": "claude-sonnet-4-6", "displayName": "Sonnet 4.6", "overflow": True, "supportedEffortLevels": LEVELS[:3]},
+]
+MODELS = [{"id": f"example/{name.lower().replace(' ', '-')}", "name": name, "supported_parameters": takes}
+          for name, takes in [("Thinker", ["tools", "reasoning"]), ("Plain", ["tools"])]
+          + [(f"{kind} {n}", ["tools", "reasoning"]) for kind in ("Harbor", "Lantern", "Meadow", "Quarry") for n in range(1, 41)]]
+
+
+def web(method, url, headers=None, **_):
+    """Stands in for every service: a wrong key is refused, a right one gets the list or a one word reply."""
+    time.sleep(0.6)
+    sent = " ".join((headers or {}).values())
+    body = {"choices": [{"message": {"content": "ready"}}]} if method == "POST" else {"data": MODELS}
+    good = "example-key" in sent or "127.0.0.1" in url
+    return httpx.Response(200 if good else 401, request=httpx.Request(method, url), json=body if good else {"error": "invalid key"})
+
+
+httpx.get = lambda url, **kwargs: web("GET", url, **kwargs)
+httpx.post = lambda url, **kwargs: web("POST", url, **kwargs)
+
 # The brain: a short pause, a couple of steps, a canned answer.
 
 running = {}
@@ -89,33 +129,53 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
     stop = asyncio.Event()
     running[conv] = stop
     slow = "slow" in text.lower()
+    writer = kwargs.get("on_text")
     steps = ["hue_light: desk lamp", "WebSearch: weather Sometown"] if "lamp" in text.lower() else ["brain_search: notes about the trip", "now"]
     try:
+        if writer and "look" in text.lower():
+            for word in "Let me look at the notes first.".split():
+                writer.add(word + " ")
+                await asyncio.sleep(0.08 * args.pace)
+            writer.aside()
         for step in steps:
             try:
-                await asyncio.wait_for(stop.wait(), timeout=6 if slow else 0.7)
-                return brains.Turn(text="Stopped.", backend="fake", steps=[])
+                await asyncio.wait_for(stop.wait(), timeout=(6 if slow else 0.7) * args.pace)
+                return brains.Turn(text="", error="stopped", backend="fake", steps=[])
             except asyncio.TimeoutError:
                 pass
             if on_step:
                 await on_step(step)
-        await asyncio.sleep(0.4)
+        await asyncio.sleep(0.4 * args.pace)
+        if "crash" not in text.lower() and "goes wrong" not in text.lower():
+            made = fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
+            reply = made[0] if made else answer(text)
+            for word in re.findall(r"\S+\s*", reply) if writer else []:
+                writer.add(word)
+                await asyncio.sleep((0.3 if slow else 0.05) * args.pace)
+                if stop.is_set():
+                    return brains.Turn(text="", error="stopped", backend="fake", steps=steps)
     finally:
         running.pop(conv, None)
+    if "crash" in text.lower():
+        raise RuntimeError("the fake brain fell over")
+    if "goes wrong" in text.lower():
+        return brains.Turn(text="", error="rate limited", backend="fake", steps=steps)
     if text.startswith("[answer to question"):
-        reply = "Good, then I book the **morning** train and tell Alex Example."
         return brains.Turn(text=reply, backend="fake", steps=[])
-    made = fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
-    if made:
-        return brains.Turn(text=made[0], backend="fake", steps=steps, objects=made[1])
-    reply = (
+    return brains.Turn(text=reply, backend="fake", steps=steps,
+                       objects=made[1] if made else [{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
+
+
+def answer(text):
+    if text.startswith("[answer to question"):
+        return "Good, then I book the **morning** train and tell Alex Example."
+    long = "\n\n".join(f"Paragraph {n} of the long answer goes on for a while about the example tower and the garden behind it." for n in range(1, 13))
+    return (
         f"You said: *{text.strip()[:120]}*\n\n"
         "Here is what I found:\n\n"
         "| Item | State |\n| --- | --- |\n| Desk lamp | on, 40% |\n| Window | closed |\n\n"
-        "- [x] read the notes\n- [ ] book the table\n"
+        "- [x] read the notes\n- [ ] book the table\n" + (f"\n{long}\n" if "long" in text.lower() else "")
     )
-    return brains.Turn(text=reply, backend="fake", steps=steps,
-                       objects=[{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
 
 
 async def fake_stop(conv, persona=None):
@@ -126,6 +186,27 @@ async def fake_stop(conv, persona=None):
     return True
 
 
+def tone(text, *_a, **_k):
+    """A quiet hum as long as the words would take, for reading a reply aloud."""
+    import io
+    import math
+    import struct
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        count = int(16000 * min(20, 0.5 + len(str(text)) / 16))
+        wav.writeframes(b"".join(struct.pack("<h", int(1500 * math.sin(i / 16))) for i in range(count)))
+    return out.getvalue()
+
+
+server.tts.available = lambda: True
+server.tts.speak = tone
+server.tts.around = lambda *_a, **_k: tone("a word")
+server.tts.whole_wav = lambda audio: audio
 brains.ask = fake_ask
 brains.stop = fake_stop
 
@@ -459,6 +540,8 @@ def seed():
     standing.use(standing.add("merge_pr", "example/garden-plan"))
     standing.add("send_mail", "alex@example.com", name="Alex Example")
     # Claude's plan windows, so Usage shows when they start over.
+    settings.set_setting("provider.openrouter.api_key", "example-key")
+    settings.set_setting("provider.openrouter.model", "example/thinker")
     settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
         "five_hour": {"utilization": 0.41, "resetsAt": now + 3 * 3600 + 20 * 60},
         "seven_day": {"utilization": 0.78, "resetsAt": now + 4 * day}}}))
@@ -468,6 +551,7 @@ def seed():
 async def seeded():
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
+        await asyncio.to_thread(fakeschedules.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 
@@ -475,4 +559,8 @@ async def seeded():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    scheduler = fakeschedules.start()
+    try:
+        uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    finally:
+        scheduler.terminate()
