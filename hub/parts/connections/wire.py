@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from . import lines
+from ... import webline
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -184,7 +184,7 @@ class Http(Link):
     def __init__(self, address, headers=None, transport=None):
         super().__init__()
         self.address = address
-        self.client = httpx.Client(headers=headers or {}, follow_redirects=False, trust_env=False, transport=transport or lines.Transport())
+        self.client = httpx.Client(headers=headers or {}, follow_redirects=False, trust_env=False, transport=transport or webline.Transport())
         self.session = {}
 
     def begin(self, deadline):
@@ -215,7 +215,7 @@ class Http(Link):
         left = deadline.left()
         headers = {"Accept": "application/json, text/event-stream", "Accept-Encoding": "identity", **self.session}
         try:
-            with lines.within(deadline), self.client.stream("POST", self.address, json=message, headers=headers, timeout=httpx.Timeout(left, connect=min(left, 6))) as reply:
+            with webline.within(deadline), self.client.stream("POST", self.address, json=message, headers=headers, timeout=httpx.Timeout(left, connect=min(left, 6))) as reply:
                 self._check(reply)
                 if message["method"] == "initialize" and reply.headers.get("mcp-session-id"):
                     self.session["Mcp-Session-Id"] = reply.headers["mcp-session-id"]

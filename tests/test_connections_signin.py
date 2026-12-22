@@ -8,8 +8,8 @@ from unittest import mock
 
 import httpx
 
-from hub import claudecli
-from hub.parts.connections import addresses, checking, gateway, keyring, lines, servers, signin, store, wire
+from hub import claudecli, webline
+from hub.parts.connections import addresses, checking, gateway, keyring, servers, signin, store, wire
 from hub.parts.connections.words import PROBLEMS
 from tests import fakemcp, test_connections
 from tests.fakesignin import DOOR, HOME, Service
@@ -283,7 +283,7 @@ class TestKeepingIt(Case):
 
 class TestTheLine(Case):
     def test_a_name_that_changed_since_it_was_looked_up_leads_nowhere(self):
-        with mock.patch.object(lines, "_found", return_value=["127.0.0.1"]), mock.patch.object(lines.httpcore.SyncBackend, "connect_tcp") as went, \
+        with mock.patch.object(webline, "_found", return_value=["127.0.0.1"]), mock.patch.object(webline.httpcore.SyncBackend, "connect_tcp") as went, \
                 self.assertRaises(wire.Problem) as caught:
             signin.fetch("GET", f"{DOOR}/token", URL, wire.Deadline(2))
         self.assertEqual((caught.exception.code, went.call_count), ("away", 0))

@@ -1,4 +1,4 @@
-"""The network under a connection: every read, write, name lookup and handshake ends at one deadline.
+"""The network under what a stranger answers, a connection or a skill from the web: every read, write, name lookup and handshake ends at one deadline.
 
 httpx counts its timeout anew for each read, so a server that sends one letter at a time would never run into it.
 """

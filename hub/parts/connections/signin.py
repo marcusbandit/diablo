@@ -16,7 +16,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
-from . import addresses, keyring, lines
+from ... import webline
+from . import addresses, keyring
 from .wire import Deadline, Problem, read
 from .words import SIGN_IN
 
@@ -40,8 +41,8 @@ def fetch(method, url, server, deadline, transport=None, **given):
     url = addresses.named_by(server, url)
     left = deadline.left()
     try:
-        with lines.within(deadline, public=not addresses.private_host(urlsplit(server).hostname)), \
-                httpx.Client(follow_redirects=False, trust_env=False, transport=transport or lines.Transport()) as client:
+        with webline.within(deadline, public=not addresses.private_host(urlsplit(server).hostname)), \
+                httpx.Client(follow_redirects=False, trust_env=False, transport=transport or webline.Transport()) as client:
             with client.stream(method, url, headers={"Accept": "application/json", "Accept-Encoding": "identity"}, timeout=httpx.Timeout(left, connect=min(left, 6)), **given) as reply:
                 body = b""
                 if reply.headers.get("content-encoding", "identity").strip().lower() != "identity":
