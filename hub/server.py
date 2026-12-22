@@ -1199,6 +1199,7 @@ def folded_out(his, section, reply_id):
             "threads": [], "persona": (his["meta"] or {}).get("persona") or personas.DIABLO, "answered_by": reply_id}
 
 
+@liveturns.closing
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
                     section, source, edited, again, question, replied=None, on_intro=None, on_cover=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
@@ -1361,12 +1362,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             db.delete_message(user_id)
         if answering is not None:
             questions.reopen(answering)
-        live.end("failed")
         raise HTTPException(status_code=502, detail="the agent failed")
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
-        live.end("failed")
         raise
     if turn.folded is not None:
         reply_id = await turn.folded.reply()
@@ -1375,10 +1374,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         return folded_out(db.get_message(user_id), section, reply_id)
     if answering is not None and turn.error and not turn.text.strip():
         questions.reopen(answering)
-    keep_cut_off(turn, live)
     if again is not None and turn.error and not turn.text.strip():
-        live.end("failed")
         raise HTTPException(status_code=502, detail=f"the agent failed: {turn.error[:200]}")
+    keep_cut_off(turn, live)
     reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
     intro_said = gate.said if gate is not None else ""
     said_early = list(turn.said) if early else []
