@@ -16,9 +16,11 @@ the way of it. For a merge or a delete any added word that could limit the yes v
 
 A yes covers one action once. What was used is a file in STATE/approvals-used, made with O_EXCL, so two
 calls at once cannot both have it. A yes that cannot be marked as used does not count. The hub's database
-is opened read only here, so this stays quick in a hook and cannot change a record.
+is opened read only here, so this stays quick in a hook and cannot change a record. The one write is the count
+of a standing approval, which gets a connection of its own (count).
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -56,10 +58,11 @@ FEEDS = re.compile(r"[$`<(]|\{\}|(?<!\|)\|(?!\|)|\bxargs\b|\bparallel\b")
 HARMLESS = re.compile(r"^(?:-y|--yes|--noconfirm|--no-pager|--now|--no-ask-password|-n|-q|--quiet|-v|--verbose|-f|-r|-rf|-fr|-h)$")
 
 
-def database():
+def database(mode="ro"):
+    """A connection of its own to the hub's database, which may not be open in this process."""
     opened = getattr(sys.modules.get("hub.db"), "_path", None)
     path = Path(opened or os.environ.get("DIABLO_HUB_DB") or Path(__file__).resolve().parent.parent / "diablo.db")
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=3)
+    conn = sqlite3.connect(f"file:{path}?mode={mode}", uri=True, timeout=3)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -126,12 +129,9 @@ def spend(source, action, now=None):
 def count(repo):
     """The standing rule's own count of what it allowed. The rule holds whether or not the count is kept."""
     try:
-        from . import db, standing as rules
-
-        db.init() if db._conn is None else None
-        rule = rules.match("merge_pr", repo)
-        if rule:
-            rules.use(rule)
+        with contextlib.closing(database("rw")) as conn, conn:
+            conn.execute("UPDATE approval_rules SET uses = uses + 1, last_used = ? WHERE kind = 'merge_pr' AND target = ? AND revoked IS NULL",
+                         (time.time(), repo.lower()))
     except Exception as error:
         print(f"diablo.approval could not count a standing approval: {error}", file=sys.stderr, flush=True)
 

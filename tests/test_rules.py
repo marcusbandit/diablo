@@ -527,6 +527,19 @@ class TestHook(Case):
         self.assertEqual(done.returncode, 2)
         self.assertIn("acme/lamp#3", done.stderr)
 
+    def test_the_hook_counts_the_use_of_a_standing_yes(self):
+        rule = standing.add("merge_pr", "acme/lamp")
+        self.assertTrue(db.log_changes())
+        for uses in (1, 2):
+            done = self.hook(self.bash("gh pr merge 12 -R Acme/Lamp"))
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            now = standing.get(rule["id"])
+            self.assertEqual(now["uses"], uses)
+            self.assertAlmostEqual(now["last_used"], time.time(), delta=60)
+        standing.revoke(rule["id"])
+        self.assertEqual(self.hook(self.bash("gh pr merge 12 -R acme/lamp")).returncode, 2)
+        self.assertEqual(standing.get(rule["id"])["uses"], 2)
+
     def test_a_delete_by_folder_or_command_reaches_the_check(self):
         tree = str(self.dir / ".t3" / "worktrees" / "lamp" / "feat-x")
         done = self.hook({"tool_name": "Bash", "tool_input": {"command": "rm -rf ../feat-x"}, "cwd": tree})
