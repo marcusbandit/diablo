@@ -27,10 +27,10 @@ HUB = ROOT / "hub"
 LEFT = {
     "core imports a part": 134,
     "a part imports one it does not need": 67,
-    "modules in an import cycle": 109,
+    "modules in an import cycle": 108,
     "files outside their part": 89,
     "tool names in the core": 165,
-    "setting keys in the core": 38,
+    "setting keys in the core": 29,
     "tables in the core": 21,
     "routes in the core": 23,
     "rooms and panels in the core": 59,
@@ -41,7 +41,7 @@ DUMMY = {
 from ...part import Loop, Part, Tool
 
 TOOLS = (Tool(name="kettle_boil", run=".tool:boil", label="the kettle", private=False, locked=True, loaded=0),)
-PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
+PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": lambda: "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
             routes=".routes:router", open_routes=".routes:opened",
             loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',

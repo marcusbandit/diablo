@@ -1,4 +1,5 @@
 from ...part import Loop, Part, Row, Uses, check, program
+from .settings import SETTINGS
 from .tools import TOOLS
 
 
@@ -26,6 +27,7 @@ PART = Part(
         Uses("mail.replies", "Mail replies", "mail.model.reply", "mail.effort.reply"),
     ),
     switch="DIABLO_MAIL",
+    settings=SETTINGS,
     doc="docs/mail.md",
     page=(
         Row("mail.announce", "speaks", "Tells you about important mail"),
