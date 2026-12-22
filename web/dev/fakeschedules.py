@@ -72,3 +72,5 @@ def seed():
     asked = questions.ask("main", {"header": "Garden", "question": "Water the garden on Saturday or on Sunday?",
                                    "options": [{"label": "Saturday"}, {"label": "Sunday"}], "harmless": True}, ttl_s=DAY)
     ran(garden, "Garden check", 2 * HOUR, reply="It stays dry until Monday.", asked=[asked["id"]], manual=1)
+    # The hub may have read the store while it was still empty, and holds that for a moment.
+    schedules.sync()
