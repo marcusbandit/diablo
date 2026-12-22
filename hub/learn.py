@@ -333,7 +333,7 @@ async def learn_skill(said, steps, session_id):
     if await asyncio.to_thread(just_once, said, steps):
         logger.info("no skill learned from %r: a job for once", said[:80])
         return None
-    learned = [row["name"] for row in skillbook.listing(learned_only=True)]
+    learned = [row["name"] for row in skillbook.listing(learned_only=True, off=True)]
     raw = await asyncio.wait_for(quick_skill.ask(skill_prompt(said, steps, skillbook.index_text())), timeout=120)
     plan = parse_skill(raw, learned)
     if plan is None:

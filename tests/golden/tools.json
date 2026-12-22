@@ -4224,7 +4224,7 @@
   },
   {
    "name": "forget_skill",
-   "description": "Delete one of the skills you learned, when Alex says to forget it or it is wrong.",
+   "description": "Forget one of the skills you learned, when Alex says to or it is wrong. He can bring it back on the Skills page.",
    "inputSchema": {
     "type": "object",
     "properties": {
