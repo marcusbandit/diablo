@@ -34,7 +34,7 @@ from . import heard as heard_place
 from . import followup
 from . import voiced as voiced_lines
 from . import green
-from . import liveturns, livewords
+from . import lineup, liveturns, livewords
 from . import origin as origin_mod
 from . import turnroutes
 from .modules import purchase
@@ -3413,9 +3413,18 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     section = sections.live(body.section.strip() or sections.MAIN_ID)
     if section is None:
         raise HTTPException(status_code=404, detail="no such section")
-    conv = sections.conv_for(section["id"])
+    return {"stopped": await stop_in(section["id"], body.persona or None)}
+
+
+async def stop_in(section_id, persona=None):
+    conv = sections.conv_for(section_id)
     await asyncio.to_thread(questions.take_back, conv, "stop")
-    return {"stopped": await brains.stop(conv, body.persona or None)}
+    return await brains.stop(conv, persona)
+
+
+async def run_queued(line, caller):
+    """One line of the queue as a chat turn (hub/lineup.py)."""
+    await run_chat(ChatIn(**line), caller)
 
 
 @app.post("/v1/brain/reset")
@@ -4130,6 +4139,7 @@ async def on_startup():
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     db.listeners.append(livewords.message_added)
+    lineup.start(run_queued, stop_in)
     asyncio.create_task(brains.reap_idle())
     usage.warm()
     web_dir = os.environ.get(

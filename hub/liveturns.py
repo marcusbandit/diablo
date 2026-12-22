@@ -26,6 +26,8 @@ OPEN_CUE = re.compile(r"[ \t]*[\[<][^\]>\n]{0,40}[\]>]?\s*\Z")
 LOGIN_ERRORS = ("failed to authenticate", "oauth token expired", "oauth token has expired", "invalid bearer token")
 
 running: dict = {}
+# Called with nothing when a turn is over (hub/lineup.py).
+ended: list = []
 
 
 def units(text):
@@ -143,6 +145,8 @@ class Live:
             self.writer.cancel()
         running.pop(self.id, None)
         self._tell(state=state, **what)
+        for look in ended:
+            look()
 
     def view(self):
         hidden = streamer.on()

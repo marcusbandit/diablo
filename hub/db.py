@@ -358,6 +358,16 @@ CREATE TABLE IF NOT EXISTS calendar_entries (
     updated REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS calendar_entries_day ON calendar_entries (day);
+CREATE TABLE IF NOT EXISTS queued_lines (
+    client_id TEXT PRIMARY KEY,
+    section TEXT NOT NULL,
+    created REAL NOT NULL,
+    position REAL NOT NULL,
+    state TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    device TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL
+);
 """
 
 
