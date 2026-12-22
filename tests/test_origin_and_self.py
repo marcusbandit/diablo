@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import sys
 import tempfile
 import unittest
@@ -218,6 +219,35 @@ class TestInstallSkills(SkillCase):
                 brains.install_skills()
         self.assertFalse(self.installed("lamp").exists())
         self.assertTrue((skillbook.off_dir() / "lamp" / "SKILL.md").exists())
+
+    def test_a_skill_switched_on_while_its_part_is_off_waits_for_the_part(self):
+        lamp = self.parts / "hue" / "skills" / "lamp"
+        lamp.mkdir(parents=True)
+        (lamp / "SKILL.md").write_text("light")
+        with mock.patch.object(parts, "running", lambda part: True):
+            brains.install_skills()
+        skillbook.switch("lamp", False)
+        with mock.patch.object(parts, "running", lambda part: False):
+            brains.install_skills()
+            skillbook.switch("lamp", True)
+            brains.install_skills()
+        self.assertFalse(self.installed("lamp").exists())
+        with mock.patch.object(parts, "running", lambda part: True):
+            brains.install_skills()
+        self.assertTrue(self.installed("lamp").exists())
+
+    def test_a_skill_kept_off_goes_with_the_folder_of_its_part(self):
+        lamp = self.parts / "hue" / "skills" / "lamp"
+        lamp.mkdir(parents=True)
+        (lamp / "SKILL.md").write_text("light")
+        with mock.patch.object(parts, "running", lambda part: True):
+            brains.install_skills()
+        skillbook.switch("lamp", False)
+        with mock.patch.object(parts, "running", lambda part: False):
+            brains.install_skills()
+        shutil.rmtree(lamp)
+        brains.install_skills()
+        self.assertFalse((skillbook.off_dir() / "lamp").exists())
 
     def test_start_removes_the_old_opencode_config(self):
         self.home.mkdir(parents=True, exist_ok=True)

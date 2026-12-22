@@ -21,7 +21,7 @@ Where the figures come from:
 
 import time
 
-from ... import clock, settings
+from ... import clock, parts, settings
 from . import deficit, mealdays
 from .entries import NUTRIENTS
 from ...modules.common import Wrong
@@ -36,7 +36,6 @@ PROTEIN_G, PROTEIN_PER_KG, PROTEIN_RANGE = 120, 1.6, (90, 200)
 SUGAR_PER_2000 = 90
 KCAL_ROOM = 100
 HIM, MEASURED, LOW_BURN, REFERENCE, WEIGHT, GUIDE = "him", "measured", "low_burn", "reference", "weight", "guide"
-CALORIE_SETTING = "food.target_kcal"
 FOODS = 5
 PROTEIN_FIRST = 0.25
 
@@ -133,20 +132,20 @@ def his(key):
     """(low, high) he set himself, or None: meals.target.<key>, one number or two with a dash for a range.
     food.target_kcal, the older calorie setting, is the top of his calories."""
     kind = KINDS[key]
-    parts = [_positive(part) for part in str(settings.get(f"meals.target.{key}") or "").split("-")]
-    if None in parts:
-        parts = []
-    if not parts and key == KCAL and (top := _positive(settings.get(CALORIE_SETTING))):
-        parts = [top]
-    if not parts or len(parts) > 2:
+    numbers = [_positive(number) for number in str(settings.get(f"meals.target.{key}") or "").split("-")]
+    if None in numbers:
+        numbers = []
+    if not numbers and key == KCAL and (older := parts.other("food", "target")) and (top := _positive(older.kcal())):
+        numbers = [top]
+    if not numbers or len(numbers) > 2:
         return None
     if kind == FLOOR:
-        return parts[0], None
+        return numbers[0], None
     if kind == CEILING:
-        return None, parts[-1]
-    if len(parts) == 2:
-        return min(parts), max(parts)
-    return (max(0, parts[0] - (CUT_MAX - CUT_MIN)) if key == KCAL else shown(parts[0] * 0.8)), parts[0]
+        return None, numbers[-1]
+    if len(numbers) == 2:
+        return min(numbers), max(numbers)
+    return (max(0, numbers[0] - (CUT_MAX - CUT_MIN)) if key == KCAL else shown(numbers[0] * 0.8)), numbers[0]
 
 
 def every(rows, now=None):
@@ -192,8 +191,8 @@ def set_target(key, low=None, high=None):
     elif len(values) == 2 and low >= high:
         raise Wrong("the lower number has to be under the higher one")
     settings.set_setting(f"meals.target.{key}", "-".join(f"{value:g}" for value in values))
-    if key == KCAL:
-        settings.set_setting(CALORIE_SETTING, f"{high:g}" if values else "")
+    if key == KCAL and (older := parts.other("food", "target")):
+        older.keep(f"{high:g}" if values else "")
 
 
 def judge(goal, value, running=False, short=False):

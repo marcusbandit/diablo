@@ -105,12 +105,15 @@ def install_skills():
     ships = skillbook.shipped()
     folders = {name: folder for name, (folder, part) in ships.items() if not part or parts.running(part)}
     shipped = sorted(folders)
+    resting = [name for name in ships if name not in folders]
+    awake = [name for name in resting if (target / name).is_dir() and not skillbook.is_learned(target / name)]
+    names = sorted(shipped + [name for name in resting if (skillbook.off_dir() / name).is_dir()])
     digest = skills_digest(folders)
     present = all(skillbook.place(name).is_dir() for name in shipped)
-    if previous.get("digest") == digest and previous.get("names") == shipped and present:
+    if previous.get("digest") == digest and previous.get("names") == names and present and not awake:
         return shipped
     target.mkdir(parents=True, exist_ok=True)
-    for name in previous.get("names") or []:
+    for name in [*(previous.get("names") or []), *awake]:
         if name in shipped or "/" in name or name in ("", ".", ".."):
             continue
         folder = skillbook.skills_dir() / name if name in ships else skillbook.place(name)
@@ -122,7 +125,7 @@ def install_skills():
         shutil.rmtree(fresh, ignore_errors=True)
         shutil.copytree(folders[name], fresh, ignore=shutil.ignore_patterns("__pycache__"))
         skillbook.move(fresh, skillbook.place(name))
-    write_private(manifest, json.dumps({"digest": digest, "names": shipped}))
+    write_private(manifest, json.dumps({"digest": digest, "names": names}))
     return shipped
 
 

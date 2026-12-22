@@ -49,6 +49,6 @@ PART = Part(
     page=(
         Row("checkins.t3", "speaks", "Tells you when T3 Code needs you"),
     ),
-    keys=("t3",),
+    keys=("t3", "wake.pending"),
     replies=(Reply(".said:settled", 50), Reply(".said:opened", 70)),
 )
