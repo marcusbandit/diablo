@@ -1,0 +1,1875 @@
+{
+ "an app that is up, all well": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "an app that is not, all well": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app nobody has, all well": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, all well": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a link of another kind, all well": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, all well": {
+  "gave": [
+   true,
+   "searching for red pandas"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- 'https://duckduckgo.com/?q=red+pandas' env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a thread, all well": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 20 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 37 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x 40 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 37 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 20 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "a note, all well": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, all well": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, all well": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "live, an app that is not, all well": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link, all well": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link here, all well": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace, all well": {
+  "gave": [
+   true,
+   "workspace 3"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace out of range, all well": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, all well": {
+  "gave": {
+   "ok": true,
+   "how": "resumed"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "run playerctl -p spotify status timeout=5"
+  ]
+ },
+ "an app that is up, no compositor": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Spotify env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app that is not, no compositor": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app nobody has, no compositor": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, no compositor": {
+  "gave": [
+   false,
+   "browser did not open"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run ydotool key -d 12 125:1 48:1 48:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "27 times:",
+   "  sleep 0.15",
+   "  run hyprctl -j clients env=own timeout=5"
+  ]
+ },
+ "a link of another kind, no compositor": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, no compositor": {
+  "gave": [
+   false,
+   "browser did not open"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run ydotool key -d 12 125:1 48:1 48:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "27 times:",
+   "  sleep 0.15",
+   "  run hyprctl -j clients env=own timeout=5"
+  ]
+ },
+ "a thread, no compositor": {
+  "gave": [
+   false,
+   "T3 Code did not open"
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached",
+   "24 times:",
+   "  run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "  sleep 0.25",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a note, no compositor": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, no compositor": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, no compositor": {
+  "gave": [
+   false,
+   "locked"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "live, an app that is not, no compositor": {
+  "gave": [
+   false,
+   "locked"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "live, a link, no compositor": {
+  "gave": [
+   false,
+   "locked"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "live, a link here, no compositor": {
+  "gave": [
+   false,
+   "locked"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "live, a workspace, no compositor": {
+  "gave": [
+   false,
+   "locked"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "live, a workspace out of range, no compositor": {
+  "gave": [
+   false,
+   "locked"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, no compositor": {
+  "gave": {
+   "ok": true,
+   "how": "resumed"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "run playerctl -p spotify status timeout=5"
+  ]
+ },
+ "an app that is up, no keys": {
+  "gave": [
+   false,
+   "ydotool failed: [Errno 2] No such file or directory: 'ydotool'"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app that is not, no keys": {
+  "gave": [
+   false,
+   "wtype failed: [Errno 2] No such file or directory: 'wtype'"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -M logo -k space -m logo env=own timeout=5"
+  ]
+ },
+ "an app nobody has, no keys": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, no keys": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a link of another kind, no keys": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, no keys": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a thread, no keys": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a note, no keys": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, no keys": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, no keys": {
+  "gave": [
+   false,
+   "ydotool failed: [Errno 2] No such file or directory: 'ydotool'"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, an app that is not, no keys": {
+  "gave": [
+   false,
+   "wtype failed: [Errno 2] No such file or directory: 'wtype'"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -M logo -k space -m logo env=own timeout=5"
+  ]
+ },
+ "live, a link, no keys": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "live, a link here, no keys": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "live, a workspace, no keys": {
+  "gave": [
+   false,
+   "ydotool failed: [Errno 2] No such file or directory: 'ydotool'"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace out of range, no keys": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, no keys": {
+  "gave": {
+   "ok": false,
+   "why": "Spotify would not play"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app that is up, the keys fail": {
+  "gave": [
+   false,
+   "ydotool failed: ydotool said no"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app that is not, the keys fail": {
+  "gave": [
+   false,
+   "could not press super+space: wtype said no"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -M logo -k space -m logo env=own timeout=5"
+  ]
+ },
+ "an app nobody has, the keys fail": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, the keys fail": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a link of another kind, the keys fail": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, the keys fail": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a thread, the keys fail": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "a note, the keys fail": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, the keys fail": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, the keys fail": {
+  "gave": [
+   false,
+   "ydotool failed: ydotool said no"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, an app that is not, the keys fail": {
+  "gave": [
+   false,
+   "could not press super+space: wtype said no"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -M logo -k space -m logo env=own timeout=5"
+  ]
+ },
+ "live, a link, the keys fail": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "live, a link here, the keys fail": {
+  "gave": [
+   false,
+   "that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ]
+ },
+ "live, a workspace, the keys fail": {
+  "gave": [
+   false,
+   "ydotool failed: ydotool said no"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace out of range, the keys fail": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, the keys fail": {
+  "gave": {
+   "ok": false,
+   "why": "Spotify would not play"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app that is up, nothing opens links": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "an app that is not, nothing opens links": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app nobody has, nothing opens links": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, nothing opens links": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a link of another kind, nothing opens links": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, nothing opens links": {
+  "gave": [
+   true,
+   "searching for red pandas"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- 'https://duckduckgo.com/?q=red+pandas' env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a thread, nothing opens links": {
+  "gave": [
+   false,
+   "xdg-open failed: [Errno 2] No such file or directory: 'xdg-open'"
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached"
+  ]
+ },
+ "a note, nothing opens links": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, nothing opens links": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, nothing opens links": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "live, an app that is not, nothing opens links": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link, nothing opens links": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link here, nothing opens links": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace, nothing opens links": {
+  "gave": [
+   true,
+   "workspace 3"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace out of range, nothing opens links": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, nothing opens links": {
+  "gave": {
+   "ok": true,
+   "how": "resumed"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "run playerctl -p spotify status timeout=5"
+  ]
+ },
+ "an app that is up, nobody shows notes": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "an app that is not, nobody shows notes": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app nobody has, nobody shows notes": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, nobody shows notes": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a link of another kind, nobody shows notes": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, nobody shows notes": {
+  "gave": [
+   true,
+   "searching for red pandas"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- 'https://duckduckgo.com/?q=red+pandas' env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a thread, nobody shows notes": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 20 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 37 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x 40 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 37 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 20 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "a note, nobody shows notes": {
+  "gave": [
+   false,
+   "notify-send failed: notify-send said no"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, nobody shows notes": {
+  "gave": [
+   false,
+   "notify-send failed: notify-send said no"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, nobody shows notes": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "live, an app that is not, nobody shows notes": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link, nobody shows notes": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link here, nobody shows notes": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace, nobody shows notes": {
+  "gave": [
+   true,
+   "workspace 3"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace out of range, nobody shows notes": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, nobody shows notes": {
+  "gave": {
+   "ok": true,
+   "how": "resumed"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run playerctl -p spotify status timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "run playerctl -p spotify status timeout=5"
+  ]
+ },
+ "an app that is up, no players": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "an app that is not, no players": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "an app nobody has, no players": {
+  "gave": [
+   false,
+   "no app called Zzyzx"
+  ],
+  "ran": []
+ },
+ "a link, no players": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a link of another kind, no players": {
+  "gave": [
+   false,
+   "I only open http and https links, not ftp"
+  ],
+  "ran": []
+ },
+ "a search, no players": {
+  "gave": [
+   true,
+   "searching for red pandas"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- 'https://duckduckgo.com/?q=red+pandas' env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "a thread, no players": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "start xdg-open t3code://threads/here/abc env=WAYLAND_DISPLAY detached",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 20 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 37 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x 40 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 37 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 20 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 8 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "a note, no players": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Tea 'It is ready' timeout=10"
+  ]
+ },
+ "a note without a title, no players": {
+  "gave": [
+   true,
+   "notified"
+  ],
+  "ran": [
+   "run notify-send Diablo '' timeout=10"
+  ]
+ },
+ "live, an app that is up, no players": {
+  "gave": [
+   true,
+   "opened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ]
+ },
+ "live, an app that is not, no players": {
+  "gave": [
+   true,
+   "opened Painter"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Painter env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link, no players": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 20:1 20:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.05",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a link here, no players": {
+  "gave": [
+   true,
+   "opened https://example.org"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run hyprctl -j clients env=own timeout=5",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 30 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 25 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 10 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -- https://example.org env=own timeout=30",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace, no players": {
+  "gave": [
+   true,
+   "workspace 3"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ]
+ },
+ "live, a workspace out of range, no players": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j locked env=own timeout=5"
+  ]
+ },
+ "Spotify, paused, no players": {
+  "gave": {
+   "ok": false,
+   "why": "Spotify did not come up"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run pgrep -x spotify timeout=5",
+   "run hyprctl -i 0 -j clients timeout=5",
+   "40 times:",
+   "  run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "  sleep 0.5",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5"
+  ]
+ }
+}

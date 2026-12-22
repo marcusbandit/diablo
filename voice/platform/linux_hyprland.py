@@ -14,6 +14,7 @@ from . import base, null
 MEDIA_KEYS = {"play": "playpause", "pause": "playpause", "toggle": "playpause", "next": "nextsong",
               "previous": "previoussong", "stop": "stopcd"}
 LOOKS = {"active": "activewindow", "windows": "clients", "monitors": "monitors", "workspace": "activeworkspace"}
+LISTING = ("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled")
 VOLUME = re.compile(r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?")
 
 
@@ -43,10 +44,10 @@ class Audio(null.NullAudio):
         ok, out = _run(["pactl", "get-default-sink"])
         return out.strip() if ok else ""
 
-    def monitor(self, rate):
-        """The tap of voice/speakers.py. parec, since pw-record does not resolve a ".monitor" name
-        and quietly records the microphone instead."""
-        sink = self.default_output()
+    def monitor(self, rate, output=""):
+        """The tap of voice/speakers.py. parec, not pw-record: pw-record --target does not resolve a ".monitor"
+        name and quietly records the default source instead, which is the microphone."""
+        sink = output or self.default_output()
         if not sink:
             raise OSError("no default output to listen to")
         return subprocess.Popen(
@@ -60,10 +61,14 @@ class Audio(null.NullAudio):
 
         return subprocess.Popen([*chime.PLAYER, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def record(self, path):
+        return subprocess.Popen(["pw-record", "--rate", "48000", "--channels", "1", str(path)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 
 class Mixer(null.NullMixer):
     def __init__(self):
-        self._pipewire = None
+        self._pipewire, self._listed = None, False
 
     def _pw(self):
         if self._pipewire is None:
@@ -78,11 +83,22 @@ class Mixer(null.NullMixer):
         return (float(found.group(1)), bool(found.group(2))) if found else None
 
     def streams(self):
+        self._listed = True
         return self._pw().streams()
 
+    def nodes(self):
+        from .. import quiet
+
+        return quiet.streams()
+
+    def set_volume(self, index, values):
+        self._pw().set_volume(index, values)
+        return True, ""
+
     def set_soft(self, index, values):
+        """A stream is known by the last look at them, so only a first call without one looks itself."""
         pipewire = self._pw()
-        if index not in pipewire.ids and pipewire.streams() is None:
+        if not self._listed and self.streams() is None:
             return False, "pw-dump failed"
         if index not in pipewire.ids:
             return False, f"no stream {index}"
@@ -194,6 +210,25 @@ class Capture(null.NullCapture):
             return None
         return done.stdout if done.returncode == 0 and done.stdout else None
 
+    def grab(self, region):
+        from .. import hands
+
+        try:
+            done = hands.capture(region)
+        except hands.HandsError as error:
+            return None, str(error)
+        return (done.stdout if done.returncode == 0 and done.stdout else None), ""
+
+    def monitor(self, name, scale=1.0, quality=80):
+        """grim's -s is relative to the output's logical size, which is pixels over its scale."""
+        from .. import clean
+
+        try:
+            done = clean.grim(["-o", str(name), "-s", f"{scale:.4f}", "-t", "jpeg", "-q", str(quality), "-"], timeout=5.0)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            return None, str(error)
+        return (done.stdout if done.returncode == 0 and done.stdout else None), ""
+
 
 class Ocr(null.NullOcr):
     def ocr(self, region):
@@ -203,6 +238,15 @@ class Ocr(null.NullOcr):
             return hands.ocr(region)
         except hands.HandsError:
             return None
+
+    def read(self, image):
+        from .. import hands
+
+        try:
+            done = hands.tesseract(image)
+        except hands.HandsError as error:
+            return None, str(error)
+        return (hands.parse_tsv(done.stdout.decode(errors="replace")) if done.returncode == 0 else None), ""
 
 
 class Accessibility(null.NullAccessibility):
@@ -215,6 +259,24 @@ class Accessibility(null.NullAccessibility):
         from .. import hands
 
         return hands.Tree(window, monitors)
+
+    def listing(self):
+        from .. import hands
+
+        try:
+            done = hands._run(["busctl", "--user", "get-property", *LISTING], timeout=3)
+        except hands.HandsError:
+            return None
+        return done.stdout.split()[-1:] == ["true"] if done.returncode == 0 else None
+
+    def ask(self, on):
+        from .. import hands
+
+        try:
+            done = hands._run(["busctl", "--user", "set-property", *LISTING, "b", "true" if on else "false"], timeout=3)
+        except hands.HandsError as error:
+            return False, str(error)
+        return (True, "") if done.returncode == 0 else (False, "busctl failed")
 
 
 class Clipboard(null.NullClipboard):
@@ -251,6 +313,24 @@ class Media(null.NullMedia):
             if name and state:
                 rows[name] = state.strip().lower()
         return rows
+
+    def playing(self):
+        from .. import speakers
+
+        rows = [line.strip().rpartition(" ") for line in
+                speakers._playerctl("-a", "-f", "{{playerName}} {{status}}", "status").splitlines()]
+        return [player for player, _, status in rows if player and status == "Playing"]
+
+    def status(self, player):
+        from .. import speakers
+
+        return speakers._playerctl("-p", player, "status").strip()
+
+    def tell(self, player, action):
+        from .. import speakers
+
+        speakers._playerctl("-p", player, action)
+        return True, ""
 
     def control(self, action, player=""):
         """A named player is told itself; without one the media key goes where the desktop sends it.
@@ -290,10 +370,12 @@ class Lock(null.NullLock):
 
 
 class Notify(null.NullNotify):
-    def send(self, title, body=""):
+    def send(self, title, body="", app="", icon=""):
         from .. import apps
 
-        return apps.notify({"title": title, "body": body}, {})
+        whose = [part for flag, value in (("-a", app), ("-i", icon)) if value for part in (flag, value)]
+        ok, out = apps._query(["notify-send", *whose, str(title), str(body)])
+        return (True, "") if ok else (False, out)
 
 
 class Launch(null.NullLaunch):
@@ -324,6 +406,14 @@ class Launch(null.NullLaunch):
         from .. import apps
 
         return apps._launch(["xdg-open", str(target)])
+
+    def browse(self, url, new_tab=True):
+        from .. import hands
+
+        try:
+            return hands.open_url_in_browser(url, new_tab=new_tab)
+        except hands.HandsError as error:
+            return False, str(error)
 
 
 class LinuxHyprland(null.NullPlatform):

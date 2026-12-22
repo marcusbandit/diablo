@@ -1,0 +1,38 @@
+{
+ "not running": {
+  "gave": {
+   "ok": false,
+   "why": "Spotify did not come up"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run pgrep -x spotify timeout=5",
+   "run hyprctl -i 0 -j clients timeout=5",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Spotify env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15",
+   "4 times:",
+   "  run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "  sleep 0.5",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5"
+  ]
+ },
+ "coming up": {
+  "gave": {
+   "ok": false,
+   "why": "Spotify did not come up"
+  },
+  "ran": [
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run pgrep -x spotify timeout=5",
+   "run hyprctl -i 0 -j clients timeout=5",
+   "4 times:",
+   "  run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "  sleep 0.5",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5"
+  ]
+ }
+}
