@@ -56,7 +56,7 @@ after something that waited on him the next line may follow ASK_GAP_S later, onc
 The lines go through the ears like the music offer (voice/quiet.py say or tell), in the persona's own
 voice: meals as Milim, the rest as Diablo. The cards are questions in proactive.CONV with an action of
 kind proactive and a checkin field, so the chat path answers a short spoken reply with no brain turn
-(hub/server.py proactive_turn) and hub/deliver.py runs a tap.
+(hub/parts/desktop/said.py offered) and hub/deliver.py runs a tap.
 """
 
 import asyncio
