@@ -1,4 +1,5 @@
 from ...part import Part, any_of, component, env
+from .settings import SETTINGS
 
 PART = Part(
     id="accent",
@@ -8,5 +9,6 @@ PART = Part(
         component("practice"),
         any_of(env("DIABLO_ACCENT_URL"), env("DIABLO_STANDBY_URL"), label="DIABLO_ACCENT_URL"),
     ),
+    settings=SETTINGS,
     doc="docs/pronunciation.md",
 )

@@ -85,27 +85,42 @@ export function Shell() {
     );
   }, [hub]);
 
+  const loadBrain = useCallback(() => {
+    hub.brain().then(setBrain, () => {});
+  }, [hub]);
+
   useEffect(() => {
     loadSections();
     loadCounts();
     hub.whoami().then((me) => setHubName(me.hub), () => {});
-    hub.brain().then((b) => setBrain(b), () => {});
-  }, [hub, loadSections, loadCounts]);
+    loadBrain();
+  }, [hub, loadSections, loadCounts, loadBrain]);
 
   useEffect(() => {
-    const back = () => document.visibilityState === "visible" && loadSections(true);
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      loadSections(true);
+      loadBrain();
+    };
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [loadSections]);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+    };
+  }, [loadSections, loadBrain]);
 
   useEffect(() => {
-    if (link === "live") loadSections(true);
-  }, [link, loadSections]);
+    if (link !== "live") return;
+    loadSections(true);
+    loadBrain();
+  }, [link, loadSections, loadBrain]);
 
   const openId = route.view === "section" ? route.id : null;
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
+    if (e.kind === "brain") loadBrain();
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
     if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
     if (e.kind === "question" || e.kind === "task") loadCounts();

@@ -1,4 +1,5 @@
 from ...part import NUMBER, TIMES, Loop, Part, Row, role
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -11,6 +12,7 @@ PART = Part(
     tools=TOOLS,
     packs=("screen", "voice"),
     loops=(Loop("proactive offers"), Loop("interviews"), Loop("spoken check-ins")),
+    settings=SETTINGS,
     doc="docs/presence.md",
     page=(
         Row("voice.intro", "voice", "Opening line before a long answer"),

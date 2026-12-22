@@ -1,0 +1,164 @@
+/* The model menu in the composer and the settings page. */
+
+.brain-pick {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.brain-pick > svg:last-child {
+  transform: rotate(-90deg);
+}
+
+.brain-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brain-pick-level {
+  color: var(--nod-dim);
+  white-space: nowrap;
+}
+
+.composer-tools {
+  min-width: 0;
+}
+
+.set-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--nod-border-strong);
+  border-radius: var(--nod-radius-lg);
+  background: var(--nod-surface);
+  color: var(--nod-ink);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.set-pop:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.set-pop-foot {
+  flex: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--nod-border);
+}
+
+.set-models {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.set-models .search-box {
+  flex: none;
+  min-width: 0;
+}
+
+.set-pop .search-box .input,
+.nod-card .search-box .input {
+  background: var(--nod-surface-subtle);
+}
+
+.set-model-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.set-model,
+.set-older {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--nod-radius-md);
+  background: transparent;
+  color: var(--nod-ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.set-model:hover:not([aria-disabled="true"]),
+.set-older:hover {
+  background: var(--hover);
+}
+
+.set-model.on {
+  background: var(--nod-surface-subtle);
+}
+
+.set-model-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.set-older {
+  color: var(--nod-muted);
+}
+
+.set-older svg {
+  transform: rotate(90deg);
+}
+
+.set-busy,
+.set-quiet {
+  color: var(--nod-muted);
+  font-size: 13px;
+}
+
+.set-quiet {
+  padding: 10px 12px;
+}
+
+.set-problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  color: var(--nod-fail);
+  font-size: 13.5px;
+}
+
+.set-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.set-level {
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--nod-radius-full);
+  background: transparent;
+  color: var(--nod-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.set-level:hover:not([aria-disabled="true"]) {
+  color: var(--nod-ink);
+  background: var(--hover);
+}
+
+.set-level.on {
+  background: var(--nod-surface-subtle);
+  color: var(--nod-ink);
+}
