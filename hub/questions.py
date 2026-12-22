@@ -1352,7 +1352,9 @@ TOOLS = owner.fill_all([{
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},
                     },
-                    "body": {"type": "string", "description": "the whole text that will be sent, word for word" + (f" as {MAIL_TOOL} gets it" if MAIL_TOOL else "") + "; he sees its first lines"},
+                    "body": {"type": "string",
+                             "description": "the whole text that will be sent, word for word"
+                                            + (f" as {MAIL_TOOL} gets it" if MAIL_TOOL else "") + "; he sees its first lines"},
                 },
             },
         },

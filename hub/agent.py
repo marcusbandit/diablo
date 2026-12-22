@@ -6,7 +6,10 @@ import socket
 import subprocess
 import time
 
-from . import character, charter, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, settings, streamer, toolcall, voices
+from . import (
+    character, charter, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, settings, streamer, toolcall,
+    voices,
+)
 
 logger = logging.getLogger(__name__)
 

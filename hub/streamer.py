@@ -2,8 +2,8 @@
 
 The audience sees his screen and hears his speakers, so every way Diablo reaches the desk goes through
 here while the mode is on: the lines the ears speak and the reply they put on the card (scrub), the cards
-and events the presence draws (scrub_event), and the lines the hub speaks by itself (desk_call holds
-them). Tools that read his private life (mail, health, calendar, where he and his phone are, the room
+and events the presence draws (scrub_event), and the lines the hub speaks by itself (a call to the
+desk holds them). Tools that read his private life (mail, health, calendar, where he and his phone are, the room
 camera, his vault and old chats) are refused on a turn from the desk (refusal), and the turn carries a
 line that tells the brain he is live (line). His phone, the watch and Telegram are not on stream and
 stay untouched.

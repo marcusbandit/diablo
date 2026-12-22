@@ -10,7 +10,7 @@ import contextvars
 import re
 import time
 
-from . import devices
+from . import devices, parts
 from .doors import CLIENT_SOURCES
 
 LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
@@ -149,15 +149,7 @@ def desktop_line(desktop):
 
 def phone_place(now=None):
     """The place the phone last reported and how old it is, when the phone sent one."""
-    import json
-
-    from . import settings
-
-    try:
-        report = json.loads(settings.get("phone.report") or "{}")
-    except (ValueError, TypeError):
-        return ""
-    location = (report or {}).get("location") if isinstance(report, dict) else None
+    location = (parts.ask("last phone report") or {}).get("location")
     if not isinstance(location, dict):
         return ""
     place = _plain(location.get("place"))

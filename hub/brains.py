@@ -15,7 +15,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, talk, threads, turnnotes, usage
+from . import (
+    agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models,
+    packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, talk, threads, turnnotes, usage,
+)
 from . import followup, intro, learn, quick, skillbook, tools
 from .claudecli import effort, executable, mcp_config, part_servers, write_private
 from .skillbook import home

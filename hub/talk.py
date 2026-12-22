@@ -7,8 +7,8 @@ so the answer is hers and never written from the caller's side. It runs inside t
 which already holds the conversation, so it takes no conversation lock.
 
     quiet       the turn's origin says it is from the other persona, not from the owner. Nothing it
-                writes is spoken at the desk or sent to his phone; only a tool she chooses to call
-                (notify, send_voice) reaches him.
+                writes is spoken at the desk or sent to his phone; only a tool she chooses to call,
+                such as notify, reaches him.
     history     every exchange is kept whole, for good, in the talks table (hub/history.py), where
                 thread_history finds it, so either can answer "what did you two talk about". The
                 personas.talks setting holds the newest KEEP, clipped, for the brackets: each

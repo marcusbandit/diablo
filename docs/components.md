@@ -178,6 +178,7 @@ reference, `".file:name"` in the same folder:
   - `mail goes out with`, `()`: the tool that sends a mail he said yes to, as ask_user names it.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
     `wake`, `hands` (tool names), `worker`, `git` and `memory`.
+  - `last phone report`, `()`, and `phone that reports`, `()`: what his phone sent last, and the id of the device it came from.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
   - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
   - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.

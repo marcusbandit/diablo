@@ -202,8 +202,7 @@ def read_lock(origin):
 def phone_reporter(caller):
     """Whether the caller is the device that posts the phone report, so its place may go on its lines."""
     device = (caller or {}).get("device") or {}
-    sender = str(app_settings.get("phone.report_device") or "")
-    return bool(device.get("id")) and sender == str(device.get("id"))
+    return bool(device.get("id")) and parts.ask("phone that reports") == str(device.get("id"))
 
 
 def spoken_turn(source, persona):
