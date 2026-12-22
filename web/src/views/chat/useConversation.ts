@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, type Spoken } from "../../lib/messages";
+import { offerArtifact } from "../../lib/openArtifact";
 import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../../lib/outbox";
 import { useToast } from "../../lib/toast";
 import { replaces, standing, unread, unreadAgain, withAgain } from "../../lib/versions";
@@ -148,6 +149,7 @@ export function useConversation(id: string, at?: number) {
       const fresh = await hub.messages(id, after ? { after } : { limit: PAGE });
       if (current.current !== id || window !== shown.current || !fresh.length) return;
       setMessages((have) => mergeMessages(have, fresh));
+      if (after) offerArtifact(fresh);
       const sent = new Set(fresh.map(clientIdOf).filter(Boolean));
       setSpoken((s) => s.filter((x) => !sent.has(x.clientId)));
     } catch {

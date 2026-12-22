@@ -30,6 +30,9 @@ export function SectionHead({
         <button type="button" className="ghost headfind" onClick={() => openPanel("find")} title={WORDS.find.open} aria-label={WORDS.find.open}>
           <Icon name="search" size={16} />
         </button>
+        <button type="button" className="ghost headfind" onClick={() => openPanel("pins")} title={WORDS.pins.open} aria-label={WORDS.pins.open}>
+          <Icon name="pin" size={16} />
+        </button>
         {hasPanel ? (
           <button
             type="button"

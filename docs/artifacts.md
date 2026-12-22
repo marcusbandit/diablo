@@ -84,6 +84,13 @@ only when its artifact is opened.
 `web/test/sandbox.py` runs hostile pages in Chrome and in Firefox and listens at the socket for anything that gets out. Every
 way out it tries has to work in a frame without the sandbox, or the test fails. CI runs it. None of this needs https.
 
+## In the web app
+
+`web/src/views/artifacts/` holds the viewer. `lib/openArtifact.ts` says which artifact is open and at which version, so a card
+in a reply, a list or the palette opens one the same way. It stands beside the chat, over it on a narrow window, and alone in
+a window of its own at `#/artifact/<id>`, or `#/artifact/<id>/<version>` for an old one. A reply that comes in with a new artifact opens it once, and never over one he
+opened himself. A viewer on the newest version follows new ones, and one on an old version stays there.
+
 ## The brain's side
 
 The tools are `artifact_create`, `artifact_update`, `artifact_read`, `artifact_find`, `artifact_show` and
