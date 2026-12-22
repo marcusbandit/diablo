@@ -66,10 +66,11 @@ def take(question):
     if not cards.said_yes(question):
         store.move(row["id"], "asked", "dropped")
         return STEP["left"]
-    if not store.move(row["id"], "asked", "done"):
-        raise questions.Refused(STEP["gone"])
     do, given, event = row["data"]["do"], row["data"]["arguments"], row["data"]["event"]
     try:
+        doing.allowed("mail_send" if do == authority.SEND else do)
+        if not store.move(row["id"], "asked", "done"):
+            raise questions.Refused(STEP["gone"])
         if do == authority.SEND:
             doing.send(given, order, event, row["run"], question["id"])
             return STEP["sent"].format(to=given["address"])

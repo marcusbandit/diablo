@@ -3,7 +3,7 @@ export type Route =
   | { view: "search"; q: string }
   | { view: "artifacts"; q?: string; kind?: string; deleted?: boolean }
   | { view: "artifact"; id: string; version?: number; section?: string }
-  | { view: "approvals"; always?: boolean }
+  | { view: "approvals"; always?: boolean; tools?: boolean }
   | { view: "tasks" }
   | { view: "memory" }
   | { view: "usage" }
@@ -17,6 +17,7 @@ export type Route =
 export function parseRoute(hash: string, main = "diablo"): Route {
   const path = hash.replace(/^#\/?/, "");
   const [head, ...rest] = path.split("/");
+  if (head === "approvals" && rest[0] === "tools") return { view: "approvals", tools: true };
   if (head === "approvals") return rest[0] === "always" ? { view: "approvals", always: true } : { view: "approvals" };
   if (head === "tasks") return { view: "tasks" };
   if (head === "memory") return { view: "memory" };
@@ -48,6 +49,7 @@ function decoded(part: string): string {
 }
 
 export function routeHash(route: Route): string {
+  if (route.view === "approvals" && route.tools) return "#/approvals/tools";
   if (route.view === "approvals") return route.always ? "#/approvals/always" : "#/approvals";
   if (route.view === "tasks") return "#/tasks";
   if (route.view === "memory") return "#/memory";

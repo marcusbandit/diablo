@@ -25,6 +25,7 @@ import { Search } from "./search/Search";
 import { drawn, MEMORY, SCREENS } from "./parts";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
+import { Permissions } from "./Permissions";
 import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
 import { Settings } from "./settings/Settings";
@@ -199,6 +200,7 @@ export function Shell() {
 
   let main;
   if (route.view === "approvals" && route.always) main = <Standing />;
+  else if (route.view === "approvals" && route.tools) main = <Permissions />;
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "memory") main = <Memory />;

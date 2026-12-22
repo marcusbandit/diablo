@@ -35,5 +35,5 @@ describe("the memory page", () => {
 });
 
 test("standing approvals have an address of their own", () => {
-  for (const r of [{ view: "approvals" }, { view: "approvals", always: true }] as const) expect(parseRoute(routeHash(r))).toEqual(r);
+  for (const r of [{ view: "approvals" }, { view: "approvals", always: true }, { view: "approvals", tools: true }] as const) expect(parseRoute(routeHash(r))).toEqual(r);
 });

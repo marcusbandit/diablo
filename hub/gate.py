@@ -22,7 +22,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, lockguard, outside, questions, reading, rules, standing
+from . import db, lockguard, outside, permissions, questions, reading, rules, standing
 from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 logger = logging.getLogger(__name__)
@@ -77,16 +77,21 @@ def asks(tool, arguments):
         return True
 
 
+def strict(tool, kind):
+    """Whether he wants to be asked about a change that needs no yes by itself (hub/permissions.py)."""
+    return kind == ACT and permissions.asks(tool)
+
+
 def waits(tool, arguments, guard):
     """Whether this call has to go by clear(): it speaks, pays, publishes or signs in, or it changes something in a turn that
     read text from outside."""
     if asks(tool, arguments):
         return True
-    if not outside.marks(guard):
-        return False
     try:
         kind = does(tool, arguments)
-        return kind != READ and not (tool.asks and kind in ASKED)
+        if strict(tool, kind):
+            return True
+        return bool(outside.marks(guard)) and kind != READ and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
@@ -163,7 +168,8 @@ def clear(tool, arguments, ctx):
         if not waits(tool, arguments, ctx.guard):
             return Verdict(True)
         kind, sources = does(tool, arguments), outside.marks(ctx.guard)
-        if kind == ACT and tool.locked_for(arguments):
+        always = strict(tool, kind)
+        if kind == ACT and not always and tool.locked_for(arguments):
             return Verdict(True)
         shown = card(tool, arguments, kind)
         mark = digest(tool, arguments, shown)
@@ -175,7 +181,7 @@ def clear(tool, arguments, ctx):
     yes = said_yes(mark, ctx)
     if yes:
         return Verdict(True, yes=yes)
-    if kind == ACT:
+    if kind == ACT and not always:
         if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", arguments), sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
             return Verdict(True)

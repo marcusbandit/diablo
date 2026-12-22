@@ -15,7 +15,7 @@ TOOLS = (
          busy="changing a reminder", refreshes="reminders", order=690),
     Tool(name="cancel_reminder", does=ACT, run=".reminders:call", label="reminders", private=False, locked=False, loaded=0,
          busy="cancelling a reminder", refreshes="reminders", order=700),
-    Tool(name="schedule_work", does=ACT, run=".scheduling:tool", label="schedules", private=False, locked=False, loaded=0,
+    Tool(name="schedule_work", does=ACT, asks=True, run=".scheduling:tool", label="schedules", private=False, locked=False, loaded=0,
          busy="scheduling", order=701),
     Tool(name="list_schedules", does=READ, run=".scheduling:tool", label="schedules", private=True, locked=True, loaded=0,
          busy="checking schedules", order=702),

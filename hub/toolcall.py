@@ -3,7 +3,7 @@
 import inspect
 from dataclasses import dataclass, field
 
-from . import character, components, doors, events, gate, lockguard, outside, reading, streamer, tools
+from . import character, components, doors, events, gate, lockguard, outside, permissions, reading, streamer, tools
 
 
 @dataclass
@@ -67,6 +67,9 @@ def run(name, arguments, ctx=None):
     if not components.tool_on(name):
         return components.why_off(name)
     arguments = arguments or {}
+    refused = permissions.refusal(tool, arguments)
+    if refused:
+        return refused
     if ctx.hub is not None and gate.asks(tool, arguments):
         return ctx.hub(name, arguments)
     cleared = ctx.check(name, arguments) if ctx.check is not None and gate.waits(tool, arguments, ctx.guard) else gate.clear(tool, arguments, ctx)
