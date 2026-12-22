@@ -15,7 +15,9 @@ from fastapi.testclient import TestClient
 
 from accent import judge as accent_judge
 from accent import voice as accent_voice
-from hub import accent, answers, coach, db, devices, duty, green, lang, practice, practice_lines, practice_settings, practice_words, server, settings, wordtap
+from hub import answers, db, devices, duty, lang, server, settings
+from hub.parts.practice import coach, green, language, practice, practice_lines, practice_settings, practice_words, wordtap
+from hub.parts.accent import accent
 from hub.parts.practice import store as practicestore
 from tests.test_accent_lesson import FLAT, Lesson, found
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
@@ -208,7 +210,7 @@ class Language(Client):
 
     def test_a_language_without_a_pitch_accent_has_none(self):
         spanish = lang.Profile(code="es", name="Spanish", stt_code="es", chars="a-z")
-        with mock.patch.object(lang, "active", return_value=spanish):
+        with mock.patch.object(language, "active", return_value=spanish):
             self.assertEqual(practice.view()["language"], {"code": "es", "name": "Spanish", "pitch_standard": None, "reading_aid": ""})
 
 

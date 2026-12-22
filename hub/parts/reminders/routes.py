@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ...modules import reminders
+from . import reminders
 from . import cards, schedules
 from ... import deliver as delivery, questions
 from ...web import require_token

@@ -15,7 +15,7 @@ import html
 import logging
 import re
 
-from . import cues, db, parts, questions, sections, settings, standing
+from . import cues, db, events, parts, questions, sections, settings, standing, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -95,9 +95,7 @@ def store(text, kind, objects=None, client_id=None, source=SOURCE, meta=None):
 async def event(text, watched):
     """A turn the hub started itself, like a T3 event: delivered to the app, with any question it asked hung
     under the stored message, so every app draws its card. A web chat's event also stays in that chat."""
-    from . import brains, events
-
-    conv = watched.get("conv") or brains.MAIN
+    conv = watched.get("conv") or questions.MAIN
     kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
     asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
     text = questions.put(text, asked)
@@ -215,9 +213,7 @@ async def act_quietly(question, choices, source="fleet", client_id=None):
 
 
 def _clear_card(question):
-    from . import needs
-
-    needs.let_go(question["about"]["task"])
+    tasks.let_go(question["about"]["task"])
 
 
 async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False, origin=None):

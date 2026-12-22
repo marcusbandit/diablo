@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import agent, artifacts, brains, db, devices, duty, events, files, lockguard, mcp_server, packs, parts, questions, server, standby, streamer, tools, web
+from hub import agent, artifacts, brains, db, devices, duty, events, files, lockguard, mcp_server, packs, parts, questions, server, streamer, tools, web
+from hub.parts.standby import standby
 from hub.parts.artifacts import tool
 
 TOKEN = "test-token"

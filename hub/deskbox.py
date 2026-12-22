@@ -2,7 +2,7 @@
 and whether a line may be said to him at it now.
 
 The window verbs, the hands tools and pointing all reach the desktop this way, and everything the hub says to
-him on its own at the desk asks moment() or free() first. Standard library only at the top, so hub/pointing.py
+him on its own at the desk asks moment() or free() first. Standard library only at the top, so hub/parts/desktop/pointing.py
 can use it on the desktop without the hub's packages.
 """
 

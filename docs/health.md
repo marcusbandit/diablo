@@ -2,8 +2,8 @@
 
 The Diablo app on his phone reads Health Connect and sends what it reads to the hub in two shapes. The meal log is the one thing it also writes there
 (docs/meals.md, Google Health).
-Code: `hub/modules/health.py` (the daily activity report, `health_status`, the panel),
-`hub/modules/healthdata.py` (the records, `health_query`), `hub/parts/health/store.py` (`activity` and
+Code: `hub/parts/health/health.py` (the daily activity report, `health_status`, the panel),
+`hub/parts/health/healthdata.py` (the records, `health_query`), `hub/parts/health/store.py` (`activity` and
 `health_records`). The endpoints are in docs/api.md.
 
 - `POST /v1/activity`: today's totals (burned, active, steps, exercise), one report per day,
@@ -123,7 +123,7 @@ Cycle tracking:
 | `ovulation_test` | `result`? |
 | `sexual_activity` | `protection`? |
 
-A new kind goes in `KINDS` in `hub/modules/healthdata.py` with its style, name and field, and in
+A new kind goes in `KINDS` in `hub/parts/health/healthdata.py` with its style, name and field, and in
 this table.
 
 ## What the brain hears
@@ -132,7 +132,7 @@ this table.
 `total_calories` records of the app that covers the most of the day when they reach about as far as the
 report or further (`health.burn`, the same number the Meals room draws). It adds one line on the last sleep and
 one naming the kinds `health_query` has data for. It also gives the average deficit over the full days of the last four
-weeks with the estimated pace, his goal, weight and waist when he entered them, all from `hub/modules/deficit.py`
+weeks with the estimated pace, his goal, weight and waist when he entered them, all from `hub/parts/meals/deficit.py`
 (docs/meals.md), and calls today's own numbers so far. A weight or waist typed in the Meals room is a record like the
 phone's, with origin `hand`; `waist` exists only that way. The last sleep is the longest that ended in the
 last 36 hours, with shorter ones from the last 24 hours as naps; an older one says how many days

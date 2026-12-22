@@ -10,9 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, duty, events, lockguard, mcp_server, modules, packs, sections, server, studyplan, toolcall, tools
+from hub import charter, db, devices, duty, events, lockguard, mcp_server, modules, packs, sections, server, toolcall, tools
+from hub.parts.study import studyplan
 from hub.parts.desktop import screentools
-from hub.modules import calendar
+from hub.parts.study import calendar
 from hub.parts.study import store as studystore
 
 TOKEN = "test-token"

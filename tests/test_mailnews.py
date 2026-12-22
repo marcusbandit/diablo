@@ -6,7 +6,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, character, db, deskbox, lockguard, mailack, mailbox, mailcodes, mailnews, proactive, selfrestart, settings
+from hub import brains, character, db, deskbox, lockguard, selfrestart, settings
+from hub.parts.desktop import ownwords, waiting
+from hub.parts.mail import mailack, mailbox, mailnews
+from hub.parts.mailcodes import mailcodes
 from tests.test_mailbox import BULK, SPAM, MailCase, passing
 
 GITHUB = "notifications@github.com"
@@ -69,7 +72,7 @@ class TestPush(NewsCase):
         self.assertEqual(mailnews.waiting(), 1)
 
     def test_a_code_mail_is_pushed_without_a_code_here(self):
-        # The code itself is told by hub/mailcodes.py (tests/test_mailcodes.py); this push never carries one.
+        # The code itself is told by hub/parts/mailcodes/mailcodes.py (tests/test_mailcodes.py); this push never carries one.
         self.baseline()
         self.mail(2, "Example Service <noreply@service.example>", "Your sign-in code", category="codes",
                   summary="A sign-in code for Example Service", body="Hi,\n\nYour verification code is:\n\n482913\n\n"
@@ -340,13 +343,13 @@ class TestSpoken(NewsCase):
         self.assertEqual(self.said, [])
 
     def test_the_spoken_switch_keeps_the_push_and_says_nothing(self):
-        proactive.change(mail_spoken=False)
+        ownwords.change(mail_spoken=False)
         self.baseline()
         self.mail(2, "anna@example.com", "Dinner")
         self.poll()
         self.assertEqual(len(self.pushes), 1)
         self.assertEqual(mailnews.waiting(), 0)
-        self.assertEqual(proactive.view()["mail"], {"enabled": True, "spoken": False})
+        self.assertEqual(ownwords.view()["mail"], {"enabled": True, "spoken": False})
 
     def test_said_aloud_keeps_its_still_unread_reminder_but_leaves_the_turn_note(self):
         settings.set_setting("mail.quiet_hours", "0-0")
@@ -457,7 +460,7 @@ class TestDesk:
                 mock.patch.object(selfrestart, "ears_view", return_value=state["ears"]), \
                 mock.patch.object(lockguard, "screen", return_value=state["screen"]), \
                 mock.patch.object(brains, "any_busy", return_value=state["busy"]), \
-                mock.patch.object(proactive, "waiting_on_him", return_value=state["waiting"]), \
+                mock.patch.object(waiting, "waiting_on_him", return_value=state["waiting"]), \
                 mock.patch.object(deskbox, "talk", return_value=state["talk"]), \
                 mock.patch.object(deskbox, "call", return_value=probe):
             return deskbox.moment()[0]

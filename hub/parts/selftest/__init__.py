@@ -10,12 +10,12 @@ PART = Part(
     needs=(
         check("fleet", fleet.others, "another machine in DIABLO_FLEET"),
     ),
-    modules=(Module("selftest", "...modules.selftest", order=190),),
+    modules=(Module("selftest", ".panel", order=190),),
     tools=TOOLS,
-    loops=(Loop("self-test", "...selftest:run"),),
+    loops=(Loop("self-test", ".selftest:run"),),
     uses=(Uses("selftest.fixes", "Fixing himself", "selftest.fix_model", "selftest.fix_effort", effort="high"),),
     switch="DIABLO_SELFTEST",
-    offers={"panel": "...modules.selftest"},
+    offers={"panel": ".panel"},
     settings=SETTINGS,
     doc="docs/selftest.md",
     page=(

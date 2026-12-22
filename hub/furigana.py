@@ -11,8 +11,8 @@ Clients ask with POST /v1/furigana and walk the pairs along the text as they dra
 "Furigana"). Without sudachipy the hub answers ok false and no readings, and the clients draw the
 plain text.
 
-words() cuts a text into the words the owner can tap for a card of one word (hub/wordtap.py, POST
-/v1/japanese/words): a verb with its endings is one word, a particle or a mark one of its own.
+words() cuts a text into the words the owner can tap for a card of one word
+(hub/parts/practice/wordtap.py): a verb with its endings is one word, a particle or a mark one of its own.
 
 READINGS overrides the dictionary for words whose everyday reading is not the one Sudachi picks,
 such as 明日, which a beginner hears as あした.
@@ -23,7 +23,7 @@ import re
 import threading
 from functools import lru_cache
 
-from .lang import ja
+from .kana import CHARS
 
 logger = logging.getLogger("diablo.hub.furigana")
 
@@ -34,7 +34,7 @@ _HAS_KANJI = re.compile(f"[{KANJI}]")
 _PARTS = re.compile(f"[{KANJI}]+|[^{KANJI}]+")
 _RUN = re.compile(f"[{KANJI}]+")
 _CLOCK = re.compile(r"\d[:：.．/]$")
-_JAPANESE = ja.PROFILE.script
+_JAPANESE = re.compile(f"[{CHARS}]")
 _BENDS = ("動詞", "形容詞", "形状詞", "助動詞")
 _ENDINGS = ("て", "で", "ちゃ", "じゃ", "ば")
 

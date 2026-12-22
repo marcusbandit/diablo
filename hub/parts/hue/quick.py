@@ -4,7 +4,8 @@ import asyncio
 import logging
 import time
 
-from ... import hue, route
+from ... import route
+from . import hue
 from ...quick import Done, Quick
 
 logger = logging.getLogger(__name__)

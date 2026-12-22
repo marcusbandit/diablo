@@ -9,7 +9,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answering, cardwords, duereminders, hisline, interview, newthread, parts, proactive, questions, t3settle, waiting
+from hub import answering, cardwords, hisline, parts, questions
+from hub.parts.desktop import interview, proactive, waiting
+from hub.parts.t3 import newthread, t3settle
+from hub.parts.reminders import duereminders
 from hub.parts.desktop import said as desktop
 from hub.parts.practice import said as practice
 from hub.parts.reminders import said as reminders

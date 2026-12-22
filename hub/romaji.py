@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import localenv
-from .lang import ja
+from .kana import CHARS
 
 ENGLISH_PATH = Path(__file__).resolve().parent / "romaji_english.txt"
 NAMES_PATH = Path(__file__).resolve().parent / "romaji_names.txt"
@@ -63,8 +63,16 @@ _MACRONS = str.maketrans({"ā": "aa", "ī": "ii", "ū": "uu", "ē": "ee", "ō": 
 PARTICLES = frozenset("""wa ga no wo o ni de to mo ka yo ne na he e ya kara made yori demo dake desu da
 deshita desho deshou masu mashita masen janai ja sa zo ze kun chan san sama sensei senpai dono""".split())
 HONORIFICS = frozenset("san chan sama dono kun sensei senpai".split())
+SAID_ALONE = frozenset({
+    "はい", "いいえ", "うん", "ありがとう", "どうも", "おはよう", "こんにちわ", "こんにちは", "こんばんわ",
+    "こんばんは", "おやすみ", "さようなら", "またね", "じゃあね", "すごい", "だいじょうぶ", "いいね", "よし",
+    "もちろん", "すぐに", "りょうかい", "おつかれ", "おつかれさま", "がんばって", "がんばる", "ちょっと", "まって",
+    "わかった", "わかりました", "ごめん", "ごめんなさい", "すみません", "おねがい", "おねがいします", "かわいい",
+    "たのしい", "おいしい", "ただいま", "おかえり", "いただきます", "ごちそうさま", "はじめまして", "げんき",
+    "なるほど", "ほんと", "ほんとう", "やった", "いくぞ", "よろしく", "かしこまりました", "そうですね",
+})
 
-_KANA = ja.CHARS
+_KANA = CHARS
 _SCRIPT = re.compile(f"[{_KANA}]+")
 WORD = re.compile(f"[A-Za-zāīūēōâîûêôĀĪŪĒŌÂÎÛÊÔ]+|[{_KANA}]+")
 _JOIN = re.compile(r"[ \t]+|[ \t]*-[ \t]*")

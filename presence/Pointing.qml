@@ -29,7 +29,7 @@ Scope {
     readonly property bool wantsCursor: pointing.running && !pointing.spent && !!pointing.current && pointing.current.wait === "click"
     readonly property bool drawing: beatModel.count > 0
     readonly property string repo: `${Quickshell.shellDir}/..`
-    // A question's option cards (hub/choices.py) take the pointer: a click answers with that option,
+    // A question's option cards (hub/parts/desktop/choices.py) take the pointer: a click answers with that option,
     // the same as a tap in the app. Every other mark lets the pointer through.
     // A question that takes several picks is left to the apps, since one click here would settle it.
     readonly property string question: pointing.hubUrl !== "" && pointing.show?.item?.kind === "choices"
@@ -285,7 +285,7 @@ Scope {
             return;
         pointing.resolving = n;
         resolver.showId = pointing.show.show;
-        resolver.command = [`${pointing.repo}/.venv-voice/bin/python`, "-m", "hub.pointing", "resolve", JSON.stringify(beat)];
+        resolver.command = [`${pointing.repo}/.venv-voice/bin/python`, "-m", "hub.parts.desktop.pointing", "resolve", JSON.stringify(beat)];
         resolver.running = true;
         resolveTimeout.restart();
     }

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catalog
 import rounds
 import schedule
-from hub.modules import exercises, workout
+from hub.parts.workout import exercises, workout
 from test_modules import ModuleCase
 from test_pushup_rename import load_pushup
 

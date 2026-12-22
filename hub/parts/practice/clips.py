@@ -1,6 +1,7 @@
 """What practice does with a recording of his voice, and with the words of a reply on their way to a voice."""
 
-from ... import answers, livewords, parts, practice
+from ... import answers, livewords, parts
+from . import practice
 
 
 class Clip:

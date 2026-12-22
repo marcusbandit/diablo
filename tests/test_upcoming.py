@@ -237,7 +237,7 @@ class SourcesCase(Base):
         self.assertEqual(read.call_count, 1)
 
     def test_a_write_through_the_reminder_tool_forgets(self):
-        from hub.modules import reminders
+        from hub.parts.reminders import reminders
 
         with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "done"}), \
                 mock.patch.object(upcoming, "forget") as forget:

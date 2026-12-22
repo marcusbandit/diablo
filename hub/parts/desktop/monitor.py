@@ -2,7 +2,8 @@
 
 import json
 
-from ... import deskbox, pointing
+from ... import deskbox
+from . import pointing
 
 
 def desktop_screen(run=None):

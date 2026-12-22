@@ -8,8 +8,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, checkins, db, deskbox, mailbox, modules, personas, proactive, questions, settings, think, toolcall, tools
-from hub.modules import meals
+from hub import charter, db, deskbox, modules, personas, questions, settings, think, toolcall, tools
+from hub.parts.desktop import checkins, proactive
+from hub.parts.mail import mailbox
+from hub.parts.meals import entries, meals
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
 
@@ -55,11 +57,11 @@ class JudgeCase(unittest.TestCase):
                 ("Peanut butter sandwich", 700, "meal"), ("Orange chicken", None, "meal"), ("Tuna in water", 250, "meal"),
                 ("Banana pancakes", 600, "meal"), ("Chocolate bar", 250, "snack")):
             with self.subTest(text=text):
-                self.assertEqual(meals.judge(text, kcal=kcal), want)
+                self.assertEqual(entries.judge(text, kcal=kcal), want)
 
     def test_the_foods_count_before_the_summary(self):
         foods = [{"name": "Oat milk"}, {"name": "Cocoa powder"}, {"name": "Creatine"}]
-        self.assertEqual(meals.judge("Green thing", foods, 200), "drink")
+        self.assertEqual(entries.judge("Green thing", foods, 200), "drink")
 
 
 class KindCase(StoreBase):

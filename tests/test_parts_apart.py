@@ -10,9 +10,20 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, fleetview, needs, parts, practice, proactive, reminderfit,
-                 selftest, waiting, wakeup, watch)
-from hub.modules import deficit, food, goals, health, healthdata, machines, meals, mealsync, workout
+from hub.parts.practice import accent_lesson, practice
+from hub.parts.phone import bedtime, wakeup
+from hub.parts.telegram import bot
+from hub.parts.desktop import checkins, ownwords, proactive, t3ask, waiting
+from hub import db, deskbox, needs, parts
+from hub.parts.t3 import watch
+from hub.parts.meals import creatinefill
+from hub.parts.reminders import duereminders, ledger, reminderfit
+from hub.parts.selftest import selftest
+from hub.parts.meals import deficit, goals, mealdays, meals, mealsync
+from hub.parts.workout import workout
+from hub.parts.food import food
+from hub.parts.health import health, healthdata
+from hub.parts.fleetview import machines
 from hub.modules.common import Wrong
 
 
@@ -22,7 +33,7 @@ class ApartTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
         db.init(str(root / "diablo.db"))
-        for module in (bedtime, checkins, duereminders, proactive, waiting, wakeup):
+        for module in (bedtime, checkins, ledger, proactive, waiting, wakeup):
             patch = mock.patch.object(module, "STATE", root / f"{module.__name__}.json")
             patch.start()
             self.addCleanup(patch.stop)
@@ -36,7 +47,7 @@ class ApartTests(unittest.TestCase):
         self.without("health", "desktop")
         self.assertIn("No real meal logged yet.", meals.status_text())
         self.assertEqual(deficit.measured("weight", time.time()), [])
-        self.assertIsNone(goals.every(meals.recent_days(time.time()))[goals.KCAL].get("kg"))
+        self.assertIsNone(goals.every(mealdays.recent_days(time.time()))[goals.KCAL].get("kg"))
         with self.assertRaises(Wrong):
             deficit.set_measure("weight", 80)
         self.assertIsNone(mealsync.catch_up() or None)
@@ -63,16 +74,16 @@ class ApartTests(unittest.TestCase):
         self.assertTrue(checkins.usual_minutes(checkins.config(), now))
         self.assertEqual(checkins.meal_today({}, checkins.config(), now)["ate"], [])
         self.assertIsNone(checkins.meal_last({}, now))
-        self.assertEqual(checkins.read_request("deskbox", "t1"), (None, "gone"))
-        self.assertFalse(checkins.respond("deskbox", "t1", "r1", {}))
+        self.assertEqual(t3ask.read_request("deskbox", "t1"), (None, "gone"))
+        self.assertFalse(t3ask.respond("deskbox", "t1", "r1", {}))
         self.assertEqual(waiting.items(now), needs.items(now))
         checkins.save({"creatine": {"day": checkins.creatine_day(now)}})
         checkins.creatine_answer(1, now)
         creatine = checkins.load()["creatine"]
         self.assertEqual((creatine.get("reminded"), creatine["remind_at"] > now), (None, True))
         self.assertFalse(waiting.busy(now))
-        self.assertIsNone(proactive.view()["mail"])
-        self.assertTrue(proactive.change(bedtime={"enabled": True}, mail=True))
+        self.assertIsNone(ownwords.view()["mail"])
+        self.assertTrue(ownwords.change(bedtime={"enabled": True}, mail=True))
 
     def test_reminders_alone(self):
         self.without("desktop", "phone")
@@ -91,7 +102,6 @@ class ApartTests(unittest.TestCase):
 
     def test_the_rest_of_them(self):
         self.without("phone", "t3", "autoship", "selftest", "desktop", "reminders", "accent")
-        self.assertIsNone(fleetview._trip_line())
         self.assertEqual(selftest.check_t3(["deskbox"]), [])
         self.assertEqual(selftest.check_ci(), [])
         self.assertIn("deskbox", selftest.fix_prompt({"what": "It is down", "host": "deskbox", "key": "x"}))

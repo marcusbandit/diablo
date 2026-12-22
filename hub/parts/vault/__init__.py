@@ -11,6 +11,7 @@ PART = Part(
     tools=TOOLS,
     charter=".charter:CHARTER",
     hooks={
-        "notes": "...brain:search",
+        "api prompt": ".charter:api",
+        "notes": ".brain:search",
     },
 )

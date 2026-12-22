@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, claudeauth, db, mailbox, think
+from hub import brains, claudeauth, db, think
+from hub.parts.mail import mailbox
 
 SPENT = ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` "
          "to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs")

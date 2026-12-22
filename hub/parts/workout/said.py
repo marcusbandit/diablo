@@ -3,7 +3,7 @@
 import asyncio
 
 from ... import brains, cardwords, personas, questions, selfrestart
-from ...modules import workout
+from . import workout
 
 EARS_FRESH_S = 60
 

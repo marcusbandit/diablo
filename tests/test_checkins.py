@@ -13,8 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, checkins, clock, db, deskbox, devices, duty, events, localenv, personas, proactive, questions, server, settings
-from hub.modules import meals
+from hub import brains, clock, db, deskbox, devices, duty, events, localenv, personas, questions, server, settings
+from hub.parts.desktop import checkins, deskcards, proactive, t3ask
+from hub.parts.meals import meals
 from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"
@@ -173,9 +174,9 @@ class ReplyCase(unittest.TestCase):
         for text, want in (("option one", 0), ("pick option one", 0), ("the second one", 1), ("two", 1),
                            ("number 3", 2), ("the last one", 2), ("the recommended one", 1), ("wait for CI", 1)):
             with self.subTest(text=text):
-                self.assertEqual(checkins.pick_choice(text, labels, recommended=1), want)
-        self.assertIsNone(checkins.pick_choice("option five", labels))
-        self.assertIsNone(checkins.pick_choice("hmm what does it mean", labels))
+                self.assertEqual(deskcards.pick_choice(text, labels, recommended=1), want)
+        self.assertIsNone(deskcards.pick_choice("option five", labels))
+        self.assertIsNone(deskcards.pick_choice("hmm what does it mean", labels))
 
     def test_meal_cards_take_a_plain_yes_or_no(self):
         card = {"action": {"checkin": "meal"}}
@@ -410,9 +411,9 @@ class T3LoopCase(LoopBase):
                 return request
             return {"sequence": 1}
 
-        with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
-            request_id, found = checkins.read_request("box", "thread-1")
-            line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
+            request_id, found = t3ask.read_request("box", "thread-1")
+            line, block = t3ask.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
                                                "questions": found, "answers": {}}, 0)
             self.assertEqual(line, "It asks: Ship it? Option one, Ship now. Option two, Wait for CI, recommended. Which shall it be?")
             pick = questions.get(block["id"])
@@ -439,9 +440,9 @@ class MoreT3Case(LoopBase):
     def test_the_full_label_goes_back_to_t3(self):
         long = "Use the existing worker pool and add a retry queue for the jobs that time out (Recommended)"
         question = {"id": "q", "question": "How?", "options": [{"label": "Start over"}, {"label": long}]}
-        with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
-            request_id, found = checkins.read_request("box", "thread-1")
-            line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=self.tool(question)):
+            request_id, found = t3ask.read_request("box", "thread-1")
+            line, block = t3ask.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
                                                "questions": found, "answers": {}}, 0)
             self.assertIn("recommended", line)
             self.assertNotIn("(Recommended)", line)
@@ -450,8 +451,8 @@ class MoreT3Case(LoopBase):
 
     def test_a_multi_pick_question_stays_in_t3(self):
         question = {"id": "q", "question": "Which?", "multiSelect": True, "options": [{"label": "A"}, {"label": "B"}]}
-        with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
-            self.assertEqual(checkins.read_request("box", "thread-1"), (None, "multi"))
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=self.tool(question)):
+            self.assertEqual(t3ask.read_request("box", "thread-1"), (None, "multi"))
 
 
 class MealYesCase(ClockBase):
@@ -545,14 +546,14 @@ class ServerCase(LoopBase):
         ask.assert_called_once()
 
     def test_a_spoken_pick_waits_while_the_desk_is_locked(self):
-        questions.ask(proactive.CONV, {"question": "Ship?", "options": [{"label": "Now"}, {"label": "Later"}]},
-                      action={"kind": proactive.KIND, "checkin": "t3_pick", "env": "box", "thread_id": "t", "index": 0,
+        questions.ask(deskcards.CONV, {"question": "Ship?", "options": [{"label": "Now"}, {"label": "Later"}]},
+                      action={"kind": deskcards.KIND, "checkin": "t3_pick", "env": "box", "thread_id": "t", "index": 0,
                               "request_id": "r", "questions": [{"id": "q", "question": "Ship?", "labels": ["Now", "Later"]}]})
         turn = brains.Turn(text="It is locked.", backend="claude")
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch.object(server, "publish"), \
                 mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=True)), \
-                mock.patch("hub.t3link.call_tool") as tool:
+                mock.patch("hub.parts.t3.t3link.call_tool") as tool:
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "option two", "source": "voice"})
         tool.assert_not_called()
         ask.assert_called_once()
@@ -583,7 +584,7 @@ class StreamPersonaCase(ServerCase):
         self.assertEqual(lines[-1]["done"]["voice"]["persona"], personas.MILIM)
 
     def test_a_voice_picked_in_the_turn_goes_out_before_the_next_line(self):
-        from hub import voicebook
+        from hub.parts.voices import voicebook
         calm = "4ded85577e3243dcae310903d0ae75cc"
         path = str(Path(self.tmp.name) / "voices.json")
         voicebook.save([{"id": calm, "name": "British butler", "gender": "male", "moods": ["calm"], "speed": 0.98}], path)

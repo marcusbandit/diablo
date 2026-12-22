@@ -56,7 +56,7 @@ export function loadSnapshot(level: LoadSnapshot["level"]): LoadSnapshot {
 /** An accent phrase from kana with their heights, such as "い0 ぬ1". */
 const phrase = (steps: string, drop = false) => ({ moras: steps.split(" ").map((s) => [s.slice(0, -1), Number(s.slice(-1))]), drop });
 
-/** How he said a line as hub/accent_lesson.py draws it, from a made voice: a fall too many, and the next try. */
+/** How he said a line as hub/parts/practice/accent_lesson.py draws it, from a made voice: a fall too many, and the next try. */
 const FELL = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}];
 const FLAT = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}];
 const WHOLE = [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}];
@@ -1604,7 +1604,7 @@ export function seedMail(hub: FakeHub) {
   for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
 }
 
-/** The calendar as hub/modules/calendar.py sends it: an invented degree, the real plan and a what-if with an extra year. */
+/** The calendar as hub/parts/study/calendar.py sends it: an invented degree, the real plan and a what-if with an extra year. */
 export function calendarBlock(): Block {
   const c = (code: string, name: string, ects: number, state: string, more: Record<string, unknown> = {}) => ({
     key: code.toLowerCase(), code, name, ects, runs: [], state, term: "", period: "", grade: "", tries: [], optional: false, unconfirmed: false, note: "", warning: "", ...more,

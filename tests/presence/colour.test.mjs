@@ -28,7 +28,7 @@ const faded = Number(grid.match(/opacity: check\.done \? ([\d.]+)/)[1]);
 
 test("every accent is handed out, and the hub offers the same names", () => {
     assert.deepEqual([...order].sort(), Object.keys(accents).sort());
-    const hub = [...read("hub/onscreen.py").match(/^COLORS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map(([, n]) => n);
+    const hub = [...read("hub/parts/desktop/onscreen.py").match(/^COLORS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map(([, n]) => n);
     assert.deepEqual(hub.sort(), [...order].sort());
 });
 

@@ -1,6 +1,6 @@
 """The one code detector: finds the login or verification code in a mail, or says there is none.
 
-Every path that tells the owner a code uses this (hub/mailcodes.py), and the old booking watcher
+Every path that tells the owner a code uses this (hub/parts/mailcodes/mailcodes.py), and the old booking watcher
 (mail/mail_code_monitor.py) asks it for a booking PIN. Standard library only and no hub imports, so the
 watcher can load it on its own.
 
