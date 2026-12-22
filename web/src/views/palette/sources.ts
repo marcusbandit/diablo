@@ -1,9 +1,11 @@
+import type { PartScreen } from "@diablo/hub";
 import { KIND_ICONS } from "../../blocks/artifact";
 import { ARTIFACT_WORDS } from "../../lib/artifactWords";
 import { excerpt } from "../../lib/find";
 import { errorText } from "../../lib/hub";
 import { openArtifact } from "../../lib/openArtifact";
 import { WORDS } from "../../lib/words";
+import { MEMORY } from "../parts";
 import type { PaletteSource } from "./registry";
 import { openPanel } from "./store";
 
@@ -19,33 +21,30 @@ const rooms: PaletteSource = {
 const pages: PaletteSource = {
   id: "pages",
   title: W.group_pages,
-  entries: ({ go, parts }) => [
-    { id: "search", title: WORDS.search.title, icon: "search", words: "find history messages", run: () => go({ view: "search", q: "" }) },
-    { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
-    { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
-    { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
-    { id: "schedules", title: "Schedules", icon: "calendar", words: "reminders send later repeat cron", run: () => go({ view: "schedules" }) },
-    { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
-    { id: "skills", title: "Skills", icon: "skills", words: "learned teach how to", run: () => go({ view: "skills" }) },
-    ...(parts.includes("artifacts")
-      ? [{ id: "artifacts", title: ARTIFACT_WORDS.title, icon: "artifacts", words: "pages documents charts made", run: () => go({ view: "artifacts" }) }]
-      : []),
-    ...(parts.includes("practice")
-      ? [{ id: "japanese", title: "Japanese", icon: "japanese", words: "practice", run: () => go({ view: "japanese" }) }]
-      : []),
-    { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
-    { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
-    { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
-    { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
-  ],
+  entries: ({ go, screens }) => {
+    const page = (s: PartScreen) => ({ id: s.id, title: s.title, icon: s.icon, words: s.words, run: () => go({ view: "part", id: s.id }) });
+    return [
+      { id: "search", title: WORDS.search.title, icon: "search", words: "find history messages", run: () => go({ view: "search", q: "" }) },
+      { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
+      { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
+      { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
+      ...screens.filter((s) => s.place < MEMORY).map(page),
+      { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
+      ...screens.filter((s) => s.place >= MEMORY).map(page),
+      { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
+      { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
+      { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
+      { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
+    ];
+  },
 };
 
 const artifacts: PaletteSource = {
   id: "artifacts",
   title: ARTIFACT_WORDS.title,
   typedOnly: true,
-  entries: async ({ hub, parts }) =>
-    parts.includes("artifacts")
+  entries: async ({ hub, screens }) =>
+    screens.some((s) => s.id === "artifacts")
       ? (await hub.artifacts()).artifacts.map((a) => ({ id: a.id, title: a.title, icon: KIND_ICONS[a.kind] ?? "page", words: a.kind, note: a.label, run: () => openArtifact(a.id) }))
       : [],
 };

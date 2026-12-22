@@ -4,4 +4,5 @@ from ...part import Passage
 
 CHARTER = (
     Passage("tools", """- Remind me orders go to add_reminder, your own later work to the schedule, never a cron job.""", order=20),
+    Passage("source", "list_reminders, or "),
 )

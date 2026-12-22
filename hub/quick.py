@@ -56,7 +56,7 @@ class Done:
 
 
 def listed():
-    return sorted((part.load(part.quick) for part in parts.PARTS if part.quick), key=lambda quick: quick.order)
+    return sorted((part.load(part.quick) for part in parts.PARTS if part.quick and parts.running(part.id)), key=lambda quick: quick.order)
 
 
 def questions():

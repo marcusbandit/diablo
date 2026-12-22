@@ -19,4 +19,5 @@ PART = Part(
     routes=".routes:router",
     always_open=("/v1/standby/status",),
     open_routes=".routes:opened",
+    setup=("/v1/standby/status", "/v1/standby/snapshot", "/v1/standby/changes", "/v1/standby/replay"),
 )

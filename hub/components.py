@@ -18,6 +18,7 @@ import os
 import shutil
 import threading
 import time
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
@@ -149,12 +150,19 @@ def _state(comp, seen=()):
 
 
 def states(fresh=False):
-    """Every component's state, read again at most every TTL_S seconds."""
+    """Every component's state, read again at most every TTL_S seconds. While the settings cannot be read the last one
+    known holds, and what was made of the failed read is not kept."""
+    from . import settings
+
     now = time.monotonic()
     with _lock:
         if not fresh and _cache["states"] is not None and now - _cache["at"] < TTL_S:
             return _cache["states"]
+    settings.unread.failed = False
     found = {comp.id: _state(comp) for comp in COMPONENTS}
+    if settings.unread.failed:
+        with _lock:
+            return _cache["states"] or found
     with _lock:
         _cache.update(at=now, states=found)
     return found
@@ -168,6 +176,22 @@ def forget():
 def on(cid):
     found = states().get(cid)
     return bool(found and found["on"])
+
+
+def running(cid):
+    """Whether a part does its share of a turn: while it is on. A standby stands in for a hub that may have what this box
+    lacks, so there it does unless he switched it off."""
+    from . import duty
+
+    return on(cid) or cid in BY_ID and duty.is_standby() and wanted(BY_ID[cid])
+
+
+def wanted(comp):
+    """Whether he has switched off neither the part nor one it cannot do without."""
+    return enabled(comp) and all(wanted(BY_ID[need.name]) for need in comp.needs if need.kind == "component" and need.name in BY_ID)
+
+
+parts.running = lambda cid: running(cid)
 
 
 def shown(cid):
@@ -207,6 +231,12 @@ def showing():
     return found
 
 
+def screens(ids):
+    """The pages the parts in ids add to the app's menu, in its order."""
+    found = [screen for comp in COMPONENTS if comp.id in ids for screen in comp.screens]
+    return [asdict(screen) for screen in sorted(found, key=lambda screen: screen.place)]
+
+
 def room_shown(section, ids):
     """A room shows while one of the components behind it is in ids. One with none behind it always shows."""
     owners = {comp.id for panel in section.get("panels") or () for comp in _owners("module_ids", panel)}
@@ -244,11 +274,16 @@ def why_off(tool):
     short, owner = tools.short(tool), tools.part_of(tool)
     if not owner or on(owner):
         return ""
-    found = states()[owner]
+    return f"{short} is off: {off_reason(owner)}"
+
+
+def off_reason(cid):
+    """Why a component is off: he switched it off, or what it lacks."""
+    found = states()[cid]
     if not found["enabled"]:
-        return f"{short} is off: {found['title']} is switched off on this hub (setting components.{found['id']})."
+        return f"{found['title']} is switched off on this hub (setting components.{found['id']})."
     missing = "; ".join(need["needs"] for need in found["needs"] if not need["met"])
-    return f"{short} is off: {found['title']} is not set up on this hub. It needs {missing}."
+    return f"{found['title']} is not set up on this hub. It needs {missing}."
 
 
 def listing(fresh=True):

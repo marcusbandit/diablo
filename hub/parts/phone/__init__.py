@@ -11,6 +11,7 @@ PART = Part(
     ),
     modules=(Module("phone", ".phone", order=90),),
     tools=TOOLS,
+    charter=".charter:CHARTER",
     packs=(
         Pack(
             name="phone",
@@ -30,6 +31,7 @@ PART = Part(
     routes=".routes:router",
     writable=(("POST", "/v1/phone/report"),),
     open_routes=".routes:opened",
+    setup=("/v1/phone/report", "/api/phone", "/api/events", "/v1/wake/{file}"),
     page=(
         Row("bedtime.reading", "speaks", "Bedtime reminder"),
         Row("wake.routine", "speaks", "Wakes you up"),
