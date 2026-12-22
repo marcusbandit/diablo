@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.parse
 
-from . import db, lockguard, owner
+from . import db, lockguard, owner, parts, settings
 from .config import get_config
 from .doors import CLIENT_SOURCES, KINDS, SPOKEN_ON, clean_host
 
@@ -20,6 +20,7 @@ MAX_FAILURES = 20
 GLOBAL_FAILURES = 200
 TOUCH_EVERY_S = 60
 PLACEHOLDERS = {"", "CHANGE_ME", "..."}
+WAITS = ", waits for your approval"
 
 _failures = {}
 _touched = {}
@@ -92,6 +93,13 @@ def authorized(token):
     return None
 
 
+def his(caller):
+    """Whether a caller is him on a device that counts as his. The hub's token, which his brain can reach, is not, and a
+    device paired with it only once he approved it (hub/deviceask.py)."""
+    device = (caller or {}).get("device")
+    return bool(device) and device.get("waits") is None
+
+
 def desk_host():
     return clean_host(lockguard.host())
 
@@ -117,11 +125,12 @@ def origin_for(caller, source, host="", client=""):
     return f"{kind} on {name}" if name else kind
 
 
-def mint(base=None, by=None):
-    """A new pairing code; by is the device that asked, so revoking it also revokes what it paired."""
+def mint(base=None, by=None, his=False):
+    """A new pairing code; by is the device that asked, so revoking it also revokes what it paired. his: he made it
+    himself, on a device of his or in Telegram, so what it pairs is his at once."""
     code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
     expires = time.time() + CODE_TTL_S
-    db.add_pair_code(_hash(code), expires, by)
+    db.add_pair_code(_hash(code), expires, by, his)
     base = (base or public_url()).rstrip("/")
     return {
         "code": pretty(code),
@@ -137,7 +146,7 @@ def status(code):
     if not row:
         return {"state": "unknown"}
     if row["used"]:
-        return {"state": "paired", "device": row["device_name"]}
+        return {"state": "paired", "device": row["device_name"], **({"waits": True} if row["waits"] else {})}
     if row["expires"] <= time.time():
         return {"state": "expired"}
     return {"state": "waiting", "expires_at": row["expires"]}
@@ -156,14 +165,20 @@ def locked(client=""):
     return len(_recent(client)) >= MAX_FAILURES
 
 
-def redeem(code, name, client=""):
-    """Trades a live code for a new device token. Returns (token, device_id, name) or None."""
+def reached():
+    """Whether he can be asked somewhere other than on a device: he claimed his Telegram, and it is on."""
+    return any(settings.get(key) for key in parts.guarded(on_only=True))
+
+
+def redeem(code, name, client="", caller=None):
+    """Trades a live code for a new device token. Returns (token, device_id, name) or None. One that shows the token of
+    a device of his (caller) is his too, such as his phone that pairs again."""
     if locked(client):
         return None
     code = normalize(code)
     name = " ".join(str(name or "").split())[:60] or "device"
     token = secrets.token_urlsafe(32)
-    device_id = db.redeem_pair_code(_hash(code), name, _hash(token)) if len(code) == CODE_LENGTH else None
+    device_id = db.redeem_pair_code(_hash(code), name, _hash(token), his(caller), not reached()) if len(code) == CODE_LENGTH else None
     if device_id is None:
         _failures.setdefault(client, []).append(time.time())
         if sum(len(v) for v in _failures.values()) >= GLOBAL_FAILURES:
@@ -203,7 +218,7 @@ def admit(name):
     _admitted.append(now)
     name = " ".join(str(name or "").split())[:60] or "browser"
     token = secrets.token_urlsafe(32)
-    device_id = db.create_device(name, _hash(token))
+    device_id = db.create_device(name, _hash(token), not reached())
     logger.info("tailnet door admitted device %s (%s)", device_id, name)
     return token, device_id, name
 
@@ -235,7 +250,9 @@ def devices_text():
     lines = ["Paired devices:"]
     for row in rows:
         seen = time.strftime("%d %b %H:%M", time.localtime(row["last_seen"] or row["created"]))
-        lines.append(f"{row['id']}. {row['name']}, last seen {seen}")
+        lines.append(f"{row['id']}. {row['name']}, last seen {seen}{WAITS if row['waits'] else ''}")
+    if any(row["waits"] for row in rows):
+        lines.append("/devices approve <number> makes a waiting one yours.")
     lines.append("/devices revoke <number> locks one out.")
     return "\n".join(lines)
 

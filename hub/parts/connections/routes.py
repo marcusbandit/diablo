@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StrictBool
 
-from ... import questions
+from ... import devices, questions
 from ...web import for_desk, require_token
 from . import addresses, asking, catalog, gateway, keyring, servers, signin, store
 from .gateway import Turn
@@ -97,8 +97,9 @@ def refuse(code):
 
 
 def his(caller):
-    """Only a device he paired may let something in or loosen a gate. The hub's token, which his brain can reach, may not."""
-    if caller.get("master"):
+    """Only a device that counts as his may let something in or loosen a gate. The hub's token, which his brain can reach, may not, nor a device he
+    has not approved."""
+    if not devices.his(caller):
         refuse("device")
 
 
