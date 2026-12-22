@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpcore
 
-from . import lines
+from ... import webline
 from .wire import Problem
 
 SHARED = ipaddress.ip_network("100.64.0.0/10")
@@ -63,7 +63,7 @@ def address(text, his=True):
 def resolved(host, deadline):
     """Every address a name stands for now."""
     try:
-        return [ipaddress.ip_address(found.partition("%")[0]) for found in lines.found(host, None, deadline.left())]
+        return [ipaddress.ip_address(found.partition("%")[0]) for found in webline.found(host, None, deadline.left())]
     except httpcore.ConnectTimeout:
         raise Problem("slow") from None
     except (httpcore.ConnectError, ValueError):

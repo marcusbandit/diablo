@@ -123,6 +123,18 @@ export function SkillCard({ skill, onChange, onGone, onEdit }: { skill: Skill; o
                 <h3>{W.steps}</h3>
                 <Markdown source={whole.steps} />
               </section>
+              {whole.files.length ? (
+                <section className="skill-part">
+                  <h3>{W.files}</h3>
+                  <p className="skill-paths">{whole.files.join("\n")}</p>
+                </section>
+              ) : null}
+              {whole.from ? (
+                <section className="skill-part">
+                  <h3>{W.from}</h3>
+                  <p className="skill-paths">{whole.from}</p>
+                </section>
+              ) : null}
             </>
           ) : null}
         </div>

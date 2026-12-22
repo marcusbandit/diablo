@@ -34,10 +34,12 @@ SKILLS_SRC = Path(__file__).resolve().parent / "skills"
 PARTS_SRC = Path(__file__).resolve().parent / "parts"
 MANIFEST = ".diablo-skills.json"
 LEARNED = ".learned.json"
+PACK = ".pack.json"
 LOCK = ".skills.lock"
 OFF, FORGOTTEN = "skills-off", "skills-forgotten"
 MAX_BYTES = 8 * 1024
 DESCRIPTION_CHARS = 400
+PACK_BYTES, PACK_DESCRIPTION_CHARS = 48 * 1024, 1100
 SLUG_CHARS = 48
 TOOL_NAMES = ("save_skill", "forget_skill", "list_skills")
 
@@ -132,6 +134,15 @@ def is_learned(folder):
     return (Path(folder) / LEARNED).is_file()
 
 
+def pack_of(folder):
+    """Where an installed skill came from, or {} for one he wrote or learned (hub/parts/skills/packs.py)."""
+    try:
+        found = json.loads((Path(folder) / PACK).read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def denied(text):
     return any(pattern.search(text) for pattern in DENY)
 
@@ -151,20 +162,21 @@ def render(name, description, steps):
     return f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n# {title(name)}\n\n{steps}\n"
 
 
-def problem(name, description, steps):
-    """(slug, SKILL.md text) for a skill that may be written, or SkillProblem saying why not."""
+def problem(name, description, steps, installed=False):
+    """(slug, SKILL.md text) for a skill that may be written, or SkillProblem saying why not. An installed one may be longer."""
+    most, words = (PACK_BYTES, PACK_DESCRIPTION_CHARS) if installed else (MAX_BYTES, DESCRIPTION_CHARS)
     name = slug(name)
     description = " ".join(str(description or "").split())
     body = render_steps(steps)
     if not description:
         raise SkillProblem("a skill needs a description saying when to load it", "description")
-    if len(description) > DESCRIPTION_CHARS:
-        raise SkillProblem(f"the description is longer than {DESCRIPTION_CHARS} characters", "description_long")
+    if len(description) > words:
+        raise SkillProblem(f"the description is longer than {words} characters", "description_long")
     if not body:
         raise SkillProblem("a skill needs its steps", "steps")
     text = render(name, description, body)
-    if len(text.encode()) > MAX_BYTES:
-        raise SkillProblem(f"the skill is larger than {MAX_BYTES // 1024} KB; keep it to the steps that matter", "large")
+    if len(text.encode()) > most:
+        raise SkillProblem(f"the skill is larger than {most // 1024} KB; keep it to the steps that matter", "large_pack" if installed else "large")
     found = sensitive.problem(text)
     if found:
         raise SkillProblem(f"it looks like it holds {found}; keep secrets out of skills and read them where they live", "secret")
@@ -189,8 +201,8 @@ def save(name, description, steps, source="owner", now=None, was=None):
     """Write or update a learned skill. Returns (change, slug), change created or updated. `was` is the stamp of the
     text it changes, or empty for one that must not be there yet."""
     with changing():
-        name, text = problem(name, description, steps)
-        folder = place(name)
+        folder = place(slug(name))
+        name, text = problem(name, description, steps, bool(pack_of(folder)))
         if was == "" and folder.exists():
             raise SkillProblem(f"there is a skill called {name} already", "taken")
         if was and (not folder.exists() or stamp((folder / "SKILL.md").read_text()) != was):
@@ -239,7 +251,7 @@ def bring_back(name):
         back = aside(name) if name in repo_names() else name
         if place(back).exists():
             raise SkillProblem(f"there is a skill called {name} already", "taken")
-        write_atomic(kept / "SKILL.md", problem(back, *halves((kept / "SKILL.md").read_text()))[1])
+        write_atomic(kept / "SKILL.md", problem(back, *halves((kept / "SKILL.md").read_text()), bool(pack_of(kept)))[1])
         move(kept, skills_dir() / back)
         logger.info("brought the learned skill %s back", back)
         return back
@@ -313,8 +325,9 @@ def listing(learned_only=False, off=False):
         learned = is_learned(path)
         if learned_only and not learned:
             continue
+        came = pack_of(path).get("source")
         found.append({"name": path.name, "description": read_description(path / "SKILL.md"), "learned": learned,
-                      "on": path.parent.name != OFF})
+                      "on": path.parent.name != OFF, **({"from": str(came)} if came else {})})
     return found
 
 
