@@ -7,6 +7,8 @@ else. voice/snapshot.py reads the desk through standing().
 
 import functools
 import logging
+import os
+import socket
 import sys
 
 from .base import SEAMS, Platform, Unsupported
@@ -16,7 +18,7 @@ log = logging.getLogger("diablo.platform")
 AUTO = "auto"
 NAMES = ("linux_hyprland", "null", "macos", "windows")
 
-__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "act", "build", "current", "pick", "standing"]
+__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "act", "build", "current", "ipc", "pick", "standing"]
 
 
 def pick(wanted=AUTO, environ=None, system=None):
@@ -77,6 +79,12 @@ def standing():
     except (OSError, ValueError):
         cfg = {}
     return current(cfg, {"HYPRLAND_INSTANCE_SIGNATURE": "any"})
+
+
+def ipc():
+    """The way to other processes on this box. It needs sockets and named pipes and no compositor, so the worker
+    pool and the command line have it whatever the `platform` key says."""
+    return build("linux_hyprland" if hasattr(socket, "AF_UNIX") and hasattr(os, "mkfifo") else "null").ipc
 
 
 def act(seam, action, *args, **kwargs):

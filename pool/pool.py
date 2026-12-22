@@ -3,7 +3,6 @@ import logging
 import os
 import queue
 import re
-import select
 import subprocess
 import sys
 import threading
@@ -21,7 +20,7 @@ from .brains import (
     RoundTimeout,
     resolve_brain,
 )
-from voice import hubclient
+from voice import hubclient, platform
 from voice.config import load_config, owner_name
 
 log = logging.getLogger("diablo.pool")
@@ -118,6 +117,15 @@ def parse_line(line):
     tid, _, rest = line.partition("|")
     name, _, prompt = rest.partition("|")
     return tid.strip(), name.strip(), prompt
+
+
+def post(path, line, whom):
+    """One line to whoever listens at a path. Nobody there is a warning, never a stop."""
+    try:
+        with platform.ipc().reach(path) as there:
+            there.line(line)
+    except OSError as error:
+        log.warning("%s unreachable for %s: %s", path.name, whom, error)
 
 
 def answer_of(text):
@@ -389,18 +397,7 @@ class Pool:
             log.error("out append failed for %s: %s", task.id, error)
 
     def _dispatch_result(self, task, result):
-        line = f"TASKDISPATCH:{task.id}|{task.name}|{result}\n"
-        try:
-            fd = os.open(self.fast_in, os.O_WRONLY | os.O_NONBLOCK)
-        except OSError as error:
-            log.warning("fast.in unreachable for %s: %s", task.name, error)
-            return
-        try:
-            os.write(fd, line.encode())
-        except OSError as error:
-            log.warning("fast.in write failed for %s: %s", task.name, error)
-        finally:
-            os.close(fd)
+        post(self.fast_in, f"TASKDISPATCH:{task.id}|{task.name}|{result}", task.name)
 
     def _language_ok(self, text):
         try:
@@ -531,18 +528,7 @@ class Coordinator:
         log.info("raphael armed: %s", self.sid)
 
     def _raphael_line(self, tid, name, answer):
-        line = f"RAPHAEL:{tid}|{name}|{answer}\n"
-        try:
-            fd = os.open(self.fast_in, os.O_WRONLY | os.O_NONBLOCK)
-        except OSError as error:
-            log.warning("fast.in unreachable for raphael: %s", error)
-            return
-        try:
-            os.write(fd, line.encode())
-        except OSError as error:
-            log.warning("fast.in write failed for raphael: %s", error)
-        finally:
-            os.close(fd)
+        post(self.fast_in, f"RAPHAEL:{tid}|{name}|{answer}", "raphael")
 
     def _language_ok(self, text):
         try:
@@ -554,61 +540,6 @@ class Coordinator:
             log.warning("language check failed, letting the reply pass: %s", error)
             return True
         return proc.returncode == 0
-
-
-class FifoReader:
-    def __init__(self, path, sink, name):
-        self.path = Path(path)
-        self.sink = sink
-        self.name = name
-        self.fd = None
-
-    def start(self):
-        thread = threading.Thread(target=self.loop, name=f"fifo-{self.name}", daemon=True)
-        thread.start()
-        return thread
-
-    def _open(self):
-        while self.fd is None:
-            try:
-                if not self.path.exists():
-                    os.mkfifo(self.path)
-                self.fd = os.open(self.path, os.O_RDWR | os.O_NONBLOCK)
-            except OSError as error:
-                log.warning("%s: fifo open failed, retrying: %s", self.name, error)
-                time.sleep(2)
-
-    def _close(self):
-        if self.fd is not None:
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
-            self.fd = None
-
-    def loop(self):
-        self._open()
-        buffer = b""
-        while True:
-            try:
-                ready, _, _ = select.select([self.fd], [], [], 1.0)
-                if not ready:
-                    continue
-                chunk = os.read(self.fd, 65536)
-            except OSError as error:
-                log.warning("%s: fifo read failed, reopening: %s", self.name, error)
-                self._close()
-                buffer = b""
-                self._open()
-                continue
-            if not chunk:
-                continue
-            buffer += chunk
-            while b"\n" in buffer:
-                raw, buffer = buffer.split(b"\n", 1)
-                line = raw.decode("utf-8", errors="replace")
-                if line.strip():
-                    self.sink.put(line)
 
 
 def setup_logging(state, name="pool.log"):
@@ -656,8 +587,8 @@ def main():
     coordinator = Coordinator(client, models, state=state)
     raphael_lines = queue.Queue()
     think_lines = queue.Queue()
-    FifoReader(state / "raphael.in", raphael_lines, "raphael.in").start()
-    FifoReader(state / "think.in", think_lines, "think.in").start()
+    platform.ipc().listen(state / "raphael.in", raphael_lines)
+    platform.ipc().listen(state / "think.in", think_lines)
     threading.Thread(target=coordinator_loop, args=(coordinator, raphael_lines), name="raphael", daemon=True).start()
     threading.Thread(target=cancel_watch, args=(pool,), name="cancel", daemon=True).start()
     log.info(

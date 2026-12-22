@@ -160,6 +160,9 @@ reference, `".file:name"` in the same folder:
     (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line and a function that is told whether that
     turn answered him.
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
+  - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
+    message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
+    `packs` it needs. A ValueError with a `status` says why it cannot be.
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
   - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
     up again while nothing runs.

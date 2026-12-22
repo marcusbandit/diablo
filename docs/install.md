@@ -27,6 +27,13 @@ its units this way.
 Set `DIABLO_REPO_DIR` on a box where agents also work in other checkouts, so an install run from a
 worktree still points the units at the checkout that stays.
 
+The unit files are written from one table, `deploy/services/table.py`: what each service is, the
+command it runs, what it needs, the box it belongs on and the script that installs it.
+`python3 -m deploy.services` prints it. After a change to the table, `python3 -m deploy.services --write`
+writes the files in `deploy/` again, and tests/test_service_units.py holds the two together.
+`deploy/services/systemd.py` is how Linux keeps a service running; `launchd.py` and `windows.py` have
+the same functions and say that nothing is written for them yet.
+
 An installed unit is a copy. A pull that changes a unit in `deploy/` reaches the box when its
 install script, or `deploy/install-units.sh`, runs again. `diablo-hub.service` is a system unit and
 the one exception: `deploy/hub-install.sh` renders it on the hub box and installs it as root.
