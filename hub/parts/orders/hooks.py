@@ -175,6 +175,16 @@ def full(who, most, now=None):
     return len(times) == most and now - times[0] < MINUTE_S
 
 
+def print_signed(key, raw):
+    """What stays known of a signed body. A random value of the keyring is in it, so a backup gives nobody a way to try keys."""
+    place = f"{PLACE}-prints"
+    grain = (keyring().get(place, PLACE) or {}).get("grain")
+    if not grain:
+        grain = secrets.token_urlsafe(32)
+        keyring().put(place, PLACE, {"grain": grain})
+    return hmac.new(grain.encode(), f"{key} {hashlib.sha256(raw).hexdigest()}".encode(), hashlib.sha256).hexdigest()
+
+
 def signed(key, raw, headers):
     """Whether a call is signed with his key: an HMAC-SHA256 of the body, as GitHub, Gitea and Grafana send it. None when the
     address asks for no signature."""
@@ -189,8 +199,8 @@ def note(hook, state, title="", mark=""):
     """Puts a call in the list of recent ones. Those turned away again and again stand there once a minute."""
     now = time.time()
     with db.write() as conn:
-        last = conn.execute("SELECT at, state FROM order_calls WHERE hook = ? ORDER BY id DESC LIMIT 1", (hook["id"],)).fetchone()
-        if state in (UNSIGNED, BUSY, LARGE) and last and last["state"] == state and now - last["at"] < MINUTE_S:
+        if state in (UNSIGNED, BUSY, LARGE) and conn.execute(
+                "SELECT 1 FROM order_calls WHERE hook = ? AND state = ? AND at > ?", (hook["id"], state, now - MINUTE_S)).fetchone():
             return
         conn.execute("INSERT INTO order_calls (hook, at, state, title, mark) VALUES (?, ?, ?, ?, ?)", (hook["id"], now, state, title, mark))
         conn.execute("DELETE FROM order_calls WHERE hook = ? AND id NOT IN (SELECT id FROM order_calls WHERE hook = ? ORDER BY id DESC LIMIT ?)", (hook["id"], hook["id"], CALLS_KEPT))
@@ -239,10 +249,10 @@ async def take(hook, raw, headers):
         note(hook, UNSIGNED)
         return UNSIGNED
     number = next((headers[name] for name in NUMBERS if headers.get(name)), "")
-    mark = hashlib.sha256(number.encode() if number else raw).hexdigest()
+    mark = hashlib.sha256((number.encode() + b"\n" if number else b"") + (raw if good or not number else b"")).hexdigest()
     if came_before(hook, mark, number):
         return AGAIN
-    body = print_of(f"{keys.get('key')} {hashlib.sha256(raw).hexdigest()}")
+    body = print_signed(keys["key"], raw) if good else ""
     first = bool(good) and store.see(store.SIGNED, body)
     if not room(f"again {hook['id']}" if good and not first else hook["id"], A_MINUTE):
         if first:

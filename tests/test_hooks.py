@@ -198,6 +198,19 @@ class Signing(Hooked):
         self.call(self.raw, path=self.address(other["id"]), **{"x-signature": self.sign(self.raw)})
         self.assertEqual([store.get(number)["newest"]["proven"] for number in (1, 2)], [False, False])
 
+    def test_an_old_body_with_the_number_of_a_new_call_does_not_swallow_it(self):
+        self.bell()
+        for raw, number in ((self.raw, "7"), (self.raw, "8"), (b"new", "8")):
+            self.call(raw, **{"x-signature": self.sign(raw), "idempotency-key": number})
+        self.assertEqual((len(schedules.history(-1)), store.get(1)["newest"]["proven"]), (3, True))
+
+    def test_bad_ones_in_turn_leave_the_good_ones_in_the_list(self):
+        self.call(self.raw, **{"x-signature": self.sign(self.raw)})
+        for _ in range(5):
+            self.call(self.raw, status=401)
+            self.call(b"x" * (hooks.BODY_BYTES + 1), status=413)
+        self.assertEqual(sorted(self.states()), ["large", "signature", "unused"])
+
     def test_one_that_half_failed_starts_no_order_twice(self):
         self.bell()
         tell = hooks.happened.tell
