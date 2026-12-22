@@ -75,7 +75,8 @@ name from `DIABLO_PI` and `DIABLO_STANDBY` in the environment or local.env, else
 `DIABLO_FLEET` with the `hub` or `standby` role. With neither they stop and name the key to set;
 `rotate-hub-token.sh` only skips the standby step. The hub's address is `DIABLO_HUB_URL` (the
 standby's `DIABLO_STANDBY_URL`), else that box's name on port 8755. `deploy/door-up.sh` points the
-door at `DIABLO_HUB_URL`, else at `DIABLO_HUB_BIND` on port 8755.
+door at `DIABLO_HUB_URL`, else at `DIABLO_HUB_BIND` on port 8755, and prints the door's https address
+for `DIABLO_HTTPS_URL`, which the web app then offers to a browser on plain http.
 
 The reminders scheduler posts to `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, else `DIABLO_HUB_BIND` on
 port 8755, all from its box's local.env.

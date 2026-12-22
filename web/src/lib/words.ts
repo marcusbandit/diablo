@@ -128,6 +128,9 @@ export const WORDS = {
     open: "Open",
     new_line: "New",
   },
+  secure: {
+    open: "Open over HTTPS",
+  },
   pins: {
     pin: "Pin",
     unpin: "Unpin",

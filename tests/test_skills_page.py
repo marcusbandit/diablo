@@ -164,8 +164,8 @@ class TestSkillsPage(unittest.TestCase):
     def test_a_command_that_runs_on_loading_is_refused_wherever_it_starts(self):
         for steps in ("!`ls`", "Look: !`ls`", "(!`ls`)", "```!\nls\n```", "1. ```!\nls\n```", "- ```!\nls\n```", "Then run ```!\nls\n```", "``` !\nls\n```"):
             self.assertEqual(self.ask("POST", status=400, **{**TEA, "steps": steps})["detail"], REFUSED["runs"], steps)
-        for steps in ("Write `feat!` in the title.", "The sign `!` means not.", "Stop! `ls` is next.", "```bash\nls\n```"):
-            self.ask("POST", name=f"Fine {abs(hash(steps))}", description="x", steps=steps)
+        for at, steps in enumerate(("Write `feat!` in the title.", "The sign `!` means not.", "Stop! `ls` is next.", "```bash\nls\n```")):
+            self.ask("POST", name=f"Fine {at}", description="x", steps=steps)
 
     def test_saves_and_switches_at_once_lose_nothing(self):
         self.ask("POST", **TEA)

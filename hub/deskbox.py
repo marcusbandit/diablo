@@ -36,7 +36,7 @@ def host_name():
     """The desktop box: the desktop.host setting, else the host the screen lock is read on."""
     from . import settings
 
-    return str(settings.get("desktop.host") or "").strip() or settings.lock_host()
+    return settings.desktop_host()
 
 
 def run(argv, timeout, host=None, repo=None, connect=8, run=None):

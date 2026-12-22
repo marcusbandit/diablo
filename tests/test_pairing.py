@@ -145,6 +145,18 @@ class TestHubs(PairCase):
         me = self.client.get("/v1/whoami", headers={"X-Diablo-Token": token}).json()
         self.assertEqual(me["hubs"], [self.PRIMARY, self.STANDBY])
 
+    def test_whoami_gives_the_https_address_of_the_hub(self):
+        for value, given in (("https://diablo.example.ts.net/", "https://diablo.example.ts.net"), ("", ""),
+                             ("http://diablo.example.ts.net", ""), ("https://", ""), ("https://a.example/app", "")):
+            with self.subTest(value), mock.patch.dict("os.environ", {"DIABLO_HTTPS_URL": value}):
+                self.assertEqual(self.client.get("/v1/whoami", headers=HEADERS).json()["https"], given)
+
+    def test_a_page_of_another_address_may_read_the_health_and_nothing_else(self):
+        origin = {"Origin": "http://hubbox.example:8755"}
+        health = self.client.get("/v1/health", headers=origin)
+        self.assertEqual((health.json()["ok"], health.headers["access-control-allow-origin"]), (True, "*"))
+        self.assertNotIn("access-control-allow-origin", self.client.get("/v1/whoami", headers={**HEADERS, **origin}).headers)
+
     def test_no_standby_names_the_primary_alone(self):
         with mock.patch.dict("os.environ", {"DIABLO_STANDBY_URL": ""}):
             self.assertEqual(devices.hubs(), [self.PRIMARY])

@@ -192,15 +192,17 @@ CHARTER, MILIM_CHARTER, PACKED = build()
 
 
 @lru_cache(maxsize=8)
-def _built(active):
-    return build(lambda name: name in active)
+def _built(active, lacks=frozenset()):
+    from . import components
+
+    return build(components.Seen(active, lacks))
 
 
 def built():
     """The charters and packs for the components that are on now; the same bytes while they stay on."""
     from . import components
 
-    return _built(frozenset(components.active()))
+    return _built(frozenset(components.active()), components.desk_lacks())
 
 
 def packed():

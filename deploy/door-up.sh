@@ -30,4 +30,6 @@ ts serve --bg --https=443 "$HUB_URL"
 # Serve reaches a hub on this same machine over the host network, so the hub sees the
 # machine's own tailnet address, not the door node's. Only local programs can use it.
 echo "door-up: put $(tailscale ip -4) in [door] proxies in config.toml, then restart diablo-hub (the hub reads its config once)"
+DOOR="$(ts status --json | python3 -c 'import json, sys; print("https://" + json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+echo "door-up: put DIABLO_HTTPS_URL=$DOOR in $LOCAL_ENV, then restart diablo-hub so the web app offers that address"
 ts serve status
