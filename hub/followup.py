@@ -14,8 +14,9 @@ persona finds it (earlier). What happens then depends on how far the first one g
     said, or being said      the new turn's bracket quotes what he heard of it, up to where he cut
                              it off (heard_note), and it says only what is new.
 
-A typed turn has a Line too, but never in `lines`, so no spoken one finds it: it is how his Stop finds the
-turn it was meant for (hub/lineup.py, stop), and how a typed line he wants in that reply gets there (join).
+A typed turn has a Line too, but never in `lines`, so no spoken one finds it. It is how his Stop finds the
+turn it was meant for (hub/lineup.py, stop), and how a typed line he wants in that reply gets there (join). A
+line said to the phone after its wake word has its own for the Stop.
 
 A line about something else runs beside the busy turn when Jev is sure of it, as before
 (brains.runs_beside), and gets a full answer of its own. Where Jev is wrong or unsure the notes let
@@ -65,9 +66,10 @@ class Line:
         return self if self.into is None else self.into.working()
 
     def stored(self, reply_id):
-        """The reply to this line is in the messages table, or with None there will be none."""
-        self.reply_id = reply_id
-        self.replied.set()
+        """The reply to this line is in the messages table, or with None there will be none. The first word counts."""
+        if not self.replied.is_set():
+            self.reply_id = reply_id
+            self.replied.set()
 
     async def reply(self, wait=REPLY_WAIT_S):
         try:
@@ -77,9 +79,10 @@ class Line:
         return self.reply_id
 
 
-def begin(conv, said, persona, message_id=None, place=""):
-    """place: the client and device he said it to, as the turn's bracket names them."""
-    line = Line(conv, said, persona, message_id, place)
+def begin(conv, said, persona, message_id=None, place="", line=None):
+    """place: the client and device he said it to, as the turn's bracket names them. line: one made already, for a
+    turn his Stop has to find before this."""
+    line = line or Line(conv, said, persona, message_id, place)
     lines[conv].append(line)
     return line
 

@@ -13,6 +13,8 @@ const OLDER = 40;
 export const SOURCE = "web";
 /** The hub answers a line itself but keeps no queue: the standby while the main one is away. */
 const NO_QUEUE = [404, 405, 503];
+/** How long a stored message may still be on its way out when the queue already has it again. */
+const BACK_MS = 150;
 
 /** Ends the reply he is writing, for such a hub: the line after it would wait for all of it. */
 async function stopFirst(hub: Hub, section: string) {
@@ -121,6 +123,14 @@ export function useConversation(id: string) {
   }, [hub, id, readQueue]);
   const settleSoon = useRef(() => {});
   settleSoon.current = () => void refresh().then(settle).catch(() => {});
+
+  // A line the hub took out of the history and put back in its queue, such as one a reply could not take in.
+  const back = queued.filter((x) => x.state !== "running" && messages.some((m) => m.role === "user" && clientIdOf(m) === x.client_id)).map((x) => x.client_id).join(" ");
+  useEffect(() => {
+    if (!back) return;
+    const timer = setTimeout(() => settleSoon.current(), BACK_MS);
+    return () => clearTimeout(timer);
+  }, [back]);
 
   const wasLive = useRef(link === "live");
   useEffect(() => {

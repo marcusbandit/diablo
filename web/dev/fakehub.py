@@ -89,6 +89,9 @@ added = {}
 
 
 async def fake_ask(conv, text, origin="web", images=None, on_step=None, typed=None, joins=None, **kwargs):
+    if joins is not None and "apart" in text.lower():
+        await asyncio.sleep(0.4 * args.pace)
+        raise brains.Unjoined(alone=True)
     if joins is not None and not joins.over.is_set():
         added.setdefault(joins, []).append(typed)
         await joins.over.wait()

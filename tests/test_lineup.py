@@ -308,6 +308,19 @@ class TestStop(Stream):
         asyncio.run(run())
         self.assertTrue(self.reply("c1")["meta"]["stopped"])
 
+    def test_so_does_a_line_said_to_the_phone(self):
+        async def run():
+            self.held[ASK] = asyncio.Event()
+            with self.claude(FakeClaude(lambda lines: "It is free.", tool=False)):
+                task = asyncio.create_task(self.type(ASK, source="phone", persona="diablo"))
+                await self.until(lambda: liveturns.running)
+                self.assertTrue(await lineup.stop("diablo"))
+                self.held[ASK].set()
+                await asyncio.wait_for(task, 5)
+
+        asyncio.run(run())
+        self.assertTrue(self.reply("c1")["meta"]["stopped"])
+
     def test_a_spoken_line_after_it_is_left_alone(self):
         async def run():
             self.held[ASK] = asyncio.Event()

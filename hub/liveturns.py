@@ -164,7 +164,7 @@ class Writer:
 
 class Live:
     """quiet: a line added to another reply (hub/lineup.py, join), which is no turn of its own.
-    line: the followup.Line of a typed turn. joins: a waiting line can be added to its reply."""
+    line: the followup.Line of a turn that writes its reply. joins: a waiting line can be added to its reply."""
 
     def __init__(self, section, source, client_id=None, message=None, persona=None, quiet=False, line=None, joins=False):
         self.id = uuid.uuid4().hex[:12]
@@ -184,6 +184,7 @@ class Live:
         self.n = 0
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
+        # The followup.Line of a turn that writes its reply.
         self.line = line
         self.quiet = quiet
         if opened.get() is not None:

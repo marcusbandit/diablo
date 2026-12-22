@@ -1270,7 +1270,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         # An answer given again is newer than the lines after its question, and goes only with its question.
         withdrawn = [m for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
                      if m["id"] < user_id and not (isinstance((m["meta"] or {}).get("question"), int) and m["meta"]["question"] < edited["id"])]
-    left_alone = also_answered(withdrawn, section["id"])
+    left_alone = also_answered(withdrawn, edited, section["id"]) if edited is not None else []
     if left_alone:
         attached = attached + [record for record in files_of(left_alone) if record["id"] not in {each["id"] for each in attached}]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
@@ -1314,9 +1314,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + file_notes
         images = images + file_images
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
-    typed = followup.Line(conv, text, persona, user_id, origin) if source != "voice" and not his_line else None
-    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=typed,
-                          joins=typed is not None and question is None and brains.backend() == "claude")
+    # What his Stop marks. The desk's own spoken lines stop through the ears.
+    watched = followup.Line(conv, text, persona, user_id, origin) if source != "voice" else None
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=watched,
+                          joins=watched is not None and not his_line and question is None and brains.backend() == "claude")
 
     async def on_step(label):
         live.step(label)
@@ -1338,13 +1339,13 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
-                                **({"his_line": True} if his_line else {}),
+                                **({"his_line": watched or True} if his_line else {}),
                                 **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
-                                **({"typed": typed} if typed is not None else {}),
+                                **({"typed": watched} if watched is not None and not his_line else {}),
                                 **({"joins": joins.line} if joins is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
@@ -2215,15 +2216,15 @@ def joined_lines(reply, section_id):
     return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") in ids]
 
 
-def also_answered(withdrawn, section_id):
-    """His earlier lines that a withdrawn reply answered beside a withdrawn one, so they stand without an answer."""
-    gone = {each["id"] for each in withdrawn}
+def also_answered(withdrawn, edited, section_id):
+    """His lines before an edited one that a withdrawn reply answered too, so they stand without an answer."""
+    replies_gone = [each for each in withdrawn if each["role"] == "assistant"]
+    gone = {each["id"] for each in replies_gone} | {(each["meta"] or {}).get("regenerates") for each in replies_gone} - {None}
     shared = {(each["meta"] or {}).get("answered_by") for each in withdrawn if each["role"] == "user"}
-    found = {}
-    for reply in withdrawn:
-        if reply["role"] == "assistant" and reply["id"] in shared:
-            found.update({each["id"]: each for each in [asked_before(reply, section_id)] + joined_lines(reply, section_id)
-                          if each is not None and each["id"] not in gone})
+    asked = [asked_before(each, section_id) for each in replies_gone if each["id"] in shared]
+    before = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=edited["id"])
+    found = {each["id"]: each for each in asked + [m for m in before if (m["meta"] or {}).get("answered_by") in gone]
+             if each is not None and each["role"] == "user" and each["id"] < edited["id"] and not (each["meta"] or {}).get("superseded_by")}
     return [found[each] for each in sorted(found)]
 
 

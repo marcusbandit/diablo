@@ -330,6 +330,12 @@ class Together(Stream):
         self.assertEqual(db.get_message(self.reply)["meta"]["superseded_by"], out["user_id"])
         self.assertEqual(db.get_message(out["user_id"])["meta"].get("attachments"), None)
 
+    def test_and_so_does_an_edit_of_that_one(self):
+        out, _ = self.ask(text="And does it seat six?", edits=self.second)
+        again, read = self.ask(text="And does it seat eight?", edits=out["user_id"])
+        self.assertIn(ASK, read)
+        self.assertEqual(db.get_message(self.first)["meta"]["answered_by"], again["id"])
+
     def test_an_edit_of_the_first_withdraws_both(self):
         out, read = self.ask(text="Is the garden table free?", edits=self.first)
         self.assertNotIn("still stands", read)
