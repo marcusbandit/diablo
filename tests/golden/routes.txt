@@ -1,5 +1,6 @@
 DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
+DELETE /v1/keys/{service} remove_key require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
 DELETE /v1/schedules/{number} delete_schedule require_token
 DELETE /v1/usage/left/{service} usage_left_clear require_token
@@ -47,6 +48,7 @@ GET /v1/hearing hearing_words require_token
 GET /v1/history history require_token
 GET /v1/interviews interview_list require_token
 GET /v1/interviews/{interview_id} interview_get require_token
+GET /v1/keys read_keys require_token
 GET /v1/lights lights_state require_token
 GET /v1/load load_now require_token
 GET /v1/meals meals_state require_token
@@ -83,6 +85,7 @@ GET /v1/sections list_sections require_token
 GET /v1/sections/{section_id}/messages section_messages require_token
 GET /v1/sections/{section_id}/panel section_panel require_token
 GET /v1/settings all_settings require_token
+GET /v1/settings-info read_settings require_token
 GET /v1/settings/{key} read_setting require_token
 GET /v1/standby/changes standby_changes require_token
 GET /v1/standby/snapshot standby_snapshot require_token
@@ -94,6 +97,7 @@ GET /v1/t3/threads t3_threads require_token
 GET /v1/tasks list_tasks require_token
 GET /v1/threads list_threads require_token
 GET /v1/threads/{thread_id}/messages thread_messages require_token
+GET /v1/turns turns require_token
 GET /v1/usage usage_report require_token
 GET /v1/voice/cues voice_cues require_token
 GET /v1/voice/threads voice_threads require_token
@@ -210,8 +214,10 @@ PUT /v1/brain/fallbacks/{case} write_fallback require_token
 PUT /v1/brain/parts/{part} write_part require_token
 PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
+PUT /v1/keys/{service} write_key require_token
 PUT /v1/profile put_profile require_token
 PUT /v1/sections put_sections require_token
+PUT /v1/settings-info/{key} write_setting require_token
 PUT /v1/settings/{key} write_setting require_token
 PUT /v1/usage/left/{service} usage_left_set require_token
 PUT /v1/wake/{file} wake_upload require_token

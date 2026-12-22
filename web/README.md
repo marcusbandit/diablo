@@ -37,6 +37,7 @@ fresh hub with only the core set up, to see which rooms a stranger gets.
     bun run typecheck
     bun run test        # pure logic in test/, with bun test
     bun run build       # typecheck, then web/dist
+    bun run test:browser  # the composer in dist, in Firefox and Chrome against the fake hub (needs uv)
 
 The fake hub serves `web/dist` at `/app` too, so a build can be checked the way the Pi serves it:
 `http://127.0.0.1:8799/app/`.
@@ -57,6 +58,7 @@ change.
 | `src/views/palette/` | Ctrl+K and the shortcut list; `sources.ts` holds its groups, one line adds another |
 | `src/views/search/` | search over everything said |
 | `src/views/schedules/` | scheduled work: the list, the form and what became of each run |
+| `src/views/attach/` | files on a message: the paperclip's tray, paste and drop (`Intake.tsx`), the sent pictures. The hub's `attachments` part switches it |
 | `src/blocks/` | one renderer per block kind; `index.tsx` is the registry, an unknown kind is skipped |
 | `src/ui/` | Markdown, icons, the wordmark |
 | `dev/fakehub.py` | the hub for trying the app |

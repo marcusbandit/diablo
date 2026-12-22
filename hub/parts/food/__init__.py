@@ -11,4 +11,5 @@ PART = Part(
     modules=("food",),
     tools=TOOLS,
     doc="docs/meals.md",
+    keys=("food",),
 )

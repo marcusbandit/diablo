@@ -63,7 +63,7 @@ class TestPlainStep(unittest.TestCase):
 
 class TestTurnEvents(Case):
     def chat(self, ask):
-        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish") as publish:
+        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server.events, "publish") as publish:
             response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "lights off", "source": "voice"})
         return response, [c.args[0] for c in publish.call_args_list if c.args[0].get("kind") == "turn"]
 
@@ -75,7 +75,9 @@ class TestTurnEvents(Case):
         response, turns = self.chat(ask)
         self.assertEqual(response.status_code, 200)
         self.assertEqual([t["state"] for t in turns], ["thinking", "doing", "done"])
-        self.assertEqual(turns[0], {"kind": "turn", "section": "diablo", "source": "voice", "state": "thinking"})
+        self.assertEqual({key: turns[0][key] for key in ("kind", "section", "source", "state", "n")},
+                         {"kind": "turn", "section": "diablo", "source": "voice", "state": "thinking", "n": 1})
+        self.assertEqual(({turn["turn"] for turn in turns}, [turn["n"] for turn in turns]), ({turns[0]["turn"]}, [1, 2, 3]))
         self.assertEqual((turns[1]["tool"], turns[1]["step"]), ("lights", "hue_light: all off"))
         self.assertEqual(turns[2]["id"], response.json()["id"])
 
@@ -91,7 +93,7 @@ class TestTurnEvents(Case):
         self.assertEqual([t["state"] for t in turns], ["thinking", "failed"])
 
     def test_a_cancelled_turn_is_failed(self):
-        with mock.patch.object(server, "publish") as publish:
+        with mock.patch.object(server.events, "publish") as publish:
             async def go():
                 with mock.patch.object(server.brains, "ask", mock.AsyncMock(side_effect=asyncio.CancelledError())):
                     await server.chat(server.ChatIn(text="hi", source="voice"), {"device": None})
