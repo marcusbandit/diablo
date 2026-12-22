@@ -121,7 +121,7 @@ READS_EMPTY = {
     ("windows", "windows"): None, ("windows", "active"): {}, ("windows", "monitors"): [], ("windows", "cursor"): None,
     ("windows", "look"): None, ("media", "statuses"): {},
     ("capture", "screenshot"): None, ("ocr", "ocr"): None, ("accessibility", "available"): False,
-    ("clipboard", "read"): None, ("media", "players"): {}, ("lock", "locked"): None,
+    ("clipboard", "read"): None, ("media", "players"): {}, ("lock", "locked"): None, ("lock", "secured"): None,
     ("idle", "idle_s"): None, ("launch", "apps"): [], ("launch", "find_app"): None,
 }
 
@@ -165,6 +165,20 @@ def test_every_protocol_method_has_a_null_one():
 
 
 # ---- linux with hyprland ------------------------------------------------------
+
+def test_the_lock_is_secured_as_the_hubs_guard_counts_it(monkeypatch):
+    from hub import lockguard
+
+    lock, ran = linux_hyprland.LinuxHyprland().lock, []
+    for said, hint, secured in (("true", "no", True), ("false", "yes", True), ("false", "no", False), ("no compositor", "no", None)):
+        def run(argv, **_):
+            ran.append(argv)
+            return SimpleNamespace(returncode=0, stdout=f"{said}\n{lockguard.MARK}\nActive=yes\nLockedHint={hint}\n")
+
+        monkeypatch.setattr(lockguard.probe, "__defaults__", (run, None))
+        assert lock.secured() is secured
+    assert ran == [["bash", "-c", lockguard.PROBE]] * 4
+
 
 def test_linux_hyprland_reports_what_it_implements():
     adapter = linux_hyprland.LinuxHyprland()

@@ -135,6 +135,9 @@ class Lock(Protocol):
     def locked(self) -> bool | None:
         """True or False when the screen lock is known, None when it is not."""
 
+    def secured(self) -> bool | None:
+        """The lock as the hub's guard counts it: True when anything on this box says it is locked."""
+
     def lock(self) -> tuple: ...
 
 

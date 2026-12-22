@@ -6,13 +6,20 @@ the desktop box, runs with a short allowlist of tools while the lock is up. Phon
 separate trusted channels and never restricted here. The desktop box is the lock.host setting, else
 the desktop in DIABLO_FLEET (hub/fleet.py); a hub with neither has no desk to lock.
 
-The lock state comes from the desktop box itself over ssh, two signals in one call:
+The lock state comes from the desktop box itself, two signals in one call:
 
     hyprctl -i 0 locked     the compositor's own answer, true while a session lock surface is up
     loginctl LockedHint     set by banditshell's lock screen once the lock is secure
 
 Either one saying locked counts as locked. hyprctl saying false counts as unlocked. Anything else
 (ssh down, Hyprland gone) is unknown, which counts as locked for spoken turns.
+
+The box's ears make that call and send the answer with their reports (hear()); the hub asks over ssh
+only when it has none it may trust. "unlocked" counts for CACHE_SECONDS, as an answer over ssh does,
+and "locked" for LOCKED_SECONDS. A report may be long on its way, and the clocks of two boxes differ,
+so the hub hands out a stamp with every answer to a report and the ears send back the one they had
+before they looked: "unlocked" is as old as its stamp. What was said last stands in a small file per
+box, where any process of the hub reads it.
 
 The hub arms a small state file per conversation at the start of every turn. Three places read it
 and refuse what is not allowed: the diablo MCP server, the api agent's tool loop, and a Claude
@@ -24,6 +31,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import threading
@@ -33,7 +41,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import tools
-from .doors import KINDS, SPOKEN_ON, spoken
+from .doors import KINDS, SPOKEN_ON, clean_host, spoken
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
@@ -45,6 +53,8 @@ PROBE = (
 )
 PROBE_SECONDS = 4
 CACHE_SECONDS = 3
+LOCKED_SECONDS = 20
+RUN = os.urandom(8).hex()
 
 SAFE_BUILTINS = {"WebSearch", "WebFetch", "ToolSearch", "TodoWrite", "Skill"}
 SAFE_T3 = {
@@ -127,15 +137,80 @@ def probe(run=subprocess.run, target=None):
     return parse(done.stdout)
 
 
+def stamp():
+    """A mark of this moment, for the ears to send back with the next lock state they read."""
+    return f"{RUN}:{time.monotonic():.3f}"
+
+
+def stamped(value):
+    """When this process handed out a stamp, or None for one it did not."""
+    run, _, at = str(value or "").partition(":")
+    try:
+        return float(at) if run == RUN else None
+    except ValueError:
+        return None
+
+
+@lru_cache(maxsize=1)
+def boot():
+    """Which start of this machine it is, since the monotonic clock begins anew with each; empty when unknown."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def report_path(where):
+    return STATE / f"screen-{clean_host(where)}.json"
+
+
+def hear(where, said, stamp=None):
+    """Keeps what a box's ears said of its screen. Anything but "locked", or an "unlocked" with a fresh
+    stamp, takes away what was kept, so the box is asked again."""
+    if not clean_host(where):
+        return
+    now = time.monotonic()
+    at = now if said == "locked" else stamped(stamp) if said == "unlocked" else None
+    path = report_path(where)
+    try:
+        if at is None or not 0 <= now - at <= CACHE_SECONDS:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"screen": said, "at": at, "boot": boot()}))
+        tmp.replace(path)
+    except OSError as error:
+        print(f"diablo.lockguard could not keep the lock state of {where}: {error}", file=sys.stderr, flush=True)
+
+
+def reported(where, now=None):
+    """(screen, when) from the box's own ears while it may be trusted, else None. This machine is never
+    taken at its report: asking it needs no ssh."""
+    now = time.monotonic() if now is None else now
+    if not clean_host(where) or clean_host(where) == clean_host(socket.gethostname()):
+        return None
+    try:
+        kept = json.loads(report_path(where).read_text())
+        found, at = kept["screen"], float(kept["at"])
+        fresh = 0 <= now - at <= {"locked": LOCKED_SECONDS, "unlocked": CACHE_SECONDS}[found]
+        return (found, at) if fresh and boot() and kept["boot"] == boot() else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def screen(now=None, run=subprocess.run, target=None):
     now = time.monotonic() if now is None else now
     target = str(target or "").strip().lower().split(".")[0]
+    told = reported(target or host(), now)
     with _cache_lock:
         if target and target != host() and target not in _elsewhere and len(_elsewhere) >= 16:
             _elsewhere.clear()
         cache = _cache if not target or target == host() else _elsewhere.setdefault(target, {"at": 0.0, "screen": ""})
-        if cache["screen"] and now - cache["at"] <= CACHE_SECONDS:
+        if cache["screen"] and now - cache["at"] <= CACHE_SECONDS and not (told and told[1] > cache["at"]):
             return cache["screen"]
+    if told:
+        return told[0]
     found = probe(run, target or None)
     with _cache_lock:
         cache.update(at=now, screen=found)
@@ -172,8 +247,9 @@ def kind_of(origin):
 
 
 def last_seen(origin, since):
-    """The lock state the guard read for this origin's box at or after `since` (monotonic), without
-    asking the box again; empty for an origin the guard does not cover or when nothing was read."""
+    """The lock state the guard read for this origin's box at or after `since` (monotonic), or what the box
+    reported itself, without asking it again; empty for an origin the guard does not cover or when nothing was
+    read."""
     try:
         kind = kind_of(origin)
     except Exception:
@@ -182,9 +258,12 @@ def last_seen(origin, since):
         return ""
     where = host_of(origin) if kind == "voice" else host()
     where = str(where or "").strip().lower().split(".")[0]
+    told = reported(where or host())
     with _cache_lock:
         cache = _cache if not where or where == host() else _elsewhere.get(where) or {}
         found, at = str(cache.get("screen") or ""), float(cache.get("at") or 0.0)
+    if told and told[1] > at:
+        return told[0]
     return found if found and at >= since else ""
 
 

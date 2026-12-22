@@ -46,6 +46,8 @@ Two readers keep their own way of asking:
 - `hub/lockguard.py` decides what a turn may do while the screen is locked. The hub cannot import
   voice/, and its probe is one shell line that needs neither Python nor the checkout on the desk. It
   also counts logind's LockedHint, which `locked` does not, and anything unreadable stays locked.
+  The ears run the same line through `lock.secured()` and send the answer with their reports, so the
+  hub asks over ssh only when it has no report it may trust.
 - `room/room/signals.py` is a program of its own that does not load voice/. Its lock is logind's
   LockedHint, not the compositor's, its players carry the address and title of what they play, and it
   reads each on its own timer.
@@ -66,7 +68,7 @@ Each row names the capability an adapter reports for it and the files that touch
 | Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi` | voice/hands.py, voice/live.py, voice/reflex.py, voice/rolling.py |
 | Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/commands.py, voice/apps.py, presence/CardActions.qml |
 | Media players | `media` | `playerctl` over MPRIS | voice/commands.py, voice/quiet.py, voice/speakers.py, voice/liveaudit.py, room/room/signals.py, pushup/pushup |
-| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
+| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py in the ears' reports and over ssh |
 | Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
 | Notifications | `notify` | `notify-send` | voice/apps.py, voice/ears.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/commands.py, voice/window.py, voice/act.py, presence/CardActions.qml |

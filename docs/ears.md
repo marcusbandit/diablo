@@ -205,6 +205,11 @@ speaking, untrained, training or off. The service also posts it to the hub's
 `POST /v1/ears/report` every 15 s and on each change, and `off` when it stops. The hub refuses to
 restart itself while the ears are anything but asleep, untrained or off, or have gone quiet.
 
+The report carries the screen lock too, read on the report's own thread, so the hub's lock guard need not ask
+over ssh (docs/api.md). While he talks to an unlocked desk a second report follows the first at once, since the
+hub counts "unlocked" from its last answer. While the screen is locked the ears look every 2 s and tell the hub
+as soon as it opens; that it locked goes with the next report, and until then the hub asks for itself.
+
 ## A quick answer answers only what it covers
 
 The quick answers (`voice/quick.py`) speak with nothing checked after them, so each one only takes
