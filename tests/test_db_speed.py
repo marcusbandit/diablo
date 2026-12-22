@@ -314,34 +314,68 @@ class TestReadConnections(Speed):
         db.set_setting("lamp", "on")
         db.add_message("voice", "user", "later", None)
         self.assertEqual(([m["text"] for m in db.history()], db.get_setting("lamp")), (["later", "here"], "on"))
-        self.assertFalse(os.path.exists(self.path + db.BEFORE))
+        self.nothing_left()
+
+    def nothing_left(self):
+        self.assertEqual([name for name in os.listdir(self.tmp.name) if db.BEFORE in name], [])
 
     def test_a_copy_that_cannot_be_moved_leaves_the_database_it_had(self):
         db.add_message("voice", "user", "here", None)
         self.put_in(self.path + ".gone", FileNotFoundError)
 
-    def test_what_another_connection_keeps_out_of_the_file_is_not_lost(self):
+    def reads_on(self):
+        """Another connection that keeps the newest rows from going into the file itself."""
         other = sqlite3.connect(self.path)
         self.addCleanup(other.close)
         other.execute("BEGIN")
         other.execute("SELECT count(*) FROM messages").fetchone()
+
+    def test_what_another_connection_keeps_out_of_the_file_is_not_lost(self):
+        self.reads_on()
         db.add_message("voice", "user", "here", None)
         self.put_in(self.path + ".gone", FileNotFoundError)
 
     def test_a_copy_that_does_not_open_leaves_the_database_it_had(self):
-        db.add_message("voice", "user", "here", None)
         copy = self.path + ".copy"
         db.snapshot_to(copy)
+        self.reads_on()
+        db.add_message("voice", "user", "here", None)
         full = sqlite3.OperationalError("database or disk is full")
         with unittest.mock.patch.object(db.changes, "trim", side_effect=[full, None]):
             self.put_in(copy, sqlite3.OperationalError)
 
-    def test_a_hub_that_stopped_while_a_copy_went_in_starts_on_the_one_it_had(self):
+    def test_a_disk_without_links_or_room_for_a_copy_leaves_it_too(self):
         db.add_message("voice", "user", "here", None)
-        db._conn.close()
-        os.replace(self.path, self.path + db.BEFORE)
-        db.init(self.path)
+        copy = self.path + ".copy"
+        db.snapshot_to(copy)
+        with unittest.mock.patch.object(db.os, "link", side_effect=PermissionError), \
+                unittest.mock.patch.object(db.shutil, "copy2", side_effect=OSError("full")):
+            self.put_in(copy, OSError)
+        with unittest.mock.patch.object(db.os, "link", side_effect=PermissionError):
+            db.swap_in(copy)
         self.assertEqual([m["text"] for m in db.history()], ["here"])
+        self.nothing_left()
+
+    def test_another_process_always_finds_a_database_while_a_copy_goes_in(self):
+        db.add_message("voice", "user", "here", None)
+        copy = self.path + ".copy"
+        db.snapshot_to(copy)
+        there = []
+
+        def seen(real):
+            def run(*args, **more):
+                there.append(os.path.exists(self.path))
+                try:
+                    return real(*args, **more)
+                finally:
+                    there.append(os.path.exists(self.path))
+            return run
+
+        with unittest.mock.patch.multiple(db.os, replace=seen(os.replace), unlink=seen(os.unlink), link=seen(os.link)):
+            db.swap_in(copy)
+        self.assertGreater(len(there), 4)
+        self.assertTrue(all(there))
+        self.nothing_left()
 
     def test_the_file_is_swapped_while_reads_keep_coming(self):
         for n in range(300):

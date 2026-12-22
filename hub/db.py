@@ -1,6 +1,7 @@
 import contextlib
 import json
 import os
+import shutil
 import re
 import sqlite3
 import threading
@@ -394,8 +395,6 @@ def init(db_path):
     global _conn, _path
     with _lock, _reading.closed():
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
-        if not os.path.exists(db_path):
-            _move(db_path + BEFORE, db_path)
         _conn = _open(db_path)
         _path = db_path
         grams.forget()
@@ -453,38 +452,52 @@ def snapshot_to(target, stop=None):
 
 
 BEFORE = ".before"
+BESIDE = ("-wal", "-shm")
 
 
-def _move(source, target):
-    """Moves a closed database with the files beside it, the database itself last."""
-    for suffix in ("-wal", "-shm", ""):
-        if os.path.exists(source + suffix):
-            os.replace(source + suffix, target + suffix)
-
-
-def _remove(path):
-    for suffix in ("-wal", "-shm", ""):
+def _remove(path, suffixes=(*BESIDE, "")):
+    for suffix in suffixes:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(path + suffix)
 
 
+def _keep(path, kept):
+    """A second name for a closed database and what is beside it, or a copy on a disk that has no links."""
+    for suffix in (*BESIDE, ""):
+        if os.path.exists(path + suffix):
+            try:
+                os.link(path + suffix, kept + suffix)
+            except OSError:
+                shutil.copy2(path + suffix, kept + suffix)
+
+
+def _put_back(kept, path):
+    """Renaming one name of a file to another name of it leaves both, so the second one goes at the end."""
+    _remove(path, BESIDE)
+    for suffix in ("", *BESIDE):
+        if os.path.exists(kept + suffix):
+            os.replace(kept + suffix, path + suffix)
+    _remove(kept)
+
+
 def swap_in(snapshot):
-    """Replaces the live database with the file at snapshot and reopens it. When that fails, the one before stays: it waits
-    beside the new one until that is open, and init() takes it back when the hub stopped in between."""
+    """Replaces the live database with the file at snapshot and reopens it. When that fails, the one before is put back:
+    it keeps a second name until the new one is open, so its own name is never without a database."""
     global _conn
     kept = _path + BEFORE
     with _lock, _reading.closed():
-        if os.path.exists(_path):
-            _remove(kept)
+        _remove(kept)
         _conn.close()
         try:
-            _move(_path, kept)
-            os.replace(snapshot, _path)
-            _conn = _open(_path)
+            _keep(_path, kept)
+            try:
+                _remove(_path, BESIDE)
+                os.replace(snapshot, _path)
+                _conn = _open(_path)
+            except BaseException:
+                _put_back(kept, _path)
+                raise
         except BaseException:
-            if os.path.exists(kept):
-                _remove(_path)
-            _move(kept, _path)
             _conn = _open(_path)
             raise
         finally:
