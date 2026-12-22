@@ -298,6 +298,22 @@ class TestAlwaysWakes(GameCase):
         self.assertFalse(games.thaw())
         hold.release()
 
+    def test_it_is_called_frozen_once_it_has_stopped_on_a_busy_box_too(self):
+        cpu = min(os.sched_getaffinity(0))
+        busy = [self.start([PYTHON, "-c", "print(1, flush=True)\nwhile True: pass"]) for _ in range(3)]
+        for each in busy:
+            each.stdout.readline()
+            os.sched_setaffinity(each.pid, {cpu})
+        for pid in (self.client, self.server):
+            os.sched_setaffinity(pid, {cpu})
+            os.setpriority(os.PRIO_PROCESS, pid, 19)
+        seen = []
+        for _ in range(8):
+            hold = games.freeze(self.found)
+            seen.append((state(self.client), state(self.server)))
+            hold.release()
+        self.assertEqual(seen, [("T", "T")] * 8)
+
     def test_a_recycled_pid_is_left_alone(self):
         os.kill(self.server, signal.SIGSTOP)
         self.assertTrue(until(lambda: state(self.server) == "T"))
