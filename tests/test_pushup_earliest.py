@@ -9,7 +9,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from hub import cardwords, modules, toolcall
+from hub import modules, toolcall
+from hub.parts.workout import cardwords
 from hub.parts.workout import workout
 from test_modules import ModuleCase
 from test_pushup_round import HOUR, MINUTE, Desk, RoundCase, at

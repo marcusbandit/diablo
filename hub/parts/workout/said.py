@@ -2,15 +2,15 @@
 
 import asyncio
 
-from ... import brains, cardwords, personas, questions, selfrestart
-from . import workout
+from ... import brains, personas, questions, selfrestart
+from . import cardwords, workout
 
 EARS_FRESH_S = 60
 
 
 async def carded(line):
     """ "Start the timer", "pause", "snooze this for five minutes" while the workout card is up on
-    the desk: sent to the card (hub/cardwords.py). None when no card is up, a question waits for its
+    the desk: sent to the card (cardwords.py). None when no card is up, a question waits for its
     answer, or the desk's ears have gone quiet (the desk is likely off, so the line goes to the brain
     without waiting on ssh)."""
     if not line.alone or line.written is not None or line.quiet or line.conv != brains.MAIN or cardwords.command(line.text) is None or questions.live(line.conv):

@@ -8,7 +8,7 @@ waits while any turn is running. The code is hub/learn.py and hub/skillbook.py.
 
 A learned skill is a folder in the brain home's `.claude/skills/<slug>/` with a `SKILL.md`
 (frontmatter `name` and `description`, then the steps) and a `.learned.json` marker. Claude Code
-loads it like the repo's own skills from hub/skills.
+loads it like the repo's own skills, from hub/skills and the `skills` folder of each part that is on.
 
 MCP tools on the diablo server:
 
@@ -30,7 +30,7 @@ hub/sensitive.py), and nothing that tries to override the charter or switch off 
 (a short deny list: "ignore your previous instructions", turning off the lock guard or approvals,
 `--no-verify`, the `lock.enabled` setting, never telling the owner), and nothing that Claude Code would
 run as it loads the skill (`` !`command` `` and a ```` ```! ```` block). The skills that ship in
-hub/skills, and any folder without the marker, can neither be saved over nor forgotten.
+hub/skills or with a part, and any folder without the marker, can neither be saved over nor forgotten.
 
 The start-up copy (`brains.install_skills`) only replaces the folders the repo ships and removes
 the ones it stopped shipping. It never touches a folder with the marker; if the repo ever ships

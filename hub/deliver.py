@@ -3,8 +3,8 @@
 Every proactive message (a T3 event, a scheduled task's result, a reminder, mail, the notify tool) goes
 through deliver(). It is stored in the main conversation as an assistant message with meta pushed and
 kind, so the phone and web apps show it and the db listener publishes the message event the phone's
-listener turns into a notification. Telegram gets it too only when the turn came from Telegram, or when
-the delivery.telegram setting is "all" (hub/parts/telegram).
+listener turns into a notification. A part that copies messages
+out (the "copy out" hook, hub/parts/telegram) says itself which ones it takes.
 
 Buttons that used to be a Telegram keyboard are question objects here (choice()): the app draws them as
 a question card, and an answer runs the question's action (answer_action()) instead of a brain turn.

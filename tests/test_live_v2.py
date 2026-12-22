@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from hub import intro, route
+from hub.parts.desktop import commands as deskwords
 from tests.fakepointer import FakePointer
 from voice import apps, commands, deskmode, desktop, ears, hands, liveaudit, livewords, reflex, rolling, shortcuts, speakers, timeline, window
 from voice.modules.live import live, liveclauses, livedesk
@@ -765,10 +766,10 @@ def test_fullscreen_routing_for_ordinary_spoken_orders():
     desktop_state = {"windows": [{"address": "0x1", "class": "zen", "title": "Video - YouTube", "focused": True}], "players": ["firefox"]}
     ans = {"desktop": "fullscreen", "desktop_confidence": 0.95}
     with mock.patch.object(route, "threshold", return_value=0.6):
-        assert route.desktop_action(ans, "Fullscreen.", desktop_state)["target"] == "auto"
-        assert route.desktop_action(ans, "Fullscreen video.", desktop_state)["target"] == "video"
-        assert route.desktop_action(ans, "Fullscreen, the video.", desktop_state)["target"] == "video"
-        assert route.desktop_action(ans, "Fullscreen the browser.", desktop_state)["target"] == "window"
+        assert deskwords.command(ans, "Fullscreen.", desktop_state)["target"] == "auto"
+        assert deskwords.command(ans, "Fullscreen video.", desktop_state)["target"] == "video"
+        assert deskwords.command(ans, "Fullscreen, the video.", desktop_state)["target"] == "video"
+        assert deskwords.command(ans, "Fullscreen the browser.", desktop_state)["target"] == "window"
 
     with mock.patch.object(hands, "fullscreen_target", return_value=(True, "fullscreened video via keyboard")) as fs:
         ok, why = commands._run_act({"action": "fullscreen", "target": "video"})

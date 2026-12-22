@@ -5,7 +5,7 @@ import functools
 import logging
 
 from ... import devices, lockguard, personas, questions
-from . import newthread, t3settle, t3threads
+from . import newthread, t3settle, t3threads, threadwords
 
 logger = logging.getLogger(__name__)
 
@@ -78,4 +78,4 @@ async def opened(line):
 
 def beside(text, desktop):
     """The threads to pick from, when a spoken line is about one."""
-    return {"threads": t3threads.voice_threads(True)} if t3threads.wants_threads(text, desktop) else {}
+    return {"threads": t3threads.voice_threads(True)} if threadwords.wants_threads(text, desktop) else {}

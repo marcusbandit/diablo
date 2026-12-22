@@ -191,11 +191,15 @@ reference, `".file:name"` in the same folder:
     `questions.Refused` when it cannot.
   - `persona asking`, `(question)`: who asked, when the question itself does not say.
   - `mail fields`, `(fields, address, name)`: the fields and the account of a card that asks his yes to a mail.
-  - `copy out`, `async (text, markup, buttons, objects)`: sends a copy of a message for him somewhere else.
+  - `copy out`, `async (text, markup, buttons, objects, origin)`: sends a copy of a message for him somewhere else, when it is one
+    for there. `origin` is where the turn behind it came from.
   - `card out`, `async (question)`: sends one question that waits in a conversation of its own there.
+  - `card goes`, `(question)`: how a card of the part's goes when it is not like any other question: `quiet`, the places of the
+    options that settle it with no line in the chat, and `anywhere`, whether any conversation may withdraw it.
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
+  - `charter end`, `()`: a line at the end of the charter that is read anew for each one.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
     `wake`, `hands` (tool names), `worker`, `git` and `memory`.
   - `last phone report`, `()`, and `phone that reports`, `()`: what his phone sent last, and the id of the device it came from.
@@ -232,6 +236,9 @@ reference, `".file:name"` in the same folder:
   - `line kept`, `(out)`, and `unheard line`, `(entry)`: whether a line of his went into the part's own session, and whether one
     that nothing came of was kept there.
   - `after reply`, `async (out, source, section, aloud)`: gets the reply of every chat turn and gives it back, with what it adds.
+  - `desk questions`, `(desktop)`, and `desk note`, `(desktop)`: what Jev is asked about a line said at the desk, and how it was heard.
+    `desk command`, `(answer, text, desktop)`: the act the ears run for it, or None, and `desk control`, `(text, desktop)`:
+    Jev's answer on a line of speech control (hub/parts/desktop/commands.py).
   - `beside the line`, `(text, desktop)`: what the brain should know beside a line said at the desk, such as things to pick from.
   - `about to speak`, `()`: he is about to say something.
   - `setting changed`, `(key)`: a setting was written.
@@ -249,7 +256,9 @@ reference, `".file:name"` in the same folder:
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
-  start, so the page knows whose they are (hub/settingsinfo.py).
+  start, so the page knows whose they are (hub/settingsinfo.py). A setting without a default, or one the part keeps
+  something in, is named there too: a part reads its own settings, the core's and those of a part it needs, and asks
+  any other with `parts.other`.
 - `topics` are what a line of his may be about that the part looks after, `Topic("kettle", "tea or hot water", order=95)`,
   and its `intro_lines.json` holds the first sentences for it, as hub/intro_lines.json does for the core's (hub/intro.py).
 - `cards` are its kinds of card that stay off a stream (hub/streamer.py), `Card("kettle", private=True)`; private
@@ -294,7 +303,10 @@ What the brain reads about it stands in the folder's `charter.py`:
 - `packs` are its packs (hub/packs.py): `Pack(name="tea", what="making tea", when="he wants tea",
   text=".charter:TEA", tools=("kettle_*",))`. `what` is its line in the index, `when` is what Jev looks
   for. A part joins another part's pack by naming it, `packs=("food",)`, and the pack is there while
-  one of them is on. The hook `packs needed` brings one whatever Jev picks.
+  one of them is on. `text` may be a function of the parts that are on, so a rule about another part's tool
+  is there only with that part. The hook `packs needed` brings one whatever Jev picks.
+- Its skills are folders in its `skills`, each with a `SKILL.md`. They go into the brain home with those of hub/skills while
+  the part is on (hub/skillbook.py).
 - `rooms` are its sections of the app, `Room(id=..., name=..., icon=..., accent=..., brief=...)`, and
   `panels=(Panel("home", "kettle"),)` puts a panel in a room of the core or of another part.
 

@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "pushup"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cardctl  # noqa: E402
-from hub import cardwords  # noqa: E402
+from hub.parts.workout import cardwords  # noqa: E402
 from test_modules import ModuleCase  # noqa: E402
 from test_pushup_rename import load_pushup  # noqa: E402
 

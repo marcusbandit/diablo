@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from hub import route, settings, tools
-from hub.parts.desktop import desktools
+from hub.parts.desktop import commands as deskwords, desktools
 from voice import apps, commands, window
 
 
@@ -147,12 +147,12 @@ class TestRouteAndHub(unittest.TestCase):
 
     def test_center_a_named_window_is_a_stage_act(self):
         with mock.patch.object(route.settings, "get", return_value=""):
-            act = route.desktop_action(self.answer("stage_window", "w2"), "center T3 Code", self.DESKTOP)
+            act = deskwords.command(self.answer("stage_window", "w2"), "center T3 Code", self.DESKTOP)
             self.assertEqual((act["action"], act["window"]), ("stage_window", "0xbb"))
             self.assertEqual(act["did"], "put com.t3tools.T3Code on the stage")
-            act = route.desktop_action(self.answer("stage_window", "focused"), "stage it", self.DESKTOP)
+            act = deskwords.command(self.answer("stage_window", "focused"), "stage it", self.DESKTOP)
             self.assertEqual(act["window"], "0xaa")
-            act = route.desktop_action(self.answer("focus_window", "w1"), "focus zen", self.DESKTOP)
+            act = deskwords.command(self.answer("focus_window", "w1"), "focus zen", self.DESKTOP)
             self.assertEqual((act["action"], act["did"]), ("focus_window", "switched to zen"))
 
     def test_the_hub_tools_run_the_verb_on_the_desktop(self):

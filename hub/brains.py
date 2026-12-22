@@ -1930,9 +1930,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         roomish = lit or route.features(text)["home"] > 0
         room = (await asyncio.to_thread(parts.ask, "room now", True) or "") if roomish else None
         card, labels = context.card(events, room)
-        asked = jev.desktop_questions(desktop) if desktop and not images and not machine and not quiet else None
+        asked = parts.ask("desk questions", desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
-            card = (card + "\n\n" if card else "") + jev.desktop_note(desktop)
+            card = (card + "\n\n" if card else "") + parts.ask("desk note", desktop)
         ahead = running_said[conv] + [each for each in [earlier.said if earlier is not None else ""] if each not in running_said[conv]]
         ahead += [his["text"] for his, _ in unsaid or () if his]
         queue_check = jev.after_question(ahead) if (busy(conv) or earlier is not None or unsaid) and spoken(origin) \
@@ -1982,7 +1982,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         if turn is not None:
             return turn
         order = None
-    act = route.desktop_action(answer, text, desktop) if asked else None
+    act = parts.ask("desk command", answer, text, desktop) if asked else None
     if act is not None and act.get("action") == "again" and event and event.get("device"):
         # "A bit more" right after a light change means the lights, not the last desktop act.
         act = None

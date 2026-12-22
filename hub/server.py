@@ -2113,7 +2113,7 @@ def confirm_fact(fact_id: int, _: None = Depends(require_token)):
 @app.post("/v1/notify")
 async def notify(body: NotifyIn, _: None = Depends(require_token)):
     """A message for the owner from outside a reply: the notify tool, the reminder service, task-notify.
-    It lands in the app (hub/deliver.py); Telegram gets it only for a Telegram origin or delivery.telegram all."""
+    It lands in the app (hub/deliver.py); Telegram gets it as hub/parts/telegram/copies.py says."""
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
@@ -2377,8 +2377,8 @@ async def voice_control(body: ControlIn, caller: dict = Depends(require_token)):
         raise HTTPException(status_code=400, detail="empty text")
     started = time.time()
     desktop = await desk_beside(text, body.desktop)
-    answer = await asyncio.to_thread(jev.control, text, desktop)
-    act = route.desktop_action(answer, text, desktop) if answer else None
+    answer = await asyncio.to_thread(parts.ask, "desk control", text, desktop)
+    act = parts.ask("desk command", answer, text, desktop) if answer else None
     if act is not None and (await asyncio.to_thread(lockguard.for_turn, devices.origin_for(caller, "voice", voice_host(caller, body.host)))).restricted:
         act = None
     return {"act": act, "jev_ms": (answer or {}).get("ms"), "hub_ms": round((time.time() - started) * 1000),
