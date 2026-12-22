@@ -33,8 +33,10 @@ everything.
 - A card is the assistant's who asked. A yes counts for that assistant in that room alone, never for another one and never in the
   main conversation, and the other way round (`questions.counts_for`). That holds for the cards of the gate and of his connections. A card there offers no
   Always, since that is for all of them everywhere. One he gave before holds in the room as it does anywhere.
-- The yes to a mail, an order, a merge, a delete or a command as root is kept elsewhere and does not know who asked. So none of these
-  is asked for or done in the room (`doors.ELSEWHERE`), and the assistant sends him to the main conversation.
+- Some yeses are kept elsewhere and do not know who asked: to a mail, an order in a shop, a merge, a delete, a command as root or a
+  step on a web page. Others are given on a card that goes up in the main conversation, where it would take his next yes: to a standing
+  order, a schedule or an event with other people in it. None of these is asked for or done in the room (`doors.ELSEWHERE`), and the
+  assistant sends him to the main conversation. An event with nobody else in it takes no yes, so it is made there as anywhere.
 - What an assistant writes is never an answer to a card. Only his own line or tap is, and it goes to whoever asked. A line answers
   only a card the room showed when he wrote it. With cards of both open it has to name one of them. From a locked desktop it answers no
   more than a tap does.
@@ -42,7 +44,7 @@ everything.
 - Only a device that counts as his writes there or taps a card there, not the hub's own token, which a brain can reach.
 - The lines are handed to a brain with everything under their first row set in, so no text can pass for a line of somebody else.
 
-Work that outlives a turn, such as a T3 thread started from the room, is watched by the main conversation and reports there, as all such
-work does.
+Work that outlives a turn, such as a T3 thread, waking the desktop or a restart, reports in the main conversation when it was started
+from the room (`doors.lasting`), as all such work does.
 
 Diablo and Milim answer there on the Claude brain only, since the other ones have no session to fork. The routes are in docs/api.md.

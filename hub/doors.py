@@ -22,13 +22,18 @@ CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
 
 
 ROOM = "room-"
-ELSEWHERE = ("his yes to a mail, an order, a merge, a delete or a command as root is asked for in the main conversation, never in this room. "
-             "Tell him to ask you there")
+MAIN = "main"
+ELSEWHERE = "this takes a yes of his that is asked for in the main conversation, never in this room. Tell him to ask you there"
 
 
 def room(conv):
     """Whether a conversation, or a turn beside it, is a room where he writes with several assistants at once."""
     return str(conv or "").startswith(ROOM)
+
+
+def lasting(conv):
+    """The conversation that hears of work which outlives the turn that began it. A room has no session of its own to come back to."""
+    return MAIN if room(conv) else conv or MAIN
 
 
 def apart(conv):

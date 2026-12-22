@@ -43,7 +43,7 @@ def held(name, guard, arguments, where):
     """Why this turn may not run the tool at all: it is off, his desk is locked, guests are over, he streams, or it takes
     a yes that is not given in a room with several assistants."""
     tool = tools.BY_NAME.get(name)
-    if tool and tool.asks and doors.room(guard):
+    if tool and tool.asks and not tool.rooms and doors.room(guard):
         return f"not done: {doors.ELSEWHERE}."
     return (off(name) or lockguard.refusal(name, guard, where, arguments) or character.refusal(name, guard, arguments, where)
             or streamer.refusal(name, guard, arguments, where))

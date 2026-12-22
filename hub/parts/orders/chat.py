@@ -2,14 +2,14 @@
 
 import json
 
-from ... import happened, owner
+from ... import doors, happened, owner
 from ..reminders.scheduling import _ask, _origin
 from . import authority
 from .words import TOLD
 
 SHOWN = ("id", "title", "when", "only_if", "text", "may_words", "cap", "status", "today", "newest")
 RUN_SHOWN = ("title", "because", "state", "error", "due", "reply")
-GIVEN = ("title", "text", "kind", "filters", "only_if", "may", "cap", "lands", "notify")
+GIVEN = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "lands", "notify")
 
 
 def TOOLS():
@@ -21,6 +21,8 @@ def TOOLS():
         "kind": {"type": "string", "description": f"what it starts on, with its filters: {known}"},
         "filters": {"type": "object", "additionalProperties": {"type": "string"}, "description": "narrow it by name: words, an address or domain for who it is from; commas mean any of them"},
         "only_if": {"type": "string", "description": "a condition no filter can say, such as: it is about a parcel. It costs a model call each time, so filters first"},
+        "look": {"type": "object", "description": ("only for connection.poll: {tool: the name of a connection tool he always allows that lists things, arguments, every: minutes from 5, "
+                                                    "key: the field that tells one thing from another, when it is not id or url, changed: true to start on a changed one too}")},
         "may": {"type": "array", "items": {"type": "object", "properties": {"do": {"type": "string"}, "to": {"type": "string"}}, "required": ["do"]}, "description": may},
         "cap": {"type": "integer", "description": "most runs a day, 10 by default"},
         "title": {"type": "string", "description": "two or three words"},
@@ -65,6 +67,8 @@ def call(name, arguments, conv, origin="", persona="", request=None):
     if action in ("add", "edit"):
         if action == "edit" and not number:
             return "not done: name the id"
+        if doors.room(conv):
+            return f"not done: {doors.ELSEWHERE}."
         given = {key: arguments[key] for key in GIVEN if arguments.get(key) is not None}
         data, why = _ask("POST", "/v1/orders/propose", {**given, "origin": origin, "persona": persona, **({"id": number} if action == "edit" else {})}, request)
         return f"not done: {why}" if why else TOLD["card_up"].format(id=data["question"]["id"])

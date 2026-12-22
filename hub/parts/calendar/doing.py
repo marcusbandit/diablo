@@ -11,7 +11,7 @@ import logging
 import re
 import uuid
 
-from ... import deliver, duty, gate, owner, personas, questions
+from ... import deliver, doors, duty, gate, owner, personas, questions
 from ..connections.wire import Problem
 from . import accounts, store
 from .outlook import MORE
@@ -327,8 +327,9 @@ class Job:
         return CARD["done"][self.what.get("answer") or self.do].format(title=title, when=shown(*self.at), calendar=self.calendar["name"])
 
 
-def wanted(wish, origin="", persona=None):
-    """Carries out a wish, or puts it on a card when others hear of it: {"said"} or {"question"}. Raises Cannot."""
+def wanted(wish, origin="", persona=None, room=False):
+    """Carries out a wish, or puts it on a card when others hear of it: {"said"} or {"question"}. Raises Cannot. room: it comes from
+    a room with several assistants, where no such card goes up."""
     if duty.is_standby():
         raise Cannot(PROBLEMS["standby"])
     try:
@@ -337,6 +338,8 @@ def wanted(wish, origin="", persona=None):
             return {"said": job.run()}
     except Problem as problem:
         raise Cannot(PROBLEMS.get(problem.code) or PROBLEMS["strange"]) from None
+    if room:
+        raise Cannot(f"{doors.ELSEWHERE}.")
     return {"question": ask(job, wish, origin, persona)}
 
 

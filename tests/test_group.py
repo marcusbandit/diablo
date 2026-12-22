@@ -16,14 +16,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hub import answering, approval, brains, busy, db, hisline, jev, lockguard, mcp_server, owner, personas, questions, rules, server, settings, streamer, talk, think, toolcall, tools
+from hub import answering, approval, brains, busy, db, deliver, doors, hisline, jev, lockguard, mcp_server, owner, personas, questions, rules, selfrestart, server, settings, streamer, talk, think, toolcall, tools
 from hub.part import ACT, READ, SPEAK, Tool
+from hub.parts.browser import acting
 from hub.parts.connections import asking, gateway
 from hub.parts.group import book, lines, members, placing, routes, turns
 from hub.parts.group import tools as looked
+from hub.parts.orders import chat as orders
 from hub.parts.purchases import purchase
-from hub.parts.reminders import duereminders
+from hub.parts.reminders import duereminders, scheduling
 from hub.parts.t3 import store as t3store
+from hub.parts.wake import waking
 from hub.web import require_token
 
 D, M = personas.DIABLO, personas.MILIM
@@ -297,6 +300,33 @@ class TestApart(Case):
             t3store.add_watch("t1", "sparebox", "Build", conv)
             self.assertEqual(t3store.open_watches()[0]["conv"], told)
 
+    def test_the_desktop_woken_here_reports_in_the_main_conversation(self):
+        for conv, told in ((turns.CONV, "main"), ("", "main"), ("web-7", "web-7")):
+            with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": conv}), mock.patch.object(waking.fleet, "by_role", return_value="sparebox"), \
+                    mock.patch.object(waking.t3link, "is_up", return_value=False), mock.patch.object(waking, "send_wake", return_value=True):
+                self.assertIn("wake packet sent", waking.wake({"then": "build it"}))
+            self.assertEqual(json.loads(settings.get(waking.WAKE_KEY))[-1]["conv"], told)
+
+    def test_a_restart_asked_for_here_is_told_in_the_main_conversation(self):
+        for conv, told in ((turns.CONV, "main"), ("web-7", "web-7")):
+            began = mock.AsyncMock()
+
+            async def run():
+                selfrestart.request(conv, "new code")
+                await selfrestart._scheduled["task"]
+
+            with mock.patch.object(selfrestart, "perform", began), mock.patch.object(selfrestart, "assess", side_effect=lambda conv: {"safe": True, "reasons": []}) as judged, \
+                    mock.patch.object(selfrestart, "record"), mock.patch.dict(selfrestart._scheduled, conv=None, task=None):
+                asyncio.run(run())
+            self.assertEqual((judged.call_args.args[0], began.await_args.args[0]), (conv, told))
+
+    def test_what_comes_later_never_carries_a_card_of_the_room(self):
+        questions.ask(turns.CONV, {"question": "Which lamp?", "options": ["Desk", "Shelf"]}, persona=M)
+        told = mock.AsyncMock()
+        with mock.patch.object(deliver, "deliver", told):
+            asyncio.run(deliver.event("The desktop is awake.", {"conv": turns.CONV, "thread_id": "wake", "kind": "wake"}))
+        self.assertIsNone(told.await_args.kwargs["objects"])
+
     def test_an_open_card_here_leaves_the_main_conversation_as_it_was(self):
         card = questions.ask("own", {"question": "Restart it?", "options": ["Yes", "No"]}, now=time.time() - 5)
         questions.ask(turns.CONV, {"question": "Which lamp?", "options": ["Desk", "Shelf"]}, persona=M)
@@ -397,6 +427,28 @@ class TestRights(Case):
         self.assertEqual(questions.pending(turns.CONV), [])
         with mock.patch.object(approval, "given", return_value="message 1"):
             self.assertIn("main conversation", rules.refusal("Bash", ROOM_SIDE, {"command": "sudo systemctl restart nginx"}))
+
+    def test_what_ends_on_a_card_in_the_main_conversation_is_not_begun_here(self):
+        """Such a card would take his next yes there, which may be for something else he was asked."""
+        reply = mock.Mock(status_code=200, json=lambda: {"question": {"id": "q1"}, "schedule": {"id": 4}})
+        for call, name, given, puts_one_up in (
+                (orders.call, "order_add", {"text": "put it on my list", "kind": "mail"}, True),
+                (orders.call, "order_change", {"action": "edit", "id": 4, "text": "leave it"}, True),
+                (scheduling.call, "schedule_work", {"kind": "task", "text": "read the news", "due": "08:00"}, True),
+                (scheduling.call, "change_schedule", {"action": "edit", "id": 4, "repeat": "daily"}, True),
+                (scheduling.call, "change_schedule", {"action": "edit", "id": 4, "name": "News"}, False),
+                (scheduling.call, "change_schedule", {"action": "delete", "id": 4}, False)):
+            for conv in ("main", turns.CONV):
+                sent = mock.Mock(return_value=reply)
+                said = call(name, given, conv, request=sent)
+                here = conv == turns.CONV and puts_one_up
+                self.assertEqual((sent.called, doors.ELSEWHERE in said), (not here, here), (name, given, conv))
+
+    def test_a_step_on_a_web_page_that_takes_his_yes_is_not_asked_for_here(self):
+        self.assertIn(doors.ELSEWHERE, toolcall.held("browser_act", ROOM_SIDE, {}, "mcp"))
+        turn = mock.Mock(conv=turns.CONV, key="side-1", origin="web app", persona=D)
+        self.assertIn(doors.ELSEWHERE, acting.ask({"card": {"site": "shop.example.com"}, "digest": "d"}, turn))
+        self.assertEqual(questions.pending(turns.CONV), [])
 
     def test_one_that_was_asked_by_another_takes_no_card_away_and_puts_none_up(self):
         lockguard.arm(ROOM_SIDE, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin="web app"))

@@ -4,7 +4,7 @@ import datetime as dt
 
 import httpx
 
-from ... import devices, owner, upcoming
+from ... import devices, doors, owner, upcoming
 from ...config import get_config
 from . import agenda as book
 from . import store
@@ -153,7 +153,7 @@ def _do(do, arguments, ctx):
     if "note" in arguments or "place" in arguments:
         wish.update({name: arguments[name] for name in ("note", "place") if isinstance(arguments.get(name), str)})
     try:
-        reply = httpx.post(f"{devices.public_url()}/v1/calendars/wishes", json={"do": do, "wish": wish, "persona": ctx.persona or ""}, timeout=WAIT_S,
+        reply = httpx.post(f"{devices.public_url()}/v1/calendars/wishes", json={"do": do, "wish": wish, "persona": ctx.persona or "", "room": doors.room(ctx.conv)}, timeout=WAIT_S,
                            headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")})
         said = reply.json()
     except httpx.TimeoutException:
