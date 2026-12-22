@@ -157,11 +157,8 @@ export function BrainSettings({ rows, onSave }: { rows: SettingRow[]; onSave: (r
       (e) => setError(errorText(e)),
     );
   }, [hub]);
-  useEffect(load, [load]);
-  // What changed while the page was cut off comes with no event.
-  useEffect(() => {
-    if (link === "live") load();
-  }, [link, load]);
+  // Again when the link comes back: what changed meanwhile comes with no event.
+  useEffect(load, [load, link]);
   useHubEvents((e) => {
     if (e.kind === "brain") load();
   });
