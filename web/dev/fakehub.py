@@ -60,7 +60,8 @@ import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
-from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage
+from hub.parts.t3 import t3threads, watch  # noqa: E402
 from hub.parts.practice import store as practicestore  # noqa: E402
 
 

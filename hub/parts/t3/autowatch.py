@@ -13,8 +13,8 @@ import logging
 import re
 import threading
 
-from . import db, rules, tasks
-from .parts.t3 import cards, store
+from ... import db, rules, tasks
+from . import cards, store
 
 logger = logging.getLogger("diablo.autowatch")
 

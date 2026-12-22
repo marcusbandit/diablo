@@ -29,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import deskbox, parts, settings
+from ... import deskbox, parts, settings
 
 log = logging.getLogger(__name__)
 
@@ -381,7 +381,7 @@ async def finish(item_id, deliver=None, call_tool=None, desk=None, path=None):
 
 
 async def _finish(item, deliver, call_tool, desk, path):
-    from . import deliver as delivery
+    from ... import deliver as delivery
 
     t3link = parts.other("t3", "t3link")
     item_id = item["id"]
@@ -452,7 +452,7 @@ def tick(now=None, path=None, desk=None, say=None):
 
     update(asked, path)
     try:
-        from . import deliver
+        from ... import deliver
 
         deliver.store(line, KIND, meta={"pushed": not item.get("started"), "interview": item["id"]})
     except Exception:
@@ -480,8 +480,8 @@ _ends = set()
 async def turn(text, source, section, client_id=None, found=None):
     """His answer to a question another agent asked through Diablo: kept with no brain turn, and the
     reply says the next question. None when no interview waits on him."""
-    from . import db, events, personas
-    from .origin import with_origin
+    from ... import db, events, personas
+    from ...origin import with_origin
 
     if found is None:
         found = await asyncio.to_thread(answer, text)

@@ -109,7 +109,7 @@ class TestScheduledEndpoint(Case):
             return True
 
         with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=turn)) as ask, \
-                mock.patch("hub.bot.push", side_effect=push):
+                mock.patch("hub.parts.telegram.bot.push", side_effect=push):
             asyncio.run(self.due("[scheduled task #1] mail Robin", "task-9"))
             ask.assert_awaited_once()
             self.assertEqual(ask.await_args.kwargs["origin"], "scheduled task")

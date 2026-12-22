@@ -10,7 +10,8 @@ from telegram.request import HTTPXRequest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import bot, brains, db, settings
+from hub import brains, db, settings
+from hub.parts.telegram import bot
 
 
 def _turn(text, **extra):

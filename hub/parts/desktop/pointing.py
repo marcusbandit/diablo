@@ -8,7 +8,7 @@ its own lookups are done, so the first marks show while later ones are still bei
 
 A walkthrough beat waits (wait "click") until the pointer has been in its box and left it. The
 beats after it are sent with their words unresolved and `lazy`; presence looks them up on the
-screen as it is by then, through `python -m hub.pointing resolve BEAT_JSON` on the desktop.
+screen as it is by then, through `python -m hub.parts.desktop.pointing resolve BEAT_JSON` on the desktop.
 
 Standard library only at the top, so the desktop can run this file without the hub's packages.
 """
@@ -226,7 +226,7 @@ def find_argv(text, window, hands=HANDS):
 
 def parse_found(code, out):
     """find-text's answer: the matches, or the error it gave, or why it could not be read."""
-    from .deskbox import last_json
+    from ...deskbox import last_json
 
     line = last_json(out)
     try:
@@ -240,7 +240,7 @@ def parse_found(code, out):
 
 def ssh_runner(host, repo, timeout=FIND_SECONDS, run=None):
     """find(text, window) in the desktop checkout, the way the window verbs and hands tools reach it."""
-    from . import deskbox
+    from ... import deskbox
 
     def find(text, window):
         try:
@@ -256,7 +256,7 @@ def local_runner(timeout=FIND_SECONDS, run=subprocess.run):
     """find(text, window) on this machine, for presence resolving a beat after a wait."""
 
     def find(text, window):
-        argv = find_argv(text, window, str(Path(__file__).resolve().parent.parent / "deploy" / "diablo-hands"))
+        argv = find_argv(text, window, str(Path(__file__).resolve().parents[3] / "deploy" / "diablo-hands"))
         try:
             done = run(argv, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -399,7 +399,7 @@ def summary(report, beats):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] != ["resolve"]:
-        sys.exit("usage: python -m hub.pointing resolve BEAT_JSON")
+        sys.exit("usage: python -m hub.parts.desktop.pointing resolve BEAT_JSON")
     try:
         beat = json.loads(argv[1] if len(argv) > 1 else sys.stdin.read() or "{}")
     except ValueError:

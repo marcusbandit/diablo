@@ -182,7 +182,7 @@ def launch(project, call=None):
 
 def bring_forward(link, host=None, run=None):
     """(ok, why): opens the thread in T3 Code on the desk and focuses it, through voice/window.py."""
-    from . import deskbox
+    from ... import deskbox
 
     if not link:
         return False, "T3 gave no link to open"
@@ -252,7 +252,7 @@ def _key(r):
 def ask(conv, pool, start=0, name="", prefer="", ask_fn=None, rows=None):
     """Asks which project with a question card, paging through pool. rows are all the projects
     (for "on <box>" when a title is on two). (line, question block)."""
-    from . import questions
+    from ... import questions
 
     rows = rows if rows is not None else pool
     listed = ordered(pool, prefer)
@@ -317,7 +317,7 @@ def _said(text):
 
 
 def _numbers_only(words):
-    from . import questions
+    from ... import questions
 
     return bool(words) and all(w.isdigit() or w in questions.NUMBER_WORDS for w in words.split())
 
@@ -325,7 +325,7 @@ def _numbers_only(words):
 def might_answer(question, text):
     """Cheap first look, with no project list: could this reply answer the card at all? A long
     line or a new command never does."""
-    from . import questions
+    from ... import questions
 
     if not is_mine(question) or command(text) is not None:
         return False
@@ -345,7 +345,7 @@ def reply_choices(question, text, rows):
     """How a typed or spoken reply answers the card: [] for words that name a project (matched
     like a name, the card's own projects first), the option numbers it names, or None when it
     answers nothing and goes on to the brain."""
-    from . import questions
+    from ... import questions
 
     if not might_answer(question, text):
         return None

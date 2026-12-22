@@ -6,7 +6,7 @@ sidebar, and a thread that stopped halfway stays there too. So the hub owns a wa
 is settled. advance() takes one finished thread a step further:
 
     settled   its last run completed, nothing runs, waits or is queued, and GitHub says none of its pull
-              requests is open (hub/pulls.py). Partner work waits PARTNER_GRACE_S first, so the owner can read it.
+              requests is open (hub/parts/t3/pulls.py). Partner work waits PARTNER_GRACE_S first, so the owner can read it.
     open      a pull request really is open and needs the thread (pulls.problem: conflicts, failed checks, or
               green and not merged): the hub sends the thread a message to finish the job under its own repo's
               rules and watches it again, at most FOLLOW_UPS times. The hub never merges.
@@ -39,8 +39,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, owner, parts, pulls, settings, t3link, tasks
-from .parts.t3 import cards, store
+from ... import db, owner, parts, settings, tasks
+from . import pulls, t3link
+from . import cards, store
 
 logger = logging.getLogger(__name__)
 

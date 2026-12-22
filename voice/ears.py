@@ -1126,7 +1126,7 @@ INTERVIEW_S = 10 * 60
 
 
 def interviewing(who=None):
-    """Whether a question another agent asked through the hub (hub/interview.py) waits on his answer,
+    """Whether a question another agent asked through the hub (hub/parts/desktop/interview.py) waits on his answer,
     so "next", "skip", "later" or "stop" go to the hub as answers, never to Jev as desktop commands
     and never as a dismissal. With who, whether it is that persona's question. INTERVIEW_S matches the hub's
     interview.answer_s."""
@@ -1149,8 +1149,8 @@ OFFERED_KEPT = 100
 
 
 def offer(text, ask=True, interview=False, persona=None, key=None):
-    """A line the hub says on its own (hub/proactive.py, hub/parts/mail/mailnews.py, hub/checkins.py,
-    hub/interview.py): queued like a finished answer, so the main loop says it at once and, when ask,
+    """A line the hub says on its own (hub/parts/desktop/proactive.py, hub/parts/mail/mailnews.py, hub/parts/desktop/checkins.py,
+    hub/parts/desktop/interview.py): queued like a finished answer, so the main loop says it at once and, when ask,
     the question window opens after it, in persona's voice when one is named. (ok, why): only while he
     is not talking to Diablo, nothing waits to be said and the ears listen for the name. A key already
     taken is ok and says nothing, so the hub may ask again after an answer it never got."""

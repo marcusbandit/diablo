@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, db, devices, duty, mcp_server, selfrestart, server, settings, watch
+from hub import brains, charter, db, devices, duty, mcp_server, selfrestart, server, settings
+from hub.parts.t3 import watch
 from hub.parts.mail import mailbox
 from hub.parts.t3 import store as t3store
 

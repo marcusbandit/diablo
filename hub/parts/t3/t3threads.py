@@ -1,6 +1,6 @@
 """The T3 Code threads Diablo runs, with their live state, for the apps.
 
-Built from the watches (hub/watch.py) of the last half day: each is read from its
+Built from the watches (hub/parts/t3/watch.py) of the last half day: each is read from its
 environment, at most every FRESH_S seconds, and only while some app holds the event
 stream. A change to the list publishes {"kind": "t3"}. Only an open watch updates its task
 card: a thread he stopped watching is the owner's own again, so its runs never put the card back
@@ -12,8 +12,9 @@ import re
 import time
 from urllib.parse import quote, unquote
 
-from . import clock, events, t3link
-from .parts.t3 import cards, store
+from ... import clock, events
+from . import t3link
+from . import cards, store
 logger = logging.getLogger(__name__)
 
 WINDOW_S = 12 * 3600
@@ -260,4 +261,4 @@ def voice_threads(wait=False):
 
 
 # The check lives with Jev's questions, so the ears can make it too.
-from .jev import wants_threads  # noqa: E402,F401
+from ...jev import wants_threads  # noqa: E402,F401

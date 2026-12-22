@@ -388,7 +388,7 @@ YouTube tab" brings the browser forward and uses its `%` tab search, so any open
 
 "Go to the working Diablo thread", "go to thread Diablo purpose": when the line names a thread or
 a chat, or T3 Code has the focus, the hub hands Jev the unsettled top-level threads on every T3
-host (`hub/t3threads.py` `voice_threads`, the newest twelve, running ones first) and the ears
+host (`hub/parts/t3/t3threads.py` `voice_threads`, the newest twelve, running ones first) and the ears
 open the one Jev picks with its `t3code://threads/...` link. The list is kept warm: the hub
 refetches it in the background when the ears wake, and a stale one is used while the fresh one
 loads, so the pick never waits on T3.
@@ -906,7 +906,7 @@ down like any other app.
 ## Offers from the hub
 
 `POST /v1/ears/say {"text", "ask", "persona"}` on 127.0.0.1:8758 takes a line the hub says on its own, an
-offer from hub/proactive.py or a check-in from hub/checkins.py (docs/proactive.md), which `voice/quiet.py
+offer from hub/parts/desktop/proactive.py or a check-in from hub/parts/desktop/checkins.py (docs/proactive.md), which `voice/quiet.py
 say` or `tell` sends over ssh; `DIABLO_SAY_AS` in their environment becomes `persona`, the voice it is
 said in (meals as Milim, the rest as Diablo). The ears queue it like a
 finished answer, so the main loop says it at once and the question window opens after it. They refuse

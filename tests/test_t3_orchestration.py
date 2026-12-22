@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from hub import t3link
+from hub.parts.t3 import t3link
 
 
 def test_live_urls_and_refresh_reachable_are_separate_functions():
@@ -25,7 +25,8 @@ def test_where_reports_down_and_up_machines(monkeypatch):
 
 
 def test_wake_queues_the_order(monkeypatch):
-    from hub import settings, t3link
+    from hub import settings
+    from hub.parts.t3 import t3link
     from hub.parts.wake import waking
     store = {}
     monkeypatch.setattr(settings, "get", lambda key: store.get(key, ""))

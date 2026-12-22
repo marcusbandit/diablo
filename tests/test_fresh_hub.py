@@ -1,7 +1,8 @@
 import asyncio
 import logging
 
-from hub import brains, duty, t3link
+from hub import brains, duty
+from hub.parts.t3 import t3link
 
 
 def test_a_hub_without_claude_code_keeps_no_session_warm(monkeypatch, caplog):

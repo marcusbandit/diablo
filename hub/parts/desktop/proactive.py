@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import deskbox, parts, personas, settings
+from ... import deskbox, parts, personas, settings
 
 logger = logging.getLogger(__name__)
 
@@ -313,7 +313,7 @@ def update(change, path=None):
 
 def wanted(goal):
     """Whether he saved this goal: a kept fact carries its tag."""
-    from . import db
+    from ... import db
 
     try:
         return bool(db.get_facts_tagged(goal.tag, 1))
@@ -328,8 +328,9 @@ def is_mine(question):
 
 def waiting_on_him(now=None):
     """A question already waits on him: Diablo's own in the main conversation, unless he let it rest
-    (hub/waiting.py), or anything he is being asked aloud."""
-    from . import brains, questions, waiting
+    (hub/parts/desktop/waiting.py), or anything he is being asked aloud."""
+    from ... import brains, questions
+    from . import waiting
 
     return any(not waiting.settled(q["id"]) for q in questions.live(brains.MAIN)) or waiting.busy(now)
 
@@ -346,7 +347,7 @@ class Loop:
 
     def tick(self, now=None):
         """Synchronous: runs in a worker thread. The goal it offered, or None."""
-        from . import character, lockguard, questions, selfrestart, brains, streamer
+        from ... import character, lockguard, questions, selfrestart, brains, streamer
 
         now = time.time() if now is None else now
         cfg = config()
@@ -386,7 +387,7 @@ class Loop:
 
     def offer(self, goal, now):
         """Asks: the card first, then the ears say it. The question, or None when the ears could not."""
-        from . import deliver, questions
+        from ... import deliver, questions
 
         line = self.rng.choice(goal.lines)
         asked = questions.ask(CONV, {
@@ -449,7 +450,7 @@ def watched():
 
 
 def pending_offer():
-    from . import questions
+    from ... import questions
 
     found = questions.pending(CONV)
     return found[0] if found and is_mine(found[0]) else None
@@ -457,8 +458,8 @@ def pending_offer():
 
 def withdraw():
     """He said something else while an offer was open: he moved on, so the offer goes, and the
-    cooldown counts it as a no. A question that waits on him stays (hub/waiting.py)."""
-    from . import questions
+    cooldown counts it as a no. A question that waits on him stays (hub/parts/desktop/waiting.py)."""
+    from ... import questions
 
     found = pending_offer()
     if found is None or str((found.get("action") or {}).get("checkin") or "").startswith("t3_"):
@@ -468,8 +469,8 @@ def withdraw():
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/parts/mail/mailnews.py), checkins the spoken check-ins' (hub/checkins.py), asks the
-    one for his open questions and task cards (hub/waiting.py) and bedtime the bedtime reading nudge's
+    announcements' two switches (hub/parts/mail/mailnews.py), checkins the spoken check-ins' (hub/parts/desktop/checkins.py), asks the
+    one for his open questions and task cards (hub/parts/desktop/waiting.py) and bedtime the bedtime reading nudge's
     (hub/parts/phone/bedtime.py), which sit in the same section."""
     from . import checkins, waiting
 

@@ -19,7 +19,7 @@ What is left gets a push into the app with the sender and the sorter's one line.
 hub/parts/mailcodes/mailcodes.py tells it within seconds and queues its spoken line (queue_code), so a mail whose code it told
 stays quiet here. An important mail already pinged through mailbox.ping, so it gets no second push.
 When the spoken half is on, the mail also joins a queue the loop (run) says aloud at his desk in
-one short line, through the ears the way hub/proactive.py's offers are said but with no answer window
+one short line, through the ears the way hub/parts/desktop/proactive.py's offers are said but with no answer window
 after it: only while the screen is unlocked, the ears are asleep, no turn runs, no question waits on
 him, he is not in a call, dictating or in a fullscreen window, no guests are over, and no turn of
 any conversation came in the last proactive.after_turn_min minutes. While he talks the queue waits;
@@ -29,7 +29,7 @@ store as announced, by its row and Message-ID only, so the next turn does not na
 later mail with the same subject is still news; its "Still unread" reminder stays.
 
 Settings: mail.announce turns all of it off, mail.announce_spoken only the spoken half. Both show
-under On his own in the central card's Settings (hub/proactive.py view and change).
+under On his own in the central card's Settings (hub/parts/desktop/proactive.py view and change).
 """
 
 import asyncio

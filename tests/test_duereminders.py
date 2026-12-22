@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duty, events, onscreen, proactive, questions, server, settings, snooze
+from hub import brains, db, deskbox, devices, duty, events, questions, server, settings, snooze
+from hub.parts.desktop import onscreen, proactive
 from hub.parts.reminders import duereminders
 from hub.parts.desktop import screentools
 from hub.parts.phone import phone
@@ -921,11 +922,11 @@ class ServerCase(Base):
         self.row = {"text": "Time to take your creatine.", "kind": "remind"}
         self.arrive()
         self.ears = "conversation"
-        with mock.patch("hub.checkins.creatine_done", return_value=None):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value=None):
             _, loop = self.ticks([NOON + 10])
         self.assertTrue(self.cards())
         self.ears = "asleep"
-        with mock.patch("hub.checkins.creatine_done", return_value="said"):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value="said"):
             self.ticks([NOON + 20, NOON + 30], loop=loop)
         found = self.entry()
         self.assertEqual((self.said, found["state"], found["answer"]), ([], "settled", "done"))
@@ -935,10 +936,10 @@ class ServerCase(Base):
     def test_a_creatine_card_already_said_goes_once_he_took_it(self):
         self.row = {"text": "Time to take your creatine.", "kind": "remind"}
         self.arrive()
-        with mock.patch("hub.checkins.creatine_done", return_value=None):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value=None):
             _, loop = self.ticks([NOON + i * 10 for i in range(6)])
         self.assertEqual(len(self.said), 1)
-        with mock.patch("hub.checkins.creatine_done", return_value="meal"):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value="meal"):
             self.ticks([NOON + 50 + duereminders.CREATINE_LOOK_S], loop=loop)
         self.assertEqual((self.entry()["state"], self.entry()["answer"]), ("spoken", "done"))
         self.assertTrue(self.cards("drop"))
@@ -949,13 +950,13 @@ class ServerCase(Base):
                 self.row = {"text": text, "kind": "remind"}
                 client = f"remind-task-{len(text)}-{int(NOON)}-{int(NOON)}"
                 self.arrive(client)
-                with mock.patch("hub.checkins.creatine_done", return_value="said"):
+                with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value="said"):
                     out, _ = self.ticks([NOON + i * 10 for i in range(6)])
                 self.assertEqual([x for x in out if x], [client])
 
     def test_only_a_reminder_to_take_creatine_settles_the_day(self):
         for text, counts in (("Time to take your creatine.", True), ("Order more creatine", False), ("Creatine", True)):
-            with self.subTest(text=text), mock.patch("hub.checkins.creatine_tick") as done:
+            with self.subTest(text=text), mock.patch("hub.parts.desktop.checkins.creatine_tick") as done:
                 duereminders.settle_creatine(text, NOON, NOON)
                 self.assertEqual(done.called, counts)
 

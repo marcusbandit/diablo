@@ -12,10 +12,10 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
-from . import answering as answerjudge
-from . import origin as origins
-from . import parts as hub_parts
+from ... import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
+from ... import answering as answerjudge
+from ... import origin as origins
+from ... import parts as hub_parts
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -206,7 +206,7 @@ async def send_pictures(message, objects):
 
 async def answer_card(question, choice):
     """His yes or no to a card the hub acts on itself (the "own card" hook). The line to show him."""
-    from . import deliver
+    from ... import deliver
 
     return (await deliver.answer_action(question, [choice], source="telegram"))["reply"]
 

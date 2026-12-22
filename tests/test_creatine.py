@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, deskbox, personas, proactive, questions, settings
+from hub import deskbox, personas, questions, settings
+from hub.parts.desktop import checkins, proactive
 from hub.parts.meals import store as mealstore
 
 from tests.test_checkins import CFG, ClockBase, said_at

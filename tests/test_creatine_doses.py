@@ -8,7 +8,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, db, settings, think
+from hub import db, settings, think
+from hub.parts.desktop import checkins
 from hub.parts.meals import creatine, creatinefill
 from hub.parts.mail import mailbox
 from hub.parts.meals import meals

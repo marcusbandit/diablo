@@ -3,8 +3,9 @@ import json
 import logging
 import time
 
-from . import brains, clock, components, fleet, owner, parts, settings, t3link, t3settle, tasks
-from .parts.t3 import cards, store
+from ... import brains, clock, components, fleet, owner, parts, settings, tasks
+from . import t3link, t3settle
+from . import cards, store
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +253,7 @@ async def check_wakes(deliver):
 
 
 async def run():
-    from . import deliver
+    from ... import deliver
 
     while True:
         try:

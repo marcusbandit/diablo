@@ -3,7 +3,7 @@
 He measures creatine monohydrate with level scoops, so a dose is kept as the ml he said. Grams are worked
 out when they are shown: ml times one density, the setting meals.creatine_g_per_ml (default 0.6 g/ml), so
 a corrected density changes every day at once. A day holds any number of doses and they add up. The
-daily tick in hub/checkins.py stays the answer to "taken today"; the doses are how much.
+daily tick in hub/parts/desktop/checkins.py stays the answer to "taken today"; the doses are how much.
 
 A dose comes from a logged meal ("creatine 6.5 ml", "two 5 ml scoops"), which the meal log reads here first and
 the meal estimate second, or from a backfill (hub/parts/meals/creatinefill.py). Every gram figure is an estimate.

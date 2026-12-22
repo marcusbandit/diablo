@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, diagram, events, onscreen, settings, textplace, tools
+from hub import db, events, settings, tools
+from hub.parts.desktop import diagram, onscreen, textplace
 from hub.parts.desktop import screentools
 from tests.test_hub_api import HEADERS, ApiCase
 
@@ -120,7 +121,7 @@ class Store(unittest.TestCase):
         self.assertNotIn("item", lost)
 
     def test_showing_a_drawing_again_takes_it_from_a_pending_choice(self):
-        from hub import choices
+        from hub.parts.desktop import choices
 
         self.draw()
         item_id = onscreen.items()[0]["id"]

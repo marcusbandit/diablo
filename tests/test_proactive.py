@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duty, events, proactive, questions, server, settings
+from hub import brains, db, deskbox, devices, duty, events, questions, server, settings
+from hub.parts.desktop import proactive
 from voice import ears_api, quiet
 
 TOKEN = "test-token"

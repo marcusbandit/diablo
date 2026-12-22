@@ -4,7 +4,8 @@ import logging
 import re
 import time
 
-from ... import clock, db, localenv, t3link, tasks, watchlist
+from ... import clock, db, localenv, tasks, watchlist
+from . import t3link
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ PATH = re.compile(r"(?:~|\.{0,2})?/[^\s\"']+")
 def thread_state(thread, run):
     """A T3 thread's state as a task state, read the same way as /v1/t3/threads, and the step
     to show when the state says it all."""
-    from ... import t3threads
+    from . import t3threads
 
     shown = t3threads.state_of(thread, run)
     status = str((run or {}).get("status") or thread.get("status") or "")
@@ -158,7 +159,7 @@ def read_ask(env, thread, timeout=15):
 def observe(watch, data, step=None, ask=None):
     """Bring a watched thread's task card up to date from a t3_thread_read answer, with what it
     asks when it waits on the owner (read here when not given). Returns the task."""
-    from ... import t3threads
+    from . import t3threads
 
     known = db.get_task(watch["thread_id"])
     if known and watchlist.state(watch["thread_id"]) == "held":
@@ -215,7 +216,7 @@ def observe(watch, data, step=None, ask=None):
 
 def held(card, now):
     """Whether the card of a thread nobody watches any more rightly waits on him with a question of the hub's."""
-    from ... import t3settle
+    from . import t3settle
 
     return str(card.get("source") or "").startswith("t3:") and watchlist.state(card["id"]) not in watchlist.OPEN \
         and t3settle.holds(card["id"])

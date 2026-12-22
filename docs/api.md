@@ -312,7 +312,7 @@ makes anyway. When it is sure enough (`route.desktop_threshold` 0.8 to close a w
 action needs. The ears run it on the desktop box. Anything else goes on to Claude as before.
 
 "New thread", "new thread in Anibeam" and the like, spoken or typed, never reach a model
-(hub/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
+(hub/parts/t3/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
 up, without regard to case, spaces or hyphens; with no name, the project is the part before " / " in a
 focused T3 Code window's title (from `desktop` or the turn's `context` note). A name on two boxes goes
 to the box the focused T3 window is on (the box whose ears heard him) when one is focused, else the
@@ -680,7 +680,7 @@ to date, so a client that fetches the message later sees the current state.
   "text", "source", "at", "always"?}`, where an option is `{"index", "label", "description"?,
   "recommended"?}`. `passed` holds the options he did not take; `text` his own words. Each client
   draws it as it likes or not at all.
-- The option cards hub/choices.py draws over his desktop take the pointer: a click on one posts
+- The option cards hub/parts/desktop/choices.py draws over his desktop take the pointer: a click on one posts
   `{"choices": [n], "source": "desktop"}` to the answer endpoint above. Only the cards take clicks;
   a question that takes several picks stays look-only there, since one click would settle it.
   An answer turn that fails and puts the question back also takes the choice block off its message.
@@ -783,7 +783,7 @@ after a revoke.
 `POST /v1/chat` answers the caller and nobody else: a turn another agent sends there is stored in
 the chat and its reply goes back to that agent, but nothing says it aloud or pushes it. An agent
 that needs the owner to answer something in his own words posts an interview instead, and Diablo asks
-it at his desk (hub/interview.py; an agent skill wraps it).
+it at his desk (hub/parts/desktop/interview.py; an agent skill wraps it).
 
     POST /v1/interviews {"from": "the Vi ses thread", "title": "Vi ses", "context": "...",
                          "questions": ["...", "..."], "client_id": "...",
@@ -1014,7 +1014,7 @@ a short line to `POST /v1/chat`, which runs no brain turn and comes back with `b
 
 ## Offers he makes on his own
 
-hub/proactive.py offers things tied to the goals he saved, such as music when the desk has been quiet
+hub/parts/desktop/proactive.py offers things tied to the goals he saved, such as music when the desk has been quiet
 (docs/proactive.md). An offer is a question in conversation `proactive` with an action of kind
 `proactive`, stored in the main conversation with `meta.kind: "proactive"` and `pushed: false`. A tap
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
@@ -1092,7 +1092,7 @@ rest of the spoken conversation, or turns it down again. It goes out as a `duck`
 `presence/busy.py` hands to the ears (docs/ears.md, "Other sound goes quiet while he talks").
 
 `POST /v1/screen/marks` (hub token only) draws one beat of marks over the real desktop screen, the
-brain's `point_on_screen` (hub/pointing.py, docs/presence.md "Pointing at the real screen"):
+brain's `point_on_screen` (hub/parts/desktop/pointing.py, docs/presence.md "Pointing at the real screen"):
 `{"show", "n", "count", "say", "marks": [...], "wait"?: "click", "caption"?, "lazy"?}`. `show` names
 the call, `n` is the beat's place and `count` how many the call has. A mark is `{"kind", "box":
 {x, y, w, h}}` or `{"kind", "point": {x, y}}` in global logical screen pixels, with `text` for a
@@ -1108,7 +1108,7 @@ the accent the desktop draws it in; an unknown one is dropped.
 ### What he has on screen
 
 Everything that goes out as a `screen` event is recorded in the hub's on-screen store
-(hub/onscreen.py, the `screen_items` table), whoever sent it: one item per marks show (`diagram`,
+(hub/parts/desktop/onscreen.py, the `screen_items` table), whoever sent it: one item per marks show (`diagram`,
 `timeline`, `choices`, `pointing`) and one per card (`card` beside the orb, `panel` in the central
 card), numbered, kept as history (the newest 200), with the payload that draws it again and the
 arguments it was made from. Every beat and card goes out stamped `item: {id, kind, title}`.
@@ -1693,7 +1693,7 @@ the ears send `melspectrogram.onnx`, `embedding_model.onnx` and each `<name>.onn
 
 A task card is one piece of work Diablo runs or watches, kept by the hub with no model turn. A
 watched T3 thread is a task whose `id` is the thread id, so it matches a row of
-`GET /v1/t3/threads`; hub/watch.py and hub/t3threads.py keep it up to date from the thread. Other
+`GET /v1/t3/threads`; hub/parts/t3/watch.py and hub/parts/t3/t3threads.py keep it up to date from the thread. Other
 work is a card Diablo keeps with the `update_task` tool.
 
 `GET /v1/tasks` answers `{"tasks": [...], "now": <hub time>}`: every `waiting` task with an `ask`,
@@ -1732,7 +1732,7 @@ once.
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
 message, only when a watched thread waits on the owner, fails, or is partner work that finished.
 
-The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). It asks
+The hub carries every watched thread to its end, merged and settled (hub/parts/t3/t3settle.py). It asks
 GitHub about an open pull request itself, so a thread that stopped, or waits on a pull request watch
 that never fires, is messaged once the checks have failed, the branch conflicts, or it is green and
 unmerged: three times at most, then it asks. When only

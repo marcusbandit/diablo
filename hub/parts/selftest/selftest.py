@@ -26,7 +26,7 @@ still there, the next one waits selftest.fix_backoff_h times the attempts so far
 selftest.fix_attempts. A fault that clears and comes back within selftest.quiet_h is not told again.
 
 Red CI on main is always fixed, not only kept quiet. It is Diablo's own job, so the fix thread starts
-without a message, and he hears only when that thread fails or asks him something (hub/watch.py), or once when every attempt is
+without a message, and he hears only when that thread fails or asks him something (hub/parts/t3/watch.py), or once when every attempt is
 spent and CI is still red (gave_up).
 
 State lives in ~/.local/state/diablo/selftest.json. The Machines panel shows the last run and the open

@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import bot, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, settings
+from hub import brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, settings
+from hub.parts.telegram import bot
 from hub.parts.mail import mailbox
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels

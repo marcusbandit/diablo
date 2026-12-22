@@ -17,7 +17,7 @@ DONE_KEPT_S (FAILED_KEPT_S for a failure) old, so the list and the moons read on
 
 What waits on Marcus goes out as {"needs": [{"id", "kind", "title", "text", "since"}]}, for the count
 on the orb and the list hovering it shows. The hub keeps that list, so the count is what it will ask
-him aloud (hub/waiting.py): GET /v1/needs with each recheck, then each `needs` event. From a hub
+him aloud (hub/parts/desktop/waiting.py): GET /v1/needs with each recheck, then each `needs` event. From a hub
 without one it is every pending question (GET /v1/questions and the `question` event) and every
 waiting task card.
 
@@ -32,7 +32,7 @@ through panel.json, and an HTML page is saved under pages/ for the web view to l
 event (POST /v1/screen/open) opens the central card on Settings at its page. A `marks` event
 (POST /v1/screen/marks) is one beat of marks over the real screen, or a clear, kept in marks.json
 for the overlay. A `drop` event takes one card down, beside the orb or in the central card, when
-the hub's on-screen store hides it (hub/onscreen.py). Every beat and card carries its `item`
+the hub's on-screen store hides it (hub/parts/desktop/onscreen.py). Every beat and card carries its `item`
 ({id, kind, title}), and an `onscreen` event carries everything he has up with the labels setting;
 it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings and for
 where the hub says his orb is docked.

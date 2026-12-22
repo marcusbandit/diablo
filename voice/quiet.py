@@ -1,6 +1,6 @@
 """The desk as the hub's proactive goals see it, and the two things they do there.
 
-The hub runs this on the desktop box over ssh (hub/proactive.py), one command a call, and reads
+The hub runs this on the desktop box over ssh (hub/parts/desktop/proactive.py), one command a call, and reads
 the last JSON line it prints. Standard library only, so it runs on the system python.
 
     python3 -m voice.quiet probe        what the desk is doing right now
@@ -331,7 +331,7 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
 
 
 def save(encoded, home=None):
-    """Interview answers (hub/interview.py) into a Markdown file under the home folder: under the given
+    """Interview answers (hub/parts/desktop/interview.py) into a Markdown file under the home folder: under the given
     heading when the file has it, at the end with the heading otherwise. Never anything outside home."""
     home = Path(home or Path.home()).resolve()
     try:

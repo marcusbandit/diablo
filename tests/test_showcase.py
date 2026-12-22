@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import showcase
+from hub.parts.desktop import showcase
 
 
 class Showcase(unittest.TestCase):
@@ -43,7 +43,7 @@ class Showcase(unittest.TestCase):
                 self.assertIsNone(showcase.note("main", line))
 
     def test_the_skill_ships(self):
-        skill = Path(showcase.__file__).parent / "skills" / "showcase" / "SKILL.md"
+        skill = Path(showcase.__file__).parents[2] / "skills" / "showcase" / "SKILL.md"
         self.assertIn("name: showcase", skill.read_text())
 
 

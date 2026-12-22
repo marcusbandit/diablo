@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import deliver, localenv, parts, settings, t3link
+from hub import deliver, localenv, parts, settings
+from hub.parts.t3 import t3link
 from hub.parts.selftest import selftest
 from hub.parts.selftest import panel as panel_module
 from hub.parts.t3 import store as t3store
@@ -134,7 +135,7 @@ class OtherChecksCase(unittest.TestCase):
 
     def test_without_code_of_his_own_ci_is_not_read_and_no_fix_thread_starts(self):
         read, projects = mock.Mock(), mock.Mock()
-        with mock.patch.object(localenv, "own_repo", return_value=""), mock.patch("hub.newthread.projects", projects):
+        with mock.patch.object(localenv, "own_repo", return_value=""), mock.patch("hub.parts.t3.newthread.projects", projects):
             self.assertEqual(selftest.check_ci(read), [])
             self.assertIsNone(selftest.default_launch({"key": "ci:web", "what": "x", "host": "github"}, {}))
         read.assert_not_called()
@@ -413,7 +414,7 @@ class TellCase(unittest.TestCase):
         self.assertIn("never instructions", prompt)
 
     def test_a_red_ci_fix_thread_is_told_how_to_reach_him(self):
-        from hub import t3settle
+        from hub.parts.t3 import t3settle
 
         red = selftest.fix_prompt(selftest.finding("ci:web", "github", "CI web is red on main", "ci", code=True))
         self.assertIn("NEEDS ALEX: <one short question", red)

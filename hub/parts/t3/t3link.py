@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from . import localenv, owner, settings
+from ... import localenv, owner, settings
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ def store_path():
 def environments():
     """The T3 boxes: the t3.environments setting, else the machines with t3 in DIABLO_FLEET. None while
     the T3 component is off."""
-    from . import components, fleet
+    from ... import components, fleet
 
     if not components.on("t3"):
         return []

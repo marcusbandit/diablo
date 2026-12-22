@@ -8,7 +8,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from hub import character, deskbox, diagram, lockguard, mcp_server, pointing, tools
+from hub import character, deskbox, lockguard, mcp_server, tools
+from hub.parts.desktop import diagram, pointing
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 

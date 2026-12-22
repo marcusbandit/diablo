@@ -4,7 +4,7 @@ When he tells Diablo to do something, the thread that does it uses the full-send
 change, proves it, opens the pull request, sees it through checks and merges it. The skill starts on the
 words "full send", so the first brief of every new work thread starts with them. The brain's launches get
 them from this module's PreToolUse hook (lockguard.hook_settings puts it in every session), the hub's own
-launches (self-test fixes and the like) from hub/t3link.py.
+launches (self-test fixes and the like) from hub/parts/t3/t3link.py.
 
     t3_thread_launch   message
     delegate_task      task
@@ -71,9 +71,9 @@ def arguments(name, given):
 
 def hook_entry(root=None, python=None):
     """The PreToolUse entry for the launch tools. It ends in exit 0 whatever happens."""
-    root = root or str(Path(__file__).resolve().parent.parent)
+    root = root or str(Path(__file__).resolve().parents[3])
     python = python or sys.executable
-    line = (f"timeout {HOOK_TIMEOUT_S} env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.fullsend hook; exit 0")
+    line = (f"timeout {HOOK_TIMEOUT_S} env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.parts.t3.fullsend hook; exit 0")
     return {"matcher": "mcp__t3-.*__(" + "|".join(TOOLS) + ")", "hooks": [{"type": "command", "command": line}]}
 
 

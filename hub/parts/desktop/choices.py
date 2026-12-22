@@ -9,10 +9,10 @@ so the cards come in one by one as he says them.
 
 The cards come down by themselves the moment the question is settled in any way: an option picked
 in any app, an answer in his own words, a newer question, cancel_question, or expiry. A question the hub
-asks him at his desk by itself (hub/waiting.py) gets the same cards through show(), each time it is asked. A line from
+asks him at his desk by itself (hub/parts/desktop/waiting.py) gets the same cards through show(), each time it is asked. A line from
 him that does not answer it, like "give me a moment" or a question about the options, leaves them
 up: hub/answering.py judges each line while a question is open.
-Each beat carries the question in its item's `source`, so the screen store (hub/onscreen.py) finds
+Each beat carries the question in its item's `source`, so the screen store (hub/parts/desktop/onscreen.py) finds
 the cards by question even after a restart or after on_screen drew them again.
 
 plan() needs only diagram and pointing, so the preview can lay the sample out without the hub.
@@ -49,7 +49,7 @@ _current = {"show": "", "question": "", "conv": "", "at": 0.0}
 def from_desk(question):
     """Whether the turn that asked came from his desk: spoken at the desk machine, or sent from the
     desktop app there. Unknown is no."""
-    from . import lockguard
+    from ... import lockguard
 
     origin = str(question.get("origin") or "")
     try:
@@ -132,7 +132,7 @@ def plan(question, screen=None, show=None):
 
 def send(beats, publish=None, question=None):
     """Every beat cleaned first, then all of them published, or none when one is refused."""
-    from . import events
+    from ... import events
 
     cleaned = [pointing.clean_payload(beat) for beat in beats]
     refused = next((c for c in cleaned if isinstance(c, str)), None)
@@ -157,11 +157,11 @@ def draw(question, screen_of=None, publish=None):
     """Lays the question's cards out on the focused monitor and sends them, as long as the question
     is still the one in flight: reading the monitor takes an ssh round trip, and an answer or a
     newer question in the meantime means nothing is drawn."""
-    from . import events
+    from ... import events
 
     publish = publish or events.publish
     if screen_of is None:
-        from .parts.desktop.monitor import desktop_screen as screen_of
+        from .monitor import desktop_screen as screen_of
     try:
         screen = screen_of()
     except Exception:
@@ -181,7 +181,7 @@ def draw(question, screen_of=None, publish=None):
 def on_question(question, start=None, publish=None):
     """questions listener, called on every change: a pending question asked from his desk is drawn
     as cards beside the apps, once, and its cards come down once it is answered, withdrawn or gone."""
-    from . import duty
+    from ... import duty
 
     if duty.is_standby():
         return
@@ -238,7 +238,7 @@ def take_down(match, up=False, publish=None):
     except Exception:
         logger.exception("could not take the choice cards down")
     if up and not hidden:
-        from . import events
+        from ... import events
 
         (publish or events.publish)({"kind": "screen", "marks": {"clear": True}})
     return hidden

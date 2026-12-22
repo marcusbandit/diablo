@@ -12,7 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub.parts.practice import accent_lesson, practice
 from hub.parts.phone import bedtime, wakeup
-from hub import bot, checkins, db, deskbox, needs, parts, proactive, waiting, watch
+from hub.parts.telegram import bot
+from hub.parts.desktop import checkins, proactive, waiting
+from hub import db, deskbox, needs, parts
+from hub.parts.t3 import watch
 from hub.parts.meals import creatinefill
 from hub.parts.reminders import duereminders, reminderfit
 from hub.parts.fleetview import fleetview

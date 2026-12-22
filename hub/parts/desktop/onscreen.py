@@ -2,7 +2,7 @@
 
 Every `screen` event the hub publishes passes through observe() on its way out (hub/events.py),
 whoever sent it: draw_diagram, show_timeline, point_on_screen and show_on_screen through their
-routes, the choice cards (hub/choices.py), the parcel and mail cards. A marks show (diagram,
+routes, the choice cards (hub/parts/desktop/choices.py), the parcel and mail cards. A marks show (diagram,
 timeline, choices, pointing) is one item, its beats added as they arrive; a card beside the orb
 is one item (kind card), a card in the central card another (kind panel). Each item keeps its
 kind, title, times, the payload that redraws it (the beats or the card) and the arguments it was
@@ -15,7 +15,7 @@ them. Each publishes through the same event road the first drawing took, so pres
 writes the files the overlay and the cards already follow, and the change is on screen at once.
 After every change an `onscreen` event carries the whole listing; busy.py keeps it in
 onscreen.json on the desktop, with the `screen.indicator` setting that labels everything he drew,
-where his orb is docked and where his text goes (hub/textplace.py).
+where his orb is docked and where his text goes (hub/parts/desktop/textplace.py).
 
 One marks show is up at a time, so a new one hides the one before; the presence keeps the
 newest KEEP_CARDS small cards and one central card, and the store follows the same rules. The
@@ -30,7 +30,8 @@ import threading
 import time
 import uuid
 
-from . import db, settings, textplace
+from ... import db, settings
+from . import textplace
 
 logger = logging.getLogger(__name__)
 
@@ -371,7 +372,7 @@ def restore_beats(item, seconds, show=None):
 
 
 def _publish(event):
-    from . import events
+    from ... import events
 
     events.publish(event)
 
@@ -494,7 +495,7 @@ def dock():
 
 
 def set_text(mode=None, corner=None, now=None):
-    """Beside his orb or in the fixed panel, and in which corner (hub/textplace.py). What he points at now
+    """Beside his orb or in the fixed panel, and in which corner (hub/parts/desktop/textplace.py). What he points at now
     starts to wait for a close with the panel, and goes with it. Raises ValueError on one that does not exist."""
     now = time.time() if now is None else now
     was = textplace.fixed()
@@ -558,7 +559,7 @@ def listing(now=None):
 
 def announce():
     try:
-        from . import events
+        from ... import events
 
         events.publish({"kind": "onscreen", **listing()})
     except Exception:

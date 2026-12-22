@@ -24,7 +24,7 @@ since he ate" skip the rest. The estimate gives the kind with the numbers. Where
 entry, a failed estimate, foods confirmed in the app) judge() reads it from the words at once, and the
 sorter has the model settle it within a minute. kind_by says who decided: rule, model or him, and
 nothing overrules him (meal_kind). usual() is when he eats, from the real meals of the last weeks; when he may be asked about food also goes by
-his last meal and when he got up (hub/checkins.py, meal_from).
+his last meal and when he got up (hub/parts/desktop/checkins.py, meal_from).
 
 Food another app wrote to Health Connect, Google Health above all, comes in as entries of its own and the
 ones logged here go out to it: mealsync.py. Those that came in carry detail.health and the app's name. One

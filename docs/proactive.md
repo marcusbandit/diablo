@@ -1,7 +1,7 @@
 # Proactive goals
 
 The owner asked on 2026-12-07 for Diablo to act on his goals without being asked: "If I say I would like
-to listen to music more, you are supposed to just start." hub/proactive.py is that, as a small
+to listen to music more, you are supposed to just start." hub/parts/desktop/proactive.py is that, as a small
 framework. A goal is a trigger read from the desk, a question (one spoken line plus a yes or no card)
 and an action that a yes runs. Music is the first one.
 
@@ -64,7 +64,7 @@ Speak aloud at the desk (docs/mail.md, hub/parts/mail/mailnews.py). It reads `GE
 
 ## Adding a goal
 
-Add a `Goal` to `GOALS` in hub/proactive.py: its tag, header, question, a few spoken lines, the yes and
+Add a `Goal` to `GOALS` in hub/parts/desktop/proactive.py: its tag, header, question, a few spoken lines, the yes and
 no labels and the lines said after, a `trigger(desk, cfg)` that returns None when the moment is right
 or the reason it is not, and an `act()` that returns `(ok, why)`. Desk work belongs in voice/quiet.py
 as another verb. The shared blockers and limits apply to every goal.
@@ -72,7 +72,7 @@ as another verb. The shared blockers and limits apply to every goal.
 ## Spoken check-ins
 
 The owner asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
-on GitHub happened, something in T3 needs your input." hub/checkins.py runs beside the goals, started
+on GitHub happened, something in T3 needs your input." hub/parts/desktop/checkins.py runs beside the goals, started
 with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
 all on).
@@ -177,13 +177,13 @@ not gated by any of this (Due reminders, below). Every line is a fixed template,
 
 Until 2026-12-13 the count on the orb said something waited on him and nothing asked him. A T3 question was
 offered once and then forgotten, a thread the hub held for him and an update_task card in `waiting` were
-never spoken, and an `ask_user` question died after an hour or when a newer one came. hub/waiting.py is now
+never spoken, and an `ask_user` question died after an hour or when a newer one came. hub/parts/desktop/waiting.py is now
 the one list of it, and the check-in loop asks it at his desk, aloud and with the choice cards, one thing at
 a time:
 
 - his open `ask_user` questions, also the ones a newer question pushed aside (`asks.desk`),
 - update_task cards in `waiting` (`asks.desk`); his answer reaches Diablo with the card's id,
-- watched T3 threads with a question or an approval, and the ones hub/t3settle.py holds for his word
+- watched T3 threads with a question or an approval, and the ones hub/parts/t3/t3settle.py holds for his word
   (`checkins.t3`); the hub carries that answer to the thread itself.
 
 `GET /v1/needs` and the `needs` event are the list of everything with an action or a decision still open for

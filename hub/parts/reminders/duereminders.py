@@ -33,7 +33,7 @@ key once, so a timeout, a retry or a hub restart never says it twice.
 
 Found on 2026-12-14: reminders he had dealt with still counted as waiting on him, and the rest were never raised.
 Every turn of his now carries the open ones with their ids (open_note), so a late "done" can settle one, one
-that only told him to get up clears itself once he is talking, and hub/waiting.py brings what is left up once
+that only told him to get up clears itself once he is talking, and hub/parts/desktop/waiting.py brings what is left up once
 at the desk (bring_back).
 
 A reminder can be only for when he is home (add_reminder's home_only). Then POST /v1/notify asks hub/athome.py
@@ -470,7 +470,7 @@ def close(found, answer, why, now, path=None, **more):
 
 def bring_back(now=None, path=None):
     """The open ones to put to him at the desk once more: never said because he was away, or said LATE_S ago
-    with no answer, and after them the questions left by those whose moment has passed. hub/waiting.py picks the
+    with no answer, and after them the questions left by those whose moment has passed. hub/parts/desktop/waiting.py picks the
     moment. A creatine one has the creatine check-in instead."""
     now = time.time() if now is None else now
     out = []

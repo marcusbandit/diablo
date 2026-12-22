@@ -2,9 +2,6 @@
 folder in hub/parts (#915). A step that moves some of them takes their line out here."""
 
 FILES = {
-    "telegram": "bot",
-    "desktop": "onscreen pointing diagram timeline textplace choices proactive interview checkins waiting showcase",
-    "t3": "t3link t3settle t3threads watch autowatch newthread pulls fullsend",
 }
 TABLES = {}
 SETTINGS = {

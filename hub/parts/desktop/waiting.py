@@ -4,7 +4,7 @@ Found on 2026-12-13: the count on the orb said something waited on him and nothi
 hub/needs.py is the one list of it. What the hub asks aloud is items(): the questions and cards of that list, and
 the due reminders he has not answered.
 
-hub/checkins.py runs the asking in its own loop and behind its own gate. look() brings the records up to
+hub/parts/desktop/checkins.py runs the asking in its own loop and behind its own gate. look() brings the records up to
 date and says what may be asked now, saw() folds in a look at the desk, holds() gives the reasons only
 these asks have, speak() asks one. A record per item in STATE keeps what became of it:
 
@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import deskbox, needs, origin as origins, parts, personas, snooze
+from ... import deskbox, needs, origin as origins, parts, personas, snooze
 
 logger = logging.getLogger(__name__)
 
@@ -84,13 +84,13 @@ _lock = threading.RLock()
 
 
 def enabled():
-    from . import settings
+    from ... import settings
 
     return settings.is_on(settings.get(ENABLED_KEY) or settings.DEFAULTS[ENABLED_KEY])
 
 
 def change(on):
-    from . import settings
+    from ... import settings
 
     settings.set_setting(ENABLED_KEY, "on" if on else "off")
 
@@ -154,7 +154,7 @@ def asked_aloud():
 def desk_lines(now):
     """When he said or typed something at the desk in the last hour, oldest first. A line from a client on
     another computer names that computer and does not count."""
-    from . import db, devices
+    from ... import db, devices
 
     out, desk = [], devices.desk_host()
     for message in db.messages_since(now - LOOK_BACK_S):
@@ -170,7 +170,7 @@ def desk_lines(now):
 
 def moved_on(question):
     """Whether anything else was said since he was asked this, so a bare yes may be meant for that."""
-    from . import db, questions
+    from ... import db, questions
 
     at = questions.stamp(question)
     return any(float(message.get("ts") or 0) > at and origins.is_turn(message) for message in db.messages_since(at))
@@ -197,7 +197,7 @@ def answer_window(asked_at, lines):
 
 def settle(record, item, lines, state, now):
     """What became of the last ask of an item that still waits."""
-    from . import brains, questions
+    from ... import brains, questions
 
     if not record.get("asked_at") or record.get("settled"):
         return
@@ -228,7 +228,7 @@ def settle(record, item, lines, state, now):
 def card_answered(item, question, record, now):
     """The card moves on with his answer, unless the turn that got it already moved it. Only once that turn is
     over, since a failed one puts the question back."""
-    from . import tasks
+    from ... import tasks
 
     answer = question.get("answer") or {}
     labels = answer.get("labels") or []
@@ -246,7 +246,7 @@ def card_answered(item, question, record, now):
 
 def drop(record):
     """The ask is over, so the question that only stood in for the item goes; one of Diablo's own stays."""
-    from . import questions
+    from ... import questions
 
     question = questions.get(record.get("question") or "")
     if question and question["state"] == "pending" and (question.get("action") or question.get("about")):
@@ -275,7 +275,7 @@ def may_ask(record, state, now):
 def look(now=None, path=None):
     """Brings the records up to date with the stores and his lines. What may be asked now, the one asked
     least and waiting longest first."""
-    from . import questions
+    from ... import questions
 
     now = time.time() if now is None else now
     found = items(now)
@@ -326,7 +326,7 @@ def any_left(path=None):
 
 def open_ask(now=None, path=None):
     """The record of the ask he may still be answering, or None."""
-    from . import questions
+    from ... import questions
 
     now = time.time() if now is None else now
     asked = [r for r in load(path)["items"].values() if r.get("asked_at") and not r.get("settled")]
@@ -345,7 +345,8 @@ def settled(question_id, path=None):
 def busy(now=None, path=None):
     """Whether he has a question in front of him already: an offer, a check-in, an interview, a due reminder
     just said or one of these."""
-    from . import interview, proactive, questions
+    from . import interview, proactive
+    from ... import questions
 
     return bool(interview.asking() or questions.pending(proactive.CONV, now) or open_ask(now, path)
                 or parts.ask("reply awaited", now))
@@ -370,7 +371,8 @@ def holds(item, ctx, now):
 def prepare(item, now):
     """(line, question) to ask an item with, or None when it was settled meanwhile. A line about T3 or a card
     gets a question of its own, which says no more than the item and goes when the item does."""
-    from . import checkins, proactive, questions
+    from . import checkins, proactive
+    from ... import questions
 
     if item["kind"] == "question":
         return questions.spoken_text(item["question"]), item["question"]
@@ -418,7 +420,8 @@ def prepare(item, now):
 def speak(item, now, path=None):
     """Asks one item: the ears say it, then its cards come up on the desktop. True when he was asked, False
     when the ears would not say it, None when this one cannot be put to him now and the next one may go."""
-    from . import checkins, choices, deliver, personas, proactive, questions
+    from . import checkins, choices, proactive
+    from ... import deliver, personas, questions
 
     duereminders = parts.other("reminders", "duereminders")
     if duereminders and item["kind"] == duereminders.KIND:
@@ -517,7 +520,7 @@ def put_off(text, now=None, path=None, to=None):
     """(the line to say, the persona who asked) when he answers an open ask with later, else None. A question of
     Diablo's stays open in the apps; the card of anything else comes down. to is who he said it to, when that
     is known: what the other one asked stays as it is."""
-    from . import personas, questions
+    from ... import personas, questions
 
     now = time.time() if now is None else now
     asked = open_ask(now, path)

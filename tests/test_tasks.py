@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3settle, t3threads, tasks, tools, watch
+from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, tasks, tools
+from hub.parts.t3 import t3settle, t3threads, watch
 from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
@@ -202,7 +203,7 @@ class TestKind(unittest.TestCase):
         cards._unreadable.clear()
 
     def test_an_unreadable_project_is_not_asked_again_at_once(self):
-        with mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")) as call:
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=RuntimeError("down")) as call:
             self.assertIsNone(cards.resolve_kind("sparebox", "p9"))
             self.assertIsNone(cards.resolve_kind("sparebox", "p9"))
         self.assertEqual(call.call_count, 1)
@@ -249,7 +250,7 @@ class TestWatchLoop(DbCase):
         async def deliver(text, watched):
             delivered.append(text)
 
-        with mock.patch("hub.t3link.call_tool", side_effect=call), \
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call), \
                 mock.patch.object(watch.brains, "ask", mock.AsyncMock(return_value=brains.Turn(text=turn_text))) as ask:
             asyncio.run(watch.check_once(deliver))
         return delivered, ask
@@ -386,7 +387,7 @@ class TestWatchLoop(DbCase):
         tasks.save("t35", {"title": "Again", "state": "waiting", "source": "t3:t35"})
         old = time.time() - 3600
         call = fake_t3(ANIBEAM, completed=old + 600, started=old, requests={})
-        with mock.patch("hub.t3link.call_tool", side_effect=call) as calls:
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call) as calls:
             cards.observe(t3store.open_watches()[0], call("box-a", "t3_thread_read", {"threadId": "t35"}))
         self.assertEqual(db.get_task("t35")["state"], "waiting")
         self.assertIsNone(db.get_task("t35")["ask"])
@@ -469,7 +470,7 @@ class TestSweep(DbCase):
     def test_a_rewatch_on_an_old_run_stays_open_and_working(self):
         t3store.add_watch("t25", "box-b", "Again", "main")
         old_run = fake_t3(DIABLO, completed=time.time() - 30, started=time.time() - 3600)
-        with mock.patch("hub.t3link.call_tool", side_effect=old_run), \
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=old_run), \
                 mock.patch.object(watch.brains, "ask", mock.AsyncMock()) as ask:
             tasks.save("t25", {"title": "Again", "state": "working", "source": "t3:t25"})
             asyncio.run(watch.check_once(mock.AsyncMock()))
@@ -551,14 +552,14 @@ class TestMcpTools(DbCase):
         self.addCleanup(hub_down.stop)
 
     def test_watch_takes_the_kind_from_the_project(self):
-        with mock.patch("hub.t3link.call_tool", side_effect=fake_t3(DIABLO, run_status="running", active="r")):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=fake_t3(DIABLO, run_status="running", active="r")):
             reply = mcp_server.call("watch_t3_thread", {"environment": "sparebox", "thread_id": "t8", "title": "Self"})
         self.assertIn("task card (self_improvement)", reply)
         task = db.get_task("t8")
         self.assertEqual((task["kind"], task["kind_source"], task["state"], task["source"]), ("self_improvement", "project", "working", "t3:t8"))
 
     def test_watch_kind_argument_wins_and_an_unreadable_thread_guesses_partner(self):
-        with mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=RuntimeError("down")):
             mcp_server.call("watch_t3_thread", {"environment": "sparebox", "thread_id": "a", "kind": "self_improvement"})
             mcp_server.call("watch_t3_thread", {"environment": "sparebox", "thread_id": "b"})
         self.assertEqual((db.get_task("a")["kind"], db.get_task("a")["kind_source"]), ("self_improvement", "arg"))
@@ -568,7 +569,7 @@ class TestMcpTools(DbCase):
         response = mock.Mock(status_code=200)
         response.json.return_value = {"task": {"id": "t9", "kind": "partner", "state": "working"}}
         with mock.patch.object(mcp_server.httpx, "post", return_value=response) as post, \
-                mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")):
+                mock.patch("hub.parts.t3.t3link.call_tool", side_effect=RuntimeError("down")):
             mcp_server.call("watch_t3_thread", {"environment": "sparebox", "thread_id": "t9", "kind": "partner"})
         self.assertTrue(post.call_args.args[0].endswith("/v1/tasks"))
         self.assertEqual(post.call_args.kwargs["json"]["id"], "t9")
@@ -576,7 +577,7 @@ class TestMcpTools(DbCase):
     def test_a_refused_write_is_reported_and_not_written(self):
         response = mock.Mock(status_code=403, text="forbidden")
         with mock.patch.object(mcp_server.httpx, "post", return_value=response), \
-                mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")):
+                mock.patch("hub.parts.t3.t3link.call_tool", side_effect=RuntimeError("down")):
             reply = mcp_server.call("watch_t3_thread", {"environment": "sparebox", "thread_id": "t14", "kind": "partner"})
             update = mcp_server.handle({"method": "tools/call", "params": {"name": "update_task", "arguments": {"title": "x"}}})
         self.assertIn("refused the task card (403)", reply)
@@ -767,7 +768,7 @@ class TestSettle(DbCase):
 
     def setUp(self):
         super().setUp()
-        up = mock.patch("hub.t3link.is_up", return_value=True)
+        up = mock.patch("hub.parts.t3.t3link.is_up", return_value=True)
         up.start()
         self.addCleanup(up.stop)
 
@@ -820,7 +821,7 @@ class TestSettle(DbCase):
         pr = [{"number": 9, "url": "https://github.com/example/diablo/pull/9", "state": "open"}]
         self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))
         read = mock.Mock()
-        with mock.patch("hub.t3link.is_up", return_value=False):
+        with mock.patch("hub.parts.t3.t3link.is_up", return_value=False):
             t3settle.recheck(read, now=time.time() + t3settle.RECHECK_S + 1)
         read.assert_not_called()
 
@@ -833,7 +834,7 @@ class TestSettle(DbCase):
         data = {"thread": {"status": "completed", "openPullRequestCount": 0},
                 "recentRuns": [{"status": "completed", "requestedAt": iso(later), "completedAt": iso(later + 30)}]}
         mine = {"items": [{"type": "user_message", "createdBy": "user", "updatedAt": iso(later)}]}
-        with mock.patch("hub.t3link.call_tool", return_value=mine) as call:
+        with mock.patch("hub.parts.t3.t3link.call_tool", return_value=mine) as call:
             t3settle.recheck(lambda w: (data, None), now=later + t3settle.RECHECK_S)
         self.assertNotIn("t3_thread_organize", [c.args[1] for c in call.call_args_list])
         self.assertEqual(self.state("s8"), "kept")

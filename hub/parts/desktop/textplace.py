@@ -2,7 +2,7 @@
 
 mode `beside` is the default: status and answer cards grow out of the orb. mode `panel` gives them one
 home at the top of the monitor in use, in the corner kept here, and what he points at stays marked until
-it is closed or cleared. The desktop reads it from the `onscreen` event (hub/onscreen.py) and draws it
+it is closed or cleared. The desktop reads it from the `onscreen` event (hub/parts/desktop/onscreen.py) and draws it
 (presence/TextPlace.qml, presence/TextPanel.qml). `at` is the stamp of the last change, which tells the
 desktop a change made here from one it knows already."""
 
@@ -10,7 +10,7 @@ import json
 import threading
 import time
 
-from . import settings
+from ... import settings
 
 KEY = "screen.text"
 MODES = ("beside", "panel")

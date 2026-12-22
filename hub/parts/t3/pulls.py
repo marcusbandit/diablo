@@ -15,7 +15,8 @@ import re
 
 import httpx
 
-from . import releases, t3link
+from ... import releases
+from . import t3link
 
 logger = logging.getLogger(__name__)
 

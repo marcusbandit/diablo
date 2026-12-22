@@ -25,7 +25,7 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             issue a stranger opened on one, or a person asking for his review. Pull request mail and
             his own activity never count, and neither does a failed run in Diablo's own repo, which is
             always fixed by a thread the self-test starts (hub/parts/selftest/selftest.py). GitHub is read every checkins.github_poll_min minutes.
-    t3      A watched T3 thread waits on his answer, or the hub needs his word on one (hub/waiting.py).
+    t3      A watched T3 thread waits on his answer, or the hub needs his word on one (hub/parts/desktop/waiting.py).
             Diablo asks it outright, options and all, even over a video with the sound ducked; "option one"
             answers it in T3 with t3_pending_request.
     creatine
@@ -41,7 +41,7 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             (POST /v1/notify and hub/parts/reminders/duereminders.py) all read it.
 
 The same loop and gate ask the rest of what waits on him, his open questions and the task cards in
-waiting, under a switch of their own (asks.desk, kind asks). hub/waiting.py says which and when.
+waiting, under a switch of their own (asks.desk, kind asks). hub/parts/desktop/waiting.py says which and when.
 
 Every line passes one gate (blockers): the switch is on, he is at the desk with the screen unlocked
 and the ears asleep, no turn runs, no question waits on him, no guests, no call, not dictating. Meal
@@ -69,8 +69,9 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import clock, deskbox, localenv, owner, parts, personas, proactive, settings, snooze
-from . import origin as origins
+from ... import clock, deskbox, localenv, owner, parts, personas, settings, snooze
+from . import proactive
+from ... import origin as origins
 
 logger = logging.getLogger(__name__)
 
@@ -531,7 +532,7 @@ def creatine_evidence(now, messages=None, meals_today=None):
     since the day started names it, "said" when a line of his says so or answers yes to a creatine
     question the same persona asked. Lines no person wrote (a scheduled task, a T3 event, a check-in
     card) do not count."""
-    from . import db
+    from ... import db
 
     meals = parts.other("meals", "meals")
     start = creatine_day_start(now)
@@ -580,7 +581,7 @@ def creatine_done(now=None, path=None, keep=True):
 def creatine_tick(source, now, path=None, due=None):
     """Marks the day as taken, once, and takes back an ask still on the screen. due is when the reminder he
     answered came due: the yes counts for that day, and one for a day already behind is only logged."""
-    from . import questions
+    from ... import questions
 
     day = creatine_day(now if due is None else due)
     out = {}
@@ -805,7 +806,7 @@ def watch_time(value):
 def github_get(path, params=None):
     import httpx
 
-    from . import releases
+    from ... import releases
 
     response = httpx.get(GITHUB_API + path, params=params or {}, headers=releases._headers(), timeout=GITHUB_TIMEOUT_S)
     response.raise_for_status()
@@ -1028,7 +1029,7 @@ def meal_ask_line(now=None, path=None):
 
 
 def still_waiting(thread_id):
-    from . import watchlist
+    from ... import watchlist
 
     return any(w["thread_id"] == thread_id and w["state"] == "asking" for w in watchlist.running())
 
@@ -1039,7 +1040,7 @@ def say(line, persona, ask):
 
 def offer(kind, line, question, action, now):
     """Asks with a card and the ears. The question, or None when the ears could not say it."""
-    from . import deliver, questions
+    from ... import deliver, questions
 
     asked = questions.ask(proactive.CONV, {
         "header": HEADERS[kind], "question": question, "allow_text": False, "harmless": True,
@@ -1111,7 +1112,7 @@ class Loop:
 
     def candidates(self, state, cfg, now):
         """The check-ins that could be said now, most pressing first: (kind, item)."""
-        from . import questions
+        from ... import questions
 
         meals = parts.other("meals", "meals")
         state["github"]["queue"] = [i for i in state["github"]["queue"] if now - i["at"] <= GITHUB_TTL_S and not own_ci(i)]
@@ -1141,7 +1142,7 @@ class Loop:
         """Keeps when he was last about and when he got up: his touches of the desk, his messages, and the ears
         coming up after a rest. The offers' loop looks at the desk every minute; while it does not, this one does,
         and after a time nobody looked the watch starts over, so that is never taken for a rest."""
-        from . import db, selfrestart
+        from ... import db, selfrestart
 
         self.active_looked = now
         looked, touched = proactive.watched()
@@ -1180,7 +1181,7 @@ class Loop:
     def creatine_candidate(self, state, cfg, now):
         """Marks the day's first sight of the desktop and settles an ask left unanswered; the item to say
         when the ask is due, or None."""
-        from . import questions, selfrestart
+        from ... import questions, selfrestart
 
         record = dict(state["creatine"])
         if record.get("question"):
@@ -1203,7 +1204,8 @@ class Loop:
         return {"reminder": bool(record.get("remind_at"))}
 
     def context(self, now, need_probe, cfg=None):
-        from . import brains, character, lockguard, selfrestart, streamer, waiting
+        from ... import brains, character, lockguard, selfrestart, streamer
+        from . import waiting
 
         ears = selfrestart.ears_view()
         ctx = {"guests": character.guests(), "streaming": streamer.on(), "ears": ears["state"], "ears_age": ears["age"],
@@ -1350,7 +1352,7 @@ class Loop:
         return True
 
     def speak_github(self, item, now):
-        from . import deliver
+        from ... import deliver
 
         said = say(item["line"], personas.DIABLO, False)
         drop = said.get("ok") or not str(said.get("why") or "").startswith("busy")
@@ -1373,7 +1375,7 @@ class Loop:
 
 def read_request(env, thread_id):
     """The first pending question request of a thread: (request id, questions), or (None, reason)."""
-    from . import tasks
+    from ... import tasks
 
     t3link = parts.other("t3", "t3link")
     if t3link is None:
@@ -1422,7 +1424,7 @@ def read_out(question, asks=None):
 
 def pick_block(action, index, now=None):
     """The card for question number index of the request, and the line that reads it out."""
-    from . import questions
+    from ... import questions
 
     question = action["questions"][index]
     asked = questions.ask(proactive.CONV, {
@@ -1475,7 +1477,8 @@ def answer(question, now=None, path=None):
         answers = dict(action.get("answers") or {})
         answers[current["id"]] = (current.get("raw") or current["labels"])[picked]
         if index + 1 < len(action["questions"]):
-            from . import choices, questions
+            from . import choices
+            from ... import questions
 
             line, block = pick_block(dict(action, answers=answers), index + 1)
             if action.get("desk"):
@@ -1551,7 +1554,8 @@ def last_touch():
 
 def at_desk(now):
     """Whether something he did at his desk shows he is there."""
-    from . import lockguard, waiting
+    from ... import lockguard
+    from . import waiting
 
     if lockguard.screen() != "unlocked":
         return False

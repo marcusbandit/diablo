@@ -1,4 +1,4 @@
-"""Every watched T3 thread is carried to its end: hub/t3settle.py and hub/pulls.py with a fake T3 and GitHub."""
+"""Every watched T3 thread is carried to its end: hub/parts/t3/t3settle.py and hub/parts/t3/pulls.py with a fake T3 and GitHub."""
 
 import asyncio
 import contextlib
@@ -12,7 +12,8 @@ from unittest import mock
 
 import httpx
 
-from hub import brains, db, devices, events, hisline, lockguard, pulls, selfrestart, server, t3settle, tasks, threads, watch
+from hub import brains, db, devices, events, hisline, lockguard, selfrestart, server, tasks, threads
+from hub.parts.t3 import pulls, t3settle, watch
 from hub.parts.selftest import selftest
 from hub.parts.t3 import said as t3said
 from hub.parts.t3 import cards, store as t3store, watching
@@ -134,8 +135,8 @@ class Case(unittest.TestCase):
         clock = mock.Mock(wraps=time)
         clock.time.side_effect = lambda: self.world.now
         for patch in (
-            mock.patch("hub.t3link.call_tool", side_effect=lambda *a, **k: self.world.call(*a, **k)),
-            mock.patch("hub.t3link.is_up", side_effect=lambda env, *a, **k: self.world.up),
+            mock.patch("hub.parts.t3.t3link.call_tool", side_effect=lambda *a, **k: self.world.call(*a, **k)),
+            mock.patch("hub.parts.t3.t3link.is_up", side_effect=lambda env, *a, **k: self.world.up),
             mock.patch.object(pulls, "fetch", side_effect=lambda *a: self.world.fetch(*a)),
             mock.patch.object(pulls, "fetch_checks", side_effect=lambda *a: self.world.fetch_checks(*a)),
             mock.patch.object(events, "publish"),

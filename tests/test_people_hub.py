@@ -210,7 +210,7 @@ def test_people_pictures_stay_off_the_desk_while_streaming(box, monkeypatch):
 def test_telegram_gets_the_pictures_as_photos(box):
     import asyncio
 
-    from hub import bot
+    from hub.parts.telegram import bot
 
     record = files.save(jpeg(), "p1.jpg", "image/jpeg")
     sent = []

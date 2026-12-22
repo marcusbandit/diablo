@@ -6,7 +6,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, character, db, deskbox, lockguard, proactive, selfrestart, settings
+from hub import brains, character, db, deskbox, lockguard, selfrestart, settings
+from hub.parts.desktop import proactive
 from hub.parts.mail import mailack, mailbox, mailnews
 from hub.parts.mailcodes import mailcodes
 from tests.test_mailbox import BULK, SPAM, MailCase, passing
