@@ -14,6 +14,7 @@ import re
 import threading
 
 from . import db, rules, tasks
+from .parts.t3 import store
 
 logger = logging.getLogger("diablo.autowatch")
 
@@ -89,7 +90,7 @@ def begin(thread_id, env, title, conv, tool=""):
 
 def watch(thread_id, env, title="", conv="main", tool=""):
     try:
-        db.add_watch(thread_id, env, title, conv)
+        store.add_watch(thread_id, env, title, conv)
         known = db.get_task(thread_id)
         fields = {"machine": env, "state": "working", "step": "Starting", "source": f"t3:{thread_id}"}
         if not known or known.get("kind_source") not in ("arg", "project"):

@@ -11,7 +11,7 @@ PART = Part(
     ),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    hooks={"packs needed": ".packs:needed"},
+    hooks={"packs needed": ".packs:needed", "last heard": ".store:coach_last_line"},
     packs=(
         Pack(
             name="japanese",
@@ -36,5 +36,7 @@ PART = Part(
     used=("coach_sessions", "japanese_tries", "japanese_said"),
     settings=SETTINGS,
     doc="docs/learning.md",
+    tables=".store:TABLES",
+    upgrade=".store:upgrade",
     keys=("japanese", "practice"),
 )

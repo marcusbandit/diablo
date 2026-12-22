@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, db, personas, proactive, questions, settings
+from hub import checkins, personas, proactive, questions, settings
+from hub.parts.meals import store as mealstore
 
 from tests.test_checkins import CFG, ClockBase, said_at
 
@@ -256,7 +257,7 @@ class CreatineLoopCase(ClockBase):
         self.assertEqual(line, checkins.LINES["creatine_no_again"])
 
     def test_creatine_in_todays_meal_log_settles_the_day(self):
-        db.add_meal(at(2026, 12, 10, 8, 0), "matcha with creatine", 40, {"what": "matcha with creatine"}, "milim")
+        mealstore.add_meal(at(2026, 12, 10, 8, 0), "matcha with creatine", 40, {"what": "matcha with creatine"}, "milim")
         out, loop = self.ticks([NOON + i * MINUTE for i in range(12)], loop=self.loop())
         self.assertEqual(out, [None] * 12)
         self.assertEqual(self.said, [])
@@ -266,7 +267,7 @@ class CreatineLoopCase(ClockBase):
         self.assertEqual(len(self.answers()), 1)
 
     def test_yesterdays_creatine_meal_does_not_count(self):
-        db.add_meal(at(2026, 12, 10, 3, 30), "matcha with creatine", 40, {}, "milim")
+        mealstore.add_meal(at(2026, 12, 10, 3, 30), "matcha with creatine", 40, {}, "milim")
         out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
         self.assertEqual(out.count("creatine"), 1)
 
@@ -319,7 +320,7 @@ class CreatineLoopCase(ClockBase):
         self.assertEqual([(a["answer"], a["source"]) for a in self.answers()], [("yes", "said")])
 
     def test_nothing_logged_or_said_still_asks(self):
-        db.add_meal(at(2026, 12, 10, 8, 0), "oatmeal", 300, {}, "app")
+        mealstore.add_meal(at(2026, 12, 10, 8, 0), "oatmeal", 300, {}, "app")
         said_at(at(2026, 12, 10, 8, 1), "user", "I haven't taken my creatine yet", {"persona": "milim"})
         out, _ = self.ticks([NOON + i * MINUTE for i in range(8)], loop=self.loop())
         self.assertEqual(out.count("creatine"), 1)

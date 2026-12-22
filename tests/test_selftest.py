@@ -10,8 +10,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, deliver, localenv, parts, selftest, settings, t3link
+from hub import deliver, localenv, parts, selftest, settings, t3link
 from hub.modules import selftest as panel_module
+from hub.parts.t3 import store as t3store
 
 NOW = dt.datetime(2026, 12, 9, 14, 0, tzinfo=dt.timezone.utc).timestamp()
 CFG = {"enabled": True, "every_min": 45, "repeat": 3, "retest_s": 90, "disk_pct": 90, "mem_pct": 8,
@@ -172,7 +173,7 @@ class RunCase(unittest.TestCase):
         self.envs.start()
         self.units = mock.patch.object(selftest, "units", return_value={"hubbox": ["system:diablo-hub"], "sleepbox": []})
         self.units.start()
-        watches = mock.patch.object(db, "get_watch", return_value=None)
+        watches = mock.patch.object(t3store, "get_watch", return_value=None)
         watches.start()
         self.addCleanup(watches.stop)
 

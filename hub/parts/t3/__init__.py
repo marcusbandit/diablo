@@ -14,7 +14,9 @@ PART = Part(
     charter=".charter:CHARTER",
     packs=PACKS,
     hooks={"pack questions": ".packs:ask", "pack picks": ".packs:pick", "packs needed": ".packs:needed",
-           "handoff": ".charter:handoff_note"},
+           "handoff": ".charter:handoff_note",
+           "watches": ".store:watches_in", "watch": ".store:get_watch", "start thread": ".launching:start"},
+    tables=".store:TABLES",
     loops=(Loop("T3 links", "...watch:keep_links"), Loop("T3 watches", "...watch:run"), Loop("T3 threads", "...t3threads:run")),
     rooms=(
         Room(

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from hub import charter, db, devices, lockguard, modules, sections, server, standby, toolcall, tools
 from hub.modules import food, taste
+from hub.parts.taste import store as tastestore
 
 import test_food
 
@@ -28,7 +29,7 @@ class StoreTest(TasteCase):
     def test_defaults_are_his_food_at_high_certainty(self):
         entry, outcome = taste.add([{"item": " mushrooms. ", "stance": "dislikes"}], now=100)[0]
         self.assertEqual(outcome, "added")
-        row = db.taste(entry["id"])
+        row = tastestore.taste(entry["id"])
         self.assertEqual((row["person"], row["category"], row["item"], row["stance"], row["certainty"], row["source"]),
                          ("Alex", "food", "Mushrooms", "dislike", "high", "said"))
         self.assertEqual((row["created"], row["updated"]), (100, 100))
@@ -37,7 +38,7 @@ class StoreTest(TasteCase):
         done = taste.add([{"item": "sushi", "stance": "love", "person": "jamie"},
                           {"item": "olives", "stance": "dislike", "inferred": True},
                           {"item": "linen shirts", "stance": "like", "category": "clothes", "certainty": "medium"}])
-        rows = [db.taste(entry["id"]) for entry, _ in done]
+        rows = [tastestore.taste(entry["id"]) for entry, _ in done]
         self.assertEqual([(r["person"], r["certainty"]) for r in rows], [("Jamie", "low"), ("Alex", "medium"), ("Alex", "medium")])
         self.assertEqual(rows[1]["source"], "inferred")
         self.assertEqual(rows[2]["category"], "clothing")
@@ -47,14 +48,14 @@ class StoreTest(TasteCase):
         taste.add([{"item": "Potato", "stance": "dislike", "context": "on pizza"}], now=2)
         entry, outcome = taste.add([{"item": "potato", "stance": "love"}], now=3)[0]
         self.assertEqual(outcome, "updated")
-        rows = db.tastes()
+        rows = tastestore.tastes()
         self.assertEqual(len(rows), 2)
         self.assertEqual({(r["stance"], r["context"]) for r in rows}, {("love", ""), ("dislike", "on pizza")})
-        self.assertEqual(db.taste(entry["id"])["created"], 1)
+        self.assertEqual(tastestore.taste(entry["id"])["created"], 1)
 
     def test_aspiration_and_allergy(self):
         entry, _ = taste.add([{"item": "peanuts", "stance": "allergy"}, {"item": "olives", "stance": "dislike", "aspiration": "wants to like"}])[0]
-        self.assertEqual(db.taste(entry["id"])["stance"], "avoid")
+        self.assertEqual(tastestore.taste(entry["id"])["stance"], "avoid")
         olives = taste.entries(query="olives")[0]
         self.assertEqual(olives["aspiration"], "toward")
         self.assertIn("wants to come to like it", taste.words_of(olives))
@@ -74,18 +75,18 @@ class StoreTest(TasteCase):
         with self.assertRaises(taste.TasteError):
             taste.update(other["id"], {"item": "olives"})
         taste.remove(entry["id"])
-        self.assertIsNone(db.taste(entry["id"]))
+        self.assertIsNone(tastestore.taste(entry["id"]))
         with self.assertRaises(taste.TasteError):
             taste.remove(entry["id"])
 
     def test_a_bad_entry_saves_none_of_the_batch(self):
         with self.assertRaises(taste.TasteError):
             taste.add([{"item": "sushi", "stance": "love"}, {"item": "x", "stance": "adore"}])
-        self.assertEqual(db.tastes(), [])
+        self.assertEqual(tastestore.tastes(), [])
 
     def test_an_edit_in_the_app_makes_a_guess_his_own_word(self):
         entry, _ = taste.add([{"item": "olives", "stance": "dislike", "inferred": True}])[0]
-        self.assertEqual(db.taste(entry["id"])["certainty"], "medium")
+        self.assertEqual(tastestore.taste(entry["id"])["certainty"], "medium")
         changed = taste.update(entry["id"], {"note": "true"}, source="app")
         self.assertEqual((changed["certainty"], changed["source"]), ("high", "app"))
         other, _ = taste.add([{"item": "sushi", "stance": "love", "person": "Jamie"}])[0]
@@ -117,7 +118,7 @@ class ToolTest(TasteCase):
         listed = toolcall.run("taste_list", {})
         self.assertIn("Alex, food:", listed)
         self.assertIn("Jamie, food:\n- loves sushi (second hand)", listed)
-        entry_id = db.tastes(category="food", person_key="jamie")[0]["id"]
+        entry_id = tastestore.tastes(category="food", person_key="jamie")[0]["id"]
         self.assertIn("Updated: Jamie likes sushi", toolcall.run("taste_update", {"id": entry_id, "stance": "like"}))
         self.assertIn("Removed: Jamie likes sushi", toolcall.run("taste_remove", {"id": entry_id}))
         self.assertTrue(toolcall.run("taste_remove", {"id": entry_id}).startswith("not done"))

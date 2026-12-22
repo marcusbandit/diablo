@@ -3,7 +3,7 @@
 The Diablo app on his phone reads Health Connect and sends what it reads to the hub in two shapes. The meal log is the one thing it also writes there
 (docs/meals.md, Google Health).
 Code: `hub/modules/health.py` (the daily activity report, `health_status`, the panel),
-`hub/modules/healthdata.py` (the records, `health_query`), `hub/db.py` (`activity` and
+`hub/modules/healthdata.py` (the records, `health_query`), `hub/parts/health/store.py` (`activity` and
 `health_records`). The endpoints are in docs/api.md.
 
 - `POST /v1/activity`: today's totals (burned, active, steps, exercise), one report per day,

@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, files, llm, personas, places, questions, settings, stt, t3link, tts
+from . import agent, brains, cues, db, devices, events, files, personas, places, questions, settings, stt, t3link, tts, watchlist, llm
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -497,7 +497,7 @@ async def _on_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def status_text():
-    watches = db.open_watches()
+    watches = watchlist.running()
     lines = [brains.describe(), "", "T3 links:", t3link.status()]
     if watches:
         lines += ["", "Watching:"] + [f"- {w['title'] or w['thread_id']} on {w['env']} ({w['state']})" for w in watches]

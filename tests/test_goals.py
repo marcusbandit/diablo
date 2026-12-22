@@ -5,8 +5,10 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, modules, server, settings, standby, toolcall
+from hub import devices, modules, server, settings, standby, toolcall
 from hub.modules import deficit, food, goals, health, meals
+from hub.parts.health import store as healthstore
+from hub.parts.meals import store as mealstore
 from test_history_days import DAY, HEADERS, TOKEN, HistoryCase, at, day, eat
 
 FOOD = {"protein_g": 130, "carbs_g": 250, "fat_g": 70, "fibre_g": 36, "sugar_g": 40, "salt_g": 4, "saturated_fat_g": 15,
@@ -181,7 +183,7 @@ class AverageTest(GoalCase):
 
     def test_the_foods_that_gave_the_most(self):
         for ago, grams in ((1, 30), (2, 20)):
-            db.add_meal(at(18, ago=ago), "dinner", 900, {"what": "Dinner", "kind": "meal", "kind_by": "him", "nutrients": {"protein_g": grams + 5}, "items": [
+            mealstore.add_meal(at(18, ago=ago), "dinner", 900, {"what": "Dinner", "kind": "meal", "kind_by": "him", "nutrients": {"protein_g": grams + 5}, "items": [
                 {"name": "Chicken" if ago == 1 else "chicken", "grams": 100, "kcal": 200, "n": {"protein_g": grams}},
                 {"name": "Rice", "grams": 100, "kcal": 130, "n": {"protein_g": 5}}]}, "app")
         eat(2, 12, 400, nutrients={"protein_g": 12})
@@ -244,7 +246,7 @@ class PaceTest(GoalCase):
         settings.set_setting(deficit.GOAL_AT, str(at(10, ago=20)))
         deficit.set_measure("weight", 90, at(9, ago=21))
         self.assertEqual(self.pace()["goal"]["left"], 5.5)
-        db.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
+        healthstore.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
         self.assertEqual(self.pace()["goal"]["left"], 3.5)
         self.assertEqual((self.pace()["weight"]["value"], self.pace()["weight"]["change"]), (88, -2))
         modules.act("meals", "body", {"goal": ""})
@@ -256,7 +258,7 @@ class PaceTest(GoalCase):
         self.assertIsNone(self.pace()["goal"]["takes"])
 
     def test_a_waist_shows_its_change_and_taking_it_away_keeps_the_phones_weight(self):
-        db.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
+        healthstore.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
         deficit.set_measure("waist", 92, at(9, ago=20))
         deficit.set_measure("waist", 90.5, at(9))
         self.assertEqual((self.pace()["waist"]["value"], self.pace()["waist"]["change"]), (90.5, -1.5))
@@ -273,7 +275,7 @@ class PaceTest(GoalCase):
 
     def test_emptying_the_phones_weight_is_refused_and_leaves_an_older_typed_one(self):
         deficit.set_measure("weight", 92, at(9, ago=20))
-        db.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
+        healthstore.put_health_records([{"id": "scale", "kind": "weight", "start": at(8), "end": at(8), "off": None, "origin": "com.example.scale", "data": {"kg": 88}}], received=at(12))
         with self.assertRaises(modules.ActFailed):
             modules.act("meals", "body", {"weight": ""})
         self.assertEqual((self.pace()["weight"]["value"], self.pace()["weight"]["change"]), (88, -4))

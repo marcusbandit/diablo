@@ -33,6 +33,7 @@ from pathlib import Path
 
 from .. import db, events, settings
 from . import meals
+from ..parts.health import store
 
 log_ = logging.getLogger(__name__)
 
@@ -158,8 +159,8 @@ def changes(body, now=None):
     after = _whole(body.get("after", 0), "after")
     held = body.get("held")
     back_up(now)
-    db.refresh_meal_out(describe, now)
-    rows = db.meal_out(after, LIMIT + 1)
+    meals.store.refresh_meal_out(describe, now)
+    rows = meals.store.meal_out(after, LIMIT + 1)
     out = []
     for row in rows[:LIMIT]:
         change = {"id": row["meal_id"], "v": row["v"]}
@@ -234,7 +235,7 @@ def his_now(row):
 
 def echo(made, record):
     """Whether a record is one of our own come back under another app's name."""
-    for row in db.meals(since=record["start"] - ECHO_S, until=record["start"] + ECHO_S):
+    for row in meals.store.meals(since=record["start"] - ECHO_S, until=record["start"] + ECHO_S):
         ours = outgoing(row)
         if ours and ours["name"].casefold() == made["detail"]["what"].casefold() and ours.get("kcal") == made["kcal"]:
             return True
@@ -259,7 +260,7 @@ def take(record, now=None):
 
     seen = {key: record.get(key) for key in ("start", "end", "off", "origin", "data")}
     seen["at"] = round(made["ts"])
-    return db.import_meal(record["id"], digest(seen), build)
+    return meals.store.import_meal(record["id"], digest(seen), build)
 
 
 def drop(record_id):
@@ -267,7 +268,7 @@ def drop(record_id):
     def keep(row):
         return dict(row["detail"], health=dict(row["detail"]["health"], gone=True)) if his_now(row) else None
 
-    return db.drop_imported(record_id, keep)
+    return meals.store.drop_imported(record_id, keep)
 
 
 def follow(records, deleted, now=None):
@@ -295,7 +296,7 @@ def follow(records, deleted, now=None):
 def catch_up(now=None):
     """Takes in the nutrition the hub already holds. Running it again changes nothing."""
     with turn:
-        return follow(db.health_records(["nutrition"]), (), now)
+        return follow(store.health_records(["nutrition"]), (), now)
 
 
 def backup_file():
@@ -309,15 +310,15 @@ def back_up(now=None):
         return target
     part = target.with_suffix(f".{os.getpid()}.{time.monotonic_ns()}.part")
     with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-        json.dump({"at": time.time() if now is None else now, "meals": db.meals()}, handle)
+        json.dump({"at": time.time() if now is None else now, "meals": meals.store.meals()}, handle)
     os.replace(part, target)
     return target
 
 
 def status():
     state = _state()
-    rows = [meals.shape(r) for r in db.meals()]
-    out = db.meal_out_counts(state.get("cursor") or 0)
+    rows = [meals.shape(r) for r in meals.store.meals()]
+    out = meals.store.meal_out_counts(state.get("cursor") or 0)
     return {
         "logged": sum(1 for m in rows if not m["app"]),
         "written": out["written"],

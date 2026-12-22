@@ -195,11 +195,11 @@ def talk(now, window_s, topics=()):
     """What the recent conversation, every client and both personas, says about speaking up unprompted:
     {"last_turn_s": seconds since the newest turn or None, "topics": the topics that came up}. window_s is
     how far back to look."""
-    from . import db
+    from . import db, parts
 
     try:
         rows = [m for m in db.messages_since(now - window_s) if m.get("ts") is None or m["ts"] <= now]
-        practised = db.coach_last_line() or 0.0
+        practised = max((at for at in (hook() for hook in parts.hooks("last heard")) if at), default=0.0)
     except Exception:
         logger.exception("could not read the recent conversation")
         return {"last_turn_s": 0.0, "topics": set(topics), "unread": True}

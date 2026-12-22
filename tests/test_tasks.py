@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3settle, t3threads, tasks, tools, watch
+from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -254,7 +255,7 @@ class TestWatchLoop(DbCase):
         return delivered, ask
 
     def test_finished_self_improvement_updates_the_card_only(self):
-        db.add_watch("t1", "sparebox", "Settings page", "main")
+        t3store.add_watch("t1", "sparebox", "Settings page", "main")
         pr = [{"number": 156, "url": "https://github.com/example/diablo/pull/156", "state": "open"}]
         delivered, ask = self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))
         self.assertEqual(delivered, [])
@@ -263,17 +264,17 @@ class TestWatchLoop(DbCase):
         self.assertEqual((task["state"], task["kind"], task["machine"], task["title"]), ("done", "self_improvement", "sparebox", "Settings page"))
         self.assertEqual(task["links"]["pr_number"], 156)
         self.assertEqual(task["links"]["thread"], "t3code://threads/env-1/t1")
-        self.assertEqual(db.open_watches(), [])
+        self.assertEqual(t3store.open_watches(), [])
 
     def test_finished_partner_work_gets_a_turn(self):
-        db.add_watch("t2", "sparebox", "Timer app", "main")
+        t3store.add_watch("t2", "sparebox", "Timer app", "main")
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("[t3 event]", ask.call_args.args[1])
         self.assertIn("one short line", ask.call_args.args[1])
 
     def test_failed_self_improvement_gets_a_turn(self):
-        db.add_watch("t3", "sparebox", "Fix", "main")
+        t3store.add_watch("t3", "sparebox", "Fix", "main")
         delivered, ask = self.run_loop(fake_t3(DIABLO, run_status="failed", completed=time.time() + 5))
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("what it needs from him", ask.call_args.args[1])
@@ -281,14 +282,14 @@ class TestWatchLoop(DbCase):
         self.assertEqual((task["state"], [o["label"] for o in task["ask"]["options"]]), ("waiting", ["Resume it", "Let it go"]))
 
     def test_waiting_self_improvement_gets_a_turn(self):
-        db.add_watch("t4", "sparebox", "Fix", "main")
+        t3store.add_watch("t4", "sparebox", "Fix", "main")
         delivered, ask = self.run_loop(fake_t3(DIABLO, run_status="running", active="r", pending=1))
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("what it asks", ask.call_args.args[1])
         self.assertEqual(db.get_task("t4")["state"], "waiting")
 
     def test_running_thread_shows_its_latest_step_and_no_turn(self):
-        db.add_watch("t5", "deskbox", "Tasks", "main")
+        t3store.add_watch("t5", "deskbox", "Tasks", "main")
         items = [{"type": "assistant_message", "text": "Writing the tests now."}]
         delivered, ask = self.run_loop(fake_t3(DIABLO, run_status="running", active="r", items=items))
         ask.assert_not_called()
@@ -296,7 +297,7 @@ class TestWatchLoop(DbCase):
         self.assertEqual((task["state"], task["step"]), ("working", "Writing the tests now."))
 
     def test_the_step_comes_from_the_last_page(self):
-        db.add_watch("t10", "deskbox", "Paged", "main")
+        t3store.add_watch("t10", "deskbox", "Paged", "main")
 
         def pages(arguments):
             if arguments["afterPosition"] < 30:
@@ -307,7 +308,7 @@ class TestWatchLoop(DbCase):
         self.assertEqual(db.get_task("t10")["step"], "Newest words.")
 
     def test_a_rewatched_thread_is_not_done_from_its_old_run(self):
-        db.add_watch("t11", "sparebox", "Second round", "main")
+        t3store.add_watch("t11", "sparebox", "Second round", "main")
         tasks.save("t11", {"title": "Second round", "kind": "partner", "state": "working", "step": "Starting"})
         old = time.time() - 3600
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=old + 600, started=old))
@@ -315,31 +316,31 @@ class TestWatchLoop(DbCase):
         ask.assert_not_called()
 
     def test_a_waiting_step_does_not_outlive_the_wait(self):
-        db.add_watch("t12", "sparebox", "Asks", "main")
+        t3store.add_watch("t12", "sparebox", "Asks", "main")
         self.run_loop(fake_t3(DIABLO, run_status="running", active="r", pending=1))
         self.assertEqual(db.get_task("t12")["step"], "Waits on 1 request from you")
         self.run_loop(fake_t3(DIABLO, run_status="running", active="r"))
         self.assertEqual(db.get_task("t12")["step"], "Carrying on")
 
     def test_stopped_partner_work_is_not_called_done(self):
-        db.add_watch("t13", "sparebox", "Halted", "main")
+        t3store.add_watch("t13", "sparebox", "Halted", "main")
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, run_status="interrupted", completed=time.time() + 5))
         self.assertIn("stopped before it finished", ask.call_args.args[1])
         task = db.get_task("t13")
         self.assertEqual((task["state"], task["ask"]["options"][0]["label"]), ("waiting", "Resume it"))
 
     def test_a_thread_waiting_on_its_own_background_job_stays_watched_and_working(self):
-        db.add_watch("t30", "box-a", "Timer", "main")
+        t3store.add_watch("t30", "box-a", "Timer", "main")
         tasks.save("t30", {"title": "Timer", "state": "working", "source": "t3:t30"})
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=time.time() + 5, status="waiting",
                                                background=[{"taskId": "b1", "kind": "command", "awaited": True}]))
         self.assertEqual(delivered, [])
         ask.assert_not_called()
-        self.assertTrue(db.watch_is_open("t30"))
+        self.assertTrue(t3store.watch_is_open("t30"))
         self.assertEqual(db.get_task("t30")["state"], "working")
 
     def test_a_waiting_card_carries_its_question_with_the_pick_marked(self):
-        db.add_watch("t31", "box-b", "Venue", "main")
+        t3store.add_watch("t31", "box-b", "Venue", "main")
         request = {"requestId": "r1", "questions": [
             {"header": "Venue", "question": "Which room for the demo?", "multiSelect": False, "options": [
                 {"label": "Hall A (Recommended)", "description": "Seats forty"},
@@ -357,13 +358,13 @@ class TestWatchLoop(DbCase):
         self.assertIn("Which room for the demo? Options: Hall A (recommended); Hall B; Online.", prompt)
 
     def test_an_approval_still_says_what_it_waits_on(self):
-        db.add_watch("t32", "box-b", "Deploy", "main")
+        t3store.add_watch("t32", "box-b", "Deploy", "main")
         self.run_loop(fake_t3(ANIBEAM, run_status="running", active="r", pending=1, requests={}))
         card = tasks.public(db.get_task("t32"))
         self.assertEqual((card["ask"]["kind"], card["ask"]["question"]), ("approval", tasks.APPROVAL_ASK["question"]))
 
     def test_the_question_leaves_with_the_wait(self):
-        db.add_watch("t33", "box-b", "Asks", "main")
+        t3store.add_watch("t33", "box-b", "Asks", "main")
         request = {"questions": [{"question": "Go?", "options": [{"label": "Yes"}, {"label": "No"}]}]}
         self.run_loop(fake_t3(ANIBEAM, run_status="running", active="r", pending=1, requests={"r2": request}))
         self.assertIsNotNone(db.get_task("t33")["ask"])
@@ -373,26 +374,26 @@ class TestWatchLoop(DbCase):
         self.assertNotIn("ask", card["links"])
 
     def test_a_thread_left_waiting_with_nothing_to_wait_on_is_done(self):
-        db.add_watch("t34", "box-a", "Idle", "main")
+        t3store.add_watch("t34", "box-a", "Idle", "main")
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=time.time() + 5, status="waiting",
                                                background=[{"taskId": "b3", "awaited": False}]))
-        self.assertFalse(db.watch_is_open("t34"))
+        self.assertFalse(t3store.watch_is_open("t34"))
         self.assertEqual(db.get_task("t34")["state"], "done")
         self.assertEqual(delivered, ["Done, sir."])
 
     def test_a_rewatch_held_at_waiting_does_not_invent_an_approval(self):
-        db.add_watch("t35", "box-a", "Again", "main")
+        t3store.add_watch("t35", "box-a", "Again", "main")
         tasks.save("t35", {"title": "Again", "state": "waiting", "source": "t3:t35"})
         old = time.time() - 3600
         call = fake_t3(ANIBEAM, completed=old + 600, started=old, requests={})
         with mock.patch("hub.t3link.call_tool", side_effect=call) as calls:
-            tasks.observe(db.open_watches()[0], call("box-a", "t3_thread_read", {"threadId": "t35"}))
+            tasks.observe(t3store.open_watches()[0], call("box-a", "t3_thread_read", {"threadId": "t35"}))
         self.assertEqual(db.get_task("t35")["state"], "waiting")
         self.assertIsNone(db.get_task("t35")["ask"])
         self.assertNotIn("t3_pending_request", [c.args[1] for c in calls.call_args_list])
 
     def test_an_explicit_kind_beats_the_project(self):
-        db.add_watch("t6", "sparebox", "For himself", "main")
+        t3store.add_watch("t6", "sparebox", "For himself", "main")
         tasks.save("t6", {"title": "For himself", "kind": "self_improvement"})
         delivered, ask = self.run_loop(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.assertEqual(delivered, [])
@@ -401,37 +402,37 @@ class TestWatchLoop(DbCase):
 
 class TestT3ThreadsKeepCards(DbCase):
     def test_the_fast_read_updates_the_card_too(self):
-        db.add_watch("t7", "sparebox", "Quick", "main")
+        t3store.add_watch("t7", "sparebox", "Quick", "main")
         call = fake_t3(ANIBEAM, run_status="running", active="r")
         with mock.patch.object(t3threads.t3link, "call_tool", side_effect=call):
-            row = asyncio.run(t3threads.one(db.open_watches()[0]))
+            row = asyncio.run(t3threads.one(t3store.open_watches()[0]))
         self.assertEqual(row["state"], "working")
         self.assertEqual(db.get_task("t7")["state"], "working")
 
 
     def test_a_closed_watch_never_puts_its_card_back_to_working(self):
-        db.add_watch("t20", "box-a", "Open Anibeam", "main")
+        t3store.add_watch("t20", "box-a", "Open Anibeam", "main")
         tasks.save("t20", {"title": "Open Anibeam", "state": "done", "source": "t3:t20"})
-        db.set_watch("t20", "done")
+        t3store.set_watch("t20", "done")
         call = fake_t3(ANIBEAM, run_status="running", active="r")
         with mock.patch.object(t3threads.t3link, "call_tool", side_effect=call):
-            row = asyncio.run(t3threads.one(db.recent_watches(0)[0]))
+            row = asyncio.run(t3threads.one(t3store.recent_watches(0)[0]))
         self.assertEqual(row["state"], "working")
         self.assertEqual(db.get_task("t20")["state"], "done")
 
 
 class TestSweep(DbCase):
     def test_a_thread_card_without_an_open_watch_is_finished(self):
-        db.add_watch("t21", "box-a", "Open Anibeam", "main")
+        t3store.add_watch("t21", "box-a", "Open Anibeam", "main")
         tasks.save("t21", {"title": "Open Anibeam", "state": "working", "source": "t3:t21"}, now=time.time() - 600)
-        db.set_watch("t21", "done")
+        t3store.set_watch("t21", "done")
         finished = tasks.sweep()
         self.assertEqual([t["id"] for t in finished], ["t21"])
         card = db.get_task("t21")
         self.assertEqual((card["state"], card["step"]), ("done", tasks.UNWATCHED_STEP))
 
     def test_watched_and_fresh_cards_stay(self):
-        db.add_watch("t22", "box-b", "Watched", "main")
+        t3store.add_watch("t22", "box-b", "Watched", "main")
         tasks.save("t22", {"title": "Watched", "state": "working", "source": "t3:t22"}, now=time.time() - 600)
         tasks.save("task-a", {"title": "Drafting", "state": "working"}, now=time.time() - 60)
         self.assertEqual(tasks.sweep(), [])
@@ -466,7 +467,7 @@ class TestSweep(DbCase):
         self.assertEqual(seen, [False])
 
     def test_a_rewatch_on_an_old_run_stays_open_and_working(self):
-        db.add_watch("t25", "box-b", "Again", "main")
+        t3store.add_watch("t25", "box-b", "Again", "main")
         old_run = fake_t3(DIABLO, completed=time.time() - 30, started=time.time() - 3600)
         with mock.patch("hub.t3link.call_tool", side_effect=old_run), \
                 mock.patch.object(watch.brains, "ask", mock.AsyncMock()) as ask:
@@ -474,14 +475,14 @@ class TestSweep(DbCase):
             asyncio.run(watch.check_once(mock.AsyncMock()))
             asyncio.run(tasks.tidy())
         ask.assert_not_called()
-        self.assertTrue(db.watch_is_open("t25"))
+        self.assertTrue(t3store.watch_is_open("t25"))
         self.assertEqual(db.get_task("t25")["state"], "working")
 
     def test_a_waiting_thread_card_without_an_open_watch_is_finished_now(self):
         now = time.time()
-        db.add_watch("t26", "box-a", "Asks", "main")
+        t3store.add_watch("t26", "box-a", "Asks", "main")
         tasks.save("t26", {"title": "Asks", "state": "waiting", "source": "t3:t26"}, now=now - 20 * 3600)
-        db.set_watch("t26", "done")
+        t3store.set_watch("t26", "done")
         finished = tasks.sweep(now=now)
         self.assertEqual([(t["id"], t["expired"]) for t in finished], [("t26", False)])
         card = db.get_task("t26")
@@ -491,7 +492,7 @@ class TestSweep(DbCase):
 
     def test_a_waiting_card_with_its_question_stays(self):
         now = time.time()
-        db.add_watch("t27", "box-a", "Asks", "main")
+        t3store.add_watch("t27", "box-a", "Asks", "main")
         ask = {"question": "Ship it tonight?", "options": ["Yes (Recommended)", "Tomorrow"]}
         tasks.save("t27", {"title": "Asks", "state": "waiting", "source": "t3:t27", "ask": ask}, now=now - 5 * 3600)
         tasks.save("task-c", {"title": "Pick a venue", "state": "waiting", "ask": ask}, now=now - 5 * 3600)
@@ -523,9 +524,9 @@ class TestSweep(DbCase):
         self.assertEqual(db.get_task("task-h")["step"], tasks.UNANSWERED_STEP)
 
     def test_a_closed_watch_is_not_logged_as_expired(self):
-        db.add_watch("t28", "box-a", "Asks", "main")
+        t3store.add_watch("t28", "box-a", "Asks", "main")
         tasks.save("t28", {"title": "Asks", "state": "waiting", "source": "t3:t28"})
-        db.set_watch("t28", "done")
+        t3store.set_watch("t28", "done")
         self.assertEqual([t["expired"] for t in tasks.sweep()], [False])
 
     def test_the_bare_wait_follows_the_setting(self):
@@ -786,13 +787,13 @@ class TestSettle(DbCase):
         return calls, spy
 
     def state(self, thread_id):
-        return next(w["state"] for w in db.recent_watches(0) if w["thread_id"] == thread_id)
+        return next(w["state"] for w in t3store.recent_watches(0) if w["thread_id"] == thread_id)
 
     def later(self, seconds):
         return mock.patch.object(t3settle.time, "time", return_value=time.time() + seconds)
 
     def test_finished_self_improvement_with_no_open_pull_request_is_settled(self):
-        db.add_watch("s1", "box-a", "Done", "main")
+        t3store.add_watch("s1", "box-a", "Done", "main")
         merged = [{"number": 7, "url": "https://github.com/example/diablo/pull/7", "state": "merged"}]
         calls, spy = self.settle_calls(fake_t3(DIABLO, completed=time.time() + 5, prs=merged))
         self.run_loop(spy)
@@ -800,13 +801,13 @@ class TestSettle(DbCase):
         self.assertEqual(self.state("s1"), "settled")
 
     def test_waiting_work_is_not_settled(self):
-        db.add_watch("s3", "box-a", "Asks", "main")
+        t3store.add_watch("s3", "box-a", "Asks", "main")
         calls, spy = self.settle_calls(fake_t3(DIABLO, run_status="running", active="r", pending=1))
         self.run_loop(spy)
         self.assertEqual((calls, self.state("s3")), ([], "asking"))
 
     def test_partner_work_waits_so_owner_can_read_it(self):
-        db.add_watch("s6", "box-a", "Research", "main")
+        t3store.add_watch("s6", "box-a", "Research", "main")
         calls, spy = self.settle_calls(fake_t3(ANIBEAM, completed=time.time() + 5))
         self.run_loop(spy)
         self.assertEqual((calls, self.state("s6")), ([], "done"))
@@ -815,7 +816,7 @@ class TestSettle(DbCase):
         self.assertEqual(calls, [("box-a", "s6", "settle")])
 
     def test_a_box_that_is_down_is_not_read(self):
-        db.add_watch("s7", "box-a", "PR", "main")
+        t3store.add_watch("s7", "box-a", "PR", "main")
         pr = [{"number": 9, "url": "https://github.com/example/diablo/pull/9", "state": "open"}]
         self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))
         read = mock.Mock()
@@ -824,10 +825,10 @@ class TestSettle(DbCase):
         read.assert_not_called()
 
     def test_a_thread_owner_took_up_again_is_left_to_him(self):
-        db.add_watch("s8", "box-a", "Mine now", "main")
+        t3store.add_watch("s8", "box-a", "Mine now", "main")
         pr = [{"number": 10, "url": "https://github.com/example/diablo/pull/10", "state": "open"}]
         self.run_loop(fake_t3(DIABLO, completed=time.time() + 5, prs=pr))
-        watched = db.recent_watches(0)[0]
+        watched = t3store.recent_watches(0)[0]
         later = watched["checked"] + 60
         data = {"thread": {"status": "completed", "openPullRequestCount": 0},
                 "recentRuns": [{"status": "completed", "requestedAt": iso(later), "completedAt": iso(later + 30)}]}
@@ -838,7 +839,7 @@ class TestSettle(DbCase):
         self.assertEqual(self.state("s8"), "kept")
 
     def test_a_settle_t3_did_not_apply_is_tried_again(self):
-        db.add_watch("s9", "box-a", "Queued", "main")
+        t3store.add_watch("s9", "box-a", "Queued", "main")
         calls, spy = self.settle_calls(fake_t3(DIABLO, completed=time.time() + 5), settles=False)
         self.run_loop(spy)
         self.assertEqual((len(calls), self.state("s9")), (1, "done"))
@@ -853,7 +854,7 @@ class TestSettle(DbCase):
             self.assertIsNotNone(t3settle.blocker({**data, "thread": {**data["thread"], key: True, "status": "waiting"}}), key)
 
     def test_the_setting_turns_it_off(self):
-        db.add_watch("s5", "box-a", "Off", "main")
+        t3store.add_watch("s5", "box-a", "Off", "main")
         calls, spy = self.settle_calls(fake_t3(DIABLO, completed=time.time() + 5))
         with mock.patch.object(t3settle.settings, "get", return_value="off"):
             self.run_loop(spy)

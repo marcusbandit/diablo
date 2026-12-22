@@ -18,6 +18,9 @@ import asyncio
 from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, parts, sections, server, settings, skillbook, toolcall, tools, watch
 from hub.parts import mail as mail_part, peer as peer_part
 from hub.parts.t3 import charter as t3_charter
+from hub.parts.groceries import store as grocerystore
+from hub.parts.meals import store as mealstore
+from hub.parts.practice import store as practicestore
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -349,9 +352,9 @@ class TestRooms(Case):
         self.assertNotIn("practice", self.client.get("/v1/components").json()["shown"])
 
     def test_a_room_comes_in_with_the_first_thing_in_it(self):
-        db.add_grocery("Oats", "oats", "app")
-        db.add_meal(1.0, "toast", 300, {}, "app")
-        db.japanese_said_add({"word": "neko", "line": "neko", "reading": "", "at": 1.0, "right": 1, "problem": "",
+        grocerystore.add_grocery("Oats", "oats", "app")
+        mealstore.add_meal(1.0, "toast", 300, {}, "app")
+        practicestore.japanese_said_add({"word": "neko", "line": "neko", "reading": "", "at": 1.0, "right": 1, "problem": "",
                               "detail": {"phrases": [], "kind": ""}})
         inbox = Path(self.tmp.name) / "inbox"
         inbox.mkdir()
@@ -370,7 +373,7 @@ class TestRooms(Case):
             self.assertEqual(said.call_count, 2)
 
     def test_a_standby_shows_the_rooms_of_the_main_hub(self):
-        db.add_grocery("Oats", "oats", "app")
+        grocerystore.add_grocery("Oats", "oats", "app")
         self.assertIn("groceries", self.rooms())
         db.set_setting("components.groceries", "off")
         with mock.patch("hub.standby.is_standby", return_value=True):

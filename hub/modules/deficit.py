@@ -10,8 +10,9 @@ optional: he enters them by hand, and a weight from Health Connect counts the sa
 import datetime as dt
 import time
 
-from .. import db, settings
+from .. import settings
 from . import healthdata, meals
+from ..parts.health import store
 
 WINDOW = 28
 KCAL_PER_KG = 7700
@@ -77,7 +78,7 @@ def checked_measure(kind, value):
     _field, unit, low, high = MEASURES[kind]
     if not _empty(value):
         return _number(value, low, high, f"the {kind}", unit)
-    newest = db.health_records([kind], limit=1)
+    newest = store.health_records([kind], limit=1)
     if newest and newest[0]["origin"] != HAND:
         raise meals.MealError(f"that {kind} came from your phone, so remove it there")
     return None
@@ -89,13 +90,13 @@ def set_measure(kind, value, now=None):
     now = time.time() if now is None else now
     number = checked_measure(kind, value)
     if number is None:
-        newest = [r["id"] for r in db.health_records([kind], limit=1)]
-        db.put_health_records([], newest, received=now, keep_days=healthdata.keep_days())
+        newest = [r["id"] for r in store.health_records([kind], limit=1)]
+        store.put_health_records([], newest, received=now, keep_days=healthdata.keep_days())
         return None
     field = MEASURES[kind][0]
     record = {"kind": kind, "id": f"{HAND}-{kind}-{meals.day_of(now).isoformat()}", "start": now, "end": now,
               "origin": HAND, "data": {field: number}}
-    db.put_health_records([record], received=now, keep_days=healthdata.keep_days())
+    store.put_health_records([record], received=now, keep_days=healthdata.keep_days())
     return number
 
 
@@ -103,7 +104,7 @@ def measured(kind, now):
     """Every weight or waist on record up to now, oldest first: {value, ts}."""
     field, _unit, low, high = MEASURES[kind]
     found = []
-    for row in reversed(db.health_records([kind], until=now)):
+    for row in reversed(store.health_records([kind], until=now)):
         value = row["data"].get(field)
         if isinstance(value, (int, float)) and low <= value <= high:
             found.append({"value": round(float(value), 1), "ts": row["start"]})
@@ -166,7 +167,7 @@ def pace(rows, now=None):
     balance and kg_week are negative while he loses; both are None with no full day. incomplete counts the
     finished days since the log began that were left out."""
     now = time.time() if now is None else now
-    oldest = db.first_meal()
+    oldest = meals.store.first_meal()
     first = meals.day_of(oldest).isoformat() if oldest is not None else None
     logged = [row for row in rows if first is not None and row["day"] >= first]
     found = energy(logged) or {"days": 0, "eaten": None, "burned": None, "balance": None}

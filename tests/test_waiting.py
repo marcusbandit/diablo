@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from hub import (answering, brains, checkins, choices, db, devices, duereminders, events, interview, personas, proactive, questions,
                  server, settings, standby, t3settle, tasks, waiting)
+from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -91,8 +92,8 @@ class Base(unittest.TestCase):
         return tasks.save(task_id, {"title": title, "state": "waiting", "ask": ask, **fields})
 
     def thread(self, thread_id="mcp:a", title="Timer app", state="held", ask=None):
-        db.add_watch(thread_id, "box-a", title, "main")
-        db.set_watch(thread_id, state)
+        t3store.add_watch(thread_id, "box-a", title, "main")
+        t3store.set_watch(thread_id, state)
         ask = ask or {"id": "finish-1", "question": t3settle.WORDS["failed"].format(title=title), "options": ["Resume it", "Let it go"]}
         return tasks.save(thread_id, {"title": title, "state": "waiting", "ask": ask, "source": f"t3:{thread_id}", "machine": "box-a"})
 
@@ -690,7 +691,7 @@ class ServerCase(Base):
         with mock.patch.object(t3settle, "settle", return_value=True):
             self.assertEqual(self.say("just let it go")["reply"], t3settle.WORDS["reply_let_go"])
         self.brain.assert_not_called()
-        self.assertEqual((db.get_watch("mcp:a")["state"], db.get_task("mcp:a")["state"]), ("settled", "done"))
+        self.assertEqual((t3store.get_watch("mcp:a")["state"], db.get_task("mcp:a")["state"]), ("settled", "done"))
 
     def test_a_yes_to_something_else_never_answers_the_thread(self):
         ask = {"id": "finish-1", "question": "Timer app is finished, but pull request 7 is still open. Should this be merged?",

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import checkins, creatine, creatinefill, db, mailbox, settings
 from hub.modules import meals
+from hub.parts.meals import store as mealstore
 
 DAY = dt.date(2026, 3, 10)
 
@@ -236,7 +237,7 @@ class FillCase(Base):
         self.assertEqual((done["recent"], done["earlier"]), (["2026-03-01", "2026-03-02"], []))
 
     def test_a_failed_batch_is_counted_as_missed_and_the_run_goes_on(self):
-        db.add_meal(at(12), "steak", 400, {"items": [{"name": "Steak", "grams": 200}]}, "diablo")
+        mealstore.add_meal(at(12), "steak", 400, {"items": [{"name": "Steak", "grams": 200}]}, "diablo")
         self.thought.side_effect = RuntimeError("claude failed")
         done = creatinefill.food(apply=True)
         self.assertEqual((done["read"], done["missed"]), (0, 1))
@@ -246,22 +247,22 @@ class FillCase(Base):
         creatinefill.doses("2026-03-09", 1, (6.5,), (5, 5), apply=True)
         again = creatinefill.doses("2026-03-09", 1, (6.5,), (5, 5), apply=True)
         self.assertEqual((again["filled"], again["had"]), (0, ["2026-03-01", "2026-03-02"]))
-        self.assertEqual(len(db.creatine_doses()), 3)
+        self.assertEqual(len(mealstore.creatine_doses()), 3)
 
     def test_other_meal_data_stays_as_it_was(self):
         self.tick_log(self.yes("2026-03-01"))
         meal = meals.log("creatine", now=at(9, day=dt.date(2026, 3, 1)))
-        before = db.meal(meal["id"])
+        before = mealstore.meal(meal["id"])
         creatinefill.doses("2026-03-09", 1, (6.5,), (5, 5), apply=True)
-        self.assertEqual(db.meal(meal["id"]), before)
+        self.assertEqual(mealstore.meal(meal["id"]), before)
 
     def test_food_creatine_is_read_for_old_entries_and_never_twice(self):
-        old = db.add_meal(at(12), "steak 200 g with rice", 700, {
+        old = mealstore.add_meal(at(12), "steak 200 g with rice", 700, {
             "what": "Steak with rice", "estimated": True,
             "items": [{"name": "Steak", "grams": 200, "kcal": 400, "n": {"protein_g": 50}},
                       {"name": "Rice", "grams": 150, "kcal": 300}],
             "nutrients": {"protein_g": 50}}, "diablo")
-        bare = db.add_meal(at(13), "a bowl of chicken soup", None, {}, "diablo")
+        bare = mealstore.add_meal(at(13), "a bowl of chicken soup", None, {}, "diablo")
 
         def answer(system, prompt, schema, model, effort, timeout=0):
             self.assertIn("creatine_g is the creatine", system)
@@ -272,19 +273,19 @@ class FillCase(Base):
         self.assertEqual(self.thought.call_count, 0)
         done = creatinefill.food(apply=True)
         self.assertEqual((done["read"], done["missed"], done["grams"]), (2, 0, 0.7))
-        steak = meals.shape(db.meal(old))
+        steak = meals.shape(mealstore.meal(old))
         self.assertEqual(steak["items"][0]["n"], {"protein_g": 50, "creatine_g": 0.6})
         self.assertEqual(steak["nutrients"], {"protein_g": 50, "creatine_g": 0.6})
         self.assertEqual((steak["kcal"], steak["what"]), (700, "Steak with rice"))
-        self.assertEqual(meals.shape(db.meal(bare))["nutrients"], {"creatine_g": 0.1})
+        self.assertEqual(meals.shape(mealstore.meal(bare))["nutrients"], {"creatine_g": 0.1})
         self.assertEqual(creatinefill.food(apply=True)["entries"], 0)
 
     def test_an_answer_that_does_not_match_the_foods_is_left_for_a_later_run(self):
-        old = db.add_meal(at(12), "steak and rice", 700, {"items": [{"name": "Steak", "grams": 200}, {"name": "Rice"}]}, "diablo")
+        old = mealstore.add_meal(at(12), "steak and rice", 700, {"items": [{"name": "Steak", "grams": 200}, {"name": "Rice"}]}, "diablo")
         self.thought.return_value = {"entries": [{"id": old, "creatine_g": [0.6]}]}
         done = creatinefill.food(apply=True)
         self.assertEqual((done["read"], done["missed"]), (0, 1))
-        self.assertNotIn("nutrients", db.meal(old)["detail"])
+        self.assertNotIn("nutrients", mealstore.meal(old)["detail"])
 
 
 if __name__ == "__main__":

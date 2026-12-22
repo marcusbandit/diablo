@@ -19,4 +19,5 @@ PART = Part(
         ),
     ),
     used=("groceries",),
+    tables=".store:TABLES",
 )

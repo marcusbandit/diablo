@@ -15,7 +15,8 @@ one (in Danish or English) is left out, or flagged when he wants to come to like
 import re
 import time
 
-from .. import db, owner
+from .. import owner
+from ..parts.taste import store
 from .common import ActFailed
 
 ID = "taste"
@@ -273,7 +274,7 @@ def add(entries, source="said", now=None):
         raise TasteError("nothing to add: give at least one entry with an item and a stance")
     done = []
     for entry in checked:
-        entry_id, outcome = db.put_taste(entry)
+        entry_id, outcome = store.put_taste(entry)
         done.append((dict(entry, id=entry_id), outcome))
     return done
 
@@ -287,25 +288,25 @@ def _id(value):
 
 def update(entry_id, changes, source="said", now=None):
     now = time.time() if now is None else now
-    row = db.taste(_id(entry_id))
+    row = store.taste(_id(entry_id))
     if row is None:
         raise TasteError(f"no taste entry {entry_id}")
     entry = entry_of({k: v for k, v in (changes or {}).items() if k != "id"}, source, now, base=row)
-    if not db.set_taste(row["id"], entry):
+    if not store.set_taste(row["id"], entry):
         raise TasteError(f"{entry['person']} already has an entry for {entry['item']}{' ' + entry['context'] if entry['context'] else ''}")
     return dict(entry, id=row["id"])
 
 
 def remove(entry_id):
-    row = db.taste(_id(entry_id))
-    if row is None or not db.remove_taste(row["id"]):
+    row = store.taste(_id(entry_id))
+    if row is None or not store.remove_taste(row["id"]):
         raise TasteError(f"no taste entry {entry_id}")
     return row
 
 
 def entries(person=None, category=None, query=None):
     person_key = None if person in (None, "", "all", "everyone") else key_of(person_of(person))
-    rows = db.tastes(person_key, category_of(category) if category else None)
+    rows = store.tastes(person_key, category_of(category) if category else None)
     words = key_of(query).split()
     if words:
         rows = [r for r in rows if all(w in key_of(f"{r['item']} {r['context']} {r['note']}") for w in words)]

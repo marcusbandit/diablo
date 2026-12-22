@@ -17,7 +17,7 @@ Every sum comes from totals(); none is stored.
 import datetime
 import re
 
-from . import db
+from .parts.study import store
 
 SEASONS = ("autumn", "january", "spring", "june")
 STATES = ("passed", "failed", "enrolled", "planned", "unplaced")
@@ -435,7 +435,7 @@ def _pick(rows, name):
 
 def read(name=None):
     """(shown name, is it the real plan, the plan) for the real plan or the what-if named."""
-    rows = db.study_plans()
+    rows = store.study_plans()
     row = _pick(rows, name)
     if row is None:
         return REAL, True, _settle(_base(rows))
@@ -443,7 +443,7 @@ def read(name=None):
 
 
 def every():
-    rows = db.study_plans()
+    rows = store.study_plans()
     base = _base(rows)
     out = [{"id": 0, "name": REAL, "real": True, "plan": _settle(base)}] if _real(rows) else []
     return out + [{"id": row["id"], "name": row["name"], "real": False, "plan": overlay(base, row["data"])}
@@ -453,17 +453,17 @@ def every():
 def edit(change, name=None):
     """Runs change(plan) on the real plan or the what-if named and stores it, all or nothing.
     Returns (shown name, is it the real plan, the stored plan, what change returned)."""
-    with db.study_edit() as store:
-        rows = store.rows()
+    with store.study_edit() as plans:
+        rows = plans.rows()
         row, base = _pick(rows, name), _base(rows)
         if row is None:
             got = change(base)
-            store.put_real(REAL, base)
+            plans.put_real(REAL, base)
             return REAL, True, base, got
         plan = overlay(base, row["data"])
         got = change(plan)
         changes = diff(base, plan)
-        store.put(row["id"], row["name"], changes)
+        plans.put(row["id"], row["name"], changes)
         return row["name"], False, overlay(base, changes), got
 
 
@@ -472,31 +472,31 @@ def start_variant(name, like=None):
     shown = flat(name, 60)
     if not slug(shown) or slug(shown) in ("real", "real-plan", "the-real-plan", "main"):
         raise PlanError("give the what-if a name of its own, like Extra year")
-    with db.study_edit() as store:
-        rows = store.rows()
+    with store.study_edit() as plans:
+        rows = plans.rows()
         if _real(rows) is None:
             raise PlanError("there is no real plan yet to try a what-if on")
         if any(slug(row["name"]) == slug(shown) for row in rows if not row["is_real"]):
             raise PlanError(f"there is already a what-if called {shown}")
         source, base = _pick(rows, like), _base(rows)
-        store.add(shown, diff(base, overlay(base, source["data"])) if source else diff(base, base))
+        plans.add(shown, diff(base, overlay(base, source["data"])) if source else diff(base, base))
     return shown
 
 
 def drop_variant(name):
-    with db.study_edit() as store:
-        row = _pick(store.rows(), name)
+    with store.study_edit() as plans:
+        row = _pick(plans.rows(), name)
         if row is None:
             raise PlanError("the real plan is never dropped; name a what-if")
-        store.drop(row["id"])
+        plans.drop(row["id"])
         return row["name"]
 
 
 def adopt(name):
     """The what-if becomes the real plan; the plan it replaces stays as a what-if, and every other
     what-if keeps showing what it showed. Returns (its name, the name the old plan got)."""
-    with db.study_edit() as store:
-        rows = store.rows()
+    with store.study_edit() as plans:
+        rows = plans.rows()
         row = _pick(rows, name)
         if row is None:
             raise PlanError("name the what-if that becomes the real plan")
@@ -509,8 +509,8 @@ def adopt(name):
             kept, turn = f"Before {row['name']} {turn}", turn + 1
         for other in rows:
             if not other["is_real"] and other["id"] != row["id"]:
-                store.put(other["id"], other["name"], diff(new, overlay(old, other["data"])))
-        store.put_real(REAL, new)
-        store.drop(row["id"])
-        store.add(kept, diff(new, old))
+                plans.put(other["id"], other["name"], diff(new, overlay(old, other["data"])))
+        plans.put_real(REAL, new)
+        plans.drop(row["id"])
+        plans.add(kept, diff(new, old))
         return row["name"], kept

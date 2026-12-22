@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, closing, db, devices, events, owner, settings, t3link
+from . import brains, closing, devices, events, owner, settings, t3link, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,7 @@ def watched():
         {"thread_id": row["thread_id"], "environment": row["env"], "title": row["title"] or "untitled",
          "status": "waiting on an approval or question" if row["state"] == "asking" else "running",
          **({"old": True} if row["state"] == "asking" and time.time() - row["checked"] > ASKED_LONG_S else {})}
-        for row in db.open_watches()
+        for row in watchlist.running()
     ]
 
 

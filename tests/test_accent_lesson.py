@@ -11,6 +11,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from hub import accent, accent_lesson, answers, coach, db, devices, pitch, practice, practice_tones, server, settings, standby
+from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
 
 FLAT = [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": False}]
@@ -48,7 +49,7 @@ class Lesson(Base):
         session, state = practice._open()
         while "友達" in (state["plan"]["item"]["target"], state["plan"]["item"]["line"]):
             practice._plan(state, at, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
 
     def toned(self):
         self.asked()
@@ -145,13 +146,13 @@ class Between(Lesson):
         session, state = practice._open()
         plan = json.loads(json.dumps(state["plan"]))
         state["plan"]["item"].update(target="友達", line="友達", kind=answers.SAY, accept=["ともだち", "友達"])
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         out = self.take("weather", at=NOW + 5)
         self.assertNotIn("ともだち", " ".join(out["say"]))
         self.assertIsNone(out["coach"]["tone"])
         session, state = practice._open()
         state["plan"] = plan
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         out = self.take("友達", at=NOW + 9)
         self.assertIn("ともだち", out["say"][-2])
         self.assertEqual(out["coach"]["tone"]["result"], "better")
@@ -168,7 +169,7 @@ class Between(Lesson):
         self.hears(found(), at=NOW + 3)
         out = self.take("weather", at=NOW + 5)
         self.assertIn("ともだち", out["reply"])
-        self.assertEqual([row["text"] for row in db.coach_lines(practice._open()[0], 9) if row["role"] == "assistant"][-1], out["reply"])
+        self.assertEqual([row["text"] for row in practicestore.coach_lines(practice._open()[0], 9) if row["role"] == "assistant"][-1], out["reply"])
 
 
     def test_the_meaning_beside_a_line_is_that_of_the_whole_line(self):
@@ -201,7 +202,7 @@ class Pace(Lesson):
         self.assertIsNone(self.state.get("tone_next"))
         session, state = practice._open()
         state["count"] += accent_lesson.GAP_QUESTIONS
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.hears(found("fall"), at=NOW + 20)
         self.assertIsNone(self.state.get("tone_next"))
         self.hears(found("fall"), at=NOW + 5 + accent_lesson.GAP_S)
@@ -217,7 +218,7 @@ class Pace(Lesson):
         self.asked()
         session, state = practice._open()
         state["plan"]["item"]["target"] = "友達"
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.hears(found("fall"))
         self.assertIsNone(self.take("weather")["coach"]["tone"])
 
@@ -240,7 +241,7 @@ class Pace(Lesson):
     def test_a_word_that_went_wrong_comes_back_to_be_said(self):
         self.open("友達", answers.SAY)
         self.take("友達")
-        db.japanese_said_add({"word": "友達", "line": "友達", "reading": "ともだち", "at": NOW, "right": 0, "problem": "fall"})
+        practicestore.japanese_said_add({"word": "友達", "line": "友達", "reading": "ともだち", "at": NOW, "right": 0, "problem": "fall"})
         self.assertEqual(accent.returning(NOW + 10), [])
         self.assertEqual(accent.returning(NOW + 400), ["友達"])
         _, state = practice._open()
@@ -252,7 +253,7 @@ class Pace(Lesson):
         state["resaid"] = ["友達"]
         with mock.patch.object(practice, "TONE_CHANCE", 1.0), mock.patch.object(coach, "working", return_value=["友達"]):
             self.assertFalse(practice.choose(state, NOW + 400, random.Random(1)).get("resaid"))
-        db.japanese_said_add({"word": "友達", "line": "友達", "reading": "ともだち", "at": NOW + 500, "right": 1, "problem": ""})
+        practicestore.japanese_said_add({"word": "友達", "line": "友達", "reading": "ともだち", "at": NOW + 500, "right": 1, "problem": ""})
         self.assertEqual(accent.returning(NOW + 10_000), [])
 
 
@@ -337,7 +338,7 @@ class Queue(Lesson):
     def test_nothing_of_the_sound_is_kept(self):
         self.asked()
         self.hears(found("fall"))
-        kept = db.japanese_said("友達", detail=True)
+        kept = practicestore.japanese_said("友達", detail=True)
         self.assertEqual(len(kept), 1)
         self.assertNotIn("audio", json.dumps(kept))
         self.assertEqual(accent.history("友達")["said"][0]["problem"], "fall")

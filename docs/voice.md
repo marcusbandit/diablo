@@ -399,7 +399,7 @@ for. The scenes a word has had are kept for the session, and it gets another one
 `used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its
 separate days. Other words he has met that he uses in it are credited too, unless they stood in the question.
 
-**The small words are explained until he has them** (hub/grammar.py, setting `japanese.grammar`, `on` unless he takes it back, by
+**The small words are explained until he has them** (hub/parts/practice/grammar.py, setting `japanese.grammar`, `on` unless he takes it back, by
 voice too). For each of は, を, に and the rest the hub keeps when it was explained and when he showed he understands it. A new one
 is explained in a clause, one at a time; one he was told gets a few words; after three times of showing it, on more than one day or
 ten minutes after it was last explained, nothing more is said about it.

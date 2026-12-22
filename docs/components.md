@@ -123,7 +123,9 @@ reference, `".file:name"` in the same folder:
 - `settings` are its keys with their defaults, read with `settings.get`. A longer list stands in the
   folder's `settings.py`. A default the box itself answers, such as a machine's name, is a function.
 - `tables` is its `CREATE TABLE IF NOT EXISTS` SQL. They are made on every hub, also while the part
-  is off, so nothing it stored is lost.
+  is off, so nothing it stored is lost. The functions that read and write them stand in the same
+  `store.py` and open the database with `db.read()`, `db.write()` or, to read and write as one step,
+  `db.transaction()`: `with db.write() as conn: conn.execute(...)`. hub/db.py holds only the core's tables.
 - `upgrade` names a function that gets the open database before that SQL runs, for a table that has
   changed since it was made: `db.add_columns(conn, "kettle_boils", {"cups": "INTEGER"})`.
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
@@ -137,9 +139,15 @@ reference, `".file:name"` in the same folder:
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
+  - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
+  - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
+  - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
+  - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
+  - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings

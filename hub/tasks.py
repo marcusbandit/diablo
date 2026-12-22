@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 
-from . import db, events, fleet, localenv, owner, questions
+from . import db, events, fleet, localenv, owner, questions, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -381,7 +381,7 @@ def sweep(now=None):
                 continue
             last = float(task.get("updated_at") or now)
             from_t3 = str(task.get("source") or "").startswith("t3:")
-            watched = from_t3 and db.watch_is_open(task["id"])
+            watched = from_t3 and watchlist.state(task["id"]) in watchlist.OPEN
             if task["state"] == "waiting":
                 waited = taken({"started_at": last}, now)
                 if from_t3 and not watched and t3settle.holds(task["id"]):
@@ -562,7 +562,7 @@ def observe(watch, data, step=None, ask=None):
     from .watch import parse_time
 
     known = db.get_task(watch["thread_id"])
-    if known and (db.get_watch(watch["thread_id"]) or {}).get("state") == "held":
+    if known and watchlist.state(watch["thread_id"]) == "held":
         return public(known)
     thread = (data or {}).get("thread") or {}
     runs = (data or {}).get("recentRuns") or []
