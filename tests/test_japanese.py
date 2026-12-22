@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, brains, charter, db, intro, japanese, lockguard, personas, tools
+from hub import agent, brains, charter, db, intro, lockguard, personas, tools
+from hub.parts.practice import japanese
 from hub.parts.practice import coach
 
 DAY = 86400

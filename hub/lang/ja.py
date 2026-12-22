@@ -1,5 +1,5 @@
 """Japanese, the first language of practice. Its work stays in the modules that do it: furigana.py cuts
-and reads, romaji.py spells, japanese.py keeps his level and grammar.py the small words. Furigana.py and
+and reads, romaji.py spells, and the practice part keeps his level and the small words. Furigana.py and
 romaji.py take the script range from hub/kana.py, never from here.
 """
 

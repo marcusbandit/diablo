@@ -33,7 +33,7 @@ import re
 import time
 from pathlib import Path
 
-from . import answerwindow, cues, db, japanese, jev, owner, parts, personas, sentences, settings
+from . import answerwindow, cues, db, jev, owner, parts, personas, sentences, settings
 from .part import Topic
 
 logger = logging.getLogger("diablo.hub.intro")
@@ -206,11 +206,11 @@ def sirred(line, persona, rng):
 
 
 def greened(line, text, rng):
-    """The line opening with a Japanese word he has learned, now and then (hub/japanese.py opened)."""
+    """The line as a part would open it, now and then with a word he has learned."""
     try:
-        return japanese.opened(line, text, rng=rng, green=parts.ask("green words") or ())
+        return parts.ask("opening line", line, text, rng) or line
     except Exception:
-        logger.exception("could not read his Japanese words for the intro")
+        logger.exception("could not ask the parts how to open the intro")
         return line
 
 

@@ -563,7 +563,7 @@ something up and his pick between things offered get a line; when he answers or 
 aloud or asks plain general knowledge, nothing is said, no beat plays in its place, and the main brain's reply is the first thing he
 hears (`intro_state` `silent`). When Jev is not sure of the subject the line names none; when he is not sure of the kind, slow or
 off, there is no line and the beat plays. Lines rotate, so the same one does not come twice in a row, and now and then
-the opening word is a Japanese one he has learned (hub/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
+the opening word is a Japanese one he has learned (hub/parts/practice/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
 middle, and a quarter came too late (#790). `python -m evals.intro` on the hub scores the choice on invented lines.
 
 No intro is written for a line said while another answer is on its way: the ears would not say it in a

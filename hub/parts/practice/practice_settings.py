@@ -9,8 +9,8 @@ them. practice.py reads both when a session starts (start()) and honours them fo
 The level samples come from the language's profile, so a second language shows its own.
 """
 
-from ... import answers, japanese, lang, settings
-from . import coach
+from ... import answers, lang, settings
+from . import coach, japanese, language
 
 LENGTH = "practice.length"
 KINDS = "practice.kinds"
@@ -52,7 +52,7 @@ def _on(value):
 
 def read(get=settings.get):
     """GET /v1/coach/settings."""
-    profile = lang.active(get)
+    profile = language.active(get)
     return {
         "language": {"value": profile.code, "options": [{"code": one.code, "name": one.name} for one in lang.PROFILES.values()]},
         "level": {"value": japanese.level(get), "max": japanese.MAX, "samples": list(profile.level_samples())},
@@ -104,7 +104,7 @@ def write(changes, put=settings.set_setting, get=settings.get):
     """Stores what check() let through. Says whether the coach was switched on or off, so the caller starts or ends a session:
     a form that sends the switch as it already stood changes nothing about the session."""
     if "language" in changes:
-        put(lang.SETTING, changes["language"])
+        put(language.SETTING, changes["language"])
     if "level" in changes:
         japanese.store(changes["level"], put)
     if "length" in changes:

@@ -11,8 +11,8 @@ Clients ask with POST /v1/furigana and walk the pairs along the text as they dra
 "Furigana"). Without sudachipy the hub answers ok false and no readings, and the clients draw the
 plain text.
 
-words() cuts a text into the words the owner can tap for a card of one word (hub/parts/practice/wordtap.py, POST
-/v1/japanese/words): a verb with its endings is one word, a particle or a mark one of its own.
+words() cuts a text into the words the owner can tap for a card of one word
+(hub/parts/practice/wordtap.py): a verb with its endings is one word, a particle or a mark one of its own.
 
 READINGS overrides the dictionary for words whose everyday reading is not the one Sudachi picks,
 such as 明日, which a beginner hears as あした.

@@ -13,7 +13,7 @@ it with the japanese_level tool, which also moves it a level up or down. A plain
 through the settings API is a level set now: the next turn stamps it and the slow rise starts again.
 
 His own Japanese is Japanese script, a romaji phrase of two words or more, or one romaji word from
-the everyday words in SAID_ALONE. A lone romaji noun inside English, like a machine named in a
+the everyday words in romaji.SAID_ALONE. A lone romaji noun inside English, like a machine named in a
 Japanese word, a lamp scene or a name with -sama, is not him speaking Japanese.
 
 Not every reply carries Japanese. A turn gets a [japanese] note in its bracket by chance, with the
@@ -29,9 +29,9 @@ import re
 import threading
 import time
 
-from . import furigana, localenv, owner, personas, romaji, settings
-from .lang import ja
-from .lang.ja import LEVELS
+from ... import furigana, localenv, owner, personas, romaji, settings
+from ...lang import ja
+from ...lang.ja import LEVELS
 
 MAX = 5
 TIME_CAP = 2
@@ -61,16 +61,6 @@ _MEANS = re.compile(r"\bwhat(?:'s| is| does| do| did)?\b(.*\bmean(?:s\b|\b|ing o
 USED_SHOWN = 4
 _OFF = ("0", "off", "false", "no")
 _lock = threading.Lock()
-
-SAID_ALONE = frozenset({
-    "はい", "いいえ", "うん", "ありがとう", "どうも", "おはよう", "こんにちわ", "こんにちは", "こんばんわ",
-    "こんばんは", "おやすみ", "さようなら", "またね", "じゃあね", "すごい", "だいじょうぶ", "いいね", "よし",
-    "もちろん", "すぐに", "りょうかい", "おつかれ", "おつかれさま", "がんばって", "がんばる", "ちょっと", "まって",
-    "わかった", "わかりました", "ごめん", "ごめんなさい", "すみません", "おねがい", "おねがいします", "かわいい",
-    "たのしい", "おいしい", "ただいま", "おかえり", "いただきます", "ごちそうさま", "はじめまして", "げんき",
-    "なるほど", "ほんと", "ほんとう", "やった", "いくぞ", "よろしく", "かしこまりました", "そうですね",
-})
-
 
 def mixing(get=settings.get):
     return str(get("japanese.mix") or "on").strip().lower() not in _OFF
@@ -139,7 +129,7 @@ def _not_japanese():
 
 def words_in(text):
     """The Japanese he used in his line: Japanese script as written, and romaji as kana when it is a
-    phrase or one of the everyday words in SAID_ALONE."""
+    phrase or one of the everyday words in romaji.SAID_ALONE."""
     text = str(text or "")
     found = _SCRIPT.findall(text)
     latin = _HONORIFIC.sub(" , ", _SCRIPT.sub(" , ", text))
@@ -147,7 +137,7 @@ def words_in(text):
     latin = re.sub(r"[A-Za-z']+", lambda match: " , " if match.group(0).lower() in skip else match.group(0), latin)
     for run in _KANA_RUN.findall(romaji.for_speech(latin)):
         words = run.split()
-        if len(words) > 1 or words[0] in SAID_ALONE:
+        if len(words) > 1 or words[0] in romaji.SAID_ALONE:
             found.append(" ".join(words))
     return found
 
