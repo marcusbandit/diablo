@@ -15,6 +15,7 @@ import { useNow } from "../../src/useNow";
 import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
 import { updates, useUpdate } from "../../src/useUpdate";
 import { showVoiceCues, useVoiceCues } from "../../src/useVoiceCues";
+import { versionName } from "../../src/version";
 
 // Only the browser's switch knows this one; without it the thumb is teal there.
 const WEB_THUMB = Platform.OS === "web" ? { activeThumbColor: color.text } : null;
@@ -108,7 +109,7 @@ function App() {
   return (
     <SettingsPage title={S.settings.app} label={S.settings.title} onBack={back}>
       <Group>
-        <Line label={S.settings.version} value={installed ? S.settings.build(installed.name, installed.code) : S.settings.web} />
+        <Line label={S.settings.version} value={installed ? S.settings.build(installed.name, installed.code) : versionName(null)} />
         {installed && u.release ? (
           <View style={{ paddingHorizontal: space(4), paddingVertical: space(3.5) }}>
             <UpdateOffer u={u} />
