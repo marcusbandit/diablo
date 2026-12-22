@@ -62,5 +62,3 @@ export type ScheduleList = {
 export type NewSchedule = { kind: "task" | "message"; text: string; due?: string; repeat?: string } & Partial<ScheduleOptions>;
 export type ScheduleChange = { text?: string; due?: string; repeat?: string } & Partial<ScheduleOptions>;
 export type ComingTimes = { recurrence: string; repeats: string; timezone: string; next: string[]; words: string };
-
-export type BrainModel = { id: string; name: string; levels: string[]; default_level: string | null };

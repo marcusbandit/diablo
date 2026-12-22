@@ -1,6 +1,7 @@
-import type { BrainModel, ScheduleList } from "@diablo/hub";
+import type { ModelInfo, ScheduleList } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
+import { LEVELS } from "../settings/words";
 
 const LOOK_AGAIN_MS = 15_000;
 
@@ -44,28 +45,33 @@ export function useSchedules(): { list: ScheduleList | null; error: string; relo
   return { list, error, reload };
 }
 
-const LEVELS = ["medium", "high", "xhigh"];
+const USUAL = ["medium", "high", "xhigh"];
 /** Until the hub can tell its own list. */
-const KNOWN: BrainModel[] = [
-  { id: "claude-opus-5-6", name: "Opus 5.6", levels: LEVELS, default_level: "medium" },
-  { id: "claude-fable-5-2", name: "Fable 5.2", levels: LEVELS, default_level: "medium" },
+const KNOWN: ModelInfo[] = [
+  { id: "claude-opus-5-6", name: "Opus 5.6", levels: USUAL, default_level: "medium", more: false },
+  { id: "claude-fable-5-2", name: "Fable 5.2", levels: USUAL, default_level: "medium", more: false },
 ];
 
-export function useModels(): BrainModel[] {
+/** What Claude Code offers now, without the older ones. */
+export function useModels(): ModelInfo[] {
   const { hub } = useHub();
   const [models, setModels] = useState(KNOWN);
   useEffect(() => {
-    hub.claudeModels().then((found) => found.length && setModels(found), () => {});
+    hub.brainModels("claude").then(
+      (found) => {
+        const now = found.filter((m) => !m.more);
+        if (now.length) setModels(now);
+      },
+      () => {},
+    );
   }, [hub]);
   return models;
 }
 
-export const LEVEL_WORDS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
-
 /** The levels to offer beside a model; every level any model takes while it follows the hub. */
-export function levelsOf(models: BrainModel[], model: string): string[] {
+export function levelsOf(models: ModelInfo[], model: string): string[] {
   const one = models.find((m) => m.id === model);
   if (one) return one.levels;
   const all = new Set(models.flatMap((m) => m.levels));
-  return Object.keys(LEVEL_WORDS).filter((level) => all.has(level));
+  return Object.keys(LEVELS).filter((level) => all.has(level));
 }

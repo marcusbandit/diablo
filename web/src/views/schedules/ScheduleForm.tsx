@@ -4,7 +4,8 @@ import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
-import { LEVEL_WORDS, levelsOf, useModels } from "./useSchedules";
+import { LEVELS } from "../settings/words";
+import { levelsOf, useModels } from "./useSchedules";
 import { CADENCES, changeOf, dueOf, newOf, nextOn, recast, repeatOf, timed, wallNow, WEEKDAYS, weekday, whenWords, type Cadence, type Draft, type Unit } from "./when";
 import { WORDS } from "./words";
 
@@ -219,10 +220,10 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
               <Field label={F.level}>
                 <Pick value={draft.effort} on={levels.length > 0 || draft.effort !== ""} onChange={(effort) => set({ effort })}>
                   <option value="">{F.level_same}</option>
-                  {draft.effort && !levels.includes(draft.effort) ? <option value={draft.effort}>{LEVEL_WORDS[draft.effort] ?? draft.effort}</option> : null}
+                  {draft.effort && !levels.includes(draft.effort) ? <option value={draft.effort}>{LEVELS[draft.effort] ?? draft.effort}</option> : null}
                   {levels.map((level) => (
                     <option key={level} value={level}>
-                      {LEVEL_WORDS[level] ?? level}
+                      {LEVELS[level] ?? level}
                     </option>
                   ))}
                 </Pick>

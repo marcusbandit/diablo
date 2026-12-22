@@ -1,4 +1,4 @@
-import type { BrainModel, ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
+import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { BrainPatch, ModelInfo } from "./settings";
 import type {
@@ -158,11 +158,6 @@ export class Hub {
 
   async scheduleRun(id: string): Promise<WholeRun> {
     return (await this.request<{ run: WholeRun }>("GET", `/v1/schedules/runs/${encodeURIComponent(id)}`)).run;
-  }
-
-  /** The models Claude Code offers and the reasoning levels each one takes. */
-  async claudeModels(): Promise<BrainModel[]> {
-    return (await this.request<{ models: BrainModel[] }>("GET", "/v1/brain/models/claude")).models ?? [];
   }
 
   async revokeDevice(id: number): Promise<void> {
