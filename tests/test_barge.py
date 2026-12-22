@@ -126,23 +126,46 @@ class TestEcho(unittest.TestCase):
                 cleaner, _, _ = self.run_echo(skew=0.0, seconds=9, rung=((80000, 1.0), (80000 + gap, 0.7)))
                 self.assertEqual(cleaner.offset, -700 + int(round(echo.LEAD_S * 16000)))
 
+    def test_a_place_near_where_it_should_be_goes_first_unless_another_is_far_higher(self):
+        chime, far = noise(4800), np.zeros(16000 * 5, dtype=np.float32)
+        far[16000:20800], far[48000:52800] = chime, 0.9 * chime
+        near = np.pad(chime, (4000, 16000 * 2 - 8800))
+        early, late = 16000 - 4000, 48000 - 4000
+        self.assertEqual(echo.lag(near, far, 24000)[0], early)
+        self.assertEqual(echo.lag(near, far, 24000, likely=[late + 700])[0], late)
+        self.assertEqual(echo.lag(near, far, 24000, likely=[late + 700, early - 700])[0], early)
+        self.assertEqual(echo.lag(near, far, 24000, likely=[30000])[0], early)
+        far[48000:52800] *= 0.4
+        self.assertEqual(echo.lag(near, far, 24000, likely=[late + 700])[0], early)
+
+    def test_looks_that_find_one_speaker_and_then_the_other_still_line_up(self):
+        for off, after in ((16000, echo.ALIGN_S), (1600, None)):
+            ways = iter([0, 224] * 100)
+            with self.subTest(off=off), mock.patch.object(echo, "lag", side_effect=lambda *_: (int(2 * echo.SEARCH_S * 16000) - off + next(ways), 90.0)):
+                self.assertEqual(self.looks_until_found(), after)
+
     def test_a_line_up_gone_astray_is_found_again(self):
         for off in (-40000, -16000, 30000):
             with self.subTest(off=off):
                 cleaner, _, _ = self.run_echo(skew=0.0, seconds=14, astray=(16000 * 6, off))
                 self.assertEqual(cleaner.offset, -700 + int(round(echo.LEAD_S * 16000)))
 
+    def looks_until_found(self):
+        """Seconds from the first look, one every 0.1 s, to the one that lines the two up."""
+        cleaner = echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False)
+        for at in range(0, 16000 * 8, 1600):
+            for stream in (cleaner.reference, cleaner.mic):
+                stream.feed(noise(1600, seed=at), (at + 1600) / 16000)
+            if at >= 16000 * 5:
+                cleaner.align()
+                if cleaner.offset is not None:
+                    return round(at / 16000 - 5, 3)
+        return None
+
     def test_a_place_far_from_where_it_should_be_is_believed_only_in_sound_that_is_all_new(self):
         for off, after in ((1600, 0.1), (16000, echo.ALIGN_S)):
             with self.subTest(off=off), mock.patch.object(echo, "lag", return_value=(int(2 * echo.SEARCH_S * 16000) - off, 90.0)):
-                cleaner, found = echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False), []
-                for at in range(0, 16000 * 8, 1600):
-                    for stream in (cleaner.reference, cleaner.mic):
-                        stream.feed(noise(1600, seed=at), (at + 1600) / 16000)
-                    if at >= 16000 * 5:
-                        cleaner.align()
-                        found.append(cleaner.offset is not None)
-                self.assertAlmostEqual(found.index(True) / 10, after, places=5)
+                self.assertEqual(self.looks_until_found(), after)
 
     def test_nothing_is_cleaned_while_inactive(self):
         cleaner = echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False)

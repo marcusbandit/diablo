@@ -405,13 +405,14 @@ class Echo:
             return False
         offset = start + shift - (end - span) + lead
         # A first line up, or one that moved, must be found twice in a row before it is used, RETRY_S apart so a third
-        # of what the second look hears is new, and all of it for one far from where it should be.
-        seen = self.seen
-        if seen is None or end < seen[1] or abs(offset - seen[0]) > MOVE:
+        # of what the second look hears is new, and all of it for one far from where it should be. That takes some looks
+        # in a row, which may each find another of the speakers.
+        seen, near_by = self.seen, _near(shift, likely, rate)
+        if seen is None or end < seen[1] or abs(offset - seen[0]) > (MOVE if near_by else LATER_S * rate):
             seen = offset, end
         self.seen = seen
         moved = not self._covers(offset)
-        if moved and end - seen[1] < (1 if _near(shift, likely, rate) else span):
+        if moved and end - seen[1] < (1 if near_by else span):
             self.checked_at = None
             return False
         self.checked_at = self.active_s
