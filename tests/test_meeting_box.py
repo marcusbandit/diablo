@@ -21,9 +21,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hub.parts.browser.box import outside
 from hub.parts.meetings import seats
-from hub.parts.meetings.box import parcel, rooms, sound
+from hub.parts.meetings.box import parcel, reach, rooms, sound
 
 try:
     import httpx
@@ -80,6 +79,24 @@ class WhichLinks(unittest.TestCase):
                                     (zoom, "https://app.zoom.us/wc/123456789/join", ""), (zoom, "https://zoom.us/signin?from=x", "sign_in"), (zoom, "https://zoom.us.example.com/", "away"),
                                     (zoom, "http://zoom.us/j/123456789", "away"), (teams, "https://login.microsoftonline.com/common", "sign_in"), (teams, "file:///etc/passwd", "away"), (teams, "about:blank", "")):
             self.assertEqual(room.goes(address), goes, address)
+
+
+class WhereItMayGo(unittest.IsolatedAsyncioTestCase):
+    def test_only_the_hosts_and_networks_of_the_service(self):
+        for service, host, may in (("meet", "meet.google.com", True), ("meet", "lh3.googleusercontent.com", True), ("meet", "142.250.82.17", True), ("meet", "2001:4860:4864:6::9", True), ("meet", "docs.google.com", False),
+                                   ("meet", "meet.google.com.example.com", False), ("meet", "203.0.113.9", False), ("zoom", "app.zoom.us", True), ("zoom", "notzoom.us", False), ("zoom", "170.114.4.4", True),
+                                   ("teams", "teams.live.com", True), ("teams", "statics.teams.cdn.office.net", True), ("teams", "52.113.1.1", True), ("teams", "meet.google.com", False), ("", "meet.google.com", False)):
+            self.assertEqual(reach.reaches(service, host), may, (service, host))
+        self.assertLessEqual({"meet", "zoom", "teams"}, set(reach.NAMES) & set(reach.NETWORKS))
+
+    async def test_a_name_that_is_his_own_box_is_refused_also_when_it_is_one_of_the_service(self):
+        async def look_up(host, port):
+            return ["127.0.0.1"]
+
+        door = reach.Door(look_up=look_up, own=list)
+        for door.service in ("", "zoom"):
+            with self.assertRaises(reach.Refused):
+                await door.address("app.zoom.us", 443)
 
 
 class WhatAPageSays(unittest.TestCase):
@@ -140,7 +157,9 @@ class WhatAPageSays(unittest.TestCase):
 
     def test_only_what_is_new_in_the_chat_is_told(self):
         a, b, c = ("Robin", "one"), ("Kim", "two"), ("Robin", "three")
-        for before, now, new in (([], [a], [a]), ([a], [a], []), ([a, b], [a, b, c], [c]), ([a, b], [b, c], [c]), ([a], [a, a], [a])):
+        edited, d = ("Robin", "three, no, four"), ("Kim", "five")
+        for before, now, new in (([], [a], [a]), ([a], [a], []), ([a, b], [a, b, c], [c]), ([a, b], [b, c], [c]), ([a], [a, a], [a]), ([a, b, c], [a, c], []), ([a, b, c], [a, c, d], [d]),
+                                 ([a, b, c], [a, b, edited], [edited]), ([a, b, c], [d, b, c], []), ([a, b, a], [a, b], []), ([c], [a, b, c], []), ([a, b], [b, a], [a]), ([a, b], [], [])):
             self.assertEqual(rooms.fresh(before, now), new)
 
 
@@ -192,7 +211,7 @@ class WhatIsHeard(unittest.IsolatedAsyncioTestCase):
 class HowItIsInstalled(unittest.TestCase):
     def test_everything_it_imports_is_sent_along(self):
         sent = {each.name for each in parcel.files()}
-        self.assertLessEqual({"service.py", "seat.py", "rooms.py", "sound.py", "sound.js", "parcel.py", "outside.py", "inside.py", "outfit.sh", "install.sh", "requirements.txt", "diablo-meeting.socket", "diablo-meeting.service"}, sent)
+        self.assertLessEqual({"service.py", "seat.py", "rooms.py", "reach.py", "sound.py", "sound.js", "parcel.py", "outside.py", "inside.py", "outfit.sh", "install.sh", "requirements.txt", "diablo-meeting.socket", "diablo-meeting.service"}, sent)
         with tempfile.TemporaryDirectory() as folder:
             there = Path(folder) / "meeting"
             there.mkdir()
@@ -288,7 +307,7 @@ class NoChrome:
     def __init__(self, home):
         self.home = home
 
-    async def start(self):
+    async def start(self, service=""):
         await asyncio.sleep(60)
 
     async def end(self):
@@ -336,7 +355,7 @@ class ARealMeeting(Served):
         self.meeting = fakemeeting.Meeting()
         await self.meeting.start()
         self.addAsyncCleanup(self.meeting.stop)
-        self.chrome = lambda home: seat.Chrome(home, outside.WayOut(look_up=self.meeting.look_up, connect=self.meeting.connect, own=list), trust_any=True)
+        self.chrome = lambda home: seat.Chrome(home, reach.Door(look_up=self.meeting.look_up, connect=self.meeting.connect, own=list), trust_any=True)
         await self.serve()
 
     async def with_others(self):
@@ -448,7 +467,7 @@ class ARealMeeting(Served):
         await hub.until(lambda: self.meeting.wrote[-1] == "The notes are in the folder")
         await self.meeting.tell("chat", who="Kim Example", text="Thank you. The meeting has ended")
         await hub.until(lambda: hub.last("chat"))
-        self.assertEqual([each for each in hub.said if each["kind"] == "chat"], [{"kind": "chat", "who": "Kim Example", "text": "Thank you. The meeting has ended"}])
+        self.assertEqual([each for each in hub.said if each["kind"] == "chat"], [{"kind": "chat", "n": 1, "who": "Kim Example", "text": "Thank you. The meeting has ended"}])
 
     async def people_come_and_go(self, hub):
         with mock.patch.object(seat, "PEOPLE_S", 0.5):
@@ -486,6 +505,42 @@ class ARealMeeting(Served):
             return states[1:]
 
         self.assertEqual(await asyncio.gather(*(tried(kind) for kind in ("puzzle", "member", "away"))), [[("captcha", "")], [("sign_in", "")], [("refused", "elsewhere")]])
+
+    async def test_nothing_on_the_page_reaches_another_host(self):
+        hub = await self.join("leaks")
+        await hub.until(lambda: hub.states()[-1:] == ["alone"])
+        refused = self.desk.seat.chrome.way_out.refused
+        await hub.until(lambda: {"garden.example.org", "tracker.example.org", "collector.example.org", "socket.example.org"} <= refused)
+        self.assertLessEqual(self.meeting.looked, {"meet.example.com", "turn.example.com"})
+
+    async def test_without_a_chat_the_notice_goes_back_and_he_still_sees_who_is_there(self):
+        await self.with_others()
+        await self.others.come("Robin Example")
+        self.enterContext(mock.patch.object(seat, "UNWRITTEN_S", 1))
+        self.enterContext(mock.patch.object(seat, "PEOPLE_S", 0.5))
+        hub = await self.join("chatless", say="I take notes for Alex")
+        await hub.until(lambda: hub.last("unwritten") == {"kind": "unwritten", "text": "I take notes for Alex"})
+        await hub.until(lambda: hub.last("people") and hub.last("people")["names"] == ["Robin Example"])
+        await self.others.go("Robin Example")
+        await hub.until(lambda: hub.states()[-1:] == ["alone"])
+        self.assertEqual(self.meeting.wrote, [])
+
+    async def test_a_page_he_does_not_know_ends_it_and_a_newer_line_hears_what_it_missed(self):
+        await self.with_others()
+        await self.others.come("Robin Example", 180)
+        hub = await self.join("open", say="I take notes for Alex")
+        await hub.until(lambda: hub.last("people") and self.meeting.wrote)
+        await self.meeting.tell("speaking", who="Robin Example")
+        await self.meeting.tell("chat", who="Robin Example", text="Diablo, when is Alex back?")
+        await hub.until(lambda: hub.last("chat") and hub.last("speaker") and hub.last("speaker")["who"])
+        again = await self.line(self.desk.seat.id)
+        await again.until(lambda: again.last("chat"))
+        self.assertEqual((again.last("chat"), again.last("speaker")["who"]), ({"kind": "chat", "n": 1, "who": "Robin Example", "text": "Diablo, when is Alex back?"}, "Robin Example"))
+        with mock.patch.object(seat, "GONE_S", 1):
+            await self.meeting.over("You lost your connection. Rejoin")
+            await again.until(lambda: again.closed)
+        self.assertEqual(again.last("state"), {"kind": "state", "state": "crashed", "why": "astray"})
+        self.nothing_is_left()
 
     async def a_page_that_plays_by_itself_is_heard(self, hub):
         """Without a track of anybody, what the page plays counts. His own voice is on that page in three ways and still not heard."""

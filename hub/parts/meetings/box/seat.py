@@ -2,7 +2,7 @@
 
 The sandbox has no network but its own loopback, and WebRTC looks for no way out at all until it may start from there (FLAGS). Its way is
 still only TCP through the proxy. It is never the browser he is signed in with. The profile is made for this meeting and deleted after it.
-The page may only stay with the service of the link, and what waits for a person, such as a waiting room, a sign-in or a captcha, is told
+The page may only stay with the service of the link and only reach its hosts (reach.py), and what waits for a person, such as a waiting room, a sign-in or a captcha, is told
 and never got around.
 """
 
@@ -23,13 +23,9 @@ from urllib.parse import urlsplit
 from playwright.async_api import Error, TimeoutError as Slow, async_playwright
 
 from .parcel import HERE, shared
+from .reach import Door
 from .rooms import fresh, words
 from .sound import Ears, Mouth
-
-try:
-    from .outside import WayOut
-except ImportError:
-    from ...browser.box.outside import WayOut
 
 log = logging.getLogger("diablo.meeting")
 
@@ -44,6 +40,7 @@ OPEN_S, WAITING_S, LINE_S = 90, 1800, 20
 START_S, LOOK_S, PRESS_S, LAST_S, END_S = 30, 10, 4, 6, 5
 SOON_S, TICK_S, AGAIN_S, PEOPLE_S = 0.25, 1, 8, 15
 LEFT_S = 0.1
+UNWRITTEN_S, GONE_S = 20, 60
 LIGHT = 8
 """A look at the page is followed by a rest of so many times its length, SOON_S to TICK_S long: often enough to know who speaks, and light on a heavy page."""
 TRIES = 3
@@ -80,10 +77,12 @@ class Chrome:
     """The browser of one meeting, from its empty profile to the last file of it."""
 
     def __init__(self, home, way_out=None, trust_any=False):
-        self.home, self.way_out, self.trust_any = Path(home), way_out or WayOut(), trust_any
+        self.home, self.way_out, self.trust_any = Path(home), way_out or Door(), trust_any
         self.driver = self.context = self.folder = None
 
-    async def start(self):
+    async def start(self, service=""):
+        """Opens it for one service, or for none to see that it runs."""
+        self.way_out.service = service
         found = program()
         if not found:
             raise Trouble("no_program")
@@ -129,7 +128,8 @@ class Seat:
         self.names, self.who = None, ""
         self.page, self.main = None, ""
         self.mouth, self.ears = Mouth(), None
-        self.outbox, self.lines, self.wrote = [say] if say else [], [], []
+        self.outbox, self.lines, self.wrote, self.count = [say] if say else [], [], [], 0
+        self.since = self.astray = None
         self.tell, self.lost = None, clock()
         self.leaving, self.blocked, self.broken = asyncio.Event(), "", False
         self.been, self.pressed, self.tries, self.people_at = 0.0, {}, {}, float("-inf")
@@ -157,7 +157,12 @@ class Seat:
         found = [{"kind": "state", "state": self.state, "why": self.why}]
         if self.names is not None:
             found.append({"kind": "people", "names": self.names})
-        return [*found, *({"kind": "chat", "who": who, "text": text} for who, text in self.lines)] if self.been else found
+        if self.been:
+            found.append(self.speaks())
+        return [*found, *self.lines]
+
+    def speaks(self):
+        return {"kind": "speaker", "who": "" if self.himself(self.who) else self.who}
 
     def told(self, what):
         if self.tell:
@@ -247,7 +252,7 @@ class Seat:
             await asyncio.gather(*works, return_exceptions=True)
 
     async def open(self):
-        context = await self.chrome.start()
+        context = await self.chrome.start(self.room.id)
         context.on("close", lambda *_: self.breaks())
         door, helper = f"door{uuid.uuid4().hex}", f"/{uuid.uuid4().hex}.js" if self.room.withholds else ""
         await context.expose_binding(door, self.called)
@@ -346,6 +351,8 @@ class Seat:
             raise Over("crashed", "slow")
         if self.state == "waiting" and now - since > WAITING_S:
             raise Over("refused", "nobody")
+        if self.astray is not None and now - self.astray > GONE_S:
+            raise Over("crashed", "astray")
 
     async def sit(self):
         since, tree = self.clock(), []
@@ -365,6 +372,7 @@ class Seat:
             state = self.room.state(tree, bool(self.been))
             if state in FINAL:
                 raise Over(state)
+            self.astray = None if state or not self.been else self.clock() if self.astray is None else self.astray
             if state == "waiting" and self.state != "waiting":
                 since = self.clock()
                 self.turn("waiting")
@@ -401,18 +409,28 @@ class Seat:
         who = self.room.speaker(tree)
         if who != self.who:
             self.who = who
-            self.told({"kind": "speaker", "who": "" if self.himself(who) else who})
+            self.told(self.speaks())
         people, chat = self.room.people(tree), self.room.chat(tree)
         if people is not None:
             self.met(people)
         if chat is not None:
             self.read(chat)
-        field = find(tree, "chat_field")
-        if self.outbox and field:
-            await self.send(tree, field)
+        field, stuck = find(tree, "chat_field"), self.unwritten()
+        if self.outbox and field and await self.send(field):
             return True
-        want = "people_open" if people is None and now - self.people_at > PEOPLE_S and not self.outbox else "chat_open" if chat is None else ""
+        want = "people_open" if people is None and now - self.people_at > PEOPLE_S and (stuck or not self.outbox) else "chat_open" if chat is None else ""
         return bool(want) and await self.unfold(tree, want)
+
+    def unwritten(self):
+        """Whether the chat takes nothing. What waited UNWRITTEN_S for it goes back to the hub, which has it said out loud."""
+        now = self.clock()
+        self.since = None if not self.outbox else now if self.since is None else self.since
+        if self.since is None or now - self.since < UNWRITTEN_S:
+            return False
+        for text in self.outbox:
+            self.told({"kind": "unwritten", "text": text})
+        self.outbox, self.since = [], None
+        return True
 
     async def unfold(self, tree, key):
         """Opens the list of people or the chat. One that does not come after a few tries is left alone."""
@@ -441,18 +459,22 @@ class Seat:
         new, self.wrote = fresh(self.wrote, chat), chat
         for who, text in new:
             if not self.himself(who):
-                self.lines = [*self.lines, (who, text)][-KEPT:]
-                self.told({"kind": "chat", "who": who, "text": text})
+                self.count += 1
+                line = {"kind": "chat", "n": self.count, "who": who, "text": text}
+                self.lines = [*self.lines, line][-KEPT:]
+                self.told(line)
 
-    async def send(self, tree, field):
-        """Writes the next line in the chat."""
-        text = self.outbox.pop(0)
-        if not await self.press("chat_field", field["ref"], text):
-            return
+    async def send(self, field):
+        """Writes the next line in the chat. False when the field takes none."""
+        if not await self.press("chat_field", field["ref"], self.outbox[0]):
+            return False
+        self.outbox.pop(0)
+        self.since = None
         with contextlib.suppress(Error):
             node = self.room.find(await self.look(), "chat_send")
             if not (node and await self.press("chat_send", node["ref"])):
                 await self.page.keyboard.press("Enter")
+        return True
 
     async def last_lines(self):
         """Writes what still waits for the chat before he goes, such as why he does."""
@@ -461,7 +483,7 @@ class Seat:
             tree = await self.look()
             field = self.room.find(tree, "chat_field")
             if field:
-                await self.send(tree, field)
+                await self.send(field)
             else:
                 await self.unfold(tree, "chat_open")
                 await asyncio.sleep(SOON_S)

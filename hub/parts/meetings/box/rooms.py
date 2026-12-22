@@ -9,6 +9,7 @@ Nothing here gets around a waiting room, a sign-in or a captcha: they are only t
 
 import os
 import re
+from difflib import SequenceMatcher
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -307,8 +308,10 @@ def room_for(link):
 
 
 def fresh(before, now):
-    """What came in the chat since it was last read. A page may show only the end of it."""
-    for size in range(min(len(before), len(now)), 0, -1):
-        if before[-size:] == now[:size]:
-            return now[size:]
-    return now
+    """What came in the chat since it was last read. A page may show only the end of it, and lines in it may be deleted or edited, so only what
+    stands after the last line that was known is new."""
+    whole = next((size for size in range(min(len(before), len(now)), 0, -1) if before[-size:] == now[:size]), 0)
+    same = [each for each in SequenceMatcher(None, before, now, autojunk=False).get_matching_blocks() if each.size]
+    if sum(each.size for each in same) > whole:
+        return now[same[-1].b + same[-1].size:]
+    return now[whole:]

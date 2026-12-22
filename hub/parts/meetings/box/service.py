@@ -13,7 +13,7 @@ Requests, JSON in and out. A refusal is 409 {"problem": code}.
     POST /stop     leaves the meeting that is on and answers {"stopped": true} once the browser is gone
 
 The line is a web socket, /line?seat=<seat>, with the same header. A wrong key or seat closes it before it opens. One line at a time: a
-newer one takes the place of the older, which closes with 4000. It opens with the state and, once he was in, the people and the chat so far.
+newer one takes the place of the older, which closes with 4000. It opens with the state and, once he was in, the people, who speaks and the chat so far.
 After a final state it closes with 1000, and a line that comes only then still hears that state. Without a line for 20 s, also right after
 /join, the seat leaves the meeting.
 
@@ -34,10 +34,11 @@ Text messages are JSON, by their `kind`.
                       captcha     final. It wants to see a person
                       removed     final. They removed him
                       ended       final. why: "" the meeting is over, he (asked to leave), line (the hub was gone)
-                      crashed     final. why: stopped, slow, away, no_start, no_program, no_sandbox
+                      crashed     final. why: stopped, slow, away, astray (once in, the page showed nothing he knows), no_start, no_program, no_sandbox
                   {"kind": "people", "names": [...]}      the others, whenever that changed. It is read every 15 s or so
                   {"kind": "speaker", "who": name}        who speaks as far as the page shows it, empty when nobody does
-                  {"kind": "chat", "who", "text"}         a line somebody else wrote
+                  {"kind": "chat", "n", "who", "text"}    a line somebody else wrote. `n` counts up, so a hub that comes back knows which it had
+                  {"kind": "unwritten", "text"}           what the hub wanted in the chat and the page takes none of, after 20 s
                   {"kind": "left", "ms": n}               how much of what the hub sent is not played yet, every 100 ms while there is some, and 0 at its end
     to here       {"kind": "chat", "text"}                writes in the chat
                   {"kind": "hush"}                        drops what is not played yet

@@ -45,6 +45,10 @@ class Line:
         """Who speaks right now, by the name the line shows, or nothing when it cannot tell."""
         return ""
 
+    def just_told(self):
+        """Whether everybody on it was told lately that notes are taken, so a refusal now is an answer to that."""
+        return False
+
     async def press(self, keys):
         """Presses keys of a phone, 0 to 9, * and #. False on a line that has none."""
         return False

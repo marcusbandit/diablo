@@ -18,6 +18,7 @@ log = logging.getLogger("diablo.meetings")
 STAGE = ".cache/diablo-meeting"
 START_S = 60
 FIRST_S, EVERY_S = 90, 600
+SOON_S, SETTLE_S = 900, 600
 STEPS = ("install", "try")
 
 _lock = threading.Lock()
@@ -41,7 +42,11 @@ def step(name="", problem=""):
 
 
 def begin():
-    """Starts setting it up in the background, beside the browser. Raises Problem when that is under way already."""
+    """Starts setting it up in the background, beside the browser. Raises Problem when that is under way already, or while he sits in a meeting, which it would end."""
+    from . import sitting
+
+    if sitting.there():
+        raise Problem("sitting")
     if not _lock.acquire(blocking=False):
         raise Problem("busy")
     step("install")
@@ -79,10 +84,10 @@ def outdated():
 
 
 def renew():
-    """Sends the service again when the hub has a newer one, unless he sits in a meeting. A box that is off gets it once it is back."""
+    """Sends the service again when the hub has a newer one, unless he sits in a meeting or one begins soon. A box that is off gets it once it is back."""
     from . import sitting
 
-    if not outdated() or sitting.unfinished() or not _lock.acquire(blocking=False):
+    if not outdated() or sitting.there() or sitting.begins_within(SOON_S) or not _lock.acquire(blocking=False):
         return
     try:
         install(seats.box())
@@ -92,6 +97,12 @@ def renew():
     finally:
         _lock.release()
         step()
+
+
+def settled():
+    """Waits until nothing is being set up, so that no meeting is joined through a service that is about to stop."""
+    if _lock.acquire(timeout=SETTLE_S):
+        _lock.release()
 
 
 async def keep():

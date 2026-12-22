@@ -28,7 +28,7 @@ PART = Part(
     packs=(
         Pack(
             name="meetings",
-            what="sitting in an online meeting for him",
+            what="online meetings",
             when="he wants you to join an online meeting, a video call or a link to one, or to take notes there, or asks what was said in one you were in",
             tools=("meeting_join", "meeting_follow", "calendar_find"),
             text=".charter:pack",

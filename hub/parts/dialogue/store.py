@@ -44,6 +44,8 @@ CREATE INDEX IF NOT EXISTS dialogue_lines_of ON dialogue_lines (dialogue, id);
 OPEN, OVER = "open", "over"
 TRIES = (1, 5, 15)
 THEY, HE, OWNER, NOTE = "they", "he", "owner", "note"
+_unkept = set()
+"""The ones whose words are to go and may still stand in a database that was busy: nobody reads them any more."""
 FIELDS = "id, kind, title, about, language, state, created, began, ended, why, result, kept"
 
 
@@ -101,16 +103,25 @@ def add(dialogue, who, text, name="", at=None):
     return line
 
 
+def hide(dialogue):
+    """From now on nobody reads the words of this one, whatever the database still holds."""
+    _unkept.add(dialogue)
+
+
 def lines(dialogue, after=0):
+    if dialogue in _unkept:
+        return []
     with db.read() as conn:
         return [dict(row) for row in conn.execute("SELECT id, at, who, name, text FROM dialogue_lines WHERE dialogue = ? AND id > ? ORDER BY id", (dialogue, after))]
 
 
 def forget(dialogue):
     """Takes the words of one away for good. What came of it stays."""
+    hide(dialogue)
     with db.write() as conn:
         conn.execute("DELETE FROM dialogue_lines WHERE dialogue = ?", (dialogue,))
         conn.execute("UPDATE dialogues SET kept = 0 WHERE id = ?", (dialogue,))
+    _unkept.discard(dialogue)
 
 
 def get(dialogue):
@@ -120,7 +131,7 @@ def get(dialogue):
 
 
 def shaped(row):
-    return {**dict(row), "kept": bool(row["kept"])}
+    return {**dict(row), "kept": bool(row["kept"]) and row["id"] not in _unkept}
 
 
 def listed(kind="", limit=30):
@@ -147,7 +158,9 @@ def keep_days():
 
 
 def tidy(now=None):
-    """Takes the words away that are older than he wants them kept."""
+    """Takes the words away that are older than he wants them kept, and those that should be gone already."""
+    for each in list(_unkept):
+        forget(each)
     before = (time.time() if now is None else now) - keep_days() * 86400
     with db.read() as conn:
         old = [row["id"] for row in conn.execute("SELECT id FROM dialogues WHERE kept = 1 AND state = ? AND created < ?", (OVER, before))]
