@@ -500,6 +500,7 @@ def apply_brain(args):
             changed.append(f"brain {lower}")
         elif lower in RETIRED_BACKENDS:
             changed.append(f"brain {lower} is retired, nothing changed")
+            break
         elif lower in EFFORTS:
             settings.set_setting("brain.claude.effort", lower)
             changed.append(f"effort {lower}")
@@ -518,9 +519,8 @@ async def _on_brain(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
     args = context.args or []
-    if args:
-        apply_brain(args)
-    await update.effective_message.reply_text(brains.describe())
+    retired = [line for line in apply_brain(args) if "retired" in line] if args else []
+    await update.effective_message.reply_text("\n".join([*retired, brains.describe()]))
 
 
 async def _on_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

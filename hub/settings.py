@@ -212,6 +212,14 @@ DEFAULTS = {
 }
 
 
+BRAIN_BACKENDS = ("claude", "api")
+
+
+def brain_backend():
+    chosen = str(get("brain.backend") or "claude").strip().lower()
+    return chosen if chosen in BRAIN_BACKENDS else "claude"
+
+
 def get(key):
     value = db.get_setting(key)
     if value is None or value == "":

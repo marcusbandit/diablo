@@ -22,7 +22,7 @@ from . import boot, diagram, followup, intro, learn, showcase, skillbook
 
 logger = logging.getLogger(__name__)
 
-BACKENDS = ("claude", "api")
+BACKENDS = settings.BRAIN_BACKENDS
 MAIN = "main"
 IDLE_SECONDS = 900
 TURN_SECONDS = 900
@@ -143,8 +143,7 @@ def ensure_skills():
 
 
 def backend():
-    chosen = str(settings.get("brain.backend") or "claude").strip().lower()
-    return chosen if chosen in BACKENDS else "claude"
+    return settings.brain_backend()
 
 
 def model_for(name):

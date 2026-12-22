@@ -122,7 +122,7 @@ The services that speak as him carry the persona in their system prompts, follow
 - pool/panel.py (diablo-fast.service): the fast tongue, one locked session, spoken replies.
 - pool/pool.py (diablo-pool.service): the coordinator Raphael and the worker demons.
 
-The hub agent carries its persona inline. When a prompt tells you that you are one of these, follow PERSONA.md as your standing instructions. When you are an ordinary coding agent, ignore it and work on the code.
+The hub agent carries its persona inline. When a prompt tells you that you are the hub agent, follow PERSONA.md as your standing instructions. When you are an ordinary coding agent, ignore it and work on the code.
 
 ## Shipping the hub
 

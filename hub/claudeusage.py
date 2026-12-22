@@ -37,7 +37,7 @@ _running = {"thread": None, "tried": 0.0}
 
 def enabled():
     off = str(os.environ.get("DIABLO_CLAUDE_USAGE") or "").strip().lower() in ("off", "0", "false", "no")
-    return not off and not standby.is_standby() and str(settings.get("brain.backend") or "claude") == "claude"
+    return not off and not standby.is_standby() and settings.brain_backend() == "claude"
 
 
 def executable():

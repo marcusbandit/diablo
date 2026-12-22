@@ -191,6 +191,12 @@ class TestBrainCommand(BotCase):
     def test_a_stored_opencode_brain_runs_on_claude(self):
         settings.set_setting("brain.backend", "opencode")
         self.assertEqual(bot.brains.backend(), "claude")
+        self.assertEqual(settings.brain_backend(), "claude")
+
+    def test_a_model_after_a_retired_backend_is_not_applied(self):
+        bot.apply_brain(["claude", "opus"])
+        bot.apply_brain(["opencode", "fireworks-ai/glm"])
+        self.assertEqual(settings.get("brain.claude.model"), "claude-opus-5-6")
 
 
 def _context():
