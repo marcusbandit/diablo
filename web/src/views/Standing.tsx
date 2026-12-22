@@ -9,15 +9,20 @@ import { Icon } from "../ui/Icon";
 
 const W = WORDS.standing;
 
-export function ApprovalTabs({ always }: { always: boolean }) {
+const TABS = [
+  { id: "waiting", words: W.tab_waiting, to: routeHash({ view: "approvals" }) },
+  { id: "always", words: W.tab_always, to: routeHash({ view: "approvals", always: true }) },
+  { id: "tools", words: W.tab_tools, to: routeHash({ view: "approvals", tools: true }) },
+] as const;
+
+export function ApprovalTabs({ on }: { on: (typeof TABS)[number]["id"] }) {
   return (
     <nav className="pill-tabs approval-tabs">
-      <a className={`pill-tab ${always ? "" : "on"}`} href={routeHash({ view: "approvals" })} aria-current={always ? undefined : "page"}>
-        {W.tab_waiting}
-      </a>
-      <a className={`pill-tab ${always ? "on" : ""}`} href={routeHash({ view: "approvals", always: true })} aria-current={always ? "page" : undefined}>
-        {W.tab_always}
-      </a>
+      {TABS.map((tab) => (
+        <a key={tab.id} className={`pill-tab ${tab.id === on ? "on" : ""}`} href={tab.to} aria-current={tab.id === on ? "page" : undefined}>
+          {tab.words}
+        </a>
+      ))}
     </nav>
   );
 }
@@ -70,7 +75,7 @@ export function Standing() {
       <header className="pagehead">
         <h1>Approvals and asks</h1>
       </header>
-      <ApprovalTabs always />
+      <ApprovalTabs on="always" />
       {rules === null ? (
         failed ? (
           <div className="empty-card">

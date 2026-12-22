@@ -37,6 +37,8 @@ import type {
   PartsShown,
   Pending,
   QueuedLine,
+  Permission,
+  PermissionPart,
   Section,
   StandingRule,
   Task,
@@ -390,6 +392,14 @@ export class Hub {
   /** Forgetting keeps the fact with why, so restore brings it back. */
   async changeFact(id: number, change: "forget" | "restore" | "confirm", reason?: string): Promise<MemoryFact> {
     return (await this.request<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/${change}`, reason ? { reason } : {})).fact;
+  }
+
+  async permissions(): Promise<PermissionPart[]> {
+    return (await this.request<{ parts: PermissionPart[] }>("GET", "/v1/permissions")).parts ?? [];
+  }
+
+  async permit(tool: string, gate: Permission): Promise<PermissionPart[]> {
+    return (await this.request<{ parts: PermissionPart[] }>("PUT", `/v1/permissions/${encodeURIComponent(tool)}`, { gate })).parts ?? [];
   }
 
   async standingRules(): Promise<StandingRule[]> {

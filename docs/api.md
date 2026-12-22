@@ -740,6 +740,10 @@ to date, so a client that fetches the message later sees the current state.
   `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
   newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
   change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
+- `GET /v1/permissions` lists what each tool that does something may do: `{"parts": [{"id", "title", "tools": [{"name", "title", "gate",
+  "ways"}]}]}`, `gate` one of `allow`, `ask` and `never` and `ways` the ones it can have (hub/permissions.py). A tool that speaks for him, pays,
+  publishes or signs in has no `allow`, and one only the API brain has is not listed. `PUT /v1/permissions/{tool} {"gate"}` changes one and answers the new list. Only a device he
+  approved may; the hub's token gets 403. The event `{"kind": "permissions"}` says one changed.
 - `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
   session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
