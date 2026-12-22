@@ -38,4 +38,5 @@ PART = Part(
     ),
     used=trained,
     settings=SETTINGS,
+    keys=("workout",),
 )

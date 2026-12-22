@@ -151,3 +151,10 @@
 .nod-composer .send.stop .icon path {
   fill: currentColor;
 }
+
+.msgsteps li.note,
+.worksteps li.note {
+  list-style: none;
+  color: var(--nod-ink);
+  overflow-wrap: anywhere;
+}

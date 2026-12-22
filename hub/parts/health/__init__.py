@@ -15,4 +15,5 @@ PART = Part(
     panels=(Panel("meals", "health", order=10),),
     settings=SETTINGS,
     doc="docs/health.md",
+    keys=("health",),
 )
