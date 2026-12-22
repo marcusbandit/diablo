@@ -124,9 +124,20 @@ TILLS = {
     "fern.example.org/plan": SUM + "<p>Your subscription renews every month</p><form method=post action=/done><button>Buy now</button></form>",
     "till.quickpay.net/": "<h1>Fern shop</h1><p>To pay {total} DKK</p><form method=post action=/paid>" + CARD + "<button>Pay</button></form>",
     "till.quickpay.net/dear": "<h1>Fern shop</h1><p>To pay 999 DKK</p><form method=post action=/paid>" + CARD + "<button>Pay</button></form>",
+    "fern.example.org/upsell": SUM + "<form method=post action=/done><button>Buy now</button></form><h2>You may also like</h2><form method=post action=/extra><button>Buy now</button></form>",
+    "fern.example.org/twice": SUM + "<form method=post action=/done><button>Buy now</button><button>Buy now</button></form>",
+    "fern.example.org/declines": SUM + "<form method=post action=/declined>" + CARD + "<button>Pay {total} kr</button></form>",
+    "fern.example.org/declined-page": SUM + "<p>Your card was declined</p><form method=post action=/declined>" + CARD + "<button>Pay {total} kr</button></form>",
+    "fern.example.org/steps": SUM + "<form method=post action=/to-step-two><button>Complete order</button></form>",
+    "fern.example.org/step-two": "<ol><li>Order</li><li>Payment</li><li>Order complete</li></ol><p>We send the order confirmation to you@example.com</p><p>Payment accepted: Visa, Mastercard</p>" + SUM + "<button>Pay by bank</button>",
+    "fern.example.org/cart": """<div class=cart-item><b>Fern</b> <input name=quantity type=number value=3> <span>$12<sup>50</sup></span> <s>$20.00</s></div><div class=cart-item>Pot was $40.00 $30.00</div>
+<div style="opacity:0"><p>Ghost $99.00</p></div><p>Total <b>$67.50</b></p><p>Ship to</p><p>Alex Example</p><p>Example Street 12, 1234 Sometown</p>
+<section><h2>Customers also bought</h2><div><h3>Cactus</h3><p>Cactus $900.00</p></div></section><form action=/done method=post><button>Place order</button></form>""",
+    "fern.example.org/split": "<p>Total <span>$12</span><span>99</span></p><form action=/done method=post><button>Place order</button></form>",
     "fern.example.org/thanks": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p>",
 }
 GOES = {"fern.example.org/done": "http://fern.example.org/thanks", "fern.example.org/to-the-till": "http://till.quickpay.net/", "fern.example.org/to-the-dear-till": "http://till.quickpay.net/dear",
+        "fern.example.org/declined": "http://fern.example.org/declined-page?try=1", "fern.example.org/to-step-two": "http://fern.example.org/step-two",
         "till.quickpay.net/paid": "http://fern.example.org/thanks"}
 
 

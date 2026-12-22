@@ -1,7 +1,7 @@
 """What the last page before paying says, made into numbers: the total, its currency, the things in the cart and what else he has to know.
 
-Nothing here guesses. A page with two totals, a total in a currency that cannot be told or a pay button with another amount is refused,
-and he buys there himself.
+Nothing here guesses. A page with two totals, a total in a currency that cannot be told, a number that can be read in two ways or a pay
+button with another amount is refused, and he buys there himself.
 """
 
 import hashlib
@@ -11,28 +11,58 @@ from urllib.parse import urlsplit
 
 ITEMS = 30
 CUT = 120
+NAME = 80
+NOTE = 200
 SIGNS = {"kr": "", "kr.": "", ",-": "", "dkk": "DKK", "sek": "SEK", "nok": "NOK", "eur": "EUR", "€": "EUR", "usd": "USD", "us$": "USD", "$": "$", "gbp": "GBP", "£": "GBP", "chf": "CHF", "pln": "PLN", "zł": "PLN"}
-BEFORE = r"dkk|sek|nok|eur|usd|gbp|chf|pln|us\$|kr\.?|€|\$|£"
-AFTER = r"dkk|sek|nok|eur|usd|gbp|chf|pln|kr\b\.?|€|\$|£|zł|,-"
-NUMBER = r"\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+(?:[.,]\d{2})?(?!\d)|\d+(?:[.,]\d{2})?(?!\d)"
-MONEY = re.compile(rf"(?P<less>[-−–]\s?)?(?:(?<![a-z])(?P<before>{BEFORE})\s?)?(?P<less2>[-−–]\s?)?(?<![\d.,])(?P<number>{NUMBER})(?:\s?(?P<after>{AFTER}))?", re.I)
-WITH_TAX = re.compile(r"\(?\b(incl|inkl|including|includes|inclusive|inklusive)\b\.?( of)?\s*(\d+\s?%\s*)?(all |dansk )?(vat|moms|tax(es)?|gst)\b\)?", re.I)
-TOTAL = re.compile(r"\b(grand|order|cart)?[ -]?total(en|t|beløb|pris)?\b|\bi alt\b|\b(til|at) betal(e|ing)\b|\b(amount|total) (due|to pay)\b|\bto pay\b|\bsamlet( pris| beløb| total)?\b|\bdue (today|now)\b", re.I)
-PART = re.compile(r"\bsub[ -]?total|\bdelsum\b|\b(items?|varer|products?|merchandise|goods) (i alt|total)|\btotal (for|of) (items|products|varer)|\b(before|excl|ekskl|excluding|without|uden|før)\b", re.I)
-TAX = re.compile(r"\b(vat|moms|tax(es)?|gst)\b", re.I)
-LESS = re.compile(r"\b(discount|savings?|saved?|you save|rabat|spar(er|et)?|besparelse|coupon|voucher|gift ?card|gavekort|kupon|points?|bonus)\b", re.I)
-SENDS = re.compile(r"\b(shipping|delivery|postage|freight|handling|fragt|levering|forsendelse|porto|ekspedition|gebyr|fee|service)\b", re.I)
-LATER = re.compile(r"\b(per|pr\.?|a|each|every|om) (month|year|week|måned|md|år|uge)\b|/ ?(mo|month|md|måned|year|yr|år|week|uge)\b|\b(monthly|yearly|annually|weekly|månedlig\w*|årlig\w*)\b", re.I)
-BINDS = re.compile(r"\b(subscri\w+|abonnement\w*|abonnér|auto-?renew\w*|renews?|fornyes|recurring|free trial|gratis prøve\w*|binding\w*)\b", re.I)
-OTHER = re.compile(r"\b(also like|recommend\w*|anbefal\w*|others bought|andre købte|free (shipping|delivery) (over|from)|fri fragt (over|ved|fra)|spend|before|før|was|normalpris|vejl)\b", re.I)
-COMES = re.compile(r"\b(arriv\w+|deliver(y|ed|s)?|get it|ships?|levering|leveres|afsendes|sendes|forventet)\b", re.I)
-WHEN = re.compile(r"\b(\d{1,2}\.? ?(-|to|til) ?\d{1,2}\.?|\d+|today|tomorrow|i dag|i morgen|mon|tue|wed|thu|fri|sat|sun|man|tir|ons|tor|fre|lør|søn)\w*\b", re.I)
-MANY = re.compile(r"(?<![\w.,])(\d{1,3}) ?(?:x|×|stk\b\.?|pcs\b)(?!\w)|(?<!\w)(?:x|×) ?(\d{1,3})(?![\w.,])|\b(?:qty|quantity|antal)\b\W{0,3}(\d{1,3})\b", re.I)
-THANKS = re.compile(r"\bthank(s| you)( very much| so much)?,?( \w+,?)? for (your|the|placing (your|an)) (order|purchase|payment)\b|\btak for (din|dit|jeres) (ordre|køb|bestilling|handel|betaling)|\b(your )?order (has been|is|was)? ?(confirmed|placed|received|complete)\b|"
-                    r"\b(din|vi har modtaget din) (ordre|bestilling)( er)? (bekræftet|modtaget|gennemført|afgivet)\b|\bordrebekræftelse\b|\border confirmation\b|\bpayment (successful|received|complete|accepted)\b|\bbetaling(en)?( er)? (gennemført|modtaget|godkendt)\b|"
+CODES = r"(?-i:DKK|SEK|NOK|EUR|USD|GBP|CHF|PLN)"
+BEFORE = rf"{CODES}|us\$|kr\.?|€|\$|£"
+AFTER = rf"{CODES}|kr\b\.?|€|\$|£|zł|,-"
+BETWEEN = r".,'\u2019 \u00a0\u202f"
+NUMBER = rf"\d{{1,3}}(?:[{BETWEEN}]\d{{3}})+(?:[.,]\d{{2}})?(?!\d)|\d+(?:[.,]\d{{2}})?(?!\d)"
+LESS_SIGN = r"[-\u2212\u2013]\s?"
+MONEY = re.compile(rf"(?P<less>{LESS_SIGN})?(?:(?<![a-z])(?P<before>{BEFORE})\s?)?(?P<less2>{LESS_SIGN})?(?<![\d.,'\u2019\u00a6])(?P<number>{NUMBER})(?(before)|(?:\s?(?P<after>{AFTER}))?)", re.I)
+RUNS_ON = re.compile(r"[.,'\u2019]?\d|\u00a6")
+PERCENT = re.compile(r"(?:[.,]\d+)?\s?%")
+LETTERS = re.compile(r"[^\W\d_]{2}")
+COUNTED = re.compile(r"\s?\)|\s?[^\W\d_]{2}")
+VAT = r"(vat|moms|mva|mwst|must|ust|btw|tva|iva|tax(es)?|gst|sales tax)"
+WITH_TAX = re.compile(rf"\(?\b(incl|inkl|including|includes|inclusive|inklusive|inclusief|inkludert|inklusiv|enthält|heraf|herav|varav|of which|dont|incluido|y compris)\b\.?( of)?\s*(\d+\s?%\s*)?(all |dansk |norsk |svensk )?{VAT}\b\)?|\bttc\b", re.I)
+TOTAL = re.compile(r"\b(grand|order|cart|bestellungs)?[ -]?total(en|t|beløb|belopp|pris|e|is|preis|betrag)?\b|\bi alt\b|\b(til|at|å|att) ?betal(e|ing|a)\b|\bbetalas\b|\b(amount|total|sum) (due|payable|to pay)\b|\b(to pay|you pay|payable|balance due)\b|\bsamlet( pris| beløb| total)?\b|"
+                   r"\bdue (today|now)\b|\b(gesamt|end)(summe|betrag|preis)?\b|\bsumme?a?\b|\bzu zahlen\b|\btotaal\b|\bte betalen\b|\b(à|a) (payer|pagar)\b|\bimporte\b|\brazem\b|\bdo zapłaty\b", re.I)
+SUBS = re.compile(r"\bsub[ -]?total|\bdelsum(ma)?\b|\bzwischensumme\b|\bsubtotaal\b|\bsous[ -]total", re.I)
+PART = re.compile(r"\b(before|excl|exkl|ekskl|eks|exc|ex|excluding|exclusive|without|uden|uten|utan|før|före|netto?|zzgl|hors|ht|ohne)\b", re.I)
+GOODS = re.compile(r"\b(items?|varer|products?|merchandise|goods|artikel) (i alt|total)|\btotal (for |of )?(items?|products?|varer|goods|merchandise)\b", re.I)
+BESIDE = re.compile(r"\btotal (shipping|delivery|postage|freight|fragt|frakt|levering|weight|vægt|vekt|vikt|savings?|saved|discounts?|rabat|quantity|qty|antal|units|pieces|points?|fees?|gebyr|tax(es)?|vat|moms|mva)\b|\b(shipping|delivery|fragt|frakt|savings?|weight|quantity|antal) (i alt|total)\b", re.I)
+TAX = re.compile(rf"\b{VAT}\b", re.I)
+LESS = re.compile(r"\b(discount|savings?|saved?|you save|rabat(t)?|spar(er|et)?|besparelse|coupon|kupon|rabatkode)\b", re.I)
+VOUCHER = re.compile(r"\b(voucher|gift ?card|gavekort|presentkort|points?|bonus|credit)\b", re.I)
+SENDS = re.compile(r"\b(shipping|delivery|postage|freight|handling|fragt|frakt|levering|leverans|forsendelse|porto|ekspedition|versand(kosten)?|lieferung|gebyr|avgift|fees?|service charge|servicegebyr|verzend\w*|livraison)\b", re.I)
+LATER = re.compile(r"\b(per|pr\.?|a|each|every|om|pro|par|al) (month|year|week|måned(en)?|månad(en)?|md|år(et)?|uge(n)?|uke(n)?|monat|jahr|woche|mois|an|mes)\b|\bi (måneden|månaden)\b|/ ?(mo|mth|month|md|mån|måned|månad|year|yr|år|week|wk|uge|monat)\b|\b(monthly|yearly|annually|weekly|månedlig\w*|månatlig\w*|årlig\w*|monatlich|jährlich)\b", re.I)
+BINDS = re.compile(r"\b(subscri\w+|abonnement\w*|abonnér|prenumer\w+|auto-?renew\w*|renew(s|al|ed)?|fornyes|förnyas|verlängert|recurring|free trial|gratis prøve\w*|binding\w*)\b", re.I)
+NEWS = re.compile(r"\b(newsletters?|nyhedsbrev\w*|nyhetsbrev\w*|e?-?mail(s| list)?|sms|offers|tilbud|updates)\b", re.I)
+BESIDES = re.compile(r"\b(also like|recommend\w*|anbefal\w*|others bought|andre købte|free (shipping|delivery) (over|from|on)|fri (fragt|frakt) (over|ved|fra|för|for)|gratis (fragt|frakt|levering) (over|ved|fra)|spend|away from free)\b", re.I)
+WAS = re.compile(r"\b(was|before|før|normal ?pris|normally|vejl(edende)?\.?( pris)?|regular price|original price|list price|rrp|ordinarie|ord\.? pris|statt|uvp)\b\.?:?", re.I)
+COMES = re.compile(r"\b(arriv\w+|deliver(y|ed|s)?|get it|ships?|levering|leveres|leverans|levereras|afsendes|sendes|forventet|lieferung|lieferzeit)\b", re.I)
+WHEN = re.compile(r"\b(\d{1,2}\.? ?(-|\u2013|to|til) ?\d{1,2}\.?|\d+|today|tomorrow|i dag|i morgen|mon|tue|wed|thu|fri|sat|sun|man|tir|ons|tor|fre|lør|søn)\w*\b", re.I)
+NOT_WHEN = re.compile(r"\b(returns?|refunds?|exchange|retur\w*|fortryd\w*|ombyt\w*|within the next|order (within|before|in)|bestil (inden|før|senest)|(hours?|hrs?|timer|minutes?|mins?|minutter|seconds?|sekunder) (left|tilbage|and|og))\b|\d+:\d\d:\d\d|\b\d+ ?h \d+ ?m", re.I)
+MEASURE = r"\s?(?:mm|cm|m|km|in|inch(?:es)?|px|g|kg|ml|cl|dl|l|x|×)\b"
+MANY = re.compile(rf"(?<![\w.,])(?<![x×] )(?P<a>\d{{1,3}}) ?(?:x|×|stk\b\.?|pcs\b)(?![^\W\d])(?!\s?\d+(?:[.,]\d+)?{MEASURE})|(?<!\w)(?<!\d )(?:x|×) ?(?P<b>\d{{1,3}})(?![\w.,])(?!{MEASURE})|"
+                  r"\b(?:qty|quantity|antal|menge|anzahl)\b\W{0,3}(?P<c>\d{1,3})\b", re.I)
+THANKS = re.compile(r"\bthank(s| you)( very much| so much)?,?( \w+,?)? for (your|the|placing (your|an)) (order|purchase|payment)\b|\btak for (din|dit|jeres) (ordre|køb|bestilling|handel|betaling)|\btack för (din|ditt) (order|köp|beställning)|\btakk for (din |ditt )?(ordre|kjøp|bestilling)|"
+                    r"\bvielen dank für (ihre|deine|ihren|deinen) (bestellung|einkauf)|\bbedankt voor (je|uw) (bestelling|aankoop)|\bmerci (pour|de) votre (commande|achat)|\bgracias por (tu|su) (pedido|compra)|"
+                    r"\byour order (has been|is|was)? ?(confirmed|placed|received|complete)\b|\border (has been|is|was) (confirmed|placed|received|complete)\b|"
+                    r"\b(din|vi har modtaget din) (ordre|bestilling)( er)? (bekræftet|modtaget|gennemført|afgivet)\b|\bpayment (successful|received|complete)\b|\bbetaling(en)?( er)? (gennemført|modtaget|godkendt)\b|"
                     r"\b(købet er gennemført|purchase complete)\b", re.I)
+HEADED = re.compile(r"^order (confirmed|placed|received|complete)[!.]?$", re.I)
 PROMISE = re.compile(r"\b(will|when|once|after|if|når|vil|efter|hvis|modtager du|får du|not|ikke|could|kunne|before|failed|fejl\w*|cancel\w*|annuller\w*)\b", re.I)
 NAMED = re.compile(r"\b(?:order|ordre|bestilling|booking|reference)s?[- ]?(?:number|no\.?|nr\.?|nummer|id|ref)?\s*(?:is|er)?\s*[:#]?\s*#?([A-Z]{0,6}-?\d[A-Z0-9-]{2,24})\b", re.I)
+SENT_TO = re.compile(r"^\W*(ship(s|ping|ped)? (to|address)|deliver(y|s|ed)? (to|address)|sen[dt] to|lever(es|ing)? til|leveringsadresse|levereras till|leveransadress|sendes til|lieferadresse|lieferung an|adresse de livraison|bezorgadres)\b[\s:]*", re.I)
+CHANGE = re.compile(r"\b(change|edit|rediger|ændr|skift|ret|ändra|endre|ändern)\b", re.I)
+HEADING = re.compile(r"^\W*(payment|billing|shipping|delivery|betaling|faktura\w*|levering\w*|fragt|contact|kontakt|order|ordre|your order|total|subtotal)\b", re.I)
+PLACES = {"DKK": ("da", ".dk"), "SEK": ("sv", ".se"), "NOK": ("nb", "nn", "no", ".no"), "ISK": ("is", ".is")}
+DOLLARS = re.compile(r"\b(CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b(CA|AU?|NZ|C|S|HK|MX|NT|R) ?\$")
+DOLLAR_PLACES = (".ca", ".au", ".nz", ".sg", ".hk", ".mx", ".tw", ".br", ".ar", ".cl", ".co")
+DOLLAR_LANGS = re.compile(r"-(ca|au|nz|sg|hk|mx|tw|br|ar|cl|co)\b", re.I)
 
 
 class Unclear(Exception):
@@ -45,119 +75,238 @@ def tidy(text, limit=300):
 
 def minor(number):
     """An amount as whole hundredths: 1.299,00 and 1,299.00 and 1299 are all 129900."""
-    number = re.sub(r"[' \u00a0\u202f]", "", number)
+    number = re.sub(r"['\u2019 \u00a0\u202f]", "", number)
     whole, part = (number[:-3], number[-2:]) if re.search(r"[.,]\d{2}$", number) else (number, "00")
     return int(re.sub(r"[.,]", "", whole)) * 100 + int(part)
 
 
-def amounts(text):
-    """Every amount of money in a line, as (words before it, hundredths, sign of the currency or None for a bare number)."""
+def read(text):
+    """Every number of a line that may be money, as dicts: the words before it, the hundredths or None when it can be read in more than one
+    way, the sign of its currency, what follows it, and whether it is a bare count."""
     out, last = [], 0
     for found in MONEY.finditer(text):
-        sign = (found["before"] or found["after"] or "").lower()
-        if re.match(r"\s?%", text[found.end():]):
+        sign, after = (found["before"] or found["after"] or "").lower(), text[found.end():]
+        if PERCENT.match(after):
             continue
-        value = minor(found["number"])
-        out.append((text[last:found.start()].strip(" :|·-–"), -value if found["less"] or found["less2"] else value, sign or None))
+        broken = not found["after"] and RUNS_ON.match(after)
+        value = None if broken else minor(found["number"])
+        counts = not sign and not broken and re.fullmatch(r"\d{1,3}", found["number"]) and COUNTED.match(after)
+        less = found["less"] or found["less2"]
+        out.append({"label": text[last:found.start()].strip(" :|·-\u2013"), "value": -value if less and value else value, "sign": sign or None, "after": after, "count": bool(counts),
+                    "whole": bool(re.fullmatch(r"\d+", found["number"]))})
         if sign:
             last = found.end()
     return out
 
 
+def amounts(text):
+    """The amounts of a line as (words before it, hundredths, sign of the currency or None for a bare number). What cannot be read is left out."""
+    return [(each["label"], each["value"], each["sign"]) for each in read(text) if each["value"] is not None]
+
+
 def kind(label):
-    """What a line of a sum is about: total, part, tax, less or sends. Empty for a line about a thing."""
+    """What a line of a sum is about: beside, part, tax, less, total or sends. Empty for a line about a thing."""
     label = WITH_TAX.sub(" ", label)
-    for name, words in (("part", PART), ("less", LESS), ("tax", TAX), ("total", TOTAL), ("sends", SENDS)):
+    for name, words in (("beside", BESIDE), ("part", SUBS), ("part", GOODS), ("part", PART), ("less", LESS), ("tax", TAX), ("total", TOTAL), ("sends", SENDS)):
         if words.search(label):
             return name
     return ""
 
 
 def currency(signs, page):
-    """The one currency of the page. Raises Unclear when it has none that can be told, or more than one."""
+    """The one currency of the page. Raises Unclear when it has none that can be told, or more than one, or when what it says
+    does not fit its language or country."""
     found = {SIGNS[sign] for sign in signs if sign}
     place, lang, text = page["host"], page["lang"].lower(), page["text"]
     if "" in found:
         found.discard("")
-        named = {each.upper() for each in re.findall(r"\b(dkk|sek|nok)\b", text, re.I)}
-        by_place = {"da": "DKK", "sv": "SEK", "nb": "NOK", "nn": "NOK", "no": "NOK"}.get(lang[:2]) or {".dk": "DKK", ".se": "SEK", ".no": "NOK"}.get(place[-3:])
-        found |= named or {by_place}
+        found |= set(re.findall(r"\b(DKK|SEK|NOK|ISK)\b", text))
+        found |= {code for code, where in PLACES.items() if lang[:2] in where or place.endswith(where[-1])}
     if "$" in found:
         found.discard("$")
-        found.add(None if re.search(r"\b(CAD|AUD|NZD|SGD|HKD|MXN)\b|\b(CA|AU?|NZ|C|S|HK|MX) ?\$", text) else "USD")
+        found.add(None if DOLLARS.search(text) or place.endswith(DOLLAR_PLACES) or DOLLAR_LANGS.search(lang) else "USD")
     if not found:
-        found = {each.upper() for each in re.findall(r"\b(dkk|sek|nok|eur|usd|gbp|chf|pln)\b", text, re.I)}
+        found = set(re.findall(r"\b(DKK|SEK|NOK|EUR|USD|GBP|CHF|PLN)\b", text))
     if len(found) != 1 or None in found:
         raise Unclear("no_currency")
     return found.pop()
 
 
+def totals_of(row):
+    """The amounts a line gives as the total. Raises Unclear when the line has a number in it that leaves room for doubt."""
+    out, about = [], ""
+    for each in read(row):
+        about = kind(each["label"]) if LETTERS.search(each["label"]) else about
+        if about != "total" and not (about == "" and out and LETTERS.search(each["label"])) or each["count"]:
+            continue
+        if about == "" and TAX.match(each["after"].strip(" ()")):
+            continue
+        if each["value"] is None:
+            raise Unclear("odd_total")
+        out.append(each)
+    if len({each["value"] for each in out}) > 1:
+        raise Unclear("two_totals")
+    return out
+
+
 def the_total(rows, button):
-    """The hundredths he pays, and the signs that say in which currency."""
-    totals = []
-    for row in rows:
-        carried = ""
-        for label, value, sign in amounts(row):
-            here = label if re.search(r"[^\W\d_]{2}", label) else carried
-            carried = here
-            if kind(here) == "total" and not LATER.search(row):
-                totals.append((value, sign))
-    signed = [each for each in totals if each[1]] or [each for each in totals if each[0]]
-    pressed = [(value, sign) for _, value, sign in amounts(button) if sign]
-    found = {value for value, _ in signed}
-    if len(pressed) == 1 and (not found or pressed[0][0] in found):
-        found = {pressed[0][0]}
-    elif pressed:
+    """The hundredths he pays, and the signs that say in which currency. `rows` are the lines of the page, without what lies beside the cart."""
+    totals = [each for row in rows if not LATER.search(row) for each in totals_of(row)]
+    totals = [each for each in totals if each["sign"] or not each["whole"]]
+    pressed = [each for each in read(button) if each["sign"] or each["value"] is None]
+    if any(each["value"] is None for each in pressed):
+        raise Unclear("odd_total")
+    found, asked = {each["value"] for each in totals}, {each["value"] for each in pressed}
+    if len(found | asked) > 1:
         raise Unclear("two_totals")
-    if not found:
+    if not found | asked:
         raise Unclear("no_total")
-    if len(found) > 1:
-        raise Unclear("two_totals")
-    total = found.pop()
+    total = (found | asked).pop()
     if total <= 0:
         raise Unclear("no_total")
-    return total, [sign for value, sign in signed + pressed if value == total]
+    return total, [each["sign"] for each in totals + pressed]
+
+
+def dearest(rows):
+    """The largest amount of the lines that may be part of the sum, and whether one of them takes something off it."""
+    most, off = 0, False
+    for row in rows:
+        if BESIDES.search(row) or LATER.search(row):
+            continue
+        about = ""
+        for each in read(row):
+            about = kind(each["label"]) if LETTERS.search(each["label"]) else about
+            if each["value"] is None or not each["sign"]:
+                continue
+            off = off or each["value"] < 0 or about == "less"
+            if about not in ("less", "beside") and not WAS.search(each["label"]):
+                most = max(most, each["value"])
+    return most, off
+
+
+def counted(row):
+    """How many of a thing a line says there are, 0 when it does not say."""
+    if row["count"]:
+        return row["count"]
+    many = MANY.search(row["text"])
+    return int(many["a"] or many["b"] or many["c"]) if many else 0
 
 
 def things(rows):
-    """The things in the cart, as (name, how many, hundredths)."""
+    """The things in the cart, as (name, how many or 0 when the page does not say, hundredths)."""
     out = []
     for row in rows:
-        found = [each for each in amounts(row) if each[2]]
-        if not found or kind(row) or OTHER.search(row) or LATER.search(row) and not found[0][0]:
+        text = row["text"]
+        found = [each for each in read(text) if each["sign"] and each["value"] is not None]
+        if row["also"] or len(text) > 300 or not found or BESIDES.search(text) or LATER.search(text) and not found[0]["label"]:
             continue
-        name = next((label for label, _, _ in found if re.search(r"[^\W\d_]{2}", label)), "")
-        many = MANY.search(row)
-        name = tidy(re.sub(r"\b(remove|fjern|edit|rediger|qty|quantity|antal|update|opdater)\b", " ", MANY.sub(" ", name), flags=re.I), CUT).strip(" ,:;|·-–")
-        if re.search(r"[^\W\d_]{2}", name):
-            each = (name, int(next(filter(None, many.groups()))) if many else 1, found[-1][1])
-            if each not in out:
-                out.append(each)
-    return out[:ITEMS]
+        first = WAS.sub(" ", found[0]["label"])
+        about = kind(first)
+        if about == "part" and not any(words.search(first) for words in (SUBS, GOODS, TOTAL, TAX)):
+            about = ""
+        if about in ("total", "part", "tax", "beside") or about in ("less", "sends") and not row["thing"] or found[0]["value"] < 0:
+            continue
+        price = next((each["value"] for each in reversed(found) if not WAS.search(each["label"]) and not LESS.search(each["label"])), found[-1]["value"])
+        name = next((each["label"] for each in found if LETTERS.search(each["label"])), "") or found[-1]["after"]
+        name = re.sub(r"\b(remove|fjern|edit|rediger|qty|quantity|antal|update|opdater)\b", " ", WAS.sub(" ", MANY.sub(" ", name)), flags=re.I)
+        name = tidy(name, NAME).strip(" ,:;|·-\u2013")
+        if LETTERS.search(name):
+            out.append((name, counted(row), price))
+    if len(out) > ITEMS:
+        raise Unclear("too_many")
+    return out
 
 
-def first(lines, *words):
-    return next((tidy(line, CUT) for line in lines if len(line) <= 200 and all(each.search(line) for each in words)), "")
+def adds_up(items, rows, total, subtotal):
+    """Whether the things found are all of what is paid for, as far as the page tells."""
+    held = {"sends": 0, "less": 0, "tax": 0}
+    for row in rows:
+        for label, value, sign in amounts(row):
+            if sign and kind(label) in held:
+                held[kind(label)] += abs(value)
+    sums = {base + less - tax for base in (subtotal, total, total - held["sends"], subtotal - held["sends"]) for less in (0, held["less"]) for tax in (0, held["tax"])}
+    return bool(sums & {sum(price for _, _, price in items), sum(price * (many or 1) for _, many, price in items)})
+
+
+def around(line, at, limit):
+    """A piece of a long line with the place `at` in it."""
+    if len(line) <= limit:
+        return line
+    start = max(0, min(at - limit // 3, len(line) - limit))
+    return f"{'…' if start else ''}{line[start:start + limit].strip()}{'…' if start + limit < len(line) else ''}"
+
+
+def binds(lines):
+    """What the page says about paying again later: first a line with the amount and how often, then one about a subscription."""
+    for line in lines:
+        for found in LATER.finditer(line):
+            near = line[max(0, found.start() - 80):found.end() + 80]
+            if any(sign for _, _, sign in amounts(near)):
+                return around(line, found.start(), NOTE)
+    for line in lines:
+        for part in re.split(r"(?<=[.!?])\s+", line):
+            found = BINDS.search(part)
+            if found and not NEWS.search(part):
+                return around(part, found.start(), NOTE)
+    return ""
+
+
+def comes(lines):
+    """When it arrives, as the page says it."""
+    return next((tidy(line, CUT) for line in lines if len(line) <= 200 and COMES.search(line) and WHEN.search(line) and not NOT_WHEN.search(line) and not SENT_TO.search(line)), "")
+
+
+def sent_to(lines, places, heads=()):
+    """The address it goes to: what stands in the fields of the page, else the lines under the words that say so. Empty when the page does not show it."""
+    if len(places) > 1:
+        return tidy(", ".join(places), NOTE)
+    for at, line in enumerate(lines):
+        found = SENT_TO.search(line)
+        if not found or len(line) > 200:
+            continue
+        said = [line[found.end():]] if line[found.end():].strip() else []
+        for after in lines[at + 1:at + 6]:
+            if len(after) > 80 or after in heads or HEADING.search(after) or len(said) >= 4:
+                break
+            if not CHANGE.fullmatch(after.strip(" .")):
+                said.append(after)
+            if said and any(sign for _, _, sign in amounts(after)):
+                said.pop()
+                break
+        said = tidy(CHANGE.sub(" ", ", ".join(said)), NOTE).strip(" ,")
+        if re.search(r"\d", said) and LETTERS.search(said):
+            return said
+    return ""
 
 
 def made(page):
     """All of what the page says about the purchase. `page` is what the reader in shop.py found. Raises Unclear."""
+    if page.get("many"):
+        raise Unclear("too_many")
     button = tidy(page["button"], 100)
-    rows = [tidy(row) for row in page["rows"]]
+    every = [{"also": False, "count": 0, "thing": False, **(row if isinstance(row, dict) else {"text": row})} for row in page["rows"]]
+    every = [{**row, "text": tidy(row["text"], 2000)} for row in every]
+    rows = [row["text"] for row in every if not row["also"]]
     total, signs = the_total(rows, button)
+    most, off = dearest(rows)
+    if most > total and not off:
+        raise Unclear("more_than_total")
     if not any(signs):
         signs = [sign for row in rows for _, _, sign in amounts(row)]
-    lines = [tidy(line) for line in page["text"].splitlines() if line.strip()]
-    parts = [value for row in rows if kind(row) == "part" for _, value, sign in amounts(row)[-1:]]
+    lines = [tidy(line, 5000) for line in page["text"].splitlines() if line.strip()]
+    parts = {value for row in rows for label, value, sign in amounts(row)[-1:] if kind(label) == "part" and sign}
+    subtotal = parts.pop() if len(parts) == 1 else total
+    subtotal = subtotal if 0 < subtotal <= total else total
+    items = things(every)
     out = {
-        "total": total, "currency": currency(signs, page), "items": things(rows), "subtotal": parts[0] if len(set(parts)) == 1 and 0 < parts[0] <= total else total,
-        "delivery": first(lines, COMES, WHEN), "note": first(lines, BINDS) or first(lines, LATER, MONEY), "button": button,
+        "total": total, "currency": currency(signs, page), "items": items, "subtotal": subtotal, "adds": not items or adds_up(items, rows, total, subtotal),
+        "delivery": comes(lines), "to": sent_to(lines, page.get("places") or [], {tidy(each) for each in page["heads"]}), "note": binds(lines), "button": button, "goes": page.get("goes") or "",
     }
     return {**out, "digest": digest(page["host"], out)}
 
 
 def digest(host, found):
-    held = [host, *(found[key] for key in ("total", "currency", "items", "note", "button"))]
+    held = [host, *(found[key] for key in ("total", "currency", "items", "note", "button", "delivery", "to", "goes"))]
     return hashlib.sha256(json.dumps(held).encode()).hexdigest()
 
 
@@ -171,7 +320,8 @@ def bought(page, before=()):
     stood there `before` the button was pressed, such as the name of the last step, does not count."""
     heads = [tidy(each) for each in [page["title"], *page["heads"]]]
     lines = [tidy(each) for line in page["text"].splitlines() for each in re.split(r"(?<=[.!?])\s+", line)]
-    if not any(THANKS.search(line) and not PROMISE.search(line) for line in heads + lines if len(line) <= 160 and line not in before):
+    said = [line for line in heads if HEADED.search(line)] + [line for line in heads + lines if len(line) <= 160 and THANKS.search(line) and not PROMISE.search(line)]
+    if not any(line not in before for line in said):
         return None
     for line in heads + lines:
         found = NAMED.search(line)

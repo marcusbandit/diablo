@@ -20,7 +20,7 @@ from hub.parts.purchases.purchase import flow, rates
 
 REAL_COMPONENTS = True
 PAGE = {"site": "fern.example.org", "at": "fern.example.org", "total": 14100, "currency": "DKK", "subtotal": 10200, "items": [["Fern", 2, 9000], ["Moss", 1, 1200]],
-        "delivery": "Delivered in 2-4 days", "note": "", "button": "Pay 141 kr", "digest": "sum-1"}
+        "delivery": "Delivered in 2-4 days", "note": "", "button": "Pay 141 kr", "digest": "sum-1", "to": "Example Street 12, 1234 Sometown", "adds": True}
 
 
 class InAWebShop(Case):
@@ -51,7 +51,7 @@ class InAWebShop(Case):
         quote_id, question = self.quote()
         self.assertTrue(question["paired"])
         self.assertEqual({each["label"]: each["value"] for each in question["approval"]["fields"]}, {
-            "Shop": "fern.example.org", "Items": "2 x Fern; 1 x Moss", "Total": "141 kr (102 kr items, 39 kr fees)", "Delivery": "Delivered in 2-4 days", "Quote": quote_id})
+            "Shop": "fern.example.org", "Items": "2 x Fern; 1 x Moss", "Total": "141 kr (102 kr items, 39 kr fees)", "Delivery": "Delivered in 2-4 days, to Example Street 12, 1234 Sometown", "Quote": quote_id})
         self.assertIn("he has not answered yet", self.tool("purchase_confirm", quote_id=quote_id))
         self.assertEqual(self.client.post(f"/v1/questions/{question['id']}/answer", headers=HUB, json={"choices": [0]}).status_code, 403)
         questions.choose(question, [0], source="app")
@@ -67,7 +67,7 @@ class InAWebShop(Case):
         self.assertNotIn("pay", self.how())
 
     def test_a_page_that_says_something_else_asks_again(self):
-        for change in ({"total": 14200}, {"items": [["Fern", 3, 9000]]}, {"note": "Renews every month"}, {"currency": "SEK"}, {"at": "till.quickpay.net"}):
+        for change in ({"total": 14200}, {"items": [["Fern", 3, 9000]]}, {"note": "Renews every month"}, {"currency": "SEK"}, {"at": "till.quickpay.net"}, {"delivery": "Delivered in 40-60 days"}, {"to": "Example Street 21"}, {"digest": "sum-2"}):
             self.page = dict(PAGE)
             quote_id, question = self.quote()
             questions.choose(question, [0], source="app")
@@ -104,16 +104,71 @@ class InAWebShop(Case):
             quote_id, _ = self.buy()
             questions.choose(questions.pending("main")[0], [handing.NOT_NOW], source="app")
             self.assertIn(said, self.tool("purchase_confirm", quote_id=quote_id))
-            self.assertIn("Not ordered: quote", self.tool("purchase_confirm", quote_id=quote_id))
+            self.assertIn("never buy it again" if spent else "Not ordered: quote", self.tool("purchase_confirm", quote_id=quote_id))
             with flow.store() as data:
                 self.assertEqual(flow.spent_today(data), spent)
         self.assertEqual(self.how().count("pay"), 2)
 
     def test_an_answer_that_never_came_leaves_it_unknown(self):
         self.answers["/buy"] = lambda body: self.page if body["how"] == "read" else httpx.ReadTimeout("slow")
-        self.assertIn("Not sure it was ordered", self.buy()[1])
-        self.answers["/buy"] = lambda body: self.page if body["how"] == "read" else httpx.Response(409, json={"problem": "changed"})
-        self.assertIn("Nothing was paid", self.buy()[1])
+        quote_id, said = self.buy()
+        self.assertIn("Not sure it was ordered", said)
+        self.assertIn("never buy it again", self.tool("purchase_confirm", quote_id=quote_id))
+        self.assertIn("nobody can tell whether it was ordered", self.tool("purchase_status"))
+        with flow.store() as data:
+            data["quotes"][quote_id]["state"] = "placing"
+        self.assertIn("never buy it again", self.tool("purchase_confirm", quote_id=quote_id))
+        with flow.store() as data:
+            data["quotes"].clear()
+        for code in ("no_choice", "vault", "changed"):
+            self.answers["/buy"] = lambda body: self.page if body["how"] == "read" else httpx.Response(409, json={"problem": code})
+            self.assertIn("Nothing was paid", self.buy()[1], code)
+
+    def test_a_page_that_says_it_went_through_is_not_said_to_be_free(self):
+        quote_id, question = self.quote()
+        questions.choose(question, [0], source="app")
+        self.answers["/buy"] = httpx.Response(409, json={"problem": "bought"})
+        self.assertIn("never buy it again", self.tool("purchase_confirm", quote_id=quote_id))
+        self.assertIn("Do not buy it again", self.tool("purchase_quote", provider="web"))
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 14100)
+
+    def test_he_is_not_said_to_have_left_it_while_he_has_the_card(self):
+        self.paid, self.after = {"state": "his", "why": "card_code", "pressed": False}, {"state": "open"}
+        quote_id, _ = self.buy()
+        self.assertIn("Not known yet", self.tool("purchase_confirm", quote_id=quote_id))
+        self.assertNotIn("after", self.how())
+        self.assertIn("waits for him", self.tool("purchase_status"))
+        self.after = {"state": "paid", "order": "FE-2231"}
+        questions.choose(questions.pending("main")[0], [handing.DONE], source="app")
+        self.assertIn("Ordered at fern.example.org", self.tool("purchase_confirm", quote_id=quote_id))
+
+    def test_a_dearer_order_he_paid_himself_counts_as_what_it_cost(self):
+        self.paid = {"state": "his", "why": "other_total", "pressed": True, "total": 19900, "currency": "DKK"}
+        quote_id, _ = self.buy()
+        questions.choose(questions.pending("main")[0], [handing.DONE], source="app")
+        self.assertIn("for 199 kr", self.tool("purchase_confirm", quote_id=quote_id))
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 19900)
+
+    def test_two_shops_with_the_same_order_number_both_count(self):
+        self.paid = {"state": "paid", "order": "1001"}
+        for site in ("fern.example.org", "moss.example.org"):
+            self.page = {**PAGE, "site": site, "at": site}
+            self.assertIn("Ordered at", self.buy()[1])
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 28200)
+
+    def test_the_card_says_when_the_items_are_not_all_there(self):
+        self.page.update(adds=False, to="", items=[["Fern", 0, 9000]])
+        fields = {each["label"]: each["value"] for each in self.quote()[1]["approval"]["fields"]}
+        self.assertEqual((fields["Items"], fields["Delivery"]), ("Fern. They do not add up to the total", "Delivered in 2-4 days, to an address the page does not show"))
+        self.page.update(note="Then 49 kr per month", delivery="")
+        self.assertEqual([each["label"] for each in self.quote()[1]["approval"]["fields"]], ["Shop", "Items", "Total", "Delivery", "Note", "Quote"])
+
+    def test_an_order_too_long_for_a_card_is_said(self):
+        self.page["items"] = [["Fern " * 100, 1, 100]] * 30
+        self.assertIn("could not ask him", self.tool("purchase_quote", provider="web"))
 
     def test_a_long_cart_is_all_on_the_card(self):
         self.page["items"] = [[f"Plant number {n} in a clay pot", 1, 100] for n in range(1, 25)]

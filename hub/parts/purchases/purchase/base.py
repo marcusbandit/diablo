@@ -28,12 +28,17 @@ class ProviderError(RuntimeError):
     pass
 
 
-class HisTurn(Exception):
-    """The shop wants something only he can give, so the order waits for him. `pressed` says whether the button that pays was used."""
+class Bought(ProviderError):
+    """The shop says the order went through already, so buying it again would be a second one."""
 
-    def __init__(self, why, pressed=True):
+
+class HisTurn(Exception):
+    """The shop wants something only he can give, so the order waits for him. `pressed` says whether the button that pays was used, and
+    `cart` is what it costs now when that is not what he said yes to."""
+
+    def __init__(self, why, pressed=True, cart=None):
         super().__init__(why)
-        self.pressed = pressed
+        self.pressed, self.cart = pressed, cart
 
 
 @dataclass
@@ -68,6 +73,8 @@ class Cart:
     ref: dict = field(default_factory=dict)
     note: str = ""
     worth: int = 0
+    to: str = ""
+    adds: bool = True
 
 
 @dataclass

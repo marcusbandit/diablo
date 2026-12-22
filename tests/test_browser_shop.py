@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import fakesites
-from hub.parts.browser.box import outside, till
+from hub.parts.browser.box import outside, shop, till
 from test_browser_box import CARD, READY, window
 
 
@@ -46,6 +46,57 @@ class WhatAPageSays(unittest.TestCase):
                 till.made(page(*rows, **about))
             self.assertEqual(str(unclear.exception), why, rows)
 
+    def test_a_number_that_can_be_read_in_two_ways_is_never_guessed(self):
+        for rows, about, total in (
+            (("Total CHF 1\u2019299.00",), {"button": "Pay CHF 1\u2019299.00"}, (129900, "CHF")),
+            (("Total items: 3", "Amount payable $1,299.00"), {}, (129900, "USD")),
+            (("Total eks. mva 1 039,20 kr", "Å betale 1 299,00 kr"), {"lang": "nb"}, (129900, "NOK")),
+            (("Total shipping 39 kr", "Total 1.299,00"), {"lang": "da"}, (129900, "DKK")),
+            (("Total (2 items) £24.99",), {}, (2499, "GBP")),
+            (("Free shipping over 499 kr", "Fern 90 kr", "Total 90 kr"), {"lang": "da"}, (9000, "DKK")),
+            (("Fern 1.900 kr", "Discount -1.000 kr", "Total 900 kr"), {"lang": "da"}, (90000, "DKK")),
+        ):
+            self.assertEqual(self.total(*rows, **about), total, rows)
+        for rows, about, why in (
+            (("Total 2 € 45.00",), {}, "two_totals"), (("I alt 2 kr 1.299,00",), {"lang": "da"}, "two_totals"), (("Total $1299.5",), {}, "odd_total"),
+            (("Total $12\u00a699",), {}, "odd_total"), (("Total 45 kr",), {"lang": "da", "button": "Pay 45.5 kr"}, "odd_total"), (("Fern 1.900 kr", "Total 900 kr"), {"lang": "da"}, "more_than_total"),
+            ((*(f"Fern {n}a $1.00" for n in range(31)), "Total $31.00"), {}, "too_many"),
+        ):
+            with self.assertRaises(till.Unclear, msg=rows) as unclear:
+                till.made(page(*rows, **about))
+            self.assertEqual(str(unclear.exception), why, rows)
+
+    def test_the_currency_is_not_taken_from_a_word_and_not_against_the_country(self):
+        words = "Total 400 kr\nDet er nok den bedste bregne\nPå lager om 30 sek"
+        self.assertEqual(self.total("Total 400 kr", lang="da", host="fern.example.dk", text=words), (40000, "DKK"))
+        for about in ({"lang": "da", "text": "Total 400 kr\nPriser i SEK"}, {"lang": "sv", "host": "fern.example.dk"}):
+            with self.assertRaises(till.Unclear):
+                self.total("Total 400 kr", **about)
+        for about in ({"host": "fern.example.ca"}, {"host": "fern.com.au"}, {"lang": "en-NZ"}):
+            with self.assertRaises(till.Unclear):
+                self.total("Total $100", **about)
+
+    def test_the_things_are_told_from_the_rest_and_a_gap_is_known(self):
+        found = till.made(page("Gift card $50.00", "Pot Was $40.00 $30.00", "Dinner service set $90.00", "Moss $15.00 You save $5.00", "Total $185.00"))
+        self.assertEqual(found["items"], [("Gift card", 0, 5000), ("Pot", 0, 3000), ("Dinner service set", 0, 9000), ("Moss", 0, 1500)])
+        self.assertTrue(found["adds"])
+        found = till.made(page("Poster 500 x 700 mm $20.00", "Cola 6 x 330 ml $5.00", "2 x Fern $10.00", "Total $60.00"))
+        self.assertEqual([each[:2] for each in found["items"]], [("Poster 500 x 700 mm", 0), ("Cola 6 x 330 ml", 0), ("Fern", 2)])
+        self.assertFalse(found["adds"])
+
+    def test_what_comes_when_and_where_is_part_of_the_yes(self):
+        text = "Total $49.00\nFree returns within 30 days of delivery\nOrder within 2 hours for delivery tomorrow\nDelivery in 2-4 days\nShip to\nAlex Example\nExample Street 12\n1234 Sometown\nChange\nPayment"
+        first = till.made(page("Total $49.00", text=text))
+        self.assertEqual((first["delivery"], first["to"]), ("Delivery in 2-4 days", "Alex Example, Example Street 12, 1234 Sometown"))
+        for change in (("2-4", "40-60"), ("Street 12", "Street 21")):
+            self.assertNotEqual(first["digest"], till.made(page("Total $49.00", text=text.replace(*change)))["digest"])
+        self.assertEqual(till.made(page("Total $49.00"))["to"], "")
+
+    def test_a_subscription_is_found_behind_a_newsletter_and_in_a_long_line(self):
+        long = "By ordering you accept the terms of this shop and all it says about them. " * 4 + "Then $49.00 per month until you cancel."
+        self.assertIn("$49.00 per month", till.made(page("Total $1.00", text=f"Total $1.00\nSubscribe to our newsletter\n{long}"))["note"])
+        self.assertEqual(till.made(page("Total $1.00", text="Total $1.00\nSubscribe to our newsletter"))["note"], "")
+
     def test_what_binds_him_is_named(self):
         found = till.made(page("Total due today €10.00", text="Total due today\nYour subscription renews every month at €10.00"))
         self.assertEqual(found["note"], "Your subscription renews every month at €10.00")
@@ -59,7 +110,8 @@ class WhatAPageSays(unittest.TestCase):
     def test_only_a_page_that_says_so_means_it_went_through(self):
         self.assertEqual(till.bought(page(text="Tak for din ordre\nOrdrenummer: 10045")), "10045")
         self.assertEqual(till.bought(page(text="Thank you for your order! You will get a mail.")), "")
-        for text in ("You will receive an order confirmation when your order is placed", "Your order could not be placed", "Din ordre", "Thank you for your patience"):
+        self.assertEqual(till.bought(page(text="Vielen Dank für Ihre Bestellung")), "")
+        for text in ("We send the order confirmation to you@example.com", "Payment accepted: Visa, Mastercard", "Ordrebekræftelse", "Order complete", "You will receive an order confirmation when your order is placed", "Your order could not be placed", "Din ordre", "Thank you for your patience"):
             self.assertIsNone(till.bought(page(text=text)), text)
         steps = page(text="Cart\nPayment\nOrder confirmation")
         self.assertIsNone(till.bought(steps, till.spoken(steps)))
@@ -73,6 +125,10 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
         self.window = window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list), plain=True)
         self.addAsyncCleanup(self.window.stop)
 
+    def short(self, seconds):
+        self.addCleanup(setattr, shop.Shopper.__init__, "__defaults__", shop.Shopper.__init__.__defaults__)
+        shop.Shopper.__init__.__defaults__ = (seconds,)
+
     async def read(self, address):
         await self.window.open("main", address)
         return await self.window.buy("main", "read")
@@ -84,7 +140,7 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
     async def test_the_page_is_read_and_paid_for_once(self):
         found = await self.read("http://fern.example.org/checkout")
         self.assertEqual((found["site"], found["total"], found["currency"], found["subtotal"], found["delivery"], found["note"]), ("fern.example.org", 14100, "DKK", 10200, "Delivered in 2-4 days", ""))
-        self.assertEqual([tuple(each) for each in found["items"]][:2], [("Fern", 2, 9000), ("Moss", 1, 1200)])
+        self.assertEqual([tuple(each) for each in found["items"]], [("Fern", 2, 9000), ("Moss", 1, 1200)])
         self.assertEqual(self.sites.posted, [])
         self.assertEqual(await self.window.buy("main", "pay", found["digest"]), {"state": "paid", "order": "FE-2231"})
         self.assertEqual([where for where, _ in self.sites.posted], ["fern.example.org/done"])
@@ -104,7 +160,7 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
         self.window.vault.keep_card(CARD, 8, 39)
         self.assertEqual(await self.pay("http://fern.example.org/away"), {"state": "paid", "order": "FE-2231"})
         self.assertEqual(self.sites.posted[-1], ("till.quickpay.net/paid", {"cardnumber": CARD, "exp": "08/39"}))
-        self.assertEqual(await self.pay("http://fern.example.org/away-dear"), {"state": "his", "why": "other_total", "pressed": True})
+        self.assertEqual(await self.pay("http://fern.example.org/away-dear"), {"state": "his", "why": "other_total", "pressed": True, "total": 99900, "currency": "DKK"})
         self.assertEqual(self.sites.posted[-1][0], "fern.example.org/to-the-dear-till")
 
     async def test_the_security_code_is_his_and_so_is_a_card_he_did_not_save(self):
@@ -121,13 +177,50 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_button_that_leads_nowhere_is_pressed_once_and_then_it_is_his(self):
         found = await self.read("http://fern.example.org/dead")
-        from hub.parts.browser.box import shop
-
-        self.addCleanup(setattr, shop.Shopper.__init__, "__defaults__", shop.Shopper.__init__.__defaults__)
-        shop.Shopper.__init__.__defaults__ = (3,)
+        self.short(3)
         self.assertEqual(await self.window.buy("main", "pay", found["digest"]), {"state": "his", "why": "stuck", "pressed": True})
         self.assertEqual([where for where, _ in self.sites.posted], ["fern.example.org/pressed"])
         self.assertEqual(await self.window.buy("main", "after"), {"state": "unclear"})
+
+    async def test_he_pressed_it_himself_so_nobody_says_he_did_not_pay(self):
+        self.assertEqual((await self.pay("http://fern.example.org/code"))["why"], "no_card")
+        tab = await self.window.tab("main")
+        self.assertEqual(await self.window.buy("main", "after"), {"state": "open"})
+        await tab.page.evaluate("document.querySelector('form').onsubmit = () => false")
+        await tab.page.click("button")
+        self.assertEqual(await self.window.buy("main", "after"), {"state": "unclear"})
+        self.assertEqual((await self.pay("http://fern.example.org/code"))["why"], "no_card")
+        await self.window.open("main", "http://fern.example.org/code")
+        self.assertEqual(await self.window.buy("main", "after"), {"state": "unclear"})
+
+    async def test_two_buttons_with_the_same_words_are_one_only_when_they_do_the_same(self):
+        with self.assertRaises(window.Trouble) as trouble:
+            await self.read("http://fern.example.org/upsell")
+        self.assertEqual(trouble.exception.code, "two_buttons")
+        self.assertEqual((await self.read("http://fern.example.org/twice"))["goes"], "fern.example.org/done")
+
+    async def test_a_card_that_was_declined_is_not_tried_again(self):
+        self.window.vault.keep_card(CARD, 8, 39)
+        self.short(3)
+        self.assertEqual((await self.pay("http://fern.example.org/declines"))["state"], "his")
+        self.assertEqual([where for where, _ in self.sites.posted], ["fern.example.org/declined"])
+
+    async def test_a_step_named_like_a_thanks_is_not_paid(self):
+        self.short(3)
+        self.assertEqual((await self.pay("http://fern.example.org/steps"))["state"], "his")
+        self.assertEqual([where for where, _ in self.sites.posted], ["fern.example.org/to-step-two"])
+
+    async def test_a_payment_page_he_was_not_led_to_is_named_by_itself(self):
+        await self.window.open("main", "http://garden.example.com/")
+        self.assertEqual((await self.read("http://till.quickpay.net/"))["site"], "till.quickpay.net")
+
+    async def test_the_cart_is_read_as_it_is_seen(self):
+        found = await self.read("http://fern.example.org/cart")
+        self.assertEqual([tuple(each) for each in found["items"]], [("Fern", 3, 1250), ("Pot", 0, 3000)])
+        self.assertEqual((found["total"], found["currency"], found["adds"], found["to"]), (6750, "USD", True, "Alex Example, Example Street 12, 1234 Sometown"))
+        with self.assertRaises(window.Trouble) as trouble:
+            await self.read("http://fern.example.org/split")
+        self.assertEqual(trouble.exception.code, "odd_total")
 
     async def test_a_page_that_is_not_ready_or_not_the_last_is_named(self):
         for address, code in (("http://fern.example.org/half", "not_ready"), ("http://garden.example.com/", "no_pay_button")):

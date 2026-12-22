@@ -5,12 +5,13 @@ reads the total and the things in the cart off that page, the flow asks him, and
 only while the page still says what he said yes to (hub/parts/browser/box/shop.py). His card is on that box alone.
 """
 
+import dataclasses
+
 from ..... import components
 from ....browser import handing, link
-from ..base import Cart, HisTurn, Line, Placed, Provider, ProviderError
+from ..base import Bought, Cart, HisTurn, Line, Placed, Provider, ProviderError
 from ..rates import in_ore
 
-UNPAID = {"no_total", "two_totals", "no_currency", "no_pay_button", "two_buttons", "not_ready", "not_secure", "changed", "nothing_open", "his_turn", "box_away", "off", "key", "moved"}
 HIS = {
     "card_code": "Enter the card security code and pay",
     "no_card": "Enter a card and pay",
@@ -47,7 +48,7 @@ class Web(Provider):
         try:
             found = link.ask("/buy", {"who": conv, "how": "read"})
         except link.Problem as problem:
-            raise ProviderError(str(problem).rstrip(".")) from None
+            raise (Bought if problem.code == "bought" else ProviderError)(str(problem).rstrip(".")) from None
         total, currency = int(found["total"]), str(found["currency"])
         worth = in_ore(total, currency)
         if worth is None:
@@ -55,23 +56,33 @@ class Web(Provider):
         subtotal = int(found["subtotal"])
         merchant = found["site"] if found["at"] == found["site"] else f"{found['site']}, paid at {found['at']}"
         return Cart(merchant=merchant, lines=[Line(name, count, price) for name, count, price in found["items"]], subtotal=subtotal, fees=[["Fees", total - subtotal]] if total > subtotal else [],
-                    total=total, currency=currency, eta=found["delivery"], note=found["note"], worth=worth, ref={"conv": conv, "digest": found["digest"]})
+                    total=total, currency=currency, eta=found["delivery"], note=found["note"], worth=worth, to=found["to"], adds=bool(found["adds"]), ref={"conv": conv, "digest": found["digest"]})
 
     def place_order(self, cart):
         try:
             found = link.ask("/buy", {"who": cart.ref["conv"], "how": "pay", "digest": cart.ref["digest"]}, wait=PAY_S)
         except link.Problem as problem:
-            if problem.code in UNPAID:
+            if problem.code not in (*link.UNSURE, "bought"):
                 raise ProviderError(f"{str(problem).rstrip('.')}. Nothing was paid") from None
             raise
         if found.get("state") == "paid":
             return Placed(order_id=str(found.get("order") or ""), known=bool(found.get("order")))
-        raise HisTurn(str(found.get("why") or ""), pressed=bool(found.get("pressed", True)))
+        raise HisTurn(str(found.get("why") or ""), pressed=bool(found.get("pressed", True)), cart=self.dearer(cart, found))
+
+    @staticmethod
+    def dearer(cart, found):
+        """The cart at the total the shop asks for now, or None when that is still the one he said yes to."""
+        total, currency = int(found.get("total") or 0), str(found.get("currency") or "")
+        if not total:
+            return None
+        return dataclasses.replace(cart, total=total, currency=currency, subtotal=total, fees=[], worth=in_ore(total, currency) or max(cart.worth, total))
 
     def hand_over(self, cart, turn, why=""):
         return handing.hand_over("other", HIS.get(why, STUCK), turn)
 
     def finish(self, cart):
+        if handing.asked(cart.ref["conv"]):
+            raise ProviderError("he has not answered the card for the page yet")
         handing.back(cart.ref["conv"])
         try:
             found = link.ask("/buy", {"who": cart.ref["conv"], "how": "after"})

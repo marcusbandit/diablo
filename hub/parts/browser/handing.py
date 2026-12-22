@@ -66,6 +66,11 @@ def waits():
     return None
 
 
+def asked(conv):
+    """Whether a card that hands him the page of this conversation still waits for his answer."""
+    return any((questions.get(hand["question"]) or {}).get("state") == "pending" for hand in store.hands(conv))
+
+
 def back(conv):
     """He answered the card without giving the page back, so it is Diablo's again. Only his answer does that: a card that ran out or
     made room for another question says nothing about whether he is still typing there."""
