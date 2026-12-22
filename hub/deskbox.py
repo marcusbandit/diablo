@@ -1,19 +1,19 @@
 """His desktop box: commands run in Diablo's checkout there, over ssh, or through bash when this is that box,
 and whether a line may be said to him at it now.
 
-The window verbs, the hands tools and pointing all reach the desktop this way, and everything the hub says to
-him on its own at the desk asks moment() or free() first. Standard library only at the top, so hub/parts/desktop/pointing.py
-can use it on the desktop without the hub's packages.
+Every call from the hub to the desktop goes through run(), or through shell() and copy() of hub/deskshell.py under
+it, and everything the hub says to him on its own at the desk asks moment() or free() first. Standard library only
+at the top, so hub/parts/desktop/pointing.py can use it on the desktop without the hub's packages.
 """
 
 import datetime as dt
 import json
 import logging
 import shlex
-import socket
-import subprocess
 import time
 from dataclasses import dataclass
+
+from .deskshell import Unreachable, copy, shell
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +23,6 @@ EARS_FRESH_S = 60
 EARS_FREE = ("asleep",)
 EARS_AWAY = ("off", "untrained")
 MANNERS = {"active_min": 5.0, "after_turn_min": 5.0, "night": "23:00-09:00"}
-
-
-class Unreachable(Exception):
-    pass
 
 
 def repo_path():
@@ -44,19 +40,10 @@ def host_name():
 
 
 def run(argv, timeout, host=None, repo=None, connect=8, run=None):
-    """argv run in the desktop checkout, as a CompletedProcess with text output. It goes through
-    bash when this machine is the desktop box and over ssh otherwise. Raises Unreachable, naming
+    """argv run in the desktop checkout, as a CompletedProcess with text output. Raises Unreachable, naming
     the box, when the command cannot start or runs past timeout seconds."""
-    host = host or host_name()
-    command = f"cd {shlex.quote(repo or repo_path())} && " + " ".join(shlex.quote(str(a)) for a in argv)
-    if socket.gethostname() == host:
-        full = ["bash", "-c", command]
-    else:
-        full = ["ssh", "-o", f"ConnectTimeout={connect}", "-o", "BatchMode=yes", host, command]
-    try:
-        return (run or subprocess.run)(full, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Unreachable(f"could not reach {host}: {error}") from error
+    line = f"cd {shlex.quote(repo or repo_path())} && " + " ".join(shlex.quote(str(a)) for a in argv)
+    return shell(line, timeout, host or host_name(), connect=connect, run=run)
 
 
 def last_json(text):

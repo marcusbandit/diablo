@@ -3,7 +3,7 @@
 import subprocess
 import time
 
-from ... import fleet, owner
+from ... import deskbox, fleet, owner
 
 DESKTOP = fleet.by_role("desktop")
 
@@ -37,23 +37,18 @@ def start_task(arguments):
     if not desktop:
         return "no desktop in DIABLO_FLEET for Raphael"
     try:
-        setup = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", desktop,
-             f"mkdir -p ~/.local/state/diablo/tasks && printf task > ~/.local/state/diablo/tasks/{task_id}.kind"],
-            capture_output=True, text=True, timeout=15,
+        setup = deskbox.shell(
+            f"mkdir -p ~/.local/state/diablo/tasks && printf task > ~/.local/state/diablo/tasks/{task_id}.kind",
+            timeout=15, host=desktop,
         )
         if setup.returncode != 0:
             return f"Raphael is not listening, {desktop} refused the setup"
-        dispatch = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", desktop,
-             "timeout 5 cat > $HOME/.local/state/diablo/raphael.in"],
-            input=f"{task_id}|{name}|{prompt}\n",
-            capture_output=True, text=True, timeout=20,
-        )
-    except subprocess.TimeoutExpired:
-        return "Raphael is not listening, the dispatch timed out"
-    except OSError as error:
-        return f"Raphael is not listening: {error}"
+        dispatch = deskbox.shell("timeout 5 cat > $HOME/.local/state/diablo/raphael.in", timeout=20, host=desktop,
+                                 input=f"{task_id}|{name}|{prompt}\n")
+    except deskbox.Unreachable as error:
+        if isinstance(error.__cause__, subprocess.TimeoutExpired):
+            return "Raphael is not listening, the dispatch timed out"
+        return f"Raphael is not listening: {error.__cause__}"
     if dispatch.returncode != 0:
         return "Raphael is not listening, nothing was dispatched"
     return (f"Raphael has the task as {task_id}, it reports to this chat when finished")

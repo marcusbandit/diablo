@@ -94,6 +94,7 @@ def screen_unlocked(monkeypatch):
     except ImportError:
         return
     monkeypatch.setattr(ears, "locked", lambda: False)
+    monkeypatch.setattr(ears, "screen_lock", lambda: "")
 
 
 @pytest.fixture(autouse=True)

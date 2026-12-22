@@ -7,7 +7,7 @@ import os
 import re
 import secrets
 import time
-from typing import Optional, Union
+from typing import Any, Optional, Union
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -330,6 +330,9 @@ class EarsReportIn(BaseModel):
     state: str
     detail: str = ""
     host: str = ""
+    # The screen of that box as its ears read it, and the stamp they had before they looked (hub/lockguard.py).
+    lock: Any = None
+    stamp: Any = None
 
 
 class StreamerIn(BaseModel):
@@ -2506,7 +2509,8 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
         for hook in parts.hooks("about to speak"):
             hook()
     selfrestart.report_ears(body.state, body.detail, body.host)
-    return {"ok": True, "guests": character.guests(), "streamer": streamer.on()}
+    lockguard.hear(body.host, body.lock, body.stamp)
+    return {"ok": True, "guests": character.guests(), "streamer": streamer.on(), "stamp": lockguard.stamp()}
 
 
 @app.get("/v1/streamer")

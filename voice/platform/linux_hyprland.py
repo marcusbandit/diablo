@@ -6,6 +6,7 @@ already uses. Idle has no source on the desk yet, so it stays the null one and i
 """
 
 import re
+import socket
 import subprocess
 
 from . import base, null
@@ -355,6 +356,12 @@ class Lock(null.NullLock):
         state = window._json("locked")
         found = state.get("locked") if isinstance(state, dict) else None
         return found if isinstance(found, bool) else None
+
+    def secured(self):
+        """The guard's own look, the one the hub runs over ssh, so both always count the same as locked."""
+        from hub import lockguard
+
+        return {"locked": True, "unlocked": False}.get(lockguard.probe(target=socket.gethostname()))
 
     def lock(self):
         from .. import apps

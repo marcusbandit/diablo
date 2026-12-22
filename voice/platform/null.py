@@ -161,6 +161,9 @@ class NullLock:
     def locked(self):
         return None
 
+    def secured(self):
+        return None
+
     def lock(self):
         raise Unsupported(base.LOCK, "locking the screen")
 

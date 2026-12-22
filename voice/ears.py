@@ -46,6 +46,7 @@ from hub import cues, feelings, owner, personas, sentences
 from hub import visuals as hubvisuals
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
+from .platform import standing
 
 # Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
 SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
@@ -199,16 +200,53 @@ REPORT = None
 _last_state = None
 
 
+def screen_lock():
+    """locked or unlocked, as the hub's lock guard counts it (hub/lockguard.py); empty when nothing here can say."""
+    try:
+        return {True: "locked", False: "unlocked"}.get(standing().lock.secured(), "")
+    except Exception as error:
+        log.debug("the screen lock could not be read: %s", error)
+        return ""
+
+
+def still_locked():
+    """Whether a locked screen is locked yet. The compositor alone can say so, which costs one short call."""
+    try:
+        if standing().lock.locked():
+            return True
+    except Exception as error:
+        log.debug("the compositor could not be asked about the lock: %s", error)
+    return screen_lock() == "locked"
+
+
+def within(seconds, look, late):
+    """What a look says, or `late` when it takes longer. It ends by itself then, and what waited goes on."""
+    said = []
+    worker = threading.Thread(target=lambda: said.append(look()), name="hub-report-look", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    return said[0] if said else late
+
+
 class HubReport:
     """Tells the hub the ears' state on every change and every few seconds, so the hub can tell when it is safe to restart.
-    A state the hub has not heard of lately counts as unknown there, which blocks a restart."""
+    A state the hub has not heard of lately counts as unknown there, which blocks a restart.
+
+    The screen lock goes along. The hub trusts "locked" until the next report is due, so while it is locked the
+    screen is looked at every LOOK_S and an unlock is told at once. It trusts "unlocked" for seconds only, counted
+    from the stamp of its last answer, so while he talks it gets a second report with the stamp of the first.
+    A look that hangs never holds the state back: after LATE_S the report goes without the lock."""
 
     EVERY_S = 15.0
+    LOOK_S = 2.0
+    LATE_S = 1.0
+    TURN = ("waking", "listening", "thinking")
     GUESTS_FRESH_S = 60.0
 
     def __init__(self, cfg):
         self.cfg = cfg
         self.guests, self.told_at = None, 0.0
+        self.lock, self.stamp = "", ""
         self.changed = threading.Event()
         self.stopped = False
         self.thread = threading.Thread(target=self._run, name="hub-report", daemon=True)
@@ -216,12 +254,29 @@ class HubReport:
 
     def _run(self):
         while not self.stopped:
-            self.changed.wait(self.EVERY_S)
+            self._wait()
             self.changed.clear()
-            if not self.stopped:
-                found = hubclient.report_ears(self.cfg, _last_state or "asleep")
-                if found is not None:
-                    self.guests, self.told_at = found.get("guests"), time.monotonic()
+            if self._tell() and self.lock == "unlocked" and _last_state in self.TURN:
+                self._tell()
+
+    def _wait(self):
+        """Until the state changes, a report is due, or a locked screen opens."""
+        due = time.monotonic() + self.EVERY_S
+        while self.lock == "locked" and time.monotonic() + self.LOOK_S < due:
+            if self.changed.wait(self.LOOK_S) or not within(self.LATE_S, still_locked, True):
+                return
+        self.changed.wait(max(0.0, due - time.monotonic()))
+
+    def _tell(self):
+        """One report. Whether the hub took it and gave a stamp, so a look from now on can be told as fresh."""
+        self.lock = within(self.LATE_S, screen_lock, "")
+        if self.stopped:
+            return False
+        found = hubclient.report_ears(self.cfg, _last_state or "asleep", **({"lock": self.lock, "stamp": self.stamp} if self.lock else {}))
+        self.stamp = str((found or {}).get("stamp") or "")
+        if found is not None:
+            self.guests, self.told_at = found.get("guests"), time.monotonic()
+        return bool(self.stamp)
 
     def alone(self):
         """Whether the hub said lately that no guests are over. Not knowing counts as guests."""

@@ -47,6 +47,8 @@ Two readers keep their own way of asking:
 - `hub/lockguard.py` decides what a turn may do while the screen is locked. The hub cannot import
   voice/, and its probe is one shell line that needs neither Python nor the checkout on the desk. It
   also counts logind's LockedHint, which `locked` does not, and anything unreadable stays locked.
+  The ears run the same line through `lock.secured()` and send the answer with their reports, so the
+  hub asks over ssh only when it has no report it may trust.
 - `room/room/signals.py` is a program of its own that does not load voice/. Its lock is logind's
   LockedHint, not the compositor's, its players carry the address and title of what they play, and it
   reads each on its own timer.
@@ -133,7 +135,7 @@ themselves. A file that only asks the seam is not listed.
 | Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi`; `busctl` on org.a11y.Status to have browsers list their controls | voice/hands.py, voice/platform/linux_hyprland.py |
 | Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/desktop.py, voice/apps.py, voice/platform/linux_hyprland.py, deploy/desktop.sh, presence/CardActions.qml |
 | Media players | `media` | `playerctl` over MPRIS | voice/quiet.py, voice/speakers.py, voice/liveaudit.py, voice/platform/linux_hyprland.py, room/room/signals.py, pushup/pushup |
-| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
+| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py in the ears' reports and over ssh |
 | Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
 | Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
@@ -146,6 +148,11 @@ themselves. A file that only asks the seam is not listed.
 The voice side's protocols in voice/platform/base.py cover audio, mixer, windows, input, capture,
 OCR, accessibility, clipboard, media, lock, idle, notify, launch and IPC. Overlay, services, terminal
 and camera get theirs when their step in #882 moves them.
+
+The hub reaches the desk in one way, hub/deskshell.py: a shell line run there, or a file copied there,
+over ssh or straight through bash on a hub that is that box. `deskbox.run` builds a command in the
+checkout on it, and the lock guard its probe. Nothing else in the hub calls ssh for the desk; a test
+(tests/test_desk_calls.py) holds the list of files that reach other machines themselves.
 
 ## Adapter rules
 
