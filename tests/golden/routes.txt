@@ -173,6 +173,7 @@ POST /v1/facts/{fact_id}/restore restore_fact require_token
 POST /v1/feeling feeling require_token
 POST /v1/files upload_file require_token
 POST /v1/furigana furigana_readings require_token
+POST /v1/gate/run run_gated require_token
 POST /v1/health/meals health_meals require_token
 POST /v1/health/records health_records require_token
 POST /v1/interviews interview_create require_token

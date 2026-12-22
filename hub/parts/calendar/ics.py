@@ -158,7 +158,10 @@ def length(text):
     if not found:
         return ZERO
     weeks, days, hours, minutes, seconds = (int(each or 0) for each in found.groups()[1:])
-    return (-1 if found[1] == "-" else 1) * dt.timedelta(weeks=weeks, days=days, hours=hours, minutes=minutes, seconds=seconds)
+    try:
+        return (-1 if found[1] == "-" else 1) * dt.timedelta(weeks=weeks, days=days, hours=hours, minutes=minutes, seconds=seconds)
+    except OverflowError:
+        return dt.timedelta.max
 
 
 def parse(text):
