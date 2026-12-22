@@ -14,6 +14,8 @@ from hub import db
 from hub.parts.practice import practice_words
 from hub.parts.practice import pitch
 
+REAL_PITCH = True
+
 try:
     import pyopenjtalk
 except ImportError:
@@ -103,6 +105,17 @@ class KeepCase(unittest.TestCase):
             self.assertIsNone(pitch.of("猫", "ねこ"))
             self.assertEqual(pitch.work([("猫", "ねこ")]), 1)
         self.assertEqual(pitch.of("猫", "ねこ"), found)
+
+    def test_a_database_opened_meanwhile_gets_nothing_beside_it(self):
+        with tempfile.TemporaryDirectory() as other:
+            def ask(pairs):
+                db.init(str(Path(other) / "diablo.db"))
+                return [None]
+
+            with mock.patch.object(pitch, "_ask", side_effect=ask):
+                self.assertEqual(pitch.work([("犬", "いぬ")]), 0)
+            self.assertFalse((Path(other) / pitch.FILE).exists())
+            self.assertIsNone(pitch.of("犬", "いぬ"))
 
     def test_a_broken_file_or_a_failing_process_leaves_practice_without_steps(self):
         (Path(self.tmp.name) / pitch.FILE).write_text("{")

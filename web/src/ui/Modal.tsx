@@ -3,6 +3,12 @@ import { useEffect, useRef, type ReactNode } from "react";
 /** A dialog over the page: it keeps the focus, and Escape or a click beside it closes it. */
 export function Modal({ label, className = "", onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
+  /** The browser closes it by itself on a second Escape. When the page still wants it, it opens again. */
+  const closed = () => {
+    if (box.current?.open) return;
+    onClose();
+    requestAnimationFrame(() => box.current && !box.current.open && box.current.showModal());
+  };
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -22,7 +28,7 @@ export function Modal({ label, className = "", onClose, children }: { label: str
         e.preventDefault();
         onClose();
       }}
-      onClose={() => !box.current?.open && onClose()}
+      onClose={closed}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="modal-box">{children}</div>
