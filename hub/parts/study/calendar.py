@@ -433,7 +433,7 @@ def shown_plan(row):
 
 def beside():
     """What his own calendars have in the days ahead, as entries: a number below zero for an id, and where each is from."""
-    found = [entry for entry in upcoming.dated(today(), today() + dt.timedelta(days=NEAR_DAYS)) if entry.get("source")]
+    found = [entry for entry in upcoming.dated(today(), today() + datetime.timedelta(days=NEAR_DAYS)) if entry.get("source")]
     return [{"id": -at, "ref": "", **{name: entry.get(name) or "" for name in ("kind", "title", "day", "until", "at", "note", "source")}, "unconfirmed": bool(entry.get("unconfirmed"))}
             for at, entry in enumerate(found, 1)]
 

@@ -261,6 +261,7 @@ reference, `".file:name"` in the same folder:
   asks itself whether the line is `plain`, `alone` or an answer to something else. A lower order tries first.
 - `screens` are the pages the part adds to the app's menu, as `Screen("teas", "Teas", icon="cup", place=70)`, there while the
   part has a place in the app. The web app draws the page of that id from `web/src/views/parts/<id>.tsx`, which it finds by looking.
+  With `setup=True` the part is set up on that page, so it is in the menu before that too, unless he switched the part off.
 - `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
   it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
   it and answers with a `Done`, or with None when the brain should have the line.

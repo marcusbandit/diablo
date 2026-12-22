@@ -936,6 +936,8 @@ standby. No answer holds a password or a secret address.
 
 - `GET /v1/calendars` answers `{"accounts": [{id, kind, name, user, problem, signed_out, checked, fixed, calendars: [{id, name,
   color, shown, writes}]}]}`. `problem` says in words why it could not be read last time; `fixed` is the one set in local.env.
+- `GET /v1/calendars/agenda?days=` answers `{today, entries: [{kind, title, day, until, at, end, source, color, note, unconfirmed}]}` from today on, up to
+  62 days, seven when left out. His exams and deadlines are in it with an empty `source`, and a thing in two of them is there once.
 - `POST /v1/calendars` with `{kind: "caldav", address, user, password, name?}` or `{kind: "ics", address, name?}` reads it and keeps
   it once it answered. Paired devices only.
 - `DELETE /v1/calendars/{id}` lets it go with its copy and its key. Paired devices only.

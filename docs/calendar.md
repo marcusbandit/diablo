@@ -89,6 +89,16 @@ Once a Google account is signed in here and can be written to, his sessions go w
 connector (`leaving.py`, hub/connectors.py): it is not loaded, not named in a pack and refused if it shows up. Until then, and
 when that sign in ends, it is there as before. A session that runs already keeps what it began with.
 
+### Where he sees them
+
+- **Calendars** in the web app (`web/src/views/parts/calendars.tsx`, `web/src/views/calendars`). It is there before anything is
+  connected and walks him through it: the ways there are, then each step with the page to open, and a check at once.
+  After that it shows the days ahead in one, and each account with its calendars, their colours and a switch for each.
+- **Today** has the next thing with a time today or tomorrow (`panel.py`).
+- **The Calendar room** of the study part shows the next seven days of his own calendars among his exams and
+  deadlines. Those rows carry a `source`, are not his to change there and count for no term.
+- **`upcoming.dated`** is what all of them read, so they never differ.
+
 The routes are in docs/api.md, "Calendars".
 
 ## Dated entries
