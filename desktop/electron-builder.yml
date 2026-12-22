@@ -1,0 +1,33 @@
+appId: com.marcusrosado.diablo.desktop
+productName: Diablo
+copyright: Diablo
+directories: { output: release, buildResources: build }
+files: [package.json, "out/**"]
+electronLanguages: [en]
+npmRebuild: false
+artifactName: "Diablo-${version}-${os}-${arch}.${ext}"
+publish: { provider: generic, url: "https://example.com/set-when-a-version-is-found" }
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+mac:
+  icon: build/icon-mac.png
+  category: public.app-category.productivity
+  target: [{ target: dmg, arch: [arm64, x64] }]
+  identity: "-"
+  hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Diablo uses the microphone when you record a voice note.
+    NSLocalNetworkUsageDescription: Diablo connects to your hub on this network.
+win:
+  icon: build/icon.png
+  target: [{ target: nsis, arch: [x64] }]
+nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false }
+linux:
+  icon: build/icon.png
+  category: Utility
+  target: [{ target: AppImage, arch: [x64] }]

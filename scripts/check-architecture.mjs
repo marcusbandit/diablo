@@ -4,12 +4,13 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const RULES = {
-  app: ['web', 'phone'],
-  'packages/hub': ['app', 'web', 'phone'],
-  web: ['app'],
+  app: ['web', 'phone', 'desktop'],
+  'packages/hub': ['app', 'web', 'phone', 'desktop'],
+  web: ['app', 'desktop'],
+  desktop: ['app', 'phone'],
 };
-const LAYERS = ['packages/hub', 'app', 'web', 'phone'];
-const SKIP = new Set(['node_modules', 'dist', '.expo', 'android', 'ios', 'build', 'web-build', 'coverage']);
+const LAYERS = ['packages/hub', 'app', 'web', 'phone', 'desktop'];
+const SKIP = new Set(['node_modules', 'dist', '.expo', 'android', 'ios', 'build', 'web-build', 'coverage', 'out', 'release']);
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 
 function loadTypescript(root) {
