@@ -104,6 +104,12 @@
   background: var(--press);
   color: var(--muted);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sentpic.failed,
+.sentpic.gone {
+  padding: 10px;
 }
 
 .sentpic:not(:disabled) {
@@ -234,4 +240,8 @@
 
 .viewer-step.on {
   right: 16px;
+}
+
+.toast {
+  white-space: pre-line;
 }

@@ -13,7 +13,7 @@ import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
 import { Intake } from "./attach/Intake";
 import { filesIn } from "./attach/Sent";
-import { useAttachments } from "./attach/useAttachments";
+import { emptyTray, useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
 import { PendingRow } from "./chat/PendingRow";
 import { Rows } from "./chat/Rows";
@@ -26,6 +26,8 @@ import { WORDS } from "./chat/words";
 import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
 import type { Turn } from "./turns";
+
+const editTray = (room: string, message: Message) => `${room}/${message.id}`;
 
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
 export function SectionView({
@@ -59,7 +61,7 @@ export function SectionView({
   const [picks, setPicks] = useState<Picks>({});
   const kept = useRef(saved.aside);
   const edited = target?.kind === "edit" ? target.message : null;
-  const files = useAttachments(edited ? `${id}/${edited.id}` : id, edited ? filesIn(edited.meta).length : 0);
+  const files = useAttachments(edited ? editTray(id, edited) : id, edited ? filesIn(edited.meta).length : 0);
   const clearFiles = files.clear;
   const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold));
 
@@ -99,12 +101,16 @@ export function SectionView({
   const on = useMemo<OnMessage>(
     () => ({
       edit: (message: Message) => {
-        if (latest.current.target?.kind !== "edit") kept.current = latest.current.draft;
+        const before = latest.current.target;
+        if (before?.kind !== "edit") kept.current = latest.current.draft;
+        else if (before.message.id !== message.id) emptyTray(editTray(id, before.message));
         setTarget({ kind: "edit", message });
         write(message.text);
       },
       reply: (message: Message) => {
-        const editing = latest.current.target?.kind === "edit";
+        const before = latest.current.target;
+        const editing = before?.kind === "edit";
+        if (editing) emptyTray(editTray(id, before.message));
         setTarget({ kind: "reply", message });
         write(editing ? kept.current : latest.current.draft);
       },
@@ -114,7 +120,7 @@ export function SectionView({
       },
       version: (root, version) => setPicks((p) => ({ ...p, [root]: version })),
     }),
-    [retry, write],
+    [id, retry, write],
   );
 
   const stop = useCallback(() => {
