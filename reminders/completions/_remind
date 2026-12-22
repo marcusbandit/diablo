@@ -42,6 +42,7 @@ _remind() {
       _arguments \
         '(-r --repeat)'{-r,--repeat}'[recurrence]:recurrence:_remind_repeats' \
         '(-n --count)'{-n,--count}'[how many times]:count:(1 3 5 10)' \
+        '--id[what a change of this one would come to]:reminder:_remind_ids' \
         '1:due (2026-11-08T13\:00, 13\:00 or +20m):(+10m +1h +1d 08\:00 now)' ;;
     overview)
       _arguments '--days[how far back]:days:(1 7 30)' '--limit[at most this many runs]:runs:(50 200 500)' ;;

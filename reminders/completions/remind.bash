@@ -15,7 +15,7 @@ _remind() {
     "") COMPREPLY=($(compgen -W "add list edit pause resume now when overview cancel home run --db --json --help" -- "$cur")) ;;
     add) COMPREPLY=($(compgen -W "--repeat --task --message --home-only +10m +20m +30m +1h +2h +1d now" -- "$cur")) ;;
     list) COMPREPLY=($(compgen -W "--all --paused" -- "$cur")) ;;
-    when) COMPREPLY=($(compgen -W "--repeat --count +10m +1h +1d now" -- "$cur")) ;;
+    when) COMPREPLY=($(compgen -W "--repeat --count --id +10m +1h +1d now" -- "$cur")) ;;
     overview) COMPREPLY=($(compgen -W "--days --limit" -- "$cur")) ;;
     edit)
       if [ "$prev" = edit ]; then

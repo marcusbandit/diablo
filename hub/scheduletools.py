@@ -10,7 +10,7 @@ from .config import get_config
 
 _OPTIONS = {
     "name": {"type": "string", "description": "a name of two or three words"},
-    "model": {"type": "string", "description": "a Claude Code model, only when he names one"},
+    "model": {"type": "string", "description": "a Claude Code model, only when he names one; empty follows the hub again"},
     "effort": {"type": "string", "enum": ["medium", "high", "xhigh"], "description": "only when he asks for it"},
     "lands": {"type": "string", "enum": ["room", "history"], "description": "history keeps the answer out of the chat; room by default"},
     "notify": {"type": "boolean", "description": "true rings his phone when a run ends"},
@@ -111,7 +111,7 @@ def call(name, arguments, conv, origin="", turn="", persona="", request=None):
     if str(conv).startswith("mail-task-"):
         return f"not done: a turn started by a mail cannot change what is scheduled; ask {owner.called()}"
     asked = {key: arguments[key] for key in ("kind", "text", "due", "repeat", *_OPTIONS) if arguments.get(key) is not None}
-    who = {"conv": conv, "origin": origin, "turn": turn, "persona": persona}
+    who = {"origin": origin, "persona": persona}
     if name == "schedule_work":
         data, why = _ask("POST", "/v1/schedules/propose", {**asked, **who}, request)
     else:

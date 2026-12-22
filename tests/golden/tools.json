@@ -4008,7 +4008,7 @@
      },
      "model": {
       "type": "string",
-      "description": "a Claude Code model, only when he names one"
+      "description": "a Claude Code model, only when he names one; empty follows the hub again"
      },
      "effort": {
       "type": "string",
@@ -4089,7 +4089,7 @@
      },
      "model": {
       "type": "string",
-      "description": "a Claude Code model, only when he names one"
+      "description": "a Claude Code model, only when he names one; empty follows the hub again"
      },
      "effort": {
       "type": "string",

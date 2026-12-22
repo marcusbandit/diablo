@@ -876,7 +876,7 @@ message, reply}`, times in Unix seconds, `reply` cut to one line and `message` t
 - `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
   `DELETE /v1/schedules/{id}`. All of these answer `{"schedule"}`; 400 and 404 say why in `detail`, 503 means the
   service could not be reached.
-- `GET /v1/schedules/when?due=&repeat=&count=` stores nothing and answers `{recurrence, repeats, timezone, next, words}`, the
+- `GET /v1/schedules/when?due=&repeat=&count=` stores nothing and answers `{recurrence, repeats, timezone, time, next, words}`, the
   next times those two come to, or 400 with the reason, for a form that shows them while he types.
 - `GET /v1/schedules/runs?schedule=&before=&limit=` pages through the history, newest first, `before` a `due`.
   `GET /v1/schedules/runs/{id}` answers one run with its whole `reply`, `text`, `steps` and `model`. Runs are kept 90 days.
@@ -890,8 +890,12 @@ that began it, within a day. A turn that did any work is never tried again.
 
 From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/scheduletools.py) go through these routes.
 `POST /v1/schedules/propose`, for the hub token alone, puts a new schedule up as a question card with approval
-fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there. His tap makes the change, and a line in the room says so. A new time, name or option, a pause, a run now and a delete
-are done at once.
+fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
+(hub/schedulecards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
+A tap on yes makes the change, and so does a short yes in the chat within 15 minutes while it is the only card and
+the last thing he was asked. A line in the room says what was set. A schedule that changed after its card went up is
+left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
+pause, a run now and a delete are done at once.
 
 ## Messages he sends on his own
 

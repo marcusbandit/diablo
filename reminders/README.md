@@ -74,7 +74,8 @@ the same road as a task, `POST /v1/scheduled`, with his words as they are.
   series keeps its own next time, and a single one is done with it. It refuses while one is on its way. The
   scheduler notices the change within a second.
 
-`remind when <due> --repeat <cadence>` prints the next times that would give and sets nothing.
+`remind when <due> --repeat <cadence>` prints the next times that would give and sets nothing. With
+`--id <id>` it is what that change to an existing one would come to, `<due>` left out keeps its time.
 
 `remind --json overview` is what the hub reads: every schedule that can still run with its `options` (a small
 JSON object the store only carries), and what came due in the last 30 days with what became of it.

@@ -19,7 +19,7 @@ from starlette.background import BackgroundTask
 
 from . import deliver as delivery
 from . import offline
-from . import scheduleroutes, schedules
+from . import schedulecards, scheduleroutes, schedules
 from . import answering as answering_mod
 from . import replies
 from . import pairask
@@ -1226,6 +1226,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
+        confirmed = await schedule_turn(text, body, source, caller, to)
+        if confirmed is not None:
+            return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
@@ -1800,6 +1803,18 @@ async def proactive_turn(text, body, source, caller=None, to=None):
         return None
     persona = personas.spoke(checkins.persona_of(found))
     return dict(out, backend="proactive", threads=[], persona=persona)
+
+
+async def schedule_turn(text, body, source, caller=None, to=None):
+    """A short yes or no to the card of a schedule (hub/schedulecards.py), the way a tap on it is. None for any other line."""
+    found, choice = await asyncio.to_thread(schedulecards.said, text, to)
+    if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        return None
+    try:
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
+    except questions.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return dict(out, backend="schedules", threads=[], persona=personas.spoke(found.get("persona")))
 
 
 async def reminder_turn(text, body, source, caller=None):

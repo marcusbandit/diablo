@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import devices, questions, schedules
+from . import devices, questions, schedulecards, schedules
 
 
 def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
@@ -53,9 +53,7 @@ class ChangeIn(OptionsIn):
 class ProposeIn(ChangeIn):
     id: Optional[int] = None
     kind: Optional[str] = None
-    conv: str = ""
     origin: str = ""
-    turn: str = ""
     persona: str = ""
 
 
@@ -94,10 +92,10 @@ async def propose_schedule(body: ProposeIn, caller: dict = Depends(require_token
     """schedule_work and change_schedule from the MCP server."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may ask")
-    done = await _told(schedules.propose, body.model_dump(include=set(schedules.FIELDS) | {"kind"}), body.id, body.conv or "main",
-                       body.origin[:160], body.turn[:40] or questions.turns.get(body.conv or "main"), body.persona)
+    done = await _told(schedulecards.propose, body.model_dump(include=set(schedulecards.FIELDS) | {"kind"}), body.id,
+                       body.origin[:160], body.persona)
     if "question" in done:
-        return {"question": questions.public(done["question"]), "said": questions.tool_text(done["question"])}
+        return {"question": questions.public(done["question"]), "said": schedulecards.told(done["question"])}
     return done
 
 

@@ -628,9 +628,23 @@ def ideas(rows, now=None):
     return found
 
 
-def coming(due, repeat="none", count=3):
-    """The next times a time and a cadence come to, before anything is set. Raises Problem."""
-    return _tell(["when", f"--repeat={_plain(repeat or 'none')}", f"--count={int(count)}", "--", _plain(str(due or "").strip()) or "now"])["result"]
+def _time(due, repeat):
+    """The time to hand the service. Only a cron or manual one comes without."""
+    due = _plain(str(due or "").strip())
+    if not due and repeat != "manual" and not repeat.startswith("cron"):
+        raise Problem(400, "it needs a time")
+    return due or "now"
+
+
+def coming(due, repeat="none", count=3, number=None):
+    """The next times a time and a cadence come to, before anything is set, or what a change of schedule number would
+    come to. Raises Problem."""
+    repeat = _plain(str(repeat or "none").strip())
+    argv = ["when", f"--repeat={repeat}", f"--count={int(count)}"]
+    if number is None:
+        return _tell([*argv, "--", _time(due, repeat)])["result"]
+    due = _plain(str(due or "").strip())
+    return _tell([*argv, f"--id={int(number)}", *(["--", due] if due else [])])["result"]
 
 
 def history(schedule=None, before=None, limit=50):
@@ -705,9 +719,7 @@ def create(kind, text, due="", repeat="none", source="app", **options):
     if kind not in KINDS:
         raise Problem(400, "kind must be message or task")
     repeat = _plain(str(repeat or "none").strip())
-    due = _plain(str(due or "").strip()) or ("now" if repeat == "manual" or repeat.startswith("cron") else "")
-    if not due:
-        raise Problem(400, "it needs a time")
+    due = _time(due, repeat)
     kept = {name: value for name, value in _checked(options).items() if value not in ("", None)}
     return _after(_tell(["add", f"--{kind}", f"--repeat={repeat}", f"--options={json.dumps(kept)}", f"--source={source}",
                          "--", due, _words(text)]))
@@ -758,77 +770,3 @@ def act(number, verb):
             _move(row["client_id"], ("waiting", "retry"), state="did_not_run", finished=time.time(), next_try=None,
                   error=WHY["paused" if verb == "pause" else "deleted"])
     return done
-
-
-# From chat: a card for what will run, everything else at once
-
-WHAT_RUNS = ("text", "repeat")
-FIELDS = ("text", "due", "repeat", "name", "model", "effort", "lands", "notify")
-CARD_S = 7 * 24 * 3600
-
-
-def when_words(repeats, coming_words):
-    return repeats if repeats and repeats != "once" else coming_words or repeats
-
-
-def propose(draft, number=None, conv=brains.MAIN, origin="", turn=None, persona=None):
-    """What Diablo wants to schedule in a conversation. A new schedule, or one whose words or cadence change, goes up as
-    a card for him to confirm, since it will run without him there; the rest is done at once. Returns
-    {"question"} or {"schedule"}. Raises Problem."""
-    draft = {name: draft[name] for name in FIELDS + ("kind",) if draft.get(name) not in (None, "")}
-    row = _row(number) if number is not None else None
-    if row is None and draft.get("kind") not in KINDS:
-        raise Problem(400, "kind must be message or task")
-    draft.update(_checked(draft))
-    if row is not None and not any(name in draft for name in WHAT_RUNS):
-        return {"schedule": edit(number, **{name: draft.get(name) for name in FIELDS})}
-    text = _words(draft.get("text") or (row or {}).get("text"))
-    repeat = str(draft.get("repeat") or (row or {}).get("recurrence") or "none")
-    due = str(draft.get("due") or (str(row["anchor_local"])[:16] if row else ""))
-    if row is None or "due" in draft or "repeat" in draft:
-        if not due and repeat != "manual" and not repeat.startswith("cron"):
-            raise Problem(400, "it needs a time")
-        times = coming(due, repeat, 1)
-        draft["repeat"] = times["recurrence"]
-        if draft.get("due", "").startswith("+") and times["next"]:
-            # A relative time counts from now, not from his tap on the card.
-            at = dt.datetime.fromisoformat(times["next"][0].replace("Z", "+00:00")).astimezone(owner.zone())
-            draft["due"] = at.strftime("%Y-%m-%dT%H:%M")
-    else:
-        times = {"repeats": row["repeats"], "words": ""}
-    options = options_of({**((row or {}).get("options") or {}), **draft})
-    said = schedulewords.CARD
-    fields = [(said["field_what"], title_of(options, text)), (said["field_when"], when_words(times["repeats"], times["words"])),
-              (said["field_next"], times["words"] if times["repeats"] != "once" else ""),
-              (said["field_model"], " ".join(part for part in (options["model"], options["effort"]) if part)),
-              (said["field_answer"], schedulewords.HISTORY if options["lands"] == "history" else "")]
-    new = row is None
-    asked = questions.ask(conv, {
-        "header": said["header"], "question": said["question_new" if new else "question_change"],
-        "options": [{"label": said["yes_new" if new else "yes_change"]}, {"label": said["no"]}], "allow_text": False,
-        "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": text, "approve": 0},
-    }, ttl_s=CARD_S, action={"kind": "schedule", "id": number, "draft": draft}, origin=origin, turn=turn, persona=persona)
-    return {"question": asked}
-
-
-def answer(question):
-    """His tap on the card: the line to show him. Raises Problem when the service will not have it."""
-    action, said = question["action"], schedulewords.CARD
-    if ((question.get("answer") or {}).get("choices") or [1])[0] != 0:
-        return said["left"]
-    draft = dict(action["draft"])
-    if action.get("id") is None:
-        done = create(source="diablo", **draft)
-    else:
-        draft.pop("kind", None)
-        done = edit(action["id"], **draft)
-    when = done["repeats"] if done["recurrence"] != "none" else local_words(done["next"])
-    return said["done_new" if action.get("id") is None else "done_change"].format(title=done["title"], when=when)
-
-
-def local_words(stamp):
-    """"24 December at 09:00" for a time in UTC, in his zone."""
-    if not stamp:
-        return ""
-    at = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(owner.zone())
-    return f"{at.day} {at:%B} at {at:%H:%M}"
