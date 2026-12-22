@@ -51,7 +51,8 @@ The order of work is thirteen steps, each shipping with the owner's setup unchan
 eight change nothing the owner sees on the `claude` backend.
 
 The owner decides which brains come first, whether ACP is the main seam, what Claude-only features
-do on other brains, and the product name. The licence is decided: Apache-2.0. Each has a recommendation at the end.
+do on other brains, and the product name. Each has a recommendation at the end. The licence is
+decided: Apache-2.0.
 
 ## Where the seam goes
 
