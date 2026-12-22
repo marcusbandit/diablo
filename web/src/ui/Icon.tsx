@@ -43,6 +43,7 @@ const PATHS: Record<string, string> = {
   back: "M15 6l-6 6 6 6",
   edit: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
   reply: "M9 7l-5 5 5 5M4 12h10a6 6 0 0 1 6 6v1",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   down: "M12 5v14M6 13l6 6 6-6",
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   chat: "M4 5h16v11H8l-4 4V5z",

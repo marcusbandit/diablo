@@ -1,3 +1,4 @@
+import { goesOut, inAnHour, laterTimes, putBack } from "../src/views/composer/later";
 import type { Schedule } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
@@ -79,6 +80,22 @@ test("the cadence starts with a capital, and one that comes once says so", () =>
 
 test("the page has its own address", () => {
   expect(parseRoute(routeHash({ view: "schedules" }))).toEqual({ view: "schedules" });
+});
+
+test("the times to send later are the ones still to come", () => {
+  const due = (date: string, time: string) => laterTimes({ date, time }).map((x) => x.due);
+  expect(due("2026-12-23", "10:00")).toEqual(["+60m", "2026-12-23T18:00", "2026-12-24T09:00", "2026-12-28T09:00"]);
+  expect(due("2026-12-27", "20:00")).toEqual(["+60m", "2026-12-28T09:00"]);
+  expect(due("2026-12-28", "08:00")).toEqual(["+60m", "2026-12-28T09:00", "2026-12-28T18:00", "2026-12-29T09:00"]);
+  const at = (next: string) => goesOut(next, "UTC", new Date("2026-12-23T10:00:00Z"));
+  expect([at("2026-12-24T09:00:00Z"), at("2026-12-28T09:00:00Z")]).toEqual(["Goes out tomorrow at 09:00", "Goes out Mon 28 Dec at 09:00"]);
+  const hour = (time: string) => inAnHour("UTC", Date.parse(`2026-12-23T${time}Z`));
+  expect([hour("10:00:00"), hour("10:00:20")]).toEqual(["11:00", "11:01"]);
+});
+
+test("a message the hub refused goes back in front of what he wrote since", () => {
+  expect(putBack("Call the dentist", "")).toBe("Call the dentist");
+  expect(putBack("Call the dentist", "Check the oven")).toBe("Call the dentist\n\nCheck the oven");
 });
 
 test("a run's one line has no Markdown marks", () => {
