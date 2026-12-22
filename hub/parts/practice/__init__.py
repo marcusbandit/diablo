@@ -38,4 +38,5 @@ PART = Part(
     doc="docs/learning.md",
     tables=".store:TABLES",
     upgrade=".store:upgrade",
+    keys=("japanese", "practice"),
 )

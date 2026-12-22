@@ -36,4 +36,5 @@ PART = Part(
     used=("meals",),
     settings=SETTINGS,
     tables=".store:TABLES",
+    keys=("meals",),
 )
