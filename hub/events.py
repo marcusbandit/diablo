@@ -4,6 +4,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 subscribers: set = set()
+# The event streams that also want every reply word by word (hub/liveturns.py), each one in subscribers too.
+readers: set = set()
 _loop = None
 
 
@@ -14,6 +16,15 @@ def bind(loop):
 
 def _deliver(event):
     for queue in list(subscribers):
+        try:
+            queue.put_nowait(event)
+        except asyncio.QueueFull:
+            pass
+
+
+def publish_text(event):
+    """Words of a reply as they are written, only for the streams that asked. Call it on the loop."""
+    for queue in list(readers):
         try:
             queue.put_nowait(event)
         except asyncio.QueueFull:
