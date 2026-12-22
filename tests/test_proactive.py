@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duty, events, questions, server, settings
+from hub import answering, brains, db, deskbox, devices, duty, events, questions, server, settings
 from hub.parts.desktop import proactive
 from voice import ears_api, quiet
 
@@ -344,6 +344,48 @@ class ServerCase(LoopBase):
         ask.assert_called_once()
         desk.assert_not_called()
         self.assertEqual(questions.get(offer["id"])["state"], "cancelled")
+
+    def yes_after(self, *asked, **line):
+        """What becomes of an offer when Diablo asks this after it, a (text, room) each, and he then says yes."""
+        self.state.unlink(missing_ok=True)
+        db.init(str(Path(self.tmp.name) / f"{time.time_ns()}.db"))
+        settings.set_setting("proactive.night", "off")
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        for text, room in asked:
+            db.add_message("fleet", "assistant", text, {"section": room})
+        with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=brains.Turn(text="Very well.", backend="claude"))), \
+                mock.patch.object(server, "publish"), mock.patch.object(deskbox, "call", side_effect=self.desk):
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "fleet", **line})
+        self.assertEqual(response.status_code, 200)
+        return questions.get(offer["id"])["state"]
+
+    def test_a_yes_to_what_diablo_asked_after_the_offer_is_not_for_it(self):
+        lamp = "The lamp is on. Shall I dim it?"
+        for room in ("home", "diablo"):
+            self.assertEqual(self.yes_after((lamp, room), section=room), "cancelled", room)
+        self.assertEqual(self.yes_after((lamp, "diablo"), section="home"), "cancelled")
+
+    def test_a_yes_right_after_the_offer_is_for_it(self):
+        self.assertEqual(self.yes_after(), "answered")
+        self.assertEqual(self.yes_after(("The lamp is on.", "diablo")), "answered")
+        self.assertEqual(self.yes_after(("The lamp is on. Shall I dim it?", "home"), section="diablo"), "answered")
+        self.assertEqual(self.yes_after(("The lamp is on.", "home"), section="home"), "answered")
+
+    def test_a_command_question_read_after_the_offer_counts_as_asked_after_it(self):
+        words = "Shall I restart the example service?"
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        plain = questions.ask(brains.MAIN, {"header": "Command", "question": words, "options": ["Yes", "No"]}, now=questions.stamp(offer) - 1)
+        self.assertFalse(answering.asked_since(offer))
+        questions._put(dict(plain, plain=True), expect="pending")
+        self.assertLess(questions.stamp(plain), questions.stamp(offer))
+        self.assertTrue(answering.asked_since(offer))
+        reply = db.add_message("fleet", "assistant", words, {"section": "home"})
+        questions._put(dict(questions.get(plain["id"]), message=reply), expect="pending")
+        self.assertTrue(answering.asked_since(offer))
+        questions.cancel(question_id=plain["id"])
+        self.assertFalse(answering.asked_since(offer))
 
     def test_a_tap_runs_the_action(self):
         self.run_ticks(self.quiet(21))

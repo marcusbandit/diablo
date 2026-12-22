@@ -794,7 +794,7 @@ class TestFromChat(Service):
         offer = questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
                               action={"kind": proactive.KIND, "act": "none"}, now=time.time() - 5)
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
-        self.assertTrue(answering.newer_card(offer))
+        self.assertTrue(answering.asked_since(offer))
         self.assertEqual(answering.card_said("yes")[1], 0)
         questions.cancel(question_id=offer["id"])
         questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},

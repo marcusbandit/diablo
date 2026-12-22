@@ -2,7 +2,7 @@
 
 import asyncio
 
-from ... import answering, approval, brains, parts, personas, questions
+from ... import answering, approval, parts, personas, questions
 from . import interview, proactive, waiting
 
 
@@ -38,8 +38,7 @@ async def offered(line):
 async def _offered(line):
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, line.to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering.open_in(brains.MAIN) if questions.theirs(q, line.to)) or \
-            answering.newer_card(found, line.to):
+            await asyncio.to_thread(answering.asked_since, found, line.section["id"], line.to):
         return None
     out = await line.settle(found, proactive.reply_for(found, line.text))
     if out is None:
