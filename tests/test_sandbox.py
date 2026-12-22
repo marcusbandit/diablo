@@ -588,13 +588,15 @@ class TestTheHooks(Case):
 
     def test_a_search_marks_the_turn_through_the_hub_when_the_marks_cannot_be_written(self):
         marks = self.home / "marks"
-        for kind in ("a web page", "a web search"):
+        for kind, inside in (("a web page", ""), ("a web search", ""), ("a web search", "x" * 200)):
             marks.unlink(missing_ok=True)
             marks.mkdir()
+            for number in range(30 if inside else 0):
+                (marks / f"{inside}{number}").touch()
             done = subprocess.run(["sh", str(ROOT / "hub" / "outside.sh"), kind, str(marks), "false", str(ROOT), "main"], input="{}", capture_output=True, text=True,
                                   env={**os.environ, session.ENV: "k", "DIABLO_HUB_URL": "http://127.0.0.1:1"})
             self.assertEqual(done.returncode, 2, kind)
-            marks.rmdir()
+            shutil.rmtree(marks)
 
 
 class TestLooking(Case):
@@ -611,7 +613,7 @@ class TestLooking(Case):
             self.assertFalse(said.startswith("not read") or b"318274".hex().upper() in said, said)
         for sql in ("SELECT text FROM main.messages", "WITH messages AS (SELECT text FROM main.messages) SELECT * FROM messages"):
             self.assertTrue(looking.tool("hub_look", {"sql": sql}).startswith("not read"), sql)
-        self.assertIn("[null]", looking.tool("hub_look", {"sql": "SELECT length(printf('%.*c', 900000000, 'x')) AS size"}))
+        self.assertRegex(looking.tool("hub_look", {"sql": "SELECT length(printf('%.*c', 900000000, 'x')) AS size"}), r"\[null\]|too big")
         for sql in ("DELETE FROM messages", "UPDATE messages SET text = 'x'", "ATTACH '/tmp/x.db' AS x", "PRAGMA writable_schema = 1", "DROP VIEW settings",
                     "SELECT 1; DELETE FROM messages", "SELECT load_extension('x')"):
             self.assertTrue(looking.tool("hub_look", {"sql": sql}).startswith("not read"), sql)

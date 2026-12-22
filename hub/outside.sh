@@ -15,9 +15,7 @@ if [ ! -s "$marks" ]; then
         "a web page" | "a web search") { [ -d "${marks%/*}" ] || mkdir -p "${marks%/*}"; printf '%s\n' "$kind" >>"$marks"; } 2>/dev/null && exit 0 ;;
     esac
 elif [ "$kind" = "a web search" ] && [ -w "$marks" ]; then
-    grep -qxF "$kind" "$marks" || printf '%s\n' "$kind" >>"$marks"
-    touch "$marks"
-    exit 0
+    { grep -qxF "$kind" "$marks" || printf '%s\n' "$kind" >>"$marks"; } 2>/dev/null && touch "$marks" && exit 0
 fi
 if [ -n "$DIABLO_SESSION_KEY" ] && command -v curl >/dev/null; then
     said=$(printf '%s' "$p" | curl -q -sf --noproxy '*' -m 25 -H "X-Diablo-Session: $DIABLO_SESSION_KEY" -H "Content-Type: application/json" --data-binary @- "$DIABLO_HUB_URL/v1/session/hook/outside")
