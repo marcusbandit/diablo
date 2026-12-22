@@ -7,12 +7,14 @@ every brain. Tools of a connection have their own in hub/parts/connections.
 """
 
 import json
+import threading
 
 from . import components, settings, tools
 from .part import ACT, READ
 
 ALLOW, ASK, NEVER = "allow", "ask", "never"
 KEY = "gate.tools"
+_lock = threading.Lock()
 REFUSED = "refused: he set {tool} to Blocked in Permissions, so it does not run. Tell him that in a line when he asked for it; do not reach the same end another way."
 
 
@@ -29,7 +31,8 @@ def kept():
 
 
 def usual(tool):
-    return ALLOW if tool.does == ACT or callable(tool.does) else ASK
+    """What a tool has by itself. One that changes something only after a card of its own asks too."""
+    return ALLOW if callable(tool.does) or tool.does == ACT and not tool.asks else ASK
 
 
 def ways(tool):
@@ -47,15 +50,30 @@ def asks(tool):
     return usual(tool) == ALLOW and of(tool) == ASK
 
 
-def refusal(name):
-    tool = tools.get(name)
-    return REFUSED.format(tool=tool.name) if tool is not None and of(tool) == NEVER else None
+def blocked(name):
+    tool = tools.BY_NAME.get(name)
+    return tool is not None and of(tool) == NEVER
+
+
+def refusal(tool, arguments):
+    """Why a call does not run when he blocked its tool. One that only looks something up still does."""
+    if not blocked(tool.name):
+        return None
+    try:
+        looks = callable(tool.does) and tool.does(arguments) == READ
+    except Exception:
+        looks = False
+    return None if looks else REFUSED.format(tool=tool.name)
 
 
 def choosable(tool):
     """Whether he can choose for a tool. One that only the API brain has, such as its shell, is left out: the claude CLI does
     the same with a tool of its own, so Blocked would not hold."""
     return tool is not None and tool.does != READ and tool.brain != "api"
+
+
+def title(name):
+    return name.replace("_", " ").capitalize()
 
 
 def listed():
@@ -68,7 +86,7 @@ def listed():
         if not components.on(owner):
             continue
         group = groups.setdefault(owner, {"id": owner, "title": components.BY_ID[owner].title if owner in components.BY_ID else "Diablo", "tools": []})
-        group["tools"].append({"name": tool.name, "title": tool.name.replace("_", " ").capitalize(), "gate": of(tool), "ways": ways(tool)})
+        group["tools"].append({"name": tool.name, "title": title(tool.name), "gate": of(tool), "ways": ways(tool)})
     return list(groups.values())
 
 
@@ -78,7 +96,8 @@ def choose(name, gate):
         raise KeyError(name)
     if gate not in ways(tool):
         raise Problem(f"{name} can be {' or '.join(ways(tool))}")
-    chosen = {each: value for each, value in kept().items() if each != name}
-    if gate != usual(tool):
-        chosen[name] = gate
-    settings.set_setting(KEY, json.dumps(chosen, sort_keys=True))
+    with _lock:
+        chosen = {each: value for each, value in kept().items() if each != name}
+        if gate != usual(tool):
+            chosen[name] = gate
+        settings.set_setting(KEY, json.dumps(chosen, sort_keys=True))

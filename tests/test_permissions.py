@@ -1,7 +1,9 @@
 """What he lets each tool do (hub/permissions.py), with tools of the test's own."""
 
 import sys
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -9,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import devices, gate, permissions, questions, server, settings, tools
-from hub.part import ACT, MONEY, SPEAK
+from hub import devices, gate, permissions, questions, server, settings, toolcall, tools
+from hub.part import ACT, MONEY, READ, SPEAK
 from tests.test_outside import DONE, HEADERS, Case, tool
 
 
@@ -47,9 +49,41 @@ class TestPermissions(Case):
     def test_one_that_asks_by_itself_only_sometimes_asks_here_the_other_times(self):
         guests = tool("kettle_party", lambda arguments: SPEAK if arguments.get("people") else ACT, asks=True)
         self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_party": guests}))
-        self.assertEqual((gate.asks(guests, {}), gate.asks(guests, {"people": ["Alex"]})), (False, False))
+        self.assertEqual((gate.waits(guests, {}, "main"), gate.waits(guests, {"people": ["Alex"]}, "main")), (False, False))
         self.put("kettle_party", "ask")
-        self.assertEqual((gate.asks(guests, {}), gate.asks(guests, {"people": ["Alex"]})), (True, False))
+        self.assertEqual((gate.waits(guests, {}, "main"), gate.waits(guests, {"people": ["Alex"]}, "main")), (True, False))
+
+    def test_one_that_always_asks_on_its_own_card_gets_no_second_one(self):
+        own = tool("kettle_order", ACT, asks=True)
+        self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_order": own}))
+        self.assertEqual((permissions.of(own), permissions.ways(own)), ("ask", ["ask", "never"]))
+        self.assertEqual(self.run_tool("kettle_order"), "done")
+
+    def test_a_sessions_tool_set_to_ask_runs_in_the_session_after_the_yes(self):
+        self.put("kettle_boil", "ask")
+        checked = []
+
+        def check(name, arguments):
+            checked.append(name)
+            return gate.clear(tools.BY_NAME[name], arguments, toolcall.Call())
+        ways = {"hub": lambda *_: self.fail("it ran in the hub"), "check": check}
+        self.assertIn("Not run yet", self.run_tool(**ways))
+        questions.choose(self.card(), [0], source="phone")
+        self.assertEqual((self.run_tool(**ways), len(DONE), checked), ("done", 1, ["kettle_boil"] * 2))
+
+    def test_a_blocked_tool_still_looks_things_up(self):
+        both = tool("kettle_log", lambda arguments: READ if arguments.get("action") == "list" else ACT)
+        self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_log": both}))
+        self.put("kettle_log", "never")
+        self.assertEqual(self.run_tool("kettle_log", {"action": "list"}), "done")
+        self.assertIn("Blocked", self.run_tool("kettle_log", {"action": "clear"}))
+
+    def test_two_choices_at_once_are_both_kept(self):
+        names = ["kettle_boil", "kettle_light", "kettle_send", "kettle_buy"]
+        slow = settings.set_setting
+        with mock.patch.object(settings, "set_setting", lambda *given: (time.sleep(0.02), slow(*given))), ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda name: permissions.choose(name, "never"), names))
+        self.assertTrue(all(map(permissions.blocked, names)))
 
     def test_never_runs_nothing_and_puts_up_no_card(self):
         self.put("kettle_send", "never")

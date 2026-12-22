@@ -378,6 +378,21 @@ class May(Case):
         self.assertEqual(self.sent, [])
         self.assertIn("Blocked", self.answers[0])
 
+    def test_his_yes_from_before_he_blocked_the_tool_sends_nothing(self):
+        self.order(text="Thank them", may=[])
+        self.does = [("send_mail", {"reply_to": "home/inbox/1", "text": "Thank you."}), ("grocery_add", {"items": ["parcel"]})]
+        self.tell(mail())
+        self.later()
+        for name in ("mail_send", "grocery_add"):
+            permissions.choose(name, permissions.NEVER)
+        for card in questions.pending():
+            with self.assertRaisesRegex(questions.Refused, "is set to Blocked"):
+                later.take(self.answer(card))
+        self.assertEqual((self.sent, self.calls, len(store.held("state = 'asked'"))), ([], [], 2))
+        permissions.choose("mail_send", permissions.ASK)
+        later.take(self.answer(next(card for card in questions.pending() if card.get("paired"))))
+        self.assertEqual(len(self.sent), 1)
+
     def test_a_tool_that_asks_first_runs_for_the_order_that_names_it(self):
         self.patch(toolcall, "run", toolcall_run)
         permissions.choose("grocery_add", permissions.ASK)

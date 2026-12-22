@@ -1,5 +1,5 @@
 import type { Permission, PermissionPart, PermissionTool } from "@diablo/hub";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { fill, WORDS } from "../lib/words";
@@ -8,15 +8,15 @@ import { ApprovalTabs } from "./Standing";
 
 const W = WORDS.standing;
 
-function Tool({ tool, busy, onPick }: { tool: PermissionTool; busy: boolean; onPick: (gate: Permission) => void }) {
+function Tool({ tool, picked, onPick }: { tool: PermissionTool; picked: Permission; onPick: (gate: Permission) => void }) {
   return (
     <li className="link-tool">
       <div>
         <span className="link-tool-name">
           <span>{tool.title}</span>
         </span>
-        <span className="plan-select link-gate" data-gate={tool.gate}>
-          <select className="input" aria-label={fill(W.gate_of, { name: tool.title })} value={tool.gate} disabled={busy} onChange={(e) => onPick(e.target.value as Permission)}>
+        <span className="plan-select link-gate" data-gate={picked}>
+          <select className="input" aria-label={fill(W.gate_of, { name: tool.title })} value={picked} onChange={(e) => onPick(e.target.value as Permission)}>
             {tool.ways.map((way) => (
               <option key={way} value={way}>
                 {W.gates[way]}
@@ -36,7 +36,8 @@ export function Permissions() {
   const toast = useToast();
   const [parts, setParts] = useState<PermissionPart[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState("");
+  const [picks, setPicks] = useState<Record<string, Permission>>({});
+  const wanted = useRef<Record<string, Permission>>({});
 
   const load = useCallback(() => {
     hub.permissions().then(
@@ -56,13 +57,21 @@ export function Permissions() {
   });
 
   const pick = async (tool: string, gate: Permission) => {
-    setBusy(tool);
+    const sending = tool in wanted.current;
+    wanted.current[tool] = gate;
+    setPicks({ ...wanted.current });
+    if (sending) return;
+    let sent: Permission | undefined;
     try {
-      setParts(await hub.permit(tool, gate));
+      while (sent !== wanted.current[tool]) {
+        sent = wanted.current[tool] as Permission;
+        setParts(await hub.permit(tool, sent));
+      }
     } catch (e) {
       toast(errorText(e), "fail");
     } finally {
-      setBusy("");
+      delete wanted.current[tool];
+      setPicks({ ...wanted.current });
     }
   };
 
@@ -87,7 +96,7 @@ export function Permissions() {
             <h2>{part.title}</h2>
             <ul className="link-tools">
               {part.tools.map((tool) => (
-                <Tool key={tool.name} tool={tool} busy={busy === tool.name} onPick={(gate) => void pick(tool.name, gate)} />
+                <Tool key={tool.name} tool={tool} picked={picks[tool.name] ?? tool.gate} onPick={(gate) => void pick(tool.name, gate)} />
               ))}
             </ul>
           </section>

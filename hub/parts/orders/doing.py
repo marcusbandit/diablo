@@ -41,7 +41,7 @@ def hub_tool(name, arguments, order):
     """Runs a tool his sentence covers. What a run read before it takes nothing away from that."""
     def covered(called, given):
         tool = tools.BY_NAME[called]
-        return gate.clear(tool, given, call) if gate.does(tool, given) in gate.ASKED else gate.Verdict(True)
+        return gate.clear(tool, given, call) if gate.asks(tool, given) else gate.Verdict(True)
 
     call = toolcall.Call(conv=room(order), guard=room(order), check=covered)
     return str(toolcall.run(name, trimmed(name, arguments), call))
@@ -57,8 +57,15 @@ def source(order, event):
     return "" if event["own"] else of(order)
 
 
+def allowed(name):
+    """Raises Undone when he blocked the tool, also for what he said yes to before he did."""
+    if permissions.blocked(name):
+        raise Undone(DOING["blocked"].format(tool=permissions.title(name)))
+
+
 def act(name, arguments, order, event, run):
     """One of ACTS. The same one with the same arguments happens once a run."""
+    allowed(name)
     mark = digest(name, arguments)
     if not store.claim(order, run, name, event, mark):
         return DOING["again"]
@@ -70,9 +77,7 @@ def mail(arguments):
     box = parts.other("mail", "mailtools")
     if box is None or not components.tool_on("mail_send"):
         raise Undone(DOING["no_mail"])
-    refused = permissions.refusal("mail_send")
-    if refused:
-        raise Undone(refused)
+    allowed("mail_send")
     try:
         found = box.drafted({key: arguments.get(key) for key in ("to", "subject", "text", "reply_to", "account") if arguments.get(key)})
     except Exception as error:
@@ -83,6 +88,7 @@ def mail(arguments):
 
 def send(draft, order, event, run, yes):
     """Sends it. `yes` names the one yes it goes out on, so it never goes twice."""
+    allowed("mail_send")
     if not store.claim(order, run, authority.SEND, event, yes):
         raise Undone(DOING["again"])
     box = parts.other("mail", "mailtools")
