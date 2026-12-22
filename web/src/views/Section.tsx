@@ -62,6 +62,8 @@ export function SectionView({
   const scroll = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
   const { stream, inner, onScroll, follow, hold, away } = scroll;
   const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const behind = useRef(chat.newer);
+  behind.current = chat.newer;
   const finding = useOpenPanel() === "find";
   useEffect(() => () => closePanel("find"), []);
 
@@ -109,11 +111,12 @@ export function SectionView({
       },
       retry: (message: Message) => {
         setPicks({});
+        if (behind.current) follow();
         retry(message);
       },
       version: (root, version) => setPicks((p) => ({ ...p, [root]: version })),
     }),
-    [retry, write],
+    [follow, retry, write],
   );
 
   const stop = useCallback(() => {
@@ -147,7 +150,7 @@ export function SectionView({
         if (target) go(target.id);
       },
       answer: async (qid, answer) => {
-        follow();
+        if (!behind.current) follow();
         try {
           await hub.answerAndWait(qid, answer, newClientId(), SOURCE);
           await refresh();

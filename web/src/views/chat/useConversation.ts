@@ -32,7 +32,11 @@ export function useConversation(id: string, at?: number) {
   const flying = useRef(new Set<string>());
   const start = useRef(at);
   const behind = useRef(false);
+  /** Which read of a page may still land, and which window of the conversation is on the page. An
+   * answer to a question about an earlier window would leave a gap, so it is dropped. */
   const reading = useRef(0);
+  const shown = useRef(0);
+  const [landed, setLanded] = useState(0);
   const paging = useRef(false);
   behind.current = newer;
   const now = useRef({ messages, pending });
@@ -51,11 +55,15 @@ export function useConversation(id: string, at?: number) {
           around ? hub.messages(id, { after: around, limit: AROUND }) : [],
         ]);
         if (current.current !== id || mine !== reading.current) return;
+        shown.current++;
         const last = after.length < AROUND;
         setMessages([...page, ...after]);
         setMore(page.length >= back);
         setNewer(!last);
-        if (last) setPending((p) => stillOpen(p, [...page, ...after], flying.current));
+        if (last) {
+          setPending((p) => stillOpen(p, [...page, ...after], flying.current));
+          setLanded((n) => n + 1);
+        }
       } catch (e) {
         toast(errorText(e), "fail");
       }
@@ -63,6 +71,9 @@ export function useConversation(id: string, at?: number) {
     },
     [hub, id, toast],
   );
+
+  /** A page still being read around another message no longer replaces this one. */
+  const cancelOpen = useCallback(() => void reading.current++, []);
 
   useEffect(() => {
     setMessages([]);
@@ -100,9 +111,10 @@ export function useConversation(id: string, at?: number) {
   const refresh = useCallback(async () => {
     if (behind.current) return;
     const after = lastId.current;
+    const window = shown.current;
     try {
       const fresh = await hub.messages(id, after ? { after } : { limit: PAGE });
-      if (current.current !== id || !fresh.length) return;
+      if (current.current !== id || window !== shown.current || !fresh.length) return;
       setMessages((have) => mergeMessages(have, fresh));
       const sent = new Set(fresh.map(clientIdOf).filter(Boolean));
       setSpoken((s) => s.filter((x) => !sent.has(x.clientId)));
@@ -115,11 +127,19 @@ export function useConversation(id: string, at?: number) {
    * may have answered one whose request was cut off. */
   const settle = useCallback(async () => {
     const open = new Set(now.current.pending.map((x) => x.clientId));
-    if (!open.size || behind.current) return;
+    if (!open.size) return;
+    if (behind.current) {
+      // Back at an old message only the lines are settled; the page keeps its window.
+      const rows = await hub.messages(id, { limit: PAGE });
+      if (current.current === id) setPending((p) => stillOpen(p, rows, flying.current));
+      return;
+    }
+    const window = shown.current;
     const mine = now.current.messages.filter((m) => m.role === "user" && open.has(clientIdOf(m) ?? ""));
     const from = Math.min(lastId.current + 1, ...mine.map((m) => m.id));
     const rows = await hub.messages(id, { after: from - 1, limit: 200 });
     if (current.current !== id) return;
+    if (window !== shown.current) return setPending((p) => stillOpen(p, rows, flying.current));
     const kept = new Set(rows.map((m) => m.id));
     const gone = new Set(mine.filter((m) => !kept.has(m.id)).map((m) => m.id));
     setMessages((have) => mergeMessages(have.filter((m) => !gone.has(m.id)), rows));
@@ -128,6 +148,10 @@ export function useConversation(id: string, at?: number) {
   const settleSoon = useCallback(() => {
     refresh().then(settle).catch(() => {});
   }, [refresh, settle]);
+  // The page reached the end again: what came in while it was read was passed over until now.
+  useEffect(() => {
+    if (landed) settleSoon();
+  }, [landed, settleSoon]);
 
   const wasLive = useRef(link === "live");
   useEffect(() => {
@@ -166,9 +190,10 @@ export function useConversation(id: string, at?: number) {
     async (before: () => void) => {
       if (older || !more || !messages.length) return;
       setOlder(true);
+      const window = shown.current;
       try {
         const page = await hub.messages(id, { before: messages[0].id, limit: OLDER });
-        if (current.current !== id) return;
+        if (current.current !== id || window !== shown.current) return;
         before();
         setMessages((have) => mergeMessages(page, have));
         setMore(page.length >= OLDER);
@@ -183,14 +208,16 @@ export function useConversation(id: string, at?: number) {
 
   /** Reads one page on, while he is back at an old message. */
   const loadNewer = useCallback(async () => {
-    const mine = reading.current;
+    const window = shown.current;
     if (!behind.current || paging.current) return;
     paging.current = true;
     try {
       const page = await hub.messages(id, { after: lastId.current, limit: OLDER });
-      if (current.current !== id || mine !== reading.current) return;
+      if (current.current !== id || window !== shown.current) return;
       setMessages((have) => mergeMessages(have, page));
-      setNewer(page.length >= OLDER);
+      if (page.length >= OLDER) return;
+      setNewer(false);
+      setLanded((n) => n + 1);
     } catch (e) {
       toast(errorText(e), "fail");
     } finally {
@@ -202,12 +229,12 @@ export function useConversation(id: string, at?: number) {
     async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
       const text = line.text.trim();
       if (!text) return;
-      if (behind.current) await open();
       const { clientId = newClientId(), attachments, edits, replyTo } = line;
       const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
       const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
       setPending((p) => [...others(p), out]);
       flying.current.add(clientId);
+      if (behind.current) await open();
       try {
         await hub.chat(id, text, clientId, SOURCE, {
           ...(attachments?.length ? { attachments } : {}),
@@ -232,6 +259,7 @@ export function useConversation(id: string, at?: number) {
   const retry = useCallback(
     async (reply: Message) => {
       setAgain(reply.id);
+      if (behind.current) await open();
       try {
         await hub.chat(id, "again", newClientId(), SOURCE, { regenerates: reply.id });
         await refresh();
@@ -242,7 +270,7 @@ export function useConversation(id: string, at?: number) {
         setAgain(null);
       }
     },
-    [hub, id, refresh, toast],
+    [hub, id, open, refresh, toast],
   );
 
   const drop = useCallback((clientId: string) => setPending((all) => all.filter((x) => x.clientId !== clientId)), []);
@@ -266,6 +294,7 @@ export function useConversation(id: string, at?: number) {
     waiting,
     saying: spoken.filter((s) => !sent.has(s.clientId)),
     open,
+    cancelOpen,
     loadOlder,
     loadNewer,
     refresh,
