@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from ... import deskbox, files, settings
+from ... import deskbox, files, session, settings
 
 ID = "people"
 TITLE = "People"
@@ -150,8 +150,8 @@ def _open():
 def keep_shown(objects, conv=None, turn=None, now=None):
     """Keeps pictures for the reply of the turn that showed them."""
     now = time.time() if now is None else now
-    conv = conv or os.environ.get("DIABLO_CONVERSATION") or "main"
-    turn = turn if turn is not None else os.environ.get("DIABLO_TURN") or ""
+    conv = conv or session.told("DIABLO_CONVERSATION") or "main"
+    turn = turn if turn is not None else session.told("DIABLO_TURN") or ""
     with _open() as handle:
         _locked(handle)
         rows = [row for row in _read(handle) if now - float(row.get("at") or 0) < KEEP_S]

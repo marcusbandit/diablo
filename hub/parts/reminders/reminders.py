@@ -5,7 +5,7 @@ import os
 import subprocess
 
 REMIND = os.environ.get("DIABLO_REMIND_BIN", os.path.expanduser("~/.local/bin/remind"))
-from ... import owner
+from ... import owner, session
 from . import ledger
 from ...modules.common import ActFailed, Cache, unavailable
 
@@ -132,7 +132,7 @@ def run(argv):
 
 def call(name, arguments):
     if name == "add_reminder" and (arguments or {}).get("task") and \
-            os.environ.get("DIABLO_CONVERSATION", "").startswith("mail-task-"):
+            session.told("DIABLO_CONVERSATION").startswith("mail-task-"):
         return f"not set: a turn started by a mail cannot schedule tasks of its own; ask {owner.called()}"
     try:
         argv = _argv(name, arguments or {})

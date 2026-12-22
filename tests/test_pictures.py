@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import changes, chatapps, components, db, deliver, devices, files, gate, parts, questions, sections, server, settings, settingsinfo, toolcall, usage
+from hub import changes, chatapps, components, db, deliver, devices, files, gate, parts, questions, sections, server, session, settings, settingsinfo, toolcall, usage
 from hub.parts.artifacts import artifacts, media
 from hub.parts.pictures import catalog, making, providers, safety, store, tool
 
@@ -572,6 +572,10 @@ class Keeping(Case):
         with mock.patch.object(tool, "get_config", return_value={"hub_token": "hub-token"}):
             for answer, words in ((httpx.ReadTimeout("slow"), "may be made and paid all the same"), (httpx.ConnectError("away"), "cannot be reached")):
                 self.assertIn(words, tool.picture({}, toolcall.Call(brain="session"), post=mock.Mock(side_effect=answer)))
+            post = mock.Mock(return_value=httpx.Response(200, json={"text": "made"}))
+            with session.of(session.Session(conv="main", turn="t9")):
+                self.assertEqual(tool.picture({"prompt": "a fern"}, toolcall.Call(brain="session"), post=post), "made")
+            self.assertEqual(post.call_args.kwargs["json"]["turn"], "t9")
 
 
 if __name__ == "__main__":

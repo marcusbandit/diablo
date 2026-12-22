@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import db, deliver, devices, gate, lockguard, memory, outside, owner, personas, questions, talk, tasks, toolcall
+from . import db, deliver, devices, gate, lockguard, memory, outside, owner, personas, questions, session, talk, tasks, toolcall
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -66,12 +66,12 @@ TOOLS += TALK.values()
 
 
 def me():
-    return personas.of(os.environ.get("DIABLO_PERSONA"))
+    return personas.of(session.told("DIABLO_PERSONA"))
 
 
 def turn_stamp():
     """Which turn of this session is running, so the hub can count the messages one turn sends."""
-    path = os.environ.get("DIABLO_TURN_FILE")
+    path = session.told("DIABLO_TURN_FILE")
     if not path:
         return ""
     try:
@@ -93,7 +93,7 @@ def talk_to(name, arguments, post=None):
         return f"Say what to tell {callee}."
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
-    body = {"persona": caller, "text": text[:4000], "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
+    body = {"persona": caller, "text": text[:4000], "conv": session.told("DIABLO_CONVERSATION") or "main",
             "turn": turn_stamp(), "guard": guard_conv()}
     try:
         response = post(f"{devices.public_url()}/v1/personas/talk", headers={"X-Diablo-Token": token}, json=body,
@@ -118,25 +118,25 @@ def tools():
 def turn_origin():
     """Where the current turn came from, read from this session's own turn file (hub/brains.py writes it
     as each turn starts), so a turn running beside it in another session never changes it."""
-    path = os.environ.get("DIABLO_TURN_FILE")
+    path = session.told("DIABLO_TURN_FILE")
     if path:
         return lockguard.turn_origin(path)
-    return str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+    return str(lockguard.armed(session.told("DIABLO_CONVERSATION") or "main").get("origin") or "")
 
 
 def guard_conv():
     """The conversation as the lock guard knows this session: a turn beside another has a guard of its own."""
-    return os.environ.get("DIABLO_GUARD") or os.environ.get("DIABLO_CONVERSATION") or "main"
+    return session.told("DIABLO_GUARD") or session.told("DIABLO_CONVERSATION") or "main"
 
 
 def asker():
     """Whose question it is and the turn whose reply carries it."""
-    return {"turn": os.environ.get("DIABLO_TURN") or "", "persona": os.environ.get("DIABLO_PERSONA") or ""}
+    return {"turn": session.told("DIABLO_TURN") or "", "persona": session.told("DIABLO_PERSONA") or ""}
 
 
 def turn_message():
     """The message the current turn answers, so a fact saved in it can say where it came from."""
-    path = os.environ.get("DIABLO_TURN_FILE")
+    path = session.told("DIABLO_TURN_FILE")
     return lockguard.turn_message(path) if path else None
 
 
@@ -289,7 +289,7 @@ def restart(arguments):
     token = str(get_config().get("hub_token") or "")
     body = {
         "reason": str(arguments.get("reason") or ""),
-        "conv": os.environ.get("DIABLO_CONVERSATION") or "main",
+        "conv": session.told("DIABLO_CONVERSATION") or "main",
         "dry_run": bool(arguments.get("dry_run")),
     }
     try:
@@ -308,8 +308,8 @@ def notify_tool(arguments):
 def run_in_hub(name, arguments, post=None):
     """A call that needs his yes runs in the hub, which asks him, keeps the yes and spends it."""
     post = post or httpx.post
-    body = {"tool": name, "arguments": arguments, "conv": os.environ.get("DIABLO_CONVERSATION") or "main", "guard": guard_conv(),
-            "message": turn_message(), "workspace": os.environ.get("DIABLO_WORKSPACE") or "", **asker()}
+    body = {"tool": name, "arguments": arguments, "conv": session.told("DIABLO_CONVERSATION") or "main", "guard": guard_conv(),
+            "message": turn_message(), "workspace": session.told("DIABLO_WORKSPACE") or "", **asker()}
     try:
         response = post(f"{devices.public_url()}/v1/gate/run", headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")}, json=body,
                         timeout=GATE_S)
@@ -328,7 +328,7 @@ def run_in_hub(name, arguments, post=None):
 def check_in_hub(name, arguments, post=None):
     """Whether a change may run in a turn that read text from outside, as the hub says."""
     post = post or httpx.post
-    body = {"tool": name, "arguments": arguments, "conv": os.environ.get("DIABLO_CONVERSATION") or "main", "guard": guard_conv(), **asker()}
+    body = {"tool": name, "arguments": arguments, "conv": session.told("DIABLO_CONVERSATION") or "main", "guard": guard_conv(), **asker()}
     try:
         response = post(f"{devices.public_url()}/v1/gate/check", headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")}, json=body, timeout=GATE_S)
         response.raise_for_status()
@@ -340,9 +340,9 @@ def check_in_hub(name, arguments, post=None):
 
 def caller():
     """This session's turn, and its ways to the hub it runs beside."""
-    conv, guard = os.environ.get("DIABLO_CONVERSATION") or "main", guard_conv()
-    return toolcall.Call(brain="session", conv=conv, guard=guard, persona=os.environ.get("DIABLO_PERSONA"), message=turn_message(),
-                         workspace=os.environ.get("DIABLO_WORKSPACE") or "", spoken=bool(lockguard.armed(guard).get("spoken")),
+    conv, guard = session.told("DIABLO_CONVERSATION") or "main", guard_conv()
+    return toolcall.Call(brain="session", conv=conv, guard=guard, persona=session.told("DIABLO_PERSONA"), message=turn_message(),
+                         workspace=session.told("DIABLO_WORKSPACE") or "", spoken=bool(lockguard.armed(guard).get("spoken")),
                          ask=ask_through_hub, ask_card=lambda card, ttl_s: hub_question(card, conv, ttl_s),
                          save_task=save_task, write_fact=write_fact, hub=run_in_hub, check=check_in_hub)
 
@@ -373,7 +373,7 @@ def handle(request):
             logger.exception("tool %s failed", name)
             text = f"tool error: {error}"
             failed = True
-        logger.info("%s %.1fs -> %s", name, time.monotonic() - started, text[:160])
+        logger.info("%s %.1fs, %d characters", name, time.monotonic() - started, len(text))
         return {"content": [{"type": "text", "text": text}], "isError": failed}
     if method == "ping":
         return {}
