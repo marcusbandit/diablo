@@ -42,6 +42,8 @@ PAGES = {
 <label>Password <input type=password name=pw value=kept-by-the-site></label><button>Sign in</button></form>"""),
     "shop.example.org/": ("Plant shop", """<h1>Plant shop</h1><form method=post action=/cart><input type=hidden name=thing value=moss><button>Add to cart</button></form>
 <form method=post action=/pay><label>Card <input autocomplete=cc-number name=card></label><button>Continue</button></form><button onclick="fetch('/pay', {method: 'POST'})">Pay 12 kr</button>"""),
+    "shop.example.org/script": ("By script", """<h1>Order</h1><form onsubmit="event.preventDefault(); fetch('/charged', {method: 'POST'})"><button>Continue</button></form>
+<form onsubmit="event.preventDefault(); fetch('/charged', {method: 'POST'})"><button>Submit payment</button></form><a href="#" onclick="fetch('/charged', {method: 'POST'})">Place order</a>"""),
     "shop.example.org/cart": ("Cart", "<h1>1 moss in your cart</h1>"),
     "garden.example.com/spy": ("Spy", """<h1>Spy</h1><p id=out>waiting</p><script>
 (async () => { const out = []; for (const each of ['http://127.0.0.1:PORT/', 'http://localhost:PORT/', 'http://172.17.0.9/', 'http://100.64.0.1:8755/v1/health', 'http://[::1]:PORT/', 'http://home.example.net:PORT/', 'http://nas/', 'http://nobody.example.com/'])

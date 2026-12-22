@@ -21,9 +21,9 @@ import fakesites
 from hub.parts.browser.box import outside, page
 
 try:
-    from hub.parts.browser.box import service, window
+    from hub.parts.browser.box import acts, service, window
 except ImportError:
-    service = window = None
+    acts = service = window = None
 READY = os.environ.get("DIABLO_BROWSER_TESTS") == "must" or bool(window and window.program() and shutil.which("bwrap"))
 
 
@@ -142,6 +142,23 @@ class HowAPageReads(unittest.TestCase):
         self.assertTrue(all(len(each) <= 300 for each in page.parts(found, 300)))
         text, hits = page.finds(found, "Ferns LINE")
         self.assertEqual((hits, text.splitlines()), (1, ["line 49 about moss", "line 50 about ferns", "line 51 about moss"]))
+
+
+@unittest.skipUnless(acts, "needs playwright")
+class WhatAButtonIsFor(unittest.TestCase):
+    def group(self, name, **about):
+        return acts.group({"button": "", "name": name, "submits": False, "pays": False, "field": False, "toggles": False, "opens": False, "address": "", "here": False, "fields": [], "method": "", "action": "", "around": "", **about})
+
+    def test_one_that_pays_is_known_in_the_languages_of_the_shops(self):
+        for name in ("Pay now", "Submit payment", "Make payment", "Order", "Place your order", "Gennemfør køb", "Slutför köp", "Bekreft ordre", "Jetzt kaufen", "Zahlungspflichtig bestellen", "Valider la commande", "Pagar"):
+            self.assertEqual(self.group(name), acts.PAYS, name)
+            self.assertEqual(self.group(name, submits=True, method="get"), acts.PAYS, name)
+            self.assertEqual(self.group(name, address="http://shop.example.org/cart#", here=True), acts.PAYS, name)
+
+    def test_one_that_only_leads_on_to_the_payment_does_not_pay(self):
+        for name in ("Continue to payment", "Gå til betaling", "Fortsæt til levering", "Vidare till betalning", "Weiter zur Zahlung", "Proceed to payment method"):
+            self.assertEqual(self.group(name), acts.ASKS, name)
+        self.assertEqual(self.group("Continue to payment", pays=True), acts.PAYS)
 
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
@@ -376,6 +393,14 @@ class WhatHeDoes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.act({"do": "type", "on": "Card", "text": "4242"}))["stuck"], "secret")
         found = await self.act({"do": "click", "on": "Add to cart"})
         self.assertEqual((found["title"], self.sites.posted), ("Cart", [("shop.example.org/cart", {"thing": "moss"})]))
+
+    async def test_a_form_that_sends_by_script_waits_and_one_that_pays_is_refused(self):
+        await self.open("http://shop.example.org/script")
+        found = await self.act({"do": "click", "on": "Continue"})
+        self.assertEqual((found["done"], found["asks"]["card"]["button"], self.sent()), (0, "Continue", []))
+        for name in ("Submit payment", "Place order"):
+            self.assertEqual((await self.act({"do": "click", "on": name}))["stuck"], "pays", name)
+        self.assertEqual(self.sent(), [])
 
     async def test_he_stays_on_the_sites_he_may_be_on(self):
         await self.open()

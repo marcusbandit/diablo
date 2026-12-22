@@ -61,7 +61,7 @@ ABOUT = r"""(el, how) => {
   let address = '';
   if (tag === 'a') { try { address = new URL(at.getAttribute('href'), document.baseURI).href; } catch {} }
   return {
-    tag, kind, role: at.getAttribute('role') || '', name: own || (how === 'enter' && button ? clean(button.innerText || button.value) : ''), address,
+    tag, kind, here: Boolean(address) && address.split('#')[0] === location.href.split('#')[0], role: at.getAttribute('role') || '', name: own || (how === 'enter' && button ? clean(button.innerText || button.value) : ''), address,
     button: submits && sender ? clean(sender.innerText || sender.value) : '',
     download: tag === 'a' && at.hasAttribute('download'), secret: ['input', 'textarea'].includes(tag) && secret(at), file: kind === 'file',
     field, toggles: ['checkbox', 'radio'].includes(kind) || ['checkbox', 'radio', 'switch'].includes(at.getAttribute('role')),
@@ -73,8 +73,14 @@ ABOUT = r"""(el, how) => {
   };
 }"""
 
-PAY = re.compile(r"\b(pay|pay now|buy|buy now|place (my |your )?order|order now|submit order|(complete|confirm|finish) (my |your |the )?(order|purchase|payment|checkout|booking)|purchase|donate|"
-                 r"betal|betaling|køb|køb nu|bestil|bestil nu|afgiv (din )?(ordre|bestilling)|(gennemfør|bekræft|godkend|afslut) (din |dit )?(køb|ordre|bestilling|betaling)|mobilepay|paypal|apple pay|google pay|klarna)\b", re.I)
+PAY = re.compile(r"^order$|\b(pay|pay now|buy|buy now|(place|send) (my |your |the |an )?order|order now|(submit|complete|confirm|finish|make|send|authori[sz]e|process|place) (my |your |the |a )?(order|purchase|payment|checkout|booking)|purchase|donate|"
+                 r"betal|betaling|køb|køb nu|bestil|bestil nu|afgiv (din )?(ordre|bestilling)|(gennemfør|bekræft|godkend|afslut|send) (din |dit )?(køb|ordre|bestilling|betaling)|"
+                 r"betala|köp|köp nu|beställ|(slutför|bekräfta|genomför|lägg|skicka) (ditt |din )?(köp|order|beställning|betalning)|kjøp|kjøp nå|bestill|(fullfør|bekreft|gjennomfør|send) (ditt |din )?(kjøp|ordre|bestilling|betaling)|"
+                 r"kaufen|bestellen|bezahlen|zahlungspflichtig|kostenpflichtig|(bestellung|kauf|zahlung) (abschicken|absenden|aufgeben|abschließen|bestätigen)|betalen|koop nu|"
+                 r"payer|acheter|commander|(valider|confirmer|passer) (la |ma |votre )?commande|pagar|comprar|(realizar|confirmar) (el |tu )?pedido|paga|acquista|ordina|zapłać|kup teraz|kupuję|zamawiam|"
+                 r"mobilepay|paypal|apple pay|google pay|klarna)\b", re.I)
+ONWARD = re.compile(r"^(((continue|go|proceed|next|on|back|return)( on)?:? )(to )|(gå |fortsæt |videre |næste:? |tilbage )(videre )?(til )|(gå |fortsätt |vidare |tillbaka )(vidare )?(till )|(gå |fortsett |videre |tilbake )(videre )?(til )|weiter (zur? |zum ))"
+                    r"(the |your |din |dit )?(payment|shipping|delivery|review|summary|betaling|levering|forsendelse|fragt|oversigt|betalning|leverans|frakt|zahlung|versand)( (method|methods|options|details|step|page|info|information))?$", re.I)
 CART = re.compile(r"^(add|læg|tilføj|put)\b.{0,24}\b(cart|basket|bag|trolley|kurv|kurven|indkøbskurv|indkøbskurven)$|^(\+|-|−|–)$|^(increase|decrease|øg|forøg|reducer|formindsk)\b.{0,30}$", re.I)
 REJECTS = re.compile(r"^(reject|decline|deny|refuse|afvis|nej tak|no,? thanks)\b.{0,30}$|^((accept|allow|use|tillad|accepter|brug)? ?(only|kun) .{0,12}(necessary|essential|nødvendige)|necessary only)\b.{0,20}$", re.I)
 CONSENTS = re.compile(r"^(accept|allow|agree|ok|got it|accepter|tillad|godkend)\b.{0,24}$", re.I)
@@ -99,8 +105,10 @@ def group(about, how="click"):
     """Whether a step runs at once, waits for a yes, or pays and so is not taken here at all."""
     name = about["button"] or about["name"]
     harmless = CART.search(name) or REJECTS.search(name) or HARMLESS.search(name)
-    if about["submits"] and (about["pays"] and not harmless or PAY.search(name)) or how == "click" and not about["submits"] and not about["field"] and not about["toggles"] and not about["address"] and (
-            PAY.search(name) or about["pays"] and not about["opens"] and not harmless):
+    pays = PAY.search(name) and not ONWARD.search(name)
+    leads = about["address"].startswith(("http://", "https://")) and not about["here"]
+    if about["submits"] and (about["pays"] and not harmless or pays) or how == "click" and not about["submits"] and not about["field"] and not about["toggles"] and not leads and (
+            pays or about["pays"] and not about["address"] and not about["opens"] and not harmless):
         return PAYS
     if about["address"].startswith(("http://", "https://")) and how == "click":
         return ASKS if commits(about["address"], about["name"]) else FREE
@@ -120,7 +128,7 @@ def group(about, how="click"):
 def lets_through(about):
     """Whether what the button sends is what it is for: a thing in the cart, or an answer about cookies."""
     name = about["button"] or about["name"]
-    return bool(CART.search(name) or COOKIES.search(about["around"]) and (REJECTS.search(name) or CONSENTS.search(name)) or about["submits"])
+    return bool(CART.search(name) or COOKIES.search(about["around"]) and (REJECTS.search(name) or CONSENTS.search(name)))
 
 
 def reads(request):
