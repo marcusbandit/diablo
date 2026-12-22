@@ -94,7 +94,7 @@ Note to Self is read. Signal has no bots and no way of its own for programs, so 
 
 The program is [signal-cli](https://github.com/AsamK/signal-cli), in its native build, which needs no Java. Its makers publish that for a
 PC only. The build for the hub's arm64 is the package of [morph027](https://packaging.gitlab.io/signal-cli/), which signal-cli's own
-documentation points to. Both are fetched only with the checksum in `hub/parts/signal/bridge.py`. The hub talks to it over its input and
+wiki points to. Both are fetched only with the checksum in `hub/parts/signal/bridge.py`. The hub talks to it over its input and
 output, so it opens no port.
 
 Idle it showed 272 MB on a PC. Only about 9 MB of that is memory of its own, the rest is the program file, which the machine can
