@@ -244,6 +244,12 @@ The section only adds a note with its brief to the turn.
   with the position as it now stands. It only moves forward and never past the newest message
   (hub/readmarks.py). Post it when he really saw the messages. A standby refuses the write, so keep
   it and post it again later.
+- `GET /v1/pins?section=<id>`: the messages he pinned, the newest pin first, in one room or in all:
+  `{"pins": [{"id", "ts", "role", "text", "section", "persona", "pinned"}]}`, `pinned` being when. A
+  message an edit withdrew or whose room was deleted is left out (hub/pins.py).
+- `PUT /v1/pins/{id}` and `DELETE /v1/pins/{id}`: pin a message, or take the pin off. Both may be
+  repeated. 404 for a message no room shows. Each change is a `{"kind": "pins", "id", "on"}` event. A
+  reply given again hands its pin to the new one.
 
 ## Threads
 
@@ -1882,6 +1888,5 @@ the phone's `ui/Icons.kt`. A client shows a neutral mark for a name it does not 
 
 ## Adding a feature
 
-A feature is a module in `hub/modules/` (see the docstring in `hub/modules/__init__.py`). It
-brings brain tools, a panel and actions. Its part declares it as a
-`Module` (docs/components.md) and lists its id in a section's `panels`, and every client shows it with no client release, as long as it sticks to the kinds above.
+A feature is a part in `hub/parts/` (docs/components.md). Its panel and actions are a module
+of it (the docstring in `hub/modules/__init__.py` says what one holds). The part declares it as a `Module` and lists its id in a section's `panels`, and every client shows it with no client release, as long as it sticks to the kinds above.

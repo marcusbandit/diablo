@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export type Panel = "palette" | "shortcuts" | "find" | null;
+export type Panel = "palette" | "shortcuts" | "find" | "pins" | null;
 
 let open: Panel = null;
 const listeners = new Set<() => void>();

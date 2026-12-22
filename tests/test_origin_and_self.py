@@ -117,7 +117,7 @@ class TestMachineTurns(unittest.TestCase):
             self.assertFalse(route_call.call_args.kwargs["handoff"])
 
     def test_watchers_pass_the_flag(self):
-        source = (Path(brains.__file__).parent / "watch.py").read_text()
+        source = (Path(brains.__file__).parent / "parts" / "t3" / "watch.py").read_text()
         self.assertEqual(source.count("machine=True"), 2)
 
 
@@ -230,7 +230,7 @@ class TestShippedSkill(unittest.TestCase):
         self.assertIn("tailscale ip -4", self.text)
 
     def test_telegram_wording_matches_the_bot(self):
-        bot = (Path(brains.__file__).parent / "bot.py").read_text()
+        bot = (Path(brains.__file__).parent / "parts" / "telegram" / "bot.py").read_text()
         self.assertIn('origin="telegram"', bot)
         self.assertIn("telegram voice note", self.text)
         self.assertNotIn("Telegram,", self.text)

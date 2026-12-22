@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./camera";
 export * from "./practice";
+export * from "./artifacts";
 export * from "./schedules";
 export * from "./settings";
 export * from "./client";

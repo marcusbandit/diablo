@@ -1,3 +1,4 @@
+import { excerpt } from "../../lib/find";
 import { errorText } from "../../lib/hub";
 import { WORDS } from "../../lib/words";
 import type { PaletteSource } from "./registry";
@@ -35,6 +36,7 @@ const actions: PaletteSource = {
   entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, notifications, toast }) => [
     ...(route.view === "section"
       ? [
+          { id: "pins", title: WORDS.pins.open, icon: "pin", words: "saved bookmarks", run: () => openPanel("pins") },
           { id: "find", title: W.act_find, icon: "search", words: "search messages", keys: "Ctrl Shift F", run: () => openPanel("find") },
           {
             id: "stop",
@@ -69,5 +71,17 @@ const actions: PaletteSource = {
   ],
 };
 
+const pinned: PaletteSource = {
+  id: "pinned",
+  title: W.group_pinned,
+  entries: async ({ hub, go, sections }) =>
+    (await hub.pins()).flatMap((p) => {
+      const room = sections.find((s) => s.id === p.section);
+      // A hidden room cannot be opened.
+      if (!room) return [];
+      return [{ id: String(p.id), title: excerpt(p.text, [], 110), icon: "pin", note: room.name, run: () => go({ view: "section", id: p.section, at: p.id }) }];
+    }),
+};
+
 /** Every group of the palette, in the order it shows them. Add a source here to add a group. */
-export const SOURCES: PaletteSource[] = [rooms, pages, actions];
+export const SOURCES: PaletteSource[] = [rooms, pages, actions, pinned];
