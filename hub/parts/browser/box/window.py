@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import Error, TimeoutError as Slow, async_playwright
 
-from . import acts, live, page as reading
+from . import acts, live, page as reading, vault
 from .kept import write
 from .outside import Refused, WayOut
 
@@ -140,11 +140,13 @@ class Tab:
 
 
 class Window:
-    def __init__(self, home, way_out=None, trust_any=False):
+    def __init__(self, home, way_out=None, trust_any=False, plain=False):
         self.home = Path(home)
         self.way_out = way_out or WayOut()
         self.trust_any = trust_any
         self.signed = live.Signed(self.home)
+        self.vault = vault.Vault(self.home)
+        self.plain = plain
         self.playwright = self.context = None
         self.tabs = {}
         self.turn, self.making = asyncio.Lock(), asyncio.Lock()
@@ -365,12 +367,14 @@ class Window:
                 out = {"stuck": "slow"}
             except Error:
                 out = {"stuck": "crashed" if tab.page.is_closed() else "covered"}
-            try:
-                page = await self.read(tab)
-            except Trouble as trouble:
-                page = {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1}
-                out = {"stuck": trouble.code, "detail": trouble.detail, **out}
-            return {**page, "done": done, **out}
+            return await self.after(tab, "stuck", done=done, **out)
+
+    async def after(self, tab, said, **out):
+        """What came of something, and the page as it is then. One that cannot be read does not hide what was done: why stands under `said`."""
+        try:
+            return {**await self.read(tab), **out}
+        except Trouble as trouble:
+            return {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1, said: trouble.code, "detail": trouble.detail, **out}
 
     async def go(self, tab, address):
         """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
@@ -432,7 +436,7 @@ class Window:
         page = tab.page
         try:
             async with self.within(tab, READ_S):
-                masks = [frame.locator(SECRETS) for frame in page.frames]
+                masks = [frame.locator(SECRETS) for frame in page.frames] + await self.vault.covers(page)
                 clip = {}
                 if whole:
                     height = min(await page.evaluate("document.documentElement.scrollHeight"), WHOLE_PIXELS)
@@ -442,6 +446,25 @@ class Window:
             raise Trouble("slow") from None
         except Error:
             raise Trouble("stopped" if page.is_closed() else "crashed") from None
+
+    async def sign_in(self, who, site):
+        """Signs in on the page that is open with what he saved for it. What came of it, and the page as it is then."""
+        tab = await self.tab(who)
+        async with tab.lock:
+            self.free(tab)
+            try:
+                async with asyncio.timeout(ACT_S):
+                    out = await vault.Typist(self.vault, tab, self.settle, self.plain).sign_in(site)
+            except vault.Refused as refused:
+                out = {"signed": False, "why": str(refused)}
+            except (Slow, TimeoutError):
+                out = {"signed": False, "typed": True, "why": "slow"}
+            except Error:
+                out = {"signed": False, "typed": True, "why": "crashed" if tab.page.is_closed() else "covered"}
+            if out["signed"]:
+                self.signed.add(live.site_of(urlsplit(tab.page.url).hostname))
+            await self.keep()
+            return await self.after(tab, "why", **out)
 
     async def hold(self, who):
         """Keeps a page open while the owner is asked to take over. What stands in the way on it."""

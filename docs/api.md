@@ -966,6 +966,10 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
   `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
 - `POST /v1/browser/live/done` with `{conv}` gives it back.
 - `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
+- `GET /v1/browser/vault` answers `{logins: [{id, site, name, code}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
+  digits, and `code` whether codes are worked out too.
+- `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
+  machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one. Paired devices only.
 
 ## Calendars
 

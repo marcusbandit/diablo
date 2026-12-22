@@ -21,9 +21,9 @@ import fakesites
 from hub.parts.browser.box import outside, page
 
 try:
-    from hub.parts.browser.box import service, window
+    from hub.parts.browser.box import service, vault, window
 except ImportError:
-    service = window = None
+    service = vault = window = None
 READY = os.environ.get("DIABLO_BROWSER_TESTS") == "must" or bool(window and window.program() and shutil.which("bwrap"))
 
 
@@ -509,6 +509,145 @@ class InHisHands(unittest.IsolatedAsyncioTestCase):
     async def test_a_captcha_is_seen_and_handed_over(self):
         self.assertEqual((await self.window.open("main", "http://garden.example.com/puzzle"))["wall"], "captcha")
         self.assertEqual((await self.window.open("main", "http://garden.example.com/"))["wall"], "")
+
+
+PASSWORD, SEED, CARD = "Tulip-Fern 77&", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "4242424242424242"
+
+
+@unittest.skipUnless(vault, "needs playwright")
+class WhatHeSaved(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.vault = vault.Vault(self.home)
+
+    def refused(self, code, work, *said):
+        with self.assertRaises(vault.Refused) as caught:
+            work(*said)
+        self.assertEqual(str(caught.exception), code)
+
+    def test_a_login_goes_in_and_only_the_start_of_its_name_comes_out(self):
+        self.vault.keep_login("https://www.bank.example.org/in", "alex@example.org", PASSWORD, "otpauth://totp/Bank?secret=gezd%20&issuer=x".replace("%20", ""))
+        self.vault.keep_card("4242 4242 4242 4242", "8", "39", "Alex Example")
+        told = json.dumps(self.vault.told())
+        for value in (PASSWORD, "alex@example.org", CARD, "GEZD", "Alex Example"):
+            self.assertNotIn(value, told)
+        self.assertEqual({key: value for key, value in self.vault.told()["logins"][0].items() if key != "id"}, {"site": "bank.example.org", "name": "al…", "code": True})
+        self.assertEqual(self.vault.told()["cards"][0]["name"], "•••• 4242")
+        self.assertEqual((self.home / "vault.json").stat().st_mode & 0o777, 0o600)
+        for entry in [each["id"] for rows in self.vault.told().values() for each in rows]:
+            self.vault.drop(entry)
+        self.assertEqual(self.vault.told(), {"logins": [], "cards": []})
+
+    def test_what_is_no_login_or_card_is_refused(self):
+        self.refused("login_site", self.vault.keep_login, "not a site", "alex", PASSWORD)
+        self.refused("login_empty", self.vault.keep_login, "bank.example.org", "alex", "")
+        self.refused("login_seed", self.vault.keep_login, "bank.example.org", "alex", PASSWORD, "1!")
+        self.refused("card_number", self.vault.keep_card, "4242424242424241", 8, 39)
+        self.refused("card_date", self.vault.keep_card, CARD, 8, 20)
+        self.refused("csv", self.vault.take_csv, "a,b\n1,2\n")
+
+    def test_a_login_is_only_for_its_own_site(self):
+        self.vault.keep_login("example.org", "alex", PASSWORD)
+        self.vault.keep_login("bank.example.org", "alex", "another")
+        self.assertEqual(self.vault.login("www.bank.example.org")["password"], "another")
+        self.assertEqual(self.vault.login("mail.example.org")["password"], PASSWORD)
+        for host in ("badexample.org", "example.org.example.com", "org", "", None):
+            self.refused("no_login", self.vault.login, host)
+        self.vault.keep_login("bank.example.org", "second", "more")
+        self.refused("two_logins", self.vault.login, "bank.example.org")
+
+    def test_files_of_the_password_managers_are_taken_in(self):
+        for head, row in (("name,url,username,password,note", 'Bank,https://bank.example.org/,alex,"a,b""c",'), ("folder,name,login_uri,login_username,login_password,login_totp", f"x,Bank,https://bank.example.org,alex,\"a,b\"\"c\",{SEED}")):
+            self.assertEqual(self.vault.take_csv(f"\ufeff{head}\n{row}\nx,y,,,,\n"), (1, 2))
+            self.assertEqual(self.vault.login("bank.example.org")["password"], 'a,b"c')
+
+    def test_the_code_is_the_one_an_authenticator_shows(self):
+        self.assertEqual([vault.code_of(SEED, at) for at in (59, 1111111109, 2000000000)], ["287082", "081804", "279037"])
+
+    def test_nothing_of_it_leaves_in_any_shape(self):
+        self.vault.keep_login("bank.example.org", "alex", PASSWORD, SEED)
+        self.vault.keep_card(CARD, 8, 39)
+        code = self.vault.code(self.vault.login("bank.example.org"))
+        said = self.vault.veil({"text": f"it is {PASSWORD}, 4242 4242-4242 4242, {code[:3]} {code[3:]} and {SEED}", "address": "https://x.example/?pw=Tulip-Fern%2077%26", "rows": [PASSWORD, 4]})
+        self.assertEqual(said, {"text": "it is (hidden), (hidden), (hidden) and (hidden)", "address": "https://x.example/?pw=(hidden)", "rows": ["(hidden)", 4]})
+
+
+@unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
+class SigningIn(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.home = self.enterContext(tempfile.TemporaryDirectory(prefix="dbr-"))
+        self.sites = self.enterContext(fakesites.served())
+        self.window = window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list), plain=True)
+        self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
+        self.addAsyncCleanup(self.ended)
+
+    async def ended(self):
+        await self.window.stop()
+
+    async def into(self, address, site="bank.example.org"):
+        await self.window.open("main", address)
+        found = await self.window.sign_in("main", site)
+        return found["signed"], found["why"]
+
+    async def test_he_is_signed_in_and_the_page_that_shows_his_password_does_not_show_it_to_diablo(self):
+        self.assertEqual(await self.into("http://bank.example.org/in"), (True, ""))
+        self.assertEqual(self.sites.posted, [("bank.example.org/in", {"who": "alex", "pw": PASSWORD})])
+        self.assertEqual([each["site"] for each in await self.window.logins()], ["example.org"])
+        self.window.vault.keep_card(CARD, 8, 39)
+        tab = await self.window.tab("main")
+        self.assertIn(PASSWORD, json.dumps(await self.window.read(tab)))
+        desk = service.Desk(self.window, "key")
+        import httpx
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=desk.app), base_url="http://browser.example", headers={"X-Browser-Key": "key"}, timeout=60) as client:
+            for path, said in (("/read", {}), ("/read", {"find": "password"}), ("/act", {"steps": [{"do": "scroll", "text": "bottom"}]}), ("/hold", {})):
+                answer = await client.post(path, json={"who": "main", **said})
+                self.assertEqual(answer.status_code, 200)
+                for value in (PASSWORD, "4242 4242", "Tulip"):
+                    self.assertNotIn(value, answer.text)
+            self.assertIn("(hidden)", answer.text + (await client.post("/read", json={"who": "main"})).text)
+            picture = (await client.post("/look", json={"who": "main"})).content
+        import base64
+
+        spots = [await tab.page.locator(each).bounding_box() for each in ("#told", "#shown")]
+        colours = await tab.page.evaluate("""async ([picture, spots]) => { const image = new Image(); image.src = 'data:image/jpeg;base64,' + picture; await image.decode();
+          const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height; const pen = canvas.getContext('2d'); pen.drawImage(image, 0, 0);
+          return spots.map(box => [...pen.getImageData(box.x + 12, box.y + box.height / 2, 1, 1).data].slice(0, 3)); }""", [base64.b64encode(picture).decode(), spots])
+        for red, green, blue in colours:
+            self.assertTrue(red > 200 and green < 60 and blue > 200, colours)
+
+    async def test_a_site_that_asks_page_by_page_gets_the_name_the_password_and_the_code(self):
+        self.window.vault.keep_login("steps.example.org", "alex@example.org", "Moss 1234", SEED)
+        self.assertEqual(await self.into("http://steps.example.org/", "steps.example.org"), (True, ""))
+        sent = dict(self.sites.posted)
+        self.assertEqual((sent["steps.example.org/word"], sent["steps.example.org/code"]), ({"mail": "alex@example.org"}, {"pw": "Moss 1234"}))
+        self.assertRegex(sent["steps.example.org/home"]["c"], r"^\d{6}$")
+
+    async def test_a_wrong_password_is_tried_once(self):
+        self.window.vault.keep_login("bank.example.org", "alex", "old one")
+        self.assertEqual(await self.into("http://bank.example.org/in"), (False, "not_taken"))
+        self.assertEqual(len(self.sites.posted), 1)
+        self.assertEqual(await self.window.logins(), [])
+
+    async def test_no_other_site_gets_it(self):
+        for address, site, why in (("http://thief.example.com/", "bank.example.org", "other_site"), ("http://thief.example.com/form", "thief.example.com", "no_login"),
+                                   ("http://bank.example.org/frame", "bank.example.org", "no_form"), ("http://bank.example.org/away", "bank.example.org", "sends_away")):
+            self.assertEqual(await self.into(address, site), (False, why), address)
+        self.assertEqual(self.sites.posted, [])
+        self.window.plain = False
+        self.assertEqual((await self.into("http://bank.example.org/in"))[0], False)
+        self.assertEqual(self.sites.posted, [])
+
+    async def test_a_card_is_filled_in_without_its_security_code(self):
+        self.window.vault.keep_card(CARD, 8, 39, "Alex Example")
+        await self.window.open("main", "http://pay.example.com/")
+        tab = await self.window.tab("main")
+        typist = vault.Typist(self.window.vault, tab, self.window.settle, plain=True)
+        self.assertEqual(await typist.pay_with_card("pay.example.com"), {"card": True, "code": True})
+        self.assertEqual(await tab.page.locator("input").evaluate_all("all => all.map(each => each.value)"), [CARD, "08/39", "Alex Example", ""])
+        self.assertNotIn("08/39", (await self.window.read(tab))["text"])
+        with self.assertRaises(vault.Refused):
+            await typist.pay_with_card("garden.example.com")
 
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")

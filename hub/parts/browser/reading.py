@@ -14,7 +14,7 @@ PICTURES = 6
 FIND_CHARS = 200
 
 WALLS = {
-    "login": "It has a sign in. When what you need is behind it, call browser_hand_over with why login.",
+    "login": "It has a sign in. When what you need is behind it, call browser_fill_login with the site, and browser_hand_over with why login when he saved none.",
     "captcha": "The site wants to see a person. Never try to get past that yourself: call browser_hand_over with why captcha.",
 }
 

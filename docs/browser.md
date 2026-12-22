@@ -47,6 +47,7 @@ keys of the hub first and refused when it holds one.
 | `browser_open` | opens an address and answers with the page |
 | `browser_read` | another part of the page, or the lines around a word |
 | `browser_act` | clicks, types, picks, presses a key, scrolls or goes back, up to 12 steps, and answers with the page after them |
+| `browser_fill_login` | signs in with a login the owner saved, after his yes to that site |
 | `browser_hand_over` | gives the page to the owner, to sign in, to show a site that he is a person, or for something only he can do |
 | `browser_look` | a picture of it, for when the look is the question |
 
@@ -98,8 +99,26 @@ ninety seconds without him. The Browser page can also open any address for him t
 What he types passes through the hub on its way and is not kept, logged or answered. The browser remembers the site and when, once
 the password field is gone. The Browser page lists those sites, and forgetting one clears its cookies and all it stored.
 
+## Logins and cards he saves
+
+The owner can save logins, the seed of a code from an authenticator, and cards on the Browser page, one at a time or logins as the CSV file of a password
+manager. The hub hands them on to the browser's machine and keeps nothing. They stand there in `vault.json`, readable by his user
+alone and not encrypted, and never come back: the hub is told the site and the first two letters of the name, or the last four digits of a card.
+The browser itself runs in a sandbox that cannot see that file.
+
+`browser_fill_login` needs a yes through the gate, and his Always holds for one site. The browser's machine then types
+(`box/vault.py`), with these rules:
+
+- The page and the frame that holds the field are both on the site the login was saved for or under it, over https, and so is the address the form is
+  sent to. This is checked for every value, on the field it is about to go into.
+- A password goes in once. A site that asks again did not take it, and Diablo says so.
+- A code is worked out on that machine at the moment it is needed.
+- Everything that leaves for the hub is searched for the values first, and each is replaced. A picture covers every place that shows one.
+- The security code of a card is not saved. He types it himself.
+
 ## Who may do what
 
-Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, or see and touch a page in his hands. One that still
-waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a site out. It can neither
-see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
+Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, see and touch a page in his hands, or save and remove
+logins and cards. One that still waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a
+site out. It can neither see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what
+is open at once.

@@ -14,3 +14,11 @@ export function pressed(e: { key: string; ctrlKey: boolean; metaKey: boolean; al
   if (KEYS.has(e.key)) return { do: "key", text: e.key };
   return [...e.key].length === 1 ? { do: "type", text: e.key } : null;
 }
+
+/** The month and year a card runs out, from 08/29, 0829 or 08/2029. */
+export function until(text: string): { month: number; year: number } | null {
+  const found = /^(\d{1,2})\s*[/.-]?\s*(\d{2}|\d{4})$/.exec(text.trim());
+  const month = Number(found?.[1]);
+  const year = Number(found?.[2]);
+  return found && month >= 1 && month <= 12 ? { month, year: year < 100 ? 2000 + year : year } : null;
+}

@@ -101,6 +101,7 @@
    "browser_look",
    "browser_act",
    "browser_hand_over",
+   "browser_fill_login",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -238,6 +239,7 @@
    "browser_look",
    "browser_act",
    "browser_hand_over",
+   "browser_fill_login",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -380,6 +382,7 @@
    "browser_look",
    "browser_act",
    "browser_hand_over",
+   "browser_fill_login",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -3524,6 +3527,22 @@
     },
     "required": [
      "why"
+    ]
+   }
+  },
+  {
+   "name": "browser_fill_login",
+   "description": "Signs you in on the page that is open in your browser, with the login Alex saved for that site on the Browser page. The browser types it, the code from his authenticator too when he saved that, and you never see it. For a page with a sign in, before browser_hand_over.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "site": {
+      "type": "string",
+      "description": "the site the page is on, such as example.com"
+     }
+    },
+    "required": [
+     "site"
     ]
    }
   },

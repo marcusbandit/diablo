@@ -13,6 +13,11 @@ export type BrowserWait = { conv: string; question: string; site: string; why: "
 /** A site his browser is signed in to. */
 export type BrowserLogin = { site: string; since: number; used: number };
 
+/** What he saved for his browser to type. Of a login only the start of its name, of a card its last four digits. */
+export type BrowserVault = { logins: { id: string; site: string; name: string; code: boolean }[]; cards: { id: string; name: string; until: string }[]; kept?: number; found?: number };
+
+export type BrowserKeep = { login: { site: string; name: string; password: string; seed?: string } } | { card: { number: string; month: number; year: number; holder?: string } } | { csv: string };
+
 /** The page he has in his hands. `writes` says whether what he types lands in a field, and whether that one hides it. */
 export type BrowserView = { address: string; title: string; writes: "" | "text" | "secret"; dialog: { text: string; kind: string } | null; width: number; height: number };
 

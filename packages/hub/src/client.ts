@@ -4,7 +4,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { BrowserLogin, BrowserTouch, BrowserView, OwnBrowser } from "./browser";
+import type { BrowserKeep, BrowserLogin, BrowserTouch, BrowserVault, BrowserView, OwnBrowser } from "./browser";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
@@ -498,6 +498,18 @@ export class Hub {
   /** The page as a multipart stream of JPEGs, read with a fetch whose body streams (parts.ts). */
   browserStream(conv: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/browser/live?conv=${encodeURIComponent(conv)}`, headers: this.headers(true) };
+  }
+
+  browserVault(): Promise<BrowserVault> {
+    return this.request("GET", "/v1/browser/vault", undefined, { timeoutMs: 30_000 });
+  }
+
+  keepInBrowser(what: BrowserKeep): Promise<BrowserVault> {
+    return this.request("POST", "/v1/browser/vault", what, { timeoutMs: 40_000 });
+  }
+
+  dropFromBrowser(id: string): Promise<BrowserVault> {
+    return this.request("DELETE", `/v1/browser/vault/${encodeURIComponent(id)}`, undefined, { timeoutMs: 30_000 });
   }
 
   async browserLogins(): Promise<BrowserLogin[]> {
