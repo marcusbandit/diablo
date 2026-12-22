@@ -34,7 +34,6 @@ from .health import clock
 
 ID = "phone"
 TITLE = "Phone"
-WRITES = ("phone_recipe_save", "phone_recipe_forget")
 CACHES = ()
 
 TRIP_KEY = "phone.trip"

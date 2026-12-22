@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice
+from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice, tools
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -473,10 +473,10 @@ class GreenWordsCase(CoachCase):
 
 class WiringCase(unittest.TestCase):
     def test_the_tool_is_offered_everywhere(self):
-        self.assertIn("japanese_coach", [t["function"]["name"] for t in agent.TOOLS])
-        self.assertIn("japanese_coach", mcp_server.SHARED)
-        self.assertIn("japanese_coach", mcp_server.ALWAYS_LOADED)
-        self.assertIn("japanese_coach", lockguard.SAFE_HOUSE)
+        self.assertIn("japanese_coach", tools.names("api"))
+        self.assertIn("japanese_coach", tools.names("session"))
+        self.assertIn("japanese_coach", tools.always_loaded())
+        self.assertTrue(lockguard.allowed("japanese_coach"))
 
     def test_the_charter_tells_both_personas(self):
         for persona in ("diablo", "milim"):

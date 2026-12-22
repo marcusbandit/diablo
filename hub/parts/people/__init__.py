@@ -1,4 +1,5 @@
 from ...part import Part, any_of, program, role, setting
+from .tools import TOOLS
 
 PART = Part(
     id="people",
@@ -9,6 +10,7 @@ PART = Part(
         program("ssh"),
     ),
     modules=("people",),
+    tools=TOOLS,
     packs=("people",),
     doc="docs/people.md",
     keys=("people",),

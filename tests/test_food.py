@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, lockguard, modules, settings
+from hub import db, lockguard, modules, settings, tools
 from hub.modules import food, health, meals
 
 HOME = "55.0000,12.0000"
@@ -450,9 +450,9 @@ class PostTest(unittest.TestCase):
 
 class WiringTest(unittest.TestCase):
     def test_the_tool_is_a_house_tool_safe_while_locked(self):
-        self.assertIs(modules.owner("food_delivery_options"), food)
-        self.assertIn("food_delivery_options", lockguard.SAFE_HOUSE)
-        self.assertIn("food_delivery_options", [t["name"] for t in modules.tools()])
+        self.assertEqual(tools.part_of("food_delivery_options"), "food")
+        self.assertTrue(lockguard.allowed("food_delivery_options"))
+        self.assertIn("food_delivery_options", tools.names("session"))
 
 
 if __name__ == "__main__":

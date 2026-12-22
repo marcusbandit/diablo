@@ -19,7 +19,6 @@ from .common import ActFailed
 
 ID = "calendar"
 TITLE = "Calendar"
-WRITES = ("study_course", "study_remove", "study_term", "study_degree", "study_variant", "calendar_add", "calendar_remove")
 CACHES = ()
 
 KINDS = {"exam": "Exam", "deadline": "Deadline", "event": "Event"}

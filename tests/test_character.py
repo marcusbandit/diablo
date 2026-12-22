@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import character, charter, db, devices, lockguard, mcp_server, server
+from hub import character, charter, db, devices, lockguard, mcp_server, server, tools
 
 VOICE = devices.KINDS["voice"]
 TYPED = "telegram"
@@ -121,7 +121,7 @@ class TestGuests(Case):
     def test_the_api_brain_has_the_tool(self):
         from hub import agent
 
-        self.assertIn("guests", [entry["function"]["name"] for entry in agent.TOOLS])
+        self.assertIn("guests", tools.names("api"))
 
     def test_the_mcp_tool_sets_it(self):
         self.assertIn("guests over", mcp_server.call("guests", {"present": True}))

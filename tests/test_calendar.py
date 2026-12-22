@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, events, lockguard, mcp_server, modules, packs, sections, server, standby, studyplan
+from hub import charter, db, devices, events, lockguard, mcp_server, modules, packs, sections, server, standby, studyplan, toolcall, tools
 from hub.modules import calendar
 
 TOKEN = "test-token"
@@ -38,7 +38,7 @@ class CalendarCase(unittest.TestCase):
         self.addCleanup(clock.stop)
 
     def call(self, tool, /, **arguments):
-        return modules.call(tool, arguments)
+        return toolcall.run(tool, arguments)
 
     def plan(self, variant=None):
         return studyplan.read(variant)[2]
@@ -384,12 +384,12 @@ class PanelTest(CalendarCase):
 
     def test_its_tools_are_known_and_wait_for_an_unlocked_desk(self):
         names = {tool["name"] for tool in calendar.TOOLS}
-        self.assertTrue(set(calendar.WRITES) <= names)
+        self.assertEqual({name for name in names if tools.refreshes(name) == "calendar"}, names - {"study_plan", "calendar_list"})
         listed = {tool["name"] for tool in mcp_server.tools()}
         self.assertTrue(names | {"calendar_show"} <= listed)
-        self.assertFalse((names | {"calendar_show"}) & lockguard.SAFE_HOUSE)
+        self.assertFalse([name for name in names | {"calendar_show"} if lockguard.allowed(name)])
         for name in names | {"calendar_show"}:
-            self.assertIn(name, events.PLAIN)
+            self.assertTrue(tools.get(name).label)
         self.assertIn("study_plan", charter.PACKED["study"])
         self.assertEqual(set(packs.house_tools("study")), {f"mcp__diablo__{name}" for name in names | {"calendar_show"}})
         self.assertEqual(sections.default_panels("calendar"), ["calendar"])

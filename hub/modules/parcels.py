@@ -5,7 +5,6 @@ from .common import ActFailed
 
 ID = "parcels"
 TITLE = "Parcels"
-WRITES = ("parcel_forget",)
 
 TOOLS = owner.fill_all([
     {
