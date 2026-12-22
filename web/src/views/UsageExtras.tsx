@@ -1,6 +1,8 @@
 import type { UsageFigure, UsageSetup } from "@diablo/hub";
 import { type FormEvent, useState } from "react";
 import { fullDate } from "../lib/format";
+import { routeHash } from "../lib/route";
+import { W } from "./settings/words";
 
 export function parseLeft(text: string): number | null {
   const t = text.trim();
@@ -49,6 +51,9 @@ export function SetupNotice({ problem, onCheck }: { problem: UsageSetup; onCheck
             {problem.link.label}
           </a>
         ) : null}
+        <a className="button small" href={routeHash({ view: "settings", section: "keys" })}>
+          {W.keys}
+        </a>
         {again}
       </div>
       {failed ? <p className="usage-setup-message">Couldn't reach Diablo. Try again in a moment.</p> : null}

@@ -57,6 +57,7 @@ change.
 | `src/views/` | onboarding, the shell and sidebar, a section's chat, Devices |
 | `src/views/palette/` | Ctrl+K and the shortcut list; `sources.ts` holds its groups, one line adds another |
 | `src/views/search/` | search over everything said |
+| `src/views/schedules/` | scheduled work: the list, the form and what became of each run |
 | `src/views/attach/` | files on a message: the paperclip's tray, paste and drop (`Intake.tsx`), the sent pictures. The hub's `attachments` part switches it |
 | `src/blocks/` | one renderer per block kind; `index.tsx` is the registry, an unknown kind is skipped |
 | `src/ui/` | Markdown, icons, the wordmark |

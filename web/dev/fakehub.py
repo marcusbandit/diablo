@@ -19,6 +19,7 @@ import re
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 import httpx
@@ -53,8 +54,13 @@ if args.core:
     os.environ.update({"HOME": str(data / "home"), "PATH": "/nonexistent"})
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).parent))
 
-from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
+import fakeschedules  # noqa: E402
+
+fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
+
+from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 from hub.parts.practice import store as practicestore  # noqa: E402
 
 
@@ -87,6 +93,9 @@ threads.Quick.ask = offline
 # What the settings page picks from: Claude Code's list, and one provider that takes the key "example-key".
 if not args.core:
     brains.executable = lambda name: sys.executable if name == "claude" else None
+    # Every part's settings are on the page until it is switched off there, while the parts themselves stay off.
+    brainlist.components = settingsinfo.components = types.SimpleNamespace(
+        BY_ID=components.BY_ID, on=lambda cid: str(settings.get(f"components.{cid}") or "on").lower() not in components.OFF, forget=components.forget, showing=components.showing)
 LEVELS = ["low", "medium", "high", "xhigh", "max"]
 brainlist._ask_claude = lambda binary: [
     {"resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6", "supportedEffortLevels": LEVELS},
@@ -539,6 +548,7 @@ def seed():
 async def seeded():
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
+        await asyncio.to_thread(fakeschedules.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 
@@ -546,4 +556,8 @@ async def seeded():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    scheduler = fakeschedules.start()
+    try:
+        uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    finally:
+        scheduler.terminate()
