@@ -1,4 +1,4 @@
-from ...part import Loop, Part, setting
+from ...part import Loop, Part, Row, setting
 
 PART = Part(
     id="phone",
@@ -12,4 +12,9 @@ PART = Part(
     packs=("phone",),
     loops=(Loop("bedtime"), Loop("wake-up")),
     doc="docs/phone.md",
+    page=(
+        Row("bedtime.reading", "speaks", "Bedtime reminder"),
+        Row("wake.routine", "speaks", "Wakes you up"),
+    ),
+    keys=("bedtime", "wake", "phone"),
 )
