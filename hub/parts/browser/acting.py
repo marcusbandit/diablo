@@ -7,7 +7,7 @@ that sum run once within the hour. The work is done in the hub, since the card i
 
 import time
 
-from ... import outside, owner, questions
+from ... import doors, outside, owner, questions
 from ..connections import keyring
 from ..connections.store import plain
 from . import handing, link, reading, store
@@ -126,6 +126,8 @@ def noted(shown, guard):
 
 def ask(asks, turn):
     """Asks him about one step. What the brain hears."""
+    if doors.room(turn.conv):
+        return f"This step was not taken: {doors.ELSEWHERE}."
     about = asks["card"]
     asking = turn.key or questions.turns.get(turn.conv)
     if asking and any(question.get("turn") == asking for question in questions.pending(turn.conv)):

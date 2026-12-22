@@ -4,7 +4,7 @@ import json
 import os
 import time
 
-from ... import fleet, owner, settings
+from ... import doors, fleet, owner, settings
 from ..t3 import t3link
 from . import boot
 
@@ -40,7 +40,7 @@ def wake(arguments):
         return f"{desktop} is already up; t3-{desktop} tools load on your next turn if they are missing now"
     if not send_wake():
         return "could not send the wake-on-LAN packet from this hub"
-    conv = os.environ.get("DIABLO_CONVERSATION") or "main"
+    conv = doors.lasting(os.environ.get("DIABLO_CONVERSATION"))
     pending = json.loads(settings.get(WAKE_KEY) or "[]")
     pending.append({"then": then[:2000], "conv": conv, "created": time.time()})
     settings.set_setting(WAKE_KEY, json.dumps(pending[-5:]))
