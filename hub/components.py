@@ -214,6 +214,7 @@ COMPONENTS = (
                                                  check("peer name", _peer_name, "DIABLO_PEER_NAME or the mail.names setting"),
                                                  component("mail")),
               modules=("jorbis",), tools=("mail_agent",), doc="docs/mail.md"),
+    Component("mailcodes", "Codes from mail", (component("mail"),), loops=("mail codes",), doc="docs/mail.md"),
     Component("parcels", "Parcels", (component("mail"),), modules=("parcels",), doc="docs/parcels.md"),
     Component("standby", "Standby hub", (any_of(env("DIABLO_STANDBY_URL"), check("standby", _standby_table, "a [standby] table in config.toml"),
                                                 label="DIABLO_STANDBY_URL, or a [standby] table on the standby"),),

@@ -1,8 +1,8 @@
 # Mail
 
 The hub reads every new mail in the owner's inboxes, sorts it, and answers allowlisted agents on its
-own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and send for the brain),
-`hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
+own. Code: `hub/mailbox.py` (the handler), `hub/mailcode.py` and `hub/mailcodes.py` (login codes, below),
+`hub/mailtools.py` (search, read and send for the brain), `hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
 
 ## What happens to a mail
 
@@ -36,7 +36,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
 5. Important mail goes to the app (hub/deliver.py, a message in the main conversation that pings the
    phone; Telegram too only with `delivery.telegram` set to `all`) with the deadline on top when it has one, then one line and a link that
    opens it in Gmail (`#search/rfc822msgid:`); mail found in Spam says so. The mail card's Open in Gmail button wears the Gmail logo and hands that link to the Gmail app first (Android: Gmail's own link activity; iOS: the `googlegmail://` scheme), then to the browser when the app is missing or the launch fails. A machine repeating itself in the
-   same thread (In-Reply-To or References naming the mail that pinged) within six hours pings once. Nothing else pings. Verification codes stay with mail-code-monitor.
+   same thread (In-Reply-To or References naming the mail that pinged) within six hours pings once. Nothing else pings. A mail whose code was told (Codes, below) never pings.
 6. An important mail that pinged gets a nudge (table `nudges`). It pings once more, "Still unread", after
    `mail.nudge_hours` (3), or two hours before its deadline when that comes first, never inside
    `mail.quiet_hours` (23-8, in `DIABLO_TIMEZONE`) unless the deadline would pass first. Every five minutes the hub
@@ -72,7 +72,8 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailtools.py` (search, read and 
 
 12. Every new important mail is told to the owner as it arrives, without waiting for a turn (`hub/mailnews.py`,
    the owner asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
-   and a code mail carries its code; an important mail already pinged, so it gets no second push. When he is at his
+   and an important mail already pinged, so it gets no second push. A mail whose code was told stays quiet here,
+   since the code push told him; a code mail with no code found is told like any other mail, never with a code. When he is at his
    desk (screen unlocked, ears asleep and reporting, no turn running, no question waiting on him, not in a call,
    dictating or in a fullscreen window, no guests) the ears also say it in one short line, the way proactive offers
    are said but with no answer window after it (`voice.quiet tell`, `ask: false` on `/v1/ears/say`). A code is never
@@ -103,6 +104,41 @@ the box is offline: no errors, one warning when the outage starts (a listing tha
 tried again) and one line when the server can be reached again, since an error every poll made the self-test start a
 fix thread for an internet outage (#813). A mail whose read or sorting failed then keeps its tries. With the server
 in reach, or after six hours without it, every failure is an error.
+
+## Codes
+
+When a mail carries a login or verification code, he gets that exact code within seconds, once, whichever
+account it came to. A mail with no code never gets a code message. The component is `mailcodes` (Codes from
+mail, docs/components.md), on whenever mail is; `components.mailcodes` off turns it off, and then no code is
+told anywhere.
+
+- One detector, `hub/mailcode.py`, standard library only. It finds a code only where the mail's structure says
+  it is one: alone on its line with a code word just above or below it, right after a code word ("Your
+  verification code is: 482913", "PIN 318274", "use this code in the app: 4815162342"), right before one
+  ("482913 is your code", "6614 er din kode"), or in "Use 482913 to sign in". Before it looks, HTML becomes
+  text and links, mail addresses, dates and clock times are taken out, so their digits never count. A code
+  is 4 to 10 digits, digits in groups (427 815, 418-206), or letters and digits (AVQ93K, 3f9a2c7e after a
+  "code:" label). Four digit years never count. A code beside sale words is a coupon, and an abbreviation or a
+  word like promo, postal, order, licence, meeting or tracking before "code" makes it no login code. A PIN in a
+  mail about a booking or a stay is a booking PIN: never told as a login code. English and Danish both work,
+  in the body, an HTML-only body or the subject.
+- One path tells it, `hub/mailcodes.py`. A fast loop looks at the newest 10 envelopes in the inbox of every
+  account in `mail.accounts` every `mail.codes.poll_seconds` (3), reads each new mail with `--preview`, and
+  tells the code it finds, without waiting for the sorter. The sorter path asks the same for every mail it
+  reads, before its model call, which catches Spam, a read that failed and mail from a downtime. Both go
+  through `tell()`, which keeps one row per mail in the `codes` table (keyed by Message-ID), so a mail in two
+  inboxes or seen by both paths is told once. A failed push frees the row for the next path.
+- The push goes to the app like other mail (hub/deliver.py): the sender, the subject, `Code` and the code,
+  the Gmail link, and a mail card with the code. At his desk the ears say that a code arrived, never the code.
+  A code older than `mail.codes.max_age_min` (30) when read is stale and stays quiet.
+- The sorter never writes a code into a summary, and `mailcode.scrub` takes out any it still does unless the
+  detector found that same code, so no summary claims a code the mail does not hold.
+
+The old watcher `mail/mail_code_monitor.py` (user unit `mail-code-monitor.service` on the hub's box) tells no
+codes any more. It keeps the booking and train ticket messages on Telegram for the first account, asks
+`hub/mailcode.py` for a booking PIN, and reads with `--preview`; downloading a ticket puts an unread mail back
+to unread. It runs from `~/diablo-hub/mail/` and imports `~/diablo-hub/hub/mailcode.py`, so it is updated by
+hand after the hub has the merge: copy `mail/` there and `systemctl --user restart mail-code-monitor`.
 
 ## Approvals
 
@@ -185,7 +221,7 @@ for that window: how full it is and when it resets, in his time zone. A new wind
 
 Hub settings, defaults in `mailbox.DEFAULTS`: `mail.enabled`, `mail.accounts`, `mail.reply_from` (by default the
 first account in `DIABLO_MAIL_ACCOUNTS`),
-`mail.priority`, `mail.autoreply`, `mail.names`, `mail.model.*` and `mail.effort.*` (`default`,
+`mail.priority`, `mail.autoreply`, `mail.names`, `mail.codes.poll_seconds`, `mail.codes.max_age_min`, `components.mailcodes`, `mail.model.*` and `mail.effort.*` (`default`,
 `priority`, `reply`), `mail.spam`, `mail.nudge_hours`, `mail.quiet_hours`, `mail.poll_seconds`, `mail.always_after`, `mail.check_seconds`, `mail.max_replies`, `mail.limit_warn`, `mail.hints`, `mail.announce`, `mail.announce_spoken`
 (the owner's own importance hints, folded in from the old mail-watch rules).
 

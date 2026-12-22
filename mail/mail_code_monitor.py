@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+"""Booking and train ticket mail, told on Telegram as it arrives.
+
+Login and verification codes are not told here any more: the hub tells them, from every account, with the one
+detector in hub/mailcode.py (hub/mailcodes.py, docs/mail.md). This watcher asks that detector for a booking PIN.
+Every mail is read with --preview, so it stays unread.
+"""
 import fcntl
 import html
 import json
@@ -12,6 +18,9 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from hub import mailcode  # noqa: E402
 
 STATE = Path.home() / '.local/state/hermes/mail-code-monitor.json'
 LOCK = Path.home() / '.local/state/hermes/mail-code-monitor.lock'
@@ -27,20 +36,7 @@ HINT_RE = re.compile(
     re.I,
 )
 
-CODE_PATTERNS = [
-    re.compile(r'(?<!\d)(\d{4,8})(?!\d)'),
-    re.compile(r'(?<!\d)(\d{3}[ -]\d{3}|\d{4}[ -]\d{4}|\d{2}[ -]\d{2}[ -]\d{2})(?!\d)'),
-    re.compile(r'\b(?=[A-Z0-9]{5,10}\b)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{5,10}\b'),
-    re.compile(r'(?<![A-Z0-9])([A-Z0-9]{2,4}[ -][A-Z0-9]{2,4}(?:[ -][A-Z0-9]{2,4})?)(?![A-Z0-9])'),
-]
-CODE_CONTEXT_RE = re.compile(
-    r'(?:code|verification|verify|sign[ -]?in|login|log in|one[- ]?time|otp|2fa|two[- ]?factor|security code|authenticate|confirm|bekræft|password).{0,80}'
-    r'|.{0,80}(?:code|verification|verify|sign[ -]?in|login|log in|one[- ]?time|otp|2fa|two[- ]?factor|security code|authenticate|confirm|bekræft|password)',
-    re.I,
-)
 AUTH_HINT_RE = re.compile(r'(verification|verify|code|pin|sign[ -]?in|login|log in|one[- ]?time|otp|2fa|two[- ]?factor|security code|authenticate|password)', re.I)
-FALSE_CODE_CONTEXT_RE = re.compile(r'(20[0-9]{2}|19[0-9]{2}).{0,35}(date|year|copyright|valid|expires|expiry|departure|arrival|booking|reservation|confirmed|created|updated)|(?:date|year|copyright|valid|expires|expiry|departure|arrival|booking|reservation|confirmed|created|updated).{0,35}(20[0-9]{2}|19[0-9]{2})', re.I)
-MARKETING_CONTEXT_RE = re.compile(r'(coupon|promo|discount|sale|save|off|deal|voucher|loyalty|rabatt|tilbud)', re.I)
 REJECT_WORDS = {'signin', 'login', 'verify', 'code', 'password', 'account', 'security', 'gmail', 'google', 'mozilla', 'github', 'support', 'june', 'email'}
 
 BOOKING_DOMAINS = ('booking.com', 'airbnb.', 'hostelworld.', 'hotels.com', 'expedia.', 'agoda.', 'vrbo.', 'hostelbookers.', 'hotelplanner.', 'trip.com')
@@ -335,56 +331,6 @@ def travel_notice(item, added_sections):
     return f'Updated {htext(target)}.'
 
 
-def normalize_code(raw):
-    return re.sub(r'[ -]', '', raw.strip())
-
-
-def plausible(raw):
-    norm = normalize_code(raw)
-    low = norm.lower()
-    if low in REJECT_WORDS:
-        return False
-    if norm.isdigit():
-        if re.fullmatch(r'(?:19|20)\d{2}', norm):
-            return False
-        return 4 <= len(norm) <= 8
-    if not (5 <= len(norm) <= 10):
-        return False
-    letters = ''.join(ch for ch in raw if ch.isalpha())
-    return bool(letters) and (letters.upper() == letters or raw.strip().replace('-', '').replace(' ', '').isalnum())
-
-
-def extract_codes(subject, body):
-    text = re.sub(r'\s+', ' ', f'{subject}\n{body}')
-    found = []
-    for rx in CODE_PATTERNS:
-        for m in rx.finditer(text):
-            raw = m.group(1) if m.groups() else m.group(0)
-            if not plausible(raw):
-                continue
-            context = text[max(0, m.start() - 90):min(len(text), m.end() + 90)]
-            if not CODE_CONTEXT_RE.search(context):
-                continue
-            code = normalize_code(raw)
-            if re.fullmatch(r'(?:19|20)\d{2}', code) or FALSE_CODE_CONTEXT_RE.search(context):
-                continue
-            if MARKETING_CONTEXT_RE.search(context) and not AUTH_HINT_RE.search(context):
-                continue
-            if code not in found:
-                found.append(code)
-    return found
-
-
-def service_name(env):
-    frm = env.get('from') or {}
-    name = frm.get('name') or ''
-    addr = frm.get('addr') or ''
-    subj = env.get('subject') or ''
-    base = name or addr.split('@')[0] or 'your account'
-    m = re.search(r'(?:sign in|login|verify|verification|code) (?:to|for) ([A-Za-z0-9 ._+-]{2,40})', subj, re.I)
-    return (m.group(1) if m else base).strip(' .-') or 'your account'
-
-
 def is_marketing_booking_mail(env, body):
     frm = env.get('from') or {}
     sender = f"{frm.get('name') or ''} {frm.get('addr') or ''}".lower()
@@ -468,19 +414,9 @@ def booking_identity(env, body, code=None):
     return f'{domain}:place:{place}'
 
 
-def choose_booking_pin(subject, body, codes):
-    if not codes:
-        return None
-    text = re.sub(r'\s+', ' ', f'{subject}\n{body}')
-    for code in codes:
-        idx = text.find(code)
-        if idx < 0:
-            m = re.search(r'[ -]?'.join(map(re.escape, code)), text)
-            idx = m.start() if m else -1
-        context = text[max(0, idx - 80):idx + len(code) + 80] if idx >= 0 else ''
-        if PIN_LABEL_RE.search(context):
-            return code
-    return codes[0]
+def choose_booking_pin(subject, body):
+    """The booking or door PIN, found by the hub's one code detector, or None."""
+    return mailcode.booking_pin(subject, body) or None
 
 
 def booking_code_label(body, code):
@@ -568,7 +504,14 @@ def attachment_names(body):
     return names
 
 
-def download_attachments(mid):
+def keep_unread(mid, env):
+    """Downloading attachments reads the whole mail, which marks it read. Put back what it was."""
+    if 'Seen' in (env.get('flags') or []):
+        return
+    run([HIMALAYA, 'flag', 'remove', str(mid), 'seen'], timeout=30)
+
+
+def download_attachments(mid, env=None):
     out_dir = ATTACH_DIR / str(mid)
     out_dir.mkdir(parents=True, exist_ok=True)
     # Use a clean per-message directory. Himalaya otherwise creates *_1.pdf on
@@ -580,6 +523,7 @@ def download_attachments(mid):
             except Exception:
                 pass
     r = run([HIMALAYA, 'attachment', 'download', '--downloads-dir', str(out_dir), str(mid), '--output', 'json'], timeout=90)
+    keep_unread(mid, env or {})
     if r.returncode != 0:
         return {}
     files = {}
@@ -736,7 +680,7 @@ def deliver_travel(env, body, state, mid=None):
     order = travel_order_number(body)
     if order and item.get('order') != order:
         item['order'] = order; changed = True
-    downloaded = download_attachments(mid) if mid and attachment_names(body) else {}
+    downloaded = download_attachments(mid, env) if mid and attachment_names(body) else {}
     if downloaded:
         existing_paths = item.get('attachment_paths', {})
         if any(name not in existing_paths for name in downloaded):
@@ -782,10 +726,6 @@ def deliver_travel(env, body, state, mid=None):
     if msg_id:
         send_new_attachment_files(item, state, msg_id)
     travel[tid] = item
-
-
-def format_auth_text(env, code):
-    return f'Your verification code for {htext(service_name(env))} is: {hcode(code)}'
 
 
 def remember_or_update_booking(env, body, state, code=None, info=None):
@@ -858,10 +798,6 @@ def deliver_booking(env, body, state, code=None, info=None):
     state.setdefault('bookings', {})[bid] = item
 
 
-def deliver_auth(env, code, state):
-    send_telegram(format_auth_text(env, code), state)
-
-
 def process_env(env, state, sent):
     mid = int(env.get('id') or 0)
     subject = env.get('subject') or ''
@@ -876,15 +812,13 @@ def process_env(env, state, sent):
     elif not AUTH_HINT_RE.search(haystack):
         return 'done'
 
-    rr = run([HIMALAYA, 'message', 'read', str(mid)], timeout=25)
+    rr = run([HIMALAYA, 'message', 'read', '--preview', str(mid)], timeout=25)
     if rr.returncode != 0:
         return 'retry'
     body = rr.stdout
     if is_marketing_booking_mail(env, body):
         sent.add(f'marketing-message:{mid}')
         return 'done'
-    codes = extract_codes(subject, body)
-
     if is_travel_mail(env, body):
         key = f'travel-message:{mid}'
         if key in sent:
@@ -894,7 +828,7 @@ def process_env(env, state, sent):
         return 'done'
 
     if is_booking_mail(env, body):
-        code = choose_booking_pin(subject, body, codes)
+        code = choose_booking_pin(subject, body)
         info = None if code else extract_important_booking_info(env, body)
         key = f'booking-message:{mid}'
         if key in sent:
@@ -902,15 +836,6 @@ def process_env(env, state, sent):
         sent.add(key)
         deliver_booking(env, body, state, code=code, info=info)
         return 'done'
-
-    if not codes:
-        return 'done'
-    code = codes[0]
-    key = f'{mid}:{code}'
-    if key in sent:
-        return
-    sent.add(key)
-    deliver_auth(env, code, state)
     return 'done'
 
 

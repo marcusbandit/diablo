@@ -4138,6 +4138,10 @@ async def on_startup():
 
         mailbox.start()
         asyncio.create_task(mailnews.run())
+    if on("mailcodes"):
+        from . import mailcodes
+
+        asyncio.create_task(mailcodes.run())
     cfg = get_config()
     token = app_settings.get("telegram_bot_token") or str(cfg.get("telegram_bot_token") or "")
     if token in PLACEHOLDER_TOKENS or not on("telegram"):

@@ -38,7 +38,7 @@ from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 from typing import NamedTuple
 
-from . import claudeauth, events, localenv, mailack, mailnews, models, owner, parcels, settings, standing
+from . import claudeauth, events, localenv, mailack, mailcode, mailcodes, mailnews, models, owner, parcels, settings, standing
 
 log = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ Pick one category:
 - money: bank, bills, payments, invoices, refunds, taxes
 - orders: purchases, shipping, deliveries
 - travel: tickets, bookings, trips
-- codes: verification codes, sign-in links, password resets (another watcher already handles these)
+- codes: verification codes, sign-in links, password resets (the code itself is found and told elsewhere: never write a code, PIN or number from the mail into the summary, say what it is for)
 - notifications: automatic notices from services and apps, GitHub, accounts, social network activity (new posts, followers, connections accepted), surveys and feedback requests, DNA matches and family tree notices, app activity digests
 - newsletters: newsletters and digests he subscribed to
 - promotions: ads, offers, sales
@@ -331,6 +331,7 @@ def reset_for_tests():
     mailack.reset_for_tests()
     parcels.reset_for_tests()
     mailnews.reset_for_tests()
+    mailcodes.reset_for_tests()
     _held.clear()
     global _last_unread_check, _cut_off_at
     _last_unread_check = 0.0
@@ -435,9 +436,9 @@ def where(folder):
     return ["-f", folder] if folder else []
 
 
-def envelopes(account, page=1, folder=""):
+def envelopes(account, page=1, folder="", size=PAGE_SIZE, timeout=LIST_TIMEOUT, tries=LIST_TRIES):
     return json.loads(listing("envelope", "list", "-a", account, *where(folder), "--page", str(page),
-                               "--page-size", str(PAGE_SIZE), "--output", "json"))
+                               "--page-size", str(size), "--output", "json", timeout=timeout, tries=tries))
 
 
 UNREAD_LIMIT = 1000
@@ -478,11 +479,13 @@ HEADERS = ("From", "To", "Cc", "Reply-To", "Subject", "Date", "Message-ID", "Ref
            "X-GitHub-Reason", "X-GitHub-Sender", "X-GitHub-Recipient")
 
 
-def read(account, uid, folder=""):
+def read(account, uid, folder="", timeout=LIST_TIMEOUT, tries=LIST_TRIES):
+    """Headers and body of one mail, read with --preview so it stays unread. Every read of his mail goes through
+    here."""
     args = ["message", "read", "-a", account, *where(folder), "--preview"]
     for name in HEADERS:
         args += ["-H", name]
-    return parse_read(listing(*args, str(uid)))
+    return parse_read(listing(*args, str(uid), timeout=timeout, tries=tries))
 
 
 MACHINE_RE = re.compile(r"^(no[-_.]?reply.*|do[-_.]?not[-_.]?reply.*|notifications?|notify|mailer-daemon|postmaster|bounces?"
@@ -1229,6 +1232,8 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
         name = agent_name(sender)
     message_id = headers.get("message-id", "")
     acts_here = level == "agent" and account == setting("mail.reply_from") and box == "inbox"
+    # A code is told before the sorter runs, and only once: the fast loop has usually told it already.
+    coded = await mailcodes.tell(account, account_email, uid, headers, body, box) if mailcodes.on() else None
     if message_id:
         twins = query("SELECT * FROM mails WHERE message_id = ? AND error = ''", (message_id,))
         if any(twin["account"] == account or not acts_here for twin in twins):
@@ -1236,6 +1241,7 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
     verdict = first_verdict(sender, headers, body, level, box)
     if verdict is None:
         verdict = await asyncio.to_thread(sort_mail, sender, headers, body, level, box == SPAM)
+    verdict["summary"] = mailcode.scrub(verdict["summary"], coded.code if coded else "")
     mail_id = write(
         "INSERT INTO mails (account, uid, message_id, sender, sender_name, subject, received, category, important,"
         " summary, kind, trust, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1252,13 +1258,13 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
     due = due_at(verdict.get("due"))
     if acts_here:
         await answer_agent(row, headers, body, verdict, link)
-    elif verdict["important"]:
+    elif verdict["important"] and not coded:
         if repeat_of_recent(row, headers, automated(headers, sender)):
             return
         await ping(row, account_email, link, due, "Gmail put this in Spam" if box == SPAM else "")
         if level != "agent":
             plan_nudge(row, folder, due)
-    await mailnews.arrived(row, headers, body, box, acts_here, link, account_email)
+    await mailnews.arrived(row, headers, body, box, acts_here, link, account_email, coded=coded)
 
 
 def repeat_of_recent(row, headers, machine, hours=6):
