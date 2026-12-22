@@ -1,11 +1,11 @@
-from ...part import Part, Room
+from ...part import Module, Part, Room
 from .tools import TOOLS
 
 PART = Part(
     id="taste",
     title="His taste",
     order=310,
-    modules=("taste",),
+    modules=(Module("taste", "...modules.taste", order=60),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=("food",),
@@ -19,5 +19,6 @@ PART = Part(
         ),
     ),
     used=("tastes",),
+    offers={"taste": "...modules.taste"},
     tables=".store:TABLES",
 )

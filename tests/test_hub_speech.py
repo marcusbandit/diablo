@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db
+from hub import db, duty
 
 
 class SpeechEndpointTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class SpeechEndpointTest(unittest.TestCase):
         self.client = TestClient(server.app)
         server.app.dependency_overrides[server.require_token] = lambda: {"device": "phone"}
         self.addCleanup(server.app.dependency_overrides.clear)
-        alone = mock.patch.object(server.standby, "is_standby", return_value=False)
+        alone = mock.patch.object(duty, "is_standby", return_value=False)
         alone.start()
         self.addCleanup(alone.stop)
 
@@ -94,9 +94,7 @@ class SpeechEndpointTest(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/speech", json={"text": "Hello"}).status_code, 503)
 
     def test_an_active_standby_still_speaks(self):
-        from hub import standby
-
-        self.assertIn(("POST", "/v1/speech"), standby.WRITABLE)
+        self.assertIn(("POST", "/v1/speech"), duty.WRITABLE)
 
     def test_a_streamed_wav_reaches_the_phone_whole(self):
         db.set_setting("tts_provider", "cartesia")

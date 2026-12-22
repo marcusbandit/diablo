@@ -135,9 +135,10 @@ def mark_out(service, origin="hub"):
     if first:
         logger.warning("%s is out of credits (seen from %s)", service, origin)
         try:
-            from . import spendwatch
+            from . import parts
 
-            spendwatch.request_run()
+            for look in parts.hooks("out of credits"):
+                look()
         except Exception:
             logger.exception("could not wake the spend watch")
 

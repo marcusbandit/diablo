@@ -10,7 +10,8 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import accent, accent_lesson, answers, coach, db, devices, pitch, practice, practice_tones, server, settings, standby
+from hub import accent, accent_lesson, answers, coach, db, devices, duty, practice, practice_tones, server, settings
+from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
 
@@ -41,7 +42,7 @@ class Lesson(Base):
         return {"line": word, "reading": reading, "word": word, "meaning": "friend", "colour": "yellow", "session": practice._open()[0], "own": "", "again": None, **more}
 
     def hears(self, result, at=NOW + 2, **more):
-        practice._heard_him(self.job(**more), FLAT, result, now=at, rng=self.rng)
+        practice.heard_him(self.job(**more), FLAT, result, now=at, rng=self.rng)
 
     def asked(self, at=NOW):
         """A question that is not about 友達, with one after it that is not either."""
@@ -385,7 +386,7 @@ class Drawing(Lesson):
 class Routes(Lesson):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             patch = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             patch.start()
             self.addCleanup(patch.stop)

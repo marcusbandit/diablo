@@ -5,7 +5,7 @@ milliseconds and a kind (card, step, bar, label, connector). validate() checks i
 plain reason when it is wrong, plan() lays every item out at once inside about 70% of the focused
 monitor and turns the document into one marks beat whose pieces each carry their own start time,
 so the overlay (presence/Marks.qml) draws each one at its moment, in the order given. The schema
-and a worked example are in docs/timeline.md; show_timeline in hub/mcp_server.py is the entry point.
+and a worked example are in docs/timeline.md; show_timeline in hub/parts/desktop/screentools.py is the entry point.
 
 Standard library only, so the preview can import it without the hub's packages.
 """

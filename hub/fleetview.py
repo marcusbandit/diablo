@@ -4,7 +4,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import fleet, owner
+from . import clock, fleet, owner, parts
 
 DEFAULT_URL = "http://127.0.0.1:8790"
 ACTIONS = ("wake", "shutdown", "reboot")
@@ -17,34 +17,6 @@ DND = {"off": "off", "priority": "priority only", "alarms": "alarms only", "none
 
 def fleet_url():
     return os.environ.get("DIABLO_FLEET_URL", DEFAULT_URL).rstrip("/")
-
-
-def fmt_age(seconds):
-    if seconds is None:
-        return "unknown age"
-    seconds = max(0, int(seconds))
-    if seconds < 60:
-        return f"{seconds} s"
-    minutes = seconds // 60
-    if minutes < 60:
-        return f"{minutes} min"
-    hours = minutes // 60
-    if hours < 24:
-        rest = minutes % 60
-        return f"{hours} h {rest} min" if rest else f"{hours} h"
-    days = hours // 24
-    rest = hours % 24
-    return f"{days} d {rest} h" if rest else f"{days} d"
-
-
-def _epoch(value):
-    try:
-        stamp = float(value)
-    except (TypeError, ValueError):
-        return None
-    if stamp > 1e12:
-        stamp /= 1000.0
-    return stamp
 
 
 def _gb(mb):
@@ -128,8 +100,8 @@ def diagnostics(report, now):
     if bits:
         parts.append(", ".join(bits))
     if "last_health_sync" in app:
-        synced = _epoch(app.get("last_health_sync"))
-        line = f"health data last synced {fmt_age(now - synced)} ago" if synced else "health data never synced"
+        synced = clock.epoch(app.get("last_health_sync"))
+        line = f"health data last synced {clock.fmt_age(now - synced)} ago" if synced else "health data never synced"
         if _num(app.get("health_kinds")) is not None:
             line += f", {int(_num(app['health_kinds']))} kinds shared"
         parts.append(line)
@@ -149,9 +121,9 @@ def phone_summary(payload, now=None, detail=False):
     device = report.get("device") or info.get("model") or "phone"
     age = payload.get("age")
     if age is None:
-        stamp = _epoch(report.get("ts")) or _epoch(payload.get("received"))
+        stamp = clock.epoch(report.get("ts")) or clock.epoch(payload.get("received"))
         age = None if stamp is None else now - stamp
-    parts.append(f"{device}, report {fmt_age(age)} old")
+    parts.append(f"{device}, report {clock.fmt_age(age)} old")
     battery = report.get("battery") or {}
     if battery.get("level") is not None:
         parts.append(battery_part(battery) or f"battery {battery['level']}%")
@@ -162,19 +134,19 @@ def phone_summary(payload, now=None, detail=False):
         if location.get("accuracy_m") is not None:
             where += f", ±{float(location['accuracy_m']):.0f} m"
         where += ")"
-        stamp = _epoch(location.get("ts"))
+        stamp = clock.epoch(location.get("ts"))
         if stamp is not None and now - stamp > STALE_LOCATION_S:
-            parts.append(f"last known location {where}, from {fmt_age(now - stamp)} ago, so he may have moved since")
+            parts.append(f"last known location {where}, from {clock.fmt_age(now - stamp)} ago, so he may have moved since")
         else:
             if stamp is not None:
-                where += f", {fmt_age(now - stamp)} old"
+                where += f", {clock.fmt_age(now - stamp)} old"
             parts.append("location " + where)
     else:
         parts.append("no location shared")
-    clock = report.get("time") or {}
-    if clock.get("local"):
-        zone = f" {clock['tz']}" if clock.get("tz") else ""
-        parts.append(f"local time {clock['local']}{zone}")
+    phone_clock = report.get("time") or {}
+    if phone_clock.get("local"):
+        zone = f" {phone_clock['tz']}" if phone_clock.get("tz") else ""
+        parts.append(f"local time {phone_clock['local']}{zone}")
     net = report.get("network") or {}
     if net.get("type"):
         ssid = f" ({net['ssid']})" if net.get("ssid") else ""
@@ -296,10 +268,9 @@ def phone_status(fresh=False, detail=False):
 
 def _trip_line():
     """The running trip's line from hub/modules/phone.py, or None; a missing database is no trip."""
-    from .modules import phone
-
+    phone = parts.other("phone", "phone")
     try:
-        return phone.fresh_trip_line()
+        return phone.fresh_trip_line() if phone else None
     except Exception:
         return None
 

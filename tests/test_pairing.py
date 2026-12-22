@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, mcp_server, server, standby
+from hub import db, devices, mcp_server, duty, server
 
 TOKEN = "master-token-for-tests-0123456789abcdef"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -151,7 +151,7 @@ class TestHubs(PairCase):
 
     def test_the_standby_names_its_primary_first(self):
         table = {"hub_token": TOKEN, "standby": {"primary": "http://100.64.0.3:8755/"}}
-        with mock.patch.object(standby, "get_config", return_value=table):
+        with mock.patch.object(duty, "get_config", return_value=table):
             self.assertEqual(devices.hubs(), ["http://100.64.0.3:8755", self.STANDBY])
 
     def test_the_same_address_twice_is_named_once(self):

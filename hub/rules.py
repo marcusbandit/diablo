@@ -189,15 +189,9 @@ def title(action):
 
     if sys.flags.no_site:
         site.main()
-    from . import t3link
+    from . import parts
 
-    tool, key = ("t3_project_read", "projectId") if action.thing == "project" else ("t3_thread_read", "threadId")
-    try:
-        data = t3link.call_tool(action.where, tool, {key: action.what}, 6)
-    except Exception:
-        return ""
-    data = data.get(action.thing, data) if isinstance(data, dict) else {}
-    return str(data.get("title") or data.get("name") or "") if isinstance(data, dict) else ""
+    return parts.ask("title in T3", action) or ""
 
 
 def background(arguments):

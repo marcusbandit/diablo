@@ -5,6 +5,10 @@ class ActFailed(RuntimeError):
     pass
 
 
+class Wrong(ValueError):
+    """What he typed cannot be kept, in words he reads."""
+
+
 def notice(text, **extra):
     return {"kind": "notice", "text": text, **extra}
 

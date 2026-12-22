@@ -2,7 +2,8 @@
 words or a new cadence, waits for his yes; every other change is done at once.
 
 Each card is a question in a conversation of its own, so no later question takes its place and several can wait. It is
-posted in his room by itself. His tap, and a short yes or no in the chat, come to take() by way of questions.TAKERS.
+posted in his room by itself. His tap, and a short yes or no in the chat, come to take() by way of the hooks
+"own card" and "action schedule".
 """
 
 import datetime as dt
@@ -75,7 +76,12 @@ def propose(draft, number=None, origin="", persona=None):
 
 
 def waiting():
-    return [each for each in questions.pending() if (each.get("action") or {}).get("kind") == KIND]
+    return [each for each in questions.pending() if own(each)]
+
+
+def own(question):
+    """Whether a question is such a card."""
+    return (question.get("action") or {}).get("kind") == KIND
 
 
 def _same(draft):
@@ -111,17 +117,14 @@ def answer(question):
 
 
 def take(question):
-    """answer(), as questions.TAKERS wants it."""
+    """answer(), as the "action schedule" hook."""
     try:
         return answer(question)
     except Problem as problem:
         if problem.status == 503 and "in time" not in problem.detail:
             # Nothing was set, so the card waits on. After a timeout it may have been.
             raise questions.Problem(503, problem.detail) from None
-        raise deliver.Refused(problem.detail) from None
-
-
-questions.TAKERS[KIND] = take
+        raise questions.Refused(problem.detail) from None
 
 
 def local_words(stamp):

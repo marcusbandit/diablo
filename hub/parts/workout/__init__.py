@@ -1,4 +1,4 @@
-from ...part import Pack, Part, Room
+from ...part import Module, Pack, Part, Reply, Room
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -13,7 +13,7 @@ PART = Part(
     id="workout",
     title="Workouts",
     order=280,
-    modules=("workout",),
+    modules=(Module("workout", "...modules.workout", order=10, today=10),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     hooks={"packs needed": ".packs:needed"},
@@ -38,5 +38,8 @@ PART = Part(
     ),
     used=trained,
     settings=SETTINGS,
+    routes=".routes:router",
+    writable=(("POST", "/v1/resolve"),),
     keys=("workout",),
+    replies=(Reply(".said:carded", 80),),
 )

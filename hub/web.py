@@ -1,10 +1,13 @@
-"""What the hub's routes share: who may call one."""
+"""What the hub's routes share: who may call one, and how a small body is read."""
 
+import json
 from typing import Optional
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 
 from . import devices, lockguard, streamer
+
+PHONE_REPORT_BYTES = 20 * 1024
 
 
 def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
@@ -27,6 +30,26 @@ def require_api_token(
     if caller is None:
         raise HTTPException(status_code=403, detail="forbidden")
     return caller
+
+
+async def small_json(request: Request, limit: int, what: str):
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
+    raw = await request.body()
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
+    try:
+        return json.loads(raw or b"null")
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
+
+
+async def json_body(request: Request, what: str):
+    try:
+        return await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
 
 
 def for_desk(caller, value):

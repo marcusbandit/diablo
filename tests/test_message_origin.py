@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, lockguard, origin, questions, server
+from hub import brains, db, devices, hisline, interview, lockguard, origin, questions, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -297,7 +297,7 @@ class TestChat(Base):
         asked = questions.ask("main", {"question": "Done?", "options": [{"label": "Yes"}, {"label": "No"}]},
                               action={"kind": "test"})
         answer = mock.AsyncMock(return_value={"reply": "ok"})
-        with mock.patch.object(server, "may_answer", mock.AsyncMock(return_value=True)), \
+        with mock.patch.object(hisline, "may_answer", mock.AsyncMock(return_value=True)), \
                 mock.patch.object(server.delivery, "answer_action", answer), \
                 mock.patch.object(server, "read_lock", side_effect=AssertionError("waited on the lock")) as read:
             response = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS, json={
@@ -345,7 +345,7 @@ class TestChat(Base):
 
     def test_a_line_answered_without_the_brain_still_gets_its_origin(self):
         found = {"interview": {"id": "i1"}, "reply": "Next one.", "say": "", "done": False}
-        with mock.patch.object(server.interview, "answer", return_value=found), mock.patch.object(server, "publish"):
+        with mock.patch.object(interview, "answer", return_value=found), mock.patch("hub.events.publish"):
             out = self.client.post("/v1/chat", headers=self.pair("Test Fold"), json={"text": "blue", "source": "phone"}).json()
         self.assertEqual(out["backend"], "interview")
         self.assertEqual(db.get_message(out["user_id"])["meta"]["origin"]["client"], "phone")

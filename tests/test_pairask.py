@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, pairask, questions, server
+from hub import db, devices, hisline, pairask, questions, server
 
 TOKEN = "master-token-for-tests-0123456789abcdef"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -32,7 +32,7 @@ class PairAskCase(unittest.TestCase):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN, "hub_url": "http://100.64.0.1:8755"})
             config.start()
             self.addCleanup(config.stop)
-        for patch in (mock.patch.object(server, "may_answer", _allowed),
+        for patch in (mock.patch.object(hisline, "may_answer", _allowed),
                       mock.patch.dict("os.environ", {"DIABLO_HUB_URL": ""})):
             patch.start()
             self.addCleanup(patch.stop)

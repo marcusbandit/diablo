@@ -536,7 +536,7 @@ default 15); a client that wants to notice a silent hub quickly asks for a short
 most likely meant: `{"kind", "text", "match", "also", "sure", "by"}`. `match` is
 `{id, name, group, timed, known, point?}` or null, `also` up to three other readings, `sure` 0 to 1,
 `by` is `name` (the library knows the words), `diablo` (Jev picks from the list, and when he is not sure one Opus call through the claude CLI reads it with the
-whole list in its fixed prompt, hub/plainwords.py) or `search` (the name search, when the call fails
+whole list in its fixed prompt, hub/parts/workout/plainwords.py) or `search` (the name search, when the call fails
 or takes over 12 s). An exercise the library lacks comes back under its usual name with `known` false
 and its group, never as his words; logging it with that `group` and `timed` adds it. Answers are kept
 ten minutes per text. A standby serving the phone answers it too.
@@ -578,7 +578,7 @@ card of the word he tapped: `{"surface", "reading", "lemma", "meaning", "pitch"}
 asked parts cut to 40 characters and the reading in hiragana. `meaning` is looked up, never made: his
 own words first, then the words of the practice lines that ship with the hub, by `surface` and then by
 `lemma`, matched on the word as written; null when neither has it. `pitch` is the word's accent
-phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hub/pitch.py) for
+phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hub/parts/practice/pitch.py) for
 `surface` read as `reading`: kept from before, or worked out once in a short process of its own (a
 second or two the first time). Null when Open JTalk does not know the word, when that process fails,
 and on a standby when it was not kept, since the standby works nothing out. Neither endpoint touches the
@@ -878,8 +878,10 @@ The standby hub does not mirror them and refuses uploads while it serves.
 Pages, documents, drawings, charts, tables and code Diablo made and the owner keeps (docs/artifacts.md). A summary is
 `{id, title, kind, lang, label, version, conv, persona, pinned, deleted, created, updated}`; `label` is what to call its kind.
 
-- `GET /v1/artifacts?q=&deleted=` answers `{"artifacts": [summary with size and snippet]}`, pinned ones first, then the
-  newest change first. Every word of `q` must be in the title or the newest content. `deleted=true` lists the deleted ones.
+- `GET /v1/artifacts?q=&deleted=&kind=&limit=` answers `{"artifacts": [summary with size, snippet and written],
+  "more"}`, pinned ones first, then the one written last first. `written` is when its newest version came, which a pin
+  or a new title leaves alone. `more` says the limit (500) cut the list. Every word of `q` must be in the title or the
+  newest content. `deleted=true` lists the deleted ones.
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
@@ -1710,7 +1712,7 @@ gives up after 10 s without a byte (#349).
 ## Wake models
 
 The phone listens for "Diablo" and "Milim" with the desk's own wake word models
-(hub/wakepack.py). `GET /v1/wake` (device token) answers `{"ready", "files", "words"}`: each file
+(hub/parts/phone/wakepack.py). `GET /v1/wake` (device token) answers `{"ready", "files", "words"}`: each file
 with its `sha256` and `size`, and each trained name as `{file, threshold, patience}`; `ready` is
 true once openWakeWord's two feature models and at least one name are here.
 `GET /v1/wake/<file>` hands one file over. `PUT /v1/wake/<file>` (the hub token only) stores one:
@@ -1892,5 +1894,5 @@ the phone's `ui/Icons.kt`. A client shows a neutral mark for a name it does not 
 ## Adding a feature
 
 A feature is a module in `hub/modules/` (see the docstring in `hub/modules/__init__.py`). It
-brings brain tools, a panel and actions. Add it to `ORDER`, list its id in a section's `panels`,
-and every client shows it with no client release, as long as it sticks to the kinds above.
+brings brain tools, a panel and actions. Its part declares it as a
+`Module` (docs/components.md) and lists its id in a section's `panels`, and every client shows it with no client release, as long as it sticks to the kinds above.

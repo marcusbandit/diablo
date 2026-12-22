@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, db, devices, learn, lockguard, mcp_server, memory, server, standby
+from hub import agent, db, devices, duty, learn, lockguard, mcp_server, memory, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -22,7 +22,7 @@ class Case(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         db.set_setting("brain.backend", "api")
-        for module in (server, standby, devices):
+        for module in (server, duty, devices):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: {"hub_token": TOKEN})
             patch.start()
             self.addCleanup(patch.stop)

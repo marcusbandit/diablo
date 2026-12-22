@@ -12,10 +12,8 @@ import re
 import time
 from urllib.parse import quote, unquote
 
-from . import events, t3link, tasks
-from .parts.t3 import store
-from .watch import parse_time
-
+from . import clock, events, t3link
+from .parts.t3 import cards, store
 logger = logging.getLogger(__name__)
 
 WINDOW_S = 12 * 3600
@@ -74,11 +72,11 @@ def summarize(watch, data):
     runs = (data or {}).get("recentRuns") or []
     run = runs[0] if runs and isinstance(runs[0], dict) else {}
     state = state_of(thread, run)
-    started = (parse_time(run.get("startedAt") or run.get("requestedAt")) or parse_time(thread.get("createdAt"))
+    started = (clock.parse(run.get("startedAt") or run.get("requestedAt")) or clock.parse(thread.get("createdAt"))
                or watch["created"])
     finished = None
     if state in ("finished", "failed", "stopped"):
-        finished = parse_time(run.get("completedAt")) or parse_time(thread.get("updatedAt")) or None
+        finished = clock.parse(run.get("completedAt")) or clock.parse(thread.get("updatedAt")) or None
     pr = newest_pr(thread)
     return {
         "id": watch["thread_id"],
@@ -118,7 +116,7 @@ async def one(watch):
             raise ValueError(f"not a thread: {str(data)[:120]}")
         if watch.get("state") in OPEN:
             try:
-                await asyncio.to_thread(tasks.observe, watch, data)
+                await asyncio.to_thread(cards.observe, watch, data)
             except Exception:
                 logger.exception("task card for %s failed", watch["thread_id"])
         return summarize(watch, data)

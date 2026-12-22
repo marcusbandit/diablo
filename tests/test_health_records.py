@@ -12,9 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby, toolcall, tools
+from hub import agent, db, devices, duty, events, fleetview, lockguard, mcp_server, modules, server, settings, toolcall, tools
 from hub.modules import health, healthdata
 from hub.parts.health import store as healthstore
+from hub.parts.phone import routes as phone_routes
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -356,7 +357,7 @@ class RecordsApi(unittest.TestCase):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
-        gate = mock.patch.object(standby, "is_standby", return_value=False)
+        gate = mock.patch.object(duty, "is_standby", return_value=False)
         gate.start()
         self.addCleanup(gate.stop)
         self.client = TestClient(server.app)
@@ -374,13 +375,13 @@ class RecordsApi(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/health/records", content=huge, headers=HEADERS).status_code, 413)
 
     def test_the_mirroring_standby_refuses_records_but_an_active_one_takes_phone_reports(self):
-        with mock.patch.object(standby, "is_standby", return_value=True), mock.patch.dict(standby._state, {"state": "active"}):
+        with mock.patch.object(duty, "is_standby", return_value=True), mock.patch.dict(duty.now, {"state": "active"}):
             self.assertEqual(self.client.post("/v1/health/records", json={}, headers=HEADERS).status_code, 503)
             self.assertEqual(self.client.post("/v1/phone/report", json={"device": "Example phone"}, headers=HEADERS).status_code, 200)
 
     def test_a_report_without_a_fix_keeps_the_earlier_location(self):
         fix = {"lat": 12.5, "lon": 34.5, "ts": time.time() - 60}
-        with mock.patch.object(server, "publish"):
+        with mock.patch.object(phone_routes, "publish"):
             self.client.post("/v1/phone/report", json={"device": "Example phone", "location": fix}, headers=HEADERS)
             self.client.post("/v1/phone/report", json={"device": "Example phone", "battery": {"level": 40}}, headers=HEADERS)
         stored = json.loads(settings.get("phone.report"))
@@ -389,7 +390,7 @@ class RecordsApi(unittest.TestCase):
 
     def test_phone_report_is_stored_whole_and_capped(self):
         sent = []
-        with mock.patch.object(server, "publish", side_effect=sent.append):
+        with mock.patch.object(phone_routes, "publish", side_effect=sent.append):
             response = self.client.post("/v1/phone/report", json={"device": "Example phone", "battery": {"level": 40}}, headers=HEADERS)
             self.assertEqual(response.json(), {"ok": True})
             stored = json.loads(settings.get("phone.report"))

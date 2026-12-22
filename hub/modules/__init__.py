@@ -10,21 +10,41 @@ A module is a Python module in this package with:
 - CACHES: the Cache objects that Try again empties, so the next panel reads its source again
 - act(action, args) -> str: a tap in the app, like a lamp switch; raises ActFailed when it did nothing
 
-Register a new one by adding it to ORDER, and give it to its part in hub/parts when
-it needs anything set up: a module of a component that is off shows no panel.
+Its part declares it, `modules=(Module("kettle", ".panel", order=300),)` (hub/part.py), and a module of a part
+that is off shows no panel. The two of the core, Today and Usage, stand here.
 """
 
 import logging
 import time
+from functools import lru_cache
 
-from .. import components
-from . import calendar, food, groceries, health, jorbis, lights, machines, mail, meals, mealsync, network, parcels, people, phone, reminders, purchase, selftest, taste, today, usage, workout
-from .common import ActFailed, notice, unavailable
+from .common import ActFailed, unavailable
+
+__all__ = ["ActFailed"]
 
 log = logging.getLogger(__name__)
 
-ORDER = (today, workout, groceries, meals, food, purchase, taste, calendar, health, phone, people, lights, reminders, mail, parcels, jorbis, network, machines, usage, selftest)
-BY_ID = {module.ID: module for module in ORDER}
+
+@lru_cache(maxsize=1)
+def _found():
+    """(the declaration, the Python module) of every panel, in the order the app lists them."""
+    from .. import components
+
+    listed = [(module, part.load(module.file)) for part in components.COMPONENTS for module in part.modules]
+    return tuple(sorted(listed, key=lambda pair: pair[0].order))
+
+
+def listed():
+    return [module for _, module in _found()]
+
+
+def tiles():
+    """The modules with a tile in the Today row, in its order."""
+    return [module for declared, module in sorted(_found(), key=lambda pair: pair[0].today) if declared.today]
+
+
+def find(module_id):
+    return next((module for module in listed() if module.ID == module_id), None)
 
 
 class ModuleError(LookupError):
@@ -32,11 +52,13 @@ class ModuleError(LookupError):
 
 
 def module_on(module):
+    from .. import components
+
     return components.module_on(module.ID)
 
 
 def active():
-    return [module for module in ORDER if module_on(module)]
+    return [module for module in listed() if module_on(module)]
 
 
 def retry(module):
@@ -47,7 +69,7 @@ def retry(module):
 
 
 def panel(module_id, section):
-    module = BY_ID.get(module_id)
+    module = find(module_id)
     if module is None or not module_on(module):
         return []
     try:
@@ -66,7 +88,7 @@ def section_panel(section):
 
 
 def act(module_id, action, args):
-    module = BY_ID.get(module_id)
+    module = find(module_id)
     if module is not None and action == "retry":
         return retry(module)
     if module is None or not hasattr(module, "act") or not module_on(module):

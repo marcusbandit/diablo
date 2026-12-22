@@ -28,9 +28,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from .. import db, owner, settings
-from ..fleetview import fmt_age
-from .health import clock
+from .. import clock, db, owner, settings
 
 ID = "phone"
 TITLE = "Phone"
@@ -259,7 +257,7 @@ def trip_line(now=None):
         if now - ended > RECENT_S:
             return NO_TRIP
         to = f" to {dest}" if dest else ""
-        return f"No trip is running on his phone. The last one{to} ended at {clock(ended, tz)}, {fmt_age(now - ended)} ago."
+        return f"No trip is running on his phone. The last one{to} ended at {clock.time_of_day(ended, tz)}, {clock.fmt_age(now - ended)} ago."
     app = _app_name(trip)
     article = "an" if app[:1].lower() in "aeiou" else "a"
     head = f"On {article} {app} trip" + (f" to {dest}" if dest else "")
@@ -267,7 +265,7 @@ def trip_line(now=None):
     if trip.get("eta"):
         facts.append(f"arriving {trip['eta']}")
     elif trip.get("eta_ts"):
-        facts.append(f"arriving {clock(trip['eta_ts'], tz)}")
+        facts.append(f"arriving {clock.time_of_day(trip['eta_ts'], tz)}")
     if trip.get("remaining_time"):
         facts.append(f"in {trip['remaining_time']}")
     elif trip.get("remaining_s") is not None:
@@ -282,9 +280,9 @@ def trip_line(now=None):
         line += f" Next: {_lower(trip['next'])}" + (f" in {trip['next_distance']}" if trip.get("next_distance") else "") + "."
     age = max(0, now - heard_at(trip, received))
     if age > STALE_S:
-        line += f"\nLast heard {fmt_age(age)} ago, so the trip may be over."
+        line += f"\nLast heard {clock.fmt_age(age)} ago, so the trip may be over."
     else:
-        line += f" Read {fmt_age(age)} ago."
+        line += f" Read {clock.fmt_age(age)} ago."
     return line
 
 
@@ -301,7 +299,7 @@ def panel(section):
     if trip.get("eta"):
         items.append({"label": S["arrive"], "value": trip["eta"], "icon": "clock"})
     elif trip.get("eta_ts"):
-        items.append({"label": S["arrive"], "value": clock(trip["eta_ts"], trip.get("tz")), "icon": "clock"})
+        items.append({"label": S["arrive"], "value": clock.time_of_day(trip["eta_ts"], trip.get("tz")), "icon": "clock"})
     if trip.get("remaining_time"):
         items.append({"label": S["left"], "value": trip["remaining_time"], "icon": "trend"})
     elif trip.get("remaining_s") is not None:

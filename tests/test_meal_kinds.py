@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, checkins, db, mailbox, modules, personas, proactive, questions, settings, toolcall, tools
+from hub import charter, checkins, db, deskbox, mailbox, modules, personas, proactive, questions, settings, think, toolcall, tools
 from hub.modules import meals
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
@@ -32,7 +32,7 @@ class StoreBase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        patch = mock.patch.object(mailbox, "think", side_effect=RuntimeError("no claude in tests"))
+        patch = mock.patch.object(think, "ask", side_effect=RuntimeError("no claude in tests"))
         self.thought = patch.start()
         self.addCleanup(patch.stop)
 
@@ -510,7 +510,7 @@ class DayCase(StoreBase):
             for ate in range(0, 30):
                 with self.subTest(wake=wake, ate=ate):
                     moment = checkins.meal_from(at(7, 0) + ate * 3600, dict(CFG), at(8, 23), at(8, wake))
-                    self.assertFalse(proactive.at_night(night, dt.datetime.fromtimestamp(moment)))
+                    self.assertFalse(deskbox.at_night(night, dt.datetime.fromtimestamp(moment)))
 
     def test_a_night_past_midnight_holds_too(self):
         cfg = dict(CFG, night="01:00-10:00", meal_usual="01:30")
@@ -659,9 +659,9 @@ class ReminderCase(StoreBase):
     def test_a_creatine_reminder_stays_quiet_once_it_is_ticked(self):
         from fastapi.testclient import TestClient
 
-        from hub import devices, server, standby
+        from hub import devices, duty, server
 
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": "test-token"})
             config.start()
             self.addCleanup(config.stop)

@@ -1,17 +1,8 @@
 """What waits on the owner, asked out loud at his desk, one thing at a time, until he has answered it.
 
 Found on 2026-12-13: the count on the orb said something waited on him and nothing ever asked him.
-needs() is the one list of it, the count in his apps and on the orb and the head of list_tasks. What the hub
-asks aloud is items(), read from the questions, the task cards and the T3 watches:
-
-    question  a question Diablo asked with ask_user, also one a newer ask_user pushed aside
-    request   a T3 thread with a pending question or approval
-    held      a T3 thread the hub will not carry further without his word (hub/t3settle.py)
-    card      an update_task card in waiting
-
-Beside those the list holds what has an asker of its own and is still his to decide: a due reminder, a mail
-or purchase approval, a device asking to pair and which project a new thread goes in. An offer or a check-in
-("shall I put music on?") is news, never in the list.
+hub/needs.py is the one list of it. What the hub asks aloud is items(): the questions and cards of that list, and
+the due reminders he has not answered.
 
 hub/checkins.py runs the asking in its own loop and behind its own gate. look() brings the records up to
 date and says what may be asked now, saw() folds in a look at the desk, holds() gives the reasons only
@@ -28,7 +19,6 @@ saw nothing move for IDLE_S, or when the screen is unlocked. A return is an even
 is asked again only because time went by, and time nobody looked at the desk never counts as him being away.
 """
 
-import hashlib
 import json
 import logging
 import os
@@ -37,11 +27,13 @@ import threading
 import time
 from pathlib import Path
 
+from . import deskbox, needs, origin as origins, parts, personas, snooze
+
 logger = logging.getLogger(__name__)
 
 STATE = Path(os.environ.get("DIABLO_WAITING_STATE") or Path.home() / ".local" / "state" / "diablo" / "waiting.json")
 ENABLED_KEY = "asks.desk"
-T3, OWN = "t3", "asks"
+T3, OWN = needs.T3, needs.OWN
 SWITCHES = (T3, OWN)
 ANSWER_S = 150
 IDLE_S = 600
@@ -49,7 +41,6 @@ SLACK_S = 90
 RETRY_S = 300
 TURN_S = 30
 DESK_S = 900
-TOPIC_S = 300
 LOOK_BACK_S = 3600
 KEEP_S = 36 * 3600
 PASSED_S = 3600
@@ -75,7 +66,6 @@ LINES = {
     "later_at": "Very well, I will ask again in {when}.",
     "look": "Very well, I will leave it for you in T3.",
     "step_answered": "You answered: {label}",
-    "step_let_go": "Let go",
 }
 LABELS = {"look": "I will look", "later": "Ask me later", "more": "Tell me more", "let_go": "Let it go"}
 
@@ -87,24 +77,16 @@ LATER_RE = re.compile(
     r"|i(?:'ll| will) (?:answer|decide|do|look at) (?:it |that |this )?later|leave (?:it|that) for later)" + TAIL)
 DELAY_RE = re.compile(r"\b(?:ask|remind|tell|snooze|postpone|wait|again|now|yet|moment)\b")
 WHEN_RE = re.compile(r"\b(?:today|tonight|tomorrow)\b")
-LET_GO_RE = re.compile(
-    LEAD + r"(?:let (?:it|that|this) go|forget (?:about )?(?:it|that|this)|drop (?:it|that)|never ?mind(?: (?:it|that))?"
-    r"|skip (?:it|that|this)|leave it(?: be)?)" + TAIL)
 NO_RE = re.compile(r"\b(?:no|not|never|nor|but|except|instead|without|nej|ikke)\b|n't\b")
 LOOK_WORDS = {"look", "myself", "check", "see", "yes", "yeah", "sure", "ok", "okay"}
-WORD_RE = re.compile(r"[a-z0-9æøå']+")
-COMMON = set("""about after also asks been before check does from have into it's just like more need needs next
-only open please shall should some than that the them then there this through under update waiting waits want were
-what when where which will with would your you""".split())
 
 _lock = threading.RLock()
-_shown = {"needs": None}
 
 
 def enabled():
-    from . import proactive, settings
+    from . import settings
 
-    return proactive.on(settings.get(ENABLED_KEY) or settings.DEFAULTS[ENABLED_KEY])
+    return settings.is_on(settings.get(ENABLED_KEY) or settings.DEFAULTS[ENABLED_KEY])
 
 
 def change(on):
@@ -138,17 +120,14 @@ def save(state, path=None):
 
 
 def words(text):
-    from . import checkins
-
-    return " ".join(checkins.plain(text))
+    return " ".join(personas.words(text))
 
 
 def is_later(text):
     """(whether the whole line puts the question off, the minutes it names or None)."""
-    from . import duereminders
 
-    picked, minutes = duereminders.reply_choice(text)
-    if picked == duereminders.SNOOZE:
+    picked, minutes = snooze.reply_choice(text)
+    if picked == snooze.SNOOZE:
         return True, minutes
     return bool(LATER_RE.fullmatch(words(text))), None
 
@@ -158,107 +137,18 @@ def names_a_time(text):
     return (is_later(text)[1] is not None or bool(WHEN_RE.search(words(text)))) and not DELAY_RE.search(words(text))
 
 
-def is_let_go(text):
-    return bool(LET_GO_RE.fullmatch(words(text)))
-
-
-def digest(text):
-    return hashlib.sha256(" ".join(str(text or "").lower().split()).encode()).hexdigest()[:10]
-
-
-def card_key(card):
-    ask = card.get("ask") or {}
-    if ask.get("id") and str(card.get("source") or "").startswith("t3:"):
-        return f"{card['id']}:{ask['id']}"
-    return f"{card['id']}:{digest(ask['question']) if ask else 'bare'}"
-
-
 def items(now=None):
-    """Everything that waits on him, oldest first, read fresh from the stores."""
-    from . import db, duereminders, questions, watchlist
-
+    """Everything to ask him aloud, oldest first: what waits on him, and the reminders whose moment has passed."""
+    duereminders = parts.other("reminders", "duereminders")
     now = time.time() if now is None else now
-    out = [{"key": f"question:{q['id']}", "id": q["id"], "kind": "question", "switch": OWN, "title": q.get("header") or "",
-            "text": q.get("question") or "", "since": q["created"], "question": q} for q in questions.unanswered(now)]
-    asked = list(out)
-    for card in db.list_tasks(("waiting",), limit=200):
-        ask = card.get("ask") or {}
-        kind = "card"
-        if str(card.get("source") or "").startswith("t3:"):
-            kind = {"asking": "request", "held": "held"}.get(watchlist.state(card["id"]))
-            if kind is None or (kind == "held" and not ask):
-                continue
-        else:
-            same = next((q for q in asked if ask and questions.repeats(ask, q["question"])), None)
-            if same is not None:
-                same.setdefault("cards", []).append(card["id"])
-                continue
-        out.append({"key": card_key(card), "id": card["id"], "kind": kind, "switch": OWN if kind == "card" else T3,
-                    "title": card.get("title") or "", "text": ask.get("question") or card.get("step") or "",
-                    "since": float(card.get("updated_at") or now), "card": card})
-    out += [{"key": f"{duereminders.KIND}:{found['client_id']}", "id": found.get("question") or found["client_id"], "kind": duereminders.KIND, "switch": OWN,
-             "title": duereminders.LINES["header"], "text": duereminders.raised(found, now),
-             "since": float(found["at"]), "client_id": found["client_id"]} for found in duereminders.bring_back(now)]
-    return sorted(out, key=lambda item: (item["since"], item["id"]))
+    due = [{"key": f"{duereminders.KIND}:{found['client_id']}", "id": found.get("question") or found["client_id"], "kind": duereminders.KIND, "switch": OWN,
+            "title": duereminders.LINES["header"], "text": duereminders.raised(found, now),
+            "since": float(found["at"]), "client_id": found["client_id"]} for found in (duereminders.bring_back(now) if duereminders else ())]
+    return sorted(needs.items(now) + due, key=lambda item: (item["since"], item["id"]))
 
 
-def others(now=None):
-    from . import proactive, questions
-
-    for question in questions.pending(None, now):
-        if questions.waits(question) or question.get("plain") or question.get("about") or str(question.get("conv") or "").startswith("web-"):
-            continue
-        if (question.get("action") or {}).get("kind") != proactive.KIND:
-            yield question
-
-
-def block(question):
-    from . import questions
-
-    return dict(questions.public(question), state="pending", conv=question.get("conv"), section=question.get("section"),
-                message=question.get("message"))
-
-
-def needs(now=None, path=None):
-    """Everything with an action or a decision still open for him: {id, kind, title, text, since} per item,
-    and the question itself for a question. One he just answered is off it while the turn that carries his
-    answer runs, and back when that turn fails."""
-    from . import duereminders, questions
-
-    records = load(path)["items"]
-    out = []
-    for item in items(now):
-        if item["kind"] == duereminders.KIND:
-            continue
-        record = records.get(item["key"]) or {}
-        if not record.get("settled") and (questions.get(record.get("question") or "", now) or {}).get("state") == "answered":
-            continue
-        since = min(item["since"], float(record.get("first_at") or item["since"]))
-        need = {"id": item["id"], "kind": "question" if item["kind"] == "question" else "task",
-                "title": item["title"], "text": item["text"], "since": since}
-        if item["kind"] == "question":
-            need["question"] = block(item["question"])
-            if item.get("cards"):
-                need["cards"] = item["cards"]
-        out.append(need)
-    out += [{"id": q["id"], "kind": "question", "title": q.get("header") or "", "text": q.get("question") or "",
-             "since": q["created"], "question": block(q)} for q in others(now)]
-    return sorted(out, key=lambda need: (need["since"], need["id"]))
-
-
-def announce(now=None, path=None):
-    """Publishes the list when it changed, and returns it."""
-    from . import events
-
-    found = needs(now, path)
-    if found != _shown["needs"]:
-        _shown["needs"] = found
-        events.publish({"kind": "needs", "needs": found})
-    return found
-
-
-def on_question(question):
-    announce()
+def asked_aloud():
+    return load()["items"]
 
 
 def desk_lines(now):
@@ -280,10 +170,10 @@ def desk_lines(now):
 
 def moved_on(question):
     """Whether anything else was said since he was asked this, so a bare yes may be meant for that."""
-    from . import db, proactive, questions
+    from . import db, questions
 
     at = questions.stamp(question)
-    return any(float(message.get("ts") or 0) > at and proactive.is_turn(message) for message in db.messages_since(at))
+    return any(float(message.get("ts") or 0) > at and origins.is_turn(message) for message in db.messages_since(at))
 
 
 def rest(record, until):
@@ -348,8 +238,8 @@ def card_answered(item, question, record, now):
         return
     record["settled"] = True
     record["quiet_until"] = now + PASSED_S
-    if label == LABELS["let_go"] or (not labels and is_let_go(label)):
-        tasks.save(item["id"], {"state": "done", "step": LINES["step_let_go"]}, now)
+    if label == LABELS["let_go"] or (not labels and needs.is_let_go(label)):
+        tasks.save(item["id"], {"state": "done", "step": needs.LET_GO}, now)
     else:
         tasks.save(item["id"], {"state": "working", "step": LINES["step_answered"].format(label=label)}, now)
 
@@ -406,7 +296,7 @@ def look(now=None, path=None):
         save(state, path)
         ready = [item for item in found if may_ask(records[item["key"]], state, now)]
         ready.sort(key=lambda item: (int(records[item["key"]].get("asks") or 0), item["since"]))
-    announce(now, path)
+    needs.announce(now)
     return ready
 
 
@@ -455,47 +345,24 @@ def settled(question_id, path=None):
 def busy(now=None, path=None):
     """Whether he has a question in front of him already: an offer, a check-in, an interview, a due reminder
     just said or one of these."""
-    from . import duereminders, interview, proactive, questions
+    from . import interview, proactive, questions
 
     return bool(interview.asking() or questions.pending(proactive.CONV, now) or open_ask(now, path)
-                or duereminders.awaiting_reply(now) or duereminders.just_asked(now))
-
-
-def significant(text):
-    return {w for w in WORD_RE.findall(str(text or "").lower()) if len(w) > 3 and w not in COMMON}
-
-
-def just_talked(item, now, within=TOPIC_S):
-    """Whether a turn in the last TOPIC_S, or within, was about this very thing: it carried the question, or most of the
-    words that name it."""
-    from . import db, proactive
-
-    named = significant(item["title"] if item.get("card") else item["text"])
-    enough = max(min(2, len(named)), -(-len(named) // 2))
-    for message in db.messages_since(now - within):
-        if message.get("ts") is None or message["ts"] > now or not proactive.is_turn(message):
-            continue
-        carried = (message.get("meta") or {}).get("objects") or []
-        if any(isinstance(o, dict) and o.get("id") == item["id"] for o in carried):
-            return True
-        if named and len(named & significant(message.get("text"))) >= enough:
-            return True
-    return False
+                or parts.ask("reply awaited", now))
 
 
 def holds(item, ctx, now):
     """Why this one waits though the moment is clear for a check-in."""
-    from . import duereminders
-
+    duereminders = parts.other("reminders", "duereminders")
     out = []
-    if item["kind"] == duereminders.KIND and not duereminders.config()["speak"]:
+    if duereminders and item["kind"] == duereminders.KIND and not duereminders.config()["speak"]:
         out.append("spoken reminders are off")
     desk, lines = ctx.get("desk") or {}, desk_lines(now)
     idle = desk.get("idle_s")
     here = desk.get("fullscreen") or (idle is not None and idle <= DESK_S) or (lines and now - lines[-1] <= DESK_S)
     if not here:
         out.append("he is not at the desk")
-    if just_talked(item, now):
+    if needs.just_talked(item, now):
         out.append("he was just talking about it")
     return out
 
@@ -551,9 +418,10 @@ def prepare(item, now):
 def speak(item, now, path=None):
     """Asks one item: the ears say it, then its cards come up on the desktop. True when he was asked, False
     when the ears would not say it, None when this one cannot be put to him now and the next one may go."""
-    from . import checkins, choices, deliver, duereminders, personas, proactive, questions
+    from . import checkins, choices, deliver, personas, proactive, questions
 
-    if item["kind"] == duereminders.KIND:
+    duereminders = parts.other("reminders", "duereminders")
+    if duereminders and item["kind"] == duereminders.KIND:
         return duereminders.say_again(item["client_id"], now)
     try:
         made = prepare(item, now)
@@ -573,7 +441,7 @@ def speak(item, now, path=None):
     if asks:
         line = f"{LINES['again']} {line}"
     persona = (questions.asked_by(question) if own else None) or personas.DIABLO
-    said = proactive.desk_call(["say", line], persona=persona, key=f"{item['key']}-{asks}-{int(record.get('asked_at') or 0)}")
+    said = deskbox.call(["say", line], persona=persona, key=f"{item['key']}-{asks}-{int(record.get('asked_at') or 0)}")
     if not said.get("ok"):
         if not own:
             questions.cancel(question_id=question["id"], now=now)
@@ -590,6 +458,10 @@ def speak(item, now, path=None):
     choices.show(question)
     logger.info("what waits: asked %s (%s), time %d", item["key"], checkins.short(item["title"], 60), asks + 1)
     return True
+
+
+def let_go(thread_id, now=None):
+    quiet(thread_id, PASSED_S, time.time() if now is None else now)
 
 
 def quiet(thread_id, seconds, now, path=None, later=False):
@@ -613,10 +485,10 @@ def reply_choice(question, text):
         return None
     labels = [o.get("label") or "" for o in question.get("options") or []]
     if action.get("checkin") == "t3_look":
-        if is_later(text)[0] or is_let_go(text):
+        if is_later(text)[0] or needs.is_let_go(text):
             return 1
         return 0 if LOOK_WORDS.intersection(said) and not NO_RE.search(" ".join(said)) else None
-    if is_let_go(text):
+    if needs.is_let_go(text):
         return labels.index(LABELS["let_go"]) if LABELS["let_go"] in labels else None
     if NO_RE.search(" ".join(said)):
         return None
@@ -628,41 +500,24 @@ def reply_choice(question, text):
 
 def answer(question, now, path=None):
     """His pick on a T3 card of these. The line to say back."""
-    from . import t3settle
-
+    t3settle = parts.other("t3", "t3settle")
     action = question.get("action") or {}
     picked = ((question.get("answer") or {}).get("choices") or [0])[0]
     if action.get("checkin") == "t3_look":
         quiet(action["thread_id"], 0, now, path, later=True)
         return LINES["look"] if picked == 0 else LINES["later"]
+    if t3settle is None:
+        return LINES["later"]
     line = t3settle.answer(action["thread_id"], question["options"][picked]["label"])
     quiet(action["thread_id"], PASSED_S, now, path)
     return line
-
-
-def let_go(task_id, now=None):
-    from . import db, questions, t3settle, tasks
-
-    card = db.get_task(task_id)
-    if card is None:
-        raise questions.Problem(404, "no such task")
-    if card.get("state") != "waiting":
-        raise questions.Problem(409, "This is no longer waiting on you.")
-    if not str(card.get("source") or "").startswith("t3:"):
-        tasks.save(task_id, {"state": "done", "step": LINES["step_let_go"]}, now)
-    elif t3settle.holds(task_id):
-        quiet(task_id, PASSED_S, time.time() if now is None else now)
-        t3settle.answer(task_id, t3settle.WORDS["opt_let_go"], now)
-    else:
-        raise questions.Problem(409, "This can only be answered in T3.")
-    announce()
 
 
 def put_off(text, now=None, path=None, to=None):
     """(the line to say, the persona who asked) when he answers an open ask with later, else None. A question of
     Diablo's stays open in the apps; the card of anything else comes down. to is who he said it to, when that
     is known: what the other one asked stays as it is."""
-    from . import duereminders, personas, questions
+    from . import personas, questions
 
     now = time.time() if now is None else now
     asked = open_ask(now, path)
@@ -675,7 +530,7 @@ def put_off(text, now=None, path=None, to=None):
             or (question.get("allow_text") and names_a_time(text)):
         return None
     later, minutes = is_later(text)
-    if not later and not (is_let_go(text) and (question.get("action") or {}).get("checkin") == "t3_pick"):
+    if not later and not (needs.is_let_go(text) and (question.get("action") or {}).get("checkin") == "t3_pick"):
         return None
     with _lock:
         state = load(path)
@@ -688,11 +543,11 @@ def put_off(text, now=None, path=None, to=None):
         questions.cancel(question_id=question["id"], now=now)
     if not later:
         return None
-    line = LINES["later_at"].format(when=duereminders.minutes_words(minutes)) if minutes else LINES["later"]
+    line = LINES["later_at"].format(when=snooze.minutes_words(minutes)) if minutes else LINES["later"]
     return line, questions.asked_by(question) or personas.DIABLO
 
 
 def keeps(card, now, path=None):
     """Whether a waiting card is still to be asked, so it may not expire yet."""
-    record = load(path)["items"].get(card_key(card))
+    record = load(path)["items"].get(needs.card_key(card))
     return bool(record) and now - float(record.get("first_at") or now) < KEEP_S

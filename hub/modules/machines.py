@@ -5,7 +5,7 @@ import time
 
 import httpx
 
-from .. import fleetview, settings
+from .. import clock, parts, settings
 from .common import Cache, notice, unavailable
 
 log = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ def machine(host, at, every):
     return {
         "name": str(host.get("name") or "unknown"),
         "online": online,
-        "uptime": fleetview.fmt_age(uptime) if online and uptime is not None else "",
+        "uptime": clock.fmt_age(uptime) if online and uptime is not None else "",
         "load": round(load, 2) if online and isinstance(load, (int, float)) else None,
         "cpus": system.get("cpus"),
         "mem_used": _gb(mem_total - mem_avail) if known else None,
@@ -84,9 +84,8 @@ def machines(data):
 
 
 def panel(section):
-    from . import selftest
-
-    return machines_panel() + selftest.panel(section)
+    selftest = parts.other("selftest", "panel")
+    return machines_panel() + (selftest.panel(section) if selftest else [])
 
 
 def machines_panel():

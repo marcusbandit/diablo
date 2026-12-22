@@ -39,8 +39,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, owner, pulls, settings, t3link, tasks
-from .parts.t3 import store
+from . import db, owner, parts, pulls, settings, t3link, tasks
+from .parts.t3 import cards, store
 
 logger = logging.getLogger(__name__)
 
@@ -639,7 +639,7 @@ def followed_up(watch):
 def not_begun(watch, data):
     """Whether the newest run is still the one from before the hub's message, with the next about to start."""
     after = record_of(watch).get("after")
-    return bool(after) and latest_run(data).get("runId") == after and time.time() - watch["created"] < tasks.REWATCH_S
+    return bool(after) and latest_run(data).get("runId") == after and time.time() - watch["created"] < cards.REWATCH_S
 
 
 def at_rest(data):
@@ -706,6 +706,16 @@ def holds(thread_id):
     """Whether the thread's card rightly waits on the owner with a question of the hub's."""
     watch = store.get_watch(thread_id)
     return bool(watch and watch["state"] == "held" and enabled())
+
+
+def let_go(thread_id, now=None):
+    """Whether the hub held this thread for him and now leaves it be."""
+    if not holds(thread_id):
+        return False
+    for quiet in parts.hooks("thread let go"):
+        quiet(thread_id, now)
+    answer(thread_id, WORDS["opt_let_go"], now)
+    return True
 
 
 def answered(text):

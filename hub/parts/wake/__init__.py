@@ -18,4 +18,5 @@ PART = Part(
         component("t3"),
     ),
     tools=TOOLS,
+    quick=".quick:QUICK",
 )

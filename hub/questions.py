@@ -47,7 +47,7 @@ import secrets
 import shlex
 import time
 
-from . import db, events, fleet, mailbox, owner, personas, settings, standing
+from . import db, events, fleet, localenv, owner, parts, personas, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -76,10 +76,6 @@ PARKED_LIMIT = 50
 ALWAYS_SOURCE = "always"
 
 listeners = []
-# The kind of a question's action: the function that takes the answered question and gives the line to show him, for a
-# part whose card the hub acts on itself. It raises deliver.Refused when the answer comes to nothing, and Problem when
-# the card must wait on.
-TAKERS = {}
 
 
 class Problem(Exception):
@@ -307,10 +303,8 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="")
         out.update(kind=found[0], target=found[1], detail=found[2],
                    name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
     if kind == "send_mail":
-        from . import mailtools
-
         out["digest"] = digest(raw.get("body"))
-        out["fields"], out["account"] = mailtools.card_fields(fields, out["target"], out["name"])
+        out["fields"], out["account"] = parts.ask("mail fields", fields, out["target"], out["name"]) or (fields, "")
     return out
 
 
@@ -781,9 +775,7 @@ def asked_by(question):
 
 def whose(question):
     """The persona a question is from: whoever asked it, or the one its check-in is said by."""
-    from . import checkins
-
-    return asked_by(question) or checkins.persona_of(question)
+    return asked_by(question) or parts.ask("persona asking", question) or personas.DIABLO
 
 
 def theirs(question, window):
@@ -853,6 +845,18 @@ def _announce(question):
             listener(question)
         except Exception:
             logger.exception("question listener failed")
+
+
+class Refused(Exception):
+    """The action would not take the answer, and nothing was written: the line to show him."""
+
+
+def decision(question):
+    """The decision behind the option he picked on a question that runs one."""
+    picked, decisions = (question.get("answer") or {}).get("choices") or [], (question.get("action") or {}).get("decisions") or []
+    if not picked or not 0 <= picked[0] < len(decisions):
+        raise Refused("That did nothing.")
+    return decisions[picked[0]]
 
 
 def cancel(conv=None, question_id=None, now=None):
@@ -970,7 +974,7 @@ def astray(question, about="", to=None, skip=None, unheard=(), spoken=False):
     the question it was heard after, to the persona he spoke to, skip the id the line is already stored under,
     unheard the ids of replies that are stored but not said to him yet. A spoken line answers a message the
     hub sent by itself only when that was said aloud or the line was heard right after it."""
-    from . import approval, followup, heard as listening, proactive
+    from . import approval, followup, heard as listening, origin
 
     asker = asked_by(question)
     reply = db.get_message(question["message"]) if question.get("message") else None
@@ -995,7 +999,7 @@ def astray(question, about="", to=None, skip=None, unheard=(), spoken=False):
         place = f"web-{chat}" if chat and chat not in ("scratch", MAIN) else MAIN
         if message["id"] <= reply["id"] or message["id"] == skip or place.startswith("web-") and place != question["conv"]:
             continue
-        if proactive.is_turn(message) or message.get("role") == "assistant" and "?" in str(message.get("text") or ""):
+        if origin.is_turn(message) or message.get("role") == "assistant" and "?" in str(message.get("text") or ""):
             return "something else was said after the question, so his line may be about that"
     return ""
 
@@ -1348,7 +1352,7 @@ TOOLS = owner.fill_all([{
                     "fields": {
                         "type": "array",
                         "maxItems": FIELDS_MAX,
-                        "description": (f"what will be done, label and value: From ({' or '.join(mailbox.ACCOUNT_NAMES) or 'his account'}), "
+                        "description": (f"what will be done, label and value: From ({' or '.join(localenv.mail_accounts()) or 'his account'}), "
                                         "To, Subject for a mail; Repo, Pull request, Title for a merge"),
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},

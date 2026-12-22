@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby, toolcall, tools
+from hub import db, devices, duty, events, fleetview, lockguard, mcp_server, modules, server, settings, toolcall, tools
 from hub.modules import phone
+from hub.parts.phone import routes as phone_routes
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -309,11 +310,11 @@ class ClientCase(PhoneCase):
             config.start()
             self.addCleanup(config.stop)
         for name, value in (("allowed", True), ("is_standby", False)):
-            gate = mock.patch.object(standby, name, return_value=value)
+            gate = mock.patch.object(duty, name, return_value=value)
             gate.start()
             self.addCleanup(gate.stop)
         self.published = []
-        for target in (server, events):
+        for target in (phone_routes, events):
             publish = mock.patch.object(target, "publish", side_effect=self.published.append)
             publish.start()
             self.addCleanup(publish.stop)
@@ -478,7 +479,7 @@ class TestHooks(PhoneCase):
             config.start()
             self.addCleanup(config.stop)
         for name, value in (("allowed", True), ("is_standby", False)):
-            gate = mock.patch.object(standby, name, return_value=value)
+            gate = mock.patch.object(duty, name, return_value=value)
             gate.start()
             self.addCleanup(gate.stop)
         self.client = TestClient(server.app)

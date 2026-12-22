@@ -7,12 +7,11 @@ kilos are an estimate at 7,700 kcal a kilo and need no weight. A goal in kilos, 
 optional: he enters them by hand, and a weight from Health Connect counts the same.
 """
 
-import datetime as dt
 import time
 
-from .. import settings
-from . import healthdata, meals
-from ..parts.health import store
+from .. import clock, parts, settings
+from ..parts.meals import store
+from .common import Wrong
 
 WINDOW = 28
 KCAL_PER_KG = 7700
@@ -35,9 +34,9 @@ def _number(value, low, high, name, unit="kg"):
     try:
         number = float(str(value).strip().replace(",", "."))
     except ValueError:
-        raise meals.MealError(f"{name} must be a number in {unit}")
+        raise Wrong(f"{name} must be a number in {unit}")
     if not low <= number <= high:
-        raise meals.MealError(f"{name} must be between {_kg(low)} and {_kg(high)} {unit}")
+        raise Wrong(f"{name} must be between {_kg(low)} and {_kg(high)} {unit}")
     return round(number, 1)
 
 
@@ -72,15 +71,21 @@ def set_goal(kg, now=None):
     return goal
 
 
+def _health():
+    """Where his weight and waist are kept, or None on a hub without his health data."""
+    return parts.other("health", "store")
+
+
 def checked_measure(kind, value):
-    """The number he typed for a weight or waist, None for an emptied one, or a MealError saying what is wrong. Only a
+    """The number he typed for a weight or waist, None for an emptied one, or Wrong saying what is wrong. Only a
     newest one he typed himself can be emptied: the phone's would come back with its next sync."""
     _field, unit, low, high = MEASURES[kind]
     if not _empty(value):
         return _number(value, low, high, f"the {kind}", unit)
-    newest = store.health_records([kind], limit=1)
+    health = _health()
+    newest = health.health_records([kind], limit=1) if health else []
     if newest and newest[0]["origin"] != HAND:
-        raise meals.MealError(f"that {kind} came from your phone, so remove it there")
+        raise Wrong(f"that {kind} came from your phone, so remove it there")
     return None
 
 
@@ -89,14 +94,18 @@ def set_measure(kind, value, now=None):
     one takes the one he typed last away again."""
     now = time.time() if now is None else now
     number = checked_measure(kind, value)
+    health = _health()
+    if health is None:
+        raise Wrong(f"this hub keeps no health data, so it cannot keep a {kind}")
+    keep_days = parts.other("health", "healthdata").keep_days()
     if number is None:
-        newest = [r["id"] for r in store.health_records([kind], limit=1)]
-        store.put_health_records([], newest, received=now, keep_days=healthdata.keep_days())
+        newest = [r["id"] for r in health.health_records([kind], limit=1)]
+        health.put_health_records([], newest, received=now, keep_days=keep_days)
         return None
     field = MEASURES[kind][0]
-    record = {"kind": kind, "id": f"{HAND}-{kind}-{meals.day_of(now).isoformat()}", "start": now, "end": now,
+    record = {"kind": kind, "id": f"{HAND}-{kind}-{clock.day_of(now).isoformat()}", "start": now, "end": now,
               "origin": HAND, "data": {field: number}}
-    store.put_health_records([record], received=now, keep_days=healthdata.keep_days())
+    health.put_health_records([record], received=now, keep_days=keep_days)
     return number
 
 
@@ -104,7 +113,8 @@ def measured(kind, now):
     """Every weight or waist on record up to now, oldest first: {value, ts}."""
     field, _unit, low, high = MEASURES[kind]
     found = []
-    for row in reversed(store.health_records([kind], until=now)):
+    health = _health()
+    for row in reversed(health.health_records([kind], until=now) if health else []):
         value = row["data"].get(field)
         if isinstance(value, (int, float)) and low <= value <= high:
             found.append({"value": round(float(value), 1), "ts": row["start"]})
@@ -131,7 +141,7 @@ def goal(known):
         return None
     if kg <= 0:
         return None
-    start = next((w for w in reversed(known) if meals.day_of(w["ts"]) <= meals.day_of(at)), None) or (known[0] if known else None)
+    start = next((w for w in reversed(known) if clock.day_of(w["ts"]) <= clock.day_of(at)), None) or (known[0] if known else None)
     lost = start["value"] - known[-1]["value"] if start else 0
     return {"kg": kg, "left": round(max(0.0, kg - lost), 1)}
 
@@ -167,8 +177,8 @@ def pace(rows, now=None):
     balance and kg_week are negative while he loses; both are None with no full day. incomplete counts the
     finished days since the log began that were left out."""
     now = time.time() if now is None else now
-    oldest = meals.store.first_meal()
-    first = meals.day_of(oldest).isoformat() if oldest is not None else None
+    oldest = store.first_meal()
+    first = clock.day_of(oldest).isoformat() if oldest is not None else None
     logged = [row for row in rows if first is not None and row["day"] >= first]
     found = energy(logged) or {"days": 0, "eaten": None, "burned": None, "balance": None}
     a_week = (found["balance"] or 0) * 7 / KCAL_PER_KG
@@ -191,6 +201,8 @@ def takes_text(found):
 def status_lines(now=None):
     """The finished days and the pace for health_status, in the app's own numbers."""
     now = time.time() if now is None else now
+    from . import meals
+
     found = pace(meals.recent_days(now), now)
     aim = found["goal"]
     lines = []
@@ -217,8 +229,8 @@ def status_lines(now=None):
     for kind, (_field, unit, _low, _high) in MEASURES.items():
         last = found[kind]
         if last:
-            line = f"Last {kind}: {_kg(last['value'])} {unit} on {meals.day_of(last['ts']).isoformat()}"
+            line = f"Last {kind}: {_kg(last['value'])} {unit} on {clock.day_of(last['ts']).isoformat()}"
             if last["change"] is not None:
-                line += f", {last['change']:+g} {unit} since {meals.day_of(last['since']).isoformat()}"
+                line += f", {last['change']:+g} {unit} since {clock.day_of(last['since']).isoformat()}"
             lines.append(line + ".")
     return lines

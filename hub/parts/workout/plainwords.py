@@ -13,8 +13,8 @@ import json
 import re
 import time
 
-from . import jev, threads
-from .modules import exercises, workout
+from ... import jev, threads
+from ...modules import exercises, workout
 
 KINDS = ("exercise",)
 TIMEOUT_S = 12

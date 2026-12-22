@@ -6,10 +6,10 @@ TOOLS = []
 
 
 def panel(section):
-    from . import groceries, lights, mail, reminders, workout
+    from . import tiles
 
     items = []
-    for module in (workout, groceries, lights, reminders, mail):
+    for module in tiles():
         try:
             tile = module.summary()
         except Exception:

@@ -18,8 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import (agent, answering, bot, brains, closing, db, deliver, devices, lockguard, proactive, questions, route, server,
-                 standby)
+from hub import agent, answering, bot, brains, closing, db, deliver, devices, duty, lockguard, proactive, questions, route, server
 from hub.modules import reminders
 from hub.parts.reminders import cards as schedulecards
 from hub.parts.reminders import schedules, scheduling
@@ -170,7 +169,7 @@ class TestRuns(Case):
         self.assertEqual(self.room()[-1][1], agent.FALLBACK)
 
     def test_it_runs_on_no_standby(self):
-        with mock.patch.object(standby, "is_standby", return_value=True):
+        with mock.patch.object(duty, "is_standby", return_value=True):
             schedules._add_run({"client_id": "task-4-1-1", "schedule": 4, "kind": "task", "title": "x", "text": "x",
                                 "due": time.time(), "state": "retry", "next_try": 0, "hub": schedules.host()})
             self.later()
@@ -575,8 +574,8 @@ store.mark_retry(each, "the hub did not answer", now.timestamp() + 60)
 
     def test_a_standby_shows_the_copy_and_changes_nothing(self):
         made = self.add()
-        with mock.patch.object(standby, "is_standby", return_value=True), \
-                mock.patch.object(standby, "_state", {**standby._state, "state": "active"}):
+        with mock.patch.object(duty, "is_standby", return_value=True), \
+                mock.patch.object(duty, "now", {**duty.now, "state": "active"}):
             reminders.run.reset_mock()
             listed = self.client.get("/v1/schedules").json()
             self.assertEqual([row["id"] for row in listed["schedules"]], [made["id"]])

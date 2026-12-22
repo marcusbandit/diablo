@@ -13,7 +13,7 @@ import pytest
 
 from accent import accents, beats, falls, judge, service, sounds, voice
 from evals.accent import alter, data
-from hub import pitch
+from hub.parts.practice import pitch
 
 RATE = 16000
 

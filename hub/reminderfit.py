@@ -39,7 +39,7 @@ import re
 import threading
 import time
 
-from . import proactive, settings, upcoming
+from . import parts, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ _quick = None
 
 
 def on():
-    return proactive.on(settings.get("reminders.fit") or settings.DEFAULTS.get("reminders.fit", "on"))
+    return settings.is_on(settings.get("reminders.fit") or settings.DEFAULTS.get("reminders.fit", "on"))
 
 
 def cues(text):
@@ -118,14 +118,13 @@ def cues(text):
 
 def window_kind(cls, title):
     """video, game, reading or None for one desktop window."""
-    from . import bedtime
-
+    bedtime = parts.other("phone", "bedtime")
     cls, title = str(cls or ""), str(title or "")
     if VIDEO_CLASSES.match(cls) or VIDEO_TITLE_RE.search(title):
         return "video"
     if GAME_CLASSES.match(cls):
         return "game"
-    if bedtime.READER_RE.search(title):
+    if bedtime and bedtime.READER_RE.search(title):
         return "reading"
     return None
 
@@ -154,8 +153,7 @@ def desk_scene(desk):
 
 def phone_scene(now, report=None, received=None, front=None):
     """The phone as the hub last heard it: {"screen": "on" | "off" | None, "app", "doing"}."""
-    from . import bedtime
-
+    bedtime = parts.other("phone", "bedtime")
     if report is None:
         try:
             report = json.loads(settings.get("phone.report") or "null")
@@ -167,7 +165,7 @@ def phone_scene(now, report=None, received=None, front=None):
     if reported:
         screen = "on" if report.get("screen_on") else "off"
     if front is None:
-        front = (bedtime.load() or {}).get("front")
+        front = (bedtime and bedtime.load() or {}).get("front")
     app, doing = "", None
     looked = float(front.get("at") or 0) if isinstance(front, dict) else 0.0
     if looked and now - looked <= FRONT_FRESH_S and (not reported or looked >= float(received or 0)):
@@ -176,7 +174,7 @@ def phone_scene(now, report=None, received=None, front=None):
         elif front.get("screen_on"):
             screen = "on"
             app = str(front.get("label") or front.get("package") or "")
-            kind = bedtime.kind_of(front, True)
+            kind = bedtime and bedtime.kind_of(front, True)
             if kind == "reader":
                 doing = "reading"
             elif VIDEO_APPS.search(f"{front.get('package') or ''} {front.get('label') or ''}"):

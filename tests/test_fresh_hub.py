@@ -1,14 +1,14 @@
 import asyncio
 import logging
 
-from hub import brains, standby, t3link
+from hub import brains, duty, t3link
 
 
 def test_a_hub_without_claude_code_keeps_no_session_warm(monkeypatch, caplog):
     called = []
     monkeypatch.setattr(brains, "backend", lambda: "claude")
     monkeypatch.setattr(brains, "executable", lambda name: None)
-    monkeypatch.setattr(standby, "serving", lambda: True)
+    monkeypatch.setattr(duty, "serving", lambda: True)
     monkeypatch.setattr(t3link, "mcp_servers", lambda: called.append("t3"))
     monkeypatch.setattr(brains, "new_session", lambda *a, **k: called.append("session"))
     with caplog.at_level(logging.WARNING):

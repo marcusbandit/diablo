@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, claudeusage, db, settings, usage
+from hub import brains, claudeusage, db, duty, settings, usage
 
 RESET = "2026-12-18T04:00:00.320350+00:00"
 RESET_EPOCH = int(datetime.datetime.fromisoformat(RESET).timestamp())
@@ -50,7 +50,7 @@ class Case(unittest.TestCase):
 class TestReading(Case):
     def test_a_stored_opencode_brain_counts_as_claude(self):
         settings.set_setting("brain.backend", "opencode")
-        with mock.patch.object(claudeusage.standby, "is_standby", return_value=False), \
+        with mock.patch.object(duty, "is_standby", return_value=False), \
                 mock.patch.dict("os.environ", {"DIABLO_CLAUDE_USAGE": ""}):
             self.assertTrue(claudeusage.enabled())
 

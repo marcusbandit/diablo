@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room, setting
+from ...part import Loop, Pack, Part, Reply, Room, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -11,7 +11,23 @@ PART = Part(
     ),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    hooks={"packs needed": ".packs:needed", "last heard": ".store:coach_last_line"},
+    hooks={
+        "turn note": ".turns:note",
+        "packs needed": ".packs:needed",
+        "last heard": ".store:coach_last_line",
+        "clip judged": "...practice:heard_him",
+        "coaching": "...coach:coaching",
+        "green words": "...coach:green_words",
+        "practice words": "...practice_aids:words",
+        "clip expected": ".clips:expected",
+        "clip heard": ".clips:heard",
+        "unheard line": ".clips:unheard",
+        "words to say": "...practice:voiced",
+        "recording in": "...practice:modelled",
+        "line kept": ".said:kept",
+        "setting changed": ".said:setting",
+        "after reply": ".said:follow",
+    },
     packs=(
         Pack(
             name="japanese",
@@ -38,5 +54,8 @@ PART = Part(
     doc="docs/learning.md",
     tables=".store:TABLES",
     upgrade=".store:upgrade",
+    routes=".routes:router",
+    writable=(("POST", "/v1/japanese/words"), ("POST", "/v1/japanese/word")),
     keys=("japanese", "practice"),
+    replies=(Reply(".said:practised", 10),),
 )
