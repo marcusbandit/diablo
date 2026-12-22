@@ -52,6 +52,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | telegram | Telegram | a bot token: the `telegram_bot_token` setting or config.toml | tool send_voice; the bot |
 | chats | Chat apps | nothing | the Chat apps page, the pairing codes and what every chat app does alike; the trigger `chats.message` (docs/chats.md) |
 | slack | Slack | chats | his line to Slack, set up from the Chat apps page (docs/chats.md) |
+| discord | Discord | chats | his line to Discord as a bot, set up from the Chat apps page (docs/chats.md) |
 | fleet | Machines over ssh | another machine in `DIABLO_FLEET`; ssh | tools fleet_run, fleet_fetch, fleet_put; pack fleet |
 | fleetview | Fleet viewer | `DIABLO_FLEET_URL` | panel machines; tools fleet_where, fleet_power; pack fleet |
 | desktop | His desk | a desktop in `DIABLO_FLEET` | the screen and desk tools (show_on_screen, point_on_screen, draw_diagram, show_timeline, on_screen, open_settings, calendar_show, keep_sound_up, focus_window, stage_window, desk_call, play_at_desk, review_wake_clips, the hands tools, start_task); packs screen, voice; the lock guard; proactive offers, interviews and spoken check-ins |
@@ -85,6 +86,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
+| orders | Standing orders | the reminders part | work he starts by himself when something happens: the tools order_add and order_change (docs/orders.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
@@ -216,6 +218,8 @@ reference, `".file:name"` in the same folder:
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `happened`, `async (event)`, and `waited for`, `(kind)`: something a part tells of happened, and whether work he asked for
     waits on that kind (hub/happened.py, `triggers` below).
+  - `run <kind>`, `()`: an object that does the runs of a kind the part brings to the history of scheduled work, with `turn(row,
+    resumed)` and `ping(row, text)`, both async (hub/parts/reminders/schedules.py, line_up).
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `charter end`, `()`: a line at the end of the charter that is read anew for each one.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:

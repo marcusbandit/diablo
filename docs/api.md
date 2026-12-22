@@ -1094,7 +1094,7 @@ tasks, `{id, kind, title, text, due, repeat}`, for the parts of the hub that are
 repeating ones of his own.
 
 A run is `{id, schedule, kind, title, state, error, due, started, finished, attempt, next_try, late, manual, missed, lands,
-message, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
+message, because, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
 
 | state | what it means |
 |---|---|
@@ -1138,6 +1138,28 @@ he has said nothing else and was asked nothing else since. A yes that waited in 
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
 left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
 pause, a run now and a delete are done at once.
+
+## Standing orders
+
+Work Diablo starts by himself when something happens (docs/orders.md). Their runs are runs as above, with `kind` `order`,
+`schedule` the order's number below zero, and `because`, what happened, in one line. The event `schedules` covers them too.
+
+`GET /v1/orders` answers `{"orders", "triggers", "may", "reads", "writable"}`; 404 on a hub without them. An order is
+
+    {id, title, text, kind, filters, only_if, may, cap, model, effort, lands, notify, status, created, when, may_words, there, newest, today, last}
+
+`when` and `may_words` are it in words, `there` is false while the part that tells of its trigger is off, `newest` is the
+latest thing it fits, and `today` counts its runs. A trigger is `{kind, title, what, who, fields: [{name, label, options}]}`,
+and the `may` of the list is what an order can be given, `[{do, title}]`.
+
+- `POST /v1/orders {"text", "kind", "title"?, "filters"?, "only_if"?, "may"?, "cap"?, "model"?, "effort"?, "lands"?, "notify"?}`
+  adds one and `PATCH /v1/orders/{id}` changes any of it. 400 says what does not fit. A grant is `{"do", "to"}`: `to` is an address or
+  `sender` for `send_mail`, a project for `start_work`, or empty for the one the event is about.
+- `POST /v1/orders/{id}/pause`, `/resume` and `/try`, and `DELETE /v1/orders/{id}`. A try runs it at once on `newest`; 409 when there is none.
+- `GET /v1/orders/{id}/runs?before=&limit=` is its history.
+- With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.
+- `POST /v1/orders/propose`, for the hub token alone, puts a new order or a change up as a card.
+- `POST /v1/orders/mcp` is for the runs themselves, each with a key of its own. Anyone else gets a 404.
 
 ## Messages he sends on his own
 

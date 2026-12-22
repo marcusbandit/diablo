@@ -1,0 +1,190 @@
+"""What the hub keeps of standing orders. The runs stand in the history of scheduled work (hub/parts/reminders/schedules.py)."""
+
+import json
+import time
+
+from ... import db
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    filters TEXT NOT NULL DEFAULT '{}',
+    only_if TEXT NOT NULL DEFAULT '',
+    look TEXT NOT NULL DEFAULT '{}',
+    may TEXT NOT NULL DEFAULT '[]',
+    cap INTEGER NOT NULL,
+    options TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'active',
+    newest TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'app',
+    created REAL NOT NULL,
+    updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_seen (
+    order_id INTEGER NOT NULL,
+    event TEXT NOT NULL,
+    at REAL NOT NULL,
+    PRIMARY KEY (order_id, event)
+);
+CREATE TABLE IF NOT EXISTS order_made (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    run TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    ref TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    about TEXT NOT NULL DEFAULT '',
+    at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_later (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    run TEXT NOT NULL,
+    what TEXT NOT NULL,
+    data TEXT NOT NULL,
+    at REAL NOT NULL,
+    state TEXT NOT NULL DEFAULT 'held',
+    question TEXT NOT NULL DEFAULT ''
+);
+"""
+
+ACTIVE, PAUSED = "active", "paused"
+JSON_COLUMNS = {"filters": {}, "look": {}, "may": [], "options": {}, "newest": None}
+CHANGES = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "options", "status", "newest")
+KEEP_S = 90 * 86400
+
+
+def _order(row):
+    found = dict(row)
+    for name, empty in JSON_COLUMNS.items():
+        found[name] = json.loads(found[name]) if found[name] else empty
+    return found
+
+
+def _packed(fields):
+    return {name: json.dumps(value, ensure_ascii=False) if name in JSON_COLUMNS else value for name, value in fields.items()}
+
+
+def every():
+    with db.read() as conn:
+        return [_order(row) for row in conn.execute("SELECT * FROM orders ORDER BY status, created DESC")]
+
+
+def get(number):
+    with db.read() as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (number,)).fetchone()
+    return _order(row) if row else None
+
+
+def waiting_on(kind):
+    with db.read() as conn:
+        return [_order(row) for row in conn.execute("SELECT * FROM orders WHERE kind = ? AND status = ? ORDER BY id", (kind, ACTIVE))]
+
+
+def add(**fields):
+    now = time.time()
+    fields = _packed({**fields, "created": now, "updated": now})
+    with db.write() as conn:
+        done = conn.execute(f"INSERT INTO orders ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})", tuple(fields.values()))
+    return get(done.lastrowid)
+
+
+def change(number, **fields):
+    fields = _packed({**{name: fields[name] for name in CHANGES if name in fields}, "updated": time.time()})
+    with db.write() as conn:
+        conn.execute(f"UPDATE orders SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?", (*fields.values(), number))
+    return get(number)
+
+
+def remove(number):
+    with db.write() as conn:
+        conn.execute("DELETE FROM orders WHERE id = ?", (number,))
+        for table in ("order_seen", "order_later"):
+            conn.execute(f"DELETE FROM {table} WHERE order_id = ?", (number,))
+
+
+def seen(number, event):
+    with db.read() as conn:
+        return conn.execute("SELECT 1 FROM order_seen WHERE order_id = ? AND event = ?", (number, event)).fetchone() is not None
+
+
+def seen_since(number, since):
+    with db.read() as conn:
+        return conn.execute("SELECT count(*) FROM order_seen WHERE order_id = ? AND at >= ?", (number, since)).fetchone()[0]
+
+
+def see(number, event):
+    with db.write() as conn:
+        conn.execute("INSERT OR IGNORE INTO order_seen (order_id, event, at) VALUES (?, ?, ?)", (number, event, time.time()))
+
+
+def made(order, run, tool, event, ref=""):
+    """Something an order did, with what others know it by, so nothing that comes of it starts an order again."""
+    claim(order, run, tool, event, ref)
+
+
+def claim(order, run, tool, event, ref):
+    """Writes down that a run does this, before it does. False when it stands there already, so it happens once."""
+    with db.write() as conn:
+        return conn.execute(
+            "INSERT INTO order_made (order_id, run, tool, ref, kind, about, at) SELECT ?, ?, ?, ?, ?, ?, ?"
+            " WHERE NOT EXISTS (SELECT 1 FROM order_made WHERE run = ? AND tool = ? AND ref = ?)",
+            (order["id"], run, tool, str(ref or ""), event["kind"], event["about"], time.time(), run, tool, str(ref or ""))).rowcount == 1
+
+
+def release(run, tool, ref):
+    """Takes a claim() back when nothing came of it."""
+    with db.write() as conn:
+        conn.execute("DELETE FROM order_made WHERE run = ? AND tool = ? AND ref = ?", (run, tool, ref))
+
+
+def made_by(run):
+    with db.read() as conn:
+        return [row["tool"] for row in conn.execute("SELECT DISTINCT tool FROM order_made WHERE run = ?", (run,))]
+
+
+def caused(refs):
+    """Whether an order made one of these: a thread it started, a mail it sent."""
+    refs = [ref for ref in refs if ref]
+    with db.read() as conn:
+        return bool(refs) and conn.execute(f"SELECT 1 FROM order_made WHERE ref IN ({', '.join('?' for _ in refs)})", refs).fetchone() is not None
+
+
+def acted_on(number, kind, about, since):
+    """What this order did about the same thing since then, newest first."""
+    with db.read() as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM order_made WHERE order_id = ? AND kind = ? AND about = ? AND at > ? ORDER BY id DESC",
+                                                  (number, kind, about, since))] if about else []
+
+
+def hold(number, run, what, data, at):
+    with db.write() as conn:
+        return conn.execute("INSERT INTO order_later (order_id, run, what, data, at) VALUES (?, ?, ?, ?, ?)",
+                            (number, run, what, json.dumps(data, ensure_ascii=False), at)).lastrowid
+
+
+def _later(row):
+    return {**dict(row), "data": json.loads(row["data"])}
+
+
+def held(where, params=()):
+    with db.read() as conn:
+        return [_later(row) for row in conn.execute(f"SELECT * FROM order_later WHERE {where} ORDER BY id", params)]
+
+
+def move(number, before, after, **fields):
+    """Moves something held on from one state to the next. False when it is there already, so it happens once."""
+    fields = {"state": after, **fields}
+    with db.write() as conn:
+        return conn.execute(f"UPDATE order_later SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ? AND state = ?",
+                            (*fields.values(), number, before)).rowcount == 1
+
+
+def prune(now):
+    with db.write() as conn:
+        for table in ("order_seen", "order_made"):
+            conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - KEEP_S,))
+        conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))

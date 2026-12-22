@@ -71,6 +71,7 @@ class Turn:
     folded: object = None
     unreached: str = ""
     acted: bool = False
+    brought: str = ""
 
     def __setattr__(self, name, value):
         if name == "text" and not isinstance(value, cues.Line):

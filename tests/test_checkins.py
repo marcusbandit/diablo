@@ -221,10 +221,10 @@ def item(login, title, kind="issue", bot=False):
             "repository_url": f"https://api.github.com/repos/{ME}/hub"}
 
 
-def run(run_id, conclusion, workflow=1, name="CI", age_s=600, now=NOON):
+def run(run_id, conclusion, workflow=1, name="CI", age_s=600, now=NOON, of=f"{ME}/hub"):
     at = dt.datetime.fromtimestamp(now - age_s, dt.timezone.utc).isoformat()
     return {"id": run_id, "status": "completed", "conclusion": conclusion, "workflow_id": workflow, "name": name,
-            "updated_at": at}
+            "updated_at": at, "head_repository": {"full_name": of}}
 
 
 class GitHubCase(unittest.TestCase):

@@ -62,6 +62,7 @@ export function RunRow({ run, zone, titled }: { run: ScheduleRun; zone: string; 
         ))}
         {more ? <Icon name="chevron" size={14} /> : null}
       </button>
+      {run.because ? <p className="plan-run-line plan-run-because">{run.because}</p> : null}
       {open ? (
         <div className="plan-run-whole">
           {error ? <p className="plan-run-error">{error}</p> : null}
