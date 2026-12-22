@@ -1,5 +1,5 @@
-import type { Artifact, ArtifactHead } from "@diablo/hub";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { HubError, type Artifact, type ArtifactHead } from "@diablo/hub";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KIND_ICONS } from "../../blocks/artifact";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
 import { copyText } from "../../lib/clipboard";
@@ -12,16 +12,18 @@ import { useToast } from "../../lib/toast";
 import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
-import { Ask, type Asked } from "./Ask";
+import { Ask, hasDraft, type Asked } from "./Ask";
 import { Body, drawable } from "./Body";
 import { fileOf } from "./content";
 
 /** The artifact, kept up to date. `version` null follows its newest; a number stays on that one. */
 function useArtifact(id: string, start: number | null, ask: unknown) {
   const { hub, link } = useHub();
+  const toast = useToast();
   const [found, setFound] = useState<Artifact | null>(null);
   const [error, setError] = useState("");
   const wanted = useRef(start);
+  const settled = useRef<number | null | undefined>(undefined);
   const asked = useRef(0);
   const load = useCallback(
     async (version: number | null) => {
@@ -31,13 +33,18 @@ function useArtifact(id: string, start: number | null, ask: unknown) {
         const next = await hub.artifact(id, version ?? undefined);
         if (ask !== asked.current) return;
         if (next.shown === next.version) wanted.current = null;
+        settled.current = wanted.current;
         setFound(next);
         setError("");
       } catch (e) {
-        if (ask === asked.current) setError(errorText(e));
+        if (ask !== asked.current) return;
+        if (settled.current === undefined) return setError(errorText(e));
+        // What is on the screen stays, and with it the version he is on.
+        wanted.current = settled.current;
+        toast(errorText(e), "fail");
       }
     },
-    [hub, id],
+    [hub, id, toast],
   );
   useEffect(() => {
     load(start);
@@ -50,7 +57,7 @@ function useArtifact(id: string, start: number | null, ask: unknown) {
     if (link === "live" && !live.current) load(wanted.current);
     live.current = link === "live";
   }, [link, load]);
-  return { found, error, load };
+  return { found, error, load, wanted };
 }
 
 function Tool({ icon, label, on, onClick }: { icon: string; label: string; on?: boolean; onClick: () => void }) {
@@ -122,6 +129,7 @@ function History({ found, onPick }: { found: Artifact; onPick: (version: number)
 
 function Title({ found, naming, setNaming, onSave }: { found: Artifact; naming: boolean; setNaming: (on: boolean) => void; onSave: (title: string) => void }) {
   const done = useRef(false);
+  const before = useRef("");
   if (!naming)
     return (
       <h2>
@@ -134,17 +142,18 @@ function Title({ found, naming, setNaming, onSave }: { found: Artifact; naming: 
     if (done.current) return;
     done.current = true;
     setNaming(false);
-    if (title && title.trim() && title.trim() !== found.title) onSave(title.trim());
+    if (title && title.trim() && title.trim() !== before.current) onSave(title.trim());
   };
   return (
     <input
       className="artrename"
       aria-label={W.rename}
       defaultValue={found.title}
-      maxLength={200}
+      maxLength={120}
       autoFocus
       onFocus={(e) => {
         done.current = false;
+        before.current = found.title;
         e.target.select();
       }}
       onBlur={(e) => end(e.target.value)}
@@ -158,6 +167,18 @@ function Title({ found, naming, setNaming, onSave }: { found: Artifact; naming: 
       }}
     />
   );
+}
+
+/** The answer to a line the hub may still be at work on from the time before: 409 until it is done. */
+async function whenDone<T>(ask: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await ask();
+    } catch (e) {
+      if (!(e instanceof HubError && e.status === 409)) throw e;
+      await new Promise((done) => setTimeout(done, 3000));
+    }
+  }
 }
 
 function save(found: Artifact) {
@@ -179,6 +200,7 @@ export function Viewer({
   alone = false,
   full = false,
   onFull,
+  onEscape,
   onClose,
 }: {
   id: string;
@@ -190,11 +212,13 @@ export function Viewer({
   alone?: boolean;
   full?: boolean;
   onFull?: () => void;
+  /** Escape in the page, whose keys the app does not get. */
+  onEscape?: () => void;
   onClose: () => void;
 }) {
   const { hub } = useHub();
   const toast = useToast();
-  const { found, error, load } = useArtifact(id, version, ask);
+  const { found, error, load, wanted } = useArtifact(id, version, ask);
   const [source, setSource] = useState(false);
   const [naming, setNaming] = useState(false);
   const [link, setLink] = useState("");
@@ -204,6 +228,9 @@ export function Viewer({
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState("");
   const shown = found?.shown;
+  const failed = useRef({ what: "", as: "" });
+  const box = useRef<HTMLDivElement>(null);
+  const inside = useRef(false);
 
   useEffect(() => {
     setLink("");
@@ -213,21 +240,39 @@ export function Viewer({
   useEffect(() => {
     if (alone && found) document.title = found.title;
   }, [alone, found?.title]);
+  useEffect(() => {
+    const was = document.title;
+    return () => {
+      if (alone) document.title = was;
+    };
+  }, [alone]);
+  // A button that did its work and is gone leaves the keys with the title, not with nobody.
+  useLayoutEffect(() => {
+    if (inside.current && document.activeElement === document.body) box.current?.querySelector<HTMLElement>("h2 button")?.focus();
+  });
 
+  // While he writes about a part it stays, so a page cannot trade it for another one.
+  const mark = useCallback((text: string) => setMarked((had) => (had && hasDraft(id) ? had : text)), [id]);
   // The first error is the one that broke the page; what follows is mostly its echo.
   const onNews = useCallback((news: FrameNews) => {
-    if (news.kind === "link") setLink(news.url);
-    else if (news.kind === "mark") setMarked(news.text);
+    if (news.kind === "escape") onEscape?.();
+    // The address stays until he is done with it, so the page cannot trade it under his pointer.
+    else if (news.kind === "link") setLink((had) => had || news.url);
+    else if (news.kind === "mark") mark(news.text);
     else setTrouble((had) => had ?? news);
-  }, []);
+  }, [mark, onEscape]);
 
-  const change = async (work: () => Promise<ArtifactHead>, to: number | null = found && found.shown !== found.version ? found.shown : null) => {
+  const change = async (work: () => Promise<ArtifactHead>, toNewest = false) => {
+    const from = wanted.current;
+    let done = false;
     try {
       await work();
+      done = true;
     } catch (e) {
-      toast(errorText(e), "fail");
+      toast(e instanceof HubError && e.status === 409 ? W.stale : errorText(e), "fail");
     }
-    await load(to);
+    // He may have picked another version meanwhile, and that one wins.
+    await load(done && toNewest && wanted.current === from ? null : wanted.current);
   };
 
   if (!found)
@@ -251,13 +296,19 @@ export function Viewer({
   const send = async (text: string, about: Asked = {}): Promise<boolean> => {
     setAsking(true);
     setAnswer("");
+    const artifact = { id, version: found.shown, ...about };
+    // The same words again after a failure go under the same id: the hub then answers with what it did the first time.
+    const what = JSON.stringify([text, artifact]);
+    const as = failed.current.what === what ? failed.current.as : newClientId();
+    failed.current = { what, as };
     try {
-      const out = await hub.chat(section, text, newClientId(), "web", { artifact: { id, version: found.shown, ...about } });
+      const out = await whenDone(() => hub.chat(section, text, as, "web", { artifact }));
+      failed.current = { what: "", as: "" };
       setMarked("");
       if (alone) setAnswer(out.reply);
       return true;
-    } catch {
-      toast(W.send_failed, "fail");
+    } catch (e) {
+      toast(e instanceof HubError ? errorText(e) : W.send_failed, "fail");
       return false;
     } finally {
       setAsking(false);
@@ -270,7 +321,7 @@ export function Viewer({
     const box = e.currentTarget;
     setTimeout(() => {
       const now = window.getSelection();
-      if (now && box.contains(now.anchorNode)) setMarked(now.toString().trim().slice(0, 2000));
+      if (now && box.contains(now.anchorNode)) mark(now.toString().trim().slice(0, 2000));
     }, 0);
   };
   const copy = async () => {
@@ -280,7 +331,16 @@ export function Viewer({
   };
 
   return (
-    <div className="artviewer">
+    <div
+      className="artviewer"
+      ref={box}
+      onFocus={() => {
+        inside.current = true;
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget || e.target.isConnected) inside.current = false;
+      }}
+    >
       <header className="arthead">
         <span className="artkind" title={found.label}>
           <Icon name={KIND_ICONS[found.kind] ?? "page"} size={17} />
@@ -328,7 +388,7 @@ export function Viewer({
               );
               return (
                 <div className="artactions">
-                  {alone ? null : item("open", W.own_window, () => window.open(`${window.location.pathname}${routeHash({ view: "artifact", id })}`, `artifact-${id}`, "popup,width=1100,height=800"))}
+                  {alone ? null : item("open", W.own_window, () => window.open(`${window.location.pathname}${routeHash({ view: "artifact", id, ...(old ? { version: found.shown } : {}), section })}`, `artifact-${id}`, "popup,width=1100,height=800"))}
                   {item("pencil", W.rename, () => setNaming(true))}
                   {item("pin", found.pinned ? W.unpin : W.pin, () => change(() => hub.changeArtifact(id, { pinned: !found.pinned })))}
                   {found.deleted ? null : item("trash", W.remove, () => change(() => hub.changeArtifact(id, { deleted: true })), true)}
@@ -348,7 +408,7 @@ export function Viewer({
         </div>
       ) : old ? (
         <div className="artstrip">
-          <button type="button" className="button small primary" onClick={() => change(() => hub.restoreArtifact(id, found.shown, found.version), null)}>
+          <button type="button" className="button small primary" onClick={() => change(() => hub.restoreArtifact(id, found.shown, found.version), true)}>
             {W.restore}
           </button>
           <button type="button" className="button small" onClick={() => load(null)}>
@@ -398,7 +458,7 @@ export function Viewer({
           <Tool icon="close" label={W.dismiss} onClick={() => setAnswer("")} />
         </div>
       ) : null}
-      {old || found.deleted ? null : <Ask asking={asking} marked={marked} onForget={() => setMarked("")} onSend={(text) => send(text, marked ? { selection: marked } : {})} />}
+      {old || found.deleted ? null : <Ask id={id} asking={asking} marked={marked} onForget={() => setMarked("")} onSend={(text) => send(text, marked ? { selection: marked } : {})} />}
     </div>
   );
 }

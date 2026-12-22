@@ -9,12 +9,17 @@
  *   the app's CSP           frame-src 'none' in index.html: the frame cannot go to another address,
  *                           which a page's own CSP does not cover
  *
- * Two things get past all three. Firefox reads ahead in a page's source and fetches a srcset before the
- * policy holds, so there a script writes the page into the frame, after the policy (pageDoc). And a <link>
- * that asks the browser to connect early or to prerender does so in Chrome whatever the policy says. So no
- * link element ever exists in the page, nor a frame inside it, which would bring fresh copies of what the
- * prelude takes away: both are renamed in its source (tame), and Trusted Types and the prelude do the same
- * for whatever its scripts make.
+ * Some things get past all three. Firefox reads ahead in a page's source and fetches a srcset before the
+ * policy holds, so there a script writes the page into the frame, after the policy (pageDoc). A <link> that
+ * asks the browser to connect early or to prerender does so whatever the policy says, and a <meta> turns name
+ * lookups back on. So none of them ever exists in the page, nor a frame inside it, which would bring fresh
+ * copies of what the prelude takes away: they are renamed in its source (tame), and Trusted Types and the
+ * prelude do the same for whatever its scripts make. A click in the browser's own way (middle, ctrl, shift)
+ * opens a tab from any sandbox, so the prelude stops those. Firefox also lets a frame go back in the tab's
+ * history, which the prelude takes away, and take the keyboard, which the app takes back (keepFocus).
+ *
+ * One thing stays: a page that sends its own frame elsewhere is stopped, but Chrome has by then opened a
+ * connection to that host, with nothing asked over it (docs/artifacts.md).
  *
  * All of it works over plain http; none of it needs a secure context. web/test/sandbox.py proves it in
  * Chrome and in Firefox.
@@ -26,16 +31,31 @@ export const PAGE_SANDBOX = "allow-scripts allow-forms";
 export const STILL_SANDBOX = "";
 
 const QUIET = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'";
-const SCRIPTED = `${QUIET}; script-src 'unsafe-inline'; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; webrtc 'block'; require-trusted-types-for 'script'; trusted-types default`;
+const SCRIPTED = `${QUIET}; script-src 'unsafe-inline'; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; require-trusted-types-for 'script'; trusted-types default`;
 
-/** Elements a page may not have, and what stands in their place. Nothing they are for works in the sandbox. */
+/** Elements a page may not have, and what stands in their place. Nothing they are for works in the sandbox.
+ * The policy has a base do nothing, and it needs no closing tag and may stand in a head, as a link or a meta. */
 const TAMED: Record<string, string> = {
-  link: "meta", embed: "meta", iframe: "x-iframe", frame: "meta", object: "x-object", portal: "x-portal", fencedframe: "x-fencedframe",
+  link: "base", meta: "base", embed: "base", frame: "base", iframe: "x-iframe", object: "x-object", portal: "x-portal", fencedframe: "x-fencedframe",
 };
-const TAGS = new RegExp(`<(/?)(${Object.keys(TAMED).join("|")})(?![\\w-])`, "gi");
+const NAMES = Object.keys(TAMED).join("|");
+const TAGS = new RegExp(`<(/?)(${NAMES})(?![\\w-])`, "gi");
+const OPENS = new RegExp(`<(?=(?:${NAMES})(?![\\w-]))(.)`, "gi");
 
+/** A page's source without the elements it may not have. In what looks like a script the name keeps its meaning,
+ * since `i<frame` is no tag: \u0066rame is the same name, the same text and the same JSON. Neither way leaves a
+ * tag a browser would make an element of, so it does not matter if a page fools the search for its scripts. */
 export function tame(html: string): string {
-  return html.replace(TAGS, (_, slash: string, name: string) => `<${slash}${TAMED[name.toLowerCase()]}`);
+  const rename = (part: string) => part.replace(TAGS, (_, slash: string, name: string) => `<${slash}${TAMED[name.toLowerCase()]}`);
+  const respell = (code: string) => code.replace(OPENS, (_, letter: string) => `<\\u00${letter.charCodeAt(0).toString(16)}`);
+  return html
+    .split(/(<script\b[^>]*>[\s\S]*?(?=<\/script|$))/i)
+    .map((part, at) => {
+      if (at % 2 === 0) return rename(part);
+      const code = part.indexOf(">") + 1;
+      return rename(part.slice(0, code)) + respell(part.slice(code));
+    })
+    .join("");
 }
 
 const THEME_VARS = ["bg", "raised", "sunken", "ink", "muted", "faint", "line", "accent", "ok", "warn", "fail"];
@@ -56,49 +76,86 @@ export function themeCss(style: Style): string {
  * (readFrame), because the page can send the same. It gives the page a storage that forgets, since an
  * opaque origin has none and many pages break without it, takes away the ways out a CSP does not stop
  * in every browser, and reports errors, clicked links and the text he marks. Text, not a function, so no build step rewrites it.
+ *
+ * The page may change every built-in, so whatever guards something uses plain indexing and what it took
+ * before the page ran.
  */
-const PRELUDE = String.raw`(() => {
+const PRELUDE = String.raw`((page) => {
+  const { apply } = Reflect;
   const app = window.parent;
   const tell = (what) => app.postMessage({ artifact: 1, ...what }, "*");
   const text = (value) => String(value).slice(0, 500);
+  const fix = (on, name, value) => Object.defineProperty(on, name, { value, configurable: false, writable: false });
+  const getter = (on, name) => { const { get } = Object.getOwnPropertyDescriptor(on, name); return (of) => apply(get, of, []); };
+
   for (const name of ["localStorage", "sessionStorage"]) {
     const kept = new Map();
-    const store = {
+    const does = {
       getItem: (key) => kept.has(String(key)) ? kept.get(String(key)) : null,
       setItem: (key, value) => { kept.set(String(key), String(value)); },
       removeItem: (key) => { kept.delete(String(key)); },
       clear: () => kept.clear(),
       key: (index) => [...kept.keys()][index] ?? null,
-      get length() { return kept.size; },
     };
+    const own = (key) => typeof key === "string" && kept.has(key);
+    const store = new Proxy({}, {
+      get: (_, key) => Object.hasOwn(does, key) ? does[key] : key === "length" ? kept.size : own(key) ? kept.get(key) : Object.prototype[key],
+      set: (_, key, value) => { does.setItem(key, value); return true; },
+      has: (_, key) => own(key) || Object.hasOwn(does, key) || key === "length",
+      deleteProperty: (_, key) => { does.removeItem(key); return true; },
+      ownKeys: () => [...kept.keys()],
+      getOwnPropertyDescriptor: (_, key) => own(key) ? { value: kept.get(key), writable: true, enumerable: true, configurable: true } : undefined,
+    });
     Object.defineProperty(window, name, { value: store, configurable: true });
   }
-  const gone = (on, name) => { if (on) Object.defineProperty(on, name, { value: undefined, configurable: false, writable: false }); };
-  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "XSLTProcessor"]) gone(window, name);
-  for (const on of [window.Element, window.ShadowRoot]) gone(on && on.prototype, "setHTML");
-  gone(Document, "parseHTML");
-  /* The page may change every built-in, so what follows uses only plain indexing and what it took before the page ran. */
+
+  /* What a CSP does not stop: WebRTC, and markup that goes past Trusted Types. Browsers keep adding methods for
+     the latter, so all that end in HTML go, but for the ones known to ask the policy below. */
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "XSLTProcessor", "Sanitizer"]) if (name in window) fix(window, name, undefined);
+  const asks = ["getHTML", "insertAdjacentHTML", "setHTMLUnsafe", "parseHTMLUnsafe"];
+  for (const name of Object.getOwnPropertyNames(window)) {
+    const type = Object.getOwnPropertyDescriptor(window, name).value;
+    if (typeof type !== "function") continue;
+    for (const on of [type, type.prototype]) {
+      for (const method of on ? Object.getOwnPropertyNames(on) : []) {
+        if (/HTML(Unsafe)?$/.test(method) && !asks.includes(method) && typeof Object.getOwnPropertyDescriptor(on, method).value === "function") fix(on, method, undefined);
+      }
+    }
+  }
+
   const swap = Object.assign(Object.create(null), TAMED);
+  const banned = Object.keys(swap);
   const low = Object.create(null);
   for (const c of "abcdefghijklmnopqrstuvwxyz") { low[c] = c; low[c.toUpperCase()] = c; }
+  const ends = Object.assign(Object.create(null), { " ": 1, "\t": 1, "\n": 1, "\f": 1, "\r": 1, "/": 1, ">": 1, "<": 1 });
+  /* A name in a markup's tag may have a prefix, which XML drops. */
   const tame = (html) => {
     let out = "";
     for (let i = 0; i < html.length; i++) {
-      if (html[i] !== "<") { out += html[i]; continue; }
-      const slash = html[i + 1] === "/" ? "/" : "";
-      let end = i + 1 + slash.length;
+      out += html[i];
+      if (html[i] !== "<") continue;
+      if (html[i + 1] === "/") out += html[++i];
+      let from = i + 1;
+      let end = from;
       let name = "";
-      while (end < html.length && low[html[end]] && name.length < 12) name += low[html[end++]];
-      if (swap[name]) { out += "<" + slash + swap[name]; i = end - 1; }
-      else out += "<";
+      for (; end < html.length && !ends[html[end]]; end++) {
+        if (html[end] === ":") { from = end + 1; name = ""; }
+        else name += low[html[end]] || html[end];
+      }
+      if (!swap[name]) continue;
+      for (i++; i < from; i++) out += html[i];
+      out += swap[name];
+      i = end - 1;
     }
     return out;
   };
+  let known = null;
   if (window.trustedTypes) {
-    window.trustedTypes.createPolicy("default", { createHTML: (html) => tame(html), createScript: (code) => code });
-    gone(window, "trustedTypes");
+    window.trustedTypes.createPolicy("default", { createHTML: (html) => { const was = known; known = null; return was === html ? html : tame(html); }, createScript: (code) => code });
+    fix(window, "trustedTypes", undefined);
   }
-  const { apply } = Reflect;
+
+  const XHTML = "http://www.w3.org/1999/xhtml";
   const kind = (name) => {
     let last = "";
     for (let i = 0; i < name.length; i++) last = name[i] === ":" ? "" : last + (low[name[i]] || name[i]);
@@ -106,25 +163,80 @@ const PRELUDE = String.raw`(() => {
   };
   const named = (on, method, at) => {
     const real = on[method];
-    Object.defineProperty(on, method, {
-      configurable: false, writable: false,
-      value: function (a, b, c) {
-        const name = kind(at ? (b === null ? "" : "" + b) : "" + a);
-        return at ? apply(real, this, method === "createDocument" ? [a, name, c || null] : [a, name]) : apply(real, this, [name]);
-      },
+    fix(on, method, function (a, b, c) {
+      const name = kind(at ? (b === null ? "" : "" + b) : "" + a);
+      return at ? apply(real, this, method === "createDocument" ? [a, name, c || null] : [a, name]) : apply(real, this, [name]);
     });
   };
   named(Document.prototype, "createElement", 0);
   named(Document.prototype, "createElementNS", 1);
   named(DOMImplementation.prototype, "createDocument", 1);
-  if (window.CustomElementRegistry) {
-    const define = CustomElementRegistry.prototype.define;
-    Object.defineProperty(CustomElementRegistry.prototype, "define", {
-      configurable: false, writable: false, value: function (name, made) { return apply(define, this, [name, made]); },
-    });
-  }
+  const define = CustomElementRegistry.prototype.define;
+  fix(CustomElementRegistry.prototype, "define", function (name, made) { return apply(define, this, [name, made]); });
+
+  /* XML has prefixes, entities and other ways to spell a name, so there the elements go once they are made. */
+  const { parseFromString } = DOMParser.prototype;
+  const { getElementsByTagNameNS } = Document.prototype;
+  const { remove } = Element.prototype;
+  fix(DOMParser.prototype, "parseFromString", function (markup, type) {
+    const source = "" + markup;
+    const as = "" + type;
+    if (as === "text/html") return apply(parseFromString, this, [source, as]);
+    known = source;
+    let made;
+    try { made = apply(parseFromString, this, [source, as]); } finally { known = null; }
+    for (let i = 0; i <= banned.length; i++) {
+      const found = apply(getElementsByTagNameNS, made, [XHTML, i < banned.length ? banned[i] : "template"]);
+      while (found[0]) apply(remove, found[0], []);
+    }
+    return made;
+  });
+
+  /* One parser reads all that is written, so a tag could come in two halves. What is written goes in as a whole. */
+  const { write } = Document.prototype;
+  const { insertAdjacentHTML } = Element.prototype;
+  let held = "";
+  let after = null;
+  const put = (words, end) => {
+    if (!held) {
+      after = document.currentScript;
+      queueMicrotask(() => {
+        const html = held;
+        held = "";
+        if (after && after.isConnected) apply(insertAdjacentHTML, after, ["beforebegin", html]);
+        else if (document.body) document.body.innerHTML = html;
+      });
+    }
+    held += words.join("") + end;
+  };
+  fix(Document.prototype, "write", function (...words) { put(words, ""); });
+  fix(Document.prototype, "writeln", function (...words) { put(words, "\n"); });
+  fix(Document.prototype, "open", function () { return this; });
+  fix(Document.prototype, "close", function () {});
+
+  /* The tab's history and the keyboard are the app's. A page he clicked into has the keyboard and may move it. */
+  for (const name of ["go", "back", "forward"]) fix(History.prototype, name, function () {});
+  if (window.Navigation) for (const name of ["back", "forward", "traverseTo"]) fix(Navigation.prototype, name, function () { return {}; });
+  const { hasFocus } = Document.prototype;
+  const mine = () => apply(hasFocus, document, []);
+  const focusing = (on, name) => {
+    const real = on && Object.getOwnPropertyDescriptor(on, name);
+    if (real) fix(on, name, function (...with_) { if (mine()) return apply(real.value, this, with_); });
+  };
+  focusing(window, "focus");
+  for (const type of ["HTMLElement", "SVGElement", "MathMLElement"]) focusing(window[type] && window[type].prototype, "focus");
+
+  /* The app's address may hold what he looked for, after its #. */
+  const base = getter(Node.prototype, "baseURI");
+  Object.defineProperty(Node.prototype, "baseURI", { configurable: false, get() {
+    const url = base(this);
+    let out = "";
+    for (let i = 0; url && i < url.length && url[i] !== "#"; i++) out += url[i];
+    return url && out;
+  } });
+
   window.addEventListener("error", (e) => {
-    if (e.message) tell({ kind: "error", text: text(e.message), line: WRITTEN ? 0 : e.lineno || 0 });
+    if (e.message) tell({ kind: "error", text: text(e.message), line: page === null ? e.lineno || 0 : 0 });
   });
   window.addEventListener("unhandledrejection", (e) => {
     tell({ kind: "error", text: text((e.reason && e.reason.message) || e.reason), line: 0 });
@@ -134,19 +246,58 @@ const PRELUDE = String.raw`(() => {
     const now = String(window.getSelection() || "").trim().slice(0, 2000);
     if (now !== marked) tell({ kind: "mark", text: marked = now });
   };
+  window.addEventListener("pointerdown", () => { marked = ""; });
   for (const name of ["pointerup", "keyup"]) window.addEventListener(name, () => setTimeout(mark, 0));
+
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) tell({ kind: "escape" }); });
+
+  /* A link never leaves by itself. A middle click, or one with a key held, would open a tab whatever the sandbox
+     says, so there the browser never gets it. For any other click the page's own handlers go first. */
+  const { preventDefault, stopPropagation, stopImmediatePropagation } = Event.prototype;
+  const keys = ["ctrlKey", "shiftKey", "metaKey", "altKey"].map((name) => getter(MouseEvent.prototype, name));
+  const plain = (e) => {
+    try { for (let i = 0; i < 4; i++) if (keys[i](e)) return false; return true; } catch { return false; }
+  };
+  const linkOf = (e) => {
+    for (const node of e.composedPath()) {
+      if (!(node instanceof Element) || !(/^(a|area)$/.test(node.localName) || node instanceof (window.MathMLElement || Element))) continue;
+      const href = node.getAttribute("href") ?? node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      if (href !== null) return href;
+    }
+    return null;
+  };
+  const follow = (href) => {
+    if (href.startsWith("#")) location.replace("about:srcdoc" + href);
+    else if (/^https?:/i.test(href)) tell({ kind: "link", url: href.slice(0, 2000) });
+  };
+  const settle = (e) => {
+    const href = linkOf(e);
+    if (href === null || e.defaultPrevented) return;
+    apply(preventDefault, e, []);
+    let kept = false;
+    Object.defineProperty(e, "preventDefault", { value: () => { kept = true; } });
+    setTimeout(() => { if (!kept) follow(href); }, 0);
+  };
+  window.addEventListener("auxclick", (e) => {
+    apply(preventDefault, e, []);
+    const href = e.button === 1 ? linkOf(e) : null;
+    if (href !== null) follow(href);
+  }, true);
   window.addEventListener("click", (e) => {
-    const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
-    if (!link || e.defaultPrevented) return;
-    const href = link.getAttribute("href") || "";
-    e.preventDefault();
-    if (href.startsWith("#")) {
-      const to = document.getElementById(decodeURIComponent(href.slice(1)));
-      if (to) to.scrollIntoView();
-      else if (href === "#" || href === "#top") window.scrollTo(0, 0);
-    } else if (/^https?:/i.test(href)) tell({ kind: "link", url: href.slice(0, 2000) });
-  });
-})()`.replace("TAMED", JSON.stringify(TAMED)).replace(/\s*\n\s*/g, " ");
+    if (!plain(e)) {
+      apply(preventDefault, e, []);
+      const href = linkOf(e);
+      if (href !== null) follow(href);
+      return;
+    }
+    Object.defineProperty(e, "stopPropagation", { value: () => { settle(e); apply(stopPropagation, e, []); } });
+    Object.defineProperty(e, "stopImmediatePropagation", { value: () => { settle(e); apply(stopImmediatePropagation, e, []); } });
+  }, true);
+  window.addEventListener("click", (e) => { if (plain(e)) settle(e); });
+
+  document.currentScript.remove();
+  if (page !== null) { known = page; apply(write, document, [page]); }
+})(PAGE)`.replace("TAMED", JSON.stringify(TAMED)).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, " ");
 
 const SKIP_DNS = `<meta http-equiv="x-dns-prefetch-control" content="off">`;
 const start = (policy: string, style: Style) =>
@@ -157,20 +308,27 @@ const start = (policy: string, style: Style) =>
 export const readsAhead = (agent: string): boolean => !/Chrome\//.test(agent);
 
 /** The page an artifact runs as. All of what stands in front is one line, so a line in an error is the page's own.
- * `written` keeps the page out of the source: a script writes it and is gone. No browser counts lines in there
+ * `written` keeps the page out of the source: the prelude writes it. No browser counts lines in there
  * from the top of the page, so an error then comes without one. */
 export function pageDoc(html: string, style: Style, written = true): string {
-  const before = `${start(SCRIPTED, style)}<script>${PRELUDE.replace("WRITTEN", String(written))}</script>`;
-  if (!written) return before + tame(html);
-  return `${before}<script>document.currentScript.remove();document.write(${JSON.stringify(tame(html)).replace(/</g, "\\u003c")})</script>`;
+  const page = written ? JSON.stringify(tame(html)).replace(/</g, "\\u003c") : "null";
+  return `${start(SCRIPTED, style)}<script>${PRELUDE.replace("PAGE", () => page)}</script>${written ? "" : tame(html)}`;
 }
 
-/** A page that is only looked at: no script runs in it, so none can write it, and a srcset is no srcset. */
+/** A page that is only looked at: no script runs in it, so none can write it, and a srcset is no srcset. A link
+ * out has no address either: with none to catch the click, it would trade the drawing for an error page. */
 export function stillDoc(html: string, style: Style): string {
-  return `${start(QUIET, style)}${tame(html).replace(/\bsrcset(?=\s*=)/gi, "data-srcset")}`;
+  const still = tame(html)
+    .replace(/\bsrcset(?=\s*=)/gi, "data-srcset")
+    .replace(/\bhref(?=\s*=)(?!\s*=\s*["']?\s*(?:#|data:))/gi, "data-href");
+  return `${start(QUIET, style)}<style>a[data-href]{color:var(--accent);text-decoration:underline}</style>${still}`;
 }
 
-export type FrameNews = { kind: "error"; text: string; line: number } | { kind: "link"; url: string } | { kind: "mark"; text: string };
+export type FrameNews =
+  | { kind: "error"; text: string; line: number }
+  | { kind: "link"; url: string }
+  | { kind: "mark"; text: string }
+  | { kind: "escape" };
 
 /** What the page in `frame` says, or null for anything else. The page can write whatever it likes here, so it
  * is only ever shown or quoted, never obeyed: a link opens after he has seen where it goes. */
@@ -181,6 +339,7 @@ export function readFrame(event: { source: unknown; data: unknown }, frame: unkn
   if (data.kind === "error" && typeof data.text === "string" && data.text.trim())
     return { kind: "error", text: data.text.trim().slice(0, 500), line: typeof data.line === "number" && data.line > 0 ? Math.floor(data.line) : 0 };
   if (data.kind === "mark" && typeof data.text === "string") return { kind: "mark", text: data.text.trim().slice(0, 2000) };
+  if (data.kind === "escape") return { kind: "escape" };
   if (data.kind !== "link" || typeof data.url !== "string" || data.url.length > 2000) return null;
   try {
     const url = new URL(data.url);
@@ -188,4 +347,47 @@ export function readFrame(event: { source: unknown; data: unknown }, frame: unkn
   } catch {
     return null;
   }
+}
+
+/**
+ * Gives the keyboard back when the page in `frame` takes it, which Firefox lets a frame do in many ways, and shuts
+ * the frame off until he goes to it himself, with the pointer or with Tab. The app cannot see a click in there, so
+ * with the pointer over the frame only a moment in which he was typing counts as taken. On a touch screen it cannot
+ * tell at all. Returns what stops the watching.
+ */
+export function keepFocus(frame: HTMLIFrameElement): () => void {
+  let last: Element | null = document.activeElement;
+  let tabbed = 0;
+  let typed = 0;
+  const saw = (e: FocusEvent) => {
+    if (e.target !== frame && e.target instanceof Element) last = e.target;
+  };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "Tab") {
+      tabbed = Date.now();
+      frame.inert = false;
+    } else typed = Date.now();
+  };
+  const moved = (e: PointerEvent) => {
+    if (!frame.inert) return;
+    const { left, right, top, bottom } = frame.getBoundingClientRect();
+    if (e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom) frame.inert = false;
+  };
+  const look = () => {
+    if (document.activeElement !== frame || Date.now() - tabbed < 1000 || !matchMedia("(hover: hover)").matches) return;
+    if (frame.matches(":hover") && Date.now() - typed > 400) return;
+    frame.inert = true;
+    if (last instanceof HTMLElement && last !== frame && last.isConnected) last.focus({ preventScroll: true });
+  };
+  const left = () => setTimeout(look, 0);
+  document.addEventListener("focusin", saw);
+  window.addEventListener("keydown", key, true);
+  window.addEventListener("pointermove", moved, true);
+  window.addEventListener("blur", left);
+  return () => {
+    document.removeEventListener("focusin", saw);
+    window.removeEventListener("keydown", key, true);
+    window.removeEventListener("pointermove", moved, true);
+    window.removeEventListener("blur", left);
+  };
 }
