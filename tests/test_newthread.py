@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, desktop, devices, duty, events, lockguard, newthread, questions, route, server, t3link
+from hub import brains, db, deskbox, devices, duty, events, lockguard, newthread, questions, route, server, t3link
 from voice import window
 
 TOKEN = "test-token"
@@ -292,7 +292,7 @@ class TestChat(StoreCase):
         for patch in (mock.patch.object(server, "publish"),
                       mock.patch.object(newthread, "projects", return_value=ROWS),
                       mock.patch.object(t3link, "call_tool", self.launches),
-                      mock.patch.object(desktop, "desktop_run", self.open)):
+                      mock.patch.object(deskbox, "run", self.open)):
             patch.start()
             self.addCleanup(patch.stop)
         self.guard = mock.patch.object(server.lockguard, "for_turn", return_value=lockguard.Guard())

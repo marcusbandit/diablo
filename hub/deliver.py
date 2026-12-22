@@ -215,9 +215,9 @@ async def act_quietly(question, choices, source="fleet", client_id=None):
 
 
 def _clear_card(question):
-    from . import waiting
+    from . import needs
 
-    waiting.let_go(question["about"]["task"])
+    needs.let_go(question["about"]["task"])
 
 
 async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False, origin=None):

@@ -10,5 +10,7 @@ PART = Part(
     ),
     modules=(Module("parcels", "...modules.parcels", order=140),),
     tools=TOOLS,
+    hooks={"mail came": "...parcels:on_mail", "mail looked": "...parcels:tick"},
+    offers={"panel": "...modules.parcels"},
     doc="docs/parcels.md",
 )

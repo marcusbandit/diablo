@@ -35,6 +35,9 @@ PART = Part(
     uses=(Uses("meals.photos", "Meal photos", "meals.photo_model", "meals.photo_effort", beside="phone"),),
     used=("meals",),
     settings=SETTINGS,
+    offers={
+        "meals": "...modules.meals", "goals": "...modules.goals", "deficit": "...modules.deficit", "mealsync": "...modules.mealsync",
+    },
     tables=".store:TABLES",
     routes=".routes:router",
     keys=("meals",),

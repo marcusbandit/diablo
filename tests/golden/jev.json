@@ -1,0 +1,89 @@
+{
+ "tier": {
+  "type": "choice",
+  "instructions": "How much brain does Diablo need for this new line",
+  "criteria": {
+   "fast": "chit-chat, thanks, a greeting, one simple light command, or a quick lookup or short question",
+   "voice": "a status check, a reminder, or a lookup with more to it",
+   "standard": "mail or calendar, math, an explanation, an order, a longer question",
+   "chat": "fix, build or change something, or a hard problem; needs real thinking",
+   "deep": "a long multi-step build or in-depth research"
+  }
+ },
+ "action": {
+  "type": "choice",
+  "instructions": "Is the new line one direct change Diablo can do without thinking: a light change, or booting his PC",
+  "criteria": {
+   "lights_on": "switch lights on",
+   "lights_off": "switch lights off",
+   "dim": "make lights darker or dimmer, or less bright",
+   "brighten": "make lights brighter",
+   "color": "give lights a named color",
+   "warmer": "make the light warmer, more yellow or orange white",
+   "cooler": "make the light cooler, colder, bluer white",
+   "again": "do the last light change once more",
+   "undo": "put the lights back how they were before the last change",
+   "boot_pc": "boot, wake, start or turn on his PC or desktop computer, also by its name",
+   "none": "anything else: a question, several different things, or not about lights or booting his PC"
+  }
+ },
+ "target": {
+  "type": "choice",
+  "instructions": "Which lights the new line means, using the recent events for it or that",
+  "criteria": {
+   "all": "all the lights, or the room as a whole",
+   "desk lamp": "the desk lamp",
+   "ceiling light": "the ceiling light, the overhead",
+   "floor lamp": "the floor lamp",
+   "last": "it, that, the one just used: the lamp in the most recent event"
+  }
+ },
+ "amount": {
+  "type": "choice",
+  "instructions": "How big a change the new line asks for",
+  "criteria": {
+   "small": "a bit, a little, slightly",
+   "normal": "no amount given",
+   "large": "a lot, much, way more, a ton"
+  }
+ },
+ "color": {
+  "type": "choice",
+  "instructions": "The color the new line names, if any",
+  "criteria": {
+   "red": "red",
+   "orange": "orange",
+   "yellow": "yellow",
+   "green": "green",
+   "cyan": "cyan",
+   "blue": "blue",
+   "purple": "purple",
+   "pink": "pink",
+   "magenta": "magenta",
+   "white": "white",
+   "none": "no color named"
+  }
+ },
+ "work": {
+  "type": "choice",
+  "instructions": "Is this work to hand to a coding agent in T3 Code, and what kind",
+  "criteria": {
+   "none": "not work for a coding agent: chat, a lookup, the lights, mail, a question Diablo can answer himself",
+   "small_change": "a small fix or tweak to an existing app or project",
+   "app_update": "update, rebuild or release an existing app",
+   "big_work": "a larger feature, a redesign or several steps in an existing project",
+   "new_project": "start a new app or project from scratch",
+   "no_project": "a one-off script, experiment or in-depth research that needs a worker but no project"
+  }
+ },
+ "refers_to": {
+  "type": "choice",
+  "instructions": "Which earlier event the new line is about. Weigh the age: a minute ago is fresh, hours ago only counts when he clearly points back to it",
+  "criteria": {
+   "none": "a fresh line, not about anything on the card",
+   "e1": "about event e1 on the card",
+   "e2": "about event e2 on the card",
+   "earlier": "about something said or done before the card or not on it, like 'that document we talked about earlier': Diablo needs more context"
+  }
+ }
+}

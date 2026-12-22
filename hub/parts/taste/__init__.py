@@ -19,5 +19,6 @@ PART = Part(
         ),
     ),
     used=("tastes",),
+    offers={"taste": "...modules.taste"},
     tables=".store:TABLES",
 )

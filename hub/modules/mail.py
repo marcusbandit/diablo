@@ -3,8 +3,7 @@
 import datetime as dt
 import time
 
-from .. import mailbox, mailtools, owner
-from . import parcels as parcel_panel
+from .. import mailbox, mailtools, owner, parts
 from .common import ActFailed
 
 ID = "mail"
@@ -251,7 +250,8 @@ def panel(section):
     important = mailbox.recent(6, important_only=True, exclude=agents)
     if important:
         blocks.append({"kind": "list", "title": "Important", "icon": "mail", "wide": True, "items": [item(row) for row in important]})
-    blocks.extend(parcel_panel.blocks())
+    parcels = parts.other("parcels", "panel")
+    blocks.extend(parcels.blocks() if parcels else ())
     latest = [row for row in mailbox.recent(14, exclude=agents) if not row["important"]][:8]
     if latest:
         blocks.append({"kind": "list", "title": "Recent", "icon": "inbox", "wide": True, "items": [item(row) for row in latest]})

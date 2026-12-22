@@ -167,7 +167,10 @@ reference, `".file:name"` in the same folder:
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
-  - `desktop name`, `()`: the machine he calls his computer.
+  - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
+  - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.
+  - `touched <tool>`, `(arguments)`, `card <tool>`, `(arguments, result)`, and `drawing <tool>`, `(arguments)`: after a call of
+    that tool, what "it" means in his next line, the card the chat shows, and a drawing for a client that shows them.
   - `new thread line`, `(text)`: what a line that asks for a new work thread says, or None.
   - `title in T3`, `(action)`, `machine up`, `(machine)`, and `card held`, `(task, now)`: what the core asks about work in T3.
   - `restart reasons`, `()`: what a restart of the hub would cut off now.
@@ -175,6 +178,23 @@ reference, `".file:name"` in the same folder:
   - `notes`, `(words, count)`: his notes that hold these words.
   - `out of credits`, `()`: a paid voice or model said its money is gone.
   - `handoff`, `(handoff)`: a line for the brain about work it hands on.
+  - `asked aloud`, `()`, `still to ask`, `(card, now)`, and `only an offer`, `(question)`: what a voice already asked him
+    of what waits on him, whether one is still his to answer, and whether a question is only an offer (hub/needs.py).
+  - `let go`, `(thread_id, now)`, and `thread let go`, `(thread_id, now)`: he let a piece of work rest, for the part that
+    does the work and for the one that asks him about it.
+  - `asking him`, `(now)`, and `reply awaited`, `(now)`: whether something is in front of him that he has yet to answer.
+  - `speaking up`, `()`: how quiet he must have been, and the hours of the night, before the hub says something of its own (hub/deskbox.py).
+  - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/mailbox.py).
+  - `coaching`, `()`, `green words`, `()`, and `practice words`, `()`: whether a lesson is running, the words he has learned, and those he can be asked.
+  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
+  - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
+  - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
+- `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
+  it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
+  it and answers with a `Done`, or with None when the brain should have the line.
+- `offers` name the files other parts may use when this one is there: `offers={"kettle": ".kettle"}`.
+  Another part gets one with `parts.other("kettle", "kettle")`, which is None on a hub without the
+  part, and does with what is left. The core never asks for one; it has the hooks.
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings

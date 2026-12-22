@@ -14,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from .. import desktop, files, settings
+from .. import deskbox, files, settings
 
 ID = "people"
 TITLE = "People"
@@ -107,20 +107,20 @@ def panel(section):
 
 
 def host():
-    return str(settings.get("people.host") or "").strip() or desktop.desktop_host()
+    return str(settings.get("people.host") or "").strip() or deskbox.host_name()
 
 
 def ask(argv, stdin=None, timeout=TIMEOUT_S, run=None):
-    """One diablo-people command on the photo box, as its JSON answer. Raises desktop.Unreachable."""
+    """One diablo-people command on the photo box, as its JSON answer. Raises deskbox.Unreachable."""
     if stdin is not None and run is None:
         import subprocess
 
         def run(full, **kwargs):
             return subprocess.run(full, input=stdin, **kwargs)
-    done = desktop.desktop_run([COMMAND, *[str(a) for a in argv]], timeout, host=host(), run=run)
-    line = desktop.last_json(done.stdout)
+    done = deskbox.run([COMMAND, *[str(a) for a in argv]], timeout, host=host(), run=run)
+    line = deskbox.last_json(done.stdout)
     if not line:
-        raise desktop.Unreachable(f"the people index on {host()} gave no answer: {(done.stderr or '').strip()[-300:]}")
+        raise deskbox.Unreachable(f"the people index on {host()} gave no answer: {(done.stderr or '').strip()[-300:]}")
     return json.loads(line)
 
 
@@ -320,7 +320,7 @@ CALLS = {"people_show": show, "people_list": listing, "people_unnamed": unnamed,
 def call(name, arguments):
     try:
         return CALLS[name](arguments or {})
-    except desktop.Unreachable as error:
+    except deskbox.Unreachable as error:
         return f"The people index is out of reach: {error}. It lives on {host()}; try again once that box is up."
     except (ValueError, OSError) as error:
         return f"The people index failed: {error}"

@@ -39,7 +39,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import owner, personas, proactive, settings, upcoming
+from . import deskbox, owner, parts, personas, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ def window(moment, lights, never):
     end = begin.replace(hour=start.hour, minute=start.minute)
     if end <= begin:
         end += dt.timedelta(days=1)
-    if not begin <= moment < end or proactive.at_night(never, moment):
+    if not begin <= moment < end or deskbox.at_night(never, moment):
         return None
     return begin, end
 
@@ -310,9 +310,8 @@ def nudge_line(which, now, plan, rng=random):
 
 
 def _reminder_rows():
-    from .modules import reminders
-
-    return reminders.upcoming()
+    reminders = parts.other("reminders", "reminders")
+    return reminders.upcoming() if reminders else []
 
 
 def _store(line):

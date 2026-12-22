@@ -25,15 +25,15 @@ from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 48,
-    "a part imports one it does not need": 61,
-    "modules in an import cycle": 71,
-    "files outside their part": 89,
-    "tool names in the core": 54,
-    "setting keys in the core": 24,
+    "core imports a part": 23,
+    "a part imports one it does not need": 0,
+    "modules in an import cycle": 58,
+    "files outside their part": 88,
+    "tool names in the core": 30,
+    "setting keys in the core": 19,
     "tables in the core": 0,
-    "routes in the core": 2,
-    "rooms and panels in the core": 45,
+    "routes in the core": 1,
+    "rooms and panels in the core": 43,
 }
 
 DUMMY = {
@@ -294,9 +294,28 @@ class TestParts(unittest.TestCase):
         for part in parts.PARTS:
             for name in part.hooks:
                 word, _, rest = name.partition(" ")
-                calls = [f'hooks("{name}")', f'ask("{name}"', *([f'hooks(f"{word} '] if rest else [])]
+                calls = [f'hooks("{name}")', f'ask("{name}"', *([f'hooks(f"{word} ', f'ask(f"{word} '] if rest else [])]
                 self.assertTrue(any(call in asked for call in calls), f"{part.id}: nobody asks {name}")
                 self.assertTrue(f"`{name}`" in written or f"`{word} <" in written, f"{part.id}: docs/components.md does not name {name}")
+
+    def test_a_part_asks_only_for_what_another_offers(self):
+        offers = {part.id: part.offers for part in parts.PARTS}
+        asked = set()
+        for name, (path, tree) in sources().items():
+            for call in ast.walk(tree):
+                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "other"
+                        and isinstance(call.func.value, ast.Name) and call.func.value.id in ("parts", "hubparts")):
+                    continue
+                part, offered = (arg.value for arg in call.args)
+                self.assertTrue(owner(name), f"{name} is the core, which asks no part by name")
+                self.assertNotEqual(owner(name), part, f"{name} asks its own part")
+                self.assertIn(offered, offers[part], f"{name} asks {part} for {offered}")
+                asked.add((part, offered))
+        self.assertEqual({(part, name) for part, listed in offers.items() for name in listed}, asked)
+
+    def test_a_part_that_is_not_there_offers_nothing(self):
+        with mock.patch.object(parts, "PARTS", ()):
+            self.assertIsNone(parts.other("meals", "meals"))
 
     def test_a_setting_has_one_owner(self):
         for core, listed in (({"kettle.cups": "1"}, ("kettle",)), ({}, ("kettle", "teapot"))):
@@ -318,7 +337,7 @@ class TestParts(unittest.TestCase):
 
     def test_the_calendar_shows_in_a_process_that_loaded_no_panel(self):
         with tempfile.TemporaryDirectory() as tmp:
-            asked = f"from hub import db, mcp_server; db.init({str(Path(tmp) / 'diablo.db')!r}); print(mcp_server.calendar_show({{}}))"
+            asked = f"from hub import db; from hub.parts.desktop import screentools; db.init({str(Path(tmp) / 'diablo.db')!r}); print(screentools.calendar_show({{}}))"
             done = subprocess.run([sys.executable, "-c", asked], capture_output=True, text=True, cwd=ROOT)
         self.assertIn("calendar is empty", done.stdout, done.stderr)
 

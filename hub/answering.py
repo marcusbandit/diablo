@@ -34,7 +34,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import answerwindow, db, jev, owner, parts, personas, plainyes, questions, sections, settings, waiting
+from . import answerwindow, db, jev, needs, owner, parts, personas, plainyes, questions, sections, settings
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ def by_rule(question, text, spoken=False):
     words = questions._words(text)
     if not words:
         return Verdict("other")
-    if question.get("allow_text") and waiting.is_let_go(text):
+    if question.get("allow_text") and needs.is_let_go(text):
         return Verdict("own")
     normal = " ".join(words)
     if len(words) <= DEFER_WORDS and DEFER_RE.search(normal) and not names_an_option(question, words):
@@ -254,7 +254,7 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
     found = [q for q in found if not q.get("plain") and questions.theirs(q, window)]
     if called and found:
         found.sort(key=lambda q: questions.whose(q) != called)
-        if waiting.is_let_go(text) and questions.whose(found[0]) != called:
+        if needs.is_let_go(text) and questions.whose(found[0]) != called:
             found = []
     if not found:
         return plain, verdict

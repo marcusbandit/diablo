@@ -778,7 +778,7 @@ so a chat pastes it as a video; **Save** asks where to put a copy; **Open** open
 ## Showing things on request
 
 The brain shows things here from any channel with the `show_on_screen` tool
-(`hub/mcp_server.py`): a title, a big figure, lines, or a whole HTML page, small or large. It
+(`hub/parts/desktop/screentools.py`): a title, a big figure, lines, or a whole HTML page, small or large. It
 posts to `POST /v1/screen` (hub token only), which goes out as a `screen` event. `busy.py`, the
 same process that follows the hub's turns, writes a small one into `presence.json` beside the
 ears' own cards and a large one into `panel.json`, which opens the central card on Now. An HTML
@@ -821,7 +821,7 @@ probe, run locally, says the screen is unlocked. `python3 -m pytest tests/test_t
 
 "Where is the export button?", "show me how to export this" and "explain this" get marks drawn
 over the real screen while he talks: a ring round the control, an arrow to it from beside the orb,
-an underline under the sentence that matters. The brain calls `point_on_screen` (hub/mcp_server.py,
+an underline under the sentence that matters. The brain calls `point_on_screen` (hub/parts/desktop/screentools.py,
 hub/pointing.py) once per answer with beats in order, each a short line he then says and the marks
 that go with it.
 
@@ -872,7 +872,7 @@ document window.
 
 "Make a diagram of how the Linux kernel runs a program" is drawn on the real screen piece by piece
 while he talks, the way a teacher draws on a whiteboard, instead of a page in a card. The brain
-calls `draw_diagram` (hub/mcp_server.py) once with a title and 3 to 6 beats, each a line he then
+calls `draw_diagram` (hub/parts/desktop/screentools.py) once with a title and 3 to 6 beats, each a line he then
 says and the nodes (`{id, label, shape}`, box, round or diamond) and edges (`{from, to, label}`)
 that line is about. At most 8 beats, 14 nodes, 20 edges, labels of 28 characters.
 

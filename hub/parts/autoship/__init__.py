@@ -17,6 +17,7 @@ PART = Part(
     ),
     loops=(Loop("autoship", "...autoship:run", where="both"),),
     switch="DIABLO_AUTOSHIP",
+    offers={"autoship": "...autoship"},
     doc="docs/api.md",
     page=(
         Row("autoship.enabled", "himself", "Updates himself"),

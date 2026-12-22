@@ -12,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import charter, lockguard, mcp_server, server, tools
+from hub.parts.desktop import screentools
 from tests.test_hub_api import HEADERS, ApiCase
 from voice import duck, ears_api
 
@@ -40,7 +41,7 @@ class TestTool(unittest.TestCase):
 
     def test_it_posts_keep_up(self):
         reply = mock.Mock(status_code=200)
-        with mock.patch.object(mcp_server, "get_config", return_value={"hub_token": "t"}), \
+        with mock.patch.object(screentools, "get_config", return_value={"hub_token": "t"}), \
                 mock.patch.object(mcp_server.httpx, "post", return_value=reply) as post:
             self.assertIn("stays up", mcp_server.call("keep_sound_up", {}))
             self.assertEqual(post.call_args.kwargs["json"], {"keep_up": True})

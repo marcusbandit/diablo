@@ -205,7 +205,7 @@ class TestAssemble(Case):
     def test_minimal_turns_get_only_the_state(self):
         self.turn("lights off", "Off, sir.", self.lights, ago=30)
         result = threads.Pick(relevant=[self.lights], attach=[self.lights], minimal=True, source="jev")
-        text = threads.assemble(result, said="lights on", lamps_line="Room now: desk lamp off.")
+        text = threads.assemble(result, said="lights on", room="Room now: desk lamp off.")
         self.assertIn("Room now", text)
         self.assertNotIn("Off, sir", text)
 

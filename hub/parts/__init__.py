@@ -89,6 +89,13 @@ def ask(name, *args):
     return next((said for said in (hook(*args) for hook in hooks(name)) if said), None)
 
 
+def other(part_id, name):
+    """What another part offers the parts beside it under that name (Part.offers), or None on a hub without that part.
+    It is for a part that says or does more with the other one there. One that cannot do without it names it in `needs`."""
+    part = next((part for part in PARTS if part.id == part_id), None)
+    return part and part.load(part.offers[name])
+
+
 def check():
     """Follows every reference, so a part that cannot load stops hub.server from importing, which is
     what autoship tries before it ships."""

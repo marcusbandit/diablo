@@ -182,14 +182,14 @@ def launch(project, call=None):
 
 def bring_forward(link, host=None, run=None):
     """(ok, why): opens the thread in T3 Code on the desk and focuses it, through voice/window.py."""
-    from . import desktop
+    from . import deskbox
 
     if not link:
         return False, "T3 gave no link to open"
     try:
-        done = (run or desktop.desktop_run)([".venv-voice/bin/python", "-m", "voice.window", "thread", link],
+        done = (run or deskbox.run)([".venv-voice/bin/python", "-m", "voice.window", "thread", link],
                                             timeout=30, **({"host": host} if host else {}))
-    except desktop.Unreachable as error:
+    except deskbox.Unreachable as error:
         return False, str(error)
     said = (done.stdout or done.stderr or "").strip().splitlines()
     return done.returncode == 0, (said[-1] if said else "")[:200]

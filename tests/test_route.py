@@ -182,13 +182,13 @@ def test_direct_light_action_needs_jev_sure_and_the_tree_agreeing():
 def test_short_line_after_a_light_change_can_go_direct():
     answer = jev("fast", action="dim", target="last")
     assert route.route("a bit more", jev=answer).direct is None
-    assert route.route("a bit more", jev=answer, recent_light=True).direct["action"] == "dim"
+    assert route.route("a bit more", jev=answer, event={"device": "all"}).direct["action"] == "dim"
 
 
 def test_it_and_again_need_a_recent_light_change():
     assert route.route("dim it", jev=jev("fast", action="dim", target="last")).direct is None
     assert route.route("again", jev=jev("fast", action="again")).direct is None
-    assert route.route("again", jev=jev("fast", action="again"), recent_light=True).direct["action"] == "again"
+    assert route.route("again", jev=jev("fast", action="again"), event={"device": "all"}).direct["action"] == "again"
 
 
 def test_color_needs_a_named_color():

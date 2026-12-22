@@ -395,9 +395,9 @@ class TestLoop(Case):
 
 class TestTool(unittest.TestCase):
     def setUp(self):
-        from hub import mcp_server
+        from hub.parts.desktop import desktools
 
-        self.mcp = mcp_server
+        self.mcp = desktools
 
     def call(self, arguments, answer):
         calls = []
@@ -406,9 +406,9 @@ class TestTool(unittest.TestCase):
             calls.append(argv)
             return SimpleNamespace(returncode=0, stdout=json.dumps(answer), stderr="")
 
-        with mock.patch("hub.desktop.desktop_host", return_value="desk"), \
-                mock.patch("hub.desktop.desktop_repo", return_value="Projects/diablo"), \
-                mock.patch("hub.desktop.socket.gethostname", return_value="pi"):
+        with mock.patch("hub.deskbox.host_name", return_value="desk"), \
+                mock.patch("hub.deskbox.repo_path", return_value="Projects/diablo"), \
+                mock.patch("hub.deskbox.socket.gethostname", return_value="pi"):
             return self.mcp.review_wake_clips(arguments, run=run), calls
 
     def test_both_brains_have_it_and_the_charter_says_when(self):

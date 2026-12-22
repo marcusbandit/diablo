@@ -185,7 +185,7 @@ class TestBrainQuickPaths(unittest.TestCase):
                 stack.enter_context(mock.patch.object(target, name, **kwargs))
             ask_jev = stack.enter_context(mock.patch.object(brains, "jev_answer", return_value=jev))
             direct = stack.enter_context(mock.patch.object(
-                brains, "run_direct", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
+                brains, "run_quick", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
             turn = asyncio.run(brains._ask("x", text, origin="voice", desktop=DESKTOP, answers=answers, needs=needs))
         return turn, ask_jev, direct
 

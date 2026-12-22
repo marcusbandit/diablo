@@ -39,7 +39,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, owner, pulls, settings, t3link, tasks
+from . import db, owner, parts, pulls, settings, t3link, tasks
 from .parts.t3 import cards, store
 
 logger = logging.getLogger(__name__)
@@ -706,6 +706,16 @@ def holds(thread_id):
     """Whether the thread's card rightly waits on the owner with a question of the hub's."""
     watch = store.get_watch(thread_id)
     return bool(watch and watch["state"] == "held" and enabled())
+
+
+def let_go(thread_id, now=None):
+    """Whether the hub held this thread for him and now leaves it be."""
+    if not holds(thread_id):
+        return False
+    for quiet in parts.hooks("thread let go"):
+        quiet(thread_id, now)
+    answer(thread_id, WORDS["opt_let_go"], now)
+    return True
 
 
 def answered(text):

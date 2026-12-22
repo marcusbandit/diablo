@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import cardwords, owner, settings
+from .. import cardwords, owner, parts, settings
 from . import exercises
 
 ID = "workout"
@@ -918,8 +918,6 @@ def slot_text(slot):
 
 
 def plan(arguments, now=None):
-    from . import reminders
-
     days = arguments.get("days") or 7
     per_day = arguments.get("per_day") or None
     if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 14:
@@ -933,6 +931,9 @@ def plan(arguments, now=None):
     if not arguments.get("schedule"):
         return (f"proposed {plural(len(slots), 'session')} over {plural(days, 'day')}:\n" + "\n".join(lines) +
                 "\nnothing is set yet; call again with schedule true once he agrees")
+    reminders = parts.other("reminders", "reminders")
+    if reminders is None:
+        return "not planned: this hub has no reminders to put the sessions in"
     pending_plan = [row for row in reminders.upcoming() or [] if str(row.get("text") or "").startswith(PLAN_TASK)
                     and float(row.get("next_due") or 0) > (time.time() if now is None else now) + 600]
     if pending_plan:
@@ -1312,14 +1313,14 @@ def stats_text(data, waiting, lines=(), now=None):
 
 def card_run(argv, run=None):
     """pushup's card command on the desk box, as its JSON answer; unreachable when the box is not."""
-    from ..desktop import Unreachable, desktop_run, last_json
+    from .. import deskbox
 
     try:
-        done = desktop_run(["pushup/pushup", "card", *argv, "--json"], CARD_TIMEOUT_S, connect=CARD_CONNECT_S, run=run)
-    except Unreachable:
+        done = deskbox.run(["pushup/pushup", "card", *argv, "--json"], CARD_TIMEOUT_S, connect=CARD_CONNECT_S, run=run)
+    except deskbox.Unreachable:
         return {"said": "unreachable"}
     try:
-        found = json.loads(last_json(done.stdout) or "{}")
+        found = json.loads(deskbox.last_json(done.stdout) or "{}")
     except ValueError:
         found = {}
     return found if isinstance(found, dict) and found else {"said": "unreachable"}

@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, lockguard, modules, tools
+from hub import db, images, lockguard, modules, tools
 from hub.modules import food, pizza
 
 try:
@@ -127,7 +127,7 @@ def stand_in(labels, width, height, plate=True, fork=True, pepperoni=0):
 class SyntheticPhotoTest(unittest.TestCase):
     def run_scene(self, scene, **kinds):
         labels, image = scene.render()
-        self.assertEqual(pizza.image_size(image), (scene.width, scene.height))
+        self.assertEqual(images.image_size(image), (scene.width, scene.height))
         found = stand_in(labels, scene.width, scene.height, **kinds)
         return pizza.estimate("Pizza", image=image, vision=lambda data, context: found)
 
@@ -308,12 +308,12 @@ class TextTest(unittest.TestCase):
         self.assertIn("timeout", result["reason"])
 
     def test_image_sizes_come_from_the_header(self):
-        self.assertEqual(pizza.image_size(png_header(640, 480)), (640, 480))
+        self.assertEqual(images.image_size(png_header(640, 480)), (640, 480))
         jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xc0\x00\x11\x08\x01\xe0\x02\x80\x03"
-        self.assertEqual(pizza.image_size(jpeg + b"\x00" * 20), (640, 480))
+        self.assertEqual(images.image_size(jpeg + b"\x00" * 20), (640, 480))
         webp = b"RIFF\x00\x00\x00\x00WEBPVP8X" + b"\x00" * 8 + (639).to_bytes(3, "little") + (479).to_bytes(3, "little")
-        self.assertEqual(pizza.image_size(webp), (640, 480))
-        self.assertIsNone(pizza.image_size(b"not a picture"))
+        self.assertEqual(images.image_size(webp), (640, 480))
+        self.assertIsNone(images.image_size(b"not a picture"))
 
     def test_the_model_answer_is_read_from_around_its_json(self):
         self.assertEqual(pizza._parse('Here: {"pizza": null}\n')["pizza"], None)

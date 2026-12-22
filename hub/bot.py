@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, files, personas, places, questions, settings, stt, t3link, tts, watchlist, llm
+from . import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
 from . import answering as answerjudge
 from . import origin as origins
 from . import parts as hub_parts
@@ -513,7 +513,10 @@ async def _on_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 def status_text():
     watches = watchlist.running()
-    lines = [brains.describe(), "", "T3 links:", t3link.status()]
+    t3link = hubparts.other("t3", "t3link")
+    lines = [brains.describe()]
+    if t3link:
+        lines += ["", "T3 links:", t3link.status()]
     if watches:
         lines += ["", "Watching:"] + [f"- {w['title'] or w['thread_id']} on {w['env']} ({w['state']})" for w in watches]
     return "\n".join(lines)
@@ -588,6 +591,10 @@ async def _on_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def _on_t3(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
+        return
+    t3link = hubparts.other("t3", "t3link")
+    if t3link is None:
+        await update.effective_message.reply_text("T3 Code is not part of this hub.")
         return
     args = [a.lower() for a in (context.args or [])]
     if args and args[0] == "refresh":
@@ -770,10 +777,9 @@ async def _on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(parts) != 3 or parts[0] != "mail" or not parts[2].isdigit():
         await query.answer()
         return
-    from . import mailbox
-
+    mailbox = hubparts.other("mail", "mailbox")
     try:
-        said = await mailbox.decide(int(parts[2]), parts[1])
+        said = await mailbox.decide(int(parts[2]), parts[1]) if mailbox else "Mail is not part of this hub."
     except Exception:
         logger.exception("mail button failed")
         said = "That did not work. Try it from the app."

@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, diagram, events, mcp_server, onscreen, settings, textplace
+from hub import db, diagram, events, onscreen, settings, textplace, tools
+from hub.parts.desktop import screentools
 from tests.test_hub_api import HEADERS, ApiCase
 
 SCREEN = {"x": 0, "y": 0, "w": 1920, "h": 1080}
@@ -363,15 +364,15 @@ class Tool(unittest.TestCase):
             text = {"mode": "panel", "corner": "top-right"}
             return None, text if method == "POST" else {"text": text, "items": []}
 
-        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
-            moved = mcp_server.on_screen({"action": "text", "mode": "panel", "corner": "top-right"})
-            asked = mcp_server.on_screen({"action": "text"})
-            listed = mcp_server.on_screen({"action": "list"})
+        with mock.patch.object(screentools, "screen_call", side_effect=call):
+            moved = screentools.on_screen({"action": "text", "mode": "panel", "corner": "top-right"})
+            asked = screentools.on_screen({"action": "text"})
+            listed = screentools.on_screen({"action": "list"})
         self.assertEqual(calls[0], ("/v1/screen/text", {"mode": "panel", "corner": "top-right"}, "POST"))
         self.assertEqual(calls[1], ("/v1/screen/items", None, "GET"))
         self.assertEqual((moved, asked), ("your text is in the panel at top-right",) * 2)
         self.assertIn("in the panel at top-right", listed)
-        self.assertEqual(mcp_server.text_line({"mode": "beside"}), "your text is beside your orb")
+        self.assertEqual(screentools.text_line({"mode": "beside"}), "your text is beside your orb")
 
     def test_place_docks_him_and_says_where(self):
         calls = []
@@ -380,8 +381,8 @@ class Tool(unittest.TestCase):
             calls.append((path, body, method))
             return None, {"mode": "dock", "anchor": "top-right", "x": 1, "y": 0}
 
-        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
-            text = mcp_server.on_screen({"action": "place", "anchor": "top-right"})
+        with mock.patch.object(screentools, "screen_call", side_effect=call):
+            text = screentools.on_screen({"action": "place", "anchor": "top-right"})
         self.assertEqual(calls, [("/v1/screen/dock", {"anchor": "top-right"}, "POST")])
         self.assertEqual(text, "your orb is docked at top-right")
 
@@ -392,28 +393,28 @@ class Tool(unittest.TestCase):
             calls.append((path, method))
             return None, {"dock": {"mode": "follow", "x": 0, "y": 1}}
 
-        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
-            self.assertEqual(mcp_server.on_screen({"action": "place"}), "your orb follows his cursor")
+        with mock.patch.object(screentools, "screen_call", side_effect=call):
+            self.assertEqual(screentools.on_screen({"action": "place"}), "your orb follows his cursor")
         self.assertEqual(calls, [("/v1/screen/items", "GET")])
 
     def test_place_passes_the_hubs_refusal_on(self):
-        with mock.patch.object(mcp_server, "screen_call", return_value=("anchor is one of top-left", {})):
-            self.assertEqual(mcp_server.on_screen({"action": "place", "mode": "dock", "anchor": "x"}), "anchor is one of top-left")
+        with mock.patch.object(screentools, "screen_call", return_value=("anchor is one of top-left", {})):
+            self.assertEqual(screentools.on_screen({"action": "place", "mode": "dock", "anchor": "x"}), "anchor is one of top-left")
 
     def test_a_dragged_dock_is_named_as_such(self):
         reply = {"indicator": False, "dock": {"mode": "dock", "anchor": "", "x": 0.3, "y": 0.6}, "items": []}
-        with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
-            self.assertIn("docked where he dragged it", mcp_server.on_screen({"action": "list"}))
+        with mock.patch.object(screentools, "screen_call", return_value=(None, reply)):
+            self.assertIn("docked where he dragged it", screentools.on_screen({"action": "list"}))
 
     def test_the_tool_tells_both_assistants_it_exists(self):
-        self.assertIn("place", mcp_server.ON_SCREEN_TOOL["inputSchema"]["properties"]["action"]["enum"])
-        self.assertIn("dock", mcp_server.ON_SCREEN_TOOL["description"])
-        self.assertEqual(set(mcp_server.ON_SCREEN_TOOL["inputSchema"]["properties"]["anchor"]["enum"]), set(onscreen.ANCHORS))
+        self.assertIn("place", tools.spec("on_screen")["inputSchema"]["properties"]["action"]["enum"])
+        self.assertIn("dock", tools.spec("on_screen")["description"])
+        self.assertEqual(set(tools.spec("on_screen")["inputSchema"]["properties"]["anchor"]["enum"]), set(onscreen.ANCHORS))
 
     def test_list_reads_the_store(self):
         reply = {"indicator": True, "items": [{"id": 4, "kind": "diagram", "title": "Kernel", "visible": True, "left_s": 30, "editable": True}]}
-        with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
-            text = mcp_server.on_screen({"action": "list"})
+        with mock.patch.object(screentools, "screen_call", return_value=(None, reply)):
+            text = screentools.on_screen({"action": "list"})
         self.assertIn('#4 diagram "Kernel", up, 30 s left', text)
         self.assertIn("labels on", text)
 
@@ -426,8 +427,8 @@ class Tool(unittest.TestCase):
                 return None, {"id": 4, "kind": "diagram"}
             return None, {"id": 4, "kind": "diagram", "title": "Kernel", "visible": True, "editable": True}
 
-        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
-            text = mcp_server.on_screen({"action": "edit", "id": 4, "source": drawing()}, screen=SCREEN)
+        with mock.patch.object(screentools, "screen_call", side_effect=call):
+            text = screentools.on_screen({"action": "edit", "id": 4, "source": drawing()}, screen=SCREEN)
         self.assertIn("changed and drawn again", text)
         posted = calls[-1][1]
         self.assertEqual(posted["action"], "edit")
@@ -435,11 +436,11 @@ class Tool(unittest.TestCase):
         self.assertEqual(posted["source"]["title"], "Kernel")
 
     def test_get_show_and_hide_need_a_number(self):
-        self.assertIn("needs the item's number", mcp_server.on_screen({"action": "hide"}))
+        self.assertIn("needs the item's number", screentools.on_screen({"action": "hide"}))
 
     def test_draw_diagram_says_its_number(self):
-        with mock.patch.object(mcp_server, "screen_call", return_value=(None, {"item": 7})) as call:
-            text = mcp_server.draw_diagram(drawing(), screen=SCREEN)
+        with mock.patch.object(screentools, "screen_call", return_value=(None, {"item": 7})) as call:
+            text = screentools.draw_diagram(drawing(), screen=SCREEN)
         self.assertIn("#7 on screen", text)
         first, second = call.call_args_list[0].args[1], call.call_args_list[1].args[1]
         self.assertEqual(first["item"]["source"]["title"], "Kernel")

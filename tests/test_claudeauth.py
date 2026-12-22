@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, claudeauth, db, mailbox
+from hub import brains, claudeauth, db, mailbox, think
 
 SPENT = ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` "
          "to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs")
@@ -193,7 +193,7 @@ class TestMail(Case):
         with mock.patch.object(mailbox, "query", return_value=[{"id": 1, "error": "x", "attempts": 2}]), \
                 mock.patch.object(mailbox, "write", side_effect=write), \
                 mock.patch.object(mailbox, "notify", new=notify), \
-                mock.patch.object(mailbox, "handle_mail", side_effect=mailbox.SignInNeeded(SPENT)):
+                mock.patch.object(mailbox, "handle_mail", side_effect=think.SignInNeeded(SPENT)):
             asyncio.run(mailbox.handle_one("acct", "a@example.com", 7, {"from": {"addr": "b@example.com"}, "subject": "s"}))
         self.assertEqual(stored["attempts"], 2)
         notify.assert_not_called()

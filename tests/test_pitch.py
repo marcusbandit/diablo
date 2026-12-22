@@ -1,4 +1,4 @@
-"""The pitch accent steps of a practice line (hub/pitch.py): its morae, where the voice is high, and no
+"""The pitch accent steps of a practice line (hub/parts/practice/pitch.py): its morae, where the voice is high, and no
 steps at all when the accent is not certain."""
 
 import json
@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, pitch, practice_words
+from hub import db, practice_words
+from hub.parts.practice import pitch
 
 try:
     import pyopenjtalk

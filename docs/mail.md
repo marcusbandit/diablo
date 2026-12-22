@@ -170,7 +170,7 @@ out within seconds.
 
 All of his mail goes through Himalaya on the box that runs the hub, for both voices (#664). The claude.ai
 Gmail connector reaches only one of his accounts, so the hub's sessions leave it out
-(`footprint.CONNECTORS_LEFT_OUT`), and a PreToolUse hook (`mailtools.hook_entry`) refuses every
+(`footprint.CONNECTORS_LEFT_OUT`), and a PreToolUse hook (`lockguard.gmail_entry`) refuses every
 `mcp__claude_ai_Gmail__` tool that still shows up and names the tools below, so he carries on with them in the
 same turn. His claude.ai account keeps the connector; Calendar, Drive and Docs are untouched.
 

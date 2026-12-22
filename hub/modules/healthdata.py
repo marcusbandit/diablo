@@ -4,6 +4,7 @@ The phone posts records to POST /v1/health/records; the contract, every kind and
 docs/health.md. A day runs from 04:00 on the phone, the same as the meal log and the activity report.
 """
 
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -12,8 +13,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from .. import settings
-from . import meals, mealsync
+from .. import clock, parts, settings
 from ..parts.health import store
 
 log = logging.getLogger(__name__)
@@ -284,12 +284,21 @@ def ingest(body, now=None):
     ids = [d for d in deleted if isinstance(d, str) and 0 < len(d) <= MAX_ID]
     back = {r["id"] for r in kept}
     ids = [d for d in ids if d not in back]
-    with mealsync.turn:
+    mealsync = parts.other("meals", "mealsync")
+    with mealsync.turn if mealsync else contextlib.nullcontext():
         stored, removed = store.put_health_records(kept, ids, received=now, keep_days=keep_days())
-        mealsync.follow(kept, ids, now)
+        if mealsync:
+            mealsync.follow(kept, ids, now)
     if kinds is not None:
         remember_kinds(kinds, now)
     return {"ok": True, "stored": stored, "deleted": removed, "skipped": skipped}
+
+
+async def meals_loop():
+    """Keeps the meal log and Health Connect the same, on a hub that has both."""
+    mealsync = parts.other("meals", "mealsync")
+    if mealsync:
+        await mealsync.run()
 
 
 def _zone(name):
@@ -565,7 +574,7 @@ def _query(args, now):
     if not rows:
         return nothing_text(kinds, title, window, counts, now, zone)
     received = max((_number(r.get("received")) or 0) for r in rows)
-    head = f"{title.capitalize()}, {window['label']}, synced {meals.since_text(now - received)} ago."
+    head = f"{title.capitalize()}, {window['label']}, synced {clock.since_text(now - received)} ago."
     if style == "session":
         body = session_text(kinds[0], rows, window, now, zone, detail)
     elif style == "sum":
@@ -587,7 +596,7 @@ def list_text(counts, shared, shared_at, now, zone, detail):
     if not counts:
         return NO_RECORDS
     received = max((_number(c.get("received")) or 0) for c in counts.values())
-    lines = [f"Health records from his phone, synced {meals.since_text(now - received)} ago, newest first:"]
+    lines = [f"Health records from his phone, synced {clock.since_text(now - received)} ago, newest first:"]
     order = sorted((k for k in counts if k in KINDS), key=lambda k: -(_number(counts[k].get("newest")) or 0))
     for kind in order:
         newest = _number(counts[kind].get("newest"))
@@ -598,7 +607,7 @@ def list_text(counts, shared, shared_at, now, zone, detail):
         count = counts[kind].get("count", 0)
         lines.append(f"- {name_of(kind)}: {count} record{'s' * (count != 1)}{when}")
     if shared is not None:
-        age = f" (as of {meals.since_text(now - shared_at)} ago)" if shared_at else ""
+        age = f" (as of {clock.since_text(now - shared_at)} ago)" if shared_at else ""
         lines.append(f"His phone shares {len(shared)} of the {len(KINDS)} kinds with Diablo{age}.")
         if detail:
             missing = [name_of(k) for k in KINDS if k not in shared]

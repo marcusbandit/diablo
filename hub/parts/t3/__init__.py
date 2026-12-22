@@ -25,8 +25,11 @@ PART = Part(
         "machine up": ".asked:up",
         "title in T3": ".asked:title",
         "card held": ".cards:held",
+        "tool guards": "...fullsend:hook_entry",
+        "let go": "...t3settle:let_go",
         "new thread line": "...newthread:command",
     },
+    offers={"t3link": "...t3link", "t3settle": "...t3settle"},
     tables=".store:TABLES",
     loops=(Loop("T3 links", "...watch:keep_links"), Loop("T3 watches", "...watch:run"), Loop("T3 threads", "...t3threads:run")),
     rooms=(

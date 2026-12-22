@@ -245,6 +245,7 @@ class Part:
     order: int = 1000
     settings: dict = field(default_factory=dict)
     hooks: dict = field(default_factory=dict)
+    offers: dict = field(default_factory=dict)
     tables: str = ""
     upgrade: str = ""
     routes: str = ""
@@ -253,13 +254,14 @@ class Part:
     always_open: tuple = ()
     charter: str = ""
     uses: tuple = ()
+    quick: str = ""
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)),
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(loop.run for loop in self.loops), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
                                  *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
 
     def answers(self, name):

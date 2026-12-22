@@ -161,7 +161,7 @@ def draw(question, screen_of=None, publish=None):
 
     publish = publish or events.publish
     if screen_of is None:
-        from .mcp_server import desktop_screen as screen_of
+        from .parts.desktop.monitor import desktop_screen as screen_of
     try:
         screen = screen_of()
     except Exception:
