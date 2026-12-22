@@ -25,6 +25,7 @@ PART = Part(
         "machine up": ".asked:up",
         "title in T3": ".asked:title",
         "card held": ".cards:held",
+        "tool guards": "...fullsend:hook_entry",
         "let go": "...t3settle:let_go",
         "new thread line": "...newthread:command",
     },

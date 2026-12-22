@@ -213,7 +213,7 @@ class TestIntro(unittest.TestCase):
         self.assertEqual(japanese.note("order Japanese food", Store().get, Store().put, Dice(0.99), NOW, green=GREEN), "")
 
     def test_a_broken_level_never_breaks_the_intro(self):
-        with mock.patch.object(intro.coach, "green_words", side_effect=RuntimeError("x")):
+        with mock.patch.object(coach, "green_words", side_effect=RuntimeError("x")):
             self.assertEqual(intro.greened("Sure, adding it now.", "add it", Dice(0.0)), "Sure, adding it now.")
 
 

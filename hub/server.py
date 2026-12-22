@@ -23,7 +23,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, needs, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, needs, newthread, personas, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1929,19 +1929,6 @@ def usage_check(service: str, _: None = Depends(require_token)):
     except KeyError:
         raise HTTPException(status_code=404, detail="no such service")
     return {"ok": True}
-
-
-class ResolveIn(BaseModel):
-    kind: str = "exercise"
-    text: str
-
-
-@app.post("/v1/resolve")
-async def resolve_words(body: ResolveIn, _: None = Depends(require_token)):
-    try:
-        return await plainwords.resolve(body.kind.strip(), body.text)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.post("/v1/act")

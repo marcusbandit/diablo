@@ -679,10 +679,16 @@ def another(text, accepted):
     return len(heard) > TINY_SOUND and heard in _words_by_sound() and heard not in map(sound, accepted or ())
 
 
+def _practised():
+    """The words he can be asked in practice, as {reading, accept}."""
+    from . import parts
+
+    return [item for words in parts.hooks("practice words") for item in words()]
+
+
 @lru_cache(maxsize=1)
 def _words_by_sound():
-    from . import practice_aids, practice_words
-    return frozenset(sound(word) for word in (*practice_aids.AIDS, *(item["reading"] for item in practice_words.BANK), *COUNTED))
+    return frozenset(sound(word) for word in (*(item["reading"] for item in _practised()), *COUNTED))
 
 
 def _its_number(text, accepted):
@@ -796,15 +802,13 @@ def aside(verdict, text, item):
 @lru_cache(maxsize=1)
 def _common():
     """English words he is likely to mean as English, also when they sound like a piece of Japanese."""
-    from . import practice_words
-    return frozenset(word for item in practice_words.BANK for answer in item["accept"] for word in plain(answer, fold=False).split())
+    return frozenset(word for item in _practised() for answer in item["accept"] for word in plain(answer, fold=False).split())
 
 
 @lru_cache(maxsize=1)
 def _meanings():
     """Every answer to a practice word, as stripped() leaves it."""
-    from . import practice_words
-    return frozenset(stripped(answer) for item in practice_words.BANK for answer in item["accept"])
+    return frozenset(stripped(answer) for item in _practised() for answer in item["accept"])
 
 
 def _one_word_off(text, left, line):

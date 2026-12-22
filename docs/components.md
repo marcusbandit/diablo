@@ -176,6 +176,9 @@ reference, `".file:name"` in the same folder:
   - `asking him`, `(now)`, and `reply awaited`, `(now)`: whether something is in front of him that he has yet to answer.
   - `speaking up`, `()`: how quiet he must have been, and the hours of the night, before the hub says something of its own (hub/deskbox.py).
   - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/mailbox.py).
+  - `coaching`, `()`, `green words`, `()`, and `practice words`, `()`: whether a lesson is running, the words he has learned, and those he can be asked.
+  - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
+  - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
 - `offers` name the files other parts may use when this one is there: `offers={"kettle": ".kettle"}`.
   Another part gets one with `parts.other("kettle", "kettle")`, which is None on a hub without the

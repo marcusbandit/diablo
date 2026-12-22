@@ -49,6 +49,7 @@ PART = Part(
     hooks={
         "action mail": ".asked:decide",
         "restart reasons": ".asked:restart_reasons",
+        "instead of Gmail": "...mailtools:instead_of_gmail",
         "mail fields": "...mailtools:card_fields",
     },
     offers={"mailbox": "...mailbox", "mailnews": "...mailnews"},

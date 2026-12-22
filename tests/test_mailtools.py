@@ -361,13 +361,13 @@ class TestTheConnector(unittest.TestCase):
                 self.assertEqual([done.returncode for done in self.hooks(persona, tool) if done.returncode], [], tool)
 
     def test_the_tools_it_names_exist_and_are_in_the_mail_pack(self):
-        names = set(re.findall(r"mcp__diablo__\w+", mailtools.POINTER))
+        names = set(re.findall(r"mcp__diablo__\w+", mailtools.INSTEAD))
         self.assertEqual(len(names), 3)
         self.assertLessEqual(names, {f"mcp__diablo__{tool['name']}" for tool in mcp_server.tools()})
         pack = packs.render("mail", {})
         for name in names:
             self.assertIn(name, pack)
-        self.assertNotIn(mailtools.CONNECTOR, pack)
+        self.assertNotIn(lockguard.GMAIL, pack)
 
 
 if __name__ == "__main__":

@@ -25,9 +25,9 @@ from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 42,
+    "core imports a part": 34,
     "a part imports one it does not need": 0,
-    "modules in an import cycle": 65,
+    "modules in an import cycle": 59,
     "files outside their part": 89,
     "tool names in the core": 54,
     "setting keys in the core": 23,
