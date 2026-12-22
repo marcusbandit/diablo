@@ -214,6 +214,22 @@ def test_he_presses_keys():
     assert held.line.pressed == ["2"] and ("note", "Pressed 2") in held.lines
 
 
+def test_asked_to_hold_on_he_waits_in_silence():
+    async def person(line):
+        import asyncio
+
+        await line.until("Example.")
+        await line.say("Et øjeblik, jeg stiller dig om.")
+        await asyncio.sleep(60)
+        assert line.hears().endswith("Example.")
+        await line.say("Det er Bo.")
+        await line.answered()
+        await line.hang_up("they")
+
+    held = talk(person, lambda said: "Hej Bo." if "Bo" in said else "[wait]")
+    assert held.lines[-1] == ("he", "Hej Bo.") and len(held.mind.asked) == 2
+
+
 def test_what_the_owner_types_is_said_word_for_word():
     async def person(line):
         await line.until("Example.")

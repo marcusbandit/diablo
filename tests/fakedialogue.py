@@ -25,8 +25,11 @@ class Jumping(selectors.DefaultSelector):
     def __init__(self):
         super().__init__()
         self.now = 0.0
+        self.working = 0
 
     def select(self, timeout=None):
+        if self.working:
+            return super().select(timeout if timeout is None else min(timeout, 0.001))
         if timeout:
             self.now += timeout
         return super().select(0 if timeout is not None else 1)
@@ -39,6 +42,16 @@ class Clock(asyncio.SelectorEventLoop):
 
     def time(self):
         return self.jumping.now
+
+    def run_in_executor(self, *work):
+        """Time stands still while a thread works."""
+        self.jumping.working += 1
+        done = super().run_in_executor(*work)
+        done.add_done_callback(self.rested)
+        return done
+
+    def rested(self, _):
+        self.jumping.working -= 1
 
 
 def run(work):

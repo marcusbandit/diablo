@@ -35,7 +35,7 @@ GO_ON_S = 0.12
 LIVE_S = 1.2
 HOLD_S, COMING_S = 1.25, 0.15
 GREET_S, GREETED_S, GREETING_MOST_S = 2.0, 0.5, 25
-STILL_S, NAME_S = 9.0, 3.0
+STILL_S, WAIT_S, NAME_S = 9.0, 120.0, 3.0
 LAST_S = 14
 WAITING_MOST = 200
 AGREES = re.compile(r"^\W*((ja|jo|nej|ok|okay|mm+|mhm|nemlig|præcis|fint|godt|super|yes|yeah|right|sure|no|uh|øh)\W*)+$", re.I)
@@ -115,7 +115,8 @@ class Talk:
         self.waits = []
         self.called_until = 0.0
         self.silences = 0
-        self.closing = False
+        self.closing = self.waiting = False
+        self.characters = 0
         self.now = {}
         self.jobs = set()
 
@@ -126,6 +127,7 @@ class Talk:
         """Starts what takes seconds to start, before the line is open: the mind, the ears, and the sound of what he always says."""
         self.ears.warm()
         firm = [self.brief.opening, self.said["machine"], self.said["no_notes"], self.said["lost"], self.said["limit"], *self.said["wait"]]
+        self.characters += sum(map(len, firm))
         await asyncio.gather(self.mind.open(), self.voice.ready([each for each in firm if each]))
 
     async def run(self, line):
@@ -141,6 +143,8 @@ class Talk:
             await self.line.hang_up("lost")
         finally:
             live.pop(self.id, None)
+            if not self.line.ended:
+                await self.line.hang_up("lost")
             await self.end()
         return self.line.ended or "lost"
 
@@ -194,7 +198,7 @@ class Talk:
             return self.say_his(self.to_say.pop(0))
         if self.ears.clip and not talking:
             self.pause(now)
-        elif not self.ears.clip and not self.brief.named and not self.busy() and now - self.quiet_since > STILL_S:
+        elif not self.ears.clip and not self.brief.named and not self.busy() and now - self.quiet_since > (WAIT_S if self.waiting else STILL_S):
             self.nobody(now)
         elif talking and seconds(self.ears.clip) - self.lived > LIVE_S and self.looking is None:
             self.look(False)
@@ -286,6 +290,7 @@ class Talk:
             return self.fresh()
         self.they(text, now)
         self.fresh()
+        self.waiting = False
         if checking.wants_no_notes(text):
             return self.unkept()
         if not wanted:
@@ -372,6 +377,9 @@ class Talk:
                         speech.leave = "he"
                     elif what == "no notes":
                         return self.unkept()
+                    elif what == "wait":
+                        self.waiting = True
+                        holding.cancel()
                     else:
                         await self.press(what.removeprefix("press "))
             await utterance.end()
@@ -531,6 +539,8 @@ class Talk:
 
     def keep(self, who, text, name=""):
         """Keeps a line and shows it on his screens."""
+        if who in (HE, OWNER):
+            self.characters += len(text)
         if self.keeps:
             store.add(self.id, who, text, name)
         self.now = {}

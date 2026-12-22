@@ -1,8 +1,8 @@
-"""Cuts an answer into what can be said at once while the rest is still being written, and takes out what is an act and no words: [hang up], [no notes] and [press 1]."""
+"""Cuts an answer into what can be said at once while the rest is still being written, and takes out what is an act and no words: [hang up], [no notes], [wait] and [press 1]."""
 
 import re
 
-ACT = re.compile(r"\[\s*(hang up|no notes|press ([0-9*#]{1,24}))\s*\]", re.I)
+ACT = re.compile(r"\[\s*(hang up|no notes|wait|press ([0-9*#]{1,24}))\s*\]", re.I)
 OPEN = re.compile(r"\[[^\]]*$")
 SHORT = {"kl", "nr", "ca", "dr", "hr", "fr", "st", "mr", "mrs", "ms", "tlf", "f.eks", "bl.a", "evt", "inkl", "ekskl", "dvs", "osv", "maks", "min", "no", "vs", "e.g", "i.e"}
 CLAUSE_CHARS = 10
