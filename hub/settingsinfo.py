@@ -7,7 +7,7 @@ its default. GET /v1/settings-info, docs/api.md.
 
 import re
 
-from . import brainlist, components, events, session, settings, sttbackends, voices
+from . import brainlist, components, events, sandbox, session, settings, sttbackends, voices
 from .part import CHOICE, NUMBER, SWITCH, TEXT, TIMES, Row
 
 ON = ("1", "on", "true", "yes")
@@ -37,6 +37,7 @@ CHOICES = {
     "brain.claude.effort": brainlist.CLAUDE_LEVELS,
     "brain.api.effort": brainlist.LEVELS,
     "brain.tools": session.WAYS,
+    "brain.sandbox": sandbox.WAYS,
 }
 
 

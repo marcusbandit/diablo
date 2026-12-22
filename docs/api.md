@@ -750,6 +750,9 @@ to date, so a client that fetches the message later sees the current state.
 - `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
   its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
   connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
+- `POST /v1/session/tools` is the MCP server with the hub's own tools and `POST /v1/session/hook/{rules,outside}` the check
+  before a call, both for a session of the brain with its own key in `X-Diablo-Session` (docs/shell.md). `/v1/gate/check` takes
+  that key too, and no other route does.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).

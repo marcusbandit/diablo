@@ -7,7 +7,7 @@ import shlex
 import socket
 import uuid
 
-from ... import deskbox, owner
+from ... import deskbox, owner, sandbox
 
 HANDS_WINDOW = {"type": "string", "description": "front (the default), a window address, or part of an app class or title"}
 
@@ -204,12 +204,12 @@ def play_at_desk(arguments, run=None):
         if not path.lower().endswith(CLIP_TYPES):
             return f"{os.path.basename(path)} is not an audio file this can play"
         paths.append(path)
-    here = [p for p in paths if os.path.isfile(p)]
-    if sum(os.path.getsize(p) for p in here) > CLIPS_MAX_BYTES:
+    here = [p for p in paths if os.path.isfile(sandbox.outside(p))]
+    if sum(os.path.getsize(sandbox.outside(p)) for p in here) > CLIPS_MAX_BYTES:
         return "the clips are over 100 MB together"
     host = deskbox.host_name()
     if socket.gethostname() == host or not here:
-        targets = paths
+        targets = [sandbox.outside(p) for p in paths]
     else:
         folder = f"{DESK_CLIPS}/{uuid.uuid4().hex[:12]}"
         targets = []
@@ -223,7 +223,7 @@ def play_at_desk(arguments, run=None):
                     continue
                 safe = re.sub(r"[^\w.-]", "_", os.path.basename(path))
                 target = f"{folder}/{i:02d}-{safe}"
-                sent = deskbox.copy(path, target, timeout=120, host=host, run=run)
+                sent = deskbox.copy(path, target, timeout=120, host=host, run=run or sandbox.run)
                 if sent.returncode != 0:
                     return f"could not copy {os.path.basename(path)} to {host}: {(sent.stderr or '').strip()[-200:]}"
                 targets.append(f"~/{target}")

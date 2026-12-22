@@ -94,6 +94,7 @@
    "parcel_forget",
    "usage_summary",
    "usage_set_left",
+   "hub_look",
    "self_test",
    "ask_user",
    "cancel_question",
@@ -245,6 +246,7 @@
    "parcel_forget",
    "usage_summary",
    "usage_set_left",
+   "hub_look",
    "self_test",
    "ask_user",
    "cancel_question",
@@ -405,6 +407,7 @@
    "parcel_forget",
    "usage_summary",
    "usage_set_left",
+   "hub_look",
    "self_test",
    "ask_user",
    "cancel_question",
@@ -3454,6 +3457,22 @@
     },
     "required": [
      "service"
+    ]
+   }
+  },
+  {
+   "name": "hub_look",
+   "description": "Reads the hub's own database with one SQL SELECT: messages, steps, usage, meals, settings and the rest. Your shell cannot open the database, the config or the keys of the hub, so look here when you want to know what you did or how something is set. SELECT name, sql FROM sqlite_master lists the tables. It never writes; keys show only that they are set.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sql": {
+      "type": "string",
+      "description": "one SELECT, or a WITH that ends in one"
+     }
+    },
+    "required": [
+     "sql"
     ]
    }
   },

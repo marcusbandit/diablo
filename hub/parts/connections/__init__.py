@@ -14,6 +14,7 @@ PART = Part(
     hooks={
         "session servers": ".gateway:servers_for",
         "tool guards": ".keyring:hook_entry",
+        "kept from his shell": ".keyring:folders",
         "api tools": ".gateway:listed_for_api",
         "api tool": ".gateway:called_by_api",
         "question": ".asking:settled",

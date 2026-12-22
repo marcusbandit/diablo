@@ -47,6 +47,7 @@ SPEAKS = {
     "upcoming": {"calendar": "which kind of source a plan came from, and the moment the parts answer with theirs", "reminders": "which kind of source could not be read"},
     "learn": {"projects": "the folder Claude Code keeps its transcripts in"},
     "transcripts": {"projects": "the folder Claude Code keeps its transcripts in"},
+    "sandbox": {"projects": "the folder Claude Code keeps its transcripts in"},
     "sttbackends": {"health": "whether a speech backend is asked if it is up"},
     "approval": {"phone": DEVICE}, "db": {"phone": DEVICE}, "doors": {"phone": DEVICE}, "memory": {"phone": DEVICE},
     "origin": {"phone": DEVICE}, "server": {"phone": DEVICE}, "sumup": {"phone": DEVICE},
