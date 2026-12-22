@@ -383,7 +383,7 @@ def try_out(interface, model, effort):
                  brain=llm.resolve_brain(f"{interface}|{model}"), effort=effort, timeout=60)
     except llm.LLMError as error:
         logger.warning("%s on %s did not answer: %s", model, interface, error)
-        raise Problem(502, f"{provider(interface).name} did not answer with {pretty(model)}. Nothing was changed.") from None
+        raise Problem(502, f"{provider(interface).name} did not respond with {pretty(model)}. Nothing was changed.") from None
 
 
 def pick(interface=None, model=None, effort=None, auto=None, backend=None):
@@ -483,8 +483,8 @@ PARTS = (
     _tier("standard", "Everyday work"),
     _tier("chat", "Longer work"),
     _tier("deep", "Hard problems"),
-    Part("spoken.quick", "auto", "Said aloud", "route.spoken_quick", **_both(route.SPOKEN_QUICK_DEFAULT)),
-    Part("spoken.think", "auto", "Said aloud, longer work", "route.spoken", **_both(route.SPOKEN_DEFAULT)),
+    Part("spoken.quick", "auto", "Quick voice requests", "route.spoken_quick", **_both(route.SPOKEN_QUICK_DEFAULT)),
+    Part("spoken.think", "auto", "Longer voice requests", "route.spoken", **_both(route.SPOKEN_DEFAULT)),
     Part("scheduled", "work", "Scheduled tasks", brains.SCHEDULED_KEY, model="", effort="", same=""),
     *(Part(use.id, "work", use.label, use.key, use.effort_key, use.model, use.effort, part=use.beside or part.id)
       for part in components.COMPONENTS for use in part.uses),

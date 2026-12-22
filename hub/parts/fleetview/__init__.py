@@ -17,4 +17,5 @@ PART = Part(
         "phone report": "...fleetview:ask_phone",
     },
     settings=SETTINGS,
+    keys=("fleet",),
 )

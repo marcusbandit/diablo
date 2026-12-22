@@ -22,4 +22,5 @@ PART = Part(
     offers={"hue": "...hue"},
     doc="docs/setup.md",
     routes=".routes:router",
+    keys=("hue_bridge_ip", "hue_app_key"),
 )
