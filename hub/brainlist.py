@@ -6,7 +6,7 @@ OpenAI API. Claude Code tells its own models and the levels each one takes, a pr
 
 A model he picks is the model that answers: picking one for Claude Code turns Auto (hub/route.py) off, and
 picking a provider's model first gets one real reply out of it. The parts with a model of their own, such as
-mail and scheduled tasks, are PARTS. hub/brainroutes.py serves all of it; docs/api.md, Interfaces and models.
+mail and scheduled tasks, are PARTS; a part of the hub declares its own (uses, hub/part.py). hub/brainroutes.py serves all of it; docs/api.md, Interfaces and models.
 """
 
 import json
@@ -21,8 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import brains, claudeauth, components, events, llm, mailbox, models, route, settings
-from .modules import meals, pizza
+from . import brains, claudeauth, components, events, llm, models, route, settings
 
 logger = logging.getLogger(__name__)
 
@@ -487,16 +486,8 @@ PARTS = (
     Part("spoken.quick", "auto", "Quick voice requests", "route.spoken_quick", **_both(route.SPOKEN_QUICK_DEFAULT)),
     Part("spoken.think", "auto", "Longer voice requests", "route.spoken", **_both(route.SPOKEN_DEFAULT)),
     Part("scheduled", "work", "Scheduled tasks", brains.SCHEDULED_KEY, model="", effort="", same=""),
-    Part("mail.people", "work", "Mail from people", "mail.model.priority", "mail.effort.priority",
-         mailbox.DEFAULTS["mail.model.priority"], mailbox.DEFAULTS["mail.effort.priority"], part="mail"),
-    Part("mail.machines", "work", "Automated mail", "mail.model.default", "mail.effort.default",
-         mailbox.DEFAULTS["mail.model.default"], mailbox.DEFAULTS["mail.effort.default"], part="mail"),
-    Part("mail.replies", "work", "Mail replies", "mail.model.reply", "mail.effort.reply",
-         mailbox.DEFAULTS["mail.model.reply"], mailbox.DEFAULTS["mail.effort.reply"], part="mail"),
-    Part("meals.photos", "work", "Meal photos", "meals.photo_model", "meals.photo_effort", meals.MODEL, meals.EFFORT, part="phone"),
-    Part("food.orders", "work", "Food orders", "food.pizza_model", "food.pizza_effort", pizza.MODEL, pizza.EFFORT, part="purchases"),
-    Part("selftest.fixes", "work", "Fixing himself", "selftest.fix_model", "selftest.fix_effort",
-         settings.DEFAULTS["selftest.fix_model"], settings.DEFAULTS["selftest.fix_effort"], part="selftest"),
+    *(Part(use.id, "work", use.label, use.key, use.effort_key, use.model, use.effort, part=use.beside or part.id)
+      for part in components.COMPONENTS for use in part.uses),
 )
 BY_ID = {part.id: part for part in PARTS}
 

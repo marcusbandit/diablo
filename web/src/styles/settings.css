@@ -93,17 +93,13 @@
   text-align: left;
 }
 
-.set-model:hover:not(:disabled),
+.set-model:hover:not([aria-disabled="true"]),
 .set-older:hover {
   background: var(--hover);
 }
 
 .set-model.on {
   background: var(--nod-surface-subtle);
-}
-
-.set-model.on:disabled {
-  opacity: 1;
 }
 
 .set-model-name {
@@ -157,7 +153,7 @@
   font-weight: 500;
 }
 
-.set-level:hover:not(:disabled) {
+.set-level:hover:not([aria-disabled="true"]) {
   color: var(--nod-ink);
   background: var(--hover);
 }

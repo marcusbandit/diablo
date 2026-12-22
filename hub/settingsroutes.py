@@ -6,7 +6,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from . import keys, settingsinfo
-from .brainroutes import _told, require_token
+from .brainroutes import _told
+from .web import require_token
 
 router = APIRouter(dependencies=[Depends(require_token)])
 
@@ -23,6 +24,7 @@ class ValueIn(BaseModel):
 class KeyIn(BaseModel):
     key: str = ""
     address: str = ""
+    new: bool = False
 
 
 @router.get("/v1/settings-info")
@@ -42,7 +44,7 @@ def read_keys():
 
 @router.put("/v1/keys/{service}")
 def write_key(service: str, body: KeyIn):
-    return {"keys": _told(keys.save, service, body.key, body.address)}
+    return {"keys": _told(keys.save, service, body.key, body.address, body.new)}
 
 
 @router.delete("/v1/keys/{service}")

@@ -245,7 +245,7 @@ class TestFacts(Base):
 
     def test_a_persona_spelled_another_way_is_read_the_same_in_sql(self):
         db.add_message("phone", "assistant", "Hi!", {"persona": "Milim"})
-        self.assertEqual(db.history_personas()["milim"], 1)
+        self.assertEqual(db.history_counts()[1]["milim"], 1)
         self.assertEqual([m["text"] for m in db.history(persona="milim")], ["Hi!"])
 
     def test_shared_false_keeps_a_manner_order_her_own(self):

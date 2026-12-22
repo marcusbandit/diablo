@@ -6,40 +6,18 @@ its default. GET /v1/settings-info, docs/api.md.
 """
 
 import re
-from dataclasses import dataclass
 
 from . import brainlist, components, events, settings, stt, voices
+from .part import CHOICE, NUMBER, SWITCH, TEXT, TIMES, Row
 
-SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
 ON = ("1", "on", "true", "yes")
 OFF = ("0", "off", "false", "no")
 GROUPS = (("auto", "Auto"), ("voice", "Voice"), ("speaks", "On his own"), ("himself", "Himself"))
 TIME = r"([01]?\d|2[0-3]):[0-5]\d"
 TIMES_RE = re.compile(rf"^{TIME}-{TIME}$")
-# Which part (hub/components.py) a setting belongs to, by the start of its key. Empty is the core.
-PARTS = {"lock": "desktop", "asks": "desktop", "origin": "desktop", "proactive": "desktop", "mail": "mail", "t3": "t3",
-         "japanese": "practice", "practice": "practice", "people": "people", "reminders": "reminders",
-         "selftest": "selftest", "usage": "spendwatch", "autoship": "autoship", "food": "food", "meals": "meals",
-         "bedtime": "phone", "wake": "phone", "phone": "phone", "health": "health", "workout": "workout", "fish": "voices",
-         "fleet": "fleetview", "hue_bridge_ip": "hue", "hue_app_key": "hue", "telegram_bot_token": "telegram",
-         "delivery": "telegram"}
-
-
-@dataclass(frozen=True)
-class Row:
-    key: str
-    group: str
-    label: str
-    type: str = SWITCH
-    # (value, label) pairs of a choice.
-    options: tuple = ()
-    low: float = None
-    high: float = None
-    step: float = None
-    unit: str = ""
-    part: str = None
-
-
+# Which part (hub/part.py) a setting belongs to, by its key or the start of it. A setting not here is the core's.
+PARTS = {start: part.id for part in components.COMPONENTS for start in part.keys}
+PARTS.update((row.key, part.id) for part in components.COMPONENTS for row in part.page)
 ROWS = (
     Row("route.max_tier", "auto", "Hardest work Auto can pick", CHOICE, tuple(
         (tier, brainlist.BY_ID[f"tier.{tier}"].label) for tier in ("voice", "standard", "chat", "deep"))),
@@ -48,30 +26,10 @@ ROWS = (
         ("openai,fish,cartesia,kokoro,piper", "OpenAI"), ("kokoro,piper,fish,cartesia,openai", "On your computer"))),
     Row("transcription.backends", "voice", "Speech to text", CHOICE, (
         ("local,cloud", "On your computer"), ("cloud,local", "Groq"), ("eleven,local,cloud", "ElevenLabs"))),
-    Row("voice.intro", "voice", "Opening line before a long answer", part="desktop"),
-    Row("voice.vibes", "voice", "Voice matches the mood", part="voices"),
-    Row("ears.barge", "voice", "Interrupt him by talking", part="desktop"),
-    Row("ears.silence_s", "voice", "Pause before he answers", NUMBER, low=0.5, high=10, step=0.5, unit="s", part="desktop"),
-    Row("proactive.enabled", "speaks", "Offers help when you look stuck"),
-    Row("proactive.daily_cap", "speaks", "Max help offers a day", NUMBER, low=0, high=20, step=1),
-    Row("proactive.night", "speaks", "Quiet hours", TIMES),
-    Row("asks.desk", "speaks", "Asks unanswered questions aloud"),
-    Row("reminders.speak", "speaks", "Reads reminders aloud"),
-    Row("mail.announce", "speaks", "Tells you about important mail"),
-    Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
-    Row("checkins.meal", "speaks", "Asks about meals", part="desktop"),
-    Row("checkins.github", "speaks", "Tells you about GitHub", part="desktop"),
-    Row("checkins.t3", "speaks", "Tells you when T3 Code needs you", part="t3"),
-    Row("upcoming.enabled", "speaks", "Mentions what is coming up", part="reminders"),
-    Row("bedtime.reading", "speaks", "Bedtime reminder"),
-    Row("wake.routine", "speaks", "Wakes you up"),
-    Row("usage.watch", "speaks", "Warns before a service runs out"),
     Row("learn.facts", "himself", "Remembers facts from conversations"),
     Row("learn.skills", "himself", "Learns new skills"),
     Row("restart.allowed", "himself", "Can restart himself"),
-    Row("selftest.enabled", "himself", "Tests himself"),
-    Row("selftest.fix", "himself", "Fixes what he finds"),
-    Row("autoship.enabled", "himself", "Updates himself"),
+    *(row for part in components.COMPONENTS for row in part.page),
 )
 BY_KEY = {row.key: row for row in ROWS}
 CHOICES = {
@@ -97,9 +55,6 @@ def _usable(key, value):
 
 def part_of(key):
     """The id of the part a setting belongs to, empty for the core."""
-    row = BY_KEY.get(key)
-    if row is not None and row.part is not None:
-        return row.part
     if key.startswith("components."):
         return key.partition(".")[2]
     return PARTS.get(key, PARTS.get(key.partition(".")[0], ""))

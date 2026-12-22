@@ -60,14 +60,16 @@ export function ModelMenu({ brain }: { brain: BrainInfo }) {
   const picked = useBrainPick(brain);
   const { now, busy } = picked;
   const level = now.router ? "" : (LEVELS[now.effort] ?? now.effort);
+  const name = now.router ? W.auto : now.name;
   return (
     <Popover
       className="icon-btn brain-pick"
       title={W.pick}
+      now={`${name} ${level}`.trim()}
       face={
         <>
           <Icon name="sparkles" size={13} />
-          <span className="brain-pick-name">{busy && busy !== "level" ? W.trying : now.router ? W.auto : now.name}</span>
+          <span className="brain-pick-name">{busy && busy !== "level" ? W.trying : name}</span>
           {level ? <span className="brain-pick-level">{level}</span> : null}
           <Icon name="chevron" size={12} />
         </>
