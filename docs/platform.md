@@ -19,25 +19,25 @@ Each row names the capability an adapter reports for it and the files that touch
 
 | Seam | Capability | Today | Files |
 |---|---|---|---|
-| Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `pw-record` and `parec` on `pactl get-default-sink`; memos with `pw-record` | voice/capture.py, voice/speakers.py, voice/media.py, voice/quiet.py, voice/act.py, voice/enroll.py, pushup/pushup |
+| Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/speakers.py, voice/quiet.py, voice/act.py, pushup/pushup |
 | Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, clips and fallbacks with `pw-play` and `pw-cat` | voice/playback.py, voice/tts.py, voice/chime.py, voice/clips.py, voice/duck.py, voice/ears_api.py, voice/speakers.py, presence/shell.qml, pushup/pushup_ui.py |
-| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for sinks and the default volume | voice/duck.py, voice/capture.py, voice/media.py, voice/commands.py, voice/quiet.py, voice/speakers.py, presence/call.py, room/room/signals.py |
-| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/commands.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/surroundings.py, voice/quiet.py, voice/clean.py, voice/camera.py, voice/agent.py, voice/ears.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, pushup/pushup, room/room/signals.py |
+| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/commands.py, voice/quiet.py, voice/speakers.py, presence/call.py, room/room/signals.py |
+| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/commands.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/surroundings.py, voice/quiet.py, voice/clean.py, voice/ears.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, pushup/pushup, room/room/signals.py |
 | Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/commands.py, voice/hands.py, voice/handwatch.py, presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
-| Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/camera.py, voice/surroundings.py |
-| OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py, voice/camera.py, voice/reading.py, voice/reflex.py |
+| Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/surroundings.py |
+| OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py, voice/reading.py, voice/reflex.py |
 | Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi` | voice/hands.py, voice/live.py, voice/reflex.py, voice/rolling.py |
-| Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/commands.py, voice/apps.py, voice/camera.py, presence/CardActions.qml |
-| Media players | `media` | `playerctl` over MPRIS | voice/media.py, voice/commands.py, voice/quiet.py, voice/speakers.py, voice/liveaudit.py, room/room/signals.py, pushup/pushup |
+| Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/commands.py, voice/apps.py, presence/CardActions.qml |
+| Media players | `media` | `playerctl` over MPRIS | voice/commands.py, voice/quiet.py, voice/speakers.py, voice/liveaudit.py, room/room/signals.py, pushup/pushup |
 | Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
 | Idle | `idle` | nothing on the desk yet; step 3 of #882 adds it to the desk snapshot | |
-| Notifications | `notify` | `notify-send` | voice/apps.py, voice/camera.py, voice/ears.py, room/room/daemon.py |
+| Notifications | `notify` | `notify-send` | voice/apps.py, voice/ears.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/commands.py, voice/window.py, voice/act.py, presence/CardActions.qml |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
-| Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/agent.py, voice/apps.py, voice/healer.py, pushup/install.sh, room/install.sh |
-| Terminal | `terminal` | `tmux` for the pool panel and agents, `kitty` and `foot` for windows he opens | pool/panel.py, voice/agent.py, voice/enroll.py, voice/apps.py, voice/commands.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
+| Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
+| Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, voice/commands.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
 | Local IPC | `ipc` | named pipes (`mkfifo`) | pool/pool.py, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh |
-| Camera | `camera` | `ffmpeg -f v4l2` on `camera_device` | voice/camera.py |
+| Camera | `camera` | V4L2, one process that owns the webcam | camera/server.py |
 
 The voice side's protocols in voice/platform/base.py cover audio, mixer, windows, input, capture,
 OCR, accessibility, clipboard, media, lock, idle, notify and launch. Overlay, services, terminal,
@@ -65,7 +65,8 @@ can be switched off, with the same shape as a hub feature module (hub/modules/__
 - `NEEDS`: what it needs, built from the `Need` shapes of hub/components.py: `program(...)` for a
   program on this box, `config(...)` for a config.toml key, `env(...)` for local.env, and one new
   kind, `capability("windows")`, met when the platform adapter reports that seam.
-- `SKILLS`: the voice skills it adds (the `_skill` entries of voice/media.py and voice/apps.py).
+- `SKILLS`: the voice skills it adds, each a name, a schema and a `run(args, ctx)` that returns
+  `(ok, why)`, the shape the functions in voice/apps.py have.
 - `VERBS`: the calls the hub may make into it over the desk entry point, each with its arguments.
 - `UNITS`: the service units it brings (deploy/*.service), installed only while it is on.
 - `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice.

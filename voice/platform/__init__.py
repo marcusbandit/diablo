@@ -6,7 +6,6 @@ else. Nothing in voice/ calls this yet.
 """
 
 import logging
-import os
 import sys
 
 from .base import SEAMS, Platform, Unsupported
@@ -21,11 +20,17 @@ __all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "build", "curren
 
 def pick(wanted=AUTO, environ=None, system=None):
     """The adapter name for a config value, on this system with this environment."""
-    environ = os.environ if environ is None else environ
     system = sys.platform if system is None else system
     name = str(wanted or AUTO).strip().lower().replace("-", "_")
     if name == AUTO:
-        return "linux_hyprland" if system.startswith("linux") and environ.get("HYPRLAND_INSTANCE_SIGNATURE") else "null"
+        if not system.startswith("linux"):
+            return "null"
+        if environ is None:
+            # Over ssh, or in a unit started before the compositor, only the session has the signature.
+            from ..window import session_env
+
+            environ = session_env()
+        return "linux_hyprland" if environ.get("HYPRLAND_INSTANCE_SIGNATURE") else "null"
     if name not in NAMES:
         log.warning("unknown platform %r in the config, running without one", wanted)
         return "null"

@@ -94,10 +94,10 @@ def sample_args(method):
 
 
 READS_EMPTY = {
-    ("audio", "default_output"): "", ("mixer", "volume"): None, ("mixer", "outputs"): [], ("mixer", "streams"): None,
+    ("audio", "default_output"): "", ("mixer", "volume"): None, ("mixer", "streams"): None,
     ("windows", "windows"): None, ("windows", "active"): {}, ("windows", "monitors"): [], ("windows", "cursor"): None,
     ("capture", "screenshot"): None, ("ocr", "ocr"): None, ("accessibility", "available"): False,
-    ("clipboard", "read"): None, ("media", "players"): {}, ("media", "now_playing"): "", ("lock", "locked"): None,
+    ("clipboard", "read"): None, ("media", "players"): {}, ("lock", "locked"): None,
     ("idle", "idle_s"): None, ("launch", "apps"): [], ("launch", "find_app"): None,
 }
 
@@ -191,17 +191,74 @@ def test_linux_keys_go_through_ydotool(shell):
     assert not ok and "ydotool" in why
 
 
-def test_linux_set_output_runs_wpctl(shell):
-    shell.answers["wpctl"] = (0, "")
-    assert linux_hyprland.LinuxHyprland().mixer.set_output(42) == (True, "")
-    assert shell.calls == [["wpctl", "set-default", "42"]]
-
-
 def test_linux_monitor_taps_the_default_sink(shell):
     shell.answers["pactl"] = (0, "speakers\n")
     linux_hyprland.LinuxHyprland().audio.monitor(16000)
     assert shell.calls[0] == ["pactl", "get-default-sink"]
-    assert shell.calls[1][0] == "pw-record" and "speakers.monitor" in shell.calls[1]
+    assert shell.calls[1][0] == "parec" and "--device=speakers.monitor" in shell.calls[1]
+
+
+def test_linux_monitor_never_falls_back_to_the_microphone(shell):
+    with pytest.raises(OSError):
+        linux_hyprland.LinuxHyprland().audio.monitor(16000)
+    assert [call[0] for call in shell.calls] == ["pactl"]
+
+
+def test_auto_finds_a_session_the_process_did_not_inherit(monkeypatch):
+    from voice import window
+
+    monkeypatch.setattr(window, "session_env", lambda: {"HYPRLAND_INSTANCE_SIGNATURE": "abc"})
+    assert plat.pick("auto", system="linux") == "linux_hyprland"
+    monkeypatch.setattr(window, "session_env", dict)
+    assert plat.pick("auto", system="linux") == "null"
+
+
+def test_linux_set_soft_reads_the_streams_and_says_when_nothing_changed(shell):
+    node = {"id": 7, "type": "PipeWire:Interface:Node",
+            "info": {"props": {"media.class": "Stream/Output/Audio", "object.serial": 57}}}
+    shell.answers["pw-dump"] = (0, json.dumps([node]))
+    shell.answers["pw-cli"] = (0, "")
+    assert linux_hyprland.LinuxHyprland().mixer.set_soft(57, [6000]) == (True, "")
+    assert shell.calls[-1][:3] == ["pw-cli", "set-param", "7"]
+    assert linux_hyprland.LinuxHyprland().mixer.set_soft(58, [6000])[0] is False
+    shell.answers["pw-cli"] = (1, "")
+    assert linux_hyprland.LinuxHyprland().mixer.set_soft(57, [6000])[0] is False
+
+
+def test_linux_screenshot_is_none_when_grim_cannot_run(monkeypatch):
+    from voice import clean
+
+    for error in (FileNotFoundError("grim"), subprocess.TimeoutExpired("grim", 10)):
+        def grim(args, error=error):
+            raise error
+
+        monkeypatch.setattr(clean, "grim", grim)
+        assert linux_hyprland.LinuxHyprland().capture.screenshot() is None
+
+
+def test_linux_clipboard_says_when_the_copy_failed(shell):
+    clipboard = linux_hyprland.LinuxHyprland().clipboard
+    assert clipboard.write("hi") == (False, "wl-copy failed")
+    shell.answers["wl-copy"] = (0, "")
+    assert clipboard.write("hi") == (True, "")
+
+
+def test_linux_control_reaches_the_named_player(shell):
+    media = linux_hyprland.LinuxHyprland().media
+    shell.answers["playerctl"] = (0, "")
+    assert media.control("pause", "spotify") == (True, "")
+    assert shell.calls == [["playerctl", "-p", "spotify", "pause"]]
+    media.control("toggle", "spotify")
+    assert shell.calls[-1] == ["playerctl", "-p", "spotify", "play-pause"]
+
+
+def test_linux_control_without_a_player_presses_the_key_only_when_it_changes_something(shell):
+    media = linux_hyprland.LinuxHyprland().media
+    shell.answers.update(playerctl=(0, "spotify|Playing\n"), ydotool=(0, ""))
+    assert media.control("play") == (True, "")
+    assert all(call[0] == "playerctl" for call in shell.calls)
+    assert media.control("pause") == (True, "")
+    assert shell.calls[-1][0] == "ydotool"
 
 
 def test_linux_players_come_from_playerctl(shell):

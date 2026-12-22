@@ -9,6 +9,9 @@ import subprocess
 
 from . import base, null
 
+MEDIA_KEYS = {"play": "playpause", "pause": "playpause", "toggle": "playpause", "next": "nextsong",
+              "previous": "previoussong", "stop": "stopcd"}
+
 
 def _said(out):
     """desktop.py answers "ok" or what went wrong; the seams answer (ok, why)."""
@@ -31,18 +34,15 @@ class Audio(null.NullAudio):
         return out.strip() if ok else ""
 
     def monitor(self, rate):
-        """The tap voice/capture.py opens for echo cancellation."""
-        target = f"{self.default_output()}.monitor"
+        """The tap of voice/speakers.py. parec, since pw-record does not resolve a ".monitor" name
+        and quietly records the microphone instead."""
+        sink = self.default_output()
+        if not sink:
+            raise OSError("no default output to listen to")
         return subprocess.Popen(
-            ["pw-record", "--raw", "--format", "f32", "--rate", str(int(rate)), "--channels", "1", "--target", target, "-"],
+            ["parec", f"--device={sink}.monitor", "--format=float32le", f"--rate={int(rate)}", "--channels=1", "--raw",
+             "--latency-msec=40"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        )
-
-    def record(self, path, rate=48000, channels=1):
-        """The memo recorder of voice/media.py."""
-        return subprocess.Popen(
-            ["pw-record", "--rate", str(int(rate)), "--channels", str(int(channels)), str(path)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
 
     def play_file(self, path):
@@ -67,21 +67,16 @@ class Mixer(null.NullMixer):
 
         return commands._volume()
 
-    def outputs(self):
-        from .. import media
-
-        return media.sinks()
-
-    def set_output(self, output_id):
-        ok, out = _run(["wpctl", "set-default", str(int(output_id))])
-        return (True, "") if ok else (False, out)
-
     def streams(self):
         return self._pw().streams()
 
     def set_soft(self, index, values):
-        self._pw().set_soft(index, values)
-        return True, ""
+        pipewire = self._pw()
+        if index not in pipewire.ids and pipewire.streams() is None:
+            return False, "pw-dump failed"
+        if index not in pipewire.ids:
+            return False, f"no stream {index}"
+        return (True, "") if pipewire.set_soft(index, values) else (False, f"stream {index} did not take the volume")
 
 
 class Windows(null.NullWindows):
@@ -153,7 +148,10 @@ class Capture(null.NullCapture):
         from .. import clean
 
         geometry = ["-g", "{},{} {}x{}".format(*region)] if region else []
-        done = clean.grim([*geometry, "-t", "ppm", "-"])
+        try:
+            done = clean.grim([*geometry, "-t", "ppm", "-"])
+        except (OSError, subprocess.SubprocessError):
+            return None
         return done.stdout if done.returncode == 0 and done.stdout else None
 
 
@@ -186,9 +184,15 @@ class Clipboard(null.NullClipboard):
         return commands._clipboard()
 
     def write(self, text):
-        from .. import apps
+        """wl-copy stays behind to serve the text, so its output is never captured: that would wait on it."""
+        from .. import window
 
-        return apps.write_clipboard({"text": text}, {})
+        try:
+            done = subprocess.run(["wl-copy"], input=str(text).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=10, env=window.session_env())
+        except (OSError, subprocess.SubprocessError) as error:
+            return False, f"wl-copy failed: {error}"
+        return (True, "") if done.returncode == 0 else (False, "wl-copy failed")
 
     def clear(self):
         from .. import window
@@ -203,16 +207,21 @@ class Media(null.NullMedia):
 
         return quiet.players() or {}
 
-    def now_playing(self):
-        from .. import media
-
-        ok, said = media.now_playing({}, {})
-        return said if ok else ""
-
     def control(self, action, player=""):
-        from .. import media
+        """A named player is told itself; without one the media key goes where the desktop sends it.
+        The key is a toggle, so play and pause press it only when that changes something."""
+        from .. import desktop, speakers
 
-        return media.media_control({"action": action, "player": player}, {})
+        if action not in MEDIA_KEYS:
+            return False, "action must be one of " + ", ".join(MEDIA_KEYS)
+        if action == "pause":
+            speakers.drop_pause(player or None)
+        if player:
+            ok, out = _run(["playerctl", "-p", str(player), "play-pause" if action == "toggle" else action])
+            return (True, "") if ok else (False, out)
+        if action in ("play", "pause") and ("Playing" in self.players().values()) == (action == "play"):
+            return True, ""
+        return _said(desktop.press_key(MEDIA_KEYS[action]))
 
 
 class Lock(null.NullLock):

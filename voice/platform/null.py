@@ -11,9 +11,6 @@ class NullAudio:
     def monitor(self, rate):
         raise Unsupported(base.AUDIO, "the speaker monitor")
 
-    def record(self, path, rate=48000, channels=1):
-        raise Unsupported(base.AUDIO, "recording")
-
     def play_file(self, path):
         raise Unsupported(base.AUDIO, "playing a file")
 
@@ -21,12 +18,6 @@ class NullAudio:
 class NullMixer:
     def volume(self):
         return None
-
-    def outputs(self):
-        return []
-
-    def set_output(self, output_id):
-        raise Unsupported(base.MIXER, "choosing an output")
 
     def streams(self):
         return None
@@ -107,9 +98,6 @@ class NullClipboard:
 class NullMedia:
     def players(self):
         return {}
-
-    def now_playing(self):
-        return ""
 
     def control(self, action, player=""):
         raise Unsupported(base.MEDIA, "media control")

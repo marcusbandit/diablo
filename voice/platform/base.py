@@ -39,9 +39,6 @@ class Audio(Protocol):
     def monitor(self, rate: int):
         """A process whose stdout is what the speakers play: mono float32 at rate."""
 
-    def record(self, path: str, rate: int = 48000, channels: int = 1):
-        """A process recording the default microphone to path until it is terminated."""
-
     def play_file(self, path: str):
         """A process playing one sound file."""
 
@@ -49,12 +46,6 @@ class Audio(Protocol):
 class Mixer(Protocol):
     def volume(self) -> tuple | None:
         """(level, muted) of the default output."""
-
-    def outputs(self) -> list:
-        """[{id, name, current}] for every output."""
-
-    def set_output(self, output_id: int) -> tuple:
-        """Makes this output the default."""
 
     def streams(self) -> list | None:
         """The playback streams with their volumes; None when they could not be read."""
@@ -127,8 +118,6 @@ class Clipboard(Protocol):
 class Media(Protocol):
     def players(self) -> dict:
         """{player: status}."""
-
-    def now_playing(self) -> str: ...
 
     def control(self, action: str, player: str = "") -> tuple:
         """play, pause, toggle, next, previous or stop."""
