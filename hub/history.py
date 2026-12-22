@@ -102,7 +102,7 @@ def name_results(calls):
             row = conn.execute("SELECT id FROM steps WHERE call = ? AND kind = 'result' AND coalesce(tool, '') = ''", (_whole(str(call)),)).fetchone()
             if row is not None and tool:
                 conn.execute("UPDATE steps SET tool = ? WHERE id = ?", (_whole(tool), row["id"]))
-                conn.execute(f"UPDATE steps_fts SET body = (SELECT {_step_body('r')} FROM steps r WHERE r.id = ?) WHERE rowid = ?", (row["id"], row["id"]))
+                conn.execute(f"UPDATE steps_fts SET body = (SELECT {SEARCHED['steps_fts'][2]('r')} FROM steps r WHERE r.id = ?) WHERE rowid = ?", (row["id"], row["id"]))
 
 
 def words(query):
