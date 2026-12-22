@@ -103,7 +103,8 @@ class Tool:
     to         whom or what it reaches: the name of an argument, or a function of the arguments. With it he may answer
                Always, which holds for this tool and exactly that one
     card       names a function of the arguments, "module:function", for a card that says it better than the arguments as
-               they are: a dict with question, and header, fields and body as it needs them
+               they are: a dict with question, and header, fields and body as it needs them, and page {artifact, version}
+               when what goes out can be opened whole (GET /v1/publish/pages/{artifact})
     brings     where the text it answers with was written, such as "a mail you received", when that is outside: what the turn
                does after it is held to his own words (hub/outside.py)
     unasked    in such a turn, a call his words do not ask for is left undone with no card: for what it does by itself, such
