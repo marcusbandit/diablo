@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from ... import agent, db, parts, sections
-from . import choices, interview, onscreen, proactive, textplace
+from . import choices, interview, onscreen, ownwords, textplace
 from ...events import publish
 from ...web import for_desk, require_token
 
@@ -167,14 +167,14 @@ class ProactiveIn(BaseModel):
 @router.get("/v1/proactive")
 def proactive_view():
     """The proactive offers' settings and why the last look at the desk did not offer."""
-    return proactive.view()
+    return ownwords.view()
 
 
 @router.post("/v1/proactive")
 def proactive_change(body: ProactiveIn):
     """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
     mail announcements, all of them or only the spoken ones, on or off."""
-    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
+    return ownwords.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
 
 
 @router.post("/v1/screen")

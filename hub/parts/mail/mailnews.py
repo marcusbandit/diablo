@@ -29,7 +29,7 @@ store as announced, by its row and Message-ID only, so the next turn does not na
 later mail with the same subject is still news; its "Still unread" reminder stays.
 
 Settings: mail.announce turns all of it off, mail.announce_spoken only the spoken half. Both show
-under On his own in the central card's Settings (hub/parts/desktop/proactive.py view and change).
+under On his own in the central card's Settings (hub/parts/desktop/ownwords.py view and change).
 """
 
 import asyncio

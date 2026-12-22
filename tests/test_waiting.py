@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import deskbox, answering, brains, db, devices, duty, events, needs, personas, questions, server, settings, tasks
-from hub.parts.desktop import checkins, choices, interview, proactive, waiting
+from hub.parts.desktop import checkins, choices, deskcards, interview, proactive, waiting
 from hub.parts.t3 import t3settle
 from hub.parts.reminders import duereminders
 from hub.parts.t3 import cards, store as t3store
@@ -235,8 +235,8 @@ class HeldBackCase(Base):
         self.assertEqual(len(self.run_for(45)), 1)
 
     def test_an_open_offer_goes_first(self):
-        offer = questions.ask(proactive.CONV, {"question": "Music?", "options": ["Yes", "No"]}, ttl_s=600,
-                              action={"kind": proactive.KIND, "goal": "music"})
+        offer = questions.ask(deskcards.CONV, {"question": "Music?", "options": ["Yes", "No"]}, ttl_s=600,
+                              action={"kind": deskcards.KIND, "goal": "music"})
         self.card()
         self.assertEqual(self.run_for(300), [])
         questions.cancel(question_id=offer["id"])

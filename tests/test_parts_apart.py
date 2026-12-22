@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from hub.parts.practice import accent_lesson, practice
 from hub.parts.phone import bedtime, wakeup
 from hub.parts.telegram import bot
-from hub.parts.desktop import checkins, proactive, waiting
+from hub.parts.desktop import checkins, ownwords, proactive, t3ask, waiting
 from hub import db, deskbox, needs, parts
 from hub.parts.t3 import watch
 from hub.parts.meals import creatinefill
@@ -75,16 +75,16 @@ class ApartTests(unittest.TestCase):
         self.assertTrue(checkins.usual_minutes(checkins.config(), now))
         self.assertEqual(checkins.meal_today({}, checkins.config(), now)["ate"], [])
         self.assertIsNone(checkins.meal_last({}, now))
-        self.assertEqual(checkins.read_request("deskbox", "t1"), (None, "gone"))
-        self.assertFalse(checkins.respond("deskbox", "t1", "r1", {}))
+        self.assertEqual(t3ask.read_request("deskbox", "t1"), (None, "gone"))
+        self.assertFalse(t3ask.respond("deskbox", "t1", "r1", {}))
         self.assertEqual(waiting.items(now), needs.items(now))
         checkins.save({"creatine": {"day": checkins.creatine_day(now)}})
         checkins.creatine_answer(1, now)
         creatine = checkins.load()["creatine"]
         self.assertEqual((creatine.get("reminded"), creatine["remind_at"] > now), (None, True))
         self.assertFalse(waiting.busy(now))
-        self.assertIsNone(proactive.view()["mail"])
-        self.assertTrue(proactive.change(bedtime={"enabled": True}, mail=True))
+        self.assertIsNone(ownwords.view()["mail"])
+        self.assertTrue(ownwords.change(bedtime={"enabled": True}, mail=True))
 
     def test_reminders_alone(self):
         self.without("desktop", "phone")
