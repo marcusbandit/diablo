@@ -86,6 +86,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
+| browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
@@ -265,6 +266,7 @@ reference, `".file:name"` in the same folder:
   asks itself whether the line is `plain`, `alone` or an answer to something else. A lower order tries first.
 - `screens` are the pages the part adds to the app's menu, as `Screen("teas", "Teas", icon="cup", place=70)`, there while the
   part has a place in the app. The web app draws the page of that id from `web/src/views/parts/<id>.tsx`, which it finds by looking.
+  With `setup=True` the page is in the menu also while the part still waits to be set up, since that is where it is done.
 - `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
   it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
   it and answers with a `Done`, or with None when the brain should have the line.

@@ -1,11 +1,11 @@
 """The routes of the settings page: what the settings are (hub/settingsinfo.py) and the keys (hub/keys.py)."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import keys, settingsinfo
+from . import keys, parts, settingsinfo
 from .brainroutes import _told
 from .web import require_token
 
@@ -33,7 +33,9 @@ def read_settings(all: bool = False):
 
 
 @router.put("/v1/settings-info/{key}")
-def write_setting(key: str, body: ValueIn):
+def write_setting(key: str, body: ValueIn, caller: dict = Depends(require_token)):
+    if caller.get("master") and parts.his_only(key, body.value):
+        raise HTTPException(status_code=403, detail="only a paired device changes this setting")
     return _told(settingsinfo.save, key, body.value)
 
 
