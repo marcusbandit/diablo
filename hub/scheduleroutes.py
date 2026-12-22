@@ -1,0 +1,97 @@
+"""The routes for scheduled work (hub/schedules.py, docs/api.md): POST /v1/scheduled, where the reminder service
+hands over what came due, and /v1/schedules, where his apps list, add and change it."""
+
+import asyncio
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel
+
+from . import devices, schedules
+
+
+def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
+    caller = devices.authorized(x_diablo_token)
+    if caller is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    return caller
+
+
+router = APIRouter(dependencies=[Depends(require_token)])
+
+
+class ScheduledIn(BaseModel):
+    text: str
+    client_id: str
+    schedule: Optional[dict] = None
+
+
+class OptionsIn(BaseModel):
+    name: Optional[str] = None
+    model: Optional[str] = None
+    effort: Optional[str] = None
+    lands: Optional[str] = None
+    notify: Optional[bool] = None
+
+
+class NewIn(OptionsIn):
+    kind: Literal["message", "task"]
+    text: str
+    due: str = ""
+    repeat: str = "none"
+
+
+class ChangeIn(OptionsIn):
+    text: Optional[str] = None
+    due: Optional[str] = None
+    repeat: Optional[str] = None
+
+
+async def _told(call, *args, **kwargs):
+    try:
+        return await asyncio.to_thread(call, *args, **kwargs)
+    except schedules.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+
+
+@router.post("/v1/scheduled")
+async def scheduled(body: ScheduledIn):
+    text = body.text.strip()
+    if not text or not body.client_id.strip():
+        raise HTTPException(status_code=400, detail="text and client_id are needed")
+    return {"ok": True, "queued": schedules.arrive(text, body.client_id, body.schedule)}
+
+
+@router.get("/v1/schedules")
+async def list_schedules():
+    return await _told(schedules.listing)
+
+
+@router.post("/v1/schedules")
+async def add_schedule(body: NewIn):
+    return {"schedule": await _told(schedules.create, **body.model_dump())}
+
+
+@router.get("/v1/schedules/runs")
+async def list_runs(schedule: Optional[int] = None, before: Optional[float] = None, limit: int = 50):
+    return {"runs": await _told(schedules.history, schedule, before, limit)}
+
+
+@router.get("/v1/schedules/runs/{client_id}")
+async def read_run(client_id: str):
+    return {"run": await _told(schedules.one_run, client_id)}
+
+
+@router.patch("/v1/schedules/{number}")
+async def change_schedule(number: int, body: ChangeIn):
+    return {"schedule": await _told(schedules.edit, number, **body.model_dump())}
+
+
+@router.delete("/v1/schedules/{number}")
+async def delete_schedule(number: int):
+    return {"schedule": await _told(schedules.act, number, "delete")}
+
+
+@router.post("/v1/schedules/{number}/{verb}")
+async def act_on_schedule(number: int, verb: Literal["pause", "resume", "run"]):
+    return {"schedule": await _told(schedules.act, number, verb)}

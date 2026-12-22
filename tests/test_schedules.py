@@ -1,0 +1,487 @@
+"""Scheduled work on the hub: runs, retries, what a restart leaves, the mirror of the reminder service, and the routes."""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient
+
+from hub import agent, brains, db, deliver, devices, questions, route, schedules, server, standby
+from hub.modules import reminders
+
+TOKEN = "test-token"
+HEADERS = {"X-Diablo-Token": TOKEN}
+
+
+def about(number=4, **more):
+    return {"id": number, "kind": "task", "text": "Sort the notes", "recurrence": "daily", "due_at": time.time(),
+            "missed": 0, "manual": False, "late": False, "source": "app", "options": {}, **more}
+
+
+def turn(text="Sorted.", **more):
+    return brains.Turn(backend="claude", text=text, **more)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        schedules.active.clear()
+        schedules._tasks.clear()
+        self.addCleanup(schedules.active.clear)
+        schedules._read.update(at=0.0, ok=False, error="")
+        self.asked = []
+        self.answers = []
+        for target, name, fake in ((brains, "ask", self.ask), (brains, "reset", self.reset), (schedules, "_send", self.ping)):
+            patch = mock.patch.object(target, name, new=fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.closed = []
+        self.pings = []
+
+    async def ask(self, conv, text, **kwargs):
+        self.asked.append({"conv": conv, "text": text, **kwargs})
+        found = self.answers.pop(0) if self.answers else turn()
+        if callable(found):
+            found = await found()
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    async def reset(self, conv):
+        self.closed.append(conv)
+
+    async def ping(self, spec):
+        self.pings.append(spec)
+        return {"state": "done"}
+
+    async def settle(self):
+        while schedules._tasks:
+            await asyncio.gather(*schedules._tasks)
+
+    def due(self, client_id="task-4-100-100", **more):
+        """An occurrence arrives and everything it starts runs to its end."""
+        async def go():
+            found = about(**more)
+            words = found["text"] if found["kind"] == "message" else f"[scheduled task #4] Do this now:\n{found['text']}"
+            took = schedules.arrive(words, client_id, found)
+            await self.settle()
+            return took
+
+        return asyncio.run(go())
+
+    def later(self, now=None):
+        async def go():
+            schedules.take_up(now)
+            await self.settle()
+
+        asyncio.run(go())
+
+    def state(self, client_id="task-4-100-100"):
+        return schedules.one_run(client_id)
+
+    def room(self):
+        return [(m["role"], m["text"]) for m in db.get_messages(20)]
+
+
+class TestRuns(Case):
+    def test_a_run_answers_in_his_room_with_his_own_words_above_it(self):
+        self.assertTrue(self.due())
+        self.assertEqual(self.room(), [("user", "Sort the notes"), ("assistant", "Sorted.")])
+        self.assertEqual(self.asked[0]["conv"], brains.MAIN)
+        self.assertEqual(self.asked[0]["text"], "Sort the notes")
+        self.assertEqual(self.asked[0]["notes"], ["[scheduled task #4] Do this now:"])
+        self.assertEqual(self.asked[0]["message_id"], db.get_messages(5)[0]["id"])
+        self.assertNotIn("pick", self.asked[0])
+        run = self.state()
+        self.assertEqual((run["state"], run["reply"], run["attempt"]), ("done", "Sorted.", 1))
+        self.assertEqual(run["message"], db.get_messages(5)[-1]["id"])
+
+    def test_the_same_occurrence_runs_once(self):
+        self.assertTrue(self.due())
+        self.assertFalse(self.due())
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_message_he_wrote_ahead_is_his_own_line(self):
+        self.due(kind="message", text="What is on tomorrow?")
+        self.assertEqual(self.asked[0]["text"], "What is on tomorrow?")
+        self.assertIn("wrote this message ahead", self.asked[0]["notes"][0])
+        self.assertEqual(self.room()[0], ("user", "What is on tomorrow?"))
+
+    def test_one_for_the_history_leaves_the_room_alone(self):
+        self.due(options={"lands": "history"})
+        self.assertEqual(self.room(), [])
+        self.assertEqual(self.asked[0]["conv"], "schedule-4")
+        self.assertNotIn("message_id", self.asked[0])
+        self.assertEqual(self.closed, ["schedule-4"])
+        self.assertEqual(self.state()["reply"], "Sorted.")
+
+    def test_its_own_model_and_level(self):
+        self.due(options={"model": "claude-opus-5-6", "effort": "high"})
+        self.assertEqual(self.asked[0]["pick"], ("claude-opus-5-6", "high"))
+
+    def test_the_phone_rings_only_when_he_asked_for_it(self):
+        self.due()
+        self.assertEqual(self.pings, [])
+        self.due("task-4-200-200", options={"notify": True, "name": "Notes"})
+        self.assertEqual(self.pings, [{"op": "notify", "title": "Notes", "text": "Sorted.", "label": "schedule"}])
+
+    def test_a_ping_the_phone_never_takes_changes_nothing(self):
+        with mock.patch.object(schedules, "_send", new=mock.AsyncMock(side_effect=OSError("asleep"))):
+            self.due(options={"notify": True})
+        self.assertEqual(self.state()["state"], "done")
+
+    def test_a_question_waits_for_him_and_is_always_in_the_room(self):
+        async def asks():
+            asked = questions.ask("schedule-4", {"header": "Notes", "question": "Which ones?",
+                                                 "options": [{"label": "Old"}, {"label": "New"}]})
+            return turn("Which ones?", objects=[questions.public(asked)])
+
+        self.answers = [asks]
+        self.due(options={"lands": "history"})
+        self.assertEqual(self.state()["state"], "needs_input")
+        self.assertEqual(self.room(), [("assistant", "Which ones?")])
+        questions.choose(questions.pending("schedule-4")[0], [0])
+        self.assertEqual(self.state()["state"], "done")
+
+    def test_a_turn_that_breaks_or_says_nothing_is_a_failed_run(self):
+        self.answers = [RuntimeError("no such tool"), turn("")]
+        self.due()
+        self.assertEqual((self.state()["state"], self.state()["error"]), ("failed", "no such tool"))
+        self.assertIn("no such tool", self.room()[-1][1])
+        self.due("task-4-200-200")
+        self.assertEqual(self.state("task-4-200-200")["state"], "failed")
+        self.assertEqual(self.room()[-1][1], agent.FALLBACK)
+
+    def test_it_runs_on_no_standby(self):
+        with mock.patch.object(standby, "is_standby", return_value=True):
+            schedules._add_run({"client_id": "task-4-1-1", "schedule": 4, "kind": "task", "title": "x", "text": "x",
+                                "due": time.time(), "state": "retry", "next_try": 0, "hub": schedules.host()})
+            self.later()
+        self.assertEqual(self.asked, [])
+
+
+class TestRetries(Case):
+    DOWN = "API Error: 529 overloaded_error"
+
+    def test_a_model_out_of_reach_is_tried_after_5_15_and_30_minutes(self):
+        self.answers = [turn("", error=self.DOWN) for _ in range(4)]
+        self.due()
+        waits = []
+        for _ in range(3):
+            run = self.state()
+            self.assertEqual((run["state"], run["error"]), ("retry", schedules.UNREACHED))
+            waits.append(round((run["next_try"] - time.time()) / 60))
+            before = len(self.asked)
+            self.later(run["next_try"] - 1)
+            self.assertEqual(len(self.asked), before)
+            self.later(run["next_try"] + 1)
+        self.assertEqual(waits, [5, 15, 30])
+        self.assertEqual((self.state()["state"], self.state()["attempt"]), ("failed", 4))
+        self.assertEqual([role for role, _ in self.room()], ["user", "assistant"])
+
+    def test_the_second_try_answers_the_same_line(self):
+        self.answers = [turn("", error=self.DOWN), turn("Sorted at last.")]
+        self.due()
+        self.later(time.time() + 301)
+        self.assertEqual(self.room(), [("user", "Sort the notes"), ("assistant", "Sorted at last.")])
+        self.assertEqual(self.asked[0]["message_id"], self.asked[1]["message_id"])
+
+    def test_work_already_begun_is_never_done_twice(self):
+        self.answers = [turn("", error=self.DOWN, steps=["mail_agent: Robin"])]
+        self.due()
+        self.assertEqual(self.state()["state"], "failed")
+
+    def test_only_a_model_out_of_reach_is_tried_again(self):
+        for error, again in (("usage limit reached", True), ("connection refused", True), ("stopped", False),
+                             ("the request was refused", False)):
+            self.assertEqual(schedules.unreached(turn("", error=error)), again, error)
+        self.assertTrue(schedules.unreached(turn(brains.SIGN_IN_NOTE)))
+        self.assertTrue(schedules.unreached(turn("", error="login", auth=True)))
+        self.assertFalse(schedules.unreached(turn("The connection timed out, you said?")))
+
+    def test_the_next_occurrence_takes_the_place_of_a_retry(self):
+        self.answers = [turn("", error=self.DOWN)]
+        self.due()
+        self.due("task-4-200-200")
+        self.assertEqual((self.state()["state"], self.state()["error"]), ("did_not_run", schedules.OVERTAKEN))
+        self.assertEqual(self.state("task-4-200-200")["state"], "done")
+        self.later(time.time() + 9999)
+        self.assertEqual(len(self.asked), 2)
+
+
+class TestOneAtATime(Case):
+    def test_one_waits_for_the_run_before_it_and_a_third_does_not_run(self):
+        async def go():
+            gate, seen = asyncio.Event(), {}
+
+            async def slow():
+                await gate.wait()
+                return turn("First.")
+
+            self.answers = [slow, turn("Second.")]
+            schedules.arrive("x", "task-4-1-1", about())
+            await asyncio.sleep(0.01)
+            schedules.arrive("x", "task-4-2-2", about())
+            self.assertFalse(schedules.arrive("x", "task-4-3-3", about()))
+            schedules.arrive("x", "task-5-1-1", about(5))
+            seen.update({n: self.state(f"task-4-{n}-{n}")["state"] for n in (1, 2, 3)})
+            schedules.take_up()
+            gate.set()
+            await self.settle()
+            return seen
+
+        self.assertEqual(asyncio.run(go()), {1: "running", 2: "waiting", 3: "did_not_run"})
+        self.assertEqual([self.state(f"task-4-{n}-{n}")["state"] for n in (1, 2)], ["done", "done"])
+        self.assertEqual(self.state("task-5-1-1")["state"], "done")
+        self.assertEqual(len(self.asked), 3)
+
+    def test_a_waiting_run_replaces_one_that_would_be_tried_again(self):
+        async def go():
+            gate = asyncio.Event()
+
+            async def down():
+                await gate.wait()
+                return turn("", error="overloaded")
+
+            self.answers = [down]
+            schedules.arrive("x", "task-4-1-1", about())
+            await asyncio.sleep(0.01)
+            schedules.arrive("x", "task-4-2-2", about())
+            gate.set()
+            await self.settle()
+
+        asyncio.run(go())
+        self.assertEqual(self.state("task-4-1-1")["state"], "did_not_run")
+        self.assertEqual(self.state("task-4-2-2")["state"], "done")
+
+
+class TestRestart(Case):
+    def left(self, client_id="task-4-1-1", **more):
+        said = db.add_message("schedule", "user", "Sort the notes", {"section": "diablo", "client_id": client_id})
+        schedules._add_run({"client_id": client_id, "schedule": 4, "kind": "task", "title": "Notes", "text": "Sort the notes",
+                            "recurrence": "daily", "due": time.time() - 60, "state": "running", "attempt": 1, "said": said,
+                            "hub": schedules.host(), **more})
+
+    def test_a_run_a_stopped_hub_left_is_taken_up_once_and_told_so(self):
+        self.left()
+        self.later()
+        self.assertEqual(self.asked[0]["notes"], [schedules.RESUMED])
+        self.assertEqual(self.state("task-4-1-1")["state"], "done")
+        self.assertEqual(self.room(), [("user", "Sort the notes"), ("assistant", "Sorted.")])
+
+    def test_one_cut_off_twice_has_failed(self):
+        self.left(resumed=1)
+        self.later()
+        self.assertEqual(self.asked, [])
+        self.assertEqual((self.state("task-4-1-1")["state"], self.state("task-4-1-1")["error"]), ("failed", schedules.CUT_OFF))
+
+    def test_one_from_two_days_ago_is_left_alone(self):
+        self.left(due=time.time() - 2 * 86400)
+        self.later()
+        self.assertEqual(self.asked, [])
+
+    def test_one_already_answered_is_only_closed(self):
+        self.left()
+        deliver.store("Sorted.", "scheduled", client_id="task-4-1-1", source="schedule")
+        self.later()
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.state("task-4-1-1")["reply"], "Sorted.")
+
+    def test_a_run_of_another_hub_never_starts_from_a_copy_of_its_database(self):
+        self.left(hub="other-box")
+        self.left("task-5-1-1", schedule=5, state="retry", next_try=0, hub="other-box")
+        self.later()
+        self.assertEqual(self.asked, [])
+        self.assertEqual({self.state(each)["state"] for each in ("task-4-1-1", "task-5-1-1")}, {"failed"})
+
+    def test_the_service_posting_it_again_starts_nothing(self):
+        self.left()
+        self.assertFalse(self.due("task-4-1-1"))
+        self.assertEqual(self.asked, [])
+
+
+class Service(Case):
+    """The hub against the real remind CLI on a store of its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.env = {**os.environ, "PYTHONPATH": str(ROOT / "reminders"), "REMIND_DB": str(Path(self.tmp.name) / "reminders.db"),
+                    "DIABLO_TIMEZONE": "Europe/Copenhagen"}
+        for patch in (mock.patch.object(reminders, "run", side_effect=self.remind), mock.patch.object(schedules, "FRESH_S", 0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for target in (server, devices):
+            config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
+            config.start()
+            self.addCleanup(config.stop)
+        self.client = TestClient(server.app, headers=HEADERS)
+
+    def remind(self, argv):
+        done = subprocess.run([sys.executable, "-m", "diablo_reminders", "--json", *argv], capture_output=True, text=True, env=self.env)
+        return json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {"ok": False, "error": done.stderr}
+
+    def python(self, code):
+        done = subprocess.run([sys.executable, "-c", "from datetime import datetime, timezone, timedelta\n"
+                               "from diablo_reminders import scheduler\nfrom diablo_reminders.store import Store\n"
+                               "now = datetime.now(timezone.utc)\nstore = Store()\n" + code], capture_output=True, text=True, env=self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def add(self, **more):
+        reply = self.client.post("/v1/schedules", json={"kind": "task", "text": "Sort the notes", "due": "08:00", "repeat": "daily", **more})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        return reply.json()["schedule"]
+
+
+class TestSchedules(Service):
+    def test_add_list_change_and_delete(self):
+        made = self.add(name="Notes", model="claude-opus-5-6", effort="high", lands="history", notify=True)
+        self.assertEqual({key: made[key] for key in ("title", "kind", "recurrence", "status", "model", "effort", "lands", "notify")},
+                         {"title": "Notes", "kind": "task", "recurrence": "daily", "status": "active", "model": "claude-opus-5-6",
+                          "effort": "high", "lands": "history", "notify": True})
+        self.assertTrue(made["time"].endswith("08:00"))
+        url = f"/v1/schedules/{made['id']}"
+        changed = self.client.patch(url, json={"due": "09:30", "repeat": "weekdays", "notify": False, "effort": ""}).json()["schedule"]
+        self.assertEqual((changed["recurrence"], changed["notify"], changed["effort"], changed["model"], changed["title"]),
+                         ("weekdays", False, "", "claude-opus-5-6", "Notes"))
+        self.assertTrue(changed["time"].endswith("09:30"))
+        self.assertEqual(self.client.post(f"{url}/pause").json()["schedule"]["status"], "paused")
+        listed = self.client.get("/v1/schedules").json()
+        self.assertEqual([(row["id"], row["status"]) for row in listed["schedules"]], [(made["id"], "paused")])
+        self.assertTrue(listed["writable"])
+        self.assertEqual(self.client.post(f"{url}/resume").json()["schedule"]["status"], "active")
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.assertEqual(self.client.get("/v1/schedules").json()["schedules"], [])
+
+    def test_words_that_look_like_flags_and_every_shape_of_time(self):
+        self.assertEqual(self.add(text="--all of it")["text"], "--all of it")
+        self.assertEqual(self.add(repeat="cron 0 9 * * 1-5", due="")["recurrence"], "cron 0 9 * * 1-5")
+        self.assertIsNone(self.add(repeat="manual", due="")["next"])
+        self.assertEqual(self.add(repeat="every 3h")["recurrence"], "every 3h")
+        self.assertEqual(self.add(kind="message", repeat="none", due="2099-01-02T09:00")["kind"], "message")
+
+    def test_a_change_that_does_not_fit_says_why(self):
+        for body, said in (({"text": " "}, "text"), ({"due": ""}, "time"), ({"repeat": "cron nope"}, ""), ({"effort": "huge"}, "effort"),
+                           ({"model": "a b"}, "model"), ({"lands": "roof"}, "lands"), ({"due": "2001-01-01T08:00", "repeat": "none"}, "passed")):
+            reply = self.client.post("/v1/schedules", json={"kind": "task", "text": "x", "due": "08:00", "repeat": "daily", **body})
+            self.assertEqual(reply.status_code, 400, body)
+            self.assertIn(said, reply.json()["detail"])
+        self.assertEqual(self.client.patch("/v1/schedules/99", json={"text": "x"}).status_code, 404)
+        self.assertEqual(self.client.post("/v1/schedules/99/run").status_code, 404)
+        self.assertEqual(self.client.get("/v1/schedules", headers={"X-Diablo-Token": "no"}).status_code, 403)
+
+    def test_a_retry_goes_with_the_schedule_he_pauses(self):
+        made = self.add()
+        client_id = f"task-{made['id']}-1-1"
+        self.answers = [turn("", error="overloaded")]
+        self.due(client_id, number=made["id"])
+        self.assertEqual(self.state(client_id)["state"], "retry")
+        self.client.post(f"/v1/schedules/{made['id']}/pause")
+        self.assertEqual((self.state(client_id)["state"], self.state(client_id)["error"]), ("did_not_run", "it was paused"))
+
+    def test_a_retry_goes_with_a_schedule_deleted_elsewhere(self):
+        made = self.add()
+        client_id = f"task-{made['id']}-1-1"
+        self.answers = [turn("", error="overloaded")]
+        self.due(client_id, number=made["id"])
+        self.remind(["cancel", str(made["id"])])
+        schedules.sync()
+        self.later(time.time() + 301)
+        self.assertEqual(self.state(client_id)["state"], "did_not_run")
+        self.assertEqual(len(self.asked), 1)
+
+    def test_run_now_goes_through_the_service_and_back(self):
+        made = self.add()
+        self.client.post(f"/v1/schedules/{made['id']}/run")
+        posted = Path(self.tmp.name) / "posted.json"
+        self.python("import json\nclass Sender:\n    def send(self, text, meta=None):\n"
+                    f"        open({str(posted)!r}, 'w').write(json.dumps([text, meta]))\nscheduler.deliver_ready(store, Sender(), now)\n")
+        text, meta = json.loads(posted.read_text())
+
+        async def go():
+            schedules.arrive(text, meta["client_id"], meta["schedule"])
+            await self.settle()
+
+        asyncio.run(go())
+        listed = self.client.get("/v1/schedules").json()
+        self.assertEqual([(run["state"], run["manual"], run["schedule"]) for run in listed["runs"]], [("done", True, made["id"])])
+        self.assertEqual(listed["schedules"][0]["last"]["state"], "done")
+        self.assertEqual(self.asked[0]["text"], "Sort the notes")
+        self.assertIn("he asked for it now", self.asked[0]["notes"][0])
+        whole = self.client.get(f"/v1/schedules/runs/{meta['client_id']}").json()["run"]
+        self.assertEqual((whole["text"], whole["reply"]), ("Sort the notes", "Sorted."))
+        self.assertEqual(self.client.get("/v1/schedules/runs/task-9-9-9").status_code, 404)
+
+    def test_reminders_and_what_never_ran_are_in_the_history(self):
+        self.python("class Sender:\n    def send(self, text, meta=None):\n        return None\n"
+                    "from diablo_reminders import schedule\nearly = now - timedelta(hours=5)\n"
+                    "due = schedule.parse_due('+1h', early)\n"
+                    "store.add('Stretch', due, now=early)\nstore.add('Mail Robin', due, now=early, kind='task')\n"
+                    "scheduler.tick(store, Sender(), now)\n")
+        runs = {run["title"]: run for run in self.client.get("/v1/schedules").json()["runs"]}
+        self.assertEqual((runs["Stretch"]["state"], runs["Stretch"]["kind"]), ("done", "remind"))
+        self.assertEqual((runs["Mail Robin"]["state"], runs["Mail Robin"]["error"]), ("did_not_run", "it came too late to run"))
+
+    def test_nothing_is_written_when_nothing_changed(self):
+        self.add()
+        schedules.sync()
+        before = db._conn.total_changes
+        schedules.sync()
+        self.assertEqual(db._conn.total_changes, before)
+
+    def test_a_standby_shows_the_copy_and_changes_nothing(self):
+        made = self.add()
+        with mock.patch.object(standby, "is_standby", return_value=True), \
+                mock.patch.object(standby, "_state", {**standby._state, "state": "active"}):
+            reminders.run.reset_mock()
+            listed = self.client.get("/v1/schedules").json()
+            self.assertEqual([row["id"] for row in listed["schedules"]], [made["id"]])
+            self.assertFalse(listed["writable"])
+            for call in (self.client.post("/v1/schedules", json={"kind": "task", "text": "x", "due": "+1h"}),
+                         self.client.post(f"/v1/schedules/{made['id']}/run"), self.client.delete(f"/v1/schedules/{made['id']}"),
+                         self.client.post("/v1/scheduled", json={"text": "x", "client_id": "task-4-1-1"})):
+                self.assertEqual(call.status_code, 503)
+            reminders.run.assert_not_called()
+
+    def test_an_older_service_still_shows_the_list_it_left(self):
+        with mock.patch.object(reminders, "run", return_value={"ok": False, "error": "remind failed: invalid choice: 'overview'"}):
+            listed = self.client.get("/v1/schedules").json()
+        self.assertEqual((listed["schedules"], listed["writable"], listed["error"]), ([], False, schedules.OUTDATED))
+
+    def test_old_runs_are_let_go(self):
+        for number, age in ((1, 1), (2, schedules.KEEP_DAYS + 1)):
+            schedules._add_run({"client_id": f"task-{number}-1-1", "schedule": number, "kind": "task", "title": "x", "text": "x",
+                                "due": time.time() - age * 86400, "state": "done"})
+        schedules.prune()
+        self.assertEqual([run["schedule"] for run in schedules.history()], [1])
+
+
+class TestPick(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+
+    def test_the_model_of_a_schedule_holds_with_the_router_on_and_off(self):
+        for on in (True, False):
+            with mock.patch.object(route, "enabled", return_value=on):
+                found = brains.pick_tier(brains.MAIN, "sort the notes", None, "scheduled task", pick=("claude-opus-5-6", "high"))
+                self.assertEqual((found.model, found.effort), ("claude-opus-5-6", "high"))
+                level = brains.pick_tier(brains.MAIN, "sort the notes", None, "scheduled task", pick=("", "xhigh"))
+                self.assertEqual(level.effort, "xhigh")
+                self.assertTrue(level.model)
+
+
+if __name__ == "__main__":
+    unittest.main()

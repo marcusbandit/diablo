@@ -55,7 +55,7 @@ saying which component it belongs to and what it lacks.
 | practice | Language practice | the `practice.language` setting, `ja` by default | tools japanese_level, japanese_coach; pack japanese; the practice loop |
 | accent | Pronunciation check | practice; `DIABLO_ACCENT_URL`, or `DIABLO_STANDBY_URL` | the check on practice answers |
 | people | People in his photos | the `people.host` setting or a desktop in `DIABLO_FLEET`; ssh | panel people and its tools; pack people |
-| reminders | Reminders | the `remind` program (`DIABLO_REMIND_BIN`) | panel reminders and its tools; due reminders |
+| reminders | Reminders | the `remind` program (`DIABLO_REMIND_BIN`) | panel reminders and its tools; due reminders, schedules |
 | voices | Fish Audio voices | a Fish Audio key | tools choose_voice, catalogue_voice; pack voice |
 | vault | Notes vault | the folder `DIABLO_BRAIN`, `~/Obsidian/Agent` by default | tools brain_search, brain_read, brain_log |
 | network | Network panel | tailscale | panel network |

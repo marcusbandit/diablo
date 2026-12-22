@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, server, settings
+from hub import brains, db, devices, mailbox, schedules, server, settings
 from hub.modules import mail, reminders
 
 TOKEN = "test-token"
@@ -61,9 +61,9 @@ class TestScheduledEndpoint(Case):
             return mock.Mock(add_done_callback=lambda cb: None)
 
         client = TestClient(server.app)
-        server._scheduled_ids.clear()
-        self.addCleanup(server._scheduled_ids.clear)
-        with mock.patch.object(server.asyncio, "create_task", side_effect=create_task):
+        schedules.active.clear()
+        self.addCleanup(schedules.active.clear)
+        with mock.patch.object(schedules.asyncio, "create_task", side_effect=create_task):
             body = {"text": "[scheduled task #1] mail Robin", "client_id": "task-9"}
             first = client.post("/v1/scheduled", json=body, headers=HEADERS).json()
             again = client.post("/v1/scheduled", json=body, headers=HEADERS).json()
@@ -80,13 +80,19 @@ class TestScheduledEndpoint(Case):
             coro.close()
             return mock.Mock(add_done_callback=lambda cb: None)
 
-        server._scheduled_ids.clear()
-        with mock.patch.object(server.asyncio, "create_task", side_effect=create_task):
+        schedules.active.clear()
+        with mock.patch.object(schedules.asyncio, "create_task", side_effect=create_task):
             reply = TestClient(server.app).post("/v1/scheduled", json={"text": "do it", "client_id": "task-9"},
                                                 headers=HEADERS).json()
-        server._scheduled_ids.clear()
+        schedules.active.clear()
         self.assertEqual(reply, {"ok": True, "queued": True})
         self.assertEqual(len(started), 1)
+
+    async def due(self, text, client_id):
+        """The occurrence arrives and its run is waited for."""
+        schedules._tasks.clear()
+        self.assertTrue(schedules.arrive(text, client_id))
+        await asyncio.gather(*schedules._tasks)
 
     def test_the_task_runs_as_a_brain_turn_and_owner_hears_the_result(self):
         turn = mock.Mock(text="Mailed Robin.", error="", did="used mail_agent: Robin")
@@ -98,19 +104,19 @@ class TestScheduledEndpoint(Case):
 
         with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch("hub.bot.push", side_effect=push):
-            asyncio.run(server._run_scheduled("[scheduled task #1] mail Robin", "task-9"))
+            asyncio.run(self.due("[scheduled task #1] mail Robin", "task-9"))
             ask.assert_awaited_once()
             self.assertEqual(ask.await_args.kwargs["origin"], "scheduled task")
             self.assertEqual(pushed, [])
             stored = db.get_messages(5)
-            self.assertEqual(len(stored), 1)
+            self.assertEqual([m["role"] for m in stored], ["user", "assistant"])
             self.assertEqual(stored[-1]["text"], "Mailed Robin.")
             self.assertEqual(stored[-1]["source"], "schedule")
             self.assertEqual(stored[-1]["meta"]["did"], "used mail_agent: Robin")
             self.assertEqual(stored[-1]["meta"]["section"], "diablo")
             self.assertEqual(stored[-1]["meta"]["kind"], "scheduled")
             settings.set_setting("delivery.telegram", "all")
-            asyncio.run(server._run_scheduled("[scheduled task #2] mail Robin", "task-10"))
+            asyncio.run(self.due("[scheduled task #2] mail Robin", "task-10"))
             self.assertEqual(pushed, ["Scheduled task done. Mailed Robin."])
 
     def test_it_needs_a_token(self):
