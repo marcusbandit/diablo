@@ -14,6 +14,7 @@ import uuid
 from ... import deliver, duty, gate, owner, personas, questions
 from ..connections.wire import Problem
 from . import accounts, store
+from .outlook import MORE
 from .rules import EVERY
 from .shape import NOTE_CHARS, PLACE_CHARS, TITLE_CHARS, UNSEEN, line
 from .words import CARD, PROBLEMS
@@ -25,7 +26,7 @@ KIND = "calendar"
 MAKE, MOVE, CANCEL, ANSWER = "make", "move", "cancel", "answer"
 CARD_S = 7 * 24 * 3600
 PEOPLE_MOST = 50
-NAMED_MOST = 20
+NAMED_MOST, APART_NAMED = 20, 5
 MAIL = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 HOUR, DAY = dt.timedelta(hours=1), dt.timedelta(days=1)
 
@@ -193,11 +194,18 @@ class Job:
         writer = WRITERS.get(self.account["kind"])
         if writer is None or not self.calendar["writes"]:
             raise Cannot(f"the calendar {self.calendar['name']} can only be read here.")
-        self.event = event = writer.fresh(self.account, self.calendar, known)
+        try:
+            self.event = event = writer.fresh(self.account, self.calendar, known)
+        except Problem as problem:
+            if problem.code != "gone":
+                raise
+            event = None
         if event is None:
             raise Cannot("it is not in his calendar any more.")
-        self.every = bool(event["series"]) and wish.get("which") == "all"
-        self.whole = writer.series(self.account, self.calendar, event) if self.every else None
+        self.whole = writer.series(self.account, self.calendar, event) if event["series"] and wish.get("which") == "all" else None
+        self.every = self.whole is not None
+        if self.every:
+            self.event = event = {**event, **{name: self.whole[name] for name in ("title", "place", "note")}, "title": line(self.whole["title"], TITLE_CHARS) or event["title"]}
         self.was = self.at = (event["slot"], event["slot"] + (self.whole["end"] - self.whole["start"])) if self.every else tuple(times(event).values())
         self.others = _named(who({**event, "people": self.whole["people"]} if self.every else event))
         invited = any(each["me"] for each in event["people"])
@@ -222,6 +230,8 @@ class Job:
         what, at = words({"zone": owner.zone().key}, wish), other_times(wish, self.was)
         if "note" in what and self.event.get("online"):
             raise Cannot("the way into its online meeting stands in its note, so the note is only changed in Outlook itself.")
+        if what.get("note") and (len(self.event["note"]) > NOTE_CHARS - 100 or MORE in self.event["note"]):
+            raise Cannot("its note is longer than what is known of it here, and a new one would take the place of all of it. He can add to it in his calendar itself.")
         if at and self.every:
             what.update(by=self._shift(at), length=at[1].replace(tzinfo=None) - at[0].replace(tzinfo=None))
         elif at:
@@ -259,17 +269,23 @@ class Job:
         told = [(label, line(gate.spelled(value), questions.FIELD_VALUE_CHARS)) for label, value in told if value]
         return told[:questions.FIELDS_MAX], told[questions.FIELDS_MAX:]
 
+    def _apart(self):
+        """The times of a repeat that were moved before, when moving all of it may move them as well."""
+        apart = self.whole["apart"] if self.every and "by" in self.what else []
+        told = "; ".join(shown(*each) for each in apart[:APART_NAMED])
+        return CARD["apart"].format(times=CARD["more"].format(people=told, count=len(apart) - APART_NAMED) if len(apart) > APART_NAMED else told) if apart else ""
+
     def body(self):
         """The rest of the card: what did not fit above, who hears of it, and a new note."""
         named = ", ".join(self.others[:NAMED_MOST])
         if len(self.others) > NAMED_MOST:
             named = CARD["more"].format(people=named, count=len(self.others) - NAMED_MOST)
-        return "\n\n".join(gate.spelled(each) for each in (*(f"{label}: {value}" for label, value in self.fields()[1]), CARD["people"].format(people=named), self.what.get("note") or "") if each)
+        return "\n\n".join(gate.spelled(each) for each in (*(f"{label}: {value}" for label, value in self.fields()[1]), CARD["people"].format(people=named), self._apart(), self.what.get("note") or "") if each)
 
     def print(self):
         """All of what he said yes to, whole, so a yes counts only while it is still that."""
         event = self.event and [self.event[name] for name in ("key", "title", "place", "note")]
-        told = [self.do, self.calendar["id"], self.every, event, self.what, self.others, [each.isoformat() for each in (*(self.was or ()), *self.at)]]
+        told = [self.do, self.calendar["id"], self.every, event, self.what, self.others, [each.isoformat() for each in (*(self.was or ()), *self.at)], self.whole and self.whole["apart"]]
         return hashlib.sha256(json.dumps(told, default=str).encode()).hexdigest()
 
     def _there(self):
@@ -300,9 +316,13 @@ class Job:
             if problem.code != "unsure":
                 raise
             done = False
-        accounts.refresh(self.calendar["id"])
+        try:
+            accounts.refresh(self.calendar["id"])
+            done = done or self._sure(before)
+        except Exception:
+            logger.exception("a calendar could not be read after a change")
         title = self.what.get("title") or self.title
-        if not done and not self._sure(before):
+        if not done:
             return CARD["unsure"].format(title=title)
         return CARD["done"][self.what.get("answer") or self.do].format(title=title, when=shown(*self.at), calendar=self.calendar["name"])
 

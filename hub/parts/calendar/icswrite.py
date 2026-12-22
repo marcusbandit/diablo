@@ -5,7 +5,6 @@ import re
 
 from . import ics
 from .rules import rule_of
-from .shape import person
 
 LINE_BYTES = 74
 ANSWERS = {"yes": "ACCEPTED", "no": "DECLINED", "maybe": "TENTATIVE"}
@@ -164,15 +163,15 @@ class File:
         """The event that stands for one occurrence that was changed before."""
         return next((event for event in self.events() if self.line(event, "RECURRENCE-ID") and ics.stamp(self.moment(event, "RECURRENCE-ID")) == stamp), None)
 
-    def follow(self, event, old):
-        """Puts an occurrence that was changed before at the clock time the others have now, on the day and for as long as it was."""
+    def follow(self, event, old, length):
+        """Puts an occurrence that was changed before at the clock time the others have now, on the day it was."""
         slot, (start, end) = self.moment(event, "RECURRENCE-ID"), old
         if not all(isinstance(each, dt.datetime) for each in (slot, start, end)):
             return
         like = {name: self.line(event, name) for name in ("DTSTART", "DTEND")}
         begins = dt.datetime.combine(start.astimezone(slot.tzinfo).date(), slot.time(), slot.tzinfo)
         self.drop(event, "DTSTART", "DTEND", "DURATION")
-        self.put(event, _time("DTSTART", begins, like["DTSTART"], self.known), _time("DTEND", begins + (end - start), like["DTEND"] or like["DTSTART"], self.known))
+        self.put(event, _time("DTSTART", begins, like["DTSTART"], self.known), _time("DTEND", begins + length, like["DTEND"] or like["DTSTART"], self.known))
 
     def touched(self, event, now):
         number = re.fullmatch(r"\d{1,6}", ics.split(self.line(event, "SEQUENCE"))[2] if self.line(event, "SEQUENCE") else "0")
@@ -189,33 +188,37 @@ class File:
             if name in what:
                 self.drop(event, line)
                 self.put(event, *([f"{line}:{escape(what[name])}"] if what[name] else []))
-        if what.get("people"):
-            event[-1:-1] = _invited(what["people"], host, called=bool(self.line(event, "ORGANIZER")))
+        there = {_mail(line) for _, line in self.own(event) if _name(line) == "ATTENDEE"}
+        new = [each for each in what.get("people") or () if each.lower() not in there]
+        if new:
+            event[-1:-1] = _invited(new, host, called=bool(self.line(event, "ORGANIZER")))
 
 
 def changed(text, stamp, what, host, now, every=False):
     """The file with one event changed: the only one, one occurrence of a repeat by its stamp, or every one of them. For an
     occurrence `what` holds its start and end, moved or not. For every one of them "by" is how far their clock moves and
-    "length" how long each takes."""
+    "length" how long each takes that took as long as the others. An occurrence that was moved before follows when the clock moves."""
     file = File(text)
     main = file.main()
     event = file.apart(stamp) if stamp and not every else main
     if event is None:
         return None
     if every and "by" in what:
+        begun, ended = file.span(main)
         for each in file.events():
-            old = file.span(each)
+            old, slot = file.span(each), file.moment(each, "RECURRENCE-ID")
             for at, line in list(file.own(each)):
                 if _name(line) in STAMPS or _name(line) == "RRULE":
                     each[at] = shifted(line, what["by"])
-            if each is not main:
-                file.follow(each, old)
+            if each is not main and (what["by"] or old[0] == slot):
+                file.follow(each, old, what["length"] if ended - begun == old[1] - old[0] else old[1] - old[0])
         file.drop(main, "DTEND", "DURATION")
         begun = file.moment(main, "DTSTART")
         file.put(main, _time("DTEND", begun + what["length"], file.line(main, "DTSTART"), file.known))
         what = {name: value for name, value in what.items() if name not in ("start", "end")}
-    file.write(event, what, host)
-    file.touched(event, now)
+    for each in file.events() if every else [event]:
+        file.write(each, what, host)
+        file.touched(each, now)
     return file.text()
 
 
@@ -263,17 +266,14 @@ def _mail(line):
     return re.sub(r"^mailto:", "", ics.split(line)[2].strip(), flags=re.I).lower()
 
 
-def whole(text, mine):
-    """All of a repeat: when it began, in which zone, and everybody in any of its occurrences."""
-    file, mine = File(text), {each.lower() for each in mine}
-
-    def asked(events):
-        people = {}
-        for line in (line for event in events for _, line in file.own(event)):
-            if _name(line) == "ATTENDEE" and ics.split(line)[1].get("CUTYPE", "").upper() not in ("ROOM", "RESOURCE"):
-                people.setdefault(_mail(line), {**person(ics.split(line)[1].get("CN", ""), _mail(line)), "me": _mail(line) in mine})
-        return list(people.values())
-
+def whole(text):
+    """All of a repeat: when it began, in which zone, each of its events with the one they come from first, and the time the
+    repeat has for each next to its own. None when the file only holds single ones, as after an invitation to one of them."""
+    file = File(text)
     main = file.main()
-    start, end = file.span(main) if main is not None else (None, None)
-    return {"start": start, "end": end, "zone": start.tzinfo if isinstance(start, dt.datetime) else None, "people": asked(file.events()), "there": asked([main] if main is not None else [])}
+    if main is None:
+        return None
+    start, end = file.span(main)
+    listed = sorted(ics.parse(text), key=lambda each: each["moved"] is not None)
+    spans = [(file.moment(event, "RECURRENCE-ID"), *file.span(event)) for event in file.events() if event is not main]
+    return {"start": start, "end": end, "zone": start.tzinfo if isinstance(start, dt.datetime) else None, "listed": listed, "spans": spans}

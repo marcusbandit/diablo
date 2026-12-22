@@ -11,6 +11,7 @@ from . import store
 from .accounts import window
 from .doing import id_of, who
 from .rules import EVERY
+from .shape import NOTE_CHARS
 
 DAYS_MOST, FOUND_MOST, SHOWN_MOST, NOTE_SHOWN = 62, 25, 120, 500
 WAIT_S = 90
@@ -72,7 +73,7 @@ def _heading(day, today):
     return f"{word}{day:%A} {day.isoformat()}"
 
 
-def _said(each, day, note=False):
+def _said(each, day, note=0):
     zone = owner.zone()
     if each["start"] is None:
         when = "all day" + (f" until {each['last']}" if each["last"] > day.isoformat() else "")
@@ -82,12 +83,12 @@ def _said(each, day, note=False):
     others = [person["name"] or person["mail"] for person in who(each)]
     more = [each["place"] and f"at {each['place']}", others and f"with {', '.join(others[:8])}{f' and {len(others) - 8} more' if len(others) > 8 else ''}", each["series"] and "repeats",
             not each["his"] and each["host"] and f"called by {each['host']['name'] or each['host']['mail']}", {"open": "he has not answered yet", "maybe": "he said maybe"}.get(each["answer"]), each["free"] and "leaves him free", each["note"] and not note and "has a note"]
-    return f"- {when}: {each['title']} ({each['in']}{'' if each['writes'] else ', read only'}{''.join(f'; {part}' for part in more if part)}) [{id_of(each['calendar'], each['key'])}]" + (f"\n  note: {_cut(each['note'])}" if note and each["note"] else "")
+    return f"- {when}: {each['title']} ({each['in']}{'' if each['writes'] else ', read only'}{''.join(f'; {part}' for part in more if part)}) [{id_of(each['calendar'], each['key'])}]" + (f"\n  note: {_cut(each['note'], note)}" if note and each["note"] else "")
 
 
-def _cut(note):
+def _cut(note, limit):
     note = " / ".join(line.strip() for line in note.splitlines() if line.strip())
-    return note if len(note) <= NOTE_SHOWN else f"{note[:NOTE_SHOWN]}... (there is more of it)"
+    return note if len(note) <= limit else f"{note[:limit]}... (there is more of it: find this event alone to read all)"
 
 
 def _note(first, last):
@@ -142,7 +143,7 @@ def find(arguments, ctx):
         return "Say what to look for."
     hits = [each for each in book.between(first.isoformat(), last.isoformat())
             if all(word in " ".join([each["title"], each["place"], each["note"], *(f"{person['name']} {person['mail']}" for person in who(each))]).lower() for word in words)]
-    lines = [f"{_heading(day, today)}\n{_said(each, day, note=True)}" for each in hits[:FOUND_MOST] for day in [dt.date.fromisoformat(each["day"])]]
+    lines = [f"{_heading(day, today)}\n{_said(each, day, note=NOTE_SHOWN if len({each['series'] or each['key'] for each in hits}) > 1 else NOTE_CHARS)}" for each in hits[:FOUND_MOST] for day in [dt.date.fromisoformat(each["day"])]]
     more = f"\nAnd {len(hits) - FOUND_MOST} more." if len(hits) > FOUND_MOST else ""
     return ("\n".join(lines) or "Nothing by those words.") + more + _note(first, last)
 

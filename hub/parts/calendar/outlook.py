@@ -10,7 +10,7 @@ ANSWERS = {"accepted": "yes", "organizer": "yes", "declined": "no", "tentatively
 HEADERS = {"Prefer": 'outlook.timezone="UTC", IdType="ImmutableId"'}
 FIELDS = "id,iCalUId,subject,bodyPreview,location,start,end,isAllDay,isCancelled,attendees,organizer,isOrganizer,responseStatus,seriesMasterId,showAs,webLink"
 PAGES = 100
-PREVIEW_CHARS = 255
+PREVIEW_CHARS, MORE = 255, "... (the rest is only in Outlook)"
 
 
 def ask(account, method, path, more=None, **given):
@@ -65,7 +65,7 @@ def moment(text):
 def _preview(text):
     """The first of a note, which is all Graph gives with a list, marked when there is more of it."""
     text = str(text or "")
-    return text if len(text) < PREVIEW_CHARS else f"{text}..."
+    return text if len(text) < PREVIEW_CHARS else f"{text}{MORE}"
 
 
 def _who(raw, answer=""):
