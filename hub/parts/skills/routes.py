@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, StrictBool
 
-from ... import skillbook
+from ... import devices, skillbook
 from ...events import publish
 from ...web import for_desk, require_token, small_json
 from . import packs
@@ -117,8 +117,9 @@ def forget(name: str, caller: dict = Depends(require_token)):
 
 
 def his(caller):
-    """Only a device he paired may let a stranger's skill in. The hub's token, which his brain can reach, may not."""
-    if caller.get("master"):
+    """Only a device that counts as his may let a stranger's skill in. The hub's token, which his brain can reach, may not, nor a device he
+    has not approved."""
+    if not devices.his(caller):
         refuse("device")
 
 
