@@ -58,18 +58,24 @@ def gather(asked):
 
 
 class News:
-    """What the turn tells him unasked: the lines, and for each a function that takes whether he got it."""
+    """What the turn tells him unasked: the lines, and for each a function that takes whether he got it, and where
+    its words are from when somebody else wrote them."""
 
     def __init__(self, found=()):
         self.found = list(found)
 
     @property
     def text(self):
-        return "\n".join(line for line, _ in self.found)
+        return "\n".join(line for line, *_ in self.found)
+
+    @property
+    def sources(self):
+        """Where the lines hold somebody else's words from, for a turn that has to know (hub/outside.py)."""
+        return [each[2] for each in self.found if len(each) > 2]
 
     def heard(self, said):
         """After the turn: what it named counts as heard when it answered, and comes back next turn when it did not."""
-        for _, told in self.found:
+        for _, told, *_ in self.found:
             try:
                 told(said)
             except Exception:

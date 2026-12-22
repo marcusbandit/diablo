@@ -1137,6 +1137,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         written = any(record.get("media_type") not in files.IMAGE_TYPES for record in attached)
         notes = list(notes or []) + file_notes
         images = images + file_images
+    theirs = outside.FILE if attached and written else outside.theirs(replied)
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
     # What his Stop marks. The desk's own spoken lines stop through the ears.
     watched = followup.Line(conv, text, persona, user_id, origin) if source != "voice" else None
@@ -1160,7 +1161,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
-                                **({"untrusted": outside.FILE} if attached and written else {}),
+                                **({"untrusted": theirs} if theirs else {}),
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),

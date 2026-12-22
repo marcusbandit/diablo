@@ -9,6 +9,7 @@ import time
 from ... import owner
 
 ZONE = owner.zone()
+THEIRS = {"brought": "a mail you received"}
 SPAM = "spam"
 MACHINE_RE = re.compile(r"^(no[-_.]?reply.*|do[-_.]?not[-_.]?reply.*|notifications?|notify|mailer-daemon|postmaster|bounces?"
                         r"|news(letter)?|updates?|marketing|offers?|promo|hello|info|support|alerts?|robots?|invoice"

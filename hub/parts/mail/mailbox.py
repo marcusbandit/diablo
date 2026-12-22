@@ -37,7 +37,7 @@ from typing import NamedTuple
 from ... import events, loops, mailcode, models, owner, parts, settings, standing, think
 from . import mailack, mailnews, mailstore, tools
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
-from .mailwords import SPAM, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
+from .mailwords import SPAM, THEIRS, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
 
 log = logging.getLogger(__name__)
 
@@ -494,7 +494,7 @@ async def notify(text, choice=None, approval=None, mail=None):
 
     if mail is not None:
         try:
-            return bool(await deliver.deliver(mail_text(mail), "mail", objects=[mail], telegram_text=text,
+            return bool(await deliver.deliver(mail_text(mail), "mail", objects=[mail], telegram_text=text, meta=THEIRS,
                                               markup="html"))
         except Exception:
             log.exception("mail ping failed")
@@ -508,7 +508,7 @@ async def notify(text, choice=None, approval=None, mail=None):
     offers = approval and standing.scope(approval.get("kind"), approval.get("target"), approval.get("detail") or "")
     keyboard = buttons(choice, always=bool(offers)) if choice else None
     try:
-        return bool(await deliver.deliver(text, "mail", objects=objects, buttons=keyboard, markup="html"))
+        return bool(await deliver.deliver(text, "mail", objects=objects, buttons=keyboard, markup="html", meta=THEIRS))
     except Exception:
         log.exception("mail ping failed")
         return False

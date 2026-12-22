@@ -17,7 +17,7 @@ elif [ "$kind" = "a web search" ]; then
     touch "$marks"
     exit 0
 fi
-printf '%s' "$p" | timeout 25 env PYTHONPATH="$4" "$3" -S -m hub.outside hook "$5" "$marks"
+printf '%s' "$p" | timeout 25 env PYTHONPATH="$4" "$3" -P -S -m hub.outside hook "$5" "$marks"
 r=$?
 case $r in
     0 | 2) exit $r ;;
