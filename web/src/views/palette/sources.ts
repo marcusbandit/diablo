@@ -27,6 +27,7 @@ const pages: PaletteSource = {
     { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
     { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
     { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
+    { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
   ],
 };
 
