@@ -13,6 +13,7 @@ import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
 import { hubLine, useBody, useEars, useFocused } from "../../src/useSettings";
 import { useUpdate } from "../../src/useUpdate";
+import { versionName } from "../../src/version";
 
 const open = (page: string) => () => router.push(`/settings/${page}`);
 
@@ -43,7 +44,7 @@ export default function Settings() {
       </Group>
       <Group>
         <Line label={S.settings.hub} value={hub.value} warn={hub.warn} onPress={open("hub")} />
-        <Line label={S.settings.app} value={u.installed ? u.installed.name : S.settings.web} onPress={open("app")} />
+        <Line label={S.settings.app} value={versionName(u.installed)} onPress={open("app")} />
       </Group>
     </SettingsPage>
   );

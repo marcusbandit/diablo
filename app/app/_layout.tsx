@@ -4,7 +4,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Platform, View, useWindowDimensions } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -40,6 +40,9 @@ const ROOMS: Record<string, { section: string; name: string }> = {
   "/camera": { section: "home", name: S.rooms.camera },
 };
 
+/** Pages about what only Android lets an app do. On an iPhone they are not there, by a link either. */
+const ANDROID_PAGES = ["assistant", "health", "mealsync", "trip", "calls", "bedtime", "hooks/index", "hooks/[pkg]"];
+
 /**
  * Narrow, one page at a time. Wide (unfolded, a book fold, a browser) the screen splits in two
  * equal halves, so the split sits on the hinge: whatever is open on the left, Talk always on the
@@ -67,7 +70,12 @@ function Shell() {
         <View style={{ flex: 1, minWidth: 0 }}>
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: split ? "fade" : "slide_from_right", animationDuration: motion.glide }}>
             <Stack.Screen name="index" options={{ animation: "fade" }} />
-            <Stack.Screen name="voice" options={{ animation: "fade_from_bottom", contentStyle: { backgroundColor: color.voice } }} />
+            <Stack.Protected guard={Platform.OS !== "ios"}>
+              <Stack.Screen name="voice" options={{ animation: "fade_from_bottom", contentStyle: { backgroundColor: color.voice } }} />
+              {ANDROID_PAGES.map((name) => (
+                <Stack.Screen key={name} name={name} />
+              ))}
+            </Stack.Protected>
             <Stack.Screen name="welcome" options={{ animation: "fade", gestureEnabled: false }} />
           </Stack>
         </View>
