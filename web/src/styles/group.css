@@ -1,0 +1,194 @@
+/* The group room: a conversation of its own, with the look of the main one. */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: min(900px, 100%);
+  margin: 0 auto;
+  padding: 20px 24px 10px;
+}
+
+.group-head h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+}
+
+.group-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.group-who .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.group-who i,
+.group-list i,
+.group-writing i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--nod-radius-full);
+  background: var(--who);
+}
+
+.group > .plan-trouble {
+  width: min(852px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.group .streaminner {
+  width: 100%;
+}
+
+.group-empty {
+  margin-top: 14vh;
+  text-align: center;
+}
+
+.group-empty .chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.group-empty .chip {
+  height: auto;
+  min-height: 34px;
+  white-space: normal;
+}
+
+.group-writing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.group-writing b {
+  color: var(--who);
+  font-weight: 500;
+}
+
+.group-writing i {
+  animation: group-beat 1.4s ease-in-out infinite;
+}
+
+@keyframes group-beat {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-writing i {
+    animation: none;
+  }
+}
+
+.group-modal {
+  width: min(520px, calc(100vw - 24px));
+  margin-top: 8vh;
+}
+
+.group-modal .modal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 84dvh;
+  padding: 20px 24px 24px;
+  overflow-y: auto;
+}
+
+.group-modal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.group-modal h2,
+.group-modal h3 {
+  margin: 0;
+}
+
+.group-modal h3 {
+  font-size: 16px;
+}
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 0;
+}
+
+.group-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.group-list li > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.group-list li > span > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.group-add {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.group-add .input {
+  width: 100%;
+  height: 42px;
+}
+
+.group-add > .button {
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .group-head {
+    padding: 12px 16px 8px;
+  }
+
+  .group-head h1 {
+    font-size: 22px;
+  }
+}

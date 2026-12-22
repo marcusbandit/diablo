@@ -84,6 +84,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
+| group | Group room | nothing | the Group room page, where he writes with several assistants at once, and the tool group_read (docs/group.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
@@ -207,6 +208,8 @@ reference, `".file:name"` in the same folder:
     its name.
   - `card out`, `async (question, origin)`: sends one question that waits in a conversation of its own there, when it was asked
     for there.
+  - `card answered`, `async (question, choices, text, source, always, origin)`: takes his tap on a card of a conversation of the
+    part's own and runs what follows there. It answers None for any other card (hub/parts/group).
   - `card goes`, `(question)`: how a card of the part's goes when it is not like any other question: `quiet`, the places of the
     options that settle it with no line in the chat, and `anywhere`, whether any conversation may withdraw it.
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the

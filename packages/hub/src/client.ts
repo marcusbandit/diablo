@@ -6,6 +6,7 @@ import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./ar
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { OwnBrowser } from "./browser";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
+import type { GroupRoom } from "./group";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
@@ -480,6 +481,31 @@ export class Hub {
 
   stopBrowser(): Promise<OwnBrowser> {
     return this.request("POST", "/v1/browser/stop", undefined, { timeoutMs: 40_000 });
+  }
+
+  group(): Promise<GroupRoom> {
+    return this.request("GET", "/v1/group");
+  }
+
+  /** One line of his in the group room. The answers come one by one, each with a `group` event. */
+  sayInGroup(text: string, source: string, clientId: string): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/lines", { text, source, client_id: clientId }, { timeoutMs: 45_000 });
+  }
+
+  stopGroup(): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/stop", undefined, { timeoutMs: 30_000 });
+  }
+
+  clearGroup(): Promise<GroupRoom> {
+    return this.request("DELETE", "/v1/group/lines", undefined, { timeoutMs: 30_000 });
+  }
+
+  addToGroup(name: string, brief = ""): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/members", { name, brief });
+  }
+
+  removeFromGroup(id: string): Promise<GroupRoom> {
+    return this.request("DELETE", `/v1/group/members/${encodeURIComponent(id)}`);
   }
 
   skills(): Promise<SkillList> {

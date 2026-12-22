@@ -18,7 +18,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, lockguard, questions, standing
+from . import db, lockguard, personas, questions, standing
 from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK
 
 logger = logging.getLogger(__name__)
@@ -142,23 +142,30 @@ def clear(tool, arguments, ctx):
     except Exception as error:
         logger.exception("the gate cannot tell what %s would do", tool.name)
         return Verdict(False, said=f"Not run: the hub cannot tell what this call would do ({type(error).__name__}: {error}).")
-    yes = said_yes(mark)
+    yes = said_yes(mark, ctx)
     if yes:
         return Verdict(True, yes=yes)
     return ask(tool, kind, shown, mark, ctx)
 
 
-def said_yes(mark):
-    """The question he said yes to exactly this call on, which no run has had yet, or nothing. Asking uses it up."""
+def said_yes(mark, ctx):
+    """The question he said yes to exactly this call on, which no run has had yet, or nothing. Asking uses it up. Outside the
+    main conversation a yes is only for the assistant that asked, and only there."""
     with db.read() as conn:
         rows = conn.execute("SELECT question FROM gate_calls WHERE digest = ? AND used IS NULL ORDER BY created DESC LIMIT 5", (mark,)).fetchall()
     for row in rows:
         question = questions.get(row["question"]) or {}
+        if {ctx.conv, question.get("conv")} != {questions.MAIN} and not whose(question, ctx):
+            continue
         answer = question.get("answer") or {}
         yes = (question.get("approval") or {}).get("approve")
         if question.get("state") == "answered" and answer.get("choices") == [yes] and not answer.get("text") and stands(question) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question["id"] if use(question["id"]) else ""
     return ""
+
+
+def whose(question, ctx):
+    return question.get("conv") == ctx.conv and personas.of(question.get("persona")) == personas.of(ctx.persona)
 
 
 def stands(question):

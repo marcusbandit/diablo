@@ -1449,6 +1449,13 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
             return await delivery.act_quietly(found, choices, source, body.client_id)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
+    for hook in parts.hooks("card answered"):
+        try:
+            taken = await hook(found, choices, body.text, source, body.always, devices.origin_for(caller, source))
+        except questions.Problem as problem:
+            raise HTTPException(status_code=problem.status, detail=problem.detail)
+        if taken is not None:
+            return taken
     # A tap is typed whatever the client; on a voice source the host would pick whose lock guards the
     # turn, and may_answer above read the desk's.
     heard = source == "voice"
