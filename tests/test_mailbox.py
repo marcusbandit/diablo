@@ -11,8 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, duty, lockguard, mailack, mailbox, mailcodes, parcels, questions, settings, standing, think, tools, turnnotes
-from hub.modules import jorbis, mail
+from hub import brains, db, duty, lockguard, questions, settings, standing, think, tools, turnnotes
+from hub.parts.mail import mailack, mailbox, mailstore, mailwords
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
+from hub.parts.peer import jorbis
+from hub.parts.mail import mail
 
 PEER = "robin@example.com"
 GOOGLE = ("mx.google.com;\n       dkim=pass header.i=@{d};\n       spf=pass smtp.mailfrom={s};\n"
@@ -202,7 +206,7 @@ class TestSorting(MailCase):
         self.baseline()
         for uid in range(2, mailbox.PAGE_SIZE + 1):
             self.inbox.add("home", uid, "deals@junk.example", f"Won {uid}", folder=SPAM, extra=BULK)
-        with self.assertNoLogs("hub.mailbox", "ERROR"):
+        with self.assertNoLogs("hub.parts.mail.mailbox", "ERROR"):
             self.poll()
         self.assertEqual(mailbox.last_seen("home", mailbox.SPAM), mailbox.PAGE_SIZE)
         self.assertEqual(len(mailbox.query("SELECT * FROM mails")), mailbox.PAGE_SIZE - 1)
@@ -330,7 +334,7 @@ class TestTelling(MailCase):
         self.assertFalse(card["unread"])
         self.assertIn("rfc822msgid", card["url"])
         self.assertTrue(card["account"])
-        self.assertEqual(mailbox.mail_line(card), f"{card['from']}: Intro lines, needs you. Due Fri 4 Jan 17:00.")
+        self.assertEqual(mailwords.mail_line(card), f"{card['from']}: Intro lines, needs you. Due Fri 4 Jan 17:00.")
 
     def test_the_reminder_card_says_still_unread(self):
         self.baseline()
@@ -340,7 +344,7 @@ class TestTelling(MailCase):
         card = self.cards[-1]
         self.assertTrue(card["unread"])
         self.assertNotIn("note", card)
-        self.assertTrue(mailbox.mail_line(card).startswith("Still unread. "))
+        self.assertTrue(mailwords.mail_line(card).startswith("Still unread. "))
 
     def test_unread_important_mail_pings_once_more_and_read_mail_does_not(self):
         self.baseline()
@@ -476,7 +480,7 @@ class TestTelling(MailCase):
         self.baseline()
         self.important(2, "Contract to sign")
         calls = self.hang(2)
-        with self.assertLogs("hub.mailbox", "WARNING") as logged:
+        with self.assertLogs("hub.parts.mail.mailbox", "WARNING") as logged:
             self.poll()
         self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE uid = '2' AND error = ''")), 1)
         self.assertFalse([line for line in logged.output if line.startswith("ERROR")])
@@ -497,7 +501,7 @@ class TestTelling(MailCase):
             return real(*args, stdin=stdin, timeout=timeout)
 
         mailbox.himalaya.side_effect = flaky_read
-        with self.assertLogs("hub.mailbox", "WARNING"):
+        with self.assertLogs("hub.parts.mail.mailbox", "WARNING"):
             self.poll()
         self.assertEqual(calls.count(("message", "read")), 2)
         self.assertEqual(len(mailbox.query("SELECT * FROM mails WHERE uid = '2' AND error = ''")), 1)
@@ -513,7 +517,7 @@ class TestTelling(MailCase):
     def ticks(self, count=1):
         with mock.patch.object(parcels, "tick", mock.AsyncMock()), \
                 mock.patch.object(mailbox, "check_limits", mock.AsyncMock()), \
-                self.assertLogs("hub.mailbox", "INFO") as logged:
+                self.assertLogs("hub.parts.mail.mailbox", "INFO") as logged:
             mailbox.log.info("ticking")
             for _ in range(count):
                 mailbox._last_unread_check = 0.0
@@ -566,7 +570,7 @@ class TestTelling(MailCase):
                 mock.patch.object(mailbox, "addresses", return_value=[PEER]), \
                 mock.patch.object(mailbox, "talked_lately", return_value=True), \
                 mock.patch.object(mailbox, "send_to_agent", side_effect=RuntimeError("cannot connect")), \
-                self.assertLogs("hub.mailbox", "WARNING") as logged:
+                self.assertLogs("hub.parts.mail.mailbox", "WARNING") as logged:
             self.go(mailbox.check_limits())
             self.go(mailbox.check_limits())
         self.assertEqual([record.levelname for record in logged.records], ["WARNING"])
@@ -866,7 +870,7 @@ class TestFingerprint(unittest.TestCase):
 class TestReplyFrom(MailCase):
     def test_new_mail_goes_from_the_first_account_wherever_the_accounts_are_set(self):
         self.assertEqual(mailbox.setting("mail.reply_from"), "home")
-        with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": "", "mail.reply_from": ""}):
+        with mock.patch.dict(mailstore.DEFAULTS, {"mail.accounts": "", "mail.reply_from": ""}):
             settings.set_setting("mail.accounts", "school=alex@school.example,home=alex@example.com")
             self.assertEqual(mailbox.setting("mail.reply_from"), "school")
             settings.set_setting("mail.reply_from", "home")

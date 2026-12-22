@@ -7,8 +7,9 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from ... import clock, closing, hooknames, settings as app_settings
-from ...modules import phone
+from ... import clock, closing, settings as app_settings
+from . import hooknames
+from . import phone
 from ...events import publish
 from ...web import PHONE_REPORT_BYTES, json_body, require_token, small_json
 from . import wakepack

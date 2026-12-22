@@ -1,6 +1,6 @@
 """What the reminders add to a turn of his."""
 
-from ... import duereminders
+from . import duereminders
 from ...turnnotes import Note
 
 

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ... import parts
-from ...modules import meals
+from . import meals
 from ...events import publish
 
 router = APIRouter()

@@ -8,7 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import autoship, brains, db, duty, selfrestart, settings
+from hub import brains, db, duty, selfrestart, settings
+from hub.parts.autoship import autoship
 
 SHA = "abcdef1234567890abcdef1234567890abcdef12"
 OLD = "1111111"
@@ -176,7 +177,7 @@ def run(coro):
 @pytest.fixture
 def primary(root, monkeypatch):
     monkeypatch.setattr(autoship, "head", lambda: {"sha": SHA, "title": "Lamps fade (#300)"})
-    monkeypatch.setattr(autoship, "changed", lambda base, sha: (["hub/hue.py"], ["Lamps fade (#300)"]))
+    monkeypatch.setattr(autoship, "changed", lambda base, sha: (["hub/parts/hue/hue.py"], ["Lamps fade (#300)"]))
     monkeypatch.setattr(selfrestart, "assess", lambda conv=None: {"safe": True, "reasons": [], "threads": []})
     monkeypatch.setattr(autoship, "SAFE_WAIT_S", 0)
     asked = []

@@ -237,7 +237,7 @@ their latest replies; settings holds the same switch, Send a test and the channe
 
 ## Trips, commands and hooks
 
-The hub side is hub/modules/phone.py; the routes are in docs/api.md, Phone.
+The hub side is hub/parts/phone/phone.py; the routes are in docs/api.md, Phone.
 
 - Trips: the app reads Google Maps' ongoing navigation notification and posts it to
   `POST /v1/phone/trip` while a trip runs, and once with `active` false when it ends. Diablo answers

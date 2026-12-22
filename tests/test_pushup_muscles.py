@@ -18,7 +18,7 @@ import figure
 import musclemap
 import rounds
 import schedule
-from hub.modules import exercises, workout
+from hub.parts.workout import exercises, workout
 from test_modules import ModuleCase
 from test_pushup_rename import load_pushup
 

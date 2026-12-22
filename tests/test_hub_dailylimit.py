@@ -10,7 +10,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, claudeusage, dailylimit, db, settings, spendwatch, usage
+from hub import brains, claudeusage, dailylimit, db, settings, usage
+from hub.parts.spendwatch import spendwatch
 
 ZONE = ZoneInfo("Europe/Berlin")
 

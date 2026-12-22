@@ -22,7 +22,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
-from hub import furigana, japanese, romaji
+from hub import furigana, romaji
 from hub.answers import INVENTED
 from hub.japanesefirst import CHARS_PER_S, NATIVE, WORST_LOGPROB
 from hub.lang import ja
@@ -52,7 +52,7 @@ SCRIPT = ja.PROFILE.script
 ABOUT = re.compile(r"\b(?:means?|meant|meaning|say|said|saying|word|translate|translation|japanese|kanji)\b", re.IGNORECASE)
 LEADING = frozenset("wa ga wo".split())
 ENDINGS = frozenset("ka ne yo na no wa ga o de desu des mas ni to mo".split())
-ALONE = frozenset(romaji.short_vowels(word) for word in japanese.SAID_ALONE)
+ALONE = frozenset(romaji.short_vowels(word) for word in romaji.SAID_ALONE)
 ENGLISH_TOO = frozenset("to no o de na a".split())
 CLIPPED = re.compile(r"(?:mas|des|sh?ta)[ae]?$")
 _SPACED = re.compile(r"[^\w]+")

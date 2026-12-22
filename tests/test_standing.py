@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import bot, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, standing
+from hub import brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, standing
+from hub.parts.telegram import bot
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -267,7 +268,7 @@ class TestActionCards(StoreCase):
         self.assertTrue(block["approval"]["always"])
         self.assertEqual(block["approval"]["scope"], "Share file for Agent")
         q = questions.get(block["id"])
-        with mock.patch("hub.mailbox.queue_decision", return_value="Allowed.") as queued:
+        with mock.patch("hub.parts.mail.mailbox.queue_decision", return_value="Allowed.") as queued:
             out = asyncio.run(deliver.answer_action(q, [], source="phone", always=True))
         queued.assert_called_once_with(7, "approve")
         self.assertEqual(out["reply"], "Allowed.")

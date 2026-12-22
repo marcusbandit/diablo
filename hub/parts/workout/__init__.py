@@ -4,7 +4,7 @@ from .tools import TOOLS
 
 
 def trained():
-    from ...modules import workout
+    from . import workout
 
     return workout.used()
 
@@ -13,7 +13,7 @@ PART = Part(
     id="workout",
     title="Workouts",
     order=280,
-    modules=(Module("workout", "...modules.workout", order=10, today=10),),
+    modules=(Module("workout", ".workout", order=10, today=10),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     hooks={"packs needed": ".packs:needed"},

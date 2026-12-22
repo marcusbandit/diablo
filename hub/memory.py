@@ -12,7 +12,7 @@ The stage itself is worked out in db.stage from the fact's marks.
 
 import datetime
 
-from . import db, events, owner, personas
+from . import db, events, owner, personas, sections
 
 ORDER = ("mentioned", "learned", "confirmed", "let_go")
 LIMIT = 500
@@ -124,8 +124,6 @@ def reasons():
 
 def source_of(message):
     """One line a fact came from, and where it lives: a section a client can open it in, or none."""
-    from . import sections
-
     meta = message.get("meta") or {}
     section = meta.get("section")
     if not section and not meta.get("chat") and message.get("source") in db.MAIN_SOURCES:

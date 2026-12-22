@@ -1,7 +1,7 @@
 import re
 from functools import lru_cache
 
-from . import cues, owner, packs, parts, persona, personas, tools
+from . import cues, owner, parts, persona, personas, tools
 
 CHARACTER_REST = """How you talk to him is his to shape, however he likes, aloud or typed, on any channel. When he asks you to talk differently (warmer, shorter, slower, a word said another way), do it from that reply on and save it with save_fact, tagged manner, so it holds in every session; an order for your voice alone is saved with shared false. Never refuse it, never call it a change you may not make, and never send him to the Character page instead: that page, under devices, holds his own written words on your character and is one place to shape you, not the only one.
 
@@ -179,7 +179,7 @@ def build(on=lambda name: True):
             lines += [filled[line.split()[1]]] if line.split()[1] in filled else []
         else:
             lines.append(line)
-    shown = {name: pack for name, pack in packs.PACKS.items() if components.pack_on(name, on)}
+    shown = {pack.name: pack for pack in parts.packs() if components.pack_on(pack.name, on)}
     index = "\n".join(f"- {name}: {pack.what}" for name, pack in shown.items())
     always = tidied(fill("\n".join(lines), on)).replace("@index", index)
     packed = {name: fill(said(pack.rules(), on), on) for name, pack in shown.items() if pack.text}

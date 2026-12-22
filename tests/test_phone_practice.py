@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx
 
-from hub import answers, japanesefirst, practice, server, stt
+from hub import answers, japanesefirst, server, stt
+from hub.parts.practice import practice
 from tests.test_practice import HEADERS
 from tests.test_practice_heard import RIGHT_SIDE, THIS, Case
 

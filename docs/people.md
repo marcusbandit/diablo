@@ -47,7 +47,7 @@ Only the owner names people; the assistant never guesses who a face is.
 
 ## The hub's tools
 
-All in the `people` pack (hub/modules/people.py), reaching the box over ssh like the hands tools:
+All in the `people` pack (hub/parts/people/people.py), reaching the box over ssh like the hands tools:
 
 | Tool | What it does |
 |---|---|

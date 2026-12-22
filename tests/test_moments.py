@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hub import moments
+from hub.parts.reminders import moments
 
 ZONE = ZoneInfo("Europe/Copenhagen")
 MEETING = "Meeting with Alex and Robin at 13:00 at the office, in 30 minutes. Bring your notes."
@@ -29,7 +29,7 @@ def after(text, due):
 
 class SameFileCase(unittest.TestCase):
     def test_the_hub_and_the_reminder_service_read_words_the_same_way(self):
-        self.assertEqual((ROOT / "hub" / "moments.py").read_text(), (ROOT / "reminders" / "diablo_reminders" / "moments.py").read_text())
+        self.assertEqual((ROOT / "hub" / "parts" / "reminders" / "moments.py").read_text(), (ROOT / "reminders" / "diablo_reminders" / "moments.py").read_text())
 
 
 class StaleCase(unittest.TestCase):

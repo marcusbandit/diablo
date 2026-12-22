@@ -1,6 +1,6 @@
 """What the voices add to a spoken turn, and the voice its reply is said in."""
 
-from ... import voicebook
+from . import voicebook
 from ...turnnotes import Note
 
 

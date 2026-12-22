@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, hue
+from hub import db
+from hub.parts.hue import hue
 
 BRIDGE = {"hue_bridge_ip": "10.0.0.2", "hue_app_key": "key", "hue_lamps": json.dumps({"up": "3", "right": "4", "left": "5"})}
 
@@ -253,7 +254,7 @@ class TestHueLight(HueCase):
 
 class TestPanelTap(HueCase):
     def tap(self, bridge, action, args):
-        from hub.modules import lights
+        from hub.parts.hue import lights
         lights._cache.clear()
         with mock.patch.object(hue.httpx, "get", side_effect=bridge.get), \
                 mock.patch.object(hue.httpx, "put", side_effect=bridge.put):

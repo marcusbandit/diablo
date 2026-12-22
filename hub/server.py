@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import functools
 import json
 import logging
 import os
@@ -130,7 +131,7 @@ class ChatIn(BaseModel):
     # message and is answered on its own by the brain, with that one beside it (hub/followup.py, caught_note): no quick
     # path takes it, so the caught words always reach the brain.
     caught: Optional[str] = None
-    # The id of the Japanese practice question this line answers (hub/practice.py), from the ears or the
+    # The id of the Japanese practice question this line answers (hub/parts/practice/practice.py), from the ears or the
     # app's practice page; the reply then carries "coach", the next question.
     practice: str = ""
     # The client ids of the answers the ears have in but have not said yet, [] when there are none. A
@@ -138,7 +139,7 @@ class ChatIn(BaseModel):
     # takes their place (hub/followup.py).
     unsaid: Optional[list[str]] = None
     continues: str = ""
-    # With practice: every way speech to text heard the line, the one in text first (hub/practice.py).
+    # With practice: every way speech to text heard the line, the one in text first (hub/parts/practice/practice.py).
     heard: Optional[list[str]] = None
     # With practice, from a phone: {"by", "words_ms", "sent_ms"}, what heard the line and how long after the end of his
     # speech the words were there and the line was sent. Only logged.
@@ -204,8 +205,7 @@ def read_lock(origin):
 def phone_reporter(caller):
     """Whether the caller is the device that posts the phone report, so its place may go on its lines."""
     device = (caller or {}).get("device") or {}
-    sender = str(app_settings.get("phone.report_device") or "")
-    return bool(device.get("id")) and sender == str(device.get("id"))
+    return bool(device.get("id")) and parts.ask("phone that reports") == str(device.get("id"))
 
 
 def spoken_turn(source, persona):
@@ -2266,7 +2266,7 @@ async def task_dismiss(task_id: str, caller: dict = Depends(require_token)):
     if not await hisline.may_answer({}, devices.origin_for(caller, "fleet")):
         raise HTTPException(status_code=423, detail="Unlock your computer to clear this.")
     try:
-        await asyncio.to_thread(needs.let_go, task_id)
+        await asyncio.to_thread(tasks.let_go, task_id)
     except questions.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     return {"task": tasks.public(db.get_task(task_id))}
@@ -2339,7 +2339,8 @@ async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
     the hub token may ask: it is the MCP server inside a persona's turn."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may talk between the personas")
-    return await talk.exchange(body.conv, body.persona, body.text, body.turn, under=body.guard or None)
+    return await talk.exchange(body.conv, body.persona, body.text, body.turn,
+                               run=functools.partial(brains.persona_turn, under=body.guard or None))
 
 
 async def desk_beside(text, desktop):

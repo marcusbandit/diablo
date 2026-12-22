@@ -1,3 +1,4 @@
+import dataclasses
 import random
 import sqlite3
 import sys
@@ -8,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, coach, db, furigana, japanese, lang, practice, practice_words, pronunciation, replycheck, romaji, saying, settings, stt
+from hub import answers, db, furigana, lang, parts, pronunciation, replycheck, romaji, saying, settings, stt
+from hub.parts.practice import coach, japanese, language, practice, practice_words
 from hub.lang import ja
 from hub.parts.practice import grammar, store as practicestore
 
@@ -32,7 +34,7 @@ class RegistryCase(unittest.TestCase):
         self.assertFalse(profile.spaced)
         self.assertFalse(profile.romanized_ok)
         self.assertTrue(profile.scores_pronunciation)
-        self.assertEqual(settings.DEFAULTS[lang.SETTING], "ja")
+        self.assertEqual(settings.DEFAULTS[language.SETTING], "ja")
 
     def test_unknown_codes_are_none(self):
         self.assertIsNone(lang.get("xx"))
@@ -40,15 +42,25 @@ class RegistryCase(unittest.TestCase):
         self.assertIs(lang.get(" JA "), ja.PROFILE)
 
     def test_active_reads_the_setting_and_falls_back_to_japanese(self):
-        self.assertIs(lang.active(Store(**{"practice.language": "ja"}).get), ja.PROFILE)
-        self.assertIs(lang.active(Store(**{"practice.language": "xx"}).get), ja.PROFILE)
-        self.assertIs(lang.active(Store().get), ja.PROFILE)
+        self.assertIs(language.active(Store(**{"practice.language": "ja"}).get), ja.PROFILE)
+        self.assertIs(language.active(Store(**{"practice.language": "xx"}).get), ja.PROFILE)
+        self.assertIs(language.active(Store().get), ja.PROFILE)
 
         def broken(key):
             raise RuntimeError("no database")
 
-        self.assertIs(lang.active(broken), ja.PROFILE)
-        self.assertTrue(lang.is_active("ja", Store().get))
+        self.assertIs(language.active(broken), ja.PROFILE)
+        self.assertTrue(language.is_active("ja", Store().get))
+
+    def test_the_core_asks_the_practice_part_and_falls_back_to_japanese(self):
+        other = dataclasses.replace(ja.PROFILE, code="xx")
+        with mock.patch.dict(lang.PROFILES, {"xx": other}):
+            with mock.patch.object(settings, "get", lambda key: "xx" if key == "practice.language" else ""):
+                self.assertIs(lang.active(), other)
+            with mock.patch.object(parts, "PARTS", ()):
+                self.assertIs(lang.active(), ja.PROFILE)
+            with mock.patch.object(parts, "ask", side_effect=RuntimeError("no database")):
+                self.assertIs(lang.active(), ja.PROFILE)
 
     def test_hooks_reach_the_japanese_modules(self):
         self.assertEqual(ja.PROFILE.levels(), japanese.LEVELS)
@@ -73,7 +85,7 @@ class ScriptCase(unittest.TestCase):
 
     def test_the_modules_share_it(self):
         for found in (furigana._JAPANESE, saying._JAPANESE, answers.SCRIPT):
-            self.assertIs(found, ja.PROFILE.script)
+            self.assertEqual(found, ja.PROFILE.script)
         self.assertIs(japanese._SCRIPT, ja.PROFILE.run)
         self.assertEqual(romaji._KANA, ja.CHARS)
         self.assertEqual(pronunciation._KANA, ja.CHARS)

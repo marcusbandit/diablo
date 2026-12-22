@@ -195,7 +195,7 @@ class Speaker:
         self._persona = personas.DIABLO
         # Called with the feeling a reply starts on and whose it is, as soon as it is known (ears.show_feeling).
         self.on_feeling = None
-        # The Fish voice and pace the hub last named for each persona (hub/voicebook.py), which beat
+        # The Fish voice and pace the hub last named for each persona (hub/parts/voices/voicebook.py), which beat
         # the settings copy: a voice picked for a reply is said in on that very reply.
         self.voices = {}
         self._once = set()

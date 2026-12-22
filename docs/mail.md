@@ -1,8 +1,8 @@
 # Mail
 
 The hub reads every new mail in the owner's inboxes, sorts it, and answers allowlisted agents on its
-own. Code: `hub/mailbox.py` (the handler), `hub/mailcode.py` and `hub/mailcodes.py` (login codes, below),
-`hub/mailtools.py` (search, read and send for the brain), `hub/modules/mail.py` (panel, taps, brain tools). Issue #47.
+own. Code: `hub/parts/mail/mailbox.py` (the handler), `hub/mailcode.py` and `hub/parts/mailcodes/mailcodes.py` (login codes, below),
+`hub/parts/mail/mailtools.py` (search, read and send for the brain), `hub/parts/mail/mail.py` (panel, taps, brain tools). Issue #47.
 
 ## What happens to a mail
 
@@ -46,7 +46,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailcode.py` and `hub/mailcodes.
    conversation, five at most and a count of the rest, each with its `#number`. Each mail is named once, ever;
    never while his desk screen is locked, never in a mail task's own turn. Mail text is stripped of
    brackets and line breaks so it stays inside the line.
-8. Mail he already heard about is kept in `mail-acks.db` beside `mail.db` (`hub/mailack.py`), shared by the hub and
+8. Mail he already heard about is kept in `mail-acks.db` beside `mail.db` (`hub/parts/mail/mailack.py`), shared by the hub and
    the diablo MCP server and kept across restarts. A mail goes in once the turn whose bracket line named it has
    answered (a failed turn gives it back to the next one), when its "Still unread" ping goes out, or when he says
    he has seen it and the brain calls `mail_acknowledge` (by `#number`, a few words, or all). It is matched by its
@@ -70,7 +70,7 @@ own. Code: `hub/mailbox.py` (the handler), `hub/mailcode.py` and `hub/mailcodes.
 11. Every sorted mail outside Spam, promotions and newsletters is read for parcels (docs/parcels.md). An important
    mail that pinged also shows beside the orb on the desktop as an Important mail card, unless he already said he has seen it.
 
-12. Every new important mail is told to the owner as it arrives, without waiting for a turn (`hub/mailnews.py`,
+12. Every new important mail is told to the owner as it arrives, without waiting for a turn (`hub/parts/mail/mailnews.py`,
    the owner asked on 2026-12-09). It gets a push into the app with the sender, the one line summary and the Gmail link,
    and an important mail already pinged, so it gets no second push. A mail whose code was told stays quiet here,
    since the code push told him; a code mail with no code found is told like any other mail, never with a code. When he is at his
@@ -122,7 +122,7 @@ told anywhere.
   word like promo, postal, order, licence, meeting or tracking before "code" makes it no login code. A PIN in a
   mail about a booking or a stay is a booking PIN: never told as a login code. English and Danish both work,
   in the body, an HTML-only body or the subject.
-- One path tells it, `hub/mailcodes.py`. A fast loop looks at the newest 10 envelopes in the inbox of every
+- One path tells it, `hub/parts/mailcodes/mailcodes.py`. A fast loop looks at the newest 10 envelopes in the inbox of every
   account in `mail.accounts` every `mail.codes.poll_seconds` (6; each look is one IMAP login per account), reads each new mail with `--preview`, and
   tells the code it finds, without waiting for the sorter. The sorter path asks the same for every mail it
   reads, before its model call, which catches Spam, a read that failed and mail from a downtime. Both go
@@ -170,7 +170,7 @@ out within seconds.
 
 All of his mail goes through Himalaya on the box that runs the hub, for both voices (#664). The claude.ai
 Gmail connector reaches only one of his accounts, so the hub's sessions leave it out
-(`footprint.CONNECTORS_LEFT_OUT`), and a PreToolUse hook (`lockguard.gmail_entry`) refuses every
+(`footprint.CONNECTORS_LEFT_OUT`), and a PreToolUse hook (`guards.gmail_entry`) refuses every
 `mcp__claude_ai_Gmail__` tool that still shows up and names the tools below, so he carries on with them in the
 same turn. His claude.ai account keeps the connector; Calendar, Drive and Docs are untouched.
 
@@ -220,7 +220,7 @@ for that window: how full it is and when it resets, in his time zone. A new wind
 
 ## Settings
 
-Hub settings, defaults in `mailbox.DEFAULTS`: `mail.enabled`, `mail.accounts`, `mail.reply_from` (by default the
+Hub settings, defaults in `DEFAULTS` in `hub/parts/mail/mailstore.py`: `mail.enabled`, `mail.accounts`, `mail.reply_from` (by default the
 first account in `DIABLO_MAIL_ACCOUNTS`),
 `mail.priority`, `mail.autoreply`, `mail.names`, `mail.codes.poll_seconds`, `mail.codes.max_age_min`, `components.mailcodes`, `mail.model.*` and `mail.effort.*` (`default`,
 `priority`, `reply`), `mail.spam`, `mail.nudge_hours`, `mail.quiet_hours`, `mail.poll_seconds`, `mail.always_after`, `mail.check_seconds`, `mail.max_replies`, `mail.limit_warn`, `mail.hints`, `mail.announce`, `mail.announce_spoken`

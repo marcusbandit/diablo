@@ -2,15 +2,14 @@
 
 When he answers an approval "Always", the hub records a rule scoped as tightly as the approval
 itself: the kind of action and its key target, and for some kinds one more detail. There is no
-blanket yes: a rule always names its target, and only the kinds below exist.
+blanket yes: a rule always names its target, and only the kinds below and those the parts declare
+(Part.grants, hub/part.py) exist.
 
     merge_pr      merge pull requests in one repo, target owner/name
     send_mail     send mail to one address
-    mail.task     one kind of task (detail) for one agent's address, from the mail handler
-    mail.reply    replies to one address past the reply limit (detail limit), from the mail handler
 
-The brain may attach the first two to a question it asks (ASKED); the mail kinds come from the
-hub's own mail handler only. A later approval that matches an active rule is approved without
+The brain may attach these two to a question it asks (ASKED); a part's kinds come from the part's
+own code only. A later approval that matches an active rule is approved without
 asking, counts as a use of that rule, and is recorded with the line because() gives. Rules are
 listed and revoked through /v1/approvals/rules; a revoked rule stays in the table, so the record
 of what it allowed survives.
@@ -21,15 +20,16 @@ import time
 from email.utils import parseaddr
 
 from . import db
+from .parts import PARTS
 
-KINDS = ("merge_pr", "send_mail", "mail.task", "mail.reply")
 ASKED = ("merge_pr", "send_mail")
+GRANTS = {grant.kind: grant for part in PARTS for grant in part.grants}
+KINDS = (*ASKED, *GRANTS)
 NAME_CHARS = 80
 DETAIL_CHARS = 60
 REPO_RE = re.compile(r"^[a-z0-9_.-]+/[a-z0-9_.-]+$")
 ADDRESS_RE = re.compile(r"^[^@\s,;<>*]+@[^@\s,;<>*.][^@\s,;<>*]*$")
 DETAIL_RE = re.compile(r"^[a-z0-9][a-z0-9 _.-]*$")
-REPLY_DETAILS = ("limit",)
 BLANKET = {"*", "all", "any", "every", "everything", "anyone", "everyone"}
 
 
@@ -54,6 +54,11 @@ def address(value):
     return found if ADDRESS_RE.match(found) else ""
 
 
+def _takes(grant, detail):
+    """Whether a rule of this kind may be about that detail."""
+    return detail in grant.details if grant.details else bool(DETAIL_RE.match(detail)) and detail not in BLANKET
+
+
 def scope(kind, target, detail=""):
     """The (kind, target, detail) a rule is kept under, normalised, or None when it is no proper scope."""
     kind = str(kind or "").strip()
@@ -66,9 +71,7 @@ def scope(kind, target, detail=""):
         target = address(target)
     if not target:
         return None
-    if kind == "mail.task" and not (detail and DETAIL_RE.match(detail) and detail not in BLANKET):
-        return None
-    if kind == "mail.reply" and detail not in REPLY_DETAILS:
+    if kind in GRANTS and not _takes(GRANTS[kind], detail):
         return None
     if kind == "send_mail":
         detail = ""
@@ -177,15 +180,13 @@ def listing(revoked=False):
 WORDS = {
     "merge_pr": "Merge pull requests in {target}",
     "send_mail": "Send mail to {name}",
-    "mail.task": "{detail} for {name}",
-    "mail.reply": "Reply to {name} past the limit",
     "because": "Approved because you said always on {day}.",
 }
 
 
 def label(kind, target, detail="", name=""):
     """What a rule allows, as a short line: Merge pull requests in owner/name."""
-    template = WORDS.get(kind)
+    template = GRANTS[kind].words if kind in GRANTS else WORDS.get(kind)
     if template is None:
         return f"{kind} on {target}"
     text = template.format(target=target, name=name or target, detail=detail.replace("-", " "))

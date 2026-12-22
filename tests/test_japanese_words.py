@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import coach, db, devices, duty, furigana, server, wordtap
+from hub import db, devices, duty, furigana, server
+from hub.parts.practice import coach, wordtap
 from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
 

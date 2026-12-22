@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import claudeauth, context, db, events, history as kept, models, owner, parts, personas, settings, duty, watchlist
+from . import claudeauth, context, db, events, history as kept, models, owner, parts, personas, settings, duty, talk, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -1016,8 +1016,6 @@ def history(query, limit=8, persona=None, now=None):
             what = "call to" if step["kind"] == "call" else "result of"
             lines.append(f"- {when_words(step['ts'], now)}: {who}{what} {step['tool'] or 'a tool'}: \"{kept.around(step['text'], query, 300)}\"")
     if persona is not None:
-        from . import talk
-
         between = talk.search(query, persona)
         if between:
             lines.append(talk.head(persona))

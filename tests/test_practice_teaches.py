@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, coach, db, green, practice, practice_aids, practice_lines, practice_words, teaching
+from hub import answers, db
+from hub.parts.practice import coach, green, practice, practice_aids, practice_lines, practice_words, teaching
 from hub.parts.practice import store as practicestore
 from tests.test_practice import DAY, NOW, Base, said
 

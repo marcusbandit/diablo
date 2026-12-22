@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx
 
-from hub import closing, db, events, server, standby
+from hub import closing, db, events, server
+from hub.parts.standby import standby
 from tests.test_standby import HEADERS, STANDBY_CONFIG, TOKEN, Case, FakePi
 
 

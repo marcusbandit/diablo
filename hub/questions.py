@@ -8,7 +8,7 @@ id, in one conversation, and is in one of these states:
     pending      shown and waiting; at most one per conversation, a new one supersedes it
     answered     he picked; the answer is kept on it
     expired      nobody answered within its time: questions.ttl_s (an hour by default), or waiting.KEEP_S
-                 for a question asked with ask_user, which the hub keeps open and asks again (hub/waiting.py)
+                 for a question asked with ask_user, which the hub keeps open and asks again (hub/parts/desktop/waiting.py)
     cancelled    Diablo withdrew it (cancel_question), or a client dismissed it
     superseded   Diablo asked a newer question in the same conversation. One of ask_user's that the new one
                  does not say again is parked: it still waits on him, and put_again brings it back
@@ -47,7 +47,7 @@ import secrets
 import shlex
 import time
 
-from . import db, events, fleet, localenv, owner, parts, personas, settings, standing
+from . import db, events, fleet, localenv, owner, parts, personas, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +221,7 @@ def clean_command(arguments):
     if machine in {name.lower() for name in fleet.LOCAL}:
         machine = ""
     try:
-        actions = risky.found("fleet_run" if machine else "Bash", {"command": command, "host": machine})
+        actions = list(dict.fromkeys(risky.in_shell(command, machine)))
     except (risky.Unclear, shellread.Unreadable) as error:
         raise ValueError(f"the command cannot be followed ({error}), so no yes could cover it; write it as a plain command")
     if any(action.kind != "root" for action in actions):
@@ -595,7 +595,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
-    question stands for (hub/waiting.py).
+    question stands for (hub/parts/desktop/waiting.py).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -1300,6 +1300,9 @@ def call(name, arguments, conv, turn=None, persona=None):
     return f"unknown tool {name}"
 
 
+MAIL_TOOL = next((tool.name for tool in tools.LISTED if tool.approved), "")
+HOST_TOOL = next((tool.name for tool in tools.LISTED if tool.shell == "host"), "ssh")
+
 TOOLS = owner.fill_all([{
     "name": "ask_user",
     "description": (
@@ -1316,7 +1319,7 @@ TOOLS = owner.fill_all([{
         "properties": {
             "question": {"type": "string", "description": "one sentence ending in a question mark; with command, what it changes and where"},
             "command": {"type": "string", "description": "a command as root, the whole line as you will run it, with full paths"},
-            "machine": {"type": "string", "description": "with command, the host fleet_run gets"},
+            "machine": {"type": "string", "description": f"with command, the host {HOST_TOOL} gets"},
             "header": {"type": "string", "description": "a label of one to three words, like Ship it"},
             "options": {
                 "type": "array",
@@ -1357,7 +1360,9 @@ TOOLS = owner.fill_all([{
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},
                     },
-                    "body": {"type": "string", "description": "the whole text that will be sent, word for word as mail_send gets it; he sees its first lines"},
+                    "body": {"type": "string",
+                             "description": "the whole text that will be sent, word for word"
+                                            + (f" as {MAIL_TOOL} gets it" if MAIL_TOOL else "") + "; he sees its first lines"},
                 },
             },
         },

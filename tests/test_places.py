@@ -8,7 +8,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, bot, brains, db, mcp_server, places, tools
+from hub import agent, brains, db, mcp_server, places, tools
+from hub.parts.telegram import bot
 
 
 def trip(**extra):

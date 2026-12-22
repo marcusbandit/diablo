@@ -7,7 +7,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, character, cues, db, devices, lockguard, origin, personas, questions, server, sumup
+from hub import brains, charter, cues, db, devices, doors, lockguard, origin, personas, questions, server, sumup
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -51,7 +51,7 @@ class TestTurn(Base):
         plain, _ = self.chat()
         kwargs, _ = self.chat(aloud=True)
         self.assertEqual(kwargs["origin"], plain["origin"])
-        self.assertFalse(character.spoken(kwargs["origin"]))
+        self.assertFalse(doors.spoken(kwargs["origin"]))
         self.assertFalse(brains.aloud(kwargs["origin"]))
         self.assertEqual(lockguard.kind_of(kwargs["origin"]), "")
         self.assertNotIn("on_say", kwargs)

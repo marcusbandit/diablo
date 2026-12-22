@@ -1,6 +1,6 @@
 """Live task cards: what Diablo runs or watches, kept by the hub with no model turn.
 
-A watched T3 thread is a task whose id is the thread id; hub/watch.py and hub/t3threads.py
+A watched T3 thread is a task whose id is the thread id; hub/parts/t3/watch.py and hub/parts/t3/t3threads.py
 update it from the thread's state. Other work is a task made with the update_task tool.
 Every change publishes {"kind": "task", "change", "task"} on /v1/events.
 """
@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 
-from . import db, events, fleet, owner, parts, questions, watchlist
+from . import db, events, fleet, needs, owner, parts, questions, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ TITLE_CHARS = 120
 TIDY_EVERY_S = 45
 PRUNE_EVERY_S = 3600
 UNTRACKED_S = 6 * 3600
+LET_GO = "Let go"
 UNWATCHED_STEP = "No longer watched"
 UNTRACKED_STEP = "No update in a while"
 EXPIRED_STEP = "Expired: nothing was asked"
@@ -234,10 +235,22 @@ def _save(task_id, fields, now=None):
     shown = public(task)
     events.publish({"kind": "task", "change": "updated" if before else "created", "task": shown})
     if "waiting" in (task["state"], (before or {}).get("state")):
-        from . import needs
-
         needs.announce()
     return shown
+
+
+def let_go(task_id, now=None):
+    """He lets a waiting card rest: his own is done with, and work elsewhere is for the part that does it."""
+    card = db.get_task(task_id)
+    if card is None:
+        raise questions.Problem(404, "no such task")
+    if card.get("state") != "waiting":
+        raise questions.Problem(409, "This is no longer waiting on you.")
+    if not str(card.get("source") or "").startswith("t3:"):
+        save(task_id, {"state": "done", "step": LET_GO}, now)
+    elif not parts.ask("let go", task_id, now):
+        raise questions.Problem(409, "This can only be answered in T3.")
+    needs.announce()
 
 
 def seen(task_id, now=None):
@@ -300,8 +313,6 @@ def taken(task, now):
 
 def spoken_listing(state=None, now=None):
     """The task cards as the list_tasks tool answers them: one line each, waiting ones first."""
-    from . import needs
-
     now = time.time() if now is None else now
     if state and state not in STATES:
         return f"state is one of {', '.join(STATES)}"
@@ -353,7 +364,7 @@ def bare_wait_s():
 def sweep(now=None):
     """Finishes the cards nothing keeps true any more, so none stays working or waiting forever:
     a T3 thread's card whose watch is closed (one that asks him what to do with the thread stays until
-    he answers, hub/t3settle.py), a card made with update_task that has had no update
+    he answers, hub/parts/t3/t3settle.py), a card made with update_task that has had no update
     for UNTRACKED_S, a card that has waited on the owner with no question on it for bare_wait_s, and
     an update_task card whose question has gone unanswered for ASKED_KEPT_S. One a part has still to
     ask him aloud stays until then.

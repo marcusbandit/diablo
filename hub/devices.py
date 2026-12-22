@@ -1,14 +1,14 @@
 import hashlib
 import logging
 import os
-import re
 import secrets
 import socket
 import time
 import urllib.parse
 
-from . import db, owner
+from . import db, lockguard, owner
 from .config import get_config
+from .doors import CLIENT_SOURCES, KINDS, SPOKEN_ON, clean_host
 
 logger = logging.getLogger(__name__)
 
@@ -85,32 +85,7 @@ def authorized(token):
     return None
 
 
-KINDS = {
-    "desktop": "desktop app",
-    "phone": "phone app",
-    "web": "web app",
-    # The banditshell launcher sends source desktop with client launcher; the phone assistant
-    # sends source phone with client assist (docs/api.md, "Where a line came from").
-    "launcher": "launcher",
-    "assist": "phone assistant",
-    "watch": "watch app",
-    # The ears speak the reply, so the brain should answer in a few plain spoken sentences.
-    # The words are a Whisper transcript, so the brain must read them as heard speech.
-    "voice": "spoken aloud at his desk, transcribed by Whisper, the reply is spoken aloud",
-}
-
-
-SPOKEN_ON = "spoken aloud on {host}, transcribed by Whisper, the reply is spoken aloud"
-
-
-def clean_host(host):
-    """A box name as the tailnet knows it: lower case, short name, nothing but name characters."""
-    return re.sub(r"[^\w-]", "", str(host or "").strip().lower().split(".")[0])[:40]
-
-
 def desk_host():
-    from . import lockguard
-
     return clean_host(lockguard.host())
 
 
@@ -127,8 +102,6 @@ def origin_for(caller, source, host="", client=""):
     on phone."""
     source = str(source or "").strip() or "fleet"
     client = str(client or "").strip().lower()
-    from .origin import CLIENT_SOURCES
-
     if CLIENT_SOURCES.get(client) == source:
         source = client
     kind = voice_kind(host) if source == "voice" else KINDS.get(source, f"{source} app")

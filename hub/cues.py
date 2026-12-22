@@ -298,6 +298,13 @@ def join(lines):
     return " ".join(lines)
 
 
+def calmly(line):
+    """A line as a voice is sent it, told to stay calm (docs/voice.md): no line of practice is shouted. Its words stay the
+    line's, so the cue is never shown and only a voice that performs cues gets it."""
+    text = str(line or "")
+    return Line(text, f"[calm] {text}") if text.strip() else text
+
+
 class Reader:
     """The sentences of a reply as Lines, in order. A pair left open over a sentence end is closed there
     and opened again on the next one, and a cue alone on a line goes to the line after it."""

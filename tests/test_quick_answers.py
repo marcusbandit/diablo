@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, db, fleetview, mcp_server, tools
+from hub import charter, db, mcp_server, tools
+from hub.parts.phone import status
 
 
 class TestPreloadedTools(unittest.TestCase):
@@ -59,25 +60,25 @@ class TestPhoneNeverReported(unittest.TestCase):
     def test_a_fresh_ask_waits_only_briefly_for_a_phone_that_never_reported(self):
         clock = {"now": 1000.0}
 
-        # Only fleetview gets this clock: a thread another test left running sleeps on the real one.
+        # Only status gets this clock: a thread another test left running sleeps on the real one.
         def sleep(seconds):
             clock["now"] += seconds
 
-        with mock.patch.object(fleetview.urllib.request, "urlopen") as urlopen, \
-                mock.patch.object(fleetview, "time", SimpleNamespace(time=lambda: clock["now"], sleep=sleep)), \
-                mock.patch.object(fleetview, "_stored_phone", return_value=(None, 0.0)):
-            answer = fleetview.phone_status(fresh=True)
+        with mock.patch.object(status.urllib.request, "urlopen") as urlopen, \
+                mock.patch.object(status, "time", SimpleNamespace(time=lambda: clock["now"], sleep=sleep)), \
+                mock.patch.object(status, "_stored_phone", return_value=(None, 0.0)):
+            answer = status.phone_status(fresh=True)
         self.assertEqual(answer, "the phone has not reported to the hub yet")
         self.assertLessEqual(clock["now"] - 1000.0, 3.5)
         urlopen.assert_called_once()
 
     def test_a_phone_that_reported_before_is_still_waited_for(self):
         calls = iter([({"ts": 1}, 10.0), ({"ts": 1}, 10.0), ({"ts": 2}, 20.0)])
-        with mock.patch.object(fleetview.urllib.request, "urlopen"), \
-                mock.patch.object(fleetview, "_stored_phone", side_effect=lambda: next(calls)), \
-                mock.patch.object(fleetview, "time", SimpleNamespace(time=time.time, sleep=lambda _: None)), \
-                mock.patch.object(fleetview, "phone_summary", side_effect=lambda row, **_: row["received"]):
-            self.assertEqual(fleetview.phone_status(fresh=True), 20.0)
+        with mock.patch.object(status.urllib.request, "urlopen"), \
+                mock.patch.object(status, "_stored_phone", side_effect=lambda: next(calls)), \
+                mock.patch.object(status, "time", SimpleNamespace(time=time.time, sleep=lambda _: None)), \
+                mock.patch.object(status, "phone_summary", side_effect=lambda row, **_: row["received"]):
+            self.assertEqual(status.phone_status(fresh=True), 20.0)
 
 
 if __name__ == "__main__":
