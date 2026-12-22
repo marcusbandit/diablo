@@ -215,7 +215,7 @@ def read_file(path, root, chunk=CHUNK):
 def read_again(archive_root=None, files=AGAIN_FILES):
     """Until #973 a line was also cut at the marks in CUT_AT, so a step with one in it was lost and the read went on past
     it. This looks at those lines once more, a few archived transcripts a pass, and keeps where it got to in AGAIN_KEY. A
-    step already stored is not stored twice. The steps it added."""
+    step already stored is not stored twice, and a result kept without its tool gets it from the call. The steps it added."""
     reached = db.get_setting(AGAIN_KEY) or ""
     if reached == AGAIN_DONE:
         return 0
@@ -224,11 +224,12 @@ def read_again(archive_root=None, files=AGAIN_FILES):
     added = 0
     for key in left[:files]:
         path, names = root / key, {}
-        persona = history.transcript_read(key)[1]
+        done, persona = history.transcript_read(key)
         try:
             for lines, _ in _pieces(path, 0):
-                found, _ = steps_of([line for line in lines if any(mark in line for mark in CUT_AT)], path.stem, persona, names)
-                added += history.add_steps(found)
+                found, persona = steps_of([line for line in lines if any(mark in line for mark in CUT_AT)], path.stem, persona, names)
+                added += history.add_steps(found, key, done, persona)
+            history.name_results(names)
         except sqlite3.OperationalError:
             raise
         except Exception as error:

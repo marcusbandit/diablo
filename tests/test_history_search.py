@@ -249,37 +249,49 @@ class TestTranscripts(Case):
         self.assertEqual(self.ingest(), (3, 3))
 
     def cut(self, *names):
-        """Transcripts read before #973: every one has a step it kept and two it lost at a line separator."""
+        """Transcripts as they were read before #973, by a reader that also cut lines at the marks in CUT_AT."""
+        head = {"type": "user", "message": {"role": "user", "content": "Diablo keeps a history of his own"}}
         for name in names:
             path = self.claude / f"{name}.jsonl"
-            lost = f"{name}2"
-            lines = [use(f"{name}1", "Bash", {"command": "ls"}), use(lost, "Bash", {"command": "one\u2028two"}), result(lost, "three\x85four")]
+            lines = [head, use(f"{name}1", "Bash", {"command": "ls"}), result(f"{name}1", "three\x85four"),
+                     use(f"{name}2", "Read", {"path": "one\u2028two"}), result(f"{name}2", "plain"), use(f"{name}3", "Grep", {"for": "five\u2029six"})]
             path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
             transcripts.archive(path, self.claude, self.archive)
-            steps, _ = transcripts.steps_of([json.dumps(lines[0])], name)
-            history.add_steps(steps, str(path.relative_to(self.claude.parent)), path.stat().st_size, "milim")
+            steps, persona = transcripts.steps_of(path.read_text().splitlines(), name)
+            self.assertEqual(history.add_steps(steps, str(path.relative_to(self.claude.parent)), path.stat().st_size, persona), 2)
 
     def steps(self):
         return sorted(tuple(row) for row in db._conn.execute("SELECT session, call, kind, tool, persona FROM steps"))
 
     def test_steps_lost_at_a_line_separator_come_back_once(self):
         self.cut("a", "b", "c")
-        self.assertEqual((self.ingest(), len(self.steps())), ((3, 0), 3))
-        self.assertEqual(transcripts.read_again(self.archive, files=2), 4)
-        self.assertEqual({step[0] for step in self.steps() if step[1].endswith("2")}, {"a", "b"})
-        self.assertEqual(transcripts.read_again(self.archive, files=2), 2)
-        self.assertEqual(self.steps(), sorted((name, f"{name}{call}", kind, "Bash", None if call == 1 else "milim")
-                                              for name in "abc" for call, kind in ((1, "call"), (2, "call"), (2, "result"))))
+        self.assertEqual((self.ingest(), len(self.steps())), ((3, 0), 6))
+        self.assertEqual(transcripts.read_again(self.archive, files=2), 6)
+        self.assertEqual({step[0] for step in self.steps() if step[1].endswith("3")}, {"a", "b"})
+        self.assertEqual(transcripts.read_again(self.archive, files=2), 3)
+        self.assertEqual(self.steps(), sorted((name, f"{name}{call}", kind, tool, "milim") for name in "abc" for call, kind, tool in (
+            (1, "call", "Bash"), (1, "result", "Bash"), (2, "call", "Read"), (2, "result", "Read"), (3, "call", "Grep"))))
         with mock.patch.object(transcripts, "_pieces") as pieces:
             self.assertEqual(transcripts.read_again(self.archive), 0)
         pieces.assert_not_called()
-        self.assertEqual((self.ingest(), len(self.steps())), ((3, 0), 9))
-        self.assertEqual(len(history.search("three")["steps"]), 3)
+        self.assertEqual((self.ingest(), len(self.steps())), ((3, 0), 15))
+        self.assertEqual({(step["kind"], step["tool"]) for step in history.search("read plain")["steps"]}, {("result", "Read")})
+
+    def test_whose_session_it_is_comes_back_with_the_line_that_says_so(self):
+        path = self.claude / "a.jsonl"
+        head = {"type": "user", "message": {"role": "user", "content": "One\u2028two. Diablo keeps a history of his own"}}
+        lines = [head, use("a1", "Bash", {"command": "one\u2028two"})]
+        path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+        transcripts.archive(path, self.claude, self.archive)
+        key = str(path.relative_to(self.claude.parent))
+        history.add_steps([], key, path.stat().st_size)
+        self.assertEqual(transcripts.read_again(self.archive), 1)
+        self.assertEqual((self.steps(), history.transcript_read(key)), ([("a", "a1", "call", "Bash", "milim")], (path.stat().st_size, "milim")))
 
     def test_a_transcript_only_the_archive_still_has_is_read_again_too(self):
         self.cut("a")
         (self.claude / "a.jsonl").unlink()
-        self.assertEqual(transcripts.read_again(self.archive), 2)
+        self.assertEqual(transcripts.read_again(self.archive), 3)
 
     def test_a_lock_or_a_broken_file_does_not_lose_the_others(self):
         self.cut("a", "b")
@@ -288,7 +300,7 @@ class TestTranscripts(Case):
                 transcripts.read_again(self.archive)
         with mock.patch.object(transcripts, "_pieces", side_effect=[OSError("gone"), transcripts._pieces(self.claude / "b.jsonl", 0)]), \
                 self.assertLogs(transcripts.logger, "WARNING"):
-            self.assertEqual(transcripts.read_again(self.archive), 2)
+            self.assertEqual(transcripts.read_again(self.archive), 3)
 
     def test_a_locked_database_ends_the_pass(self):
         for name in ("a", "b"):
