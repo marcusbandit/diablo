@@ -1,6 +1,6 @@
 """The tools of the core itself (hub/tools.py)."""
 
-from .part import Tool
+from .part import WORDS, Tool
 
 PRIVATE_OBJECTS = {"places", "place", "map", "flight", "mail", "parcel"}
 
@@ -11,12 +11,13 @@ def personal(arguments):
 
 
 TOOLS = (
-    Tool(name="save_fact", run=".memory:call", label="memory", private=False, locked=False, loaded=2, busy="remembering", order=10),
+    Tool(name="save_fact", run=".memory:call", label="memory", private=False, locked=False, loaded=2, busy="remembering",
+         guests=WORDS, order=10),
     Tool(name="recall_facts", run=".memory:call", label="memory", private=True, locked=True, loaded=1, busy="remembering", order=20),
     Tool(name="forget_fact", run=".memory:call", label="memory", private=False, locked=False, loaded=3, order=30),
     Tool(name="confirm_fact", run=".memory:call", label="memory", private=False, locked=False, loaded=0, order=40),
     Tool(name="run_shell", run=".agent:run_shell", label="the shell", private=True, locked=False, loaded=0, busy="running a command",
-         brain="api", order=41),
+         brain="api", shell="here", order=41),
     Tool(name="set_speech_rate", run=".agent:set_speech_rate", label="set speech rate", private=False, locked=False, loaded=0, brain="api",
          order=43),
     Tool(name="set_voice", run=".agent:set_voice", label="set voice", private=False, locked=False, loaded=0, brain="api", order=81),

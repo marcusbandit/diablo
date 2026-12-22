@@ -22,8 +22,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import lockguard, owner
+from . import lockguard, owner, tools
 from .doors import desk_spoken
+from .part import WORDS
 
 KEY = "persona.character"
 PREFIX = "persona."
@@ -48,9 +49,7 @@ PATTERNS = [p.replace("{owner}", re.escape(owner.called().lower())) for p in PAT
 PATTERN = re.compile("|".join(f"(?:{p})" for p in PATTERNS), re.IGNORECASE)
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-FACT_TOOLS = {"save_fact", "add_reminder"}
 KEPT_FACT_TOOLS = {"forget_fact", "confirm_fact"}
-SHELL_TOOLS = {"Bash", "run_shell"}
 
 DEFAULT = owner.fill("A demon butler: refined, courteous, unhurried, quietly delighted to be of service, "
                      "with a faint devilish smugness. He serves {owner}. He is not a friend, parent or partner.")
@@ -170,15 +169,14 @@ def held(name, arguments=None):
     """True when this tool call would change his character."""
     short = _short(name)
     arguments = arguments if isinstance(arguments, dict) else {}
-    if short == "choose_voice":
-        return bool(arguments.get("keep"))
-    if short == "catalogue_voice":
-        return True
-    if short in FACT_TOOLS:
+    tool = tools.get(short)
+    if tool and tool.guests == WORDS:
         return touches(arguments.get("text"), arguments.get("tags"))
+    if tool and tool.guests:
+        return tool.guests(arguments) if callable(tool.guests) else True
     if short in KEPT_FACT_TOOLS:
         return kept_fact_touches(arguments.get("id"))
-    if short in SHELL_TOOLS:
+    if tools.shell(short) == "here":
         command = str(arguments.get("command") or "")
         return any(mark in command for mark in (".md", "/v1/character", "persona.")) and touches(command)
     if short in WRITE_TOOLS:
@@ -267,7 +265,8 @@ def hook_command(conv, root=None, python=None):
 
 
 def hook_entry(conv):
-    return {"matcher": "|".join(sorted(WRITE_TOOLS | {"Bash"})) + "|mcp__diablo__save_fact|mcp__diablo__add_reminder",
+    kept = [f"mcp__diablo__{tool.name}" for tool in tools.LISTED if tool.guests == WORDS]
+    return {"matcher": "|".join([*sorted(WRITE_TOOLS | {"Bash"}), *kept]),
             "hooks": [{"type": "command", "command": hook_command(conv)}]}
 
 

@@ -62,6 +62,9 @@ def check(name, fn, label):
     return Need("check", name, label, (fn,))
 
 
+WORDS = "words"
+
+
 @dataclass(frozen=True, kw_only=True)
 class Tool:
     """A tool the brain may call. `run` names its handler, "module:function" as seen from the part's folder,
@@ -76,6 +79,9 @@ class Tool:
     refreshes  the panel that shows what it changes
     brain      session or api when only one of the two brains has it
     persona    whose tool it is when only one of them has it
+    shell      it runs its `command` as a shell line: "here" on this machine, "host" on the one its `host` names
+    guests     held back from a spoken turn while guests are over, since it changes how he speaks: yes or no, a function
+               of the arguments, or WORDS for a tool that keeps what its `text` and `tags` say
 
     private and locked may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
 
@@ -89,6 +95,8 @@ class Tool:
     refreshes: str = ""
     brain: str = ""
     persona: str = ""
+    shell: str = ""
+    guests: object = False
     order: int = 100000
     package: str = "hub"
 

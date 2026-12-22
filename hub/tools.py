@@ -62,6 +62,13 @@ def marked(flag, name, arguments=None):
     return bool(held(arguments if isinstance(arguments, dict) else {})) if callable(held) else bool(held)
 
 
+def shell(name):
+    """Where a tool runs its `command` as a shell line: "here", "host" for the machine its `host` names, or nothing.
+    Bash is a claude session's own."""
+    tool = get(name)
+    return tool.shell if tool else "here" if short(name) == "Bash" else ""
+
+
 def plain(name):
     """A tool's own name, out of the one a session calls it by, such as mcp__diablo__emit_object or diablo_emit_object."""
     short = str(name or "").rsplit("__", 1)[-1]

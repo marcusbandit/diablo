@@ -175,6 +175,7 @@ reference, `".file:name"` in the same folder:
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
+  - `mail goes out with`, `()`: the tool that sends a mail he said yes to, as ask_user names it.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
   - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
   - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.
@@ -244,6 +245,8 @@ reference, `".file:name"` in the same folder:
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
   in hub/part.py.
+- `shell` says the tool runs its `command` as a shell line, `here` or on the `host` it is given, so the
+  guards read it (docs/rules.md). `guests` holds it back from a spoken turn while guests are over.
 
 What the brain reads about it stands in the folder's `charter.py`:
 

@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import lockguard
+from . import lockguard, tools
 
 LOG = "rules.jsonl"
 LOG_BYTES = 512 * 1024
@@ -92,8 +92,7 @@ def refusal(name, conv, arguments=None, cwd="", where="hub", now=None):
 
 
 def _refusal(name, conv, arguments, cwd, where, now):
-    short = name.split("__")[-1]
-    shell = short in ("Bash", "run_shell", "fleet_run")
+    shell = tools.shell(name)
     if not shell and not name.startswith("mcp__t3-"):
         return None
     if shell and not RISKY.search(f"{arguments.get('command') or ''}\n{cwd}"):
@@ -161,7 +160,7 @@ def about(action):
 
 
 def asked(action, name="", conv="main", now=None, line=None):
-    field = f", and machine, {action.where}" if action.where and name.split("__")[-1] == "fleet_run" else ""
+    field = f", and machine, {action.where}" if action.where and tools.shell(name) == "host" else ""
     if action.folder:
         field += f". Write whole paths in it or start it with cd {action.folder if action.folder.startswith(('/', '~')) else '/the/folder'} &&"
     return ASK[action.kind].format(
