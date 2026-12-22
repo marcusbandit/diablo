@@ -11,7 +11,9 @@ PART = Part(
     ),
     modules=("reminders",),
     tools=TOOLS,
-    loops=(Loop("due reminders"),),
+    loops=(Loop("due reminders"), Loop("schedules", ".schedules:run")),
     settings=SETTINGS,
+    tables=".tables:TABLES",
+    routes=".routes:router",
     doc="reminders/README.md",
 )

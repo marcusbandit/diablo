@@ -121,6 +121,8 @@ def run(argv):
         return {"ok": False, "error": f"the reminder service is not installed here ({REMIND} is missing)"}
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "the reminder store did not answer in time"}
+    except ValueError:
+        return {"ok": False, "error": "it holds a character that is no text"}
     try:
         return json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
