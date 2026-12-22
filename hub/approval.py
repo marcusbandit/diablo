@@ -158,7 +158,7 @@ def his_words(conn, talk, key, action, now):
             continue
         if row["source"] not in HIS and not in_chat_app(meta):
             continue
-        if meta.get("answers") or meta.get("superseded_by"):
+        if meta.get("answers") or meta.get("superseded_by") or meta.get("forwarded"):
             continue
         if orders(row["text"], action):
             yield f"message {row['id']}"

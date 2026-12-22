@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, closing, devices, events, owner, parts, settings, watchlist
+from . import brains, closing, devices, doors, events, owner, parts, settings, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +202,7 @@ def request(conv, reason, dry_run=False, handover=True):
     if not verdict["safe"]:
         record("refused", reason, conv, "; ".join(verdict["reasons"]))
         return verdict
+    conv = doors.lasting(conv)
     _scheduled["conv"] = conv
     verdict["restarting"] = True
     record("scheduled", reason, conv)

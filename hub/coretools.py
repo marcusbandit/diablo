@@ -6,13 +6,19 @@ from .parts import PARTS
 PRIVATE_OBJECTS = {"places", "place", "map", "flight"} | {card.kind for part in PARTS for card in part.cards if card.private}
 
 
+def shown(arguments):
+    """A card changes nothing, but a picture from an address is fetched by his app, and the address could carry away what the
+    turn has read."""
+    return ACT if arguments.get("kind") == "image" and arguments.get("url") else READ
+
+
 def personal(arguments):
     """The kinds of object that show where he goes, what he booked or who writes to him."""
     return str(arguments.get("kind") or "") in PRIVATE_OBJECTS
 
 
 TOOLS = (
-    Tool(name="save_fact", does=ACT, run=".memory:call", label="memory", private=False, locked=False, loaded=2, busy="remembering",
+    Tool(name="save_fact", does=ACT, unasked=True, run=".memory:call", label="memory", private=False, locked=False, loaded=2, busy="remembering",
          guests=WORDS, order=10),
     Tool(name="recall_facts", does=READ, run=".memory:call", label="memory", private=True, locked=True, loaded=1, busy="remembering", order=20),
     Tool(name="forget_fact", does=ACT, run=".memory:call", label="memory", private=False, locked=False, loaded=3, order=30),
@@ -22,7 +28,7 @@ TOOLS = (
     Tool(name="set_speech_rate", does=ACT, run=".agent:set_speech_rate", label="set speech rate", private=False, locked=False, loaded=0, brain="api",
          order=43),
     Tool(name="set_voice", does=ACT, run=".agent:set_voice", label="set voice", private=False, locked=False, loaded=0, brain="api", order=81),
-    Tool(name="emit_object", does=READ, run=".agent:emit_object", label="a card", private=personal, locked=True, loaded=0, busy="making a card",
+    Tool(name="emit_object", does=shown, run=".agent:emit_object", label="a card", private=personal, locked=True, loaded=0, busy="making a card",
          order=100),
     Tool(name="workspace_todo", does=ACT, run=".agent:workspace_todo", label="workspace todo", private=False, locked=False, loaded=0, order=110),
     Tool(name="frontend_read", does=READ, run=".agent:frontend_read", label="frontend read", private=False, locked=False, loaded=0, brain="api",
@@ -55,7 +61,7 @@ TOOLS = (
          persona="diablo", order=1170),
     Tool(name="talk_to_diablo", does=ACT, run=".mcp_server:talk_to", label="talk to diablo", private=False, locked=True, loaded=0, brain="session",
          persona="milim", order=1180),
-    Tool(name="save_skill", does=ACT, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session", order=1190),
+    Tool(name="save_skill", does=ACT, unasked=True, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session", order=1190),
     Tool(name="forget_skill", does=ACT, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session",
          order=1200),
     Tool(name="list_skills", does=READ, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session", order=1210),

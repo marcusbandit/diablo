@@ -7,7 +7,7 @@ own token, which his brain can reach, cannot give it."""
 
 import uuid
 
-from ... import deliver, happened, personas, questions
+from ... import deliver, happened, outside, personas, questions
 from . import authority, orders, polling, store
 from .orders import Problem
 from .words import CARD, HISTORY, MAY, STEP
@@ -90,6 +90,11 @@ def take(question):
     return CARD["done_new" if number is None else "done_change"].format(title=done["title"])
 
 
+def holds(mail):
+    """What secret-looking thing a mail would carry out, or nothing. Such a mail always goes to him first."""
+    return outside.carries({name: mail[name] for name in ("subject", "text")})
+
+
 def step(order, held):
     """The question about one thing a run wants to do, with all of it on the card."""
     do, given = held["do"], held["arguments"]
@@ -103,6 +108,8 @@ def step(order, held):
     else:
         fields = [(STEP["field_does"], MAY[do])]
         body = "\n".join(f"{name}: {value}" for name, value in given.items())
+    secret = holds(given) if do == authority.SEND else ""
+    fields.append((outside.HOLDS, secret[:1].upper() + secret[1:]))
     fields.append((STEP["field_because"], held["event"]["title"][:questions.FIELD_VALUE_CHARS]))
     return {"header": CARD["header"], "question": STEP["question"].format(title=order["title"]),
             "options": [{"label": STEP["yes"]}, {"label": STEP["no"]}], "allow_text": False,

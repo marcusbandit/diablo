@@ -349,7 +349,7 @@ class TestSpokenBrain(unittest.TestCase):
         decision.background = ("claude-opus-5-6", "high")
         seen = {}
 
-        async def side(conv, text, images, on_step, picked=None, on_say=None, origin="", guard=None, key=None, recap=None):
+        async def side(conv, text, images, on_step, picked=None, on_say=None, origin="", guard=None, key=None, recap=None, order=""):
             seen.update(model=picked.model, effort=picked.effort, text=text, origin=origin)
             return brains.Turn(text="Here is the deep answer.", did="answered")
 

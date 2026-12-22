@@ -16,7 +16,7 @@ import contextlib
 import logging
 from dataclasses import dataclass
 
-from . import agent, answering, brains, cues, db, deliver, devices, doors, events, files, money, origin, parts, personas, questions, sections, streamer, stt, tts
+from . import agent, answering, brains, cues, db, deliver, devices, doors, events, files, money, origin, outside, parts, personas, questions, sections, streamer, stt, tts
 
 logger = logging.getLogger(__name__)
 
@@ -109,11 +109,13 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Said:
-    """What the app knows of a message of his: its id, the one it replies to, and that one's text."""
+    """What the app knows of a message of his: its id, the one it replies to, that one's text, and whether he passed on what
+    somebody else wrote."""
 
     id: object = None
     replies_to: object = None
     replied: str = ""
+    forwarded: bool = False
 
 
 class Chat:
@@ -172,6 +174,15 @@ class Quiet:
 
     async def finish(self):
         pass
+
+
+def passed_on(said, meta=None):
+    """(what a message with somebody else's words is stored with, how its turn is asked). One he forwarded is nobody's order and
+    nobody's answer. A file that is no picture comes with an order of his, and what it says is not his."""
+    if said.forwarded:
+        return {"forwarded": True}, {"order": "", "untrusted": outside.FORWARDED}
+    sent = any(file.get("media_type") not in files.IMAGE_TYPES for file in (meta or {}).get("attachments") or [])
+    return {}, {"untrusted": outside.FILE} if sent else {}
 
 
 def came_from(chat, voice=False, images=0):
@@ -300,7 +311,8 @@ async def ask_brain(came, text, persona, said_id, answered, left_open, first=(),
 
 async def answer(chat, said, text, images=None, meta=None, answered=None, left_open=None, notes=()):
     """Answers a line of his there. answered is the question it answers when that is known, left_open the note on one it leaves open."""
-    if answered is None and left_open is None and not images and not chat.shared:
+    theirs, more = passed_on(said, meta)
+    if answered is None and left_open is None and not images and not chat.shared and not said.forwarded:
         if await card_said(chat, said, text):
             return None
         answered, left_open = await take_answer(chat, said, text)
@@ -308,13 +320,13 @@ async def answer(chat, said, text, images=None, meta=None, answered=None, left_o
         meta = dict(meta or {}, **questions.answer_meta(answered))
     persona = personas.spoke(questions.answer_persona(answered, text))
     came = came_from(chat, voice=bool((meta or {}).get("voice")), images=len(images or []))
-    said_id = db.add_message(chat.app, "user", text, dict(meta or {}, persona=persona, origin=came, section=sections.MAIN_ID))
+    said_id = db.add_message(chat.app, "user", text, dict(meta or {}, persona=persona, origin=came, section=sections.MAIN_ID, **theirs))
     notes = [*notes, *([chat.brief] if chat.brief else [])]
     progress = chat.progress()
     progress.start()
     try:
         turn = await ask_brain(came, text, persona, said_id, answered, left_open, notes=notes,
-                               origin=doors.chat_origin(chat.app, shared=chat.shared), images=images, on_step=progress.step)
+                               origin=doors.chat_origin(chat.app, shared=chat.shared), images=images, on_step=progress.step, **more)
     finally:
         await progress.finish()
     if turn.error == "stopped":
@@ -354,9 +366,12 @@ async def voice(chat, said, read, name="voice.ogg"):
     if not text:
         await chat.say(WORDS["unheard"])
         return
-    if await card_said(chat, said, text):
-        return
-    answered, left_open = await take_answer(chat, said, text)
+    answered = left_open = None
+    if not said.forwarded:
+        if await card_said(chat, said, text):
+            return
+        answered, left_open = await take_answer(chat, said, text)
+    theirs, more = passed_on(said)
     heard = {"voice": True, "language": language}
     if not tts.available():
         await answer(chat, said, text, meta=heard, answered=answered, left_open=left_open or "")
@@ -364,10 +379,10 @@ async def voice(chat, said, read, name="voice.ogg"):
     persona = personas.spoke(questions.answer_persona(answered, text))
     came = came_from(chat, voice=True)
     said_id = db.add_message(chat.app, "user", text, {**heard, "persona": persona, "origin": came, "section": sections.MAIN_ID,
-                                                      **questions.answer_meta(answered)})
+                                                      **questions.answer_meta(answered), **theirs})
     await chat.recording()
     turn = await ask_brain(came, text, persona, said_id, answered, left_open, first=[VOICE_BRIEF],
-                           origin=doors.chat_origin(chat.app, voice=True))
+                           origin=doors.chat_origin(chat.app, voice=True), **more)
     reply = turn.text.strip() or agent.FALLBACK
     meta, asked = kept(turn, persona), asked_in(turn)
     try:

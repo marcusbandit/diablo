@@ -31,16 +31,20 @@ class Asked:
 @dataclass(frozen=True)
 class Note:
     """One line of the bracket. order is its place among the others, and about says what it is on, for the
-    packs it calls for (hub/packs.py forced)."""
+    packs it calls for (hub/packs.py forced). brought: where its words are from when somebody else wrote them."""
 
     text: str
     order: int = 100
     about: str = ""
+    brought: str = ""
 
 
 def ahead(asked):
     """What is planned next (hub/upcoming.py)."""
-    return Note(upcoming.note(), 30) if asked.his and not asked.guest else None
+    if not asked.his or asked.guest:
+        return None
+    text, theirs = upcoming.told()
+    return Note(text, 30, brought=upcoming.THEIRS if theirs else "")
 
 
 def gather(asked):
@@ -58,18 +62,24 @@ def gather(asked):
 
 
 class News:
-    """What the turn tells him unasked: the lines, and for each a function that takes whether he got it."""
+    """What the turn tells him unasked: the lines, and for each a function that takes whether he got it, and where
+    its words are from when somebody else wrote them."""
 
     def __init__(self, found=()):
         self.found = list(found)
 
     @property
     def text(self):
-        return "\n".join(line for line, _ in self.found)
+        return "\n".join(line for line, *_ in self.found)
+
+    @property
+    def sources(self):
+        """Where the lines hold somebody else's words from, for a turn that has to know (hub/outside.py)."""
+        return [each[2] for each in self.found if len(each) > 2]
 
     def heard(self, said):
         """After the turn: what it named counts as heard when it answered, and comes back next turn when it did not."""
-        for _, told in self.found:
+        for _, told, *_ in self.found:
             try:
                 told(said)
             except Exception:

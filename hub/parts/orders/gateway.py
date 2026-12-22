@@ -118,7 +118,7 @@ def acted(run, name, arguments):
 def mailed(run, arguments):
     draft = doing.mail(arguments)
     answers = bool(draft["answers"]) and draft["answers"] == run.event["key"]
-    if not authority.may_send(run.order, run.event, draft["address"], answers):
+    if not authority.may_send(run.order, run.event, draft["address"], answers) or cards.holds(draft):
         return held(run, authority.SEND, draft)
     if authority.SEND in store.made_by(run.id):
         return TOLD["one"]

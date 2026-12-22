@@ -4,8 +4,9 @@ import datetime as dt
 
 import httpx
 
-from ... import devices, owner, upcoming
+from ... import devices, doors, outside, owner, upcoming
 from ...config import get_config
+from ...part import ACT
 from . import agenda as book
 from . import store
 from .accounts import window
@@ -15,6 +16,7 @@ from .shape import NOTE_CHARS
 
 DAYS_MOST, FOUND_MOST, SHOWN_MOST, NOTE_SHOWN = 62, 25, 120, 500
 WAIT_S = 90
+INVITED = "an event somebody else made"
 _WHEN = {
     "day": {"type": "string", "description": "YYYY-MM-DD"},
     "time": {"type": "string", "description": "when it starts, HH:MM on his clock; left out for a whole day"},
@@ -68,6 +70,12 @@ def _day(text, instead):
         raise ValueError(f"{text!r} is no date like 2026-12-24") from None
 
 
+def _read(ctx, events):
+    """What others put there is no word of his: an invitation, or a calendar he only reads."""
+    if any(not each["his"] or not each["writes"] for each in events):
+        outside.mark(ctx.guard, INVITED)
+
+
 def _heading(day, today):
     word = {0: "today, ", 1: "tomorrow, ", -1: "yesterday, "}.get((day - today).days, "")
     return f"{word}{day:%A} {day.isoformat()}"
@@ -114,6 +122,7 @@ def agenda(arguments, ctx):
         return f"Not looked: {error}."
     last, (low, high) = first + dt.timedelta(days=days - 1), window()
     found, own, lines, shown = book.between(first.isoformat(), last.isoformat()), _own(first, last), [], 0
+    _read(ctx, found)
     for day in (first + dt.timedelta(days=at) for at in range(days)):
         iso = day.isoformat()
         rows = [(each["start"] or 0, _said(each, day)) for each in found if each["day"] <= iso <= each["last"]]
@@ -143,17 +152,23 @@ def find(arguments, ctx):
         return "Say what to look for."
     hits = [each for each in book.between(first.isoformat(), last.isoformat())
             if all(word in " ".join([each["title"], each["place"], each["note"], *(f"{person['name']} {person['mail']}" for person in who(each))]).lower() for word in words)]
+    _read(ctx, hits[:FOUND_MOST])
     lines = [f"{_heading(day, today)}\n{_said(each, day, note=NOTE_SHOWN if len({each['series'] or each['key'] for each in hits}) > 1 else NOTE_CHARS)}" for each in hits[:FOUND_MOST] for day in [dt.date.fromisoformat(each["day"])]]
     more = f"\nAnd {len(hits) - FOUND_MOST} more." if len(hits) > FOUND_MOST else ""
     return ("\n".join(lines) or "Nothing by those words.") + more + _note(first, last)
 
 
 def _do(do, arguments, ctx):
+    """The gate weighs a change that only he hears of (does in tools.py), and leaves the rest to the card of the hub. In a turn that read
+    text of somebody else the hub is told so, for when it finds that nobody else is in it after all."""
+    from . import tools
+
+    sure = tools.DOES[do](arguments) == ACT or not outside.marks(ctx.guard)
     wish = {name: value for name, value in arguments.items() if value not in (None, "", [])}
     if "note" in arguments or "place" in arguments:
         wish.update({name: arguments[name] for name in ("note", "place") if isinstance(arguments.get(name), str)})
     try:
-        reply = httpx.post(f"{devices.public_url()}/v1/calendars/wishes", json={"do": do, "wish": wish, "persona": ctx.persona or ""}, timeout=WAIT_S,
+        reply = httpx.post(f"{devices.public_url()}/v1/calendars/wishes", json={"do": do, "wish": wish, "persona": ctx.persona or "", "sure": sure, "room": doors.room(ctx.conv)}, timeout=WAIT_S,
                            headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")})
         said = reply.json()
     except httpx.TimeoutException:
@@ -164,7 +179,7 @@ def _do(do, arguments, ctx):
         why = said.get("detail") if isinstance(said, dict) else ""
         return f"Not done: {why if isinstance(why, str) else 'something in it was not of the right kind.'}"
     if said.get("question"):
-        return ("A card for this is up in his room, since others hear of it. Nothing is changed yet: the hub does it when he says yes there, and no new turn comes from that. "
+        return ("A card for this is up in his room, since others may hear of it. Nothing is changed yet: the hub does it when he says yes there, and no new turn comes from that. "
                 "End with one short line that it waits for his yes, asking nothing; do not repeat the card.")
     return said["said"]
 
