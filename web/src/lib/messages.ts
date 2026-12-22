@@ -29,12 +29,6 @@ export function notesOf(message: Message): TurnNote[] {
   return notes.filter((n): n is TurnNote => typeof n?.text === "string" && typeof n.after === "number");
 }
 
-/** The ids of the files he sent with a line. */
-export function filesOf(message: Message): string[] {
-  const files = message.meta?.attachments;
-  return Array.isArray(files) ? files.map((f) => f?.id).filter((id): id is string => typeof id === "string") : [];
-}
-
 export function clientIdOf(message: Message): string | null {
   const id = message.meta?.client_id;
   return id == null ? null : String(id);

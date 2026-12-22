@@ -14,6 +14,7 @@ import "./styles/places.css";
 import "./styles/chat.css";
 import "./styles/blocks.css";
 import "./styles/find.css";
+import "./styles/attach.css";
 
 const style = document.createElement("style");
 style.dataset.tokens = "design/tokens.json";

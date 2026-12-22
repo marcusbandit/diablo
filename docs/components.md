@@ -68,6 +68,7 @@ saying which component it belongs to and what it lacks.
 | groceries | Shopping list | nothing | panel groceries and its tools |
 | taste | His taste | nothing | panel taste and its tools |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
+| attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
 ## In the app
 
