@@ -459,10 +459,11 @@ def main(browser_name):
 
         for way in KEY_WAYS:
             page, app, taken = type_beside(f"keys-{way}", "/kept/")
-            check(f"it cannot keep the keyboard by {way}", len(taken) <= 2 and len(app) >= 16, (app, taken))
-            if way == "focus":
+            check(f"it cannot keep the keyboard by {way}", len(taken) <= 3 and len(app) >= 14, (app, taken))
+            if way in ("focus", "select"):  # one page that keeps trying, one that has done nothing wrong
                 page.mouse.move(100, 100)
-                page.mouse.click(30, 25)
+                page.wait_for_timeout(200)
+                page.mouse.click(60, 25)
                 page.wait_for_timeout(200)
                 page.keyboard.type("abc", delay=40)
                 check("he can still go into it", heard_from(page).get("typed", "").endswith("abc"), heard_from(page))
@@ -581,7 +582,7 @@ def main(browser_name):
             page.close()
             for way in KEY_WAYS:
                 page, app, taken = type_beside(f"keys-{way}", "/app/")
-                check(f"control: a frame takes the keyboard by {way}", len(taken) > 6, (app, taken))
+                check(f"control: a frame takes the keyboard by {way}", len(app) < 12, (app, taken))
                 page.close()
         browser.close()
     print(f"{browser_name}: {len(failed)} failed", flush=True)

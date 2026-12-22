@@ -1,6 +1,7 @@
 DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
+DELETE /v1/schedules/{number} delete_schedule require_token
 DELETE /v1/usage/left/{service} usage_left_clear require_token
 GET / root open
 GET /api/events phone_events open
@@ -71,6 +72,9 @@ GET /v1/profile read_profile require_token
 GET /v1/questions list_questions require_token
 GET /v1/read read_marks require_token
 GET /v1/reminders list_reminders require_token
+GET /v1/schedules list_schedules require_token
+GET /v1/schedules/runs list_runs require_token
+GET /v1/schedules/runs/{client_id} read_run require_token
 GET /v1/screen/items screen_items require_token
 GET /v1/screen/items/{item_id} screen_item require_token
 GET /v1/search search require_token
@@ -101,6 +105,7 @@ GET /v1/workspaces list_workspaces require_token
 GET /v1/workspaces/{ws_id}/todos list_todos require_token
 PATCH /v1/artifacts/{artifact_id} change require_token
 PATCH /v1/facts/{fact_id} edit_fact require_token
+PATCH /v1/schedules/{number} change_schedule require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
 POST /api/phone phone_report open
 POST /api/phone/request phone_request open
@@ -167,6 +172,8 @@ POST /v1/read mark_read require_token
 POST /v1/resolve resolve_words require_token
 POST /v1/restart restart require_token
 POST /v1/scheduled scheduled require_token
+POST /v1/schedules add_schedule require_token
+POST /v1/schedules/{number}/{verb} act_on_schedule require_token
 POST /v1/screen screen require_token
 POST /v1/screen/clear screen_clear require_token
 POST /v1/screen/dock screen_dock require_token

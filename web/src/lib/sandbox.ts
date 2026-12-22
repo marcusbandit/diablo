@@ -350,44 +350,53 @@ export function readFrame(event: { source: unknown; data: unknown }, frame: unkn
 }
 
 /**
- * Gives the keyboard back when the page in `frame` takes it, which Firefox lets a frame do in many ways, and shuts
- * the frame off until he goes to it himself, with the pointer or with Tab. The app cannot see a click in there, so
- * with the pointer over the frame only a moment in which he was typing counts as taken. On a touch screen it cannot
- * tell at all. Returns what stops the watching.
+ * Gives the keyboard back when the page in `frame` takes it, which Firefox lets a frame do in many ways. A page that
+ * keeps at it is out of sight until he goes to it, with the pointer or with Tab: a hidden frame cannot take it, and an
+ * inert one still can. The app cannot see a click in there, so with the pointer over the frame only typing that went on
+ * since the pointer last moved tells a theft. On a touch screen nothing does. Returns what stops the watching.
  */
 export function keepFocus(frame: HTMLIFrameElement): () => void {
   let last: Element | null = document.activeElement;
   let tabbed = 0;
-  let typed = 0;
+  let typed = false;
+  let over = false; // where the app last saw the pointer: :hover on a frame can lag behind a click
+  let times = 0;
+  const MOVES = ["pointermove", "pointerdown", "wheel"] as const;
   const saw = (e: FocusEvent) => {
     if (e.target !== frame && e.target instanceof Element) last = e.target;
   };
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Tab") {
-      tabbed = Date.now();
-      frame.inert = false;
-    } else typed = Date.now();
+    typed = e.key !== "Tab";
+    // A frame keeps the pointer's moves to itself, so while he types it lets them through.
+    frame.style.pointerEvents = typed ? "none" : "";
+    if (typed) return;
+    tabbed = Date.now();
+    frame.style.visibility = "";
   };
-  const moved = (e: PointerEvent) => {
-    if (!frame.inert) return;
+  const moved = (e: MouseEvent) => {
+    // Chrome tells of a move that was none when what lies under the pointer changes.
+    if (e.type === "pointermove" && !e.movementX && !e.movementY) return;
+    typed = false;
+    frame.style.pointerEvents = "";
     const { left, right, top, bottom } = frame.getBoundingClientRect();
-    if (e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom) frame.inert = false;
+    over = e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom;
+    if (over) frame.style.visibility = "";
   };
   const look = () => {
     if (document.activeElement !== frame || Date.now() - tabbed < 1000 || !matchMedia("(hover: hover)").matches) return;
-    if (frame.matches(":hover") && Date.now() - typed > 400) return;
-    frame.inert = true;
+    if (!typed && (over || frame.matches(":hover"))) return;
+    if (++times > 2) frame.style.visibility = "hidden";
     if (last instanceof HTMLElement && last !== frame && last.isConnected) last.focus({ preventScroll: true });
   };
   const left = () => setTimeout(look, 0);
   document.addEventListener("focusin", saw);
   window.addEventListener("keydown", key, true);
-  window.addEventListener("pointermove", moved, true);
+  for (const move of MOVES) window.addEventListener(move, moved, { capture: true, passive: true });
   window.addEventListener("blur", left);
   return () => {
     document.removeEventListener("focusin", saw);
     window.removeEventListener("keydown", key, true);
-    window.removeEventListener("pointermove", moved, true);
+    for (const move of MOVES) window.removeEventListener(move, moved, { capture: true });
     window.removeEventListener("blur", left);
   };
 }
