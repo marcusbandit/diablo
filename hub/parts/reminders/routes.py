@@ -5,11 +5,12 @@ import asyncio
 import time
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ... import modules
-from . import schedules
+from ... import deliver as delivery, modules, questions
+from ...web import require_token
+from . import cards, schedules
 
 router = APIRouter()
 
@@ -41,6 +42,13 @@ class ChangeIn(OptionsIn):
     text: Optional[str] = None
     due: Optional[str] = None
     repeat: Optional[str] = None
+
+
+class ProposeIn(ChangeIn):
+    id: Optional[int] = None
+    kind: Optional[str] = None
+    origin: str = ""
+    persona: str = ""
 
 
 async def _told(call, *args, **kwargs):
@@ -75,6 +83,25 @@ async def list_schedules():
 @router.post("/v1/schedules")
 async def add_schedule(body: NewIn):
     return {"schedule": await _told(schedules.create, **body.model_dump())}
+
+
+@router.get("/v1/schedules/when")
+async def next_times(due: str = "", repeat: str = "none", count: int = 3):
+    return await _told(schedules.coming, due, repeat, max(1, min(count, 10)))
+
+
+@router.post("/v1/schedules/propose")
+async def propose_schedule(body: ProposeIn, caller: dict = Depends(require_token)):
+    """schedule_work and change_schedule from the MCP server."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may ask")
+    done = await _told(cards.propose, body.model_dump(include=set(cards.FIELDS) | {"kind"}), body.id,
+                       body.origin[:160], body.persona)
+    if "question" in done:
+        if delivery.from_telegram(body.origin):
+            await delivery.card_to_telegram(done["question"])
+        return {"question": questions.public(done["question"]), "said": cards.told(done["question"])}
+    return done
 
 
 @router.get("/v1/schedules/runs")

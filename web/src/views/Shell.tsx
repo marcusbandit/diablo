@@ -14,6 +14,10 @@ import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
 import { Memory } from "./memory/Memory";
 import { IntroAgain } from "./Onboarding";
+import { NotifyHost } from "./notify/NotifyHost";
+import { NotifySwitch } from "./notify/NotifySwitch";
+import { useReadMarks } from "./notify/reading";
+import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
 import { Search } from "./search/Search";
 import { SectionView } from "./Section";
@@ -50,9 +54,10 @@ export function Shell() {
   const [all, setAll] = useState<Section[] | null>(null);
   const sections = useMemo(() => (all ? roomsKept(all) : null), [all]);
   const rooms = useMemo(() => roomsShown(all ?? []), [all]);
+  const { marks, unread, read } = useReadMarks(useMemo(() => (sections ?? []).map((s) => s.id), [sections]));
+  const notifications = useNotifications();
   const [parts, setParts] = useState<string[]>([]);
   const turns = useTurns();
-  const [unread, setUnread] = useState<Record<string, boolean>>({});
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
   const [theme, setTheme] = useState<Theme>(() => readTheme());
@@ -119,14 +124,9 @@ export function Shell() {
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
     if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
     if (e.kind === "question" || e.kind === "task") loadCounts();
-    if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
-      const s = e.section;
-      setUnread((u) => (u[s] ? u : { ...u, [s]: true }));
-    }
   });
 
   useEffect(() => {
-    if (openId) setUnread((u) => (u[openId] ? { ...u, [openId]: false } : u));
     setDrawer(false);
   }, [openId, route.view]);
 
@@ -173,10 +173,6 @@ export function Shell() {
                       ? "Search"
                     : section?.name ?? "Diablo";
 
-  useEffect(() => {
-    document.title = pageTitle === "Diablo" ? "Diablo" : `${pageTitle}, Diablo`;
-  }, [pageTitle]);
-
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
 
   let main;
@@ -208,6 +204,8 @@ export function Shell() {
         key={section.id}
         section={section}
         route={route.view === "section" ? route : {}}
+        mark={marks?.[section.id] ?? null}
+        onRead={(id) => read(section.id, id)}
         turns={turns}
         sections={sections}
         go={goSection}
@@ -217,7 +215,7 @@ export function Shell() {
       />
     );
 
-  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
+  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
 
   return (
     <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -323,7 +321,7 @@ export function Shell() {
                   <span className="accent" />
                   <Icon name={s.icon} size={16} />
                   <span className="sectionname">{s.name}</span>
-                  {turn ? <span className="pulse" /> : unread[s.id] ? <span className="unread" aria-label="new" /> : null}
+                  {turn ? <span className="pulse" /> : !on && unread(s.id) ? <span className="unread" aria-label="new" /> : null}
                 </a>
               </li>
             );
@@ -340,6 +338,7 @@ export function Shell() {
             <span className="nav-label">Character</span>
           </a>
           <SpeakingSwitch />
+          <NotifySwitch />
           <button type="button" className="sidelink" onClick={toggleTheme} title="Switch theme">
             <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
             <span className="nav-label">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
@@ -352,6 +351,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">{main}</main>
+      <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
       <PaletteHost context={palette} />
     </div>
   );

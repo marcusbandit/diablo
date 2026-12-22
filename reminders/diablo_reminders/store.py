@@ -168,6 +168,17 @@ class Store:
             )
         return self.get(cur.lastrowid)
 
+    @classmethod
+    def coming(cls, wall, recurrence, now, count):
+        """The next times of a schedule that is not stored, at most count of them. Raises ValueError as add() would."""
+        recurrence = schedule.normalize_recurrence(recurrence)
+        anchor, following = cls._times(wall, recurrence, now)
+        found = []
+        while following is not None and len(found) < count:
+            found.append(following)
+            following = schedule.next_after(anchor, recurrence, schedule.to_utc(following))
+        return recurrence, anchor, found
+
     @staticmethod
     def _times(wall, recurrence, now):
         """(the anchor, the first time from now on or None) for a first time he gave."""
@@ -321,16 +332,7 @@ class Store:
             if row["status"] == "done" and due is None and (recurrence is not None or not self.waits(row["id"])):
                 raise ValueError(f"#{row['id']} is already done; give it a new time")
             if due is not None or repeats != row["recurrence"]:
-                anchor = schedule.parse_wall(row["anchor_local"])
-                if due is not None:
-                    wall = schedule.moved(anchor, due, repeats, now)
-                elif repeats == "none":
-                    wall = schedule.next_after(anchor, row["recurrence"], now)
-                    if wall is None:
-                        raise ValueError("a single one needs a time")
-                else:
-                    wall = anchor
-                anchor, following = self._times(wall, repeats, now)
+                anchor, following = self._times(self.moved(row, due, repeats, now), repeats, now)
                 fields.update(anchor_local=schedule.format_wall(anchor), recurrence=repeats, tz=schedule.TZ_NAME)
                 if row["status"] == "done":
                     fields["status"] = "active"
@@ -342,6 +344,19 @@ class Store:
             conn.execute(f"UPDATE reminders SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?",
                          (*fields.values(), row["id"]))
         return self.get(reminder_id)
+
+    @staticmethod
+    def moved(row, due, repeats, now):
+        """The first time a stored one gets with another time, another cadence or both. due None keeps its time."""
+        anchor = schedule.parse_wall(row["anchor_local"])
+        if due is not None:
+            return schedule.moved(anchor, due, repeats, now)
+        if repeats == "none" and row["recurrence"] != "none":
+            wall = schedule.next_after(anchor, row["recurrence"], now)
+            if wall is None:
+                raise ValueError("a single one needs a time")
+            return wall
+        return anchor
 
     def rezone(self, now=None):
         """Rows written in another zone than the owner's keep the moment they come next, told in his zone from
