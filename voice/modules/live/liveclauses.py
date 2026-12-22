@@ -3,7 +3,7 @@
 import difflib
 import re
 
-from . import liveaudit
+from ... import liveaudit
 
 KNOWN_SITES = liveaudit.SITE_URLS
 _SITE_NAMES = "|".join(sorted((re.escape(k) for k in KNOWN_SITES), key=len, reverse=True))

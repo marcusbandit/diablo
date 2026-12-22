@@ -72,7 +72,7 @@ test("an answer opens beside the cursor, on the side and the height with room", 
 });
 
 test("the introduction has a short step for every step of it, and nothing for anything else", () => {
-    const live = readFileSync(new URL("../../voice/live.py", import.meta.url), "utf8");
+    const live = readFileSync(new URL("../../voice/modules/live/live.py", import.meta.url), "utf8");
     const steps = [...live.match(/STEPS = \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map(found => found[1]);
     assert.ok(steps.length >= 3);
     steps.forEach((step, i) => {

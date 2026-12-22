@@ -47,7 +47,7 @@ from hub import visuals as hubvisuals
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
 
-clap, livedesk, nearmiss = modules.Later("clap"), modules.Later("livedesk"), modules.Later("nearmiss")
+clap, livedesk, nearmiss = modules.Later("modules.live.clap"), modules.Later("modules.live.livedesk"), modules.Later("modules.nearmiss.nearmiss")
 
 # Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
 SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
@@ -4437,7 +4437,7 @@ def keep_wake(clip, label, word=None, info=None, heard_at=None):
 
 
 def keep_near_miss(audio, about, tap=None):
-    """A sound that came near a name, kept for Marcus to judge (voice/nearmiss.py), on a thread of its
+    """A sound that came near a name, kept for Marcus to judge (voice/modules/nearmiss/nearmiss.py), on a thread of its
     own so the mic loop never waits for the disk. Not while guests are over, or when the speakers
     carried the same sound. True when it is being kept."""
     if REPORT is None or not REPORT.alone():

@@ -11,7 +11,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
     python3 -m voice.quiet save B64     write interview answers into a Markdown file under the home folder
     python3 -m voice.quiet clip FILE... play audio files through the ears' speaker queue, never under a reply
     python3 -m voice.quiet review ACTION [ID]
-                                        one step through the near misses of his wake words (voice/nearmiss.py)
+                                        one step through the near misses of his wake words (voice/modules/nearmiss/nearmiss.py)
 
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
 DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers ok and says nothing.

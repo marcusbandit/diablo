@@ -1,4 +1,4 @@
-"""His own hand on the mouse or the keyboard, told to the live session (voice/live.py), which then lets go.
+"""His own hand on the mouse or the keyboard, told to the live session (voice/modules/live/live.py), which then lets go.
 
 Reads the evdev nodes the way presence/keys.py does, without grabbing them, so everything still goes where it was
 going. What is typed is never read out: a key is "escape" or it is "key", and nothing else leaves this file. The

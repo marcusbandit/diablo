@@ -12,7 +12,8 @@ import pytest
 
 from tests.deskrig import Rig
 from tests.test_desk_acts import ACTS
-from voice import act, apps, chime, commands, duck, ears, hands, live, ownsound, quiet, reflex, snapshot, speakers, surroundings, tour, tts
+from voice import act, apps, chime, commands, duck, ears, hands, ownsound, quiet, reflex, snapshot, speakers, surroundings, tour, tts
+from voice.modules.live import live
 from voice import platform as plat
 from voice.platform import null
 

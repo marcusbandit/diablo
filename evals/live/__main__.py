@@ -21,7 +21,8 @@ from pathlib import Path
 import numpy as np
 
 from evals.reflex.rig import Rig
-from voice import livedesk, livewords, reflex
+from voice.modules.live import livedesk
+from voice import livewords, reflex
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 RATE, BLOCK = 16000, 1280

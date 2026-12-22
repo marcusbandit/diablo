@@ -39,6 +39,7 @@ def test_every_module_says_what_it_is():
 
 
 FOLDERS = ("accent", "camera", "people", "presence", "pushup", "room", "vision")
+IN_THE_EARS = ("voice/modules/dictation", "voice/modules/live", "voice/modules/nearmiss")
 
 
 def test_a_folder_brings_its_module_and_its_services():
@@ -70,14 +71,15 @@ WITHOUT = """
 """
 
 
-@pytest.mark.parametrize("gone", FOLDERS)
-def test_any_folder_can_go(checkout, tmp_path, gone):
+@pytest.mark.parametrize("folder", (*FOLDERS, *IN_THE_EARS))
+def test_any_folder_can_go(checkout, tmp_path, folder):
+    gone = Path(folder).name
     away = tmp_path / gone
-    shutil.move(checkout / gone, away)
+    shutil.move(checkout / folder, away)
     try:
         ran = python(tmp_path, "", WITHOUT, checkout)
     finally:
-        shutil.move(away, checkout / gone)
+        shutil.move(away, checkout / folder)
     assert "Traceback" not in ran.stderr, ran.stderr
     found = json.loads(ran.stdout.strip().splitlines()[-1])
     assert set(modules.found()) - set(found["modules"]) == {gone} and gone not in found["offered"]
@@ -155,7 +157,7 @@ def test_the_needs(monkeypatch):
 
 
 def test_start_and_stop_twice(monkeypatch, tmp_path):
-    from voice import dictationwatch
+    from voice.modules.dictation import watch as dictationwatch
     from voice.modules import dictation
 
     made = []
@@ -178,7 +180,7 @@ def test_start_and_stop_twice(monkeypatch, tmp_path):
 
 
 def test_the_watch_ends_when_stopped(monkeypatch):
-    from voice import dictationwatch
+    from voice.modules.dictation import watch as dictationwatch
 
     monkeypatch.setattr(dictationwatch.stt, "dictation_status", lambda cfg: {"phase": "typing"})
     watch = dictationwatch.DictationWatch({}, poll=0.01)
@@ -223,7 +225,7 @@ ASK = """
     ears.modules.start({"gvoice_token_path": "/nonexistent"})
     ears.early_local("speech control", named=True)
     print(ears.request_live_mode(True))
-    print(*sorted(name for name in ("livedesk", "live", "clap", "nearmiss", "dictationwatch") if f"voice.{name}" in sys.modules))
+    print(*sorted(name.rpartition(".")[2] for name in sys.modules if name.startswith("voice.modules.") and name.count(".") > 2))
     print(*[t.name for t in threading.enumerate() if t.name == "dictation-watch"])
 """
 
@@ -272,3 +274,11 @@ def test_setup_lists_the_desk_below_the_hub(monkeypatch, tmp_path):
     assert code == 1 and "What this desk runs" in said and "Near misses of the name: switched off" in said
     assert "disable --now room`" in said and "disable --now diablo-people-scan.timer`" in said and "diablo-camera" not in said
     assert "What this desk runs" not in listed("hub")[1]
+
+
+def test_ears_from_before_the_move_find_what_they_load_late():
+    ran = subprocess.run([sys.executable, "-m", "voice.live", "--help"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 0 and "report" in ran.stdout, ran.stderr
+    code = "from voice import clap, livedesk, nearmiss; print(clap.__name__, livedesk.__name__, nearmiss.__name__)"
+    ran = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert ran.stdout.split() == ["voice.modules.live.clap", "voice.modules.live.livedesk", "voice.modules.nearmiss.nearmiss"], ran.stderr

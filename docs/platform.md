@@ -127,7 +127,7 @@ themselves. A file that only asks the seam is not listed.
 | Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, kept clips and fallbacks with `pw-play` (its command line is in voice/chime.py) | voice/playback.py, voice/platform/linux_hyprland.py, presence/shell.qml, pushup/pushup, pushup/pushup_ui.py, deploy/setup/fishvoice.py |
 | Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py, deploy/setup/steps.py |
 | Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py, deploy/desktop.sh |
-| Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
+| Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/modules/live/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
 | Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/platform/linux_hyprland.py, deploy/grim, pushup/scripts/live.sh |
 | OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py |
 | Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi`; `busctl` on org.a11y.Status to have browsers list their controls | voice/hands.py, voice/platform/linux_hyprland.py |
@@ -165,9 +165,9 @@ and camera get theirs when their step in #882 moves them.
 ## Desk modules
 
 The hub's components (docs/components.md) are the model. A desk module can be switched off, and it says what it
-is in one light file: a file of `voice/modules/` for a part of the ears, or `desk.py` in a folder at the top of the
+is in one light file: a file or a folder of `voice/modules/` for a part of the ears, or `desk.py` in a folder at the top of the
 checkout. The registry (`voice/modules/__init__.py`) finds them by looking, so adding the file adds the module and
-deleting the folder takes it out:
+deleting the folder takes it out. What only that module uses lies in its folder:
 
 - `ID`: short name, used in config and in reports.
 - `TITLE`: shown in `diablo setup components` and the app.
@@ -175,16 +175,13 @@ deleting the folder takes it out:
   box, `config(...)` for a config.toml key, `env(...)` for local.env, `file(...)` for a path or the one a
   config.toml key names, `module(...)` for another module, `check(...)` for a function, and
   `capability("windows")`, met when the platform adapter reports that seam.
-- `SKILLS`: the voice skills it adds, each a name, a schema and a `run(args, ctx)` that returns
-  `(ok, why)`, the shape the functions in voice/apps.py have.
-- `VERBS`: the calls the hub may make into it over the desk entry point, each with its arguments.
 - `UNITS`: the services it brings, each a `Service` that deploy/services writes its unit from, or only the name of one
   the folder installs itself. `diablo setup` offers them only while the module is not switched off.
 - `LINE`: `file:function` in voice/ that takes a spoken line for itself and answers None to the rest, as the workout
   card does.
 - `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice. `ctx.cfg` is the voice config.
 
-`SKILLS` and `VERBS` have no reader yet. A module leaves out what it does not use.
+A module leaves out what it does not use.
 
 On and off live under `[modules]` in `~/.config/diablo/config.toml`:
 

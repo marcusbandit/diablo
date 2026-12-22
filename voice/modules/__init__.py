@@ -1,9 +1,10 @@
 """The desk's modules: what each one needs, and whether it is on (docs/platform.md, Desk modules).
 
-Each one is a file in this folder, or the desk.py of a folder at the top of the checkout, that says ID, TITLE and NEEDS,
-and start(ctx) and stop() when it has something to run; adding the file adds the module, and deleting the folder takes it out. It is on when [modules] in config.toml does not switch it off and everything it
-needs is there. The file is light: what it stands for is loaded when it starts or is first used, so a module that is
-off is never imported and starts no thread. The state is read once, when a program starts.
+Each one is a file or a folder in this folder, or the desk.py of a folder at the top of the checkout, that says ID,
+TITLE and NEEDS, and start(ctx) and stop() when it has something to run; adding the file adds the module, and deleting
+the folder takes it out. It is on when [modules] in config.toml does not switch it off and everything it needs is
+there. The file is light: what it stands for is loaded when it starts or is first used, so a module that is off is
+never imported and starts no thread. The state is read once, when a program starts.
 
 `python3 -m voice.modules` prints the list, and `diablo setup components` shows it.
 """

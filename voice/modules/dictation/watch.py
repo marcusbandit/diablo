@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 
-from . import stt
+from ... import stt
 
 log = logging.getLogger("diablo.ears")
 

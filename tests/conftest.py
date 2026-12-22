@@ -139,7 +139,7 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
 def live_session_out_of_reach(tmp_path, monkeypatch):
     """No test writes the ring or the log of a real live session, or reads his mouse and keyboard."""
     try:
-        from voice import handwatch, live
+        from voice.modules.live import handwatch, live
     except ImportError:
         return
     monkeypatch.setattr(live, "STATE_DIR", tmp_path / "live")
