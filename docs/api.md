@@ -725,6 +725,9 @@ to date, so a client that fetches the message later sees the current state.
   `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
   newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
   change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
+- `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
+  session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
+  exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).

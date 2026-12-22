@@ -607,7 +607,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False):
+        about=None, paired=False, exact=False):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -618,12 +618,12 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
-    and one that shows everything as it is.
+    and one that shows everything as it is, as exact does alone.
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
-    body = clean(arguments, kinds, exact=paired)
+    body = clean(arguments, kinds, exact=paired or exact)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
     approval = body.get("approval") or {}
@@ -1108,8 +1108,13 @@ def _answer_line(question):
         return f"[answer to question {question['id']}: yes, he said: {text}] Run that command now, once and unchanged, without asking again."
     if answer.get("always"):
         scope = scope_label(question.get("approval")) or "this"
+        again = f" Call {question['gate']} again now with exactly the same arguments, once." if question.get("gate") else ""
         return (f"[answer to question {question['id']}: {labels}, always] He said yes for good: from now on the hub "
-                f"approves this itself without asking him ({scope}).")
+                f"approves this itself without asking him ({scope}).{again}")
+    if question.get("gate") and labels and not text:
+        yes = answer.get("choices") == [(question.get("approval") or {}).get("approve")]
+        told = f"Call {question['gate']} again now with exactly the same arguments, once." if yes else f"Do not call {question['gate']} for this."
+        return f"[answer to question {question['id']}: {labels}] {told}"
     if labels and text:
         return f"[answer to question {question['id']}: {labels}] He added: {text}"
     if labels:
