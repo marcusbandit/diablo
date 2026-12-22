@@ -134,7 +134,7 @@ def use(name, arguments, turn):
     yes, secret = None, outside.carries(arguments, guess=False)
     if tool["gate"] == store.ASK or secret:
         now = asking.digest(tool, arguments)
-        yes = asking.said_yes(connection, tool, now)
+        yes = asking.said_yes(connection, tool, now, turn)
         if not yes:
             return asking.ask(connection, tool, arguments, now, turn, secret)
     spoken = turn.spoken

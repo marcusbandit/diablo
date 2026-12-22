@@ -10,7 +10,7 @@ from unittest import mock
 
 import httpx
 
-from hub import answering, connectors, footprint, gate, guards, lockguard, outside, packs, parts, questions, settings, tools, upcoming
+from hub import answering, connectors, doors, footprint, gate, guards, lockguard, outside, packs, parts, questions, settings, toolcall, tools, upcoming
 from hub.parts.calendar import accounts, agenda, asking, doing, ics, icswrite, leaving, store, writing
 from tests.test_calendars import BERLIN, HUB
 from tests.test_calendars_signin import MAIL, SignIn, timed
@@ -350,6 +350,15 @@ class TestOthers(Tools):
         self.do("move", event=self.id("planning"), day="2027-01-05")
         with mock.patch.object(doing, "_day", lambda at: f"{at.isoformat()} written otherwise"):
             self.assertIn("Planning is now", self.tap())
+
+    def test_in_a_room_with_several_assistants_his_own_events_are_done_and_the_rest_is_sent_to_the_main_conversation(self):
+        room = types.SimpleNamespace(**{**vars(CTX), "conv": "room-group"})
+        for tool in ("create", "move", "cancel", "answer"):
+            self.assertNotIn(doors.ELSEWHERE, toolcall.held(f"calendar_{tool}", "room-group|side-1", {}, "mcp") or "")
+        self.assertIn("Tea", asking.create({"title": "Tea", "day": "2026-12-20", "time": "10:00"}, room))
+        self.assertEqual(len(self.google.wrote), 1)
+        self.assertIn(doors.ELSEWHERE, asking.cancel({"event": self.id("planning")}, room))
+        self.assertEqual(([each for each in questions.pending() if doing.own(each)], len(self.google.wrote)), ([], 1))
 
     def test_a_no_does_nothing(self):
         self.do("cancel", event=self.id("planning"))

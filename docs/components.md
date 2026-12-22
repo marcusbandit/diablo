@@ -94,6 +94,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
+| group | Group room | nothing | the Group room page, where he writes with several assistants at once, and the tool group_read (docs/group.md) |
 
 ## In the app
 
@@ -218,6 +219,8 @@ reference, `".file:name"` in the same folder:
   - `chat app`, `()`: the chat app the part is, as the Chat apps page shows it and how it is set up (`App` in hub/chatapps.py, docs/chats.md).
   - `card out`, `async (question, origin)`: sends one question that waits in a conversation of its own there, when it was asked
     for there.
+  - `card answered`, `async (question, choices, text, source, always, origin)`: takes his tap on a card of a conversation of the
+    part's own and runs what follows there. It answers None for any other card (hub/parts/group).
   - `card goes`, `(question)`: how a card of the part's goes when it is not like any other question: `quiet`, the places of the
     options that settle it with no line in the chat, and `anywhere`, whether any conversation may withdraw it.
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the

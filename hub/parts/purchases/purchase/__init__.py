@@ -7,7 +7,7 @@ flow and its rules, hub/parts/purchases/purchase/providers/ the shops.
 import asyncio
 import logging
 
-from .... import loops, owner, session
+from .... import doors, loops, owner, session
 from . import flow, providers
 from .base import ProviderError
 
@@ -120,6 +120,8 @@ def call(name, arguments, ask=None, look=None, save_task=None, conv=None):
         if name == "purchase_search":
             constraints = {k: arguments.get(k) for k in ("max_kr", "avoid", "where") if arguments.get(k) not in (None, "", [])}
             return flow.search(arguments.get("provider") or DEFAULT_PROVIDER, str(arguments.get("query") or ""), constraints)
+        if name == "purchase_quote" and doors.room(conv):
+            return f"Not quoted: {doors.ELSEWHERE}."
         if name == "purchase_quote":
             try:
                 quantity = min(max(int(arguments.get("quantity") or 1), 1), QUANTITY_MAX)

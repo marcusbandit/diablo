@@ -1198,13 +1198,14 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None, recap=None, on_text=None, order="", untrusted=()):
+                   guard=None, key=None, under=None, recap=None, on_text=None, order="", untrusted=(), out_of=None):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
     the turn it was started from, the one under names (lockguard.guard_key), and that turn's reply carries
     the questions it asks. recap is the line it answers when the caller gave no conversation with it: with
-    no session to fork, as after one started over, the rolling conversation goes above the message."""
+    no session to fork, as after one started over, the rolling conversation goes above the message. out_of is the
+    conversation whose session it is a fork of, when that is another one than its own."""
     asks = None if key else (under or conv).partition("|")[2]
     key = key or side_key()
     if guard is None:
@@ -1212,11 +1213,14 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
     else:
         lockguard.arm(lockguard.guard_key(conv, key), guard)
     own = personas.brain_key(conv, persona)
-    busy = _lanes[conv].busy_session() if conv in _lanes and own == conv else None
-    busy = busy or _sessions.get(own)
-    base = (busy.session_id if busy is not None and busy.used else "") or settings.get(session_key("claude", own)) or ""
+    trunk = out_of or conv
+    root = personas.brain_key(trunk, persona)
+    busy = _lanes[trunk].busy_session() if trunk in _lanes and root == trunk else None
+    busy = busy or _sessions.get(root)
+    base = (busy.session_id if busy is not None and busy.used else "") or settings.get(session_key("claude", root)) or ""
     own_guard = lockguard.guard_key(conv, key)
     lockguard.note_turn(lockguard.turn_path(conv, key), origin, message_id, order, key if asks is None else asks, personas.of(persona))
+    outside.begin(own_guard, after=out_of)
     outside.begin(own_guard, *untrusted, after=under or conv)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
     lingering = []
@@ -1255,7 +1259,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
     try:
         turn, lost = await answer(base)
         if lost:
-            logger.warning("the claude session %s forks from is gone, answering in a fresh one", own)
+            logger.warning("the claude session %s forks from is gone, answering in a fresh one", root)
             turn, _ = await answer("")
         return turn
     finally:

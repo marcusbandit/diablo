@@ -3,7 +3,7 @@
 
 import httpx
 
-from ... import devices, owner, session
+from ... import devices, doors, owner, session
 from ...config import get_config
 
 TOOLS = owner.fill_all([
@@ -28,6 +28,8 @@ TOOLS = owner.fill_all([
 
 
 def propose(arguments, ctx):
+    if doors.room(ctx.conv):
+        return f"Not suggested: {doors.ELSEWHERE}."
     body = {key: arguments[key] for key in ("name", "url", "command", "why") if arguments.get(key)}
     turn = {"conv": ctx.conv, "turn": (session.told("DIABLO_TURN") or "") if ctx.brain == "session" else str(ctx.turn or "")}
     try:
