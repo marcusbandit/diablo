@@ -682,25 +682,33 @@ def agent_address(who):
     raise LookupError(f"{who} is not an agent Diablo may write to")
 
 
+class NotSent(RuntimeError):
+    """A mail that was stopped before anything went out."""
+
+
+def tagged(subject):
+    """The subject of a mail to an agent as it goes out."""
+    subject = str(subject or "").strip()
+    return subject if subject.startswith(TAGS) else f"[Agent] {subject}".strip()
+
+
 def send_to_agent(who, subject, text, check=True):
     """A new mail from Diablo to an allowlisted agent, outside any thread. Blocking: the brain's tool calls it from
     the MCP process, the limit warning from a worker thread. Same cap and self check as automatic answers."""
     address = agent_address(who)
-    subject = str(subject or "").strip()
+    subject = tagged(subject)
     text = str(text or "").strip()
     if not text:
         raise ValueError("the mail needs a text")
-    if not subject.startswith(TAGS):
-        subject = f"[Agent] {subject}".strip()
     if answers_lately(address) >= number("mail.max_replies", 3):
-        raise RuntimeError(f"Diablo already wrote to {agent_name(address)} three times in half an hour; ask {owner.called()} first")
+        raise NotSent(f"Diablo already wrote to {agent_name(address)} three times in half an hour; ask {owner.called()} first")
     if check:
         ok, why = self_check(
             f"Diablo is about to write to {agent_name(address)} on his own. {owner.called()} did not necessarily ask for this mail;"
             f" it must keep to the protocol and share nothing about {owner.called()} that he did not ask to send.",
             f"Subject: {subject}\n\n{text}")
         if not ok:
-            raise RuntimeError(f"the self check stopped it: {why}")
+            raise NotSent(f"the self check stopped it: {why}")
     account = setting("mail.reply_from")
     send(account, compose(accounts()[account], address, subject, text))
     write("INSERT INTO sent (mail_id, sender, at, automatic, text) VALUES (NULL, ?, ?, 1, ?)", (address, time.time(), text[:4000]))
