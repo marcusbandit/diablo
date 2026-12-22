@@ -12,7 +12,7 @@ PROBLEMS = {
     "command": "Enter the program to run.",
     "command_long": "That command is too long to show in full. Put it in a script instead.",
     "missing": "That connection is gone.",
-    "device": "You can do that only on a device you approved.",
+    "device": "You can only do that on an approved device.",
     "key": "The server did not accept the key.",
     "not_allowed": "The server does not let you do that.",
     "sign_in": "The server needs you to sign in or enter a key.",
