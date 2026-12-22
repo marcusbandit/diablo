@@ -888,10 +888,16 @@ that stand in the line he is saying are his own line heard back and count as not
 
 Whose voice it is: resemblyzer, which the wake check uses, needs over a second. This is CAM++ from 3D-Speaker (30 MB, ONNX, one
 thread, about 50 ms a look), against a print made on the box from the owner's dictations. `deploy/talkover-install.sh` fetches the
-one and makes the other. The shorter the talk, the lower the bar for the owner and the harder it is to be called somebody else (`BARS`). One word on its own is the hard case:
-of the owner's short words 55% score over 0.34, of 1160 "stop", "no" and the like from strangers none. A stop and nothing else so needs only 0.30
-(`STOP_BAR`), which takes 66% of the owner's and 0.3% of theirs. A second "stop" or two more words settle it.
+one and makes the other. It is given the speech alone, with the silences cut out: the quiet round a word makes any voice less
+its own. At a bar that 0.3% of strangers' short words clear, 66% of the owner's do that way, and 49% with the silences in. The shorter the talk, the
+lower the bar for the owner and the harder it is to be called somebody else (`BARS`). After 1.1 s of speech 97% of 232 clips of the owner
+are over the bar and none of 559 of 40 strangers.
 
+One word on its own is the hard case. A stop and nothing else, with a pause after it, so needs only 0.22 (`STOP_BAR`), which 83% of
+181 short words of the owner clear and 2% of 1036 "stop", "no" and the like from strangers. One that did not is remembered for 6 s: said
+again, the two are judged together at 0.26 (`AGAIN_BAR`), which 98% of the owner's 0.9 s pieces clear and 1.6% of theirs.
+
+- **After a reply** the window stays open past its 4 s, up to 2.6 s more, while he is talking, and a small pause does not close it.
 - **On its guard.** Once somebody else has made him go quiet, or two dips came to nothing, he keeps talking until a second of speech
   sounds like the owner (`WARY_BAR`), and stops only for a voice that is surely the owner's (`SURE`). The replies of the next 90 s
   start that way too, so a video in the room costs a dip or two and not one a sentence. After a reply has ended it is the same.
