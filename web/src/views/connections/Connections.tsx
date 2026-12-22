@@ -1,9 +1,11 @@
 import type { Connection } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
+import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { ConnectionCard } from "./ConnectionCard";
 import { ConnectionForm } from "./ConnectionForm";
+import { named, signedInSince } from "./lists";
 import { WORDS as W } from "./words";
 
 /** The services he may use, and how he may use each of their tools. */
@@ -11,7 +13,9 @@ export function Connections() {
   const { hub, link } = useHub();
   const [list, setList] = useState<Connection[] | null>(null);
   const [error, setError] = useState("");
-  const [form, setForm] = useState<{ key: number; connection?: Connection; name: string } | null>(null);
+  const [form, setForm] = useState<{ key: number; connection?: Connection; name: string; signing?: boolean } | null>(null);
+  const toast = useToast();
+  const before = useRef<Connection[]>([]);
   const asked = useRef(0);
   const opening = useRef(0);
   const adding = useRef<HTMLButtonElement>(null);
@@ -45,7 +49,23 @@ export function Connections() {
     if (e.kind === "connections" || e.kind === "question") void reload();
   });
 
-  const open = (next: { connection?: Connection; name: string }) => setForm({ ...next, key: ++opening.current });
+  const open = (next: { connection?: Connection; name: string; signing?: boolean }) => {
+    before.current = list ?? [];
+    setForm({ ...next, key: ++opening.current });
+  };
+  const signed = useCallback(
+    (name: string) => {
+      setForm(null);
+      toast(named(W.added, name));
+    },
+    [toast],
+  );
+  /** A sign in ends in another tab: the form closes when the connection is there. */
+  useEffect(() => {
+    if (!form || !list) return;
+    const done = signedInSince(before.current, list, form.connection?.id);
+    if (done) signed(done.name);
+  }, [form, list, signed]);
 
   return (
     <div className="page nod-page">
@@ -73,6 +93,7 @@ export function Connections() {
               onChange={change}
               onGone={() => adding.current?.focus()}
               onEdit={() => open({ connection, name: connection.name })}
+              onSignIn={() => open({ connection, name: connection.name, signing: true })}
             />
           ))}
         </div>
@@ -98,7 +119,7 @@ export function Connections() {
         </>
       )}
 
-      {form ? <ConnectionForm key={form.key} connection={form.connection} name={form.name} onClose={() => setForm(null)} onSave={change} /> : null}
+      {form ? <ConnectionForm key={form.key} connection={form.connection} name={form.name} signing={form.signing} onSigned={signed} onClose={() => setForm(null)} onSave={change} /> : null}
     </div>
   );
 }

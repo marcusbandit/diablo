@@ -2,7 +2,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { Connection, ConnectionChange, Gate, NewConnection } from "./connections";
+import type { Connection, ConnectionChange, Gate, NewConnection, SignInStart } from "./connections";
 import type { SkillList, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
@@ -432,6 +432,15 @@ export class Hub {
 
   checkConnection(id: string): Promise<Connection[]> {
     return this.connected("POST", `/${encodeURIComponent(id)}/check`);
+  }
+
+  /** `page` is the origin the app is open at. With an `id` he signs in again for that connection. */
+  startSignIn(about: { id?: string; name?: string; url?: string; page: string }): Promise<SignInStart> {
+    return this.request("POST", "/v1/connections/sign-in", about);
+  }
+
+  endSignIn(address: string): Promise<Connection[]> {
+    return this.connected("POST", "/signed-in", { address });
   }
 
   askConnection(id: string): Promise<Connection[]> {

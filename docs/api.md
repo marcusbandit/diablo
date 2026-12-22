@@ -919,7 +919,7 @@ MCP servers the owner added (docs/connections.md, hub/parts/connections). Every 
 No answer holds a key.
 
 - `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, auth, header, enabled, state, question,
-  problem, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
+  problem, signed_out, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer`, `header` or `oauth`. `state` is `on`, `off`,
   `problem` (with the words in `problem`), `new` (not looked at yet), `waiting` (a card asks for his yes) or `unanswered` (that
   card is gone). `question` is the card that waits: its first choice connects, its second removes. A tool is `{tool, title, description, gate, changed}` with `gate` `allow`, `ask` or `blocked`.
 - `POST /v1/connections` with `{name, url, auth, header?, secret?}` looks at the server and keeps it with its tools at
@@ -930,6 +930,11 @@ No answer holds a key.
 - `POST /v1/connections/{id}/check` looks at it now.
 - `POST /v1/connections/{id}/ask` asks for his yes again when the card is gone. Paired devices only.
 - `PUT /v1/connections/{id}/tools` with `{tools, gate}` sets the gate of these tools. The hub's token may only block.
+- `POST /v1/connections/sign-in` with `{name, url, page}` or `{id, page}` starts a sign in and answers `{url, at, paste}`: the
+  page to open, whose it is, and whether he has to bring back the address he ends on. `page` is the origin the app is open at.
+  Paired devices only. When it is done a `connections` event comes.
+- `POST /v1/connections/signed-in` with `{address}` ends one with that address. Paired devices only.
+- `GET /v1/connections/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 - `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
 
 ## Interfaces and models

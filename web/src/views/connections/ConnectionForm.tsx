@@ -1,4 +1,4 @@
-import type { Connection, ConnectionAuth, ConnectionChange } from "@diablo/hub";
+import type { Connection, ConnectionAuth, ConnectionChange, SignInStart } from "@diablo/hub";
 import { useEffect, useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
@@ -10,7 +10,7 @@ import { WORDS } from "./words";
 const F = WORDS.form;
 
 /** Adds a connection, or changes the one it is given. A key typed here lives only in this form. */
-export function ConnectionForm({ connection, name: start, onClose, onSave }: { connection?: Connection; name: string; onClose: () => void; onSave: (work: () => Promise<Connection[]>) => Promise<Connection[]> }) {
+export function ConnectionForm({ connection, name: start, signing = false, onClose, onSave, onSigned }: { connection?: Connection; name: string; signing?: boolean; onClose: () => void; onSigned: (name: string) => void; onSave: (work: () => Promise<Connection[]>) => Promise<Connection[]> }) {
   const { hub } = useHub();
   const toast = useToast();
   const [kind, setKind] = useState<Connection["kind"]>(connection?.kind ?? "http");
@@ -20,11 +20,20 @@ export function ConnectionForm({ connection, name: start, onClose, onSave }: { c
   const [auth, setAuth] = useState<ConnectionAuth>(connection?.auth ?? "none");
   const [header, setHeader] = useState(connection?.header ?? "");
   const [secret, setSecret] = useState("");
+  const [door, setDoor] = useState<SignInStart | null>(null);
+  const [ended, setEnded] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const here = useRef(true);
   const first = useRef<HTMLInputElement>(null);
   const second = useRef<HTMLInputElement>(null);
+  /** Asked to sign in again: straight to the page for it. */
+  const straight = useRef(signing);
+  useEffect(() => {
+    if (!straight.current) return;
+    straight.current = false;
+    void signIn();
+  });
   useEffect(() => {
     here.current = true;
     (start && !connection ? second : first).current?.focus();
@@ -36,9 +45,9 @@ export function ConnectionForm({ connection, name: start, onClose, onSave }: { c
   const program = kind === "stdio";
   const keeps = !!connection?.has_key && connection.auth === auth && connection.url === url.trim();
   const reach = connection && program ? true : program ? !!line.trim() : !!url.trim();
-  const keyed = auth === "none" || (connection && program) || ((!!secret.trim() || keeps) && (auth === "bearer" || !!header.trim()));
-  const ready = !!name.trim() && reach && !!keyed;
-  const title = connection ? named(F.title_edit, connection.name) : F.title_new;
+  const keyed = auth === "none" || auth === "oauth" || (connection && program) || ((!!secret.trim() || keeps) && (auth === "bearer" || !!header.trim()));
+  const ready = door ? door.paste && !!ended.trim() : !!name.trim() && reach && !!keyed;
+  const title = door ? named(F.sign_again, name.trim()) : connection ? named(F.title_edit, connection.name) : F.title_new;
   const typed = (set: (value: string) => void) => (e: { target: { value: string } }) => {
     set(e.target.value);
     setProblem("");
@@ -52,12 +61,33 @@ export function ConnectionForm({ connection, name: start, onClose, onSave }: { c
     setProblem("");
   };
 
+  const signs = auth === "oauth" && !program && !(connection?.auth === "oauth" && connection.url === url.trim() && !connection.signed_out);
+
+  /** Shows the page to sign in on, or ends with the address he brought back. */
+  const signIn = async () => {
+    setBusy(true);
+    setProblem("");
+    try {
+      if (door) {
+        await onSave(() => hub.endSignIn(ended));
+        if (here.current) onSigned(name.trim());
+        return;
+      }
+      const started = await hub.startSignIn({ ...(connection ? { id: connection.id } : {}), name: name.trim(), url: url.trim(), page: window.location.origin });
+      if (here.current) setDoor(started);
+    } catch (e) {
+      if (here.current) setProblem(errorText(e));
+    }
+    if (here.current) setBusy(false);
+  };
+
   const save = async () => {
     if (!ready || busy) return;
+    if (signs) return signIn();
     const command = program && !connection ? parted(line) : [];
     if (!command) return setProblem(F.quote);
     const key = { auth, ...(auth === "header" ? { header: header.trim() } : {}), ...(secret.trim() ? { secret: secret.trim() } : {}) };
-    const moved = !!connection && !program && (connection.url !== url.trim() || connection.auth !== auth || connection.header !== (auth === "header" ? header.trim() : "") || !!secret.trim());
+    const moved = !!connection && !program && auth !== "oauth" && (connection.url !== url.trim() || connection.auth !== auth || connection.header !== (auth === "header" ? header.trim() : "") || !!secret.trim());
     const change: ConnectionChange = { name: name.trim(), ...(moved ? { url: url.trim(), ...key } : {}) };
     setBusy(true);
     setProblem("");
@@ -90,7 +120,21 @@ export function ConnectionForm({ connection, name: start, onClose, onSave }: { c
             <Icon name="close" size={16} />
           </button>
         </header>
-        <div className="plan-body">
+        {door ? (
+          <div className="plan-body">
+            <a className="button primary link-door" href={door.url} target="_blank" rel="noreferrer" autoFocus>
+              {named(F.sign_in, door.at)}
+              <Icon name="open" size={14} />
+            </a>
+            {door.paste ? (
+              <label className="plan-field wide">
+                <span>{F.ended_on}</span>
+                <input className="input mono" value={ended} placeholder="http://127.0.0.1:8755/v1/connections/signed-in?code=" autoComplete="off" spellCheck={false} disabled={busy} onChange={typed(setEnded)} />
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="plan-body" hidden={!!door}>
           {connection ? null : (
             <div className="pill-tabs plan-kinds" role="tablist">
               {(
@@ -138,7 +182,7 @@ export function ConnectionForm({ connection, name: start, onClose, onSave }: { c
                   <input className="input mono" value={header} placeholder={program ? "NOTES_KEY" : "X-API-Key"} spellCheck={false} disabled={busy} onChange={typed(setHeader)} />
                 </label>
               ) : null}
-              {auth === "none" ? null : (
+              {auth === "none" || auth === "oauth" ? null : (
                 <label className="plan-field wide">
                   <span>{keeps ? F.new_secret : F.secret}</span>
                   <input className="input mono" type="password" autoComplete="new-password" data-1p-ignore value={secret} disabled={busy} onChange={typed(setSecret)} />
@@ -156,9 +200,11 @@ export function ConnectionForm({ connection, name: start, onClose, onSave }: { c
           <button type="button" className="button" disabled={busy} onClick={onClose}>
             {F.cancel}
           </button>
-          <button type="submit" className="button primary" disabled={!ready || busy}>
-            {busy ? F.checking : connection ? F.save : F.connect}
-          </button>
+          {door && !door.paste ? null : (
+            <button type="submit" className="button primary" disabled={!ready || busy}>
+              {busy ? F.checking : door ? F.done : signs ? F.go_on : connection ? F.save : F.connect}
+            </button>
+          )}
         </footer>
       </form>
     </Modal>

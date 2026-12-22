@@ -8,7 +8,7 @@ PART = Part(
     tools=TOOLS,
     tables=".store:TABLES",
     routes=".routes:router",
-    open_routes=".gateway:opened",
+    open_routes=".routes:landing",
     loops=(Loop("connections", ".checking:run"),),
     hooks={
         "session servers": ".gateway:servers_for",

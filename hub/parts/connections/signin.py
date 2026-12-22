@@ -13,7 +13,7 @@ import re
 import secrets
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -187,8 +187,6 @@ def finish(said, transport=None, seconds=20):
 def _signed(about, client_secret):
     """How the hub says which app it is: (form fields, how httpx signs it)."""
     if about["how"] == "client_secret_basic" and client_secret:
-        from urllib.parse import quote
-
         return {}, {"auth": (quote(about["client"], safe=""), quote(client_secret, safe=""))}
     return {"client_id": about["client"], **({"client_secret": client_secret} if client_secret else {})}, {}
 
@@ -219,20 +217,21 @@ def access(connection, deadline, transport=None, refused="", early=SOON_S):
         held, about = keyring.get(connection["id"], address), keyring.about(connection["id"], address)
         if not held or about.get("out"):
             raise Problem("signed_out")
-        ends = about.get("ends")
-        if held["access"] != refused and (ends is None or ends - time.time() > min(early, SOON_S) and ends - time.time() > early):
+        left = about["ends"] - time.time() if about.get("ends") else float("inf")
+        good = held["access"] != refused and left > 0
+        if good and left > early:
             return held["access"]
         if not held.get("refresh"):
-            if held["access"] != refused and ends and ends > time.time():
+            if good:
                 return held["access"]
-            keyring.put(connection["id"], address, held, {**about, "out": True})
+            keyring.note(connection["id"], out=True)
             raise Problem("signed_out")
         try:
             tokens, times = _tokens(address, about, {"grant_type": "refresh_token", "refresh_token": held["refresh"]}, held.get("client_secret", ""), deadline, transport)
         except Problem as problem:
             if problem.code == "signed_out":
-                keyring.put(connection["id"], address, held, {**about, "out": True})
-            elif held["access"] != refused and ends and ends > time.time():
+                keyring.note(connection["id"], out=True)
+            elif good:
                 return held["access"]
             raise
         keyring.put(connection["id"], address, {**held, **tokens, "refresh": tokens["refresh"] or held["refresh"]}, {**about, **times})
@@ -260,5 +259,5 @@ def let_go(connection, transport=None):
     """Drops the key of a connection. Tokens are given back in the background."""
     held, about = keyring.get(connection["id"], connection["address"]), keyring.about(connection["id"], connection["address"])
     keyring.drop(connection["id"])
-    if isinstance(held, dict):
+    if isinstance(held, dict) and about.get("revocation_endpoint"):
         threading.Thread(target=give_back, args=(connection["address"], held, about, transport), daemon=True).start()

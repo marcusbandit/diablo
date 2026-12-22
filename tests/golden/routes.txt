@@ -40,6 +40,7 @@ GET /v1/coach/take/{key} coach_take require_token
 GET /v1/coach/words coach_words require_token
 GET /v1/components list_components require_token
 GET /v1/connections listing require_token
+GET /v1/connections/signed-in signed_in_here open
 GET /v1/creatine creatine_state require_token
 GET /v1/desktop/release desktop_release require_token
 GET /v1/devices list_devices require_token
@@ -149,6 +150,8 @@ POST /v1/coach/words/add coach_word_add require_token
 POST /v1/connections add require_token
 POST /v1/connections/mcp mcp open
 POST /v1/connections/proposals propose require_token
+POST /v1/connections/sign-in sign_in require_token
+POST /v1/connections/signed-in signed_in_by_hand require_token
 POST /v1/connections/{connection_id}/ask ask_again require_token
 POST /v1/connections/{connection_id}/check check require_token
 POST /v1/ears/duck ears_duck require_token

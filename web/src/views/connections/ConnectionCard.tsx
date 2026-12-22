@@ -54,7 +54,7 @@ function ToolRow({ tool, busy, onPick }: { tool: ConnectionTool; busy: boolean; 
   );
 }
 
-export function ConnectionCard({ connection, onChange, onGone, onEdit }: { connection: Connection; onChange: (work: () => Promise<Connection[]>) => Promise<Connection[]>; onGone: () => void; onEdit: () => void }) {
+export function ConnectionCard({ connection, onChange, onGone, onEdit, onSignIn }: { connection: Connection; onChange: (work: () => Promise<Connection[]>) => Promise<Connection[]>; onGone: () => void; onEdit: () => void; onSignIn: () => void }) {
   const { hub } = useHub();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -213,6 +213,11 @@ export function ConnectionCard({ connection, onChange, onGone, onEdit }: { conne
                 <p className="plan-text">{W.no_tools}</p>
               ) : null}
               <div className="buttons">
+                {connection.signed_out ? (
+                  <button type="button" className="button primary small" disabled={busy} onClick={onSignIn}>
+                    {W.sign_in}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="button small"

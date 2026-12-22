@@ -60,6 +60,15 @@ def get(connection_id, address):
     return kept["secret"] if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret") else ""
 
 
+def note(connection_id, **facts):
+    """Adds to what is known about a sign in, while there is one."""
+    with _lock:
+        data = _load()
+        if isinstance(data.get(connection_id), dict):
+            data[connection_id]["about"] = {**(data[connection_id].get("about") or {}), **facts}
+            _save(data)
+
+
 def about(connection_id, address):
     """What is known about its sign in, or nothing."""
     kept = _load().get(connection_id)

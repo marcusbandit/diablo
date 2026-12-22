@@ -42,3 +42,13 @@ export function joined(parts: string[]): string {
 }
 
 export const whereOf = (connection: Connection) => (connection.kind === "stdio" ? joined(connection.command ?? []) : (connection.url ?? ""));
+
+/** The connection he signed in to since then: a new one, or the one he did it for once it works again. */
+export function signedInSince(before: Connection[], now: Connection[], id?: string): Connection | undefined {
+  const had = new Map(before.map((c) => [c.id, c]));
+  return now.find((c) => {
+    if (c.auth !== "oauth" || c.state !== "on" || (id && c.id !== id)) return false;
+    const old = had.get(c.id);
+    return id ? old?.auth !== "oauth" || old.signed_out || old.url !== c.url : !old;
+  });
+}

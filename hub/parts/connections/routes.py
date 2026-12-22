@@ -1,21 +1,28 @@
 """The routes of his connections (docs/api.md, Connections). No answer ever holds a key."""
 
+import html
 import json
 import re
 import time
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StrictBool
 
 from ... import questions
 from ...web import for_desk, require_token
-from . import asking, keyring, servers, store
+from . import addresses, asking, gateway, keyring, servers, signin, store
 from .gateway import Turn
 from .wire import Problem
-from .words import PROBLEMS
+from .words import PROBLEMS, SIGN_IN
 
 router = APIRouter()
+landing = APIRouter()
+landing.include_router(gateway.opened)
+PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title>
+<style>:root{{color-scheme:light dark}}body{{display:grid;place-content:center;min-height:90vh;margin:0;padding:24px;font:16px system-ui;text-align:center}}h1{{font-size:22px}}</style>
+<h1>{title}</h1><p>{words}</p></html>"""
 STATUS = {"missing": 404, "device": 403}
 HEADER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 VARIABLE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -33,6 +40,19 @@ class NewIn(BaseModel):
     auth: Auth = "none"
     header: str = ""
     secret: str = ""
+
+
+class SignIn(BaseModel):
+    """`id` is the connection to sign in again for; without it a new one is made. `page` is the origin he has the app open at."""
+
+    id: str = ""
+    name: str = ""
+    url: str = ""
+    page: str = ""
+
+
+class SignedIn(BaseModel):
+    address: str
 
 
 class ProposalIn(BaseModel):
@@ -81,7 +101,7 @@ def public(connection, tools):
         **({"command": connection["command"]} if connection["kind"] == store.STDIO else {"url": connection["address"]}),
         "auth": connection["auth"], "header": connection["header"], "enabled": connection["enabled"], "state": state,
         "question": connection["question"] if state == "waiting" else "",
-        "problem": PROBLEMS.get(connection["problem"], ""), "checked": connection["checked"],
+        "problem": PROBLEMS.get(connection["problem"], ""), "signed_out": connection["problem"] == "signed_out", "checked": connection["checked"],
         "has_key": bool(connection["auth"] != "none" and keyring.get(connection["id"], connection["address"])),
         "tools": [{key: tool[key] for key in ("tool", "title", "description", "gate", "changed")} for tool in tools],
     }
@@ -171,6 +191,70 @@ def connection_fields(connection):
     return {"connection_id": connection["id"], **{key: connection[key] for key in ("name", "kind", "address", "auth", "header")}}
 
 
+@router.post("/v1/connections/sign-in")
+def sign_in(body: SignIn, request: Request, caller: dict = Depends(require_token)):
+    """Starts a sign in. Nothing is kept before it is done."""
+    his(caller)
+    old = found(body.id) if body.id else None
+    if old and old["kind"] != store.HTTP:
+        refuse("no_sign_in")
+    name = named(body.name or (old["name"] if old else ""))
+    address = target(body.url or (old["address"] if old else ""), [])[1]
+    try:
+        return signin.begin({"id": body.id, "name": name, "address": address}, body.page, request.headers.get("host", ""), servers.transport)
+    except Problem as problem:
+        refuse(problem.code)
+
+
+def signed_in(said):
+    """Ends a sign in and keeps the connection with its tools. Its name. Raises Problem."""
+    draft, tokens, about = signin.finish(said, servers.transport)
+    old = store.get(draft["id"]) if draft["id"] else None
+    connection = {"id": draft["id"] or store.new_id(draft["name"]), "name": draft["name"], "kind": store.HTTP, "address": draft["address"],
+                  "auth": signin.OAUTH, "header": ""}
+    try:
+        if draft["id"] and old is None:
+            raise Problem("missing")
+        tools = servers.look(connection, tokens)
+    except Problem:
+        signin.give_back(draft["address"], tokens, about, servers.transport)
+        raise
+    if old:
+        servers.drop(old["id"])
+        signin.let_go(old, servers.transport)
+        store.change(old["id"], name=draft["name"], address=draft["address"], auth=signin.OAUTH, header="", enabled=1)
+    else:
+        store.add(**connection_fields(connection))
+    keyring.put(connection["id"], draft["address"], tokens, about)
+    store.keep_tools(connection["id"], tools)
+    store.change(connection["id"], problem="", checked=time.time())
+    servers.changed_now()
+    return draft["name"]
+
+
+@router.post("/v1/connections/signed-in")
+def signed_in_by_hand(body: SignedIn, caller: dict = Depends(require_token)):
+    """Ends a sign in with the address he ended on, when that page could not be the hub's."""
+    his(caller)
+    try:
+        signed_in(signin.pasted(body.address))
+    except Problem as problem:
+        refuse(problem.code)
+    return everything(caller)
+
+
+@landing.get(signin.LANDING)
+def signed_in_here(request: Request):
+    """Where the service sends his browser after he signed in. Only a state the hub gave out a moment ago does anything."""
+    try:
+        title = SIGN_IN["done"].format(name=signed_in(dict(request.query_params)))
+        words, status = SIGN_IN["close"], 200
+    except Problem as problem:
+        title, words, status = SIGN_IN["failed"], PROBLEMS[problem.code], 400
+    return HTMLResponse(PAGE.format(title=html.escape(title), words=html.escape(words)), status_code=status, headers={
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+
 @router.post("/v1/connections/proposals")
 def propose(body: ProposalIn, caller: dict = Depends(require_token)):
     """What his brain suggests. Nothing is contacted or run before the owner's yes."""
@@ -198,16 +282,17 @@ def change(connection_id: str, body: ChangeIn, caller: dict = Depends(require_to
     if given.keys() & {"url", "auth", "header", "secret"}:
         if connection["kind"] == store.STDIO:
             refuse("command")
+        if (body.auth or connection["auth"]) == signin.OAUTH:
+            refuse("sign_in")
         new["address"] = target(body.url, [])[1] if body.url is not None else connection["address"]
         new["auth"] = body.auth or connection["auth"]
         kept = keyring.get(connection_id, new["address"]) if new["auth"] == connection["auth"] else ""
         new["header"], secret = key_of(store.HTTP, new["auth"], body.header if body.header is not None else connection["header"], body.secret or kept)
         tools = look(new, secret)
         servers.drop(connection_id)
+        signin.let_go(connection, servers.transport)
         if secret:
             keyring.put(connection_id, new["address"], secret)
-        else:
-            keyring.drop(connection_id)
         store.change(connection_id, address=new["address"], auth=new["auth"], header=new["header"], problem="", checked=time.time())
         store.keep_tools(connection_id, tools)
     store.change(connection_id, name=new["name"], enabled=int(body.enabled if body.enabled is not None else connection["enabled"]))
@@ -221,7 +306,7 @@ def remove(connection_id: str, caller: dict = Depends(require_token)):
     his(caller)
     connection = found(connection_id)
     servers.drop(connection_id)
-    keyring.drop(connection_id)
+    signin.let_go(connection, servers.transport)
     store.remove(connection_id)
     if connection["question"]:
         questions.cancel(question_id=connection["question"])
