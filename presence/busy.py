@@ -37,6 +37,9 @@ the hub's on-screen store hides it (hub/parts/desktop/onscreen.py). Every beat a
 it is kept in onscreen.json, fetched again with every recheck, for the labels on his drawings and for
 where the hub says his orb is docked.
 
+An `artifact` event (one was made, changed or deleted) goes out as {"artifact": id}, so the central card draws
+the one it shows again. An empty id goes out with every new connection: any of them may have changed meanwhile.
+
 A `duck` event (POST /v1/ears/duck, the brain's keep_sound_up) goes to the ears on this machine
 at 127.0.0.1:8758, which keep other sound up for the rest of the conversation or turn it down again.
 """
@@ -889,6 +892,7 @@ def follow(cfg):
             change_watch(reached)
             ask(base, headers)
             check_load(base, headers, fresh=back)
+            say({"artifact": ""})
             threading.Thread(target=recheck, args=(base, headers, done), daemon=True).start()
             for raw in stream:
                 line = raw.decode("utf-8", "replace").strip()
@@ -919,6 +923,8 @@ def follow(cfg):
                         say_needs()
                     elif isinstance(event, dict) and event.get("kind") == "live_words":
                         say_words(event, base, headers)
+                    elif isinstance(event, dict) and event.get("kind") == "artifact":
+                        say({"artifact": str(event.get("id") or "")})
                     elif isinstance(event, dict) and event.get("kind") == "screen":
                         try:
                             show(event)

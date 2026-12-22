@@ -918,6 +918,8 @@ Pages, documents, drawings, charts, tables, code, pictures and videos Diablo mad
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
+- `GET /v1/artifacts/{id}/page` is the newest version as one HTML page that stands by itself, for the desktop:
+  `{id, title, kind, version, shown, page}`. `page` is empty when there is nothing in it to show. A deleted one is a 404.
 - `PATCH /v1/artifacts/{id}` with any of `{"title", "pinned", "deleted"}` renames, pins, or marks deleted and back.
 - `POST /v1/artifacts/{id}/restore {"version", "base_version"?}` puts an old version back as a new one. With
   `base_version` it is a 409 when that is no longer the newest.

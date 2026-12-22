@@ -45,7 +45,8 @@ Rectangle {
         queued: "Queued", working: "Working", waiting: "Waiting", done: "Done", failed: "Failed",
         waitingFallback: "Waiting for you", emptyList: "No tasks yet.",
         seconds: "{s} s", minutes: "{m} min", hoursMinutes: "{h} h {m} min",
-        onMachine: "On {machine}", startedAt: "Started at {time}", finishedAt: "Finished at {time}" })
+        onMachine: "On {machine}", startedAt: "Started at {time}", finishedAt: "Finished at {time}",
+        undrawn: "This is here, but the viewer is not working." })
     // Where an HTML page goes: shell.qml hands this rect to the web view so it sits over it.
     readonly property alias pageArea: pageArea
     // Its usual size and the most of the screen it may take (Place.panelRect, Place.panelRoom).
@@ -679,6 +680,29 @@ Rectangle {
             visible: pageArea.wanted
             radius: 12
             color: pageArea.covered && !panel.windowed ? "transparent" : panel.style.base
+
+            // Nothing draws the page: the web view is gone or could not start.
+            property bool bare: false
+            readonly property bool open: pageArea.wanted && panel.visible && !pageArea.covered
+            onOpenChanged: pageArea.bare = false
+
+            Timer {
+                interval: 1500
+                running: pageArea.open
+                onTriggered: pageArea.bare = true
+            }
+
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 40
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                visible: pageArea.bare
+                text: panel.words.undrawn
+                color: panel.style.quiet
+                font.family: panel.style.family
+                font.pixelSize: 20
+            }
         }
 
         Text {

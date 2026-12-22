@@ -103,6 +103,18 @@ The Artifacts room at `#/artifacts` lists them all, pinned ones first and then b
 search, kind and deleted filter are in the address (`#/artifacts?q=&kind=&deleted=1`), so going back finds the same
 list. Where no conversation is beside it, the viewer shows Diablo's answer itself.
 
+## On the desktop
+
+A reply on the desktop carries only which artifact it made, so its bubble has a row with the kind, the title and the
+version. A click on the row opens the artifact in the central card, always at its newest version. The web view
+(`presence/webcard.py`, docs/presence.md) asks the hub for `GET /v1/artifacts/{id}/page`, which answers with one page that
+stands by itself (`page.py`): a web page with its scripts, a document, drawing, chart, table or code laid out in the cards'
+colours, a picture or a video as data in the page. It has the same policy as in the web app, and `tame.py` takes away the same
+things from a page's scripts as it does online. The web view refuses to go to another address, and a link he clicks opens in
+his browser. When the hub says an artifact changed (the `artifact` event), the open one is fetched again. When there is
+nothing to draw, the card says why: still loading, the hub cannot be reached, it was deleted, it failed, it is empty,
+or the web view is not running.
+
 ## The brain's side
 
 The tools are `artifact_create`, `artifact_update`, `artifact_read`, `artifact_find`, `artifact_show` and
