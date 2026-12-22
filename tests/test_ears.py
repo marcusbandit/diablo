@@ -1,5 +1,6 @@
 import queue
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -934,6 +935,12 @@ class TestBargeIn(unittest.TestCase):
         self.assertFalse(speaker.played)
 
 
+def clean(mic):
+    """The mic's own thread, for as long as there is something waiting."""
+    mic._came.put(None)
+    mic._clean()
+
+
 class TestMicBlocks(unittest.TestCase):
     def test_the_card_keeps_the_sound_of_several_late_callbacks(self):
         with mock.patch.dict("sys.modules", sounddevice=mock.Mock()) as modules, mock.patch.object(ears.echo, "available", return_value=False):
@@ -943,13 +950,14 @@ class TestMicBlocks(unittest.TestCase):
 
     def test_four_20ms_pieces_make_one_80ms_block_and_the_level_is_the_newest(self):
         mic = ears.Mic.__new__(ears.Mic)
-        mic.queue = queue.Queue()
+        mic.queue, mic._came, mic._gap = queue.Queue(), queue.SimpleQueue(), False
         mic.level = 0.0
         mic._parts = []
         mic.denoiser = None
         for i in range(8):
             piece = np.full((ears.Mic.STEP, 1), 0.1 * (i + 1), dtype=np.float32)
             mic._callback(piece, ears.Mic.STEP, None, None)
+        clean(mic)
         self.assertAlmostEqual(mic.level, 0.8, places=5)
         self.assertEqual(mic.queue.qsize(), 2)
         _, first = mic.queue.get()
@@ -971,29 +979,107 @@ class TestMicBlocks(unittest.TestCase):
 
         mic = ears.Mic.__new__(ears.Mic)
         mic.queue, mic.level, mic._parts, mic.denoiser, mic.echo = queue.Queue(), 0.0, [], None, Waits()
+        mic._came, mic._gap = queue.SimpleQueue(), False
         times = [100.0 + i / 50 for i in range(6)]
         lags = [0.01, 0.01, 0.01, 0.01, 0.01, 0.15]
         for now, lag in zip(times, lags):
             with mock.patch.object(ears.time, "monotonic", return_value=now):
                 mic._callback(np.zeros((ears.Mic.STEP, 1), dtype=np.float32), ears.Mic.STEP,
                               mock.Mock(currentTime=5.0, inputBufferAdcTime=5.0 - lag), None)
+        clean(mic)
         stamp, _ = mic.queue.get_nowait()
         self.assertAlmostEqual(stamp, times[3], places=6)
+
+    def bare(self, echo=None, denoiser=None):
+        with mock.patch.dict("sys.modules", sounddevice=mock.Mock()), mock.patch.object(ears.echo, "available", return_value=False):
+            mic = ears.Mic({"ears_denoise": "0"})
+        mic.echo, mic.denoiser = echo, denoiser
+        return mic
+
+    def piece(self, level=0.1):
+        return np.full((ears.Mic.STEP, 1), level, dtype=np.float32)
+
+    def test_slow_cleaning_never_keeps_the_card_waiting(self):
+        go = threading.Event()
+
+        class Slow:
+            def feed(self, piece):
+                go.wait(5)
+                return piece
+
+        mic = self.bare(denoiser=Slow())
+        with mic:
+            began = time.monotonic()
+            for n in range(8):
+                mic._callback(self.piece(0.1 * (n + 1)), ears.Mic.STEP, None, None)
+            took = time.monotonic() - began
+            self.assertEqual(mic.queue.qsize(), 0)
+            go.set()
+            blocks = [mic.read(timeout=5)[1] for _ in range(2)]
+        self.assertLess(took, 0.5)
+        np.testing.assert_allclose(np.concatenate(blocks)[::ears.Mic.STEP], [0.1 * (n + 1) for n in range(8)], rtol=1e-5)
+
+    def test_a_piece_with_no_room_left_is_a_gap_the_canceller_is_told_of(self):
+        told = []
+
+        class Told:
+            def feed(self, piece, at, active=True, came=None):
+                told.append("piece")
+                return [(piece, False, came)]
+
+            def lost(self):
+                told.append("lost")
+
+        mic = self.bare(echo=Told())
+        with mock.patch.object(ears.Mic, "WAITING", 3):
+            for _ in range(5):
+                mic._callback(self.piece(), ears.Mic.STEP, None, None)
+        clean(mic)
+        self.assertEqual(mic.overflows, 2)
+        mic._callback(self.piece(), ears.Mic.STEP, None, None)
+        mic._callback(self.piece(), ears.Mic.STEP, None, mock.Mock(input_overflow=True))
+        clean(mic)
+        self.assertEqual(told, ["piece"] * 3 + ["lost", "piece", "lost", "piece"])
+        self.assertEqual(mic.overflows, 3)
 
 
 class TestMicDrain(unittest.TestCase):
     def test_drain_drops_the_part_block_and_take_level_resets(self):
         mic = ears.Mic.__new__(ears.Mic)
-        mic.queue = queue.Queue()
+        mic.queue, mic._came, mic._gap = queue.Queue(), queue.SimpleQueue(), False
         mic.level = 0.0
         mic._parts = []
         mic.denoiser = None
         piece = np.full((ears.Mic.STEP, 1), 0.5, dtype=np.float32)
         mic._callback(piece, ears.Mic.STEP, None, None)
+        clean(mic)
         mic.drain()
         self.assertEqual(mic._parts, [])
         self.assertAlmostEqual(mic.take_level(), 0.5, places=5)
         self.assertEqual(mic.take_level(), 0.0)
+
+    def test_drain_drops_what_still_waits_to_be_cleaned_but_the_canceller_counts_it(self):
+        counted = []
+
+        class Counts:
+            def feed(self, piece, at, active=True, came=None):
+                counted.append(len(piece))
+                return [(piece, False, came)]
+
+            def drop(self):
+                pass
+
+        mic = ears.Mic.__new__(ears.Mic)
+        mic.queue, mic._came, mic._gap = queue.Queue(), queue.SimpleQueue(), False
+        mic.level, mic._parts, mic.denoiser, mic.echo = 0.0, [], None, Counts()
+        old, new = (np.full((ears.Mic.STEP, 1), level, dtype=np.float32) for level in (0.5, 0.2))
+        for at, piece in [(10.0 + n / 50, old) for n in range(6)] + [(None, None)] + [(11.0 + n / 50, new) for n in range(4)]:
+            with mock.patch.object(ears.time, "monotonic", return_value=10.5 if at is None else at):
+                mic.drain() if at is None else mic._callback(piece, ears.Mic.STEP, None, None)
+        clean(mic)
+        self.assertEqual(len(counted), 10)
+        self.assertEqual(mic.queue.qsize(), 1)
+        self.assertAlmostEqual(float(np.max(mic.queue.get()[1])), 0.2, places=5)
 
 
 class TestHubReport(unittest.TestCase):
