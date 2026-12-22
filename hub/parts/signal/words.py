@@ -26,6 +26,8 @@ PROBLEMS = {
     "program": "Could not download the Signal program. Try again in a moment.",
     "memory": "The hub does not have enough free memory for Signal.",
     "out": "Signal signed the hub out. Link it again.",
+    "stays": "Remove Diablo from Linked devices in Signal on that phone too.",
+    "changed": "Your Signal has a new safety number, so Diablo cannot read what you write. Set Signal up again.",
     "away": "Cannot reach Signal right now. Try again in a moment.",
     "late": "Nobody scanned the QR code in time. Set it up again.",
 }

@@ -8,17 +8,23 @@ STEPS = (chatapps.Step(do=CHOOSE, fields=(chatapps.Field("number", choices=NUMBE
 
 
 async def connect(values):
-    from . import bridge
+    from . import bridge, line
 
     try:
         program.fits(bridge.PROGRAM)
     except program.Full:
         raise chatapps.Refused(PROBLEMS["memory"])
-    keys.put("signal", bridge.ADDRESS, {"number": values["number"], "linked": "", "id": ""})
+    left = line.left()
+    keys.put("signal", bridge.ADDRESS, {"number": values["number"], "linked": ""})
+    return left
 
 
 async def leave():
+    from . import line
+
+    left = line.left()
     keys.drop("signal")
+    return left
 
 
 def chat(place):

@@ -6,6 +6,7 @@ import contextlib
 import itertools
 import json
 import shutil
+import time
 from pathlib import Path
 
 from ... import files
@@ -19,9 +20,11 @@ PROGRAM = program.Program(id="signal", version="0.14.11", takes_mb=280, disk_mb=
                              "72c1abaccc54b490f984938c1227cd766ee14c43998f088384c07ee893361a04", "./usr/bin/signal-cli-native"),
 })
 WAIT_S = 60
+OLD_S = 600
+LOOK_IN_S = 2
 GONE = {"method": "gone"}
-OUT = {"method": "out"}
-SIGNED_OUT = (b"AuthorizationFailedException", b"NotRegisteredException")
+LOOK = {"method": "look"}
+HINTS = (b"DeviceDeregisteredException", b"AuthorizationFailedException", b"NotRegisteredException")
 
 
 class Problem(RuntimeError):
@@ -31,12 +34,14 @@ class Problem(RuntimeError):
 
 
 class Bridge:
-    """The program while it runs. `events` gets what comes in, OUT when his Signal does not know it any more, and GONE once it stopped."""
+    """The program while it runs. `events` gets what comes in, LOOK when it complains of something that may mean the account is gone,
+    and GONE once it stopped. `out` is whether it said at its start that his Signal does not know this device any more."""
 
     def __init__(self, process, data):
         self.process = process
         self.data = data
         self.events = asyncio.Queue()
+        self.out = False
         self._ids = itertools.count(1)
         self._asked = {}
 
@@ -45,9 +50,10 @@ class Bridge:
         number, answer = str(next(self._ids)), asyncio.get_running_loop().create_future()
         self._asked[number] = answer
         try:
-            self.process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": given}).encode() + b"\n")
-            await self.process.stdin.drain()
-            return await asyncio.wait_for(answer, wait_s)
+            async with asyncio.timeout(wait_s):
+                self.process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": given}).encode() + b"\n")
+                await self.process.stdin.drain()
+                return await answer
         except (ConnectionError, TimeoutError) as error:
             raise Problem(type(error).__name__)
         finally:
@@ -82,13 +88,17 @@ class Bridge:
             self.events.put_nowait(said)
 
     async def complains(self):
-        """Reads its errors, which are never kept: they can hold what somebody wrote."""
+        """Reads its errors, which are never kept: they can hold what somebody wrote. The same words stand there when all is well, so
+        they only make the hub look, a moment later since the program lets go of an account after it says so."""
         while line := await self.process.stderr.readline():
-            if any(each in line for each in SIGNED_OUT):
-                self.events.put_nowait(OUT)
+            if b"Ignoring " in line and line.rstrip().endswith(b"(NotRegisteredException)"):
+                self.out = True
+            elif any(each in line for each in HINTS):
+                asyncio.get_running_loop().call_later(LOOK_IN_S, self.events.put_nowait, LOOK)
 
     async def accounts(self):
-        return [str(each.get("number") or "") for each in await self.call("listAccounts") or [] if isinstance(each, dict)]
+        """The number of each account it has open, by the account's id. An account can be without one."""
+        return {str(each["aci"]): str(each.get("number") or "") for each in await self.call("listAccounts") or [] if isinstance(each, dict) and each.get("aci")}
 
     async def fetch(self, attachment):
         return await asyncio.to_thread(taken, self.data, attachment)
@@ -98,6 +108,14 @@ class Bridge:
         for each in attachments:
             with contextlib.suppress(Problem):
                 kept(self.data, each).unlink(missing_ok=True)
+                kept(self.data, f"{each}.preview").unlink(missing_ok=True)
+
+    def sweep(self):
+        """Deletes every file that came in some minutes ago and that nobody took."""
+        with contextlib.suppress(FileNotFoundError):
+            for each in (self.data / "attachments").iterdir():
+                if each.is_file() and time.time() - each.stat().st_mtime > OLD_S:
+                    each.unlink(missing_ok=True)
 
 
 def kept(data, attachment):
@@ -119,6 +137,11 @@ def taken(data, attachment):
         return place.read_bytes()
     finally:
         place.unlink(missing_ok=True)
+
+
+def clear():
+    """Throws away the keys of the linked device alone."""
+    shutil.rmtree(program.folder(PROGRAM) / "data", ignore_errors=True)
 
 
 def forget():

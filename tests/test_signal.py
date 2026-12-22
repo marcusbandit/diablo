@@ -31,7 +31,7 @@ class Case(unittest.TestCase):
         self.ask = mock.AsyncMock(return_value=brains.Turn(text="**Done**, sir.", backend="claude"))
         for each in (mock.patch.object(program, "running", self.bridge.running), mock.patch.object(program, "ready", mock.AsyncMock(side_effect=self.ready)),
                      mock.patch.object(program, "room", return_value=2000), mock.patch.object(files, "root", return_value=self.tmp / "files"),
-                     mock.patch.object(brains, "ask", self.ask), mock.patch.dict(talk._seen, clear=True), mock.patch.dict(keeping._states, clear=True), mock.patch.dict(line.now),
+                     mock.patch.object(brains, "ask", self.ask), mock.patch.dict(talk._seen, clear=True), mock.patch.dict(keeping._states, clear=True), mock.patch.dict(line.now), mock.patch.object(bridge, "LOOK_IN_S", 0.01), mock.patch.object(line, "SAYS_S", 0.05),
                      mock.patch.dict(os.environ, {"DIABLO_HTTPS_URL": "https://hub.example.com", "DIABLO_HUB_DB": str(self.tmp / "diablo.db"),
                                                   "DIABLO_CONNECTION_KEYS": str(self.tmp / "keys" / "keys.json")})):
             each.start()
@@ -40,17 +40,19 @@ class Case(unittest.TestCase):
     async def ready(self, which):
         return program.folder(which) / "program-1"
 
-    def on_the_line(self, then, number="spare", linked=True):
+    def on_the_line(self, then, number="spare", linked=True, wait=True):
         """Runs then() while the hub's session is open to the fake, and keeps how the session ended."""
         async def run():
-            given = (number, fake.NUMBER, fake.ME) if linked else (number, "", "")
-            keys.put("signal", bridge.ADDRESS, dict(zip(("number", "linked", "id"), given)))
+            given = (number, fake.ME) if linked else (number, "")
+            keys.put("signal", bridge.ADDRESS, dict(zip(("number", "linked"), given)))
             session = asyncio.create_task(line.session(given))
             state = lambda: keeping.state("signal")
-            await self.bridge.until(lambda: state().is_ == "on" or state().scan or session.done())
+            await self.bridge.until(lambda: state().is_ == "on" or state().scan or session.done() or not wait and self.bridge.process)
             try:
                 await then()
                 await asyncio.sleep(0.02)
+                if not wait:
+                    await self.bridge.until(session.done)
             finally:
                 if not session.done():
                     session.cancel()
@@ -73,7 +75,7 @@ class TestSpareNumber(Case):
 
         self.on_the_line(then)
         self.assertEqual((self.ask.await_count, self.ask.call_args.args[1]), (1, "lamps on"))
-        self.assertEqual(self.bridge.sent, [{"account": fake.NUMBER, "message": "Done, sir.", "recipient": [fake.HIM]}])
+        self.assertEqual(self.bridge.sent, [{"account": fake.ME, "message": "Done, sir.", "recipient": [fake.HIM]}])
         self.assertIsNone(line.own(fake.HIM))
 
     def test_others_groups_and_his_own_lines_from_that_number_get_silence_and_leave_no_file(self):
@@ -149,13 +151,90 @@ class TestSpareNumber(Case):
                          ("The week", ["data:image/png;filename=the%20week%2C%20all%20of%20it.png;base64," + base64.b64encode(b"chart").decode()]))
 
     def test_signed_out_on_the_phone_ends_it_with_why(self):
+        async def gone():
+            self.bridge.linked = False
+            self.bridge.complains("WARN  LibSignalChatConnection - [connect] Failure: org.example.DeviceDeregisteredException")
+            await asyncio.sleep(0.05)
+
         async def then():
-            self.bridge.process.stderr.feed_data(b"WARN  ReceiveHelper - org.example.AuthorizationFailedException: [401] Authorization failed!\n")
+            self.bridge.complains("WARN  SignalAccountFiles - Ignoring +4520000001: User is not registered. (NotRegisteredException)")
+
+        kept = program.folder(bridge.PROGRAM) / "data" / "account.db"
+        self.on_the_line(gone)
+        self.assertIsInstance(self.ended, bridge.Problem)
+        self.assertEqual(line.configured(), ("spare", fake.ME))
+        kept.write_text("keys")
+        self.bridge.process = None
+        keeping._states.clear()
+        self.on_the_line(then, wait=False)
+        self.assertEqual((type(self.ended), str(self.ended)), (chatapps.Refused, line.PROBLEMS["out"]))
+        self.assertFalse(kept.exists())
+        self.assertIsNone(line.configured())
+
+    def test_a_complaint_about_one_message_changes_nothing(self):
+        async def then():
+            self.bridge.complains("WARN  SignalServiceMessageSender - Got an AuthorizationFailedException when trying to send using sealed sender. Falling back.")
+            await self.bridge.until(lambda: len([1 for method, _ in self.bridge.calls if method == "listAccounts"]) == 2)
+            self.bridge.tells(fake.message("lamps on"))
+            await self.bridge.until(lambda: self.bridge.sent)
 
         self.on_the_line(then)
-        self.assertEqual(str(self.ended), line.PROBLEMS["out"])
-        self.assertIsNone(line.configured())
-        self.assertFalse((self.tmp / "bridges" / "signal").exists() and any((self.tmp / "bridges" / "signal").iterdir()))
+        self.assertIsInstance(self.ended, asyncio.CancelledError)
+        self.assertEqual(line.configured(), ("spare", fake.ME))
+
+    def test_a_new_safety_number_is_said_when_it_is_his(self):
+        async def then():
+            for sender, problem in ((fake.STRANGER, ""), (fake.HIM, line.PROBLEMS["changed"])):
+                self.bridge.tells({"sourceUuid": sender, "timestamp": 1}, "UntrustedIdentityException")
+                await asyncio.sleep(0.03)
+                self.assertEqual(keeping.state("signal").problem, problem)
+
+        self.on_the_line(then)
+        self.assertEqual(self.ask.await_count, 0)
+
+    def test_no_file_of_a_stranger_stays_and_an_old_one_of_his_neither(self):
+        def picture(name):
+            return {"id": name, "contentType": "image/jpeg", "size": 1}
+
+        async def then():
+            theirs = [self.bridge.keeps(name, b"x") for name in ("link.jpg", "quote.jpg", "face.jpg", "edit.jpg", "file.jpg", "file.jpg.preview")]
+            old = self.bridge.keeps("old.jpg", b"x")
+            os.utime(old, (1, 1))
+            self.bridge.tells({**fake.message("hi", fake.STRANGER, attachments=[picture("file.jpg")], previews=[{"url": "https://example.com", "image": picture("link.jpg")}],
+                                              quote={"id": 1, "attachments": [{"contentType": "image/jpeg", "thumbnail": picture("quote.jpg")}]},
+                                              contacts=[{"avatar": {"attachment": picture("face.jpg")}}])})
+            self.bridge.tells({"sourceUuid": fake.STRANGER, "timestamp": 5, "editMessage": {"targetSentTimestamp": 1, "dataMessage": {"message": "x", "attachments": [picture("edit.jpg")]}}})
+            await asyncio.sleep(0.05)
+            self.assertEqual([each.name for each in [*theirs, old] if each.exists()], [])
+
+        self.on_the_line(then)
+
+    def test_a_long_message_is_read_once(self):
+        async def then():
+            place = self.bridge.keeps("long.txt", b"lamps on" * 400)
+            self.bridge.tells(fake.message("lamps on" * 400, attachments=[{"id": "long.txt", "contentType": "text/x-signal-plain", "size": 3200}]))
+            await self.bridge.until(lambda: self.bridge.sent)
+            self.assertFalse(place.exists())
+
+        self.on_the_line(then)
+        self.assertNotIn("attachments", db.get_messages(5)[0]["meta"])
+
+    def test_an_account_without_a_number_works_as_any_other(self):
+        self.bridge.number = None
+
+        async def then():
+            self.assertEqual((keeping.state("signal").name, keeping.state("signal").link), ("", ""))
+            self.bridge.tells(fake.message("lamps on"))
+            await self.bridge.until(lambda: self.bridge.sent)
+
+        self.on_the_line(then)
+
+    def test_a_program_that_reads_nothing_ends_the_call(self):
+        async def then():
+            with mock.patch.object(self.bridge.process, "drain", asyncio.Event().wait), self.assertRaises(bridge.Problem):
+                await line.now["bridge"].call("send", wait_s=0.05, account=fake.ME, message="x")
+
+        self.on_the_line(then)
 
     def test_a_crash_ends_it_and_each_call_that_waits(self):
         async def then():
@@ -167,7 +246,7 @@ class TestSpareNumber(Case):
 
         self.on_the_line(then)
         self.assertIsInstance(self.ended, bridge.Problem)
-        self.assertEqual(line.configured(), ("spare", fake.NUMBER, fake.ME))
+        self.assertEqual(line.configured(), ("spare", fake.ME))
 
     def test_an_account_it_cannot_open_is_tried_later(self):
         self.bridge.linked = False
@@ -199,7 +278,7 @@ class TestOwnNumber(Case):
 
         self.on_the_line(then, number="own")
         self.assertEqual([call.args[1] for call in self.ask.call_args_list], ["lamps on"])
-        self.assertEqual(self.bridge.sent, [{"account": fake.NUMBER, "message": "Diablo\nDone, sir.", "noteToSelf": True, "textStyle": ["0:6:BOLD"]}])
+        self.assertEqual(self.bridge.sent, [{"account": fake.ME, "message": "Diablo\nDone, sir.", "noteToSelf": True, "textStyle": ["0:6:BOLD"]}])
 
 
 class TestLinking(Case):
@@ -221,7 +300,7 @@ class TestLinking(Case):
         self.assertFalse(old.exists())
         self.assertEqual((keeping.state("signal").scan, keeping.state("signal").link), ("", ""))
         self.assertEqual({key: store.owner("signal")[key] for key in ("owner", "chat")}, {"owner": fake.ME, "chat": fake.ME})
-        self.assertEqual(line.configured(), ("own", fake.NUMBER, fake.ME))
+        self.assertEqual(line.configured(), ("own", fake.ME))
         self.assertFalse(app.pairs())
 
     def test_a_spare_number_waits_for_the_pairing_code(self):
@@ -243,6 +322,14 @@ class TestLinking(Case):
         with mock.patch.object(line, "LINK_S", 0.2):
             self.on_the_line(then, linked=False)
         self.assertEqual(str(self.ended), line.PROBLEMS["late"])
+        self.assertIsNone(line.configured())
+
+    def test_leaving_says_what_is_left_on_his_phone(self):
+        self.assertIsNone(asyncio.run(app.leave()) or None)
+        keys.put("signal", bridge.ADDRESS, {"number": "own", "linked": fake.ME})
+        self.assertEqual(asyncio.run(app.connect({"number": "own"})), line.PROBLEMS["stays"])
+        keys.put("signal", bridge.ADDRESS, {"number": "own", "linked": fake.ME})
+        self.assertEqual(asyncio.run(app.leave()), line.PROBLEMS["stays"])
         self.assertIsNone(line.configured())
 
     def test_too_little_memory_is_said_before_anything_starts(self):

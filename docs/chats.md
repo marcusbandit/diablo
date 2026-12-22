@@ -107,7 +107,13 @@ drop when it needs the room. It needs 600 MB on the disk while it is fetched and
 580 MB of memory free.
 
 A linked device cannot take itself off the list. When he disconnects Signal the hub throws away its keys and the program, and the
-name stays under Linked devices in Signal on his phone until he removes it there.
+page tells him to remove the name from Linked devices in Signal on his phone.
+
+What the program complains of never ends the link by itself, since the same words stand there when all is well. The hub then asks it
+which accounts it has open, as it does every five minutes, and only what the program says at its next start counts as signed out. An
+account goes by its id, so one without a phone number works, and so does one whose number changed. When his safety number changed the
+page says so and he links again: his messages are not read before that, since it could be somebody else with his number. A file that
+came in is deleted once it is read, a stranger's at once, and any other after ten minutes.
 
 ## Adding one
 

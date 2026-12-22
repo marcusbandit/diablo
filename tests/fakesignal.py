@@ -34,6 +34,7 @@ class Process:
 class Bridge:
     def __init__(self, linked=False):
         self.linked = linked
+        self.number = NUMBER
         self.calls = []
         self.sent = []
         self.args = ()
@@ -53,22 +54,26 @@ class Bridge:
     async def takes(self, asked):
         method, given = asked["method"], asked["params"]
         self.calls.append((method, given))
-        assert method in ("listAccounts", "startLink", "finishLink") or given["account"] == NUMBER
+        assert method in ("listAccounts", "startLink", "finishLink") or given["account"] == ME and self.linked
         if method == "finishLink":
             await self.scanned.wait()
             self.linked = True
         elif method == "send":
             self.stamp += 1
             self.sent.append(given)
-        result = {"listAccounts": [{"number": NUMBER}] if self.linked else [], "startLink": {"deviceLinkUri": CODE},
-                  "finishLink": {"number": NUMBER, "aci": ME}, "send": {"timestamp": self.stamp, "results": [{"type": "SUCCESS"}]}}.get(method, {})
+        result = {"listAccounts": [{"number": self.number, "aci": ME}] if self.linked else [], "startLink": {"deviceLinkUri": CODE},
+                  "finishLink": {"number": self.number, "aci": ME}, "send": {"timestamp": self.stamp, "results": [{"type": "SUCCESS"}]}}.get(method, {})
         self.says({"id": asked["id"], "result": result})
 
     def says(self, line):
         self.process.stdout.feed_data(json.dumps({"jsonrpc": "2.0", **line}).encode() + b"\n")
 
-    def tells(self, envelope):
-        self.says({"method": "receive", "params": {"account": NUMBER, "envelope": envelope}})
+    def tells(self, envelope, exception=""):
+        failed = {"exception": {"type": exception, "message": "no"}} if exception else {}
+        self.says({"method": "receive", "params": {"account": self.number or ME, "envelope": envelope, **failed}})
+
+    def complains(self, words):
+        self.process.stderr.feed_data(words.encode() + b"\n")
 
     def scans(self):
         self.scanned.set()

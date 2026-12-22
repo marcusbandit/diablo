@@ -178,11 +178,15 @@ class TestSpareNumber(Case):
             ("audio", {"audio": ("voice.ogg", b"OggS")}, None, "true")])
 
     def test_signed_out_on_the_phone_ends_it_with_why(self):
+        kept = program.folder(bridge.PROGRAM) / "data" / "account.db"
+
         async def then():
+            kept.write_text("keys")
             await self.bridge.tells("device.logged_out", {"code": 401})
             await asyncio.sleep(0.1)
 
         self.on_the_line(then)
+        self.assertFalse(kept.exists())
         self.assertEqual(str(self.ended), line.PROBLEMS["out"])
         self.assertIsInstance(self.ended, chatapps.Refused)
         self.assertIsNone(line.configured())

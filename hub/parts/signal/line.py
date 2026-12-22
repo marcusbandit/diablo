@@ -15,8 +15,13 @@ from .words import PROBLEMS
 logger = logging.getLogger(__name__)
 
 LINK_S = 300
+LOOKS_S = 300
+LONG_TEXT = "text/x-signal-plain"
+SAYS_S = 0.5
 OWN = "own"
-now = {"bridge": None, "account": "", "me": "", "own": False}
+NOTE = "Note to Self"
+UNTRUSTED = "UntrustedIdentityException"
+now = {"bridge": None, "me": "", "own": False}
 
 
 class Signal(talk.Talk):
@@ -34,7 +39,7 @@ class Signal(talk.Talk):
             name = personas.name(personas.DIABLO)
             to, text = {"noteToSelf": True}, f"{name}\n{text}".strip()
             more["textStyle"] = [f"0:{len(name)}:BOLD"]
-        made = await now["bridge"].call("send", account=now["account"], message=text, **to, **more)
+        made = await now["bridge"].call("send", account=now["me"], message=text, **to, **more)
         return str((made or {}).get("timestamp") or "")
 
     async def post(self, text):
@@ -52,7 +57,7 @@ class Signal(talk.Talk):
 
     async def typing(self):
         if not now["own"]:
-            await now["bridge"].call("sendTyping", account=now["account"], recipient=[self.chat])
+            await now["bridge"].call("sendTyping", account=now["me"], recipient=[self.chat])
 
     async def speak(self, audio):
         await self._send(attachments=[packed(audio, "voice.ogg", "audio/ogg")], voiceNote=True)
@@ -71,7 +76,7 @@ def configured():
     if not held.get("number"):
         bridge.forget()
         return None
-    return held["number"], held.get("linked") or "", held.get("id") or ""
+    return held["number"], held.get("linked") or ""
 
 
 def pairs():
@@ -83,23 +88,31 @@ async def run():
     await keeping.keep("signal", "Signal", configured, session)
 
 
+def left():
+    """What he still has to do himself when the hub leaves: a linked device cannot take itself off the list."""
+    return PROBLEMS["stays"] if keys.of("signal", bridge.ADDRESS).get("linked") else ""
+
+
 async def session(given):
-    """The bridge from its start to its end. With nothing linked yet it first shows the code he scans."""
-    number, account, me = given
+    """The bridge from its start to its end. With nothing linked yet it first shows the code he scans. An account goes by its id,
+    which stays the same when its number changes."""
+    number, account = given
     talk.here()
     try:
         async with bridge.opened(fresh=not account) as opened:
             if account:
-                await known(opened, account)
+                phone = await known(opened, account)
             else:
-                account, me = await link(opened, number)
-            now.update(bridge=opened, account=account, me=me, own=number == OWN)
+                account, phone = await link(opened, number)
+            now.update(bridge=opened, me=account, own=number == OWN)
             try:
-                keeping.say("signal", "on", name=account, link="" if now["own"] else f"https://signal.me/#p/{account}")
-                while True:
-                    heard(await opened.events.get())
+                keeping.say("signal", "on", name=phone, link=f"https://signal.me/#p/{phone}" if phone and not now["own"] else "")
+                await listen(opened, account)
             finally:
-                now.update(bridge=None, account="", me="")
+                now.update(bridge=None, me="")
+    except chatapps.Refused:
+        bridge.clear()
+        raise
     except program.Full:
         raise keeping.Later(PROBLEMS["memory"])
     except program.Missing as error:
@@ -108,16 +121,35 @@ async def session(given):
 
 
 async def known(opened, account):
-    """Raises when the program could not open the account: he took the hub off his devices, or Signal is away."""
-    if account in await opened.accounts():
-        return
-    while not opened.events.empty():
-        heard(opened.events.get_nowait())
-    raise keeping.Later(PROBLEMS["away"])
+    """The number of the account. Raises when the program could not open it: he took the hub off his devices, or Signal is away."""
+    accounts = await opened.accounts()
+    if account in accounts:
+        return accounts[account]
+    await asyncio.sleep(SAYS_S)
+    if not opened.out:
+        raise keeping.Later(PROBLEMS["away"])
+    keys.drop("signal")
+    raise chatapps.Refused(PROBLEMS["out"])
+
+
+async def listen(opened, account):
+    """Hands on what comes in. Now and then, and after a complaint, it looks whether the program still has the account: when he takes
+    the hub off his devices the program goes on without it. The next start then says why."""
+    while True:
+        try:
+            event = await asyncio.wait_for(opened.events.get(), LOOKS_S)
+        except TimeoutError:
+            event = bridge.LOOK
+        if event is bridge.LOOK:
+            if account not in await opened.accounts():
+                raise bridge.Problem("the account is gone")
+        else:
+            heard(event)
+        opened.sweep()
 
 
 async def link(opened, number):
-    """Shows a QR code, and a fresh one each time it runs out, until he scanned one. (his number, his id there) then."""
+    """Shows a QR code, and a fresh one each time it runs out, until he scanned one. (the id of his account, its number) then."""
     loop = asyncio.get_running_loop()
     ends, failed = loop.time() + LINK_S, 0
     while (left := ends - loop.time()) > 0:
@@ -132,11 +164,11 @@ async def link(opened, number):
             await asyncio.sleep(max(0, min(failed, 5, ends - loop.time())))
             continue
         keeping.say("signal", "starting")
-        account, me = str(made["number"]), str(made["aci"])
-        keys.put("signal", bridge.ADDRESS, {"number": number, "linked": account, "id": me})
+        account, phone = str(made["aci"]), str(made.get("number") or "")
+        keys.put("signal", bridge.ADDRESS, {"number": number, "linked": account})
         if number == OWN:
-            store.bind("signal", me, account, me)
-        return account, me
+            store.bind("signal", account, phone or NOTE, account)
+        return account, phone
     keys.drop("signal")
     raise chatapps.Refused(PROBLEMS["late"])
 
@@ -145,15 +177,15 @@ def heard(event):
     """Hands a message on beside the line. Raises when the line is over."""
     if event is bridge.GONE:
         raise bridge.Problem("it stopped")
-    if event is bridge.OUT:
-        keys.drop("signal")
-        raise chatapps.Refused(PROBLEMS["out"])
     given = event.get("params") or {}
-    if event.get("method") != "receive" or not now["bridge"] or not isinstance(given.get("envelope"), dict):
+    envelope = given.get("envelope")
+    if event.get("method") != "receive" or not now["bridge"] or not isinstance(envelope, dict):
         return
-    line = read(given["envelope"])
-    if line is None or not talk.his("signal", line.sender) and line.pieces + ((line.voice,) if line.voice else ()):
-        now["bridge"].drop(attached(given["envelope"]))
+    if (given.get("exception") or {}).get("type") == UNTRUSTED and talk.his("signal", envelope.get("sourceUuid")):
+        keeping.say("signal", "problem", PROBLEMS["changed"])
+    line = read(envelope)
+    wanted = [str(each["id"]) for each in files_of(message_of(envelope)[0])] if line is not None and talk.his("signal", line.sender) else []
+    now["bridge"].drop([each for each in attached(envelope) if each not in wanted])
     if line is not None and not talk.twice("signal", (line.sender, line.id)):
         talk.later(talk.heard(Signal(line.chat), line))
 
@@ -164,9 +196,18 @@ def message_of(envelope):
     return (sent, True) if isinstance(sent, dict) else (envelope.get("dataMessage"), False)
 
 
-def attached(envelope):
-    message = message_of(envelope)[0] or {}
-    return [str(each["id"]) for each in message.get("attachments") or [] if isinstance(each, dict) and each.get("id")]
+def attached(given):
+    """The name of every file that came with it: also the picture of a link, of a quote and of a contact, and those of an edit."""
+    if isinstance(given, list):
+        return [name for each in given for name in attached(each)]
+    if not isinstance(given, dict):
+        return []
+    return [*([str(given["id"])] if given.get("id") and "contentType" in given else []), *attached(list(given.values()))]
+
+
+def files_of(message):
+    """What he attached. A long text comes whole and once more as a file, which is not one of his."""
+    return [each for each in message.get("attachments") or [] if isinstance(each, dict) and each.get("id") and each.get("contentType") != LONG_TEXT]
 
 
 def read(envelope):
@@ -177,7 +218,7 @@ def read(envelope):
         return None
     if (sender != now["me"] or str(message.get("destinationUuid") or "") != now["me"]) if mine else sender == now["me"]:
         return None
-    text, found = str(message.get("message") or "").strip(), [each for each in message.get("attachments") or [] if isinstance(each, dict) and each.get("id")]
+    text, found = str(message.get("message") or "").strip(), files_of(message)
     if not text and not found:
         return None
     pieces = [talk.Piece(lambda id=str(each["id"]): now["bridge"].fetch(id), bridge.file_name(each.get("filename") or each["id"]),
