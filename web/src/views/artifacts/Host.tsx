@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
-import { closeArtifact, useOpenArtifact } from "../../lib/openArtifact";
+import { BESIDE, closeArtifact, useOpenArtifact } from "../../lib/openArtifact";
 import { Viewer } from "./Viewer";
 
 const KEY = "diablo.artifact-width";
@@ -22,6 +22,29 @@ function writeWidth(width: number): void {
   }
 }
 
+function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", changed);
+      return () => media.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(query).matches,
+  );
+}
+
+/** Takes what lies under `pane` out of reach of Tab and a screen reader, up to `until` or the whole page. Toasts stay. */
+function cover(pane: Element, until: Element | null): () => void {
+  const under: HTMLElement[] = [];
+  for (let at: Element = pane; at !== until && at.parentElement && at !== document.body; at = at.parentElement)
+    for (const other of at.parentElement.children)
+      if (other !== at && other instanceof HTMLElement && !other.inert && !other.matches("dialog, script, [role=status]")) under.push(other);
+  for (const other of under) other.inert = true;
+  return () => {
+    for (const other of under) other.inert = false;
+  };
+}
+
 /** The room he is in, and beside it the artifact that is open. Going to another room closes it. */
 export function BesideChat({ place, children }: { place: string; children: ReactNode }) {
   const open = useOpenArtifact();
@@ -33,20 +56,41 @@ export function BesideChat({ place, children }: { place: string; children: React
 
   useEffect(() => closeArtifact, [place]);
   useEffect(() => setFull(false), [open?.id]);
+  // The keys go to what he opened, and back to where they were when it closes.
+  const from = useRef<Element | null>(null);
   useEffect(() => {
-    if (open?.byHim) pane.current?.focus({ preventScroll: true });
+    if (!open?.byHim) return;
+    if (!pane.current?.contains(document.activeElement)) from.current = document.activeElement;
+    pane.current?.focus({ preventScroll: true });
   }, [open]);
+  const beside = useMedia(BESIDE);
+  const narrow = useMedia("(max-width: 760px)");
+  const isOpen = open !== null;
+  useEffect(() => {
+    if (!isOpen || !pane.current) return;
+    if (full || !beside) return cover(pane.current, full || narrow ? null : box.current);
+  }, [isOpen, full, beside, narrow]);
+  useEffect(() => {
+    if (isOpen) return () => {
+      const back = from.current;
+      from.current = null;
+      if (back instanceof HTMLElement && back.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
 
+  const leave = useCallback(() => {
+    if (full) setFull(false);
+    else closeArtifact();
+  }, [full]);
   useEffect(() => {
     if (!open) return;
     const key = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
-      if (full) setFull(false);
-      else if (pane.current?.contains(document.activeElement)) closeArtifact();
+      if (full || pane.current?.contains(document.activeElement)) leave();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open, full]);
+  }, [open, full, leave]);
 
   const fits = (wide: number) => Math.round(Math.max(SMALLEST, Math.min(wide, (box.current?.clientWidth ?? 1200) - SMALLEST)));
   const onDrag = (e: PointerEvent) => {
@@ -86,7 +130,7 @@ export function BesideChat({ place, children }: { place: string; children: React
             onKeyDown={onKey}
           />
           <aside className={`artpane ${full ? "full" : ""}`} aria-label={W.viewer} ref={pane} tabIndex={-1}>
-            <Viewer key={open.id} id={open.id} version={open.version} ask={open} full={full} onFull={() => setFull((f) => !f)} onClose={closeArtifact} />
+            <Viewer key={open.id} id={open.id} version={open.version} ask={open} full={full} onFull={() => setFull((f) => !f)} onEscape={leave} onClose={closeArtifact} />
           </aside>
         </>
       ) : null}
@@ -95,10 +139,10 @@ export function BesideChat({ place, children }: { place: string; children: React
 }
 
 /** An artifact in a window of its own. */
-export function ArtifactAlone({ id, onLeave }: { id: string; onLeave: () => void }) {
+export function ArtifactAlone({ id, version, onLeave }: { id: string; version: number | null; onLeave: () => void }) {
   return (
     <main className="artalone">
-      <Viewer id={id} version={null} alone onClose={() => (window.opener ? window.close() : onLeave())} />
+      <Viewer id={id} version={version} alone onClose={() => (window.opener ? window.close() : onLeave())} />
     </main>
   );
 }

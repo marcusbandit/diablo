@@ -52,29 +52,51 @@ export function csvRows(text: string): string[][] {
   return rows;
 }
 
-/** A cell as a number to sort by, or null: "1,240", "12.5 %" and "-3 kr" are numbers, "3 May" is not. */
-export function cellNumber(cell: string): number | null {
-  const found = /^[^\d\p{L}-]{0,2}(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:%|[\p{Sc}°]?\p{L}{0,3})$/u.exec(cell.trim());
-  return found ? Number(found[1].replace(/,/g, "")) : null;
+const MONTH = /^(jan|feb|mar|apr|may|maj|jun|jul|aug|sep|oct|okt|nov|dec)$/i;
+
+/** A cell as a number and what it counts, or null: "1,240", "12.5 %" and "-3 kr" are numbers, "3 May" is not. */
+export function cellNumber(cell: string): { value: number; unit: string } | null {
+  const found = /^([^\d\p{L}-]{0,2})(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|[\p{Sc}°]?\p{L}{0,3})$/u.exec(cell.trim());
+  if (!found || MONTH.test(found[3])) return null;
+  return { value: Number(found[2].replace(/,/g, "")), unit: (found[1].trim() + found[3]).toLowerCase() };
 }
 
-/** The columns that hold numbers: every filled cell is one. */
+/** Whether the numbers among the cells count the same thing: 2 h and 5 min do not compare as 2 and 5. */
+function comparable(cells: string[]): boolean {
+  const units = new Set(cells.map(cellNumber).flatMap((n) => (n && n.value !== 0 ? [n.unit] : [])));
+  return units.size < 2;
+}
+
+/** The columns that hold numbers: every filled cell is one, and they count the same. */
 export function numberColumns(rows: string[][], width: number): boolean[] {
   return Array.from({ length: width }, (_, i) => {
     const cells = rows.slice(0, 200).map((r) => r[i] ?? "").filter((c) => c.trim());
-    return cells.length > 0 && cells.every((c) => cellNumber(c) !== null);
+    return cells.length > 0 && cells.every((c) => cellNumber(c) !== null) && comparable(cells);
   });
 }
 
 export function sortRows(rows: string[][], column: number, down: boolean): string[][] {
-  const keyed = rows.map((row) => ({ row, text: (row[column] ?? "").trim(), number: cellNumber(row[column] ?? "") }));
+  const counts = comparable(rows.map((r) => r[column] ?? ""));
+  const keyed = rows.map((row) => ({ row, text: (row[column] ?? "").trim(), number: counts ? (cellNumber(row[column] ?? "")?.value ?? null) : null }));
   const turn = down ? -1 : 1;
   keyed.sort((a, b) => {
     if (!a.text || !b.text) return a.text ? -1 : b.text ? 1 : 0;
     if (a.number !== null && b.number !== null) return (a.number - b.number) * turn;
+    if (a.number !== null || b.number !== null) return a.number !== null ? -1 : 1;
     return a.text.localeCompare(b.text, "en", { numeric: true }) * turn;
   });
   return keyed.map((k) => k.row);
+}
+
+/** What a document's own links call its headings, the way GitHub does. */
+export function headingNames(titles: string[]): string[] {
+  const seen = new Map<string, number>();
+  return titles.map((title) => {
+    const name = title.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+    const times = seen.get(name) ?? 0;
+    seen.set(name, times + 1);
+    return times ? `${name}-${times}` : name;
+  });
 }
 
 export type ChartSpec = { type: "line" | "area" | "bar" | "pie"; labels: string[]; series: { name: string; values: (number | null)[] }[]; unit: string };

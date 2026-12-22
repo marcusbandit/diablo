@@ -14,16 +14,17 @@ export function ArtifactBlock({ block }: BlockProps) {
   const open = useOpenArtifact();
   const id = str(block.artifact);
   if (!id) return <Build block={block} />;
+  const n = typeof block.n === "number" ? block.n : null;
   const facts = [...arr<unknown>(block.facts).map(str), str(block.version)].filter(Boolean);
   return (
     <a
       className={`artcard ${open?.id === id ? "on" : ""}`}
-      href={routeHash({ view: "artifact", id })}
+      href={routeHash({ view: "artifact", id, ...(n ? { version: n } : {}) })}
       title={`${W.open} ${str(block.title)}`}
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();
-        openArtifact(id, typeof block.n === "number" ? block.n : null);
+        openArtifact(id, n);
       }}
     >
       <span className="articon">

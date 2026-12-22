@@ -439,7 +439,7 @@
   display: none;
 }
 
-@container (max-width: 500px) {
+@container (max-width: 600px) {
   .arthead {
     flex-wrap: wrap;
     gap: 2px 8px;
@@ -560,6 +560,15 @@
 }
 
 /* A chart */
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .chart i {
   display: inline-block;

@@ -114,9 +114,12 @@ function Plot({ spec, width }: { spec: ChartSpec; width: number }) {
       </g>
     ));
 
+  const names = series.map((s, i) => s.name || String(i + 1));
+  const said = (i: number) => `${labels[i]}: ${series.flatMap((s, si) => (s.values[i] === null ? [] : [`${series.length > 1 || s.name ? `${names[si]} ` : ""}${amount(s.values[i], unit)}`])).join(", ")}`;
+
   return (
     <>
-      {series.length > 1 ? <Key names={series.map((s, i) => s.name || String(i + 1))} colours={series.map((_, i) => colour(i))} /> : null}
+      {series.length > 1 ? <Key names={names} colours={series.map((_, i) => colour(i))} /> : null}
       <div className="plot">
         <svg
           width={width}
@@ -165,6 +168,31 @@ function Plot({ spec, width }: { spec: ChartSpec; width: number }) {
           </Tip>
         ) : null}
       </div>
+      <p className="unseen" role="status">
+        {at === null ? "" : said(at)}
+      </p>
+      <table className="unseen">
+        <thead>
+          <tr>
+            <td />
+            {names.map((name, i) => (
+              <th key={i} scope="col">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {labels.map((label, i) => (
+            <tr key={i}>
+              <th scope="row">{label}</th>
+              {series.map((s, si) => (
+                <td key={si}>{s.values[i] === null ? "" : amount(s.values[i], unit)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }

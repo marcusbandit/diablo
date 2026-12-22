@@ -199,7 +199,7 @@ export function Shell() {
       />
     );
 
-  if (route.view === "artifact") return <ArtifactAlone key={route.id} id={route.id} onLeave={() => goSection(MAIN)} />;
+  if (route.view === "artifact") return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} onLeave={() => goSection(MAIN)} />;
 
   const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
 
