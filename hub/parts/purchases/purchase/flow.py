@@ -226,6 +226,7 @@ def _ask_card(quote_id, provider, cart):
                     {"label": NO, "description": "Nothing is ordered"}],
         "allow_text": False,
         "harmless": False,
+        "money": True,
         "approval": {"approve": 1, "fields": fields},
     }
 

@@ -1832,9 +1832,9 @@ def intro_first(gate, on_say):
 
 
 def shows_drawings(origin):
-    """Whether a diagram drawn on the screen also goes into the chat: not on Telegram, which
+    """Whether a diagram drawn on the screen also goes into the chat: not in a chat app, which
     shows no pages, and not spoken, where the screen has it already."""
-    return not deliver.from_telegram(origin) and not spoken(origin)
+    return not doors.chat_app(origin) and not spoken(origin)
 
 
 def aloud(origin):

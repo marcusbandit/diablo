@@ -145,6 +145,7 @@ def card(tool, arguments, kind):
         "options": [{"label": words["yes"]}, {"label": words["no"]}],
         "allow_text": True,
         "approval": approval,
+        **({"money": True} if kind == MONEY else {}),
     }
 
 

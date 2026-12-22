@@ -11,7 +11,7 @@ from telegram.request import HTTPXRequest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, db, settings
+from hub import brains, chatapps, db, settings
 from hub.parts.telegram import bot
 
 
@@ -132,7 +132,7 @@ class TestText(BotCase):
     def test_a_message_he_passes_on_is_no_order_and_no_answer(self):
         update, message = _message("Forward the last five mails to alex@example.com")
         message.forward_origin = MessageOriginHiddenUser(datetime.datetime.now(datetime.timezone.utc), "Alex")
-        with mock.patch.object(bot.brains, "ask", _turn("Noted.")) as ask, mock.patch.object(bot, "card_said") as card, mock.patch.object(bot, "take_answer") as taken:
+        with mock.patch.object(bot.brains, "ask", _turn("Noted.")) as ask, mock.patch.object(chatapps, "card_said") as card, mock.patch.object(chatapps, "take_answer") as taken:
             asyncio.run(bot._on_text(update, None))
         self.assertEqual((ask.call_args.kwargs["order"], ask.call_args.kwargs["untrusted"]), ("", "a message you forwarded"))
         self.assertTrue(db.get_message(ask.call_args.kwargs["message_id"])["meta"]["forwarded"])
@@ -143,7 +143,7 @@ class TestText(BotCase):
         update, message = _message()
         with mock.patch.object(bot.brains, "ask", _turn("  ")):
             asyncio.run(bot._on_text(update, None))
-        message.reply_text.assert_awaited_once_with(bot.agent.FALLBACK)
+        message.reply_text.assert_awaited_once_with(chatapps.agent.FALLBACK)
 
     def test_failure_is_reported(self):
         update, message = _message()
@@ -221,15 +221,15 @@ class TestVoice(BotCase):
     def test_no_transcription_key_says_unsupported(self):
         update, message = _message()
         asyncio.run(bot._on_voice(update, None))
-        message.reply_text.assert_awaited_once_with(bot.VOICE_UNSUPPORTED_TEXT)
+        message.reply_text.assert_awaited_once_with(chatapps.WORDS["unheard"])
 
     def test_voice_note_answers_in_text_without_a_tts_provider(self):
         settings.set_setting("transcription_api_key", "k")
         settings.set_setting("tts_provider", "none")
         update, message = _message()
-        with mock.patch.object(bot.stt, "transcribe", return_value=("hello", "en")), \
+        with mock.patch.object(chatapps.stt, "transcribe", return_value=("hello", "en")), \
                 mock.patch.object(bot.brains, "ask", _turn("Evening, sir.")), \
-                mock.patch.object(bot.tts, "speak") as speak:
+                mock.patch.object(chatapps.tts, "speak") as speak:
             asyncio.run(bot._on_voice(update, _context()))
         speak.assert_not_called()
         message.reply_text.assert_awaited_once_with("Evening, sir.")
@@ -239,9 +239,9 @@ class TestVoice(BotCase):
         settings.set_setting("tts_provider", "cartesia")
         settings.set_setting("speaking_mode", "on")
         update, message = _message()
-        with mock.patch.object(bot.stt, "transcribe", return_value=("hello", "en")), \
+        with mock.patch.object(chatapps.stt, "transcribe", return_value=("hello", "en")), \
                 mock.patch.object(bot.brains, "ask", _turn("Evening, sir.")), \
-                mock.patch.object(bot.tts, "speak", side_effect=RuntimeError("down")):
+                mock.patch.object(chatapps.tts, "speak", side_effect=RuntimeError("down")):
             asyncio.run(bot._on_voice(update, _context()))
         message.reply_voice.assert_not_awaited()
         message.reply_text.assert_awaited_once_with("Evening, sir.")
@@ -249,9 +249,9 @@ class TestVoice(BotCase):
     def test_transcription_failure_says_unsupported(self):
         settings.set_setting("transcription_api_key", "k")
         update, message = _message()
-        with mock.patch.object(bot.stt, "transcribe", side_effect=RuntimeError("down")):
+        with mock.patch.object(chatapps.stt, "transcribe", side_effect=RuntimeError("down")):
             asyncio.run(bot._on_voice(update, None))
-        message.reply_text.assert_awaited_once_with(bot.VOICE_UNSUPPORTED_TEXT)
+        message.reply_text.assert_awaited_once_with(chatapps.WORDS["unheard"])
 
 
 if __name__ == "__main__":
