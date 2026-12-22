@@ -161,14 +161,15 @@ class TestMailAgent(Case):
 
     def test_a_failed_self_check_stops_the_mail(self):
         self.check = (False, "shares his schedule")
-        said = mail.call("mail_agent", {"subject": "[For Sam] plans", "text": "He is away all week."})
-        self.assertIn("shares his schedule", said)
+        with self.assertRaisesRegex(gate.NotDone, "shares his schedule"):
+            mail.call("mail_agent", {"subject": "[For Sam] plans", "text": "He is away all week."})
         self.assertEqual(self.sent, [])
 
     def test_the_cap_counts_these_mails_too(self):
         for n in range(3):
             mail.call("mail_agent", {"subject": f"[Agent] {n}", "text": "x"})
-        self.assertIn("three times", mail.call("mail_agent", {"subject": "[Agent] 4", "text": "x"}))
+        with self.assertRaisesRegex(gate.NotDone, "three times"):
+            mail.call("mail_agent", {"subject": "[Agent] 4", "text": "x"})
         self.assertEqual(len(self.sent), 3)
 
 
