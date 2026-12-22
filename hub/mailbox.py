@@ -37,7 +37,7 @@ from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 from typing import NamedTuple
 
-from . import events, localenv, mailack, mailnews, models, owner, parts, settings, standing, think
+from . import events, localenv, mailack, mailcode, mailnews, models, owner, parts, settings, standing, think
 
 log = logging.getLogger(__name__)
 
@@ -1194,8 +1194,7 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
     verdict = first_verdict(sender, headers, body, level, box)
     if verdict is None:
         verdict = await asyncio.to_thread(sort_mail, sender, headers, body, level, box == SPAM)
-    if mailcodes:
-        verdict["summary"] = parts.other("mailcodes", "mailcode").scrub(verdict["summary"], coded.code if coded else "")
+    verdict["summary"] = mailcode.scrub(verdict["summary"], coded.code if coded else "")
     mail_id = write(
         "INSERT INTO mails (account, uid, message_id, sender, sender_name, subject, received, category, important,"
         " summary, kind, trust, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
