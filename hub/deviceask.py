@@ -27,6 +27,7 @@ WORDS = {
     "name": "Name",
     "from": "Paired from",
     "here": "the hub's own box",
+    "door": "the web door",
     "approved": "{name} is yours now.",
     "gone": "That device is no longer waiting.",
 }
@@ -40,15 +41,29 @@ def waiting(device_id):
     return next((row for row in db.list_devices() if row["id"] == device_id and row["waits"]), None)
 
 
-def ask(device_id, client="", own=()):
-    """The card about a device that waits, or None for one that is his already, or when enough cards wait. client is the
-    address it was paired from, own the addresses of the hub itself."""
+def came_from(client, own, passed_on):
+    """Where a device was paired from, for the card. An address that was passed on is only what somebody said, so it is
+    never shown as one."""
+    return WORDS["door"] if passed_on else WORDS["here"] if client in own else client
+
+
+def sweep():
+    """Takes down the cards of devices that wait no more, however they were locked out."""
+    for question in questions.pending():
+        action = question.get("action") or {}
+        if action.get("kind") == KIND and waiting(action.get("device")) is None:
+            questions.cancel(question_id=question["id"])
+
+
+def ask(device_id, came=""):
+    """The card about a device that waits, or None for one that is his already, or when enough cards wait."""
     device = waiting(device_id)
+    sweep()
     if device is None or sum((question.get("action") or {}).get("kind") == KIND for question in questions.pending()) >= WAITING_MAX:
         return None
     fields = [{"label": WORDS["name"], "value": device["name"]}]
-    if client:
-        fields.append({"label": WORDS["from"], "value": WORDS["here"] if client in own else client})
+    if came:
+        fields.append({"label": WORDS["from"], "value": came})
     block = deliver.choice(conv(device_id), WORDS["header"], WORDS["question"].format(name=device["name"]), [WORDS["yes"], WORDS["no"]],
                            {"kind": KIND, "device": device_id, "decisions": DECISIONS},
                            approval={"fields": fields, "approve": 1}, paired=True)

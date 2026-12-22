@@ -31,8 +31,11 @@ but counts for nothing that takes a device of his. That is a card with `paired` 
 sign ins, installing a skill, and who he is on Telegram. The hub asks him with a card, header "New device", which only
 a device that is already his or Telegram can answer. `POST /v1/devices/{id}/approve` does the same from such a
 device, and `/devices approve <number>` in Telegram. `waits` is true on it in the pair reply, `GET /v1/whoami`,
-`GET /v1/devices` and `GET /v1/pair/status`. The first device a hub ever had is his at once, and so is one paired with
-a code made on a device of his or by `/pair` in Telegram. When the only one is lost and there is no Telegram,
+`GET /v1/devices` and `GET /v1/pair/status`. The first device a hub ever had is his at once while it has no Telegram
+chat linked. So is one paired with a code made on a device of his or by `/pair` in Telegram, and one that sends the
+token of a device of his in `X-Diablo-Token` on `POST /v1/pair`, as his phone does when it pairs again. A Telegram chat
+that claims the bot once a device is his becomes his only when he taps so on a card in Diablo
+(`hub/parts/telegram/claim.py`). When the only one is lost and there is no Telegram,
 `python -m hub.deviceask <number>` on the hub's box approves another.
 
 A watch pairs with no typing, by one of two paths:

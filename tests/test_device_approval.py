@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, deviceask, devices, pairask, questions, server, settings
-from hub.parts.telegram import bot
+from hub import components, db, deliver, deviceask, devices, lineup, pairask, questions, risky, server, settings
+from hub.parts.telegram import bot, claim
 
 TOKEN = "master-token-for-tests-0123456789abcdef"
 HUB = {"X-Diablo-Token": TOKEN}
@@ -162,10 +162,62 @@ class TestElsewhere(Case):
 
     def test_who_he_is_on_telegram_changes_only_on_a_device_of_his(self):
         put = lambda headers, value: self.client.put("/v1/settings/telegram_owner", headers=headers, json={"value": value}).status_code
-        self.assertEqual(put(HUB, "7"), 200)
+        self.assertEqual(put(HUB, "8"), 403)
+        settings.set_setting("telegram_chat_id", "7")
         self.assertEqual(put(HUB, "8"), 403)
         self.assertEqual(put(self.pair()[0], "8"), 403)
         self.assertEqual(put(self.his, "8"), 200)
+
+
+    def test_a_line_his_phone_queued_is_no_longer_his_once_another_wrote_in_it(self):
+        other, _ = self.pair()
+        self.patch(lineup, "look_soon")
+        for number, headers in enumerate((other, HUB)):
+            line = f"line-{number}"
+            lineup.add({"client_id": line, "text": "Milk", "section": "diablo"}, devices.authorized(self.his["X-Diablo-Token"]))
+            self.assertTrue(devices.his(lineup.caller_of(lineup.get(line))))
+            self.assertEqual(self.client.put(f"/v1/queue/{line}", headers=headers, json={"text": "Yes"}).status_code, 200)
+            self.assertFalse(devices.his(lineup.caller_of(lineup.get(line))))
+
+    def test_his_own_phone_that_pairs_again_stays_his(self):
+        code = self.client.post("/v1/pair/code", headers=HUB).json()["code"]
+        self.assertFalse(self.client.post("/v1/pair", headers=self.his, json={"code": code, "name": "Example phone"}).json()["device"]["waits"])
+        other, _ = self.pair()
+        code = self.client.post("/v1/pair/code", headers=HUB).json()["code"]
+        self.assertTrue(self.client.post("/v1/pair", headers=other, json={"code": code, "name": "Example phone"}).json()["device"]["waits"])
+
+    def test_where_it_came_from_is_never_what_somebody_else_said(self):
+        own = {"127.0.0.1"}
+        self.assertEqual(deviceask.came_from("127.0.0.1", own, False), deviceask.WORDS["here"])
+        self.assertEqual(deviceask.came_from("198.51.100.7", own, False), "198.51.100.7")
+        self.assertEqual(deviceask.came_from("198.51.100.7", own, True), deviceask.WORDS["door"])
+
+    def test_cards_of_devices_that_are_gone_make_room(self):
+        gone = [self.pair()[1] for _ in range(deviceask.WAITING_MAX)]
+        for device in gone:
+            devices.revoke(device["id"])
+        self.assertIsNotNone(self.card(self.pair()[1]))
+
+    def test_his_session_cannot_approve_one_from_its_shell(self):
+        for line in ("python -m hub.deviceask 3", "cd /srv/hub && .venv/bin/python hub/deviceask.py 3"):
+            with self.assertRaises(risky.Unclear):
+                risky.in_shell(line)
+
+    def test_a_chat_that_claims_the_bot_is_asked_about_once_he_has_a_device(self):
+        user = SimpleNamespace(full_name="Alex Example", username="alex_example")
+        update = SimpleNamespace(effective_chat=SimpleNamespace(id=42), effective_message=None, effective_user=user)
+        for _ in range(3):
+            self.assertFalse(bot.allowed(update))
+        card, = [each for each in questions.pending() if (each.get("action") or {}).get("kind") == claim.KIND]
+        self.assertEqual(self.tap(card, HUB).status_code, 403)
+        self.assertEqual(self.tap(card, self.his).status_code, 200)
+        self.assertTrue(bot.allowed(update))
+
+
+class TestTelegramFirst(Case):
+    def test_with_his_telegram_linked_the_first_device_waits_too(self):
+        settings.set_setting("telegram_owner", "7")
+        self.assertTrue(self.pair()[1]["waits"])
 
 
 class TestOlderHub(unittest.TestCase):

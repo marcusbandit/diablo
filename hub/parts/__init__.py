@@ -70,9 +70,9 @@ def writable():
     return {route for part in PARTS for route in part.writable}
 
 
-def guarded():
-    """The settings that say who he is, which only he changes once they are set."""
-    return {key for part in PARTS for key in part.guarded}
+def guarded(on_only=False):
+    """The settings that say who he is, which only he changes. With on_only, those of the parts that are on."""
+    return {key for part in PARTS if not on_only or running(part.id) for key in part.guarded}
 
 
 def replies():

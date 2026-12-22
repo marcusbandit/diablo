@@ -24,6 +24,7 @@ PART = Part(
         "copy out": ".bot:copy",
         "card out": ".bot:push_card_of",
         "question": ".bot:on_question",
+        "action telegram owner": ".claim:decided",
     },
     settings=SETTINGS,
     doc="docs/setup.md",

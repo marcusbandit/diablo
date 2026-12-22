@@ -348,7 +348,7 @@ class Part:
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()
-    # Its settings that say who he is, such as his chat: once one is set, only he changes it (settings.held).
+    # Its settings that say who he is, such as his chat: only he writes it (settings.held).
     guarded: tuple = ()
 
     @property

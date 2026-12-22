@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.parse
 
-from . import db, lockguard, owner
+from . import db, lockguard, owner, parts, settings
 from .config import get_config
 from .doors import CLIENT_SOURCES, KINDS, SPOKEN_ON, clean_host
 
@@ -165,14 +165,20 @@ def locked(client=""):
     return len(_recent(client)) >= MAX_FAILURES
 
 
-def redeem(code, name, client=""):
-    """Trades a live code for a new device token. Returns (token, device_id, name) or None."""
+def reached():
+    """Whether he can be asked somewhere other than on a device: he claimed his Telegram, and it is on."""
+    return any(settings.get(key) for key in parts.guarded(on_only=True))
+
+
+def redeem(code, name, client="", caller=None):
+    """Trades a live code for a new device token. Returns (token, device_id, name) or None. One that shows the token of
+    a device of his (caller) is his too, such as his phone that pairs again."""
     if locked(client):
         return None
     code = normalize(code)
     name = " ".join(str(name or "").split())[:60] or "device"
     token = secrets.token_urlsafe(32)
-    device_id = db.redeem_pair_code(_hash(code), name, _hash(token)) if len(code) == CODE_LENGTH else None
+    device_id = db.redeem_pair_code(_hash(code), name, _hash(token), his(caller), not reached()) if len(code) == CODE_LENGTH else None
     if device_id is None:
         _failures.setdefault(client, []).append(time.time())
         if sum(len(v) for v in _failures.values()) >= GLOBAL_FAILURES:
@@ -212,7 +218,7 @@ def admit(name):
     _admitted.append(now)
     name = " ".join(str(name or "").split())[:60] or "browser"
     token = secrets.token_urlsafe(32)
-    device_id = db.create_device(name, _hash(token))
+    device_id = db.create_device(name, _hash(token), not reached())
     logger.info("tailnet door admitted device %s (%s)", device_id, name)
     return token, device_id, name
 

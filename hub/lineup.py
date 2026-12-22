@@ -178,11 +178,12 @@ def _open(client_id):
 
 
 def change(client_id, text=None, held=None, attachments=None, before=False, caller=None):
-    """New words, a hold while he edits it, or another place: before the line named, or last for None. A line the
-    hub's own token gave new words or files is that token's from then on, not the device's that queued it."""
+    """New words, a hold while he edits it, or another place: before the line named, or last for None. A line that
+    got new words or files from the hub's own token, or from a device he has not approved, is that one's from then on, not the
+    device's that queued it."""
     line = _open(client_id)
     state, position, body, device = line["state"], line["position"], line["body"], line["device"]
-    if (caller or {}).get("master") and (text is not None or attachments is not None):
+    if caller is not None and not devices.his(caller) and (text is not None or attachments is not None):
         device = caller_id(caller)
     if attachments is not None:
         body = {**body, "attachments": [str(file_id) for file_id in attachments]}

@@ -81,12 +81,12 @@ export class Hub {
     return this.request("GET", "/v1/health", undefined, { auth: false });
   }
 
+  /** With the token this device already has, so his own phone that pairs again stays his. */
   async pair(code: string, name: string): Promise<Paired> {
     const out = await this.request<{ token: string; device?: { id: number; name: string }; hub?: string }>(
       "POST",
       "/v1/pair",
       { code, name },
-      { auth: false },
     );
     if (!out.token) throw new HubError(500, "the hub sent no token");
     return { token: out.token, deviceId: out.device?.id ?? 0, device: out.device?.name ?? name, hub: out.hub ?? "" };

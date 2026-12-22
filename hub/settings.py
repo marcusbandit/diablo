@@ -204,8 +204,8 @@ def machine_only(key):
 
 
 def held(key):
-    """Whether a setting says who he is and is set, so only he may change it: his yes in Telegram counts by his chat."""
-    return str(key or "") in parts.guarded() and bool(get(key))
+    """Whether a setting says who he is, so only he may write it: his yes in Telegram counts by his chat."""
+    return str(key or "") in parts.guarded()
 
 
 def set_setting(key, value):

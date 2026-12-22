@@ -672,7 +672,8 @@ async def newly_paired(paired, request):
     publish({"kind": "devices"})
     try:
         own = {"127.0.0.1", "::1", (request.scope.get("server") or ("",))[0]}
-        asked = await asyncio.to_thread(deviceask.ask, device_id, request.client.host if request.client else "", own)
+        came = deviceask.came_from(request.client.host if request.client else "", own, "x-forwarded-for" in request.headers)
+        asked = await asyncio.to_thread(deviceask.ask, device_id, came)
         if asked is not None:
             await deviceask.show(asked)
     except Exception:
@@ -682,11 +683,12 @@ async def newly_paired(paired, request):
 
 
 @app.post("/v1/pair")
-async def pair(body: PairIn, request: Request):
+async def pair(body: PairIn, request: Request, x_diablo_token: Optional[str] = Header(default=None)):
+    """A device with a code. His own device that pairs again shows the token it has, and stays his."""
     client = request.client.host if request.client else ""
     if devices.locked(client):
         raise HTTPException(status_code=429, detail="too many wrong codes; ask Diablo for a new one in ten minutes")
-    paired = await asyncio.to_thread(devices.redeem, body.code, body.name, client)
+    paired = await asyncio.to_thread(devices.redeem, body.code, body.name, client, devices.authorized(x_diablo_token))
     if paired is None:
         raise HTTPException(status_code=403, detail="that code is wrong, used or expired")
     return await newly_paired(paired, request)

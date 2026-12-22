@@ -1332,9 +1332,9 @@ def pair_code(code_hash):
     return dict(row) if row else None
 
 
-def redeem_pair_code(code_hash, name, token_hash):
+def redeem_pair_code(code_hash, name, token_hash, his=False, first=True):
     """Marks a live code used and creates its device in one step; None when the code is not live. The device waits for
-    his approval unless he made the code, or no device was ever his."""
+    his approval unless he made the code, it is his by itself (his), or no device was ever his and first lets that count."""
     now = time.time()
     with _lock:
         cur = _conn.execute(
@@ -1344,28 +1344,34 @@ def redeem_pair_code(code_hash, name, token_hash):
         if cur.rowcount != 1:
             _conn.rollback()
             return None
-        minted_by, his = _conn.execute("SELECT minted_by, his FROM pair_codes WHERE code_hash = ?", (code_hash,)).fetchone()
-        device = _add_device(name, token_hash, now, his, minted_by)
+        minted_by, made = _conn.execute("SELECT minted_by, his FROM pair_codes WHERE code_hash = ?", (code_hash,)).fetchone()
+        device = _add_device(name, token_hash, now, his or made, first, minted_by)
         _conn.execute("UPDATE pair_codes SET device_id = ? WHERE code_hash = ?", (device, code_hash))
         _conn.commit()
     return device
 
 
-def _add_device(name, token_hash, now, his, parent=None):
-    first = _conn.execute("SELECT 1 FROM devices WHERE waits IS NULL LIMIT 1").fetchone() is None
+def _add_device(name, token_hash, now, his, first, parent=None):
+    first = first and _conn.execute("SELECT 1 FROM devices WHERE waits IS NULL LIMIT 1").fetchone() is None
     return _conn.execute(
         "INSERT INTO devices (name, token_hash, created, last_seen, parent, waits) VALUES (?, ?, ?, ?, ?, ?)",
         (name, token_hash, now, now, parent, None if his or first else now),
     ).lastrowid
 
 
-def create_device(name, token_hash):
+def create_device(name, token_hash, first=True):
     """Creates a device with no code, for a browser the tailnet door let in. It waits for his approval like one paired
     with the hub's own token."""
     with _lock:
-        device = _add_device(name, token_hash, time.time(), False)
+        device = _add_device(name, token_hash, time.time(), False, first)
         _conn.commit()
     return device
+
+
+def any_device_his():
+    """Whether a device counts as his now."""
+    with _lock:
+        return _conn.execute("SELECT 1 FROM devices WHERE waits IS NULL AND revoked IS NULL LIMIT 1").fetchone() is not None
 
 
 def approve_device(device_id):

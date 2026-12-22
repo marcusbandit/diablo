@@ -16,7 +16,7 @@ from ... import agent, brains, cues, db, deviceask, devices, events, files, part
 from ... import answering as answerjudge
 from ... import origin as origins
 from ... import parts as hub_parts
-from . import copies
+from . import claim, copies
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -76,8 +76,7 @@ def allowed(update):
     chat_id = str(chat.id if chat else update.effective_message.chat_id)
     known = owner()
     if not known:
-        settings.set_setting("telegram_owner", chat_id)
-        return True
+        return claim.made(chat_id, getattr(update, "effective_user", None))
     if chat_id != known:
         logger.warning("ignored telegram message from chat %s", chat_id)
         return False

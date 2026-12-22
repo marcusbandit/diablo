@@ -197,7 +197,7 @@ TEXT = {
     "talk.bot_not_saved": "hub did not accept the bot token",
     "talk.restarting": "Restarting the hub to bring the bot online.",
     "talk.restart_later": "The bot will start the next time the hub restarts.",
-    "talk.claim": "Send your new bot any message in Telegram. The first chat that messages it becomes the owner chat.",
+    "talk.claim": "Send your new bot any message in Telegram. The first chat that messages it becomes the owner chat, once you tap It is me in Diablo.",
 
     "voice.title": "Voice at your desk",
     "voice.payoff": (
