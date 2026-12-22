@@ -1,4 +1,4 @@
-"""One structured answer from the claude CLI, for the hub's own small jobs: sorting mail, reading a meal."""
+"""One answer from the claude CLI, for the hub's own jobs: sorting mail, reading a meal, and what a standing order of his asks for."""
 
 import json
 import os
@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import claudeauth, models
+from . import claudeauth, models, usage
 
 
 def claude_bin():
@@ -22,6 +22,37 @@ class SignInNeeded(RuntimeError):
 
 def ask(system, prompt, schema, model, effort, timeout=180):
     """One structured answer from the logged-in claude CLI. No tools, no MCP, no session kept."""
+    data = _run(["--system-prompt", system, "--json-schema", json.dumps(schema)], prompt, model, effort, timeout)
+    if data.get("is_error") or not isinstance(data.get("structured_output"), dict):
+        raise failed(data)
+    claudeauth.fixed()
+    return data["structured_output"]
+
+
+def work(system, prompt, model, effort, servers, timeout=900):
+    """What the logged-in claude CLI says once it did a piece of work with the tools of these MCP servers, by name. It
+    has no other tool: no shell, no file, no web page, none of his connectors. No session is kept."""
+    with tempfile.TemporaryDirectory(prefix="diablo-work-") as folder:
+        config = Path(folder) / "mcp.json"
+        config.write_text(json.dumps({"mcpServers": servers}))
+        data = _run(["--system-prompt", system, "--mcp-config", str(config), "--permission-mode", "dontAsk",
+                     "--allowedTools", ",".join(f"mcp__{name}" for name in servers)], prompt, model, effort, timeout)
+    usage.record_claude({}, data)
+    if data.get("is_error") or str(data.get("subtype") or "").startswith("error"):
+        raise failed(data)
+    claudeauth.fixed()
+    return str(data.get("result") or "").strip()
+
+
+def failed(data):
+    said = str(data.get("result") or data.get("subtype"))
+    if claudeauth.is_auth_error(said):
+        claudeauth.broken(said)
+        return SignInNeeded(said[:300])
+    return RuntimeError(f"claude failed: {said[:300]}")
+
+
+def _run(arguments, prompt, model, effort, timeout):
     argv = [
         claude_bin(), "-p",
         "--model", models.current(model),
@@ -30,9 +61,8 @@ def ask(system, prompt, schema, model, effort, timeout=180):
         "--strict-mcp-config",
         "--no-session-persistence",
         "--setting-sources", "",
-        "--system-prompt", system,
         "--output-format", "json",
-        "--json-schema", json.dumps(schema),
+        *arguments,
     ]
     env = claudeauth.env()
     env.pop("CLAUDECODE", None)
@@ -40,14 +70,6 @@ def ask(system, prompt, schema, model, effort, timeout=180):
     with tempfile.TemporaryDirectory(prefix="diablo-think-") as cwd:
         done = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
     try:
-        data = json.loads(done.stdout)
+        return json.loads(done.stdout)
     except ValueError:
         raise RuntimeError(f"claude gave no json: {(done.stderr or done.stdout).strip()[-300:]}")
-    if data.get("is_error") or not isinstance(data.get("structured_output"), dict):
-        said = str(data.get('result') or data.get('subtype'))
-        if claudeauth.is_auth_error(said):
-            claudeauth.broken(said)
-            raise SignInNeeded(said[:300])
-        raise RuntimeError(f"claude failed: {said[:300]}")
-    claudeauth.fixed()
-    return data["structured_output"]

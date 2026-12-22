@@ -3,6 +3,7 @@ export * from "./camera";
 export * from "./practice";
 export * from "./artifacts";
 export * from "./connections";
+export * from "./orders";
 export * from "./schedules";
 export * from "./settings";
 export * from "./skills";

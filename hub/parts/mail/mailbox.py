@@ -34,7 +34,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import NamedTuple
 
-from ... import events, loops, mailcode, models, owner, parts, settings, standing, think
+from ... import events, happened, loops, mailcode, models, owner, parts, settings, standing, think
 from . import mailack, mailnews, mailstore
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
 from .mailwords import SPAM, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
@@ -146,6 +146,7 @@ FIELDS = {"from": "From", "to": "To", "task": "Task", "subject": "Subject"}
 OPEN = ("pending", "held")
 PAGE_SIZE = 50
 MAX_PAGES = 6
+ARRIVAL_CHARS = 4000
 MAX_ATTEMPTS = 3
 
 _tasks = {}
@@ -915,6 +916,8 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
             await hook(row, headers, body, verified(headers, sender), box == SPAM)
         except Exception:
             log.exception("mail: a part could not read mail #%s", mail_id)
+    if box != SPAM and level != "agent" and not coded and row["category"] != "codes" and sender not in own_senders():
+        await happened.tell(arrival(row, headers, body, verified(headers, sender), box))
     link = gmail_link(account_email, message_id)
     due = due_at(verdict.get("due"))
     if acts_here:
@@ -926,6 +929,22 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
         if level != "agent":
             plan_nudge(row, folder, due)
     await mailnews.arrived(row, headers, body, box, acts_here, link, account_email, coded=coded)
+
+
+def own_senders():
+    return {address.lower() for address in accounts().values()}
+
+
+def arrival(row, headers, body, proven, box):
+    """A mail as something that happened (hub/happened.py). A code to sign in with, his own mail and Spam never are."""
+    before = re.findall(r"<[^<>\s]+>", f"{headers.get('references', '')} {headers.get('in-reply-to', '')}")
+    mail_id = f"{row['account']}/{box}/{raw_uid(row['uid'])}"
+    return happened.Event(
+        "mail", key=row["message_id"] or mail_id, title=f"Mail from {row['sender_name'] or row['sender']}: {row['subject'] or 'no subject'}",
+        text=f"{row['summary']}\n\nMail id: {mail_id}\n\n{body[:ARRIVAL_CHARS]}",
+        fields={"from": row["sender"], "name": row["sender_name"], "subject": row["subject"], "category": row["category"],
+                "important": "yes" if row["important"] else "no", "account": row["account"]},
+        about=before[0] if before else row["message_id"], proven=proven, at=row["received"])
 
 
 def repeat_of_recent(row, headers, machine, hours=6):

@@ -57,6 +57,7 @@ os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).parent))
 
+import fakeorders  # noqa: E402
 import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
@@ -581,9 +582,12 @@ def seed():
 async def seeded():
     fakeconnections.ready()
     fakeskills.ready()
+    if not args.core:
+        fakeorders.ready()
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
         await asyncio.to_thread(fakeschedules.seed)
+        await asyncio.to_thread(fakeorders.seed)
         await asyncio.to_thread(fakeskills.seed)
         await asyncio.to_thread(fakeconnections.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)

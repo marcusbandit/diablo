@@ -83,6 +83,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
+| orders | Standing orders | the reminders part | work he starts by himself when something happens: the tools order_add and order_change (docs/orders.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -206,6 +207,8 @@ reference, `".file:name"` in the same folder:
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `happened`, `async (event)`, and `waited for`, `(kind)`: something a part tells of happened, and whether work he asked for
     waits on that kind (hub/happened.py, `triggers` below).
+  - `run <kind>`, `()`: an object that does the runs of a kind the part brings to the history of scheduled work, with `turn(row,
+    resumed)` and `ping(row, text)`, both async (hub/parts/reminders/schedules.py, line_up).
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `charter end`, `()`: a line at the end of the charter that is read anew for each one.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:

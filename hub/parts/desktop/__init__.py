@@ -1,4 +1,4 @@
-from ...part import NUMBER, TIMES, Loop, Pack, Part, Reply, Row, role
+from ...part import NUMBER, TIMES, Field, Loop, Pack, Part, Reply, Row, Trigger, role
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -69,5 +69,13 @@ PART = Part(
     ),
     keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears", "screen",
           "route.desktop_threshold", "route.desktop_light_threshold"),
+    triggers=(
+        Trigger("github.build", "A build fails", "The newest run of a workflow on the default branch of one of his repositories failed.",
+                fields=(Field("repo", "Repository"), Field("workflow", "Workflow")), own=True, order=30),
+        Trigger("github.review", "A review is requested", "A person asks for his review of a pull request.",
+                fields=(Field("from", "From"), Field("repo", "Repository"), Field("title", "Title")), who="from", order=31),
+        Trigger("github.issue", "An issue is opened", "Someone else opened an issue on one of his repositories. The text holds how it begins.",
+                fields=(Field("from", "From"), Field("repo", "Repository"), Field("title", "Title")), who="from", order=32),
+    ),
     replies=(Reply(".said:interviewed", 20), Reply(".said:put_off", 40), Reply(".said:offered", 60)),
 )
