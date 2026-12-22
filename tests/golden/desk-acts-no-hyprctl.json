@@ -1,0 +1,593 @@
+{
+ "close here": {
+  "gave": [
+   false,
+   "I could not find the editor: that window is not open"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10"
+  ],
+  "kept": []
+ },
+ "close elsewhere": {
+  "gave": [
+   false,
+   "I could not find the terminal: that window is not open"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10"
+  ],
+  "kept": []
+ },
+ "close a bad address": {
+  "gave": [
+   false,
+   "I did not get a window to act on"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ },
+ "focus": {
+  "gave": [
+   false,
+   "I could not focus Firefox: that window is not open"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10"
+  ],
+  "kept": []
+ },
+ "focus a gone window": {
+  "gave": [
+   false,
+   "I could not focus Ghost: that window is not open"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10"
+  ],
+  "kept": []
+ },
+ "stage": {
+  "gave": [
+   false,
+   "I could not stage the editor: that window is not open"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10"
+  ],
+  "kept": []
+ },
+ "open a thread": {
+  "gave": [
+   true,
+   "opened Fix the door"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "start xdg-open t3code://threads/here/abc env=own detached"
+  ],
+  "kept": [
+   {
+    "action": "open_thread",
+    "did": "opened Fix the door",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "open_thread",
+     "link": "t3code://threads/here/abc",
+     "name": "Fix the door"
+    }
+   }
+  ]
+ },
+ "open a bad link": {
+  "gave": [
+   false,
+   "I did not get a thread to open"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ },
+ "workspace": {
+  "gave": [
+   false,
+   "I am not on workspace 3"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "15 times:",
+   "  run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=4",
+   "  sleep 0.1",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": [
+   {
+    "action": "workspace",
+    "did": "tried: workspace",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "workspace",
+     "workspace": 3
+    }
+   }
+  ]
+ },
+ "workspace out of range": {
+  "gave": [
+   false,
+   "workspaces run from 1 to 10"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ },
+ "move to workspace": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key -d 12 125:1 42:1 6:1 6:0 42:0 125:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "move_to_workspace",
+    "did": "move_to_workspace",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "move_to_workspace",
+     "workspace": 5
+    }
+   }
+  ]
+ },
+ "fullscreen the window": {
+  "gave": [
+   false,
+   "window fullscreen did not change"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run hyprctl -j activewindow timeout=3",
+   "run playerctl -a metadata --format '{{playerInstance}}|{{status}}|{{artist}}|{{title}}|{{xesam:url}}' timeout=3",
+   "run ydotool key -d 12 125:1 30:1 30:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "15 times:",
+   "  run hyprctl -j activewindow env=own timeout=5",
+   "  sleep 0.04",
+   "run hyprctl -j activewindow env=own timeout=5"
+  ],
+  "kept": []
+ },
+ "seek": {
+  "gave": [
+   false,
+   "no video shortcut for seek_forward"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=own timeout=5"
+  ],
+  "kept": []
+ },
+ "play": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "2 times:",
+   "  run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "play",
+    "did": "play",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "play"
+    }
+   }
+  ]
+ },
+ "pause": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "pause",
+    "did": "pause",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "pause"
+    }
+   }
+  ]
+ },
+ "play the named player": {
+  "gave": [
+   false,
+   "firefox is not playing"
+  ],
+  "ran": [
+   "2 times:",
+   "  run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "15 times:",
+   "  run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "  sleep 0.1",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "play",
+    "did": "tried: play",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "play",
+     "player": "firefox.instance_1_7"
+    }
+   }
+  ]
+ },
+ "pause the named player": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "2 times:",
+   "  run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 164:1 164:0 env=YDOTOOL_SOCKET timeout=15",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "pause",
+    "did": "pause",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "pause",
+     "player": "spotify"
+    }
+   }
+  ]
+ },
+ "next": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 163:1 163:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "next",
+    "did": "next",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "next"
+    }
+   }
+  ]
+ },
+ "previous": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 165:1 165:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "previous",
+    "did": "previous",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "previous",
+     "player": "spotify"
+    }
+   }
+  ]
+ },
+ "volume up": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 115:1 115:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "volume_up",
+    "did": "volume_up",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "volume_up"
+    }
+   }
+  ]
+ },
+ "volume down": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 114:1 114:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "volume_down",
+    "did": "volume_down",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "volume_down"
+    }
+   }
+  ]
+ },
+ "volume to 35": {
+  "gave": [
+   true,
+   "set the sound to 35 percent"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "3 times:",
+   "  run ydotool key -d 12 114:1 114:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "volume_set",
+    "did": "set the sound to 35 percent",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "volume_set",
+     "level": 35
+    }
+   }
+  ]
+ },
+ "mute": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 113:1 113:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "mute",
+    "did": "mute",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "mute"
+    }
+   }
+  ]
+ },
+ "unmute": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "2 times:",
+   "  run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2"
+  ],
+  "kept": [
+   {
+    "action": "unmute",
+    "did": "unmute",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "unmute"
+    }
+   }
+  ]
+ },
+ "reopen": {
+  "gave": [
+   false,
+   "I have not closed anything yet"
+  ],
+  "ran": [],
+  "kept": []
+ },
+ "undo with nothing done": {
+  "gave": [
+   true,
+   "undid it in the app"
+  ],
+  "ran": [
+   "run ydotool key -d 12 29:1 44:1 44:0 29:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": []
+ },
+ "again with nothing done": {
+  "gave": [
+   false,
+   "there is nothing recent to do again"
+  ],
+  "ran": [],
+  "kept": []
+ },
+ "copy": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key -d 12 29:1 46:1 46:0 29:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "copy",
+    "did": "copy",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "copy"
+    }
+   }
+  ]
+ },
+ "scroll": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool mousemove --wheel -x 0 -y -5 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "scroll_down",
+    "did": "scroll_down",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "scroll_down"
+    }
+   }
+  ]
+ },
+ "double click": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool click 0xC0 0xC0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "double_click",
+    "did": "double_click",
+    "before": {
+     "address": "",
+     "workspace": null
+    },
+    "act": {
+     "action": "double_click"
+    }
+   }
+  ]
+ },
+ "unknown": {
+  "gave": [
+   false,
+   "I don't know how to dance here"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ }
+}
