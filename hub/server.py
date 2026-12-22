@@ -303,11 +303,6 @@ class NotifyIn(BaseModel):
     passed: bool = False
 
 
-class ScheduledIn(BaseModel):
-    text: str
-    client_id: str
-
-
 class FactIn(BaseModel):
     text: str
     tags: list[str] = []
@@ -1272,7 +1267,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
-        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
+        # An answer given again is newer than the lines after its question, and goes only with its question.
+        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
+                     if m["id"] < user_id and not (isinstance((m["meta"] or {}).get("question"), int) and m["meta"]["question"] < edited["id"])]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
     shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
@@ -1378,6 +1375,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["act"] = turn.act
     if turn.error == "stopped":
         meta["stopped"] = True
+    elif turn.error and not turn.text.strip():
+        meta["failed"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
     if turn.threads:
@@ -1691,8 +1690,8 @@ async def interview_turn(text, body, source, section, found=None):
         out["say"] = found["say"]
     if found["done"]:
         task = asyncio.create_task(interview.finish(item["id"]))
-        _scheduled.add(task)
-        task.add_done_callback(_scheduled.discard)
+        _pushes.add(task)
+        task.add_done_callback(_pushes.discard)
     return out
 
 
@@ -2159,14 +2158,29 @@ def in_section(message, section_id):
 
 
 def joined_lines(reply, section_id):
-    """What he said while a reply was being worked on that the reply answers too (hub/followup.py)."""
+    """What he said while a reply was being worked on that the reply answers too (hub/followup.py). A reply
+    that is an answer again covers what the first one did."""
+    ids = {reply["id"]}
+    while isinstance((reply["meta"] or {}).get("regenerates"), int) and reply["meta"]["regenerates"] not in ids:
+        earlier = db.get_message(reply["meta"]["regenerates"])
+        if earlier is None:
+            break
+        reply = earlier
+        ids.add(reply["id"])
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
-    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") == reply["id"]]
+    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") in ids]
 
 
 def asked_before(reply, section_id):
-    """The question a reply answered: his newest message in the section before it, or the one before the
-    lines that joined it."""
+    """The question a reply answered: the line it was sent for, else his newest message in the section
+    before it, or the one before the lines that joined it."""
+    meta = reply["meta"] or {}
+    sent_for = db.get_message(meta["question"]) if isinstance(meta.get("question"), int) else None
+    if sent_for is None and meta.get("client_id") is not None:
+        # A line he sent while this one was worked on is newer, and is not the question.
+        sent_for = db.by_client_id(meta["client_id"], section_id)[0]
+    if sent_for is not None and sent_for["role"] == "user" and in_section(sent_for, section_id):
+        return sent_for
     joined = {m["id"] for m in joined_lines(reply, section_id)}
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
     return next((m for m in reversed(rows) if m["role"] == "user" and m["id"] not in joined), None)
@@ -3159,52 +3173,6 @@ async def _notify(body, text, kind):
 _pushes = set()
 
 
-_scheduled = set()
-_scheduled_ids = set()
-
-
-@app.post("/v1/scheduled")
-async def scheduled(body: ScheduledIn, _: None = Depends(require_token)):
-    """A task the owner scheduled with the reminder service comes due. Runs it as a brain turn in the background,
-    once per client_id, and tells the owner the outcome in the app (hub/deliver.py)."""
-    text = body.text.strip()
-    if not text or not body.client_id.strip():
-        raise HTTPException(status_code=400, detail="text and client_id are needed")
-    earlier, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
-    if answered is not None or body.client_id in _scheduled_ids:
-        return {"ok": True, "queued": False}
-    if earlier is not None:
-        logger.warning("scheduled task %s was cut off by a restart; running it again", body.client_id)
-        db.delete_message(earlier["id"])
-    _scheduled_ids.add(body.client_id)
-    said_id = db.add_message("schedule", "user", text, {"section": sections.MAIN_ID, "client_id": body.client_id})
-    task = asyncio.create_task(_run_scheduled(text, body.client_id, said_id))
-    _scheduled.add(task)
-    task.add_done_callback(_scheduled.discard)
-    return {"ok": True, "queued": True}
-
-
-async def _run_scheduled(text, client_id, said_id=None):
-    filed, objects = [], []
-    try:
-        turn = await brains.ask(brains.MAIN, text, origin="scheduled task", message_id=said_id)
-        objects = turn.objects if isinstance(turn.objects, list) else []
-        reply = turn.text.strip() or (f"That failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
-        did, filed = turn.did, [x for x in (turn.threads if isinstance(turn.threads, list) else []) if isinstance(x, str)]
-    except Exception as error:
-        logger.exception("scheduled task %s failed", client_id)
-        reply, did = f"A scheduled task failed: {str(error)[:300]}", ""
-    asked = [o for o in (objects or []) if questions.asks(o)]
-    try:
-        await delivery.deliver(reply, "scheduled", objects=asked or None, client_id=client_id, source="schedule",
-                               meta={"did": did, "pushed": False, **({"threads": filed} if filed else {})},
-                               telegram_text=f"Scheduled task done. {reply}")
-    except Exception:
-        logger.exception("could not tell the owner about scheduled task %s", client_id)
-    finally:
-        _scheduled_ids.discard(client_id)
-
-
 @app.get("/v1/facts")
 def list_facts(q: Optional[str] = None, limit: int = 20, scope: str = "kept", caller: dict = Depends(require_token)):
     if scope not in ("kept", "let_go", "all"):
@@ -4106,6 +4074,7 @@ async def on_startup():
         asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
+    delivery.phone = phone_send
     for run in parts.loops(standby.is_standby(), on):
         asyncio.create_task(run())
     if standby.is_standby():

@@ -46,6 +46,11 @@ clears the primary's Claude session ids, which do not exist on the standby, and 
 conversation a one time handover note with its last few messages, so the fresh session knows
 where it was.
 
+Scheduled work (docs/api.md) is mirrored with its history, and none of it runs here: the reminder service posts to the
+primary only, and the loop that tries a run again never starts on a standby. Each run also carries the box that began
+it, so a copy of the database never takes one up. An occurrence that comes due while the primary is down waits in the
+reminder service and is made once when the primary is back.
+
 The watermark lives in `standby.json` beside the database, so a restart mid outage keeps the
 queue.
 
