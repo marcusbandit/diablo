@@ -37,3 +37,16 @@ export function ArtifactBlock({ block }: BlockProps) {
     </a>
   );
 }
+
+/** Over a line of his that he wrote beside an artifact (docs/api.md, meta.about): which one, and the part he marked. */
+export function AboutArtifact({ about }: { about: unknown }) {
+  if (!about || typeof about !== "object") return null;
+  const { id, title, selection } = about as Record<string, unknown>;
+  if (typeof id !== "string") return null;
+  return (
+    <button type="button" className="artabout" onClick={() => openArtifact(id)}>
+      <span>{`${W.about} ${str(title)}`}</span>
+      {typeof selection === "string" ? <q>{selection}</q> : null}
+    </button>
+  );
+}

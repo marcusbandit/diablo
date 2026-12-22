@@ -80,6 +80,10 @@ An artifact a turn made, changed or showed goes with its reply as an `artifact` 
 `title`, `version` and `facts` are the fields the older build card has, so an app that knows nothing about artifacts still
 draws a card.
 
+A line he writes in the viewer goes to the chat with `artifact` on it (docs/api.md, Chat). The brain gets the artifact's id,
+version and content, the part he marked and the error the page threw. All of that is quoted to it as data, because a page can
+say what it likes in an error.
+
 On a turn from the locked desk only `artifact_create` runs. In streamer mode the reading tools are refused at the desk.
 
 The part is the `artifacts` component; `components.artifacts` off takes its tools away and keeps everything stored.

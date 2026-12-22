@@ -5,11 +5,14 @@ import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
 import { copyText } from "../../lib/clipboard";
 import { clock, day, fullDate, sameDay } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
+import { newClientId } from "../../lib/messages";
 import { routeHash } from "../../lib/route";
 import type { FrameNews } from "../../lib/sandbox";
 import { useToast } from "../../lib/toast";
 import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
+import { Markdown } from "../../ui/Markdown";
+import { Ask, type Asked } from "./Ask";
 import { Body, drawable } from "./Body";
 import { fileOf } from "./content";
 
@@ -172,6 +175,7 @@ export function Viewer({
   id,
   version,
   ask,
+  section,
   alone = false,
   full = false,
   onFull,
@@ -181,6 +185,8 @@ export function Viewer({
   version: number | null;
   /** Changes when he opens the same one again. */
   ask?: unknown;
+  /** The conversation his words about it go to. */
+  section: string;
   alone?: boolean;
   full?: boolean;
   onFull?: () => void;
@@ -194,11 +200,15 @@ export function Viewer({
   const [link, setLink] = useState("");
   const [trouble, setTrouble] = useState<{ text: string; line: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [marked, setMarked] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState("");
   const shown = found?.shown;
 
   useEffect(() => {
     setLink("");
     setTrouble(null);
+    setMarked("");
   }, [shown]);
   useEffect(() => {
     if (alone && found) document.title = found.title;
@@ -207,6 +217,7 @@ export function Viewer({
   // The first error is the one that broke the page; what follows is mostly its echo.
   const onNews = useCallback((news: FrameNews) => {
     if (news.kind === "link") setLink(news.url);
+    else if (news.kind === "mark") setMarked(news.text);
     else setTrouble((had) => had ?? news);
   }, []);
 
@@ -237,7 +248,31 @@ export function Viewer({
       </div>
     );
 
+  const send = async (text: string, about: Asked = {}): Promise<boolean> => {
+    setAsking(true);
+    setAnswer("");
+    try {
+      const out = await hub.chat(section, text, newClientId(), "web", { artifact: { id, version: found.shown, ...about } });
+      setMarked("");
+      if (alone) setAnswer(out.reply);
+      return true;
+    } catch {
+      toast(W.send_failed, "fail");
+      return false;
+    } finally {
+      setAsking(false);
+    }
+  };
+
   const old = found.shown !== found.version;
+  // What he marks in a document, a table or the source. A page in a frame tells its own (lib/sandbox.ts).
+  const markHere = (e: { currentTarget: HTMLElement }) => {
+    const box = e.currentTarget;
+    setTimeout(() => {
+      const now = window.getSelection();
+      if (now && box.contains(now.anchorNode)) setMarked(now.toString().trim().slice(0, 2000));
+    }, 0);
+  };
   const copy = async () => {
     if (!(await copyText(found.content))) return toast(W.copy_failed, "fail");
     setCopied(true);
@@ -337,12 +372,33 @@ export function Viewer({
           <span className="arterror">
             {trouble.line ? fill(W.error_line, { n: trouble.line }) : W.error} <b>{trouble.text}</b>
           </span>
+          <button
+            type="button"
+            className="button small"
+            disabled={asking}
+            onClick={() => {
+              const { text, line } = trouble;
+              setTrouble(null);
+              send(W.fix_request, { error: text, ...(line ? { line } : {}) }).then((sent) => !sent && setTrouble(trouble));
+            }}
+          >
+            {W.fix}
+          </button>
           <Tool icon="close" label={W.dismiss} onClick={() => setTrouble(null)} />
         </div>
       ) : null}
-      <div className="artbody">
+      <div className="artbody" onPointerUp={markHere} onKeyUp={markHere}>
         <Body found={found} source={source} onNews={onNews} />
       </div>
+      {answer ? (
+        <div className="artstrip">
+          <div className="artanswer">
+            <Markdown source={answer} />
+          </div>
+          <Tool icon="close" label={W.dismiss} onClick={() => setAnswer("")} />
+        </div>
+      ) : null}
+      {old || found.deleted ? null : <Ask asking={asking} marked={marked} onForget={() => setMarked("")} onSend={(text) => send(text, marked ? { selection: marked } : {})} />}
     </div>
   );
 }

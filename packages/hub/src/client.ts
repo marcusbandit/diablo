@@ -1,5 +1,5 @@
 import { sseParser } from "./sse";
-import type { Artifact, ArtifactHead, ArtifactListed } from "./artifacts";
+import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type {
   Block,
   BrainInfo,
@@ -183,7 +183,7 @@ export class Hub {
     text: string,
     clientId: string,
     source: string,
-    extra: { edits?: number; regenerates?: number; attachments?: string[] } = {},
+    extra: { edits?: number; regenerates?: number; attachments?: string[]; artifact?: ArtifactAbout } = {},
   ): Promise<ChatReply> {
     const out = await this.request<{
       reply?: string;

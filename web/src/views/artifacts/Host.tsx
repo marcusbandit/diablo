@@ -23,7 +23,7 @@ function writeWidth(width: number): void {
 }
 
 /** The room he is in, and beside it the artifact that is open. Going to another room closes it. */
-export function BesideChat({ place, children }: { place: string; children: ReactNode }) {
+export function BesideChat({ place, section, children }: { place: string; section: string; children: ReactNode }) {
   const open = useOpenArtifact();
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(readWidth);
@@ -86,7 +86,7 @@ export function BesideChat({ place, children }: { place: string; children: React
             onKeyDown={onKey}
           />
           <aside className={`artpane ${full ? "full" : ""}`} aria-label={W.viewer} ref={pane} tabIndex={-1}>
-            <Viewer key={open.id} id={open.id} version={open.version} ask={open} full={full} onFull={() => setFull((f) => !f)} onClose={closeArtifact} />
+            <Viewer key={open.id} id={open.id} version={open.version} ask={open} section={section} full={full} onFull={() => setFull((f) => !f)} onClose={closeArtifact} />
           </aside>
         </>
       ) : null}
@@ -95,10 +95,10 @@ export function BesideChat({ place, children }: { place: string; children: React
 }
 
 /** An artifact in a window of its own. */
-export function ArtifactAlone({ id, onLeave }: { id: string; onLeave: () => void }) {
+export function ArtifactAlone({ id, section, onLeave }: { id: string; section: string; onLeave: () => void }) {
   return (
     <main className="artalone">
-      <Viewer id={id} version={null} alone onClose={() => (window.opener ? window.close() : onLeave())} />
+      <Viewer id={id} version={null} section={section} alone onClose={() => (window.opener ? window.close() : onLeave())} />
     </main>
   );
 }

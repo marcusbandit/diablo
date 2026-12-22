@@ -105,7 +105,7 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
     if text.startswith("[answer to question"):
         reply = "Good, then I book the **morning** train and tell Alex Example."
         return brains.Turn(text=reply, backend="fake", steps=[])
-    made = fakeartifacts.answer(text)
+    made = fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
     if made:
         return brains.Turn(text=made[0], backend="fake", steps=steps, objects=made[1])
     reply = (

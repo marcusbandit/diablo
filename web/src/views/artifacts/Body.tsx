@@ -11,6 +11,7 @@ import { csvRows, numberColumns, readChart, sortRows } from "./content";
 const ROWS = 300;
 /** A page can call out without end. Past this many times nobody is reading. */
 const NEWS = 50;
+const MARKS = 1000;
 const DRAWING = "<style>html,body{height:100%}body{display:flex}svg{display:block;margin:auto;max-width:100%;max-height:100%}</style>";
 
 function useThemeName(): string {
@@ -34,11 +35,10 @@ function Frame({ content, title, still, onNews }: { content: string; title: stri
     // The colours of the theme are written into the page, so it starts again with new ones.
   }, [content, still, theme]);
   useEffect(() => {
-    let heard = 0;
+    const left = { mark: MARKS, error: NEWS, link: NEWS };
     const on = (event: MessageEvent) => {
-      const news = heard < NEWS ? readFrame(event, frame.current?.contentWindow) : null;
-      if (!news) return;
-      heard++;
+      const news = readFrame(event, frame.current?.contentWindow);
+      if (!news || left[news.kind]-- <= 0) return;
       onNews(news);
     };
     window.addEventListener("message", on);

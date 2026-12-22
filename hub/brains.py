@@ -2139,7 +2139,7 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, needs=()):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2148,7 +2148,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     [(his line, the reply)] for the answers the ears have not said yet, [] when there are none and None
     from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place.
     continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
-    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it."""
+    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
+    needs: packs the line needs because of where he wrote it, such as beside an open artifact. "Make it blue" there is
+    no light command, so it runs no quick path either."""
     started = time.time()
     earlier = followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
@@ -2156,7 +2158,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if carries_on:
         earlier = went_from
         unsaid = unsaid if unsaid is None else went_unsaid
-    quiet = carries_on or bool(answers) and getattr(answers, "quiet", True)
+    quiet = carries_on or bool(needs) or bool(answers) and getattr(answers, "quiet", True)
     if line is not None and (unsaid or followup.others(line)):
         # The ears say no quick line while another answer is on its way, so none is written: noted as
         # said, it would be missing from the answer.
@@ -2211,6 +2213,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         decision = pick_tier(conv, text, images, origin, answer,
                              recent_light=bool(event and event.get("device")), needs_context=needs_context,
                              machine=machine)
+        if needs and decision is not None and route.rank(decision.tier) < route.rank("standard"):
+            decision.tier = "standard"
+            decision.model, decision.effort = route.model_effort("standard")
         if needs_context:
             notes = [CONTEXT_NOTE] + list(notes or [])
         tour = None if machine else showcase.note(conv, text)
@@ -2305,6 +2310,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if chosen == "claude" and packs.enabled():
         needed = packs.forced(text, nihongo, *await asyncio.to_thread(practice_now),
                               bool(decision is not None and decision.handoff and not tour), machine) + packs.picked(answer)
+        needed = list(dict.fromkeys(needed + [name for name in needs if name in packs.index()]))
         own = personas.brain_key(conv, persona)
         if quiet:
             needed = list(dict.fromkeys(needed + last_needed[own]))

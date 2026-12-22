@@ -1,5 +1,6 @@
 import type { Message } from "@diablo/hub";
 import { Blocks, knownBlocks } from "../../blocks";
+import { AboutArtifact } from "../../blocks/artifact";
 import { clock, fullDate } from "../../lib/format";
 import { blocksOf, stepsOf } from "../../lib/messages";
 import { Markdown } from "../../ui/Markdown";
@@ -22,6 +23,7 @@ export function Entry({ message }: { message: Message }) {
       <div className="msgbody">
         {role === "user" ? (
           <>
+            <AboutArtifact about={message.meta?.about} />
             <div className="you">{message.text}</div>
             <SentFiles meta={message.meta} />
           </>
