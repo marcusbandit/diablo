@@ -4118,6 +4118,7 @@ async def on_startup():
         questions.listeners.append(duereminders.on_question)
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
+    asyncio.create_task(threads.link_all())
     asyncio.create_task(transcripts.run())
     asyncio.create_task(backup.run())
     asyncio.create_task(watch.run(deliver))
