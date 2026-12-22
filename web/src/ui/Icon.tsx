@@ -35,7 +35,6 @@ const PATHS: Record<string, string> = {
   open: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   play: "M7 5l12 7-12 7z",
   pause: "M8 5v14M16 5v14",
-  edit: "M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   retry: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4",
   speaking: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
