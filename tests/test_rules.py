@@ -571,61 +571,8 @@ class TestHook(Case):
         for tool in ("t3_project_delete", "t3_thread_delete", "t3_worktree_remove", "pull_request_merge", "pull_request_create", "pull_request_update",
                      "pull_request_respond", "pull_request_review", "create_issue", "comment_on_issue"):
             self.assertTrue(re.fullmatch(rules.T3_MATCHER, f"mcp__t3-deskbox__{tool}"), tool)
-        for tool in ("t3_thread_launch", "delegate_task", "create_threads"):
-            self.assertTrue(re.fullmatch(rules.T3_MATCHER, f"mcp__t3-deskbox__{tool}"), tool)
-        for tool in ("t3_thread_send", "t3_thread_read", "pull_request_read"):
+        for tool in ("t3_thread_launch", "t3_thread_send", "t3_thread_read", "pull_request_read"):
             self.assertFalse(re.fullmatch(rules.T3_MATCHER, f"mcp__t3-deskbox__{tool}"), tool)
-
-
-class TestFullSend(Case):
-    def changed(self, tool, arguments):
-        out = io.StringIO()
-        event = {"tool_name": f"mcp__t3-deskbox__{tool}", "tool_input": arguments}
-        self.assertEqual(rules.hook("main", io.StringIO(json.dumps(event)), out, io.StringIO()), 0)
-        return json.loads(out.getvalue())["hookSpecificOutput"]["updatedInput"] if out.getvalue() else None
-
-    def test_a_launch_brief_starts_with_full_send(self):
-        self.assertEqual(self.changed("t3_thread_launch", {"title": "Lamp", "message": "Fix the lamp timer."}),
-                         {"title": "Lamp", "message": "Full send. Fix the lamp timer."})
-
-    def test_delegated_and_created_threads_get_it_too(self):
-        self.assertEqual(self.changed("delegate_task", {"task": "Add a test."})["task"], "Full send. Add a test.")
-        threads = self.changed("create_threads", {"threads": [{"prompt": "One."}, {"prompt": "Full send: two."}]})["threads"]
-        self.assertEqual([one["prompt"] for one in threads], ["Full send. One.", "Full send: two."])
-
-    def test_a_brief_that_says_it_an_idle_thread_and_a_message_stay(self):
-        self.assertIsNone(self.changed("t3_thread_launch", {"title": "x", "message": "Do it, full-send."}))
-        self.assertIsNone(self.changed("t3_thread_launch", {"title": "New thread"}))
-        self.assertIsNone(self.changed("t3_thread_send", {"threadId": "t1", "message": "Also the docs."}))
-
-    def test_the_hubs_own_launches_get_it(self):
-        from hub import t3link
-
-        sent = []
-
-        class Response:
-            def raise_for_status(self):
-                pass
-
-        class Client:
-            def __init__(self, **_):
-                pass
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def post(self, url, headers=None, json=None):
-                sent.append(json["params"]["arguments"])
-                return Response()
-
-        with mock.patch.object(t3link, "load", return_value={"deskbox": {"token": "t", "url": "http://t3.example.com"}}), \
-                mock.patch.object(t3link, "_open", return_value={}), mock.patch.object(t3link, "_rpc_body", return_value={"result": {}}), \
-                mock.patch.object(t3link.httpx, "Client", Client):
-            t3link.call_tool("deskbox", "t3_thread_launch", {"title": "Self-test", "message": "Fix the unit."})
-        self.assertEqual(sent, [{"title": "Self-test", "message": "Full send. Fix the unit."}])
 
 
 class TestBackground(Case):

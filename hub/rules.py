@@ -11,11 +11,10 @@ are not bound by any of it.
     private    his private details never go into a repo, an issue or a pull request  hub/private.py
     background a command still running after 30 seconds goes to the background       footprint.environment
                (the CLI does that itself; here only one that starts with sleep is made to count)
-    full send  every brief that starts a T3 thread starts with "Full send."             hub/fullsend.py
 
 A yes comes from the hub's records and covers one action once (hub/approval.py). The first four refuse
 when they cannot decide: a crash, a command that cannot be read or a file that cannot be opened all end
-in a refusal that says so. The last two only ever let the call through.
+in a refusal that says so. The last only ever lets the call through.
 
 A plain command costs one sh that looks for a telling word (hub/rules.sh). Only a match starts Python. A further hook
 for the same layer, such as one for mail, adds its entry in lockguard.hook_settings() too.
@@ -37,7 +36,7 @@ from . import lockguard
 LOG = "rules.jsonl"
 LOG_BYTES = 512 * 1024
 T3_MATCHER = (r"mcp__t3-.*__(\w*(delete|remove|merge)\w*|pull_request_(create|update|respond|review)"
-              r"|write_pull_request_guides|create_issue|comment_on_issue|t3_thread_launch|delegate_task|create_threads)")
+              r"|write_pull_request_guides|create_issue|comment_on_issue)")
 PRIVATE_T3 = re.compile(r"^mcp__t3-.+__(?:pull_request_(?:create|update|respond|review|merge)|write_pull_request_guides|create_issue|comment_on_issue)$")
 RISKY = re.compile(r"\b(?:sudo\w*|doas|pkexec|run0|machinectl|systemd-run|su|root|merge\w*|automerge|worktrees?|gh|commit|push|git (?:am|tag)|t3_\w+|t3 \w+|(?:project|thread|worktree)\.(?:delete|remove))\b|\.t3\b|github\.com|v1/questions|v1/chat")
 CRASHED = ("refused: the check for root, merges, deletes and private details {what}, so this did not run. "
@@ -245,14 +244,12 @@ def hook(conv, stdin=None, stdout=None, stderr=None):
         print(text, file=stderr, flush=True)
         return 2
     try:
-        from . import fullsend
-
-        rule, changed = ("background", background(arguments)) if name == "Bash" else ("full send", fullsend.arguments(name, arguments))
+        changed = background(arguments) if name == "Bash" else None
         if changed:
-            log(rule, "moved" if rule == "background" else "added", name, "sleep" if rule == "background" else "brief", "claude hook", conv)
+            log("background", "moved", name, "sleep", "claude hook", conv)
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": changed}}), file=stdout, flush=True)
     except Exception as error:
-        log("rewrite", "crashed", name, type(error).__name__, "claude hook", conv)
+        log("background", "crashed", name, type(error).__name__, "claude hook", conv)
     return 0
 
 
