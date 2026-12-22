@@ -78,7 +78,7 @@ export function SectionView({
   const { latest: toLatest, find } = useJump(route, chat, scroll);
   const behind = useRef(chat.newer);
   behind.current = chat.newer;
-  const { newFrom, clear } = useReading(stream, { messages: useMemo(() => standing(messages), [messages]), newer: chat.newer, mark, onRead });
+  const { newFrom, clear } = useReading(stream, { messages: useMemo(() => standing(chat.stretch), [chat.stretch]), newer: chat.newer, mark, onRead });
   const finding = useOpenPanel() === "find";
   useEffect(() => () => closePanel("find"), []);
 
