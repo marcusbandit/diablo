@@ -51,6 +51,7 @@ os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 
 from hub import agent, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub.parts.practice import store as practicestore  # noqa: E402
 
 
 
@@ -437,7 +438,7 @@ def seed():
              "his": [[[0.2, 0.9], [0.8, 1.0]], [[0.4, 0.5]], [[0.5, 0.1]], [[0.2, 0.0], [0.8, -0.1]]]}]
     whole = json.loads("""[{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}]""")
     for word, kind, drawn, before in (("京都は明日雨が降ります", "early", whole, 900), ("友達", "fall", fell, 2 * day), ("友達", "fall", fell, day), ("友達", "", flat, 3600), ("大きい", "short", held, 1800)):
-        db.japanese_said_add({"word": word, "line": word, "reading": "", "at": now - before, "right": int(not kind), "problem": kind,
+        practicestore.japanese_said_add({"word": word, "line": word, "reading": "", "at": now - before, "right": int(not kind), "problem": kind,
                               "detail": {"phrases": drawn, "kind": kind}})
     # Claude's plan windows, so Usage shows when they start over.
     settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
