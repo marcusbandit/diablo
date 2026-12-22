@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import restingFace from "../../../assets/faces/resting/1.png";
 import { BlockContext, Blocks, type BlockCtx } from "../blocks";
 import { stopReading } from "../lib/aloud";
+import { loadDraft, saveDraft, type Target } from "../lib/draft";
 import { errorText, useHub } from "../lib/hub";
-import { mergeMessages, newClientId, shown } from "../lib/messages";
+import { filesOf, mergeMessages, newClientId } from "../lib/messages";
 import type { Outgoing } from "../lib/outbox";
-import { readDraft, writeDraft } from "../lib/theme";
 import { useToast } from "../lib/toast";
-import { arrange, type Picks } from "../lib/versions";
+import { arrange, standing, type Picks } from "../lib/versions";
 import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
 import { AskBanner } from "./chat/AskBanner";
@@ -22,7 +22,6 @@ import { useStream } from "./chat/useStream";
 import { WORDS } from "./chat/words";
 import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
-import type { Target } from "./composer/Target";
 import type { Turn } from "./turns";
 
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
@@ -48,18 +47,19 @@ export function SectionView({
   const { messages, old, loaded, more, older, asks, again, waiting, saying, loadOlder, refresh, retry, drop } = chat;
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
-  const [draft, setDraft] = useState(() => readDraft(id));
+  const [saved] = useState(() => loadDraft(id));
+  const [draft, setDraft] = useState(saved.text);
   const [focusKey, setFocusKey] = useState(0);
-  const [target, setTarget] = useState<Target | null>(null);
+  const [target, setTarget] = useState<Target | null>(saved.target);
   const [picks, setPicks] = useState<Picks>({});
-  const kept = useRef("");
+  const kept = useRef(saved.aside);
   const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold));
 
   useEffect(() => {
-    writeDraft(id, draft);
-  }, [id, draft]);
+    saveDraft(id, { text: draft, target, aside: kept.current });
+  }, [id, draft, target]);
 
-  useEffect(() => stopReading, []);
+  useEffect(() => () => stopReading(), []);
 
   const sendLine = chat.send;
   const send = useCallback(
@@ -152,8 +152,11 @@ export function SectionView({
   );
 
   // What a line on its way replaces is out of sight from the moment he sends it.
-  const cut = Math.min(...chat.pending.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number), Infinity);
-  const visible = useMemo(() => shown(messages).filter((m) => m.id < cut && m.id !== again), [messages, cut, again]);
+  const visible = useMemo(() => {
+    const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
+    return standing(messages, leaving).filter((m) => m.id !== again);
+  }, [messages, waiting, again]);
+  const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
   const rows = useMemo(() => arrange(visible, old.length ? mergeMessages(old, messages) : messages, picks), [visible, old, messages, picks]);
 
   return (
@@ -167,7 +170,7 @@ export function SectionView({
               <div className="streaminner" ref={inner}>
                 {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
                 {older ? <div className="streamstart">Reading older messages</div> : null}
-                <Rows rows={rows} busy={!!turn || again !== null} on={on} />
+                <Rows rows={rows} busy={busy} on={on} />
                 {waiting.map((p) => (
                   <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
                 ))}
@@ -192,16 +195,18 @@ export function SectionView({
               value={draft}
               onChange={setDraft}
               onSend={(text, attachments) => {
-                setDraft(target?.kind === "edit" ? kept.current : "");
+                const edited = target?.kind === "edit" ? target.message : null;
+                const files = [...(edited ? filesOf(edited) : []), ...(attachments ?? [])];
+                setDraft(edited ? kept.current : "");
                 setTarget(null);
                 send({
                   text,
-                  attachments,
-                  edits: target?.kind === "edit" ? target.message.id : undefined,
+                  attachments: files.length ? files : undefined,
+                  edits: edited?.id,
                   replyTo: target?.kind === "reply" ? target.message.id : undefined,
                 });
               }}
-              running={!!turn}
+              running={busy}
               onStop={stop}
               placeholder={id === "diablo" ? "Talk to Diablo" : `Talk about ${section.name}`}
               focusKey={focusKey}

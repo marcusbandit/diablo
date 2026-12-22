@@ -7,13 +7,12 @@ import { Entry } from "./Entry";
 /** The stored messages with a line between days. */
 export function Rows({ rows, busy, on }: { rows: Row[]; busy: boolean; on: OnMessage }) {
   return rows.map((row, i) => {
-    const m = row.message;
-    const prev = rows[i - 1]?.message;
+    const prev = rows[i - 1];
     return (
       <Fragment key={row.root}>
-        {!prev || !sameDay(prev.ts, m.ts) ? (
+        {!prev || !sameDay(prev.ts, row.ts) ? (
           <div className="daysep">
-            <span title={fullDate(m.ts)}>{day(m.ts)}</span>
+            <span title={fullDate(row.ts)}>{day(row.ts)}</span>
           </div>
         ) : null}
         <Entry row={row} busy={busy} on={on} />

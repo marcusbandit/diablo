@@ -1,3 +1,6 @@
+import type { Message } from "@diablo/hub";
+import { clientIdOf } from "./messages";
+
 /**
  * Lines on their way to the hub, kept in the browser until the hub has them, so a reload or a lost
  * connection never eats one. Each keeps its client id: the hub answers an id once, however often it
@@ -13,6 +16,16 @@ export type Outgoing = {
   edits?: number;
   replyTo?: number;
 };
+
+/** The lines still open once the hub's rows are known: an answered one is done, one the hub does not
+ * have and that is not on its way (`flying`) was not sent. */
+export function stillOpen(lines: Outgoing[], rows: Message[], flying: Set<string>): Outgoing[] {
+  const answered = new Set(rows.filter((m) => m.role === "assistant" || m.meta?.answered_by != null).map(clientIdOf));
+  const stored = new Set(rows.map(clientIdOf));
+  return lines
+    .filter((line) => !answered.has(line.clientId))
+    .map((line) => (line.state === "sending" && !stored.has(line.clientId) && !flying.has(line.clientId) ? { ...line, state: "failed" } : line));
+}
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

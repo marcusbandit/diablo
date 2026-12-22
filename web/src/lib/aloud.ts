@@ -24,7 +24,9 @@ export function useReading(): number | null {
   );
 }
 
-export function stopReading() {
+/** Stops the reading, or only that of one message. */
+export function stopReading(message?: number) {
+  if (message != null && message !== reading) return;
   run++;
   audio?.pause();
   audio = null;

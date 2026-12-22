@@ -1,11 +1,11 @@
 import type { Block, HubEvent, Message, Pending as PendingAsk } from "@diablo/hub";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
-import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, shown, type Spoken } from "../../lib/messages";
-import { readOutbox, writeOutbox, type Outgoing } from "../../lib/outbox";
+import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, type Spoken } from "../../lib/messages";
+import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../../lib/outbox";
 import { useToast } from "../../lib/toast";
-import { unread } from "../../lib/versions";
+import { standing, unread } from "../../lib/versions";
 
 const PAGE = 60;
 const OLDER = 40;
@@ -26,6 +26,9 @@ export function useConversation(id: string) {
   const [asks, setAsks] = useState<PendingAsk[]>([]);
   const current = useRef(id);
   const lastId = useRef(0);
+  const flying = useRef(new Set<string>());
+  const now = useRef({ messages, pending });
+  now.current = { messages, pending };
   current.current = id;
   lastId.current = messages.length ? messages[messages.length - 1].id : 0;
 
@@ -43,8 +46,7 @@ export function useConversation(id: string) {
         setMessages(page);
         setMore(page.length >= PAGE);
         setLoaded(true);
-        const stored = new Set(page.map(clientIdOf));
-        setPending((p) => p.filter((x) => !stored.has(x.clientId)));
+        setPending((p) => stillOpen(p, page, flying.current));
       },
       (e) => {
         setLoaded(true);
@@ -60,7 +62,7 @@ export function useConversation(id: string) {
   const asked = useRef(new Set<number>());
   useEffect(() => {
     const byId = new Map([...old, ...messages].map((m) => [m.id, m]));
-    for (const first of unread(shown(messages), byId)) {
+    for (const first of unread(standing(messages), byId)) {
       if (asked.current.has(first)) continue;
       asked.current.add(first);
       hub.messages(id, { after: first - 1, limit: OLDER }).then(
@@ -88,12 +90,30 @@ export function useConversation(id: string) {
     }
   }, [hub, id]);
 
+  /** Asks the hub what became of the lines still open. It takes a line out again when its turn crashes, and
+   * may have answered one whose request was cut off. */
+  const settle = useCallback(async () => {
+    const open = new Set(now.current.pending.map((x) => x.clientId));
+    if (!open.size) return;
+    const mine = now.current.messages.filter((m) => m.role === "user" && open.has(clientIdOf(m) ?? ""));
+    const from = Math.min(lastId.current + 1, ...mine.map((m) => m.id));
+    const rows = await hub.messages(id, { after: from - 1, limit: 200 });
+    if (current.current !== id) return;
+    const kept = new Set(rows.map((m) => m.id));
+    const gone = new Set(mine.filter((m) => !kept.has(m.id)).map((m) => m.id));
+    setMessages((have) => mergeMessages(have.filter((m) => !gone.has(m.id)), rows));
+    setPending((p) => stillOpen(p, rows, flying.current));
+  }, [hub, id]);
+  const settleSoon = useCallback(() => {
+    refresh().then(settle).catch(() => {});
+  }, [refresh, settle]);
+
   const wasLive = useRef(link === "live");
   useEffect(() => {
-    if (link === "live" && !wasLive.current) refresh();
+    if (link === "live" && !wasLive.current) settleSoon();
     wasLive.current = link === "live";
     if (link !== "live") setSpoken([]);
-  }, [link, refresh]);
+  }, [link, settleSoon]);
 
   useEffect(() => {
     if (!spoken.length) return;
@@ -110,7 +130,7 @@ export function useConversation(id: string) {
       refresh();
       loadAsks();
     } else if (e.kind === "turn" && e.section === id && (e.state === "done" || e.state === "failed")) {
-      refresh();
+      settleSoon();
       loadAsks();
     } else if (e.kind === "question" && e.question && typeof e.question === "object") {
       const question = e.question as Block;
@@ -140,37 +160,33 @@ export function useConversation(id: string) {
     [hub, id, messages, more, older, toast],
   );
 
-  /** Rows whose superseded mark may have changed since they were read. */
-  const reread = useCallback(
-    async (from: number) => {
-      const rows = await hub.messages(id, { after: from - 1, limit: 200 });
-      if (current.current === id) setMessages((have) => mergeMessages(have, rows));
-    },
-    [hub, id],
-  );
-
   const send = useCallback(
     async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
       const text = line.text.trim();
       if (!text) return;
       const { clientId = newClientId(), attachments, edits, replyTo } = line;
       const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
-      setPending((p) => [...p.filter((x) => x.clientId !== clientId), out]);
+      const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
+      setPending((p) => [...others(p), out]);
+      flying.current.add(clientId);
       try {
         await hub.chat(id, text, clientId, SOURCE, {
           ...(attachments?.length ? { attachments } : {}),
           ...(edits != null ? { edits } : {}),
           ...(replyTo != null ? { reply_to: replyTo } : {}),
         });
-        await (edits != null ? reread(edits) : refresh()).catch(() => {});
-        setPending((p) => p.filter((x) => x.clientId !== clientId));
+        await refresh();
+        setPending(others);
       } catch (e) {
-        // The hub takes a line it could not answer out of the history, so it stays here with Retry.
-        setMessages((have) => have.filter((m) => clientIdOf(m) !== clientId));
-        setPending((p) => [...p.filter((x) => x.clientId !== clientId), { ...out, state: "failed", error: errorText(e) }]);
+        // The turn crashed, or only the connection did and he is still at it: the hub knows which.
+        flying.current.delete(clientId);
+        setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, error: errorText(e) } : x)));
+        await settle().catch(() => setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, state: "failed" } : x))));
+      } finally {
+        flying.current.delete(clientId);
       }
     },
-    [hub, id, refresh, reread],
+    [hub, id, refresh, settle],
   );
 
   /** Asks the same thing again. The reply it replaces stays, as an earlier version. */
@@ -179,7 +195,7 @@ export function useConversation(id: string) {
       setAgain(reply.id);
       try {
         await hub.chat(id, "again", newClientId(), SOURCE, { regenerates: reply.id });
-        await reread(reply.id).catch(() => {});
+        await refresh();
       } catch (e) {
         // His own Stop is no failure: the earlier reply just stays.
         if (!errorText(e).endsWith(": stopped")) toast(errorText(e), "fail");
@@ -187,11 +203,15 @@ export function useConversation(id: string) {
         setAgain(null);
       }
     },
-    [hub, id, reread, toast],
+    [hub, id, refresh, toast],
   );
 
   const drop = useCallback((clientId: string) => setPending((all) => all.filter((x) => x.clientId !== clientId)), []);
 
+  const waiting = useMemo(() => {
+    const sent = new Set(messages.map(clientIdOf));
+    return pending.filter((p) => !sent.has(p.clientId));
+  }, [messages, pending]);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   return {
     messages,
@@ -203,7 +223,7 @@ export function useConversation(id: string) {
     asks,
     pending,
     spoken,
-    waiting: pending.filter((p) => !sent.has(p.clientId)),
+    waiting,
     saying: spoken.filter((s) => !sent.has(s.clientId)),
     loadOlder,
     refresh,

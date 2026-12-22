@@ -1,11 +1,8 @@
-import type { Message } from "@diablo/hub";
+import type { Target } from "../../lib/draft";
 import { spokenText } from "../../lib/spoken";
 import { Icon } from "../../ui/Icon";
 import { nameOf } from "../chat/Quote";
 import { WORDS } from "../chat/words";
-
-/** The message the next line is about: one of his being edited, or one he replies to. */
-export type Target = { kind: "edit" | "reply"; message: Message };
 
 export function TargetBar({ target, onClear }: { target: Target; onClear: () => void }) {
   const editing = target.kind === "edit";
