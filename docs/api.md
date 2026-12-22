@@ -1193,6 +1193,10 @@ and the `may` of the list is what an order can be given, `[{do, title}]`.
 - `GET /v1/orders/{id}/runs?before=&limit=` is its history.
 - With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.
 - `POST /v1/orders/propose`, for the hub token alone, puts a new order or a change up as a card.
+- `GET /v1/hooks` answers `{"hooks": [{id, name, created, signed, calls: [{at, state, title, why}]}], "writable"}`, the web addresses an order
+  can start on. For a device that counts as his alone: `POST /v1/hooks {"name"}`, `GET /v1/hooks/{id}/address` for the whole address,
+  `PUT /v1/hooks/{id}/key {"key"}` for the key its calls are signed with, `POST /v1/hooks/{id}/test` and `DELETE /v1/hooks/{id}`.
+- `POST /h/{secret}` is the address itself, for any program and with no token. 200 `{"ok": true}`, 401 for a bad signature, 404, 413 over 64 KB, 429.
 - `POST /v1/orders/mcp` is for the runs themselves, each with a key of its own. Anyone else gets a 404.
 
 ## Messages he sends on his own

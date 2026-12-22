@@ -14,6 +14,8 @@ PART = Part(
     triggers=(
         Trigger("connection.poll", "A connection has something new", "A tool of one of his connections, called every so often as look says, lists something it did not before.",
                 fields=(Field("text", "Contains"),), order=60),
+        Trigger("web.hook", "A web address is called", "A program called one of the web addresses he made on the Schedules page, by its name. The text is what it sent.",
+                fields=(Field("hook", "Address"), Field("text", "Contains")), who="hook", order=70),
     ),
     hooks={
         "happened": ".taking:happened",
@@ -28,6 +30,6 @@ PART = Part(
     keys=("orders",),
     tables=".store:TABLES",
     routes=".routes:router",
-    open_routes=".gateway:opened",
+    open_routes=".hookroutes:opened",
     doc="docs/orders.md",
 )

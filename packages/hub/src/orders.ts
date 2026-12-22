@@ -51,3 +51,8 @@ export type Order = OrderParts & {
 
 export type OrderList = { orders: Order[]; triggers: OrderTrigger[]; may: { do: string; title: string }[]; reads: { do: string; title: string }[]; looks: { least: number; tools: OrderTool[] }; writable: boolean };
 export type NewOrder = Pick<OrderParts, "text" | "kind"> & Partial<OrderParts>;
+
+/** A call of a web address: "taken" started an order; the others say in why what became of it. */
+export type HookCall = { at: number; state: "taken" | "unused" | "signature" | "busy" | "large"; title: string; why: string };
+/** A web address programs can call (hub/parts/orders/hooks.py). signed says that it wants signed calls. */
+export type Hook = { id: number; name: string; created: number; signed: boolean; calls: HookCall[] };
