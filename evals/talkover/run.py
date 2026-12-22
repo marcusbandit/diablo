@@ -21,7 +21,8 @@ RATE = room.RATE
 LATE_S = 4.0
 ECHO_DB = (-52.0, -34.0)
 BEND = (1.0, 3.0)
-FLOOR_DB = (-67.0, -50.0)
+FLOOR_DB = (-66.0, -50.0)
+OVER_HISS_DB = (17.0, 36.0)
 START_S = 0.3
 BEFORE_S = 0.5
 GAP_EVERY_S = 60.0
@@ -62,7 +63,15 @@ def answer(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, 
             break
     said = {"audio": np.concatenate(lines), "words": []}
     at = START_S + long / RATE + rng.uniform(-0.6, 3.0)
-    return _he_talks(rng, [said], clip, onset_s, at, vad, voice, read, delay, response, bed, media, seconds, reply_s=1.0)
+    return _he_talks(rng, [said], clip, onset_s, at, vad, voice, read, delay, response, bed, media, seconds, reply_s=1.0, earlier=replies)
+
+
+def _hiss(rng, clip):
+    """How loud the mic's own noise is in this scene: as in the recording of the talk, or for a computer voice, which has none,
+    as far under it as the desk's mic has it under the owner."""
+    pieces = clip[:len(clip) // room.STEP * room.STEP].reshape(-1, room.STEP)
+    quiet = float(np.percentile(10.0 * np.log10(np.mean(np.square(pieces), axis=1) + 1e-12), 5))
+    return quiet if quiet > -75.0 else room.talk_db(clip) - rng.uniform(*OVER_HISS_DB)
 
 
 def _gaps(rng, seconds):
@@ -72,20 +81,22 @@ def _gaps(rng, seconds):
 
 def _he_talks(rng, replies, clip, onset_s, at, vad, voice, read, delay, response, bed, media, seconds, **how):
     near = np.zeros(int((at + seconds) * RATE), dtype=np.float32) if bed is None else bed[:int((at + seconds) * RATE)].copy()
+    hiss = _hiss(rng, clip)
     clip = clip[max(0, int((onset_s - BEFORE_S) * RATE)):]
     start = int((at - min(onset_s, BEFORE_S)) * RATE)
     piece = clip[:len(near) - start]
     near[start:start + len(piece)] += piece
     played = replay.play(replies, near, vad, voice, read, speakers_in(rng, replies[0]["audio"], response), delay, stop_at_cut=True, media=media,
-                         seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), floor_db=rng.uniform(*FLOOR_DB), gaps=_gaps(rng, len(near) / RATE), **how)
+                         seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), floor_db=hiss, gaps=_gaps(rng, len(near) / RATE), **how)
     stops = (talkover.CUT, replay.ANSWER)
     hush = next((t for t, what, _ in played.events if what == talkover.HUSH and t >= at), None)
     stop = next((t for t, what, _ in played.events if what in stops and t >= at), None)
-    row = {"caught": stop is not None and stop - at <= LATE_S, "early": any(t < at for t, _, _ in played.events),
+    caught = stop is not None and stop - at <= LATE_S
+    row = {"caught": caught, "early": any(t < at for t, _, _ in played.events),
            "stopped_early": any(t < at for t, what, _ in played.events if what in stops), "stopped": bool(played.leads),
-           "at_once": stop is not None and not any(what == talkover.GO_ON and at <= t < stop for t, what, _ in played.events),
+           "at_once": caught and not any(what == talkover.GO_ON and at <= t < stop for t, what, _ in played.events),
            "quiet_s": None if hush is None else hush - at, "stop_s": None if stop is None else stop - at,
-           "events": [(round(t - at, 2), what, why) for t, what, why in played.events]}
+           "at": at, "events": [(round(t - at, 2), what, why) for t, what, why in played.events]}
     if row["caught"]:
         stamp, lead, last = played.leads[-1]
         row.update(score=last.score, lead=lead, said=near[int(max(0.0, at - 0.3) * RATE):int(stamp * RATE)], text=last.text)

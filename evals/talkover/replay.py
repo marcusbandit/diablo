@@ -105,15 +105,16 @@ class Player:
 
 
 def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, make=talkover.Watch, seed=0, wary=False, floor_db=-67.0,
-         stop_at_cut=False, reply_s=REPLY_S, bend=0.0, gaps=()):
+         stop_at_cut=False, reply_s=REPLY_S, bend=0.0, gaps=(), earlier=None):
     """Replays it. near is the room's own sound, media what else the speakers play. A reply is as many lines as fill
     reply_s. Each gets a watch of its own as in the ears, off its guard as after a quiet minute, or on it with wary, and
-    listens on for AFTER_S once it is over. gaps are the mic pieces that go missing, each (seconds, pieces). Returns the
-    events, each (seconds, what, why) with ANSWER for a line taken after a reply, the watch's lead at each cut, and the
+    listens on for AFTER_S once it is over. gaps are the mic pieces that go missing, each (seconds, pieces), and earlier the
+    lines of the reply before, other ones than it begins with: the same sound twice in a row lines up with either. Returns
+    the events, each (seconds, what, why) with ANSWER for a line taken after a reply, the watch's lead at each cut, and the
     seconds it listened: while he spoke, of those off its guard, and after."""
     clock = Clock()
     player, path = Player(clock, replies), MicPath(ir, floor_db=floor_db, seed=seed, bend=bend)
-    path.learn(replies[0]["audio"])
+    path.learn(np.concatenate([line["audio"] for line in reversed(earlier or replies)]))
     looks = Looks(delay, read)
     events, leads, heard, spoke = [], [], {"over": 0.0, "off_guard": 0.0, "after": 0.0}, -1.0
     device = np.zeros(int(DEVICE_S * RATE), dtype=np.float32)

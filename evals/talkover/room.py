@@ -122,10 +122,10 @@ class MicPath:
         self.now, self.block, self.pieces = 0.0, [], collections.deque(maxlen=BLOCK // STEP + 1)
         self.losing = 0
 
-    def learn(self, audio, most_s=15.0):
-        """An earlier reply in a quiet room, until the canceller is lined up and a second more: at the desk it keeps both
+    def learn(self, audio, more_s=5.0, most_s=20.0):
+        """An earlier reply in a quiet room, until the canceller is lined up and knows the room: at the desk it keeps both
         from one reply to the next."""
-        quiet, left, at = np.zeros(STEP, dtype=np.float32), RATE, 0
+        quiet, left, at = np.zeros(STEP, dtype=np.float32), more_s * RATE, 0
         while left > 0 and at < most_s * RATE:
             self.step(np.take(audio, range(at, at + STEP), mode="wrap"), quiet)
             at += STEP
