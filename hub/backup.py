@@ -34,7 +34,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import db, fleet, localenv, settings, standby, transcripts
+from . import db, fleet, localenv, settings, duty, transcripts
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +225,7 @@ def stale(now=None, path=None):
 
 
 async def run():
-    if standby.is_standby():
+    if duty.is_standby():
         return
     data = load()
     data.setdefault("started_at", time.time())

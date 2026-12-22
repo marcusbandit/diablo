@@ -6,16 +6,14 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
 import time
 from typing import Optional, Union
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, StrictBool, ValidationError
-from starlette.background import BackgroundTask
+from pydantic import BaseModel, Field
 
 from . import deliver as delivery
 from . import offline
@@ -25,8 +23,8 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, closing, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, watchlist, wordtap, changes
-from . import backup, confirmwords, cues, fleet, transcripts
+from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
 from . import parts
@@ -35,13 +33,13 @@ from . import visuals
 from . import heard as heard_place
 from . import followup
 from . import voiced as voiced_lines
-from . import green
 from . import livewords
 from . import origin as origin_mod
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
-from .web import require_api_token, require_token
+from .origin import LINE_ORIGIN, with_origin
+from .web import desk_caller, for_desk, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +60,11 @@ app.add_middleware(
 
 @app.middleware("http")
 async def standby_gate(request: Request, call_next):
-    if not standby.allowed(request.method, request.url.path):
-        return JSONResponse({"detail": f"standby hub, {standby.state()}"}, status_code=503)
-    if not standby.is_standby() or request.method in ("GET", "HEAD"):
+    if not duty.allowed(request.method, request.url.path):
+        return JSONResponse({"detail": f"standby hub, {duty.state()}"}, status_code=503)
+    if not duty.is_standby() or request.method in ("GET", "HEAD"):
         return await call_next(request)
-    with standby.writing():
+    with duty.writing():
         return await call_next(request)
 
 
@@ -82,22 +80,6 @@ class ActIn(BaseModel):
     action: str
     args: dict = {}
     section: Optional[str] = None
-
-
-class MealIn(BaseModel):
-    text: str = ""
-    minutes_ago: Optional[int] = None
-    source: Optional[str] = None
-    client_id: Optional[str] = None
-    # Foods he confirmed in the app, each {name, grams, base}; base is the item it was corrected from.
-    items: Optional[list[dict]] = None
-    what: Optional[str] = None
-    # The stored photo's id from POST /v1/files, when the foods came from a photo.
-    photo: Optional[str] = None
-
-
-class MealPhotoIn(BaseModel):
-    file: str
 
 
 class ChatIn(BaseModel):
@@ -178,7 +160,6 @@ class ChatIn(BaseModel):
     answering: Optional[dict] = None
 
 
-LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
 # The message a chat turn answers, so a voice picked in that turn is said in its own reply only.
 TURN_MESSAGE = contextvars.ContextVar("turn_message", default=None)
 
@@ -213,12 +194,6 @@ async def line_origin(body, caller, source, attached, wait=True):
 
 def read_lock(origin):
     return lockguard.for_turn(origin)
-
-
-def with_origin(meta):
-    """meta for his stored line, with the turn's origin record when chat_turn made one."""
-    came = LINE_ORIGIN.get()
-    return dict(meta, origin=came) if came else meta
 
 
 def phone_reporter(caller):
@@ -341,63 +316,6 @@ class TalkIn(BaseModel):
     guard: str = ""
 
 
-class ScreenIn(BaseModel):
-    title: str = ""
-    big: str = ""
-    lines: list[str] = []
-    html: str = ""
-    sections: list = []
-    code: list = []
-    color: str = ""
-    size: str = "small"
-    ttl: float = 0
-    item: dict = {}
-
-
-class ScreenOpenIn(BaseModel):
-    page: str = "settings"
-
-
-class MarksIn(BaseModel):
-    show: str = ""
-    n: int = 0
-    count: int = 1
-    say: str = ""
-    marks: list = []
-    wait: str = ""
-    caption: bool = False
-    lazy: bool = False
-    keep: bool = False
-    linger: float = 0
-    clear: bool = False
-    item: dict = {}
-
-
-class ScreenItemIn(BaseModel):
-    action: str = "show"
-    seconds: float = 0
-    beats: list = []
-    card: dict = {}
-    source: dict | list | None = None
-    title: str = ""
-
-
-class IndicatorIn(BaseModel):
-    on: bool = False
-
-
-class DockIn(BaseModel):
-    mode: str | None = None
-    anchor: str | None = None
-    x: float | None = None
-    y: float | None = None
-
-
-class TextPlaceIn(BaseModel):
-    mode: str | None = None
-    corner: str | None = None
-
-
 class EarsDuckIn(BaseModel):
     keep_up: bool = True
 
@@ -445,13 +363,6 @@ class ProfileIn(BaseModel):
 class WorkspaceIn(BaseModel):
     id: str
     name: str
-
-
-class ReplayIn(BaseModel):
-    host: str
-    messages: list[dict] = []
-    facts: list[dict] = []
-    sections: list[dict] = []
 
 
 class UsageIn(BaseModel):
@@ -523,7 +434,7 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                 event = streamer.scrub_event(event) if desk else event
                 if event is not None:
                     yield f"data: {json.dumps(event)}\n\n"
-            while standby.serving():
+            while duty.serving():
                 if devices.authorized(token) is None:
                     break
                 try:
@@ -545,7 +456,7 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
 
 @app.get("/v1/health")
 def health():
-    return {"ok": True, "role": standby.role(), "stt": stt.active(), "revision": autoship.revision()}
+    return {"ok": True, "role": duty.role(), "stt": stt.active(), "revision": autoship.revision()}
 
 
 @app.get("/v1/load")
@@ -636,32 +547,6 @@ def stt_warm(_: dict = Depends(require_token)):
 def hearing_words(_: dict = Depends(require_token)):
     """The words speech to text gets wrong, for a phone that hears on its own recognizer."""
     return {"words": hearing.rules()}
-
-
-@app.get("/v1/wake")
-def wake_manifest(_: dict = Depends(require_token)):
-    """The wake word models the desk trained, for a phone that listens for his names itself."""
-    return wakepack.manifest()
-
-
-@app.get("/v1/wake/{file}")
-def wake_file(file: str, _: dict = Depends(require_token)):
-    target = wakepack.path(file)
-    if target is None:
-        raise HTTPException(status_code=404, detail="no such wake file")
-    return FileResponse(target, media_type="application/octet-stream", filename=target.name)
-
-
-@app.put("/v1/wake/{file}")
-async def wake_upload(file: str, request: Request, caller: dict = Depends(require_token)):
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may change the wake models")
-    data = await request.body()
-    try:
-        await asyncio.to_thread(wakepack.put, file, data)
-    except wakepack.Refused as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    return {"ok": True}
 
 
 SPEECH_MAX_CHARS = 4000
@@ -755,101 +640,6 @@ async def app_apk(tag: str, _: dict = Depends(require_token)):
             headers["Content-Length"] = str(out.size)
         return StreamingResponse(out.stream(), media_type=releases.APK_TYPE, headers=headers)
     return FileResponse(out, media_type=releases.APK_TYPE, filename=out.name)
-
-
-@app.get("/v1/camera")
-async def camera_status(_: dict = Depends(require_token)):
-    return await camera.status()
-
-
-class CameraPower(BaseModel):
-    on: StrictBool
-
-
-@app.post("/v1/camera/power")
-async def camera_power(body: CameraPower, _: dict = Depends(require_token)):
-    return await camera.power(body.on)
-
-
-@app.get("/v1/camera/frame")
-async def camera_frame(after: Optional[int] = None, _: dict = Depends(require_token)):
-    jpeg, out = await camera.frame(after)
-    if jpeg is None:
-        return JSONResponse(status_code=503, content=out, headers={"Cache-Control": "no-store"})
-    return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Camera-Frame": str(out)})
-
-
-@app.get("/v1/camera/stream")
-async def camera_stream(fps: Optional[float] = None, _: dict = Depends(require_token)):
-    frames, out = await camera.stream(fps)
-    if frames is None:
-        return JSONResponse(status_code=503, content=out, headers={"Cache-Control": "no-store"})
-    return StreamingResponse(closing.cut(frames), media_type=camera.MEDIA, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
-
-
-@app.get("/v1/camera/vision")
-async def camera_vision(after: Optional[int] = None, wait: float = 0.0, _: dict = Depends(require_token)):
-    return await camera.vision(after, wait)
-
-
-@app.get("/v1/standby/status")
-def standby_status():
-    return standby.status()
-
-
-@app.get("/v1/standby/snapshot")
-async def standby_snapshot(request: Request, caller: dict = Depends(require_token)):
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the machine token reads the snapshot")
-    tag = await asyncio.to_thread(standby.etag)
-    if request.headers.get("if-none-match") == tag:
-        return Response(status_code=304, headers={"ETag": tag})
-    restarting = JSONResponse({"detail": "restarting"}, status_code=503,
-                              headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
-    if closing.closing():
-        return restarting
-    try:
-        target = await asyncio.to_thread(standby.snapshot, closing.closing)
-    except sqlite3.OperationalError:
-        if closing.closing():
-            return restarting
-        raise
-    # Sent in chunks with its size alongside, so a restart can stop it part way and the standby
-    # knows to throw the short copy away.
-    return StreamingResponse(
-        closing.cut(standby.snapshot_chunks(target)), media_type="application/vnd.sqlite3",
-        headers={"ETag": tag, standby.SIZE_HEADER: str(os.path.getsize(target))},
-        background=BackgroundTask(os.unlink, target),
-    )
-
-
-@app.get("/v1/standby/changes")
-def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)):
-    """The rows changed after the standby's last one; 409 tells it to take a whole copy (hub/changes.py)."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the standby hub reads this")
-    if closing.closing():
-        return JSONResponse({"detail": "restarting"}, status_code=503,
-                            headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
-    found = changes.delta(after, mark)
-    if found is None:
-        return JSONResponse({"detail": "take a whole copy"}, status_code=409)
-    return Response(json.dumps(found), media_type="application/json")
-
-
-@app.post("/v1/standby/replay")
-def standby_replay(body: ReplayIn, _: None = Depends(require_token)):
-    try:
-        messages, facts = standby.clean_replay(body.messages, body.facts)
-        merged = sections.merge(body.sections) if body.sections else None
-    except (ValueError, sections.SectionError) as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    stored = db.replay(messages, facts)
-    standby.leave_handover(stored, body.host.strip() or "the standby")
-    if merged is not None:
-        publish({"kind": "sections"})
-    logger.warning("replayed %d messages and %d facts from %s", len(stored), len(facts), body.host)
-    return {"messages": len(stored), "facts": len(facts)}
 
 
 @app.post("/v1/pair/code")
@@ -958,21 +748,6 @@ def to_desk(body, caller):
         return True
     try:
         return bool(lockguard.kind_of(devices.origin_for(caller, source, voice_host(caller, body.host), body.client)))
-    except Exception:
-        return True
-
-
-def for_desk(caller, value):
-    """A response scrubbed of his private details while streamer mode is on and the reader sits at the desk."""
-    return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
-
-
-def desk_caller(caller):
-    """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
-    if (caller or {}).get("master"):
-        return True
-    try:
-        return bool(lockguard.kind_of(devices.origin_for(caller, "desktop")))
     except Exception:
         return True
 
@@ -1206,7 +981,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if practised is not None:
             return practised
     if plain_line:
-        interviewed = await interview_turn(text, body, source, section) \
+        interviewed = await interview.turn(text, source, section, body.client_id) \
             if source in interview.HIS and own else None
         if interviewed is not None:
             return interviewed
@@ -1449,25 +1224,18 @@ def said_aloud(body, source):
     return spoken_turn(source, body.persona) or (source == "phone" and body.input == "voice")
 
 
-def practice_out(found):
-    """A practice answer as a chat reply. Nothing of it is in the messages, so it has no id."""
-    return {"reply": found["reply"], "backend": practice.KIND, "id": None, "section": sections.MAIN_ID, "user_id": None,
-            "objects": [], "threads": [], "persona": found["persona"], "coach": found["coach"], "say_parts": found["say"],
-            "verdict": found["verdict"], "was": found.get("was"), "quiet": not found["reply"]}
-
-
 async def practice_turn(text, body, source, aloud=None):
     """His line as part of Japanese practice (hub/practice.py): the first question when he asks for
     practice, or what practice makes of his answer. None when the line is for the main brain."""
     aloud_now = said_aloud(body, source)
-    if standby.is_standby():
-        return practice_out(practice.gone()) if body.practice and answers.guesswork(text) else None
+    if duty.is_standby():
+        return practice.reply_of(practice.gone()) if body.practice and answers.guesswork(text) else None
     if not body.practice and (aloud is not None or not aloud_now):
         return None
     client_id = None if body.client_id is None else str(body.client_id)
     earlier = await asyncio.to_thread(practice.answered, client_id)
     if earlier:
-        return None if earlier.get("passed") else practice_out(earlier)
+        return None if earlier.get("passed") else practice.reply_of(earlier)
     persona = body.persona or (aloud.persona if aloud is not None else None)
     found, begun = None, time.monotonic()
     if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
@@ -1484,14 +1252,14 @@ async def practice_turn(text, body, source, aloud=None):
         await asyncio.to_thread(practice.aside)
         return None
     practice.ready()
-    return practice_out(found)
+    return practice.reply_of(found)
 
 
 async def practice_after(out, body, source, section):
     """The reply of a spoken turn the main brain took while practice is on, with the practice question to
     go on with: in coach for the ears, at the end of the reply for a phone. A reply that asks him something
     itself comes first: the ears keep the question (later), a phone gets it with the next reply."""
-    if "answered_by" in out or standby.is_standby() or out.get("backend") == practice.KIND or section["id"] != sections.MAIN_ID or not said_aloud(body, source):
+    if "answered_by" in out or duty.is_standby() or out.get("backend") == practice.KIND or section["id"] != sections.MAIN_ID or not said_aloud(body, source):
         return out
     try:
         later = str(out.get("reply") or "").rstrip().endswith("?")
@@ -1507,273 +1275,6 @@ async def practice_after(out, body, source, section):
     if source == "phone":
         out["reply"] = f"{out['reply']} {found['reply']}".strip()
     return out
-
-
-class PracticeIn(BaseModel):
-    text: str = ""
-    persona: Optional[str] = None
-    item: str = ""
-    spoke: bool = False
-    heard: list[str] = []
-    source: str = "app"
-    client_id: Optional[str] = None
-    spoken: Optional[dict] = None
-
-
-@app.get("/v1/coach")
-def coach_view(_: dict = Depends(require_token)):
-    """The Japanese practice session: the open question without its answer, and what was said in it."""
-    return practice.view()
-
-
-@app.get("/v1/coach/words")
-def coach_words(_: dict = Depends(require_token)):
-    """His Japanese words by colour (hub/green.py), and on how many separate days a green one was right."""
-    return {"words": coach.colour_list(), "green_days": green.days_needed(), "said": accent.standing()}
-
-
-@app.get("/v1/coach/said")
-def coach_said(word: str, _: dict = Depends(require_token)):
-    """How he has said a word over time (hub/accent.py), with the drawing of each."""
-    return accent.history(word)
-
-
-@app.post("/v1/coach/voice")
-async def coach_voice(request: Request, _: dict = Depends(require_token)):
-    """The ears' recording of a line he just said in practice, its words percent-encoded in X-Text: a wav, looked at in the
-    background and never written down. The answer does not wait for it."""
-    try:
-        declared = int(request.headers.get("content-length") or 0)
-    except ValueError:
-        declared = 0
-    if not 0 < declared <= accent.MOST_BYTES:
-        raise HTTPException(status_code=413 if declared else 411, detail="no recording, or one that is too long")
-    data = await request.body()
-    if data[:4] != b"RIFF":
-        raise HTTPException(status_code=400, detail="not a wav")
-    accent.clip(unquote(request.headers.get("x-text") or ""), data)
-    return {"ok": True}
-
-
-def _wav_or_404(sound, what):
-    if sound is None:
-        raise HTTPException(status_code=404, detail=what)
-    return Response(content=sound, media_type="audio/wav", headers={"Cache-Control": "no-store"})
-
-
-@app.get("/v1/coach/model/{key}")
-def coach_model(key: str, mora: Optional[int] = None, _: dict = Depends(require_token)):
-    """The line of a tone said right, a wav, or with mora only that mora of it."""
-    if mora is not None:
-        return _wav_or_404(accent.model_mora(key, mora), "no such recording, or its morae are not known")
-    return _wav_or_404(accent.sound(key), "no such recording")
-
-
-@app.get("/v1/coach/take/{key}")
-def coach_take(key: str, mora: Optional[int] = None, _: dict = Depends(require_token)):
-    """His own try at the line of a tone, a wav kept in memory only until the session ends, or with mora only that mora of it."""
-    if mora is not None:
-        return _wav_or_404(accent.take_mora(key, mora), "no such take, or its morae are not known")
-    return _wav_or_404(accent.take(key), "no such take")
-
-
-class PracticeWordIn(BaseModel):
-    word: str = ""
-    reading: str = ""
-    meaning: str = ""
-
-
-@app.post("/v1/coach/words/add")
-def coach_word_add(body: PracticeWordIn, _: dict = Depends(require_token)):
-    """Puts a word he met in the chat into practice as a new word."""
-    try:
-        colour = coach.add_word(body.word, body.reading, body.meaning)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
-    return {"ok": True, "colour": colour}
-
-
-class PracticeSettingsIn(BaseModel):
-    language: Optional[str] = None
-    level: Optional[int] = None
-    length: Optional[int] = None
-    kinds: Optional[list[str]] = None
-    coach: Optional[bool] = None
-    mix: Optional[bool] = None
-
-
-@app.get("/v1/coach/settings")
-def coach_settings(_: dict = Depends(require_token)):
-    """The practice settings with what each may be (hub/practice_settings.py)."""
-    return practice_settings.read()
-
-
-@app.put("/v1/coach/settings")
-def coach_settings_put(body: PracticeSettingsIn, _: dict = Depends(require_token)):
-    """Changes any of the practice settings, and answers them all. Turning the coach on starts a session, off ends it."""
-    try:
-        changes = practice_settings.check(body.model_dump(exclude_none=True))
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=f"not a valid {error}") from None
-    if practice_settings.write(changes):
-        practice.start() if coach.coaching() else practice.stop(say=False)
-    return practice_settings.read()
-
-
-@app.post("/v1/coach/start")
-async def coach_start(body: PracticeIn, _: dict = Depends(require_token)):
-    found = await asyncio.to_thread(practice.start, body.persona)
-    practice.ready()
-    stt.warm()
-    return practice_out(found)
-
-
-@app.post("/v1/coach/stop")
-async def coach_stop(_: dict = Depends(require_token)):
-    found = await asyncio.to_thread(practice.stop)
-    return practice_out(found) if found else {"reply": "", "coach": None}
-
-
-@app.post("/v1/coach/answer")
-async def coach_answer(body: PracticeIn, _: dict = Depends(require_token)):
-    """An answer given on the practice page. other is true when the line is not practice, so the page
-    sends it to the chat instead."""
-    if not body.text.strip():
-        raise HTTPException(status_code=400, detail="empty text")
-    begun = time.monotonic()
-    said = confirmwords.strip(body.text.strip()) if body.spoken else body.text.strip()
-    found = await practice.take(said, body.source, body.client_id, item_id=body.item, heard=body.heard)
-    if found:
-        practice.timed(body.spoken, begun, found)
-    practice.ready()
-    return practice_out(found) if found else {"reply": "", "coach": None, "other": True}
-
-
-@app.post("/v1/coach/peek")
-async def coach_peek(body: PracticeIn, _: dict = Depends(require_token)):
-    """What the ears have heard so far of an answer that needs the model, so it can start on it."""
-    return {"started": bool(body.text.strip()) and practice.peek(body.item, body.text.strip(), heard=body.heard)}
-
-
-@app.get("/v1/coach/ahead")
-async def coach_ahead(item: str, _: dict = Depends(require_token)):
-    """What follows a plain right answer to this question, once the tutor has written it: the ears make its audio
-    while he thinks. Empty when the question is no longer open."""
-    return {"ahead": await practice.ahead(item)}
-
-
-@app.post("/v1/coach/silence")
-async def coach_silence(body: PracticeIn, _: dict = Depends(require_token)):
-    """The ears heard nothing in the question's window, or with spoke, talk but no words in it."""
-    found = await asyncio.to_thread(practice.silence, body.item, spoke=body.spoke)
-    return practice_out(found) if found else {"reply": "", "coach": None}
-
-
-async def interview_turn(text, body, source, section, found=None):
-    """His answer to a question another agent asked through Diablo (hub/interview.py): kept with no
-    brain turn, and the reply says the next question. None when no interview waits on him."""
-    if found is None:
-        found = await asyncio.to_thread(interview.answer, text)
-    if found is None:
-        return None
-    item = found["interview"]
-    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
-                                                                 "kind": interview.KIND, "interview": item["id"]}))
-    shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
-    reply_id = db.add_message(source, "assistant", shown or "Noted.", {
-        "section": section["id"], "client_id": body.client_id, "backend": interview.KIND, "kind": interview.KIND,
-        "interview": item["id"]})
-    publish({"kind": "turn", "section": section["id"], "source": source, "state": "done", "id": reply_id})
-    out = {"reply": found["reply"], "backend": interview.KIND, "id": reply_id, "section": section["id"],
-           "user_id": user_id, "objects": [], "threads": [], "persona": personas.DIABLO, "interview": item["id"]}
-    if found["say"]:
-        out["say"] = found["say"]
-    if found["done"]:
-        task = asyncio.create_task(interview.finish(item["id"]))
-        _scheduled.add(task)
-        task.add_done_callback(_scheduled.discard)
-    return out
-
-
-class InterviewSave(BaseModel):
-    path: str
-    heading: str = ""
-
-
-class InterviewNotify(BaseModel):
-    thread_id: str
-    environment: str
-
-
-class InterviewIn(BaseModel):
-    questions: list[str]
-    title: str = ""
-    context: str = ""
-    client_id: str = ""
-    save: Optional[InterviewSave] = None
-    notify: Optional[InterviewNotify] = None
-    model_config = {"populate_by_name": True}
-    sender: str = Field(default="", alias="from")
-
-
-class InterviewAnswerIn(BaseModel):
-    text: str = ""
-    skip: bool = False
-    source: str = "fleet"
-    client_id: Optional[str] = None
-
-
-@app.post("/v1/interviews")
-def interview_create(body: InterviewIn, _: dict = Depends(require_token)):
-    """Questions another agent wants the owner to answer aloud; Diablo asks them at his desk."""
-    data = body.model_dump(by_alias=True, exclude_none=True)
-    try:
-        item = interview.create(data)
-    except interview.Problem as problem:
-        raise HTTPException(status_code=problem.status, detail=problem.detail)
-    return interview.public(item)
-
-
-@app.get("/v1/interviews")
-def interview_list(_: dict = Depends(require_token)):
-    return {"interviews": interview.listed()}
-
-
-@app.get("/v1/interviews/{interview_id}")
-def interview_get(interview_id: str, _: dict = Depends(require_token)):
-    found = interview.get(interview_id)
-    if found is None:
-        raise HTTPException(status_code=404, detail="no such interview")
-    return found
-
-
-@app.post("/v1/interviews/{interview_id}/answer")
-async def interview_answer(interview_id: str, body: InterviewAnswerIn, _: dict = Depends(require_token)):
-    """An answer to the current question typed in an app instead of said aloud."""
-    if not body.skip and not body.text.strip():
-        raise HTTPException(status_code=400, detail="empty text")
-    if body.client_id is not None:
-        _, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
-        if answered is not None and (answered["meta"] or {}).get("interview") == interview_id:
-            return {"reply": answered["text"], "backend": interview.KIND, "id": answered["id"],
-                    "section": sections.MAIN_ID, "objects": [], "threads": [], "interview": interview_id}
-    try:
-        found = await asyncio.to_thread(interview.answer_by_id, interview_id, body.text.strip(), body.skip)
-    except interview.Problem as problem:
-        raise HTTPException(status_code=problem.status, detail=problem.detail)
-    section = sections.live(sections.MAIN_ID)
-    chat = ChatIn(text=body.text.strip() or "skip", source=body.source, client_id=body.client_id)
-    return await interview_turn(chat.text, chat, body.source, section, found=found)
-
-
-@app.post("/v1/interviews/{interview_id}/cancel")
-async def interview_cancel(interview_id: str, _: dict = Depends(require_token)):
-    try:
-        item = await asyncio.to_thread(interview.cancel, interview_id)
-    except interview.Problem as problem:
-        raise HTTPException(status_code=problem.status, detail=problem.detail)
-    await interview.finish(item["id"])
-    return interview.get(item["id"])
 
 
 async def proactive_turn(text, body, source, caller=None, to=None):
@@ -1835,29 +1336,6 @@ async def put_off_turn(text, body, source, section, to=None):
     publish(dict(where, state="done", id=reply_id))
     return {"reply": line, "backend": waiting.BACKEND, "id": reply_id, "section": section["id"], "user_id": user_id,
             "objects": [], "threads": [], "persona": persona}
-
-
-class ProactiveIn(BaseModel):
-    enabled: Optional[bool] = None
-    quiet_min: Optional[int] = None
-    mail: Optional[bool] = None
-    mail_spoken: Optional[bool] = None
-    checkins: Optional[dict] = None
-    bedtime: Optional[bool] = None
-    asks: Optional[bool] = None
-
-
-@app.get("/v1/proactive")
-def proactive_view(_: dict = Depends(require_token)):
-    """The proactive offers' settings and why the last look at the desk did not offer."""
-    return proactive.view()
-
-
-@app.post("/v1/proactive")
-def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
-    """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
-    mail announcements, all of them or only the spoken ones, on or off."""
-    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
 
 
 async def new_thread_turn(conv, text, body, caller, source, section, commands=True, window=None, to=None):
@@ -2122,15 +1600,6 @@ async def upload_file(request: Request, name: str = "", caller: dict = Depends(r
     except files.FileProblem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     return files.public(record)
-
-
-@app.get("/v1/people/chat-images")
-def people_chat_images(since: float = 0.0, caller: dict = Depends(require_token)):
-    """The pictures he sent in chat since a time, for the people index on the photo box (docs/people.md).
-    Machines only: a paired phone or browser never lists the store."""
-    if not (caller or {}).get("master"):
-        raise HTTPException(status_code=403, detail="machines only")
-    return {"images": files.sent_images(db.attached_since(since))}
 
 
 @app.get("/v1/files/{file_id}/where")
@@ -2409,313 +1878,12 @@ def list_components(_: None = Depends(require_token)):
             "shown": components.showing()}
 
 
-@app.get("/v1/reminders")
-def list_reminders(_: None = Depends(require_token)):
-    rows = modules.reminders.upcoming()
-    if rows is None:
-        raise HTTPException(status_code=503, detail="the reminder service did not answer")
-    keep = ("id", "text", "kind", "repeats", "next_local", "next_due_utc")
-    return {"reminders": [{k: row.get(k) for k in keep} for row in rows], "now": time.time()}
-
-
 @app.get("/v1/flights/next")
 def next_flight(_: None = Depends(require_token)):
     now = time.time()
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
     trip = flights.next_trip(db.flight_replies(now - flights.LOOKBACK_S, hidden), now)
     return {"trip": trip, "now": now}
-
-
-@app.get("/v1/meals")
-def meals_state(_: None = Depends(require_token)):
-    return dict(modules.meals.card_state(), asked_at=checkins.meal_asked_at(), ate_at=checkins.meal_said_at(),
-                ask_from=checkins.meal_ask_from())
-
-
-@app.get("/v1/meals/days")
-def meals_days(since: str, until: str, detail: str | None = None, average: str | None = None, _: None = Depends(require_token)):
-    """The meal log by day, with calories, nutrients, what he burned and how it stands against his targets."""
-    try:
-        return modules.meals.days(since, until, detail, average)
-    except modules.meals.MealError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-@app.get("/v1/meals/goal")
-def meals_goal(key: str, since: str, until: str, _: None = Depends(require_token)):
-    """One daily target, why it is what it is, and the foods that gave the most of it."""
-    try:
-        return modules.meals.goal_detail(key, since, until)
-    except modules.meals.MealError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-@app.get("/v1/workout/days")
-def workout_days(since: str, until: str, _: None = Depends(require_token)):
-    """The training log by day, with every exercise's sets, for the app's charts."""
-    try:
-        return modules.workout.days(since, until)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-@app.get("/v1/creatine")
-def creatine_state(days: int = 30, _: None = Depends(require_token)):
-    """The answers to Diablo's daily creatine question over the last days, oldest first."""
-    return {"answers": checkins.creatine_log(min(max(days, 1), 400))}
-
-
-@app.post("/v1/meals")
-def meals_log(body: MealIn, _: None = Depends(require_token)):
-    source = (body.source or "desktop")[:20]
-    try:
-        if body.items:
-            meal = modules.meals.log_items(body.items, source=source, ago_min=body.minutes_ago,
-                                           client_id=body.client_id, what=body.what, photo=body.photo)
-        else:
-            meal = modules.meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
-    except modules.meals.MealError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})
-    state = modules.meals.card_state()
-    return {"meal": meal, "today_kcal": state["today_kcal"], "today": state["today"], "now": state["now"]}
-
-
-@app.post("/v1/meals/photo")
-def meals_photo(body: MealPhotoIn, _: None = Depends(require_token)):
-    """What is on a stored food photo, as a draft he corrects and confirms; nothing is logged here."""
-    try:
-        return {"draft": modules.meals.recognise(body.file)}
-    except modules.meals.MealError as error:
-        raise HTTPException(status_code=422, detail=str(error))
-
-
-@app.get("/v1/activity")
-def activity_state(_: None = Depends(require_token)):
-    report = modules.health.current()
-    kcal, count = modules.health.eaten(report)
-    return {"report": modules.health.latest(), "eaten_kcal": kcal, "meals": count}
-
-
-@app.post("/v1/activity")
-async def activity_report(request: Request, caller: dict = Depends(require_token)):
-    try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="the report must be JSON")
-    device = (caller.get("device") or {}).get("name")
-    try:
-        report = modules.health.record(body, device=device)
-    except modules.health.ReportError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    kcal, count = modules.health.eaten(report)
-    return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
-
-
-async def _small_json(request: Request, limit: int, what: str):
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > limit:
-        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
-    raw = await request.body()
-    if len(raw) > limit:
-        raise HTTPException(status_code=413, detail=f"{what} is over {limit} bytes")
-    try:
-        return json.loads(raw or b"null")
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
-
-
-@app.post("/v1/health/records")
-async def health_records(request: Request, _: dict = Depends(require_token)):
-    body = await _small_json(request, modules.healthdata.MAX_BYTES, "the body")
-    try:
-        result = await asyncio.to_thread(modules.healthdata.ingest, body)
-    except modules.healthdata.RecordsError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    return result
-
-
-@app.get("/v1/health/meals")
-def health_meals_state(_: None = Depends(require_token)):
-    """How the meal log and Health Connect stand: written, waiting, read in and maybe logged twice."""
-    return modules.mealsync.status()
-
-
-@app.post("/v1/health/meals")
-async def health_meals(request: Request, _: dict = Depends(require_token)):
-    """The phone asks what changed in the meal log since its last write to Health Connect."""
-    body = await _small_json(request, PHONE_REPORT_BYTES, "the body")
-    try:
-        return await asyncio.to_thread(modules.mealsync.changes, body)
-    except modules.mealsync.SyncError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-PHONE_REPORT_BYTES = 20 * 1024
-
-
-@app.post("/v1/phone/report")
-async def phone_report_v1(request: Request, caller: dict = Depends(require_token)):
-    body = await _small_json(request, PHONE_REPORT_BYTES, "the report")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="the report must be a json object")
-    if fleetview._epoch(body.get("ts")) is None:
-        body["ts"] = time.time()
-    if not body.get("location"):
-        try:
-            earlier = json.loads(app_settings.get("phone.report") or "{}")
-        except ValueError:
-            earlier = {}
-        if isinstance(earlier, dict) and earlier.get("location"):
-            body["location"] = earlier["location"]
-    app_settings.set_setting("phone.report", json.dumps(body))
-    app_settings.set_setting("phone.received", str(time.time()))
-    sender = ((caller or {}).get("device") or {}).get("id")
-    if sender is not None:
-        app_settings.set_setting("phone.report_device", str(sender))
-    return {"ok": True}
-
-
-async def json_body(request: Request, what: str):
-    try:
-        return await request.json()
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"{what} must be JSON")
-
-
-@app.get("/v1/phone/trip")
-def phone_trip_state(_: None = Depends(require_token)):
-    trip, received = modules.phone.stored_trip()
-    return {"trip": trip, "received": received or None}
-
-
-@app.post("/v1/phone/trip")
-async def phone_trip_report(request: Request, caller: dict = Depends(require_token)):
-    body = await json_body(request, "the trip")
-    device = (caller.get("device") or {}).get("name")
-    try:
-        trip = modules.phone.record_trip(body, device=device)
-    except modules.phone.TripError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    publish({"kind": "panel", "modules": [modules.phone.ID]})
-    return {"ok": True, "trip": trip}
-
-
-@app.post("/v1/phone/commands")
-async def phone_command_send(request: Request, _: dict = Depends(require_token)):
-    body = await json_body(request, "the command")
-    try:
-        spec, wait = modules.phone.parse_request(body)
-    except modules.phone.CommandError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    return await modules.phone.send(spec, wait, checked=True)
-
-
-@app.get("/v1/phone/commands")
-def phone_command_pending(_: dict = Depends(require_token)):
-    return {"commands": modules.phone.queue.pending(), "now": time.time()}
-
-
-@app.get("/v1/phone/commands/{command_id}")
-def phone_command_state(command_id: str, _: dict = Depends(require_token)):
-    record = modules.phone.queue.get(command_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="no such command")
-    return modules.phone.queue.answer(record)
-
-
-@app.post("/v1/phone/commands/{command_id}/claim")
-def phone_command_claim(command_id: str, caller: dict = Depends(require_token)):
-    device = (caller.get("device") or {}).get("name") or ("hub" if caller.get("master") else None)
-    try:
-        spec = modules.phone.queue.claim(command_id, device)
-    except LookupError:
-        raise HTTPException(status_code=404, detail="no such command, or it expired")
-    except PermissionError:
-        raise HTTPException(status_code=409, detail="already claimed")
-    return {"id": command_id, "spec": spec}
-
-
-@app.post("/v1/phone/commands/{command_id}/result")
-async def phone_command_result(command_id: str, request: Request, _: dict = Depends(require_token)):
-    body = await json_body(request, "the result")
-    if not isinstance(body, dict) or not isinstance(body.get("ok"), bool):
-        raise HTTPException(status_code=400, detail="the result is {\"ok\": true or false, \"detail\"}")
-    try:
-        record = modules.phone.queue.finish(command_id, body["ok"], str(body.get("detail") or ""))
-    except LookupError:
-        raise HTTPException(status_code=404, detail="no such command, or it expired")
-    except PermissionError:
-        raise HTTPException(status_code=409, detail="it already has a result")
-    return dict(modules.phone.queue.answer(record), ok=True)
-
-
-@app.post("/v1/phone/hooks")
-async def phone_hooks_upload(request: Request, _: dict = Depends(require_token)):
-    packed = "gzip" in request.headers.get("content-encoding", "").lower() or "gzip" in request.headers.get("content-type", "").lower()
-    cap = modules.phone.HOOKS_GZIP_BYTES if packed else modules.phone.HOOKS_JSON_BYTES
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > cap:
-        raise HTTPException(status_code=413, detail=f"the audit is over {cap // (1024 * 1024)} MB")
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > cap:
-            raise HTTPException(status_code=413, detail=f"the audit is over {cap // (1024 * 1024)} MB")
-    try:
-        count = await asyncio.to_thread(modules.phone.store_hooks, bytes(data), packed)
-    except modules.phone.HooksError as problem:
-        raise HTTPException(status_code=problem.status, detail=problem.detail)
-    return {"ok": True, "apps": count}
-
-
-@app.get("/v1/phone/hooks")
-def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool = False, _: dict = Depends(require_token)):
-    if modules.phone.load_hooks() is None:
-        raise HTTPException(status_code=404, detail=modules.phone.NO_HOOKS)
-    return modules.phone.hooks_view(app or None, query or None, limit or None, full)
-
-
-@app.get("/v1/phone/recipes")
-def phone_recipes_read(app: str = "", _: dict = Depends(require_token)):
-    return {"recipes": modules.phone.hook_recipes(app or None)}
-
-
-@app.post("/v1/phone/recipes")
-async def phone_recipe_add(request: Request, _: dict = Depends(require_token)):
-    body = await json_body(request, "the hook")
-    try:
-        recipe, replaced = modules.phone.save_hook_recipe(body)
-    except modules.phone.CommandError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-    publish({"kind": "panel", "modules": [modules.phone.ID]})
-    return {"ok": True, "name": recipe["name"], "replaced": replaced}
-
-
-@app.delete("/v1/phone/recipes/{name}")
-def phone_recipe_remove(name: str, _: dict = Depends(require_token)):
-    if not modules.phone.forget_recipe(name):
-        raise HTTPException(status_code=404, detail="no recipe by that name")
-    publish({"kind": "panel", "modules": [modules.phone.ID]})
-    return {"ok": True}
-
-
-@app.get("/v1/phone/hooks/names")
-async def phone_hook_names(app: str = "", _: dict = Depends(require_token)):
-    if app:
-        return {"apps": {app: hooknames.names(app)}}
-    return {"apps": hooknames.names()}
-
-
-@app.post("/v1/phone/hooks/names")
-async def phone_hook_names_make(request: Request, _: dict = Depends(require_token)):
-    body = await json_body(request, "the app's hooks")
-    if not isinstance(body, dict) or not isinstance(body.get("package"), str) or not isinstance(body.get("hooks"), list):
-        raise HTTPException(status_code=400, detail="the body is {\"package\", \"label\", \"hooks\": [{\"id\", \"kind\", \"name\", \"lines\"}]}")
-    try:
-        return await hooknames.name_app(body["package"], body.get("label"), body["hooks"])
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.get("/v1/usage")
@@ -3005,27 +2173,6 @@ def change_todo(todo_id: int, body: TodoIn, _: None = Depends(require_token)):
     return {"ok": True}
 
 
-@app.get("/v1/lights")
-def lights_state(_: None = Depends(require_token)):
-    return {"lamps": db_lamps()}
-
-
-@app.post("/v1/lights")
-def lights_control(body: dict, _: None = Depends(require_token)):
-    result = hue.hue_light(
-        str(body.get("action") or "toggle"),
-        str(body.get("target") or "all"),
-        body.get("brightness"), body.get("color"), body.get("temperature"),
-    )
-    publish({"kind": "panel", "modules": ["lights", "today"]})
-    return {"result": result, "lamps": db_lamps()}
-
-
-def db_lamps():
-    from . import hue
-    return hue.lamp_states()
-
-
 @app.get("/v1/chats/{chat_id}/entries")
 def chat_entries(chat_id: str, limit: int = 100, _: None = Depends(require_token)):
     return {"messages": db.chat_messages(chat_id, limit)}
@@ -3102,7 +2249,7 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
     return await notices.send(notices.Notice(text=text, kind=kind, origin=body.origin, client_id=body.client_id,
-                                             home_only=body.home_only, passed=body.passed, mirror=standby.is_standby()))
+                                             home_only=body.home_only, passed=body.passed, mirror=duty.is_standby()))
 
 
 _scheduled = set()
@@ -3169,32 +2316,6 @@ def furigana_readings(body: FuriganaIn, _: None = Depends(require_token)):
     if len(body.texts) > furigana.MAX_TEXTS:
         raise HTTPException(status_code=400, detail=f"at most {furigana.MAX_TEXTS} texts")
     return {"ok": furigana.available(), "ruby": [furigana.readings(text) for text in body.texts]}
-
-
-class JapaneseTextsIn(BaseModel):
-    texts: list[str] = []
-
-
-@app.post("/v1/japanese/words")
-def japanese_word_cuts(body: JapaneseTextsIn, _: None = Depends(require_token)):
-    """Each text cut into the words he can tap, with their places in UTF-16 code units."""
-    if len(body.texts) > furigana.MAX_TEXTS:
-        raise HTTPException(status_code=400, detail=f"at most {furigana.MAX_TEXTS} texts")
-    if not furigana.available():
-        return {"ok": False, "words": [[] for _ in body.texts]}
-    return {"ok": True, "words": [wordtap.words(text) for text in body.texts]}
-
-
-class JapaneseWordIn(BaseModel):
-    surface: str = ""
-    reading: str = ""
-    lemma: str = ""
-
-
-@app.post("/v1/japanese/word")
-def japanese_word_card(body: JapaneseWordIn, _: None = Depends(require_token)):
-    """The card of the word he tapped: its meaning when one is known and its pitch accent."""
-    return wordtap.card(body.surface, body.reading, body.lemma)
 
 
 @app.get("/v1/settings")
@@ -3324,17 +2445,6 @@ async def reset_brain(conv: str = brains.MAIN, _: None = Depends(require_token))
     return {"ok": True}
 
 
-@app.get("/v1/t3")
-def t3_status(_: None = Depends(require_token)):
-    return {"status": t3link.status(), "watches": watchlist.running()}
-
-
-@app.get("/v1/t3/threads")
-async def t3_threads(_: None = Depends(require_token)):
-    rows = [] if standby.is_standby() else await t3threads.current()
-    return {"threads": rows, "now": time.time()}
-
-
 @app.get("/v1/tasks")
 def list_tasks(state: Optional[str] = None, since: Optional[float] = None, caller: dict = Depends(require_token)):
     states = [part.strip() for part in (state or "").split(",") if part.strip()]
@@ -3419,265 +2529,6 @@ async def claude_login_code(body: ClaudeCodeIn, _: dict = Depends(require_token)
     claudeauth.fixed()
     await brains.restart_all()
     return claudeauth.status()
-
-
-@app.post("/v1/t3/refresh")
-async def t3_refresh(_: None = Depends(require_token)):
-    report = await asyncio.to_thread(t3link.refresh, True)
-    await brains.restart_all()
-    return {"report": report}
-
-
-@app.post("/v1/screen")
-async def screen(body: ScreenIn, caller: dict = Depends(require_token)):
-    """Shows something on the owner's desktop, beside Diablo's orb: a small card, or the central
-    card for size "large". It goes out as a `screen` event; presence/busy.py on the desktop
-    writes it where the orb reads it. No desktop listening means nobody sees it."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may show things on screen")
-    card = screen_card(body)
-    if isinstance(card, str):
-        raise HTTPException(status_code=400, detail=card)
-    if isinstance(body.item, dict) and isinstance(body.item.get("source"), dict):
-        card["item"] = {"source": body.item["source"]}
-    publish({"kind": "screen", "card": card, "size": card.pop("size")})
-    return {"ok": True, "id": card["id"], "item": (card.get("item") or {}).get("id")}
-
-
-SCREEN_PAGES = ("settings", "voice", "history", "tasks")
-
-
-@app.post("/v1/screen/open")
-async def screen_open(body: ScreenOpenIn, caller: dict = Depends(require_token)):
-    """Opens the central card on the owner's desktop at one of its pages: "settings", the Settings
-    tab from the top, "voice", Settings at Your voice where he teaches him his voice, "history",
-    everything said between them, or "tasks", every task card with the ones waiting on him first. It goes
-    out as a `screen` event with `open`, which presence/busy.py writes into panel.json."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may open things on screen")
-    if body.page not in SCREEN_PAGES:
-        raise HTTPException(status_code=400, detail=f"page is one of {', '.join(SCREEN_PAGES)}")
-    publish({"kind": "screen", "open": body.page})
-    return {"ok": True, "page": body.page}
-
-
-@app.post("/v1/screen/marks")
-async def screen_marks(body: MarksIn, caller: dict = Depends(require_token)):
-    """One beat of marks over the owner's real screen (hub/pointing.py), or clear to take them all
-    down. It goes out as a `screen` event with `marks`, which presence/busy.py writes into
-    marks.json for the overlay."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may mark the screen")
-    from . import pointing
-
-    marks = pointing.clean_payload(body.model_dump())
-    if isinstance(marks, str):
-        raise HTTPException(status_code=400, detail=marks)
-    meta = body.item if isinstance(body.item, dict) else {}
-    if not marks.get("clear") and meta:
-        marks["item"] = {key: meta[key] for key in ("kind", "title", "source") if meta.get(key) is not None}
-        marks["item"]["title"] = str(marks["item"].get("title") or "")[:onscreen.TITLE_CHARS]
-    choices.replaced(marks.get("show") or "")
-    publish({"kind": "screen", "marks": marks})
-    return {"ok": True, "marks": len(marks.get("marks") or []), "item": (marks.get("item") or {}).get("id")}
-
-
-@app.get("/v1/screen/items")
-def screen_items(history: bool = False, limit: int = 20, full: bool = False, caller: dict = Depends(require_token)):
-    """What Diablo has up on the desktop now, newest first (hub/onscreen.py); with history, the
-    newest `limit` things he drew whether up or not; with full, what is up with every payload, as
-    the `onscreen` event carries it. `indicator` is whether the desktop labels them."""
-    if full:
-        return for_desk(caller, onscreen.listing())
-    return for_desk(caller, {"indicator": onscreen.indicator(), "dock": onscreen.dock(), "text": textplace.get(),
-                             "items": onscreen.items(history, max(1, min(limit, 100)))})
-
-
-@app.get("/v1/screen/items/{item_id}")
-def screen_item(item_id: int, caller: dict = Depends(require_token)):
-    """One thing he drew in full: the beats or the card that draw it again, and what it was made from."""
-    item = onscreen.get(item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail=f"nothing numbered {item_id} has been on screen")
-    return for_desk(caller, item)
-
-
-@app.post("/v1/screen/items/{item_id}")
-def screen_item_change(item_id: int, body: ScreenItemIn, caller: dict = Depends(require_token)):
-    """show draws it again, hide takes it down and keeps it, edit swaps its drawing (beats, cleaned
-    like /v1/screen/marks) or its card (cleaned like /v1/screen) and draws it again."""
-    from . import pointing
-
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may change what is on screen")
-    try:
-        if body.action == "show":
-            return onscreen.show(item_id, body.seconds)
-        if body.action == "hide":
-            hidden = onscreen.hide(item_id)
-            open_id = duereminders.card_question((onscreen.get(item_id) or {}).get("show"))
-            return dict(hidden, open_question=open_id) if open_id else hidden
-        if body.action != "edit":
-            raise HTTPException(status_code=400, detail="action is show, hide or edit")
-        beats, card, size = None, None, None
-        if body.beats:
-            beats = [pointing.clean_payload({**beat, "show": "edit"}) for beat in body.beats if isinstance(beat, dict)]
-            refused = next((b for b in beats if isinstance(b, str)), None)
-            if refused or not beats:
-                raise HTTPException(status_code=400, detail=refused or "give the new drawing")
-        elif body.card:
-            try:
-                given = ScreenIn(**{k: v for k, v in body.card.items() if k in ScreenIn.model_fields and k != "item"})
-            except ValidationError as error:
-                raise HTTPException(status_code=400, detail=f"the card is not valid: {error.errors()[0].get('msg', 'bad field')}")
-            card = screen_card(given)
-            if isinstance(card, str):
-                raise HTTPException(status_code=400, detail=card)
-            size = card.pop("size", None)
-            if "size" not in body.card and not card.get("sections"):
-                size = None
-        return onscreen.edit(item_id, beats, card, body.source, body.title, body.seconds, size=size)
-    except onscreen.Problem as problem:
-        raise HTTPException(status_code=problem.status, detail=problem.detail)
-
-
-@app.post("/v1/screen/clear")
-def screen_clear(caller: dict = Depends(require_token)):
-    """Everything he has up on the desktop comes down; it stays in the history."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may change what is on screen")
-    hidden = onscreen.clear()
-    open_ids = [duereminders.card_question((onscreen.get(item_id) or {}).get("show")) for item_id in hidden]
-    return {"ok": True, "hidden": hidden, "open_questions": [open_id for open_id in open_ids if open_id]}
-
-
-@app.post("/v1/screen/indicator")
-def screen_indicator(body: IndicatorIn, _: dict = Depends(require_token)):
-    """Turns on or off the labels the desktop puts on everything he drew."""
-    return {"indicator": onscreen.set_indicator(body.on)}
-
-
-@app.post("/v1/screen/dock")
-def screen_dock(body: DockIn, _: dict = Depends(require_token)):
-    """Follows the cursor or docks the orb and its cards in one spot (mode follow or dock), at a named
-    anchor or at x and y across the room the desktop has. The desktop keeps which monitor."""
-    try:
-        return onscreen.set_dock(body.mode, body.anchor, body.x, body.y)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-@app.post("/v1/screen/text")
-def screen_text(body: TextPlaceIn, _: dict = Depends(require_token)):
-    """Puts his status and replies beside the orb (mode beside) or in one fixed panel at the top of the
-    screen (mode panel), in the corner top-left, top or top-right. A corner alone turns the panel on."""
-    try:
-        return onscreen.set_text(body.mode, body.corner)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
-def screen_card(body):
-    """The card as the desktop gets it, or the reason it cannot be shown."""
-    import uuid
-
-    size = body.size if body.size in ("small", "large") else "small"
-    lines = [str(line)[:600] for line in body.lines if str(line).strip()][:12]
-    html = body.html or ""
-    if html and len(html.encode("utf-8")) > agent.HTML_LIMIT:
-        return f"the page is over {agent.HTML_LIMIT // 1024} KB"
-    sections = screen_sections(body.sections)
-    if sections and html.strip():
-        return "give sections or html, not both: a list goes in sections"
-    code = screen_code(body.code)
-    if isinstance(code, str):
-        return code
-    if code and (sections or html.strip()):
-        return "give code on its own, without sections or html"
-    if not (body.title.strip() or body.big.strip() or lines or html.strip() or sections or code):
-        return "nothing to show: give a title, a big figure, lines, code, sections or html"
-    ttl = body.ttl if body.ttl > 0 else (300.0 if code else 60.0 if html or sections else max(10.0, min(60.0, 6 + sum(len(x) for x in lines) / 14)))
-    card = {"id": uuid.uuid4().hex[:10], "kind": "shown", "title": body.title.strip()[:60], "big": body.big.strip()[:24],
-            "lines": lines, "html": html, "ttl": min(ttl, 3600.0), "size": size}
-    if screen_color(body.color):
-        card["color"] = screen_color(body.color)
-    if sections:
-        card["sections"] = sections
-        card["size"] = "large"
-    if code:
-        card["code"] = code
-        if sum(len(block["code"]) for block in code) > 400 or sum(block["code"].count("\n") + 1 for block in code) > 10:
-            card["size"] = "large"
-    return card
-
-
-SCREEN_BLOCKS, SCREEN_CODE = 8, 8000
-# Letters and marks that draw nothing, beside the control, format and space characters.
-BLANKS = set("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0") | {chr(n) for n in (*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))}
-SHELLS = ("sh", "bash", "zsh", "shell")
-
-
-def screen_code(raw):
-    """Code blocks as the cards draw them, [{language, code, cwd, run}], or why they cannot be shown.
-    Code is never shortened or cleaned up: what he reads is what runs, so a block that
-    is too long, or a command with characters he could not see, is refused."""
-    import unicodedata
-
-    if len(raw) > SCREEN_BLOCKS:
-        return f"at most {SCREEN_BLOCKS} code blocks"
-    blocks = []
-    for given in raw:
-        if not isinstance(given, dict) or not isinstance(given.get("code"), str) or not given["code"].strip():
-            return "each code block is {language, code, cwd, run} with the code as text"
-        code = given["code"].replace("\r\n", "\n").strip("\n")
-        run = given.get("run") is True
-        language = str(given.get("language") or ("bash" if run else "")).strip().lower()[:20]
-        cwd = str(given.get("cwd") or "").strip() if run else ""
-        if len(code) > SCREEN_CODE:
-            return f"a code block is over {SCREEN_CODE} characters"
-        if run and language not in SHELLS:
-            return f"only shell code can run: language is one of {', '.join(SHELLS)}"
-        if run and any(ch in BLANKS or (ch not in " \n\t" and unicodedata.category(ch)[0] in "CZ") for ch in code + cwd):
-            return "a command to run has invisible or control characters in it; write it in plain text"
-        if cwd and not cwd.startswith(("/", "~/")) and cwd != "~":
-            return "cwd is an absolute folder on his desktop, or one starting with ~/"
-        blocks.append({"language": language, "code": code, "cwd": cwd, "run": run})
-    return blocks
-
-
-SCREEN_SECTIONS, SCREEN_ITEMS = 16, 160
-
-
-def screen_color(name):
-    """The accent asked for, or "" for one the desktop does not have; it then picks its own."""
-    name = str(name or "").strip().lower()
-    return name if name in onscreen.COLORS else ""
-
-
-def screen_sections(raw):
-    """A list's sections as the central card draws them, [{title, items: [{text, done}], color?}]: an
-    item may come as plain text, empty ones are dropped, and the whole list stops at SCREEN_ITEMS."""
-    sections, left = [], SCREEN_ITEMS
-    for section in raw[:SCREEN_SECTIONS] if isinstance(raw, list) else []:
-        if not isinstance(section, dict) or left <= 0:
-            continue
-        items, given = [], section.get("items")
-        if isinstance(given, str):
-            given = [given]
-        for item in given if isinstance(given, list) else []:
-            if isinstance(item, dict):
-                text, done = item.get("text"), bool(item.get("done"))
-            else:
-                text, done = item, False
-            text = " ".join(("" if text is None else str(text)).split())[:200]
-            if text and len(items) < left:
-                items.append({"text": text, "done": done})
-        if items:
-            sections.append({"title": " ".join(str(section.get("title") or "").split())[:60], "items": items})
-            if screen_color(section.get("color")):
-                sections[-1]["color"] = screen_color(section.get("color"))
-            left -= len(items)
-    return sections
 
 
 @app.post("/v1/restart")
@@ -3918,61 +2769,6 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
     return {"ok": True, "keep_up": body.keep_up}
 
 
-# The fleet phone app posts its reports here and listens on /api/events for {"cmd":"report"}.
-# Open on the tailnet like the old viewer was, since the app sends no token; nothing here reads location back out.
-_phone_streams = set()
-
-
-@app.post("/api/phone")
-async def phone_report(request: Request):
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="body must be a json object")
-    if not body.get("location"):
-        try:
-            earlier = json.loads(app_settings.get("phone.report") or "{}")
-        except ValueError:
-            earlier = {}
-        if isinstance(earlier, dict) and earlier.get("location"):
-            body["location"] = earlier["location"]
-    app_settings.set_setting("phone.report", json.dumps(body))
-    app_settings.set_setting("phone.received", str(time.time()))
-    return {"ok": True}
-
-
-@app.post("/api/phone/request")
-async def phone_request():
-    for stream in list(_phone_streams):
-        try:
-            stream.put_nowait({"cmd": "report", "seq": int(time.time())})
-        except asyncio.QueueFull:
-            pass
-    publish({"kind": "phone", "cmd": "report"})
-    return {"ok": True, "listening": len(_phone_streams)}
-
-
-@app.get("/api/events")
-async def phone_events():
-    stream = asyncio.Queue(maxsize=16)
-    _phone_streams.add(stream)
-
-    async def gen():
-        try:
-            while True:
-                try:
-                    frame = await asyncio.wait_for(stream.get(), timeout=15)
-                    yield f"data: {json.dumps(frame)}\n\n"
-                except asyncio.TimeoutError:
-                    yield ": ping\n\n"
-        finally:
-            _phone_streams.discard(stream)
-
-    return StreamingResponse(closing.cut(gen()), media_type="text/event-stream")
-
-
 @app.on_event("shutdown")
 async def on_shutdown():
     await brains.close_all()
@@ -4004,7 +2800,7 @@ _loops = set()
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
-    if not standby.is_standby():
+    if not duty.is_standby():
         await asyncio.to_thread(app_settings.retire_models)
         await asyncio.to_thread(split_personas)
         await asyncio.to_thread(brains.light_sessions)
@@ -4031,10 +2827,10 @@ async def on_startup():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
-    mirror = standby.is_standby()
+    mirror = duty.is_standby()
     keep = [run() for run in parts.loops(mirror, components.on)]
     if mirror:
-        logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", standby.primary_url())
+        logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", duty.primary_url())
     else:
         if choices.on_question not in questions.listeners:
             questions.listeners.append(choices.on_question)

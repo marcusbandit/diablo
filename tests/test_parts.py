@@ -25,15 +25,15 @@ from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 122,
-    "a part imports one it does not need": 66,
-    "modules in an import cycle": 106,
+    "core imports a part": 100,
+    "a part imports one it does not need": 63,
+    "modules in an import cycle": 102,
     "files outside their part": 89,
     "tool names in the core": 54,
     "setting keys in the core": 24,
     "tables in the core": 0,
-    "routes in the core": 23,
-    "rooms and panels in the core": 51,
+    "routes in the core": 3,
+    "rooms and panels in the core": 47,
 }
 
 DUMMY = {

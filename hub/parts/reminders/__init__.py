@@ -13,8 +13,9 @@ PART = Part(
     tools=TOOLS,
     charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"),),
-    hooks={"notice": "...duereminders:notice"},
+    hooks={"notice": "...duereminders:notice", "card question": "...duereminders:card_question"},
     panels=(Panel("home", "reminders", order=40),),
     settings=SETTINGS,
     doc="reminders/README.md",
+    routes=".routes:router",
 )

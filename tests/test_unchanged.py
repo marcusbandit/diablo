@@ -65,25 +65,29 @@ def answers(route, other, method):
     return route.matches({"type": "http", "path": path, "method": method, "headers": []})[0] == Match.FULL
 
 
-def flat(routes):
-    """Every route in the order they are tried, the ones of included routers too."""
+def flat(routes, guards=()):
+    """Every route in the order they are tried, the ones of included routers too, each with the
+    guards its router is behind."""
     for route in routes:
         if hasattr(route, "original_router"):
-            yield from flat(route.original_router.routes)
+            yield from flat(route.original_router.routes, (*guards, *(need.dependency for need in route.include_context.dependencies)))
         elif isinstance(route, Route):
-            yield route
+            yield route, guards
 
 
-def guard(route):
-    """What a request must pass before the handler: the names of the route's dependencies."""
-    return " ".join(sorted(need.call.__name__ for need in route.dependant.dependencies)) if hasattr(route, "dependant") else ""
+def guard(route, guards):
+    """What a request must pass before the handler: the names of the dependencies of the route and its router."""
+    own = [need.call for need in route.dependant.dependencies] if hasattr(route, "dependant") else []
+    return " ".join(sorted({call.__name__ for call in (*guards, *own)}))
 
 
 def routes():
     """Every route with its handler and its guard, then each pair where one route also answers the
     other's path: there the order decides, so it must stay."""
-    found = list(flat(server.app.routes))
-    lines = sorted(f"{method} {route.path} {route.name} {guard(route) or 'open'}" for route in found for method in route.methods - {"HEAD"})
+    listed = list(flat(server.app.routes))
+    lines = sorted(f"{method} {route.path} {route.name} {guard(route, guards) or 'open'}" for route, guards in listed
+                   for method in route.methods - {"HEAD"})
+    found = [route for route, _ in listed]
     before = []
     for at, first in enumerate(found):
         for later in found[at + 1:]:

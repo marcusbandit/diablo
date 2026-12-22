@@ -13,7 +13,7 @@ import logging
 import re
 import time
 
-from . import models, standby, threads
+from . import models, duty, threads
 from .modules import phone
 
 logger = logging.getLogger("diablo.hooknames")
@@ -193,7 +193,7 @@ async def name_app(package, label, hooks, ask=None):
     hooks = clean_hooks(hooks)
     saved = names(package)
     tried = set()
-    while not standby.is_standby():
+    while not duty.is_standby():
         missing = [h for h in hooks if h["id"] not in saved and h["id"] not in tried][:HOOKS_MAX]
         if not missing:
             break

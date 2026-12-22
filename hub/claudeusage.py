@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import claudeauth, settings, standby
+from . import claudeauth, settings, duty
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ _running = {"thread": None, "tried": 0.0}
 
 def enabled():
     off = str(os.environ.get("DIABLO_CLAUDE_USAGE") or "").strip().lower() in ("off", "0", "false", "no")
-    return not off and not standby.is_standby() and settings.brain_backend() == "claude"
+    return not off and not duty.is_standby() and settings.brain_backend() == "claude"
 
 
 def executable():

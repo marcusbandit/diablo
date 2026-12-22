@@ -60,6 +60,16 @@ def mount(app, guards):
             app.include_router(part.load(part.open_routes))
 
 
+def writable():
+    """The writes a standby takes over for the main hub while that is down, as (method, path)."""
+    return {route for part in PARTS for route in part.writable}
+
+
+def always_open():
+    """The paths a standby answers itself, also while the main hub is up."""
+    return {path for part in PARTS for path in part.always_open}
+
+
 def loops(standby, on):
     """The coroutine functions to start on this hub, of the parts that are on (components.on)."""
     here = "standby" if standby else "main"
@@ -71,6 +81,11 @@ def hooks(name):
     """What the parts do at a named moment, in the order they are listed: a part's `hooks` says which function
     answers which moment, and the code that has the moment calls them."""
     return [part.load(part.hooks[name]) for part in PARTS if name in part.hooks]
+
+
+def ask(name, *args):
+    """The first answer the parts have at a named moment, or None."""
+    return next((said for said in (hook(*args) for hook in hooks(name)) if said), None)
 
 
 def check():

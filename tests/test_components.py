@@ -376,7 +376,7 @@ class TestRooms(Case):
         grocerystore.add_grocery("Oats", "oats", "app")
         self.assertIn("groceries", self.rooms())
         db.set_setting("components.groceries", "off")
-        with mock.patch("hub.standby.is_standby", return_value=True):
+        with mock.patch("hub.duty.is_standby", return_value=True):
             components.forget()
             listed = {row["id"]: row["on"] for row in sections.listed(sections.all_sections())}
         self.assertTrue(listed["groceries"])

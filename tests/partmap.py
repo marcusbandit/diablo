@@ -62,7 +62,7 @@ ROUTES = {
     "hue": "/v1/lights",
     "standby": "/v1/standby",
     "camera": "/v1/camera",
-    "phone": "/v1/phone /api/phone /api/events",
+    "phone": "/v1/phone /api/phone /api/events /v1/wake",
     "health": "/v1/health/records /v1/health/meals /v1/activity",
     "practice": "/v1/coach /v1/japanese",
     "people": "/v1/people",

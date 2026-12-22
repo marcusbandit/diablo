@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import changes, db, fleet, settings, voiced
+from . import changes, db, duty, settings, voiced
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -29,68 +29,8 @@ ID_GAP = 1_000_000
 RECAP_MESSAGES = 6
 RECAP_LINE = 240
 RECAP_CHARS = 1600
-WRITABLE = {
-    ("POST", "/v1/chat"),
-    ("PUT", "/v1/sections"),
-    ("POST", "/v1/facts"),
-    ("POST", "/v1/messages"),
-    ("POST", "/v1/act"),
-    ("POST", "/v1/speech"),
-    ("POST", "/v1/feeling"),
-    ("POST", "/v1/resolve"),
-    ("POST", "/v1/phone/report"),
-    ("POST", "/v1/japanese/words"),
-    ("POST", "/v1/japanese/word"),
-}
-ALWAYS_OPEN = {"/v1/standby/status"}
-
-_state = {"state": "mirror"}
+_state = duty.now
 _probe = {"fails": 0, "oks": 0, "last_ok": None}
-_writes = {"open": 0}
-
-
-def main_hub():
-    return fleet.by_role("hub") or "the main hub"
-
-
-def primary_url():
-    table = get_config().get("standby")
-    if not isinstance(table, dict):
-        return ""
-    return str(table.get("primary") or "").rstrip("/")
-
-
-def is_standby():
-    return bool(primary_url())
-
-
-def role():
-    return "standby" if is_standby() else "primary"
-
-
-def state():
-    return _state["state"] if is_standby() else "primary"
-
-
-def serving():
-    return not is_standby() or _state["state"] == "active"
-
-
-@contextlib.contextmanager
-def writing():
-    _writes["open"] += 1
-    try:
-        yield
-    finally:
-        _writes["open"] -= 1
-
-
-def allowed(method, path):
-    if not is_standby() or path in ALWAYS_OPEN:
-        return True
-    if _state["state"] != "active":
-        return False
-    return method in ("GET", "HEAD") or (method, path) in WRITABLE
 
 
 def _state_file():
@@ -98,13 +38,13 @@ def _state_file():
 
 
 def load():
-    global _state
     try:
         with open(_state_file()) as handle:
             loaded = json.load(handle)
     except (OSError, ValueError):
         loaded = {}
-    _state = loaded if isinstance(loaded, dict) and loaded.get("state") in ("mirror", "active", "draining") else {"state": "mirror"}
+    _state.clear()
+    _state.update(loaded if isinstance(loaded, dict) and loaded.get("state") in ("mirror", "active", "draining") else {"state": "mirror"})
 
 
 def _save():
@@ -115,10 +55,10 @@ def _save():
 
 
 def status():
-    report = {"role": role(), "state": state()}
-    if is_standby():
+    report = {"role": duty.role(), "state": duty.state()}
+    if duty.is_standby():
         report.update({
-            "primary": primary_url(),
+            "primary": duty.primary_url(),
             "snapshot_at": _state.get("snapshot_at"),
             "active_since": _state.get("active_since"),
             "first_message": _state.get("first_message"),
@@ -219,7 +159,7 @@ def leave_handover(stored, host):
     for m in stored:
         section = (m.get("meta") or {}).get("section") or sections.MAIN_ID
         by_conv.setdefault(sections.conv_for(section), []).append(m)
-    head = (f"(While {main_hub()} was down, the standby hub on {host} answered in this conversation"
+    head = (f"(While {duty.main_hub()} was down, the standby hub on {host} answered in this conversation"
             " from a fresh session. What was said there, oldest first:")
     for conv, rows in by_conv.items():
         _add_handover(conv, _join(head, [_line(m) for m in rows]))
@@ -229,8 +169,8 @@ def _standby_handover(main_sources):
     from . import sections
 
     host = socket.gethostname()
-    head = (f"(You are answering from {host}, the standby hub, because {main_hub()} is down."
-            f" Telegram and the T3 Code watchers stay on {main_hub()}, so they are offline until it is back."
+    head = (f"(You are answering from {host}, the standby hub, because {duty.main_hub()} is down."
+            f" Telegram and the T3 Code watchers stay on {duty.main_hub()}, so they are offline until it is back."
             " This session is new; the last messages in this conversation were:")
     by_conv = {}
     for section in sections.all_sections():
@@ -256,7 +196,7 @@ def _activate(main_sources):
         _standby_handover(main_sources)
     _state["state"] = "active"
     _save()
-    logger.warning("%s is down, the standby is serving (new messages from id %s)", main_hub(), _state["first_message"])
+    logger.warning("%s is down, the standby is serving (new messages from id %s)", duty.main_hub(), _state["first_message"])
 
 
 def _headers():
@@ -265,7 +205,7 @@ def _headers():
 
 async def _probe_primary(client):
     try:
-        response = await client.get(primary_url() + "/v1/health", timeout=5)
+        response = await client.get(duty.primary_url() + "/v1/health", timeout=5)
         up = response.status_code == 200
     except httpx.HTTPError:
         up = False
@@ -293,7 +233,7 @@ async def pull_changes(client):
     last = await asyncio.to_thread(changes.cursor)
     if last is None:
         return None
-    response = await client.get(primary_url() + "/v1/standby/changes", headers=_headers(),
+    response = await client.get(duty.primary_url() + "/v1/standby/changes", headers=_headers(),
                                 params={"after": last[0], "mark": last[1]}, timeout=60)
     if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
         return False
@@ -325,7 +265,7 @@ async def pull(client, force=False):
         headers["If-None-Match"] = _state["etag"]
     incoming = db.path() + ".incoming"
     written = 0
-    async with client.stream("GET", primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60) as response:
+    async with client.stream("GET", duty.primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60) as response:
         if response.status_code == 304:
             _state["whole_at"] = time.time()
             return False
@@ -364,9 +304,9 @@ async def _drain(client):
     if _state["state"] != "draining":
         _state["state"] = "draining"
         _save()
-        logger.warning("%s is back, the standby is handing over", main_hub())
+        logger.warning("%s is back, the standby is handing over", duty.main_hub())
     waited = 0
-    while (_writes["open"] or brains.any_busy()) and waited < DRAIN_WAIT_S:
+    while (duty.open_writes() or brains.any_busy()) and waited < DRAIN_WAIT_S:
         await asyncio.sleep(1)
         waited += 1
     await brains.close_all()
@@ -377,14 +317,14 @@ async def _drain(client):
         "facts": facts,
         "sections": sections.all_sections(),
     }
-    response = await client.post(primary_url() + "/v1/standby/replay", headers=_headers(), json=body, timeout=60)
+    response = await client.post(duty.primary_url() + "/v1/standby/replay", headers=_headers(), json=body, timeout=60)
     response.raise_for_status()
     await pull(client, force=True)
     for key in ("first_message", "first_fact", "active_since"):
         _state.pop(key, None)
     _state["state"] = "mirror"
     _save()
-    logger.warning("handed %d messages and %d facts back to %s", len(messages), len(facts), main_hub())
+    logger.warning("handed %d messages and %d facts back to %s", len(messages), len(facts), duty.main_hub())
 
 
 async def step(client, main_sources, now=None):

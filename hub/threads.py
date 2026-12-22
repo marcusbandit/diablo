@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, standby, watchlist
+from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, duty, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ def _num(key, default):
 
 
 def enabled():
-    return _on("threads.enabled") and not standby.is_standby()
+    return _on("threads.enabled") and not duty.is_standby()
 
 
 def model():

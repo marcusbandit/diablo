@@ -38,4 +38,6 @@ PART = Part(
     doc="docs/learning.md",
     tables=".store:TABLES",
     upgrade=".store:upgrade",
+    routes=".routes:router",
+    writable=(("POST", "/v1/japanese/words"), ("POST", "/v1/japanese/word")),
 )

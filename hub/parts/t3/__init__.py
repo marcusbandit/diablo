@@ -26,4 +26,5 @@ PART = Part(
     ),
     settings=SETTINGS,
     doc="docs/components.md",
+    routes=".routes:router",
 )

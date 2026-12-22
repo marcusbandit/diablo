@@ -78,7 +78,7 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, green, hearing, jev, lang as languages, models, owner, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, green, hearing, jev, lang as languages, models, owner, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sections, sentences, settings, teaching, threads, tutor
 from .lang import ja
 from .parts.practice import grammar, store
 
@@ -2264,3 +2264,10 @@ def fill_soon():
                     logger.warning("no new %s: %s", what, str(error)[:200])
 
         _filling["task"] = loop.create_task(job())
+
+
+def reply_of(found):
+    """A practice answer as a chat reply. Nothing of it is in the messages, so it has no id."""
+    return {"reply": found["reply"], "backend": KIND, "id": None, "section": sections.MAIN_ID, "user_id": None,
+            "objects": [], "threads": [], "persona": found["persona"], "coach": found["coach"], "say_parts": found["say"],
+            "verdict": found["verdict"], "was": found.get("was"), "quiet": not found["reply"]}

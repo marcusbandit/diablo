@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, context, cutoffs, db, devices, followup, heard, intro, learn, lockguard, personas, questions, rolling, route, server, standby
+from hub import brains, context, cutoffs, db, devices, duty, followup, heard, intro, learn, lockguard, personas, questions, rolling, route, server, standby
 from voice import burst, ears, timeline
 
 D, M = personas.DIABLO, personas.MILIM
@@ -104,13 +104,13 @@ class Case(unittest.TestCase):
                       context._events, context._answered):
             store.clear()
             self.addCleanup(store.clear)
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.jev = None
         self.guards = {}
         config = {"hub_token": "test-token"}
         for patch in (mock.patch.object(server, "get_config", return_value=config),
                       mock.patch.object(devices, "get_config", return_value=config),
-                      mock.patch.object(standby, "get_config", return_value=config),
+                      mock.patch.object(duty, "get_config", return_value=config),
                       mock.patch.object(context, "STATE", folder / "context.json"),
                       mock.patch.object(brains, "STATE", folder), mock.patch.object(lockguard, "STATE", folder),
                       mock.patch.object(route, "LOG", folder / "route.jsonl"),

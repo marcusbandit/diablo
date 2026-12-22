@@ -13,4 +13,5 @@ PART = Part(
     tools=TOOLS,
     panels=(Panel("home", "lights", order=20),),
     doc="docs/setup.md",
+    routes=".routes:router",
 )

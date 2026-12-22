@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import (answering, brains, checkins, choices, db, devices, duereminders, events, interview, personas, proactive, questions,
-                 server, settings, standby, t3settle, tasks, waiting)
+from hub import (answering, brains, checkins, choices, db, devices, duereminders, duty, events, interview, personas, proactive, questions,
+                 server, settings, t3settle, tasks, waiting)
 from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"
@@ -593,7 +593,7 @@ class NeedsCase(Base):
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)

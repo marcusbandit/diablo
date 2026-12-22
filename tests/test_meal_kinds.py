@@ -659,9 +659,9 @@ class ReminderCase(StoreBase):
     def test_a_creatine_reminder_stays_quiet_once_it_is_ticked(self):
         from fastapi.testclient import TestClient
 
-        from hub import devices, server, standby
+        from hub import devices, duty, server
 
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": "test-token"})
             config.start()
             self.addCleanup(config.stop)

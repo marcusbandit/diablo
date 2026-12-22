@@ -32,7 +32,7 @@ from pathlib import Path
 
 import httpx
 
-from . import brains, localenv, releases, selfrestart, settings, standby
+from . import brains, localenv, releases, selfrestart, settings, duty
 
 logger = logging.getLogger(__name__)
 
@@ -442,7 +442,7 @@ async def restart_into(sha, reason):
 
 
 def primary_revision():
-    url = standby.primary_url()
+    url = duty.primary_url()
     if not url:
         return ""
     r = httpx.get(f"{url.rstrip('/')}/v1/health", timeout=5)
@@ -454,7 +454,7 @@ async def standby_step():
     """One look at the primary from the standby: follow its revision while the standby is idle."""
     if not configured():
         return "unconfigured"
-    if not enabled() or standby.serving():
+    if not enabled() or duty.serving():
         return "idle"
     try:
         target = await asyncio.to_thread(primary_revision)
@@ -471,7 +471,7 @@ async def standby_step():
             _standby_failed["sha"] = target
         return "failed"
     # The primary may have gone down during the download or the install: never drop the phone mid-service.
-    while standby.serving():
+    while duty.serving():
         await asyncio.sleep(SAFE_WAIT_S)
     record("restarting", sha, "following the primary")
     if selfrestart.under_systemd():
@@ -485,7 +485,7 @@ async def run():
     await asyncio.sleep(FIRST_DELAY_S)
     while True:
         try:
-            outcome = await (standby_step() if standby.is_standby() else step(deliver.event))
+            outcome = await (standby_step() if duty.is_standby() else step(deliver.event))
             if outcome == "restarting":
                 return
         except (httpx.HTTPError, ValueError, KeyError) as error:

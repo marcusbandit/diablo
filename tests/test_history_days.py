@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, server, settings, standby
+from hub import db, devices, duty, server, settings
 from hub.modules import exercises, health, meals, workout
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
@@ -193,7 +193,7 @@ class DaysEndpointTest(HistoryCase):
         super().setUp()
         for patch in (mock.patch.object(server, "get_config", return_value={"hub_token": TOKEN}),
                       mock.patch.object(devices, "get_config", return_value={"hub_token": TOKEN}),
-                      mock.patch.object(standby, "is_standby", return_value=False),
+                      mock.patch.object(duty, "is_standby", return_value=False),
                       mock.patch.object(workout, "whole_log", return_value=[]),
                       mock.patch.object(workout, "inbox_lines", return_value=[])):
             patch.start()

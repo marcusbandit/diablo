@@ -25,4 +25,7 @@ PART = Part(
     hooks={"reminder": "...wakeup:due"},
     settings=SETTINGS,
     doc="docs/phone.md",
+    routes=".routes:router",
+    writable=(("POST", "/v1/phone/report"),),
+    open_routes=".routes:opened",
 )

@@ -14,7 +14,7 @@ how the word stands in his practice (practice()), and POST /v1/coach/words/add p
 
 import logging
 
-from . import coach, furigana, green, pitch, standby
+from . import coach, furigana, green, pitch, duty
 from .parts.practice import store
 from .lang import ja
 
@@ -65,7 +65,7 @@ def contour(surface, reading):
     if not surface or not reading:
         return None
     found = pitch.of(surface, reading)
-    if found is not None or standby.is_standby():
+    if found is not None or duty.is_standby():
         return found
     try:
         pitch.work([[surface, reading]])

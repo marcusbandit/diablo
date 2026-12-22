@@ -1533,7 +1533,7 @@ gives up after 10 s without a byte (#349).
 ## Wake models
 
 The phone listens for "Diablo" and "Milim" with the desk's own wake word models
-(hub/wakepack.py). `GET /v1/wake` (device token) answers `{"ready", "files", "words"}`: each file
+(hub/parts/phone/wakepack.py). `GET /v1/wake` (device token) answers `{"ready", "files", "words"}`: each file
 with its `sha256` and `size`, and each trained name as `{file, threshold, patience}`; `ready` is
 true once openWakeWord's two feature models and at least one name are here.
 `GET /v1/wake/<file>` hands one file over. `PUT /v1/wake/<file>` (the hub token only) stores one:

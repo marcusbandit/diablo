@@ -5,7 +5,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from hub import devices, modules, server, settings, standby, toolcall
+from hub import devices, duty, modules, server, settings, toolcall
 from hub.modules import deficit, food, goals, health, meals
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
@@ -327,7 +327,7 @@ class GoalEndpointTest(GoalCase):
         super().setUp()
         for patch in (mock.patch.object(server, "get_config", return_value={"hub_token": TOKEN}),
                       mock.patch.object(devices, "get_config", return_value={"hub_token": TOKEN}),
-                      mock.patch.object(standby, "is_standby", return_value=False)):
+                      mock.patch.object(duty, "is_standby", return_value=False)):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)

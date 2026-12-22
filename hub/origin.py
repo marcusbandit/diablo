@@ -6,8 +6,11 @@ The brain reads one line of it in the turn bracket, so he knows where his answer
 Every word in a record is set here, when the line arrives, so a client only draws it.
 """
 
+import contextvars
 import re
 import time
+
+LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
 
 CLIENTS = {
     "phone": "Phone app",
@@ -310,3 +313,9 @@ def reply_line(rec):
         back = f"goes back to the {client}{on}, as text"
     via = "Telegram" if rec["client"] == "telegram" else f"the {client}{on}"
     return f"(Came in {how} through {via}. Your answer {back}.)"
+
+
+def with_origin(meta):
+    """meta for his stored line, with the turn's origin record when chat_turn made one."""
+    came = LINE_ORIGIN.get()
+    return dict(meta, origin=came) if came else meta

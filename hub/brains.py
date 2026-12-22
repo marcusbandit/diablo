@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
+from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, t3link, threads, upcoming, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -254,7 +254,7 @@ def write_private(path, text):
 
 
 def host_line():
-    role = ", standby" if standby.is_standby() else ""
+    role = ", standby" if duty.is_standby() else ""
     return f"[running on {socket.gethostname()}{role}]"
 
 
@@ -262,7 +262,7 @@ def mail_note(conv, machine, guard):
     """Important mail the owner has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
     may hear it, never on the standby, and never in a turn of its own that a mail started. Each mail is named once,
     ever (hub/mailack.py)."""
-    if machine or guard.restricted or str(conv).startswith("mail-") or standby.is_standby():
+    if machine or guard.restricted or str(conv).startswith("mail-") or duty.is_standby():
         return "", []
     notes, ids = [], []
     try:
@@ -1434,7 +1434,7 @@ async def close_all():
 
 async def keep_warm():
     """Keep the main session spawned and current so a message never pays the cold start."""
-    if backend() != "claude" or lock(MAIN).locked() or not standby.serving() or not executable("claude"):
+    if backend() != "claude" or lock(MAIN).locked() or not duty.serving() or not executable("claude"):
         return
     await asyncio.to_thread(t3link.mcp_servers)
     background(asyncio.to_thread(t3link.refresh_tools))
@@ -2051,7 +2051,7 @@ def practice_now():
 def japanese_note(said):
     """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
     [japanese] note (hub/japanese.py) over his green words, or "" when they cannot be read."""
-    put = None if standby.is_standby() else settings.set_setting
+    put = None if duty.is_standby() else settings.set_setting
     try:
         if coach.coaching():
             return coach.note(said, put=put)

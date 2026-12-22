@@ -181,10 +181,10 @@ def shown(cid):
 def showing():
     """The ids with a place in the app. The main hub keeps the list in its database, and a standby
     answers from the copy it mirrors, since a box without himalaya still holds his mail."""
-    from . import settings, standby
+    from . import settings, duty
 
     kept = str(_settings_get(SHOWN_KEY) or "")
-    if standby.is_standby():
+    if duty.is_standby():
         if kept:
             return kept.split(",")
         return [comp.id for comp in COMPONENTS if shown(comp.id)]

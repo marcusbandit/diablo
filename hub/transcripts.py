@@ -28,7 +28,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import history, personas, standby
+from . import history, personas, duty
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +221,7 @@ def ingest(root=None, archive_root=None):
 
 
 async def run():
-    if standby.is_standby():
+    if duty.is_standby():
         return
     await asyncio.sleep(FIRST_DELAY_S)
     while True:

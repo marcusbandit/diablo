@@ -8,7 +8,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import mcp_server, onscreen, server, tools
+from hub import mcp_server, onscreen, tools
+from hub.parts.desktop import routes
 from tests.test_hub_api import HEADERS, ApiCase
 
 _spec = importlib.util.spec_from_file_location("presence_busy", Path(__file__).resolve().parent.parent / "presence" / "busy.py")
@@ -18,7 +19,7 @@ _spec.loader.exec_module(busy)
 
 class TestEndpoint(ApiCase):
     def test_a_card_goes_out_as_a_screen_event(self):
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             reply = self.client.post("/v1/screen", headers=HEADERS, json={"title": "Weather", "big": "7°", "lines": ["cloudy"]})
         self.assertEqual(reply.status_code, 200)
         event = published.call_args.args[0]
@@ -28,7 +29,7 @@ class TestEndpoint(ApiCase):
         self.assertNotIn("size", event["card"])
 
     def test_large_and_html_pass_through(self):
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             self.client.post("/v1/screen", headers=HEADERS, json={"title": "Atom", "html": "<h1>hi</h1>", "size": "large"})
         event = published.call_args.args[0]
         self.assertEqual(event["size"], "large")
@@ -43,7 +44,7 @@ class TestEndpoint(ApiCase):
     def test_a_list_goes_to_the_central_card_as_clean_sections(self):
         sections = [{"title": " Clothes ", "items": ["Socks", {"text": "Hoodie", "done": True}, "  ", 7]},
                     {"title": "Empty", "items": []}, "junk", {"items": [{"text": "Untitled item"}]}]
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             reply = self.client.post("/v1/screen", headers=HEADERS, json={"title": "Packing list", "sections": sections})
         self.assertEqual(reply.status_code, 200)
         event = published.call_args.args[0]
@@ -56,15 +57,15 @@ class TestEndpoint(ApiCase):
 
     def test_a_list_alone_is_enough_and_never_runs_past_the_cap(self):
         many = [{"title": f"S{n}", "items": [f"item {i}" for i in range(40)]} for n in range(10)]
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             self.assertEqual(self.client.post("/v1/screen", headers=HEADERS, json={"sections": many}).status_code, 200)
         sections = published.call_args.args[0]["card"]["sections"]
-        self.assertEqual(sum(len(x["items"]) for x in sections), server.SCREEN_ITEMS)
+        self.assertEqual(sum(len(x["items"]) for x in sections), routes.SCREEN_ITEMS)
         self.assertEqual(self.client.post("/v1/screen", headers=HEADERS, json={"sections": [{"items": [" "]}]}).status_code, 400)
 
     def test_odd_item_shapes_never_spill_into_letters(self):
         sections = [{"title": "A", "items": "Socks"}, {"title": "B", "items": {"x": 1}}, {"title": "C", "items": [0, None, "x"]}]
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             self.client.post("/v1/screen", headers=HEADERS, json={"sections": sections})
         self.assertEqual(published.call_args.args[0]["card"]["sections"], [
             {"title": "A", "items": [{"text": "Socks", "done": False}]},
@@ -73,7 +74,7 @@ class TestEndpoint(ApiCase):
 
     def test_colours_go_out_by_name_and_unknown_ones_are_left_to_the_desktop(self):
         body = {"color": "Orange", "sections": [{"title": "A", "color": "green", "items": ["x"]}, {"title": "B", "color": "#ff0000", "items": ["y"]}]}
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             self.assertEqual(self.client.post("/v1/screen", headers=HEADERS, json=body).status_code, 200)
         card = published.call_args.args[0]["card"]
         self.assertEqual((card["color"], card["sections"][0]["color"]), ("orange", "green"))
@@ -96,7 +97,7 @@ class TestEndpoint(ApiCase):
         self.assertIn("sections", reply.json()["detail"])
 
     def post_code(self, *blocks, **more):
-        with mock.patch.object(server, "publish") as published:
+        with mock.patch.object(routes, "publish") as published:
             reply = self.client.post("/v1/screen", headers=HEADERS, json={"code": list(blocks), **more})
         return reply, (published.call_args.args[0] if published.called else None)
 
@@ -133,7 +134,7 @@ class TestEndpoint(ApiCase):
 
     def test_opening_a_settings_page_goes_out_as_a_screen_event(self):
         for page in ("settings", "voice", "history", "tasks"):
-            with mock.patch.object(server, "publish") as published:
+            with mock.patch.object(routes, "publish") as published:
                 reply = self.client.post("/v1/screen/open", headers=HEADERS, json={"page": page})
             self.assertEqual(reply.status_code, 200)
             self.assertEqual(published.call_args.args[0], {"kind": "screen", "open": page})
