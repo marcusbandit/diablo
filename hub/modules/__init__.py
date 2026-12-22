@@ -11,7 +11,7 @@ A module is a Python module in this package with:
 - CACHES: the Cache objects that Try again empties, so the next panel reads its source again
 - act(action, args) -> str: a tap in the app, like a lamp switch; raises ActFailed when it did nothing
 
-Register a new one by adding it to ORDER, and give it to its component in hub/components.py when
+Register a new one by adding it to ORDER, and give it to its part in hub/parts when
 it needs anything set up: a module of a component that is off shows no panel and offers no tools.
 """
 
