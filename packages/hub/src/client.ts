@@ -4,6 +4,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { SkillList, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
@@ -412,6 +413,50 @@ export class Hub {
 
   async removeKey(id: string): Promise<KeyRow[]> {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
+  }
+
+  connections(): Promise<Connection[]> {
+    return this.connected("GET", "");
+  }
+
+  private async connected(method: string, path: string, body?: unknown): Promise<Connection[]> {
+    return (await this.request<{ connections: Connection[] }>(method, `/v1/connections${path}`, body)).connections;
+  }
+
+  /** The hub looks at the server before it keeps anything. A program waits for a yes first. */
+  addConnection(connection: NewConnection): Promise<Connection[]> {
+    return this.connected("POST", "", connection);
+  }
+
+  changeConnection(id: string, change: ConnectionChange): Promise<Connection[]> {
+    return this.connected("PATCH", `/${encodeURIComponent(id)}`, change);
+  }
+
+  removeConnection(id: string): Promise<Connection[]> {
+    return this.connected("DELETE", `/${encodeURIComponent(id)}`);
+  }
+
+  checkConnection(id: string): Promise<Connection[]> {
+    return this.connected("POST", `/${encodeURIComponent(id)}/check`);
+  }
+
+  /** `page` is the origin the app is open at. With an `id` he signs in again for that connection. */
+  startSignIn(about: { id?: string; name?: string; url?: string; page: string }): Promise<SignInStart> {
+    return this.request("POST", "/v1/connections/sign-in", about);
+  }
+
+  endSignIn(address: string): Promise<Connection[]> {
+    return this.connected("POST", "/signed-in", { address });
+  }
+
+  askConnection(id: string): Promise<Connection[]> {
+    return this.connected("POST", `/${encodeURIComponent(id)}/ask`);
+  }
+
+  /** Always allowing a tool counts only for the one in the list he saw. */
+  gateTools(id: string, tools: Pick<ConnectionTool, "tool" | "print">[], gate: Gate): Promise<Connection[]> {
+    const seen = Object.fromEntries(tools.map((tool) => [tool.tool, tool.print]));
+    return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools: tools.map((tool) => tool.tool), gate, seen });
   }
 
   skills(): Promise<SkillList> {

@@ -82,6 +82,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | taste | His taste | nothing | panel taste and its tools |
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
+| connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -175,8 +176,10 @@ reference, `".file:name"` in the same folder:
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
     `packs` it needs. A ValueError with a `status` says why it cannot be.
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
-  - `session servers`, `()`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
+  - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
     up again while nothing runs.
+  - `api tools`, `()`, and `api tool`, `(name, arguments, ctx)`: tools the api brain gets beside the hub's own, and what one
+    of them answers, or None when it is not the part's.
   - `session watcher`, `(conv)`: makes an object whose `note(event)` gets every event of one session.
   - `reminders open`, `()`: the reminders that came due and wait on him, for the brain.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.

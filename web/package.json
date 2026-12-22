@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
     "test": "bun test test",
-    "test:browser": "bun test ./browser/composer.ts"
+    "test:browser": "bun test ./browser/composer.ts ./browser/sidebar.ts"
   },
   "dependencies": {
     "@diablo/hub": "workspace:*",

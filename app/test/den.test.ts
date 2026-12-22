@@ -72,6 +72,16 @@ describe("lettered choices", () => {
     expect(simple(fromQuestion(question("q1", { options: [{ label: "A label that is far too long to be a chip" }, { label: "No" }] })))).toBe(false);
   });
 
+  test("one tap never covers what the row does not show", () => {
+    const paired = (fields: { label: string; value: string }[], body = "") =>
+      simple(fromQuestion(question("q1", { paired: true, approval: { fields, body, cut: false, approve: 0, always: false, kind: "", target: "", scope: "" } })));
+    expect(paired([{ label: "text", value: "milk" }])).toBe(true);
+    expect(paired([{ label: "text", value: "milk" }], "more")).toBe(false);
+    expect(paired([{ label: "text", value: "m".repeat(60) }])).toBe(false);
+    expect(paired([{ label: "text", value: "牛乳を買う" }])).toBe(false);
+    expect(paired([{ label: "a long argument name", value: "milk" }])).toBe(false);
+  });
+
   test("everything that waits comes newest first, minus what he answered here", () => {
     const t: Task = { ...task("t1", "waiting"), updated_at: 50, ask: { kind: "question", id: "r1", header: "", question: "Go?", options: [], multi: false, more: 0 } };
     const list = collect(null, [question("q1", { created: 40 }), question("q2", { created: 60 })], [t, task("t2", "working")]);

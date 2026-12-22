@@ -177,10 +177,13 @@ def _open(client_id):
     return line
 
 
-def change(client_id, text=None, held=None, attachments=None, before=False):
-    """New words, a hold while he edits it, or another place: before the line named, or last for None."""
+def change(client_id, text=None, held=None, attachments=None, before=False, caller=None):
+    """New words, a hold while he edits it, or another place: before the line named, or last for None. A line the
+    hub's own token gave new words or files is that token's from then on, not the device's that queued it."""
     line = _open(client_id)
-    state, position, body = line["state"], line["position"], line["body"]
+    state, position, body, device = line["state"], line["position"], line["body"], line["device"]
+    if (caller or {}).get("master") and (text is not None or attachments is not None):
+        device = caller_id(caller)
     if attachments is not None:
         body = {**body, "attachments": [str(file_id) for file_id in attachments]}
     if text is not None:
@@ -197,8 +200,8 @@ def change(client_id, text=None, held=None, attachments=None, before=False):
         low = others[at - 1]["position"] if at else None
         high = others[at]["position"] if at < len(others) else None
         position = (low + high) / 2 if low is not None and high is not None else high - 1 if high is not None else (low or 0) + 1
-    if not _write("UPDATE queued_lines SET state = ?, position = ?, body = ? WHERE client_id = ? AND state = ?",
-                  (state, position, json.dumps(body), line["client_id"], line["state"])):
+    if not _write("UPDATE queued_lines SET state = ?, position = ?, body = ?, device = ? WHERE client_id = ? AND state = ?",
+                  (state, position, json.dumps(body), device, line["client_id"], line["state"])):
         raise Problem(409, "he started on it")
     tell(line["section"])
     look_soon()

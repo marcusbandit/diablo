@@ -72,7 +72,7 @@ def router(require_token, for_desk):
     @routes.put("/queue/{client_id}")
     async def change(client_id: str, body: LineChange, caller: dict = Depends(require_token)):
         place = {"before": body.before} if "before" in body.model_fields_set else {}
-        line = tried(lineup.change, client_id, body.text, None if body.now else body.held, body.attachments, **place)
+        line = tried(lineup.change, client_id, body.text, None if body.now else body.held, body.attachments, caller=caller, **place)
         return for_desk(caller, {"line": await sent_now(client_id) if body.now else line})
 
     @routes.delete("/queue/{client_id}")

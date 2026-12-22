@@ -22,7 +22,7 @@ log = logging.getLogger("diablo.tour")
 
 REPO = Path(__file__).resolve().parent.parent
 HANDS = REPO / "deploy" / "diablo-hands"
-EXAMPLE = REPO / "hub" / "skills" / "explain-3d" / "example.html"
+EXAMPLE = REPO / "hub" / "parts" / "desktop" / "skills" / "explain-3d" / "example.html"
 OFFER_SECONDS = 120
 
 SHOW = re.compile(
