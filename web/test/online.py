@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
 
 from hub.parts.publish import pages
-from sandbox import Knocks
+from sandbox import Knocks, Stun
 
 SETTLE_MS = 1200
 
@@ -46,7 +46,7 @@ def serve():
 
 def main(name):
     there, site = serve()
-    away = Knocks("127.0.0.1")
+    away, stun = Knocks("127.0.0.1"), Stun()
     leaving = {
         "refresh": f'<meta http-equiv="refresh" content="0;url={away.url}/refresh">',
         "written": f"<script>const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url={away.url}/written'; document.head.append(m)</script>",
@@ -56,12 +56,16 @@ def main(name):
         "sent": f"<form action='{away.url}/sent'><input name=typed value=1></form><script>document.forms[0].submit()</script>",
         "asked": f"<script>fetch('{away.url}/asked').catch(() => 0); new Image().src = '{away.url}/image'</script><img src='{away.url}/img'>",
     }
+    # A connection of a call goes past every policy but one of its own, and a frame inside the page would bring it back.
+    call = f"new RTCPeerConnection({{iceServers: [{{urls: 'stun:127.0.0.1:{stun.port}'}}]}})"
+    ring = f"try {{ const c = {call}; c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o)) }} catch {{}}"
+    calling = {"call": f"<script>{ring}</script>", "call in a frame": f'<iframe srcdoc="<script>{ring}</script>"></iframe>'}
     works = ("<h1 id=top>Tea timer</h1><p id=said></p><button onclick=\"this.textContent = 'Started'\">Start</button>"
              f"<a href='#end'>Down</a> <a href='{away.url}/map'>Map</a><div style='height:3000px'></div><p id=end>The end</p>"
-             "<script>localStorage.setItem('a', '1'); localStorage.b = 2; document.getElementById('said').textContent = localStorage.getItem('a') + localStorage.b + localStorage.length</script>")
+             "<script>localStorage.setItem('a', '1'); localStorage.b = 2; document.getElementById('said').textContent = localStorage.getItem('a') + localStorage.b + localStorage.length; addEventListener('keydown', (e) => { document.title = e.key })</script>")
     drawing = f"<svg viewBox='0 0 10 10'><a href='{away.url}/drawn'><rect width='10' height='10'/></a></svg>"
-    for key, content in leaving.items():
-        there[key] = ("html", pages.whole("html", "Tea", pages.shown("html", "Tea", f"<p>Tea</p>{content}")))
+    for key, content in {**leaving, **calling, "back": "<script>setTimeout(() => history.back(), 200)</script>"}.items():
+        there[key.replace(" ", "-")] = ("html", pages.whole("html", "Tea", pages.shown("html", "Tea", f"<p>Tea</p>{content}")))
     there["works"] = ("html", pages.whole("html", "Tea timer", pages.shown("html", "Tea timer", works)))
     there["drawing"] = ("svg", pages.whole("svg", "Hills", pages.shown("svg", "Hills", drawing + leaving["refresh"])))
     there["document"] = ("markdown", pages.whole("markdown", "Plan", "<!doctype html><title>Plan</title><h1>Plan</h1>"))
@@ -84,9 +88,25 @@ def main(name):
             right(f"{key} stays", page.url == f"{site}/{key}" and page.title() in ("Tea", "Hills") and not away.seen)
             away.seen.clear()
             page.close()
+        for key in calling:
+            page = context.new_page()
+            page.goto(f"{site}/{key.replace(' ', '-')}")
+            page.wait_for_timeout(SETTLE_MS)
+            right(f"{key} goes nowhere", not stun.packets)
+            stun.packets = 0
+            page.close()
         page = context.new_page()
+        page.goto(f"{site}/document")
+        page.goto(f"{site}/back")
+        page.wait_for_timeout(SETTLE_MS)
+        right("back stays", page.url == f"{site}/back")
         page.goto(f"{site}/works")
         frame = page.frame_locator("iframe")
+        frame.locator("#said").wait_for()
+        page.keyboard.press("PageDown")
+        page.wait_for_timeout(500)
+        right("the keyboard works at once", frame.locator("#top").evaluate("() => document.title === 'PageDown' && scrollY > 0"))
+        frame.locator("#top").evaluate("() => scrollTo(0, 0)")
         right("the page shows and its script runs", frame.locator("#said").inner_text(timeout=5000) == "122")
         frame.get_by_role("button").click()
         right("a button works", frame.get_by_role("button").inner_text() == "Started")

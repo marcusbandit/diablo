@@ -105,7 +105,7 @@ def whole(kind, title, page):
 class _Words(HTMLParser):
     BLOCKS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "br", "section", "article", "header", "footer", "main", "table", "ul", "ol", "pre", "blockquote",
               "title", "text", "label", "button", "option", "td", "th", "dt", "dd"}
-    QUIET = {"script", "style", "template"}
+    QUIET = {"script", "style"}
     TOLD = ("alt", "title", "placeholder", "aria-label", "value")
 
     def __init__(self):
@@ -127,6 +127,11 @@ class _Words(HTMLParser):
         if tag in self.BLOCKS:
             self.parts.append("\n")
 
+    def parse_comment(self, i, report=1):
+        """A browser takes these two for whole comments, the parser reads on to the next end of one."""
+        whole = next((each for each in ("<!-->", "<!--->") if self.rawdata.startswith(each, i)), "")
+        return i + len(whole) if whole else super().parse_comment(i, report)
+
     def handle_data(self, data):
         if not self.quiet:
             self.parts.append(data)
@@ -135,8 +140,7 @@ class _Words(HTMLParser):
 def words(page):
     """The text people read on the page before any script of it ran."""
     found = _Words()
-    # A browser ends a comment here, the parser reads on.
-    found.feed(page.replace("<!-->", "").replace("<!--->", ""))
+    found.feed(page)
     found.close()
     lines = (" ".join(line.split()) for line in "".join(found.parts).splitlines())
     return "\n".join(line for line in lines if line)

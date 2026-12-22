@@ -12,13 +12,17 @@ from html import escape
 SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
 STYLE = "html,body{height:100%;margin:0;background:var(--bg)}iframe{display:block;width:100%;height:100vh;height:100dvh;border:0}"
 # A page's own policy, reload or base address: the first two are the hub's to say, the last has no use here.
-SAYS = re.compile(r"<(?:meta\b[^>]{0,2000}http-equiv|base\b)[^>]{0,2000}>", re.I)
+SAYS = re.compile(r"<(?:meta|base)(?![\w-])[^<>]*>", re.I)
+# A frame of the page's own would show what neither the card nor the web app does, and a shadow root hides its text from both.
+FRAMES = re.compile(r"<(/?)(iframe|frame|object|embed|portal|fencedframe)(?![\w-])", re.I)
+HIDES = re.compile(r"shadowrootmode", re.I)
 # In a drawing no script runs, so none can look for these and renaming them loses nothing.
 STRANGE = re.compile(r"<(/?)(meta|link|base|iframe|frame|object|embed|portal|fencedframe)(?![\w-])", re.I)
 LINK = re.compile(r"\bhref(?=\s{0,20}=)(?!\s{0,20}=\s{0,20}[\"']?\s{0,20}(?:#|data:))", re.I)
 MOVES = re.compile(r"\battributeName(?=\s{0,20}=)(?!\s{0,20}=\s{0,20}([\"']?)\s{0,20}(?![\w-]{0,40}:?href\b)[\w-]{1,60}(?::[\w-]{1,60})?\s{0,20}(?:\1[\s/>]))", re.I)
 # A storage that forgets, since a page in a sandbox has none and many break without it, and links: the frame goes
-# nowhere, so one inside the page moves within it and any other opens a tab of its own when somebody clicks it.
+# nowhere, so one inside the page moves within it and any other opens a tab of its own when somebody clicks it. What no policy
+# stops goes: WebRTC, and moving the tab through its history. A frame its script makes brings WebRTC back: docs/publish.md says so.
 PRELUDE = """<script>(() => {
 for (const name of ["localStorage", "sessionStorage"]) {
   const kept = new Map(), own = (key) => typeof key === "string" && kept.has(key);
@@ -29,6 +33,8 @@ for (const name of ["localStorage", "sessionStorage"]) {
     ownKeys: () => [...kept.keys()], getOwnPropertyDescriptor: (_, key) => own(key) ? { value: kept.get(key), writable: true, enumerable: true, configurable: true } : undefined });
   Object.defineProperty(window, name, { value: store, configurable: true });
 }
+for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) if (name in window) Object.defineProperty(window, name, { value: undefined });
+for (const name of ["go", "back", "forward"]) Object.defineProperty(History.prototype, name, { value() {} });
 window.addEventListener("click", (e) => {
   if (e.defaultPrevented) return;
   const link = e.composedPath().find((on) => /^(a|area)$/i.test(on.localName ?? ""));
@@ -48,10 +54,13 @@ def drawing(content):
 
 
 def page(content):
-    return PRELUDE + SAYS.sub("", content)
+    kept = SAYS.sub(lambda tag: tag[0] if tag[0][1] in "mM" and "http-equiv" not in tag[0].lower() else " ", content)
+    return PRELUDE + HIDES.sub("data-shadowroot", FRAMES.sub(r"<\1x-\2", kept))
 
 
 def around(head, title, inside, scripts):
     """The page of the hub's own, with the artifact's whole page in its frame."""
     allow = SANDBOX if scripts else ""
-    return f'{head}<style>{STYLE}</style><iframe sandbox="{allow}" title="{escape(title)}" srcdoc="{escape(inside)}"></iframe>'
+    # The keys go to the page at once. Chrome only lets them once the page is there.
+    keys = ' onload="this.focus()"' if scripts else ""
+    return f'{head}<style>{STYLE}</style><iframe autofocus{keys} sandbox="{allow}" title="{escape(title)}" srcdoc="{escape(inside)}"></iframe>'

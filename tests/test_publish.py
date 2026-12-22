@@ -338,6 +338,9 @@ class What(Case):
                             (f"<img src='data:image/svg+xml;base64,{packed('<svg><text>sk-secret&#45;key-1</text></svg>')}'>", "key or password"),
                             (f"<img src='data:image/svg+xml;charset=\"utf-8\"; BASE64,{packed('<svg><text><tspan>sk-secret</tspan><tspan>-key-1</tspan></text></svg>')}'>", "key or password"),
                             ("123456:made-up-bot-token", "key or password"),
+                            ("<!--[if !IE]><!--><b>sk-secret</b><b>-key-1</b><!--<![endif]-->", "key or password"), ("<template><b>sk-secret</b><b>-key-1</b></template>", "key or password"),
+                            ('<img src="data:image/svg+xml,%3Csvg%3E%3Ctspan%3Esk-secret%3C/tspan%3E%3Ctspan%3E-key-1%3C/tspan%3E%3C/svg%3E">', "key or password"),
+                            ("<script>x = atob('" + packed(" " * 5000 + "sk-secret-key-1") + "')</script>", "key or password"),
                             ("http://hub.example.com:8755/v1", "hub address"), ("http://<b>hub</b>.example.com:8755", "hub address"), (TAILNET, "hub address")):
             with self.subTest(text):
                 self.assertIn(words, self.tool("publish_put", artifact=self.page(f"<p>{text}</p>")))
@@ -368,7 +371,9 @@ class What(Case):
 
     def test_more_ways_to_write_a_place_and_a_phone_number(self):
         for text, kind in (("<script>at = {lat: 55.12345, lng: 12.54321}</script>", "place"), ('<p data-lat="55.12345" data-lng="12.54321">x</p>', "place"), ("55.12345° N, 12.54321° E", "place"),
-                           ("(555) 010-1234", "phone"), ("555-010-1234", "phone"), ("12 34 56 78", "phone"), ('<a href="tel:12345678">x</a>', "phone")):
+                           ("(555) 010-1234", "phone"), ("555-010-1234", "phone"), ("12 34 56 78", "phone"), ('<a href="tel:12345678">x</a>', "phone"),
+                           ("+45&nbsp;12&nbsp;34&nbsp;56&nbsp;78", "phone"), ("+45 <b>12 34 56 78</b>", "phone"), ("+1&nbsp;(555)&nbsp;010-1234", "phone"), ("0045 12 34 56 78", "phone"),
+                           ("Examplevej&nbsp;12", "street"), ("Lille Examplevej <b>12</b>", "street"), ("<b>sam</b>@example.com", "mail")):
             with self.subTest(text):
                 page = pages.shown("html", "X", text)
                 self.assertEqual([each[0] for each in scan.shapes(page, pages.words(page))], [kind])
@@ -382,13 +387,15 @@ class What(Case):
             self.assertIn(words, seen["body"])
 
     def test_a_long_line_does_not_hold_up_the_hub(self):
-        for text in ("A-" * 60_000, "c-1.2-3.4-5.6.7-8.9" * 8_000, "<img " * 30_000, "<img src=" + " " * 100_000, "postMessage(" * 12_000, "1" * 100_000, "+45 " * 30_000, "data:;a" * 20_000,
-                     "Ab " * 40_000, "lat: 55.12345 " * 10_000, "\\x2" * 40_000, "<meta " * 30_000, "href =" * 20_000, " ".join(f"{i:08d}"[:2] + " 34 56 " + f"{i % 90 + 10} x" for i in range(20_000))):
-            with self.subTest(text[:12]):
+        # The longest an artifact may be, in one line. A pattern that goes over it again and again takes from 6 s to minutes.
+        for piece in ("<meta http-equiv", "+" + "1" * 22 + "x ", "data:" + "a" * 75 + " ", "<img src=         ", "A-", "c-1.2-3.4-5.6.7-8.9", "A" * 41 + " ", "vej 1 ", "<!--", "'data:image/svg+xml,", ";base64,AA", "12 34 56 78 "):
+            with self.subTest(piece[:16]):
+                text = (piece * (1_000_000 // len(piece) + 1))[:1_000_000]
                 began = time.process_time()
                 page = pages.shown("html", "X", text)
-                scan.stops(page, pages.words(page)), scan.shapes(page, pages.words(page)), scan.missing("html", page), scan.links(page), pages.shown("svg", "X", text)
-                self.assertLess(time.process_time() - began, 3)
+                words = pages.words(page)
+                scan.stops(page, words), scan.shapes(page, words), scan.missing("html", page), scan.links(page), pages.shown("svg", "X", text)
+                self.assertLess(time.process_time() - began, 10)
 
     def test_signs_nobody_sees_do_not_make_it_too_long_to_ask(self):
         made = self.page("<p>" + "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u2764\ufe0f " * 400 + "</p>", title="\u2764\ufe0f" * 40)
@@ -396,10 +403,24 @@ class What(Case):
 
     def test_words_a_browser_shows_are_on_the_card(self):
         self.assertIn("Sam Sample is ill", pages.words("<p>seen</p><!--> <p>Sam Sample is ill</p> <!-- -->"))
+        self.assertEqual(pages.words("<!--[if !IE]><!--><p>Sam Sample is ill</p><!--<![endif]--><p>tail</p><!-- a --><script>x = '<!--'</script><p>end</p>"), "Sam Sample is ill\ntail\nend")
+
+    def test_nothing_shows_online_that_the_card_leaves_out(self):
+        page = pages.shown("html", "X", '<p>Tea</p><iframe srcdoc="<p>Sam Sample is ill</p>"></iframe><div><template shadowrootmode=open><p>Kim Sample is ill</p></template></div><base-card>hi</base-card>')
+        self.assertNotRegex(page, r"<iframe|\bshadowrootmode")
+        self.assertIn("<base-card>hi", page)
+        self.assertNotRegex(pages.shown("html", "X", "<me<base>ta http-equiv=refresh content='0;url=//example.com'>"), r"<meta http-equiv=refresh")
+        self.assertIn("Kim Sample is ill", pages.words(page))
 
     def test_the_card_names_the_sites_a_page_leads_to(self):
         seen = self.call("GET", f"/v1/publish/pages/{self.page('<a href=https://Maps.example.com/x>map</a><script>open(`https://forms.example.org/${a}`)</script><svg xmlns=http://www.w3.org/2000/svg></svg>')}")
         self.assertIn({"label": "Links to", "value": "forms.example.org, maps.example.com"}, seen["fields"])
+
+    def test_every_way_to_write_the_address_of_a_site(self):
+        for text, site in ((r'<script>x = {"map": "https:\/\/maps.example.com\/x"}</script>', "maps.example.com"), ("<script>open('//maps.example.com')</script>", "maps.example.com"),
+                           ("<a href='https:maps.example.com'>x</a>", "maps.example.com"), ("<a href='https:/maps.example.com'>x</a>", "maps.example.com"), ("<a href='https://b\u00fccher.example/x'>x</a>", "b\u00fccher.example")):
+            self.assertEqual(scan.links(pages.shown("html", "X", text)), [site])
+        self.assertEqual(scan.links(pages.shown("html", "X", "<script>x = 1 // a remark. More of it\n//another</script>")), [])
 
     def test_a_page_and_a_drawing_stand_in_a_frame_that_goes_nowhere(self):
         away = "<meta http-equiv=refresh content='0;url=https://example.org/'><base href='https://example.org/'>"

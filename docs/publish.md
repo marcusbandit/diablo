@@ -20,8 +20,10 @@ It is sent with the policy the page has inside the web app (`web/src/lib/sandbox
 
 No policy stops a page from sending its own tab to another address. So a web page or a drawing stands in a frame, as in the web app (`frame.py`): the frame may go
 nowhere, and the sandbox keeps it from the tab around it. A click on a link opens a tab of its own, and the card names every site the page has an address of. A page
-remembers nothing between two visits. What stays is what docs/artifacts.md says of any frame: a browser may look up a name the page chose before it finds out that it may
-not go there. `web/test/online.py` proves the rest in Chrome and Firefox.
+remembers nothing between two visits. A frame of the page's own does not go along, since it would show what the card does not. WebRTC and moving through the tab's
+history are taken away from the page's scripts too. Two things stay. A browser may look up a name the page chose before it finds out that it may not go there, as docs/artifacts.md says
+of any frame. And no policy stops WebRTC in Chrome, so a script that sets out to can make a frame and take it from there: it could tell somebody that the page was opened and from
+which address, and pass on what they type there. It can read nothing else. `web/test/online.py` proves the rest in Chrome and Firefox.
 
 ## What the hub looks at first
 
