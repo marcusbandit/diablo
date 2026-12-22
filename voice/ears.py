@@ -228,6 +228,15 @@ def desk_can():
         return {}
 
 
+def within(seconds, look, late):
+    """What a look says, or `late` when it takes longer. It ends by itself then, and what waited goes on."""
+    said = []
+    worker = threading.Thread(target=lambda: said.append(look()), name="hub-report-look", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    return said[0] if said else late
+
+
 class HubReport:
     """Tells the hub the ears' state on every change and every few seconds, so the hub can tell when it is safe to restart.
     A state the hub has not heard of lately counts as unknown there, which blocks a restart.
@@ -235,10 +244,12 @@ class HubReport:
     The screen lock goes along. The hub trusts "locked" until the next report is due, so while it is locked the
     screen is looked at every LOOK_S and an unlock is told at once. It trusts "unlocked" for seconds only, counted
     from the stamp of its last answer, so while he talks it gets a second report with the stamp of the first.
-    So does what the desk can do, which the hub turns its desk tools on and off by."""
+    So does what the desk can do, which the hub turns its desk tools on and off by.
+    A look that hangs never holds the state back: after LATE_S the report goes without the lock."""
 
     EVERY_S = 15.0
     LOOK_S = 2.0
+    LATE_S = 1.0
     TURN = ("waking", "listening", "thinking")
     GUESTS_FRESH_S = 60.0
 
@@ -262,13 +273,13 @@ class HubReport:
         """Until the state changes, a report is due, or a locked screen opens."""
         due = time.monotonic() + self.EVERY_S
         while self.lock == "locked" and time.monotonic() + self.LOOK_S < due:
-            if self.changed.wait(self.LOOK_S) or not still_locked():
+            if self.changed.wait(self.LOOK_S) or not within(self.LATE_S, still_locked, True):
                 return
         self.changed.wait(max(0.0, due - time.monotonic()))
 
     def _tell(self):
         """One report. Whether the hub took it and gave a stamp, so a look from now on can be told as fresh."""
-        self.lock = screen_lock()
+        self.lock = within(self.LATE_S, screen_lock, "")
         if self.stopped:
             return False
         more = {"lock": self.lock, "stamp": self.stamp} if self.lock else {}
