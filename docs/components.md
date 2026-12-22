@@ -50,6 +50,8 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 |---|---|---|---|
 | brain | Brain and memory, the core | Claude Code logged in on this box, or `brain.backend` api with `llm_api_key` | panels today, usage |
 | telegram | Telegram | a bot token: the `telegram_bot_token` setting or config.toml | tool send_voice; the bot |
+| chats | Chat apps | nothing | the Chat apps page, the pairing codes and what every chat app does alike; the trigger `chats.message` (docs/chats.md) |
+| slack | Slack | chats | his line to Slack, set up from the Chat apps page (docs/chats.md) |
 | fleet | Machines over ssh | another machine in `DIABLO_FLEET`; ssh | tools fleet_run, fleet_fetch, fleet_put; pack fleet |
 | fleetview | Fleet viewer | `DIABLO_FLEET_URL` | panel machines; tools fleet_where, fleet_power; pack fleet |
 | desktop | His desk | a desktop in `DIABLO_FLEET` | the screen and desk tools (show_on_screen, point_on_screen, draw_diagram, show_timeline, on_screen, open_settings, calendar_show, keep_sound_up, focus_window, stage_window, desk_call, play_at_desk, review_wake_clips, the hands tools, start_task); packs screen, voice; the lock guard; proactive offers, interviews and spoken check-ins |
@@ -174,8 +176,8 @@ reference, `".file:name"` in the same folder:
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `turn note`, `(asked)`: a line for the brain on how things stand, as a `Note` with its place among the others
-    (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line and a function that is told whether that
-    turn answered him.
+    (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line, a function that is told whether that
+    turn answered him, and where the line's words are from when somebody else wrote them, as `brings` says it.
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
   - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
@@ -205,6 +207,7 @@ reference, `".file:name"` in the same folder:
   - `copy out`, `async (text, markup, buttons, objects, origin)`: sends a copy of a message for him somewhere else, when it is one
     for there. `origin` is where the turn behind it came from. It answers True when Telegram got it, and any other chat app with
     its name.
+  - `chat app`, `()`: the chat app the part is, as the Chat apps page shows it and how it is set up (`App` in hub/chatapps.py, docs/chats.md).
   - `card out`, `async (question, origin)`: sends one question that waits in a conversation of its own there, when it was asked
     for there.
   - `card goes`, `(question)`: how a card of the part's goes when it is not like any other question: `quiet`, the places of the
@@ -352,6 +355,8 @@ reference, `".file:name"` in the same folder:
   for is left undone with no card.
 - A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",
   untrusted="a mail you received")` when text of somebody else is in its prompt.
+- A message of the hub's to him that holds somebody else's words, such as the sender of a mail, has the same in its meta:
+  `deliver.deliver(..., meta={"brought": "a mail you received"})`. A turn within the hour reads it too, and is marked.
 - `asks=True` is for a tool that puts up a card of its own and checks the yes itself, as mail_send does. Do not add one.
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands

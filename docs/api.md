@@ -744,7 +744,7 @@ to date, so a client that fetches the message later sees the current state.
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
 - `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
   its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
-  connector that writes to somebody. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
+  connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -1003,6 +1003,21 @@ No answer holds a key.
 - `POST /v1/connections/signed-in` with `{address}` ends one with that address. Paired devices only.
 - `GET /v1/connections/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 - `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
+
+## Chat apps
+
+The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
+
+- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, delivery, can_leave}]}`.
+  `state` is `off`, `starting`, `on` or `problem`, with the reason in `problem`. `owned` says whether it is known which account
+  there is his, `since` from when, and `code_until` when the code that waits for him ends, or 0. `steps` are `{do, link, copy, fields: [{key, label}]}`.
+- `POST /v1/chatapps/{id} {"values": {key: typed}}` tries what he typed and keeps it only when the app takes it; a 400 says why not.
+- `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
+  from there on, or a 400 with why not.
+- `POST /v1/chatapps/{id}/code` answers `{"code", "until"}`, good for ten minutes and one use, while the line is open.
+- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was.
+
+The writes want a device he paired: the hub's own token gets a 403.
 
 ## Interfaces and models
 
@@ -1618,6 +1633,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
   comes with no event of its own: look again when a `turn` is `done`.
+- `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from

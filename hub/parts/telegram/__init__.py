@@ -21,6 +21,7 @@ PART = Part(
     tools=TOOLS,
     loops=(Loop("telegram bot", ".loops:bot"),),
     hooks={
+        "chat app": ".app:shown",
         "copy out": ".bot:copy",
         "card out": ".bot:push_card_of",
         "question": ".bot:on_question",

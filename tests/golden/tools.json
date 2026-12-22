@@ -1192,7 +1192,7 @@
   },
   {
    "name": "now",
-   "description": "Current date and time. With no place it is home time; with place it is the local time there, with weekday, date and zone. Use it for the time anywhere instead of working out an offset yourself.",
+   "description": "Current date and time. With no place it is home time; with place it is the local time there, with weekday, date and zone. Use it for the time anywhere instead of working out an offset.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3084,7 +3084,7 @@
      },
      "allow_text": {
       "type": "boolean",
-      "description": "false when only the options make sense, else he may use his own words"
+      "description": "false when only the options make sense"
      },
      "harmless": {
       "type": "boolean",

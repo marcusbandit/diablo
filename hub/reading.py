@@ -77,7 +77,7 @@ def _all_look(text, folders):
 def _looks(words, command, folders):
     name = re.sub(r"^/(?:usr/)?bin/(?=[\w.-]+$)", "", words[0])
     words = words[1:]
-    if command.loose and name not in LOOSE:
+    if command.loose and (name not in LOOSE or name == "sed" and any(SED_LOOKS.match(word) and re.search(r"[*?]", word) for word in words)):
         return False
     if name in FREE:
         return True
@@ -189,7 +189,7 @@ def _sed(words):
 
 def _awk(words):
     options, others = _split(words, {"-F", "-v"})
-    return all(re.match(r"^-[Fv]", word) for word, _ in options) and bool(others) and not AWK_ACTS.search(others[0])
+    return all(re.match(r"^-[Fv]", word) for word, _ in options) and bool(others) and not AWK_ACTS.search(others[0]) and "inet" not in " ".join(words)
 
 
 def _places(folders, words):

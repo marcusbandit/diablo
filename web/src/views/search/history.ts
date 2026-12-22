@@ -5,6 +5,7 @@ const W = WORDS.search;
 const NAMES: Record<string, string> = {
   voice: W.channel_voice,
   telegram: W.channel_telegram,
+  whatsapp: "WhatsApp",
   web: W.channel_web,
   phone: W.channel_phone,
   fleet: W.channel_fleet,
