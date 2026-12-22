@@ -3,7 +3,7 @@ import { Blocks, knownBlocks } from "../../blocks";
 import { clock, fullDate } from "../../lib/format";
 import { blocksOf, stepsOf } from "../../lib/messages";
 import { Markdown } from "../../ui/Markdown";
-import { SentFiles } from "./SentFiles";
+import { filesIn, SentFiles } from "../attach/Sent";
 import { Steps } from "./Steps";
 
 /** One stored message in the conversation. */
@@ -23,7 +23,7 @@ export function Entry({ message }: { message: Message }) {
         {role === "user" ? (
           <>
             <div className="you">{message.text}</div>
-            <SentFiles meta={message.meta} />
+            <SentFiles files={filesIn(message.meta)} />
           </>
         ) : role === "assistant" ? (
           <>

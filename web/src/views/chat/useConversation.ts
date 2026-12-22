@@ -1,4 +1,4 @@
-import type { Block, HubEvent, Message, Pending as PendingAsk } from "@diablo/hub";
+import type { Block, HubEvent, Message, Pending as PendingAsk, UploadedFile } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
@@ -119,12 +119,12 @@ export function useConversation(id: string) {
   );
 
   const send = useCallback(
-    async (text: string, clientId = newClientId(), attachments?: string[]) => {
+    async (text: string, clientId = newClientId(), attachments?: UploadedFile[]) => {
       const body = text.trim();
       if (!body) return;
       setPending((p) => [...p.filter((x) => x.clientId !== clientId), { clientId, text: body, ts: Date.now() / 1000, state: "sending", attachments }]);
       try {
-        await hub.chat(id, body, clientId, SOURCE, attachments?.length ? { attachments } : {});
+        await hub.chat(id, body, clientId, SOURCE, attachments?.length ? { attachments: attachments.map((f) => f.id) } : {});
         await refresh();
         setPending((p) => p.filter((x) => x.clientId !== clientId));
       } catch (e) {

@@ -62,7 +62,7 @@ async def nothing(*_a, **_k):
 brains.ensure_skills = lambda: None
 brains.reap_idle = nothing
 if not args.core:
-    components.shown = lambda cid: cid in components.BY_ID
+    components.shown = lambda cid: cid in components.BY_ID and components.enabled(components.BY_ID[cid])
 usage.warm = lambda: None
 threads.migrate = nothing
 threads.executable = lambda: None

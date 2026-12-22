@@ -1,4 +1,4 @@
-import type { BrainInfo, Section } from "@diablo/hub";
+import type { BrainInfo, Section, UploadedFile } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import restingFace from "../../../assets/faces/resting/1.png";
 import { BlockContext, Blocks, type BlockCtx } from "../blocks";
@@ -6,6 +6,8 @@ import { errorText, useHub } from "../lib/hub";
 import { newClientId, shown } from "../lib/messages";
 import { readDraft, writeDraft } from "../lib/theme";
 import { useToast } from "../lib/toast";
+import { Intake } from "./attach/Intake";
+import { useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
 import { PendingRow } from "./chat/PendingRow";
 import { Rows } from "./chat/Rows";
@@ -25,6 +27,7 @@ export function SectionView({
   sections,
   go,
   brain,
+  canAttach,
   onOpenApprovals,
 }: {
   section: Section;
@@ -32,6 +35,7 @@ export function SectionView({
   sections: Section[];
   go: (sectionId: string) => void;
   brain?: BrainInfo | null;
+  canAttach: boolean;
   onOpenApprovals?: () => void;
 }) {
   const { hub } = useHub();
@@ -39,6 +43,7 @@ export function SectionView({
   const id = section.id;
   const chat = useConversation(id);
   const { messages, loaded, more, older, asks, waiting, saying, loadOlder, refresh, drop } = chat;
+  const { add: attach } = useAttachments(id);
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
   const [draft, setDraft] = useState(() => readDraft(id));
@@ -51,7 +56,7 @@ export function SectionView({
 
   const sendLine = chat.send;
   const send = useCallback(
-    (text: string, clientId?: string, attachments?: string[]) => {
+    (text: string, clientId?: string, attachments?: UploadedFile[]) => {
       follow();
       return sendLine(text, clientId, attachments);
     },
@@ -114,6 +119,7 @@ export function SectionView({
         <SectionHead section={section} turn={turn} onStop={stop} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
           <div className="chatcol">
+            {canAttach ? <Intake onFiles={attach} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="stream" ref={stream} onScroll={onScroll}>
               <div className="streaminner" ref={inner}>
@@ -148,6 +154,7 @@ export function SectionView({
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}
+              canAttach={canAttach}
             />
           </div>
           {hasPanel ? (

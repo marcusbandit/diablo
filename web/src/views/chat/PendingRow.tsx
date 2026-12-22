@@ -1,8 +1,10 @@
+import type { UploadedFile } from "@diablo/hub";
 import { clock } from "../../lib/format";
 import { Icon } from "../../ui/Icon";
+import { SentFiles } from "../attach/Sent";
 
 /** A line of his that the hub has not stored yet. */
-export type Pending = { clientId: string; text: string; ts: number; state: "sending" | "failed"; error?: string; attachments?: string[] };
+export type Pending = { clientId: string; text: string; ts: number; state: "sending" | "failed"; error?: string; attachments?: UploadedFile[] };
 
 export function PendingRow({ line, onRetry, onDrop }: { line: Pending; onRetry: () => void; onDrop: () => void }) {
   return (
@@ -13,6 +15,7 @@ export function PendingRow({ line, onRetry, onDrop }: { line: Pending; onRetry: 
       </span>
       <div className="msgbody">
         <div className="you">{line.text}</div>
+        <SentFiles files={line.attachments ?? []} />
         {line.state === "failed" ? (
           <div className="sendfail">
             <span>{line.error}</span>

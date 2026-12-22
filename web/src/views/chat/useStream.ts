@@ -32,6 +32,7 @@ export function useStream(changed: unknown[], onTop: () => void) {
       if (stick.current && !anchor.current) el.scrollTop = el.scrollHeight;
     });
     watch.observe(body);
+    watch.observe(el);
     return () => watch.disconnect();
   }, []);
 
