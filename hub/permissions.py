@@ -52,11 +52,17 @@ def refusal(name):
     return REFUSED.format(tool=tool.name) if tool is not None and of(tool) == NEVER else None
 
 
+def choosable(tool):
+    """Whether he can choose for a tool. One that only the API brain has, such as its shell, is left out: the claude CLI does
+    the same with a tool of its own, so Blocked would not hold."""
+    return tool is not None and tool.does != READ and tool.brain != "api"
+
+
 def listed():
     """The tools that do something, by the part they belong to."""
     groups = {}
     for tool in tools.LISTED:
-        if tool.does == READ:
+        if not choosable(tool):
             continue
         owner = tools.OWNERS.get(tool.name) or "brain"
         if not components.on(owner):
@@ -68,7 +74,7 @@ def listed():
 
 def choose(name, gate):
     tool = tools.BY_NAME.get(name)
-    if tool is None or tool.does == READ:
+    if not choosable(tool):
         raise KeyError(name)
     if gate not in ways(tool):
         raise Problem(f"{name} can be {' or '.join(ways(tool))}")

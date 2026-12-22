@@ -1515,7 +1515,7 @@ def list_permissions(_: dict = Depends(require_token)):
 def write_permission(tool: str, body: PermissionIn, caller: dict = Depends(require_token)):
     """Only he makes a tool stricter or looser, on a device of his."""
     if not devices.his(caller):
-        raise HTTPException(status_code=403, detail="only a device he approved changes what a tool may do")
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device.")
     try:
         permissions.choose(tool, body.gate)
     except KeyError:

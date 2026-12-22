@@ -57,6 +57,13 @@ class TestPermissions(Case):
         self.assertIn("Not run yet", self.run_tool("kettle_buy"))
         self.assertEqual(self.put("mail_look", "never").status_code, 404)
 
+    def test_a_tool_of_the_api_brain_alone_is_not_there_to_choose(self):
+        real = [each for each in tools.OWNERS if tools.BY_NAME[each].brain == "api"]
+        self.assertIn("run_shell", real)
+        with mock.patch.object(tools, "LISTED", [tools.BY_NAME[name] for name in real]):
+            self.assertEqual(self.client.get("/v1/permissions").json()["parts"], [])
+        self.assertEqual(self.put("run_shell", "never").status_code, 404)
+
     def test_only_he_changes_one_and_not_through_the_settings_either(self):
         self.assertEqual(self.put("kettle_boil", "ask", his=False).status_code, 403)
         self.assertEqual(self.client.put(f"/v1/settings/{permissions.KEY}", json={"value": "{}"}).status_code, 403)
