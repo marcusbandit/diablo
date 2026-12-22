@@ -274,11 +274,5 @@ def prune(now):
     with db.write() as conn:
         conn.execute("DELETE FROM order_seen WHERE at < ? AND order_id != ?", (now - KEEP_S, SIGNED))
         for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S + 2 * 86400)):
-    with db.write() as conn:
-    """Lets go of what is old. A thing stays a little longer than AWAY_S, after which an order that saw nothing learns anew. A
-    signed body stays known for good: forgotten, it would count as new when it came again."""
-    with db.write() as conn:
-        conn.execute("DELETE FROM order_seen WHERE at < ? AND order_id != ?", (now - KEEP_S, SIGNED))
-        for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S + 2 * 86400)):
             conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - kept,))
         conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))
