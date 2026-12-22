@@ -405,6 +405,11 @@ A reply points at one earlier line, the way a chat app quotes one (hub/replies.p
   the other. It skips the quick paths (interviews, offers, new threads, workout cards) so the brain
   always sees the quote. The rolling window shows `replying to ...` on that turn, and
   `GET /v1/history` lines carry `reply_to`. 404 when the id is not a message in that section.
+- `"artifact": {"id", "version", "selection", "error", "line"}` says the line was written beside an open artifact
+  (docs/artifacts.md); all but `id` may be left out. The new line keeps `meta.about`: the id, `title`, `version` and
+  whatever of `selection`, `error` and `line` came. The brain reads what it is about, with the content when it is
+  short, and no quick path takes the line, so "make it blue" there turns no lamp blue. An answer again keeps it, and
+  so does an edit that sends none. 404 when the artifact is unknown or deleted.
 
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.

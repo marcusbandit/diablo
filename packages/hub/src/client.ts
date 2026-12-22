@@ -1,6 +1,6 @@
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
-import type { Artifact, ArtifactHead, ArtifactListed } from "./artifacts";
+import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type {
   Block,
@@ -246,7 +246,7 @@ export class Hub {
     text: string,
     clientId: string,
     source: string,
-    extra: { edits?: number; regenerates?: number; reply_to?: number; attachments?: string[] } = {},
+    extra: { edits?: number; regenerates?: number; reply_to?: number; attachments?: string[]; artifact?: ArtifactAbout } = {},
   ): Promise<ChatReply> {
     const out = await this.request<{
       reply?: string;
