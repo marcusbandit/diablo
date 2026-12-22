@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
+import { pressed, sizeFor } from "../src/views/browser/touch";
 import { WORDS } from "../src/views/browser/words";
 
 describe("his own browser", () => {
@@ -12,4 +13,20 @@ describe("his own browser", () => {
     const [, hours] = WORDS.rows[WORDS.row]!;
     expect(WORDS.answer).toContain(hours!);
   });
+});
+
+const key = (name: string, held = {}) => ({ key: name, ctrlKey: false, metaKey: false, altKey: false, ...held });
+
+test("the page gets the size of the room it is shown in", () => {
+  expect(sizeFor(1500, 1000)).toEqual({ width: 1280, height: 770 });
+  expect(sizeFor(400, 800)).toEqual({ width: 376, height: 570 });
+  expect(sizeFor(0, 200)).toEqual({ width: 340, height: 420 });
+});
+
+test("what he types goes to the page and his own shortcuts do not", () => {
+  expect(pressed(key("a"))).toEqual({ do: "type", text: "a" });
+  expect(pressed(key("é"))).toEqual({ do: "type", text: "é" });
+  expect(pressed(key("@", { altKey: true }))).toEqual({ do: "type", text: "@" });
+  expect(pressed(key("Enter"))).toEqual({ do: "key", text: "Enter" });
+  for (const mine of [key("r", { ctrlKey: true }), key("c", { metaKey: true }), key("F5"), key("Shift"), key("a", { isComposing: true })]) expect(pressed(mine)).toBeNull();
 });

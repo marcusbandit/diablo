@@ -7,11 +7,16 @@ import time
 from pathlib import Path
 
 from ... import owner
-from . import link
+from . import handing, link
 from .link import Problem
 
 PICTURES = 6
 FIND_CHARS = 200
+
+WALLS = {
+    "login": "It has a sign in. When what you need is behind it, call browser_hand_over with why login.",
+    "captcha": "The site wants to see a person. Never try to get past that yourself: call browser_hand_over with why captcha.",
+}
 
 TOOLS = owner.fill_all([
     {
@@ -46,6 +51,8 @@ def told(found, first="The page is open."):
     about = [first]
     if status >= 400:
         about.append(f"The site answered with error {status}.")
+    if found.get("wall"):
+        about.append(WALLS[found["wall"]])
     if found.get("parts", 1) > 1:
         about.append(f"Part {found['part']} of {found['parts']}. browser_read gives another part, or the lines with the words in find.")
     return as_data(found, found.get("text"), " ".join(about))
@@ -57,6 +64,7 @@ def read_page(arguments, ctx):
         part = int(arguments.get("part") or 1)
     except (TypeError, ValueError):
         part = 1
+    handing.back(ctx.conv)
     try:
         found = link.ask("/read", {"who": ctx.conv, "part": part, "find": find})
     except Problem as problem:
@@ -72,6 +80,7 @@ def pictures():
 
 
 def look_at_page(arguments, ctx):
+    handing.back(ctx.conv)
     try:
         picture = link.ask("/look", {"who": ctx.conv, "whole": bool(arguments.get("whole"))})
     except Problem as problem:

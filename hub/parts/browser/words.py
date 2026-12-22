@@ -39,6 +39,8 @@ PROBLEMS = {
     "pays": "That button pays, and you do not press those.",
     "saves": "That choice would be saved at the site at once, so it was put back.",
     "time": "The browser has had its {detail} minutes for this turn. Tell him how far you got.",
+    "his_turn": "He has the page in his hands now. Wait for his answer to the card.",
+    "not_his": "The page is not open for you. Open it again.",
     "nothing_open": "No page is open. Open one first.",
 }
 
@@ -59,6 +61,11 @@ CARD = {
     "sends": "It sends:",
     "around": "It says there:",
     "dialog": "The site asks:",
+    "login": "Sign in at {site} so I can carry on?",
+    "captcha": "Show {site} that you are a person so I can carry on?",
+    "other": "{what}, at {site}?",
+    "done": "Done",
+    "not_now": "Not now",
 }
 
 

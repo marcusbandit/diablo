@@ -2,7 +2,7 @@
 
 from ... import events, owner
 from ..connections import keyring
-from . import acting, link, store
+from . import acting, handing, link, store
 from .calls import through_hub, turn_of
 from .link import Problem
 from .reading import told
@@ -32,6 +32,7 @@ def open_page(arguments, ctx):
 
 def opened(address, turn):
     """Opens an address in the hub. What the brain hears."""
+    handing.back(turn.conv)
     if acting.over_time(turn.key):
         return f"Not opened. {said('time', detail=link.minutes())}"
     try:

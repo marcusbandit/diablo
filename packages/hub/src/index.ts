@@ -4,6 +4,7 @@ export * from "./practice";
 export * from "./artifacts";
 export * from "./browser";
 export * from "./connections";
+export * from "./parts";
 export * from "./schedules";
 export * from "./settings";
 export * from "./skills";

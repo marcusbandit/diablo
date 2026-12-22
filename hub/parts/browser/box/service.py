@@ -18,9 +18,10 @@ from pathlib import Path
 
 import uvicorn
 from starlette.applications import Starlette
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from .live import MEDIA
 from .window import Trouble, Window, program
 
 log = logging.getLogger("diablo.browser")
@@ -55,6 +56,13 @@ class Desk:
             Route("/read", self.answered(self.read), methods=["POST"]),
             Route("/act", self.answered(self.act), methods=["POST"]),
             Route("/look", self.answered(self.look), methods=["POST"]),
+            Route("/hold", self.answered(self.hold), methods=["POST"]),
+            Route("/take", self.answered(self.take), methods=["POST"]),
+            Route("/frames", self.answered(self.frames), methods=["POST"]),
+            Route("/touch", self.answered(self.touch), methods=["POST"]),
+            Route("/done", self.answered(self.done), methods=["POST"]),
+            Route("/logins", self.answered(self.logins)),
+            Route("/forget", self.answered(self.forget), methods=["POST"]),
             Route("/close", self.answered(self.close), methods=["POST"]),
             Route("/stop", self.answered(self.stop), methods=["POST"]),
         ])
@@ -100,6 +108,7 @@ class Desk:
     async def read(self, said):
         tab = await self.window.tab(self.who(said))
         async with tab.lock:
+            self.window.free(tab)
             return await self.window.read(tab, int(said.get("part") or 1), str(said.get("find") or "")[:200])
 
     async def act(self, said):
@@ -109,7 +118,31 @@ class Desk:
     async def look(self, said):
         tab = await self.window.tab(self.who(said))
         async with tab.lock:
+            self.window.free(tab)
             return Response(await self.window.look(tab, bool(said.get("whole"))), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    async def hold(self, said):
+        return await self.window.hold(self.who(said))
+
+    async def take(self, said):
+        return await self.window.take(self.who(said), said.get("width"), said.get("height"))
+
+    async def frames(self, said):
+        wheel = await self.window.wheel(self.who(said))
+        return StreamingResponse(wheel.frames(), media_type=MEDIA, headers={"Cache-Control": "no-store"})
+
+    async def touch(self, said):
+        return await (await self.window.wheel(self.who(said))).touch(said)
+
+    async def done(self, said):
+        return await self.window.done(self.who(said))
+
+    async def logins(self, said):
+        return {"logins": await self.window.logins()}
+
+    async def forget(self, said):
+        await self.window.forget(str(said.get("site") or ""))
+        return {"logins": await self.window.logins()}
 
     async def close(self, said):
         await self.window.close(self.who(said))

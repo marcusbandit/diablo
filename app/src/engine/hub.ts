@@ -1,4 +1,4 @@
-import type { AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Task, Trip, WhoAmI } from "./wire";
+import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Task, Trip, WhoAmI } from "./wire";
 import type { Persona } from "../persona";
 import type { Spoken } from "../practiceVoice.types";
 
@@ -214,6 +214,24 @@ export class Hub {
    */
   cameraStream(): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/camera/stream`, headers: this.headers(true) };
+  }
+
+  /** Takes the page of a conversation in Diablo's browser into his hands, at the size it is shown at. */
+  webTake(conv: string, width: number, height: number): Promise<WebView> {
+    return this.call("POST", "/v1/browser/live/take", { conv, width, height }, { timeoutMs: 45_000 });
+  }
+
+  webTouch(conv: string, touch: WebTouch): Promise<WebView> {
+    return this.call("POST", "/v1/browser/live/touch", { conv, ...touch }, { timeoutMs: 45_000 });
+  }
+
+  async webDone(conv: string): Promise<void> {
+    await this.call("POST", "/v1/browser/live/done", { conv }, { timeoutMs: 45_000 });
+  }
+
+  /** The page as a multipart stream of JPEGs, read with a fetch whose body streams. */
+  webStream(conv: string): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/browser/live?conv=${enc(conv)}`, headers: this.headers(true) };
   }
 
   async reminders(): Promise<Reminder[]> {

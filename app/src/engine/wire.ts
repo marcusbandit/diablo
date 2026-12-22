@@ -123,6 +123,8 @@ export type Question = Block & {
   paired?: boolean;
   exact?: boolean;
   quiet?: number[];
+  /** The page of the app he answers it on. */
+  page?: string;
 };
 
 export type Need = { id: string; kind: "question" | "task"; title: string; text: string; since: number; question?: Question; cards?: string[] };
@@ -237,6 +239,17 @@ export type WhoAmI = { master: boolean; device: { id: number; name: string } | n
 export type StandbyStatus = { role?: string; state?: string; primary?: string };
 
 export type Health = { ok: boolean; role?: string; stt?: string; revision?: string };
+
+/** A page of Diablo's browser in his hands (docs/browser.md). `writes` says whether what he types lands in a field, and whether that one hides it. */
+export type WebView = { address: string; title: string; writes: "" | "text" | "secret"; dialog: { text: string; kind: string } | null; width: number; height: number };
+
+/** One thing he does on it. `x` and `y` run from 0 to 1. */
+export type WebTouch =
+  | { do: "tap"; x: number; y: number }
+  | { do: "scroll"; x: number; y: number; dx: number; dy: number }
+  | { do: "type" | "key"; text: string }
+  | { do: "back" | "reload" }
+  | { do: "answer"; yes: boolean };
 
 /** The room camera as the hub sees it: `away` when the box it hangs on does not answer. */
 export type CameraState = "idle" | "starting" | "live" | "no_camera" | "failed" | "off" | "away";

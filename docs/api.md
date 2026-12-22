@@ -946,15 +946,26 @@ A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers with the whole of it and publishes
 `{"kind": "browser"}`. A refusal has its reason in plain words. No answer holds the browser's key.
 
-- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages, done}`. `state` is `new`, `working` or `ready`,
+- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages, done, waits}`. `state` is `new`, `working` or `ready`,
   `step` what the setup does now, one of `steps`, `problem` why the last one failed, `boxes` the machines it can run on, and
-  `pages` the last twenty he opened, `{id, at, site, title}`, and `done` the last twenty steps taken after a yes, `{id, at, site, what}`.
+  `pages` the last twenty he opened, `{id, at, site, title}`, and `done` the last twenty steps taken after a yes, `{id, at, site, what}`. `waits` is the page he was asked to take over,
+  `{conv, question, site, why, words}`, or null.
 - `POST /v1/browser/setup` with `{box}` starts setting it up there and answers at once, or 409 when that is under way.
   Paired devices only.
 - `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
 - `POST /v1/browser/stop` closes it now, with every page in it.
 - `POST /v1/browser/open` with `{address, conv, guard, turn, persona}` and `POST /v1/browser/act` with `{steps, ...}` are browser_open and
   browser_act of a session, whose tools run beside the hub. Both answer `{text}`, and a step that needs a yes puts its card in `conv`.
+- `POST /v1/browser/hand-over` with `{why, what, ...}` is browser_hand_over of a session. The card it asks is for paired devices only and carries `page: "browser"`:
+  a client opens the live page from it.
+- `POST /v1/browser/live/take` with `{conv, width, height, address?}` takes the page of a conversation over at that size, after opening
+  `address` when there is one. It answers `{address, title, writes, dialog, width, height}`: `writes` is `text` or `secret` while a field has the
+  focus, and `dialog` the site's own question, `{text, kind}`. Paired devices only, as the three below.
+- `GET /v1/browser/live?conv=` is the page as `multipart/x-mixed-replace` JPEGs, until it is given back.
+- `POST /v1/browser/live/touch` with `{conv, do, x, y, dx, dy, text, yes}` does one thing on it and answers the same. `do` is `tap`, `scroll`, `type`,
+  `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
+- `POST /v1/browser/live/done` with `{conv}` gives it back.
+- `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
 
 ## Calendars
 

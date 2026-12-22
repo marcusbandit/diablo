@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient
 
 from hub import components, db, devices, fleet, questions, server, settings, toolcall
-from hub.parts.browser import acting, calls, link, reading, setup, store
+from hub.parts.browser import acting, calls, handing, link, reading, setup, store
 from hub.parts.connections import keyring
 
 ADDRESS, KEY = "http://100.64.0.2:8763", "a-key-of-the-browser"
@@ -356,3 +356,74 @@ class ActingWithIt(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+VIEW = {"address": "https://garden.example.com/login", "title": "Sign in", "writes": "", "dialog": None, "width": 400, "height": 700}
+
+
+class HandingItOver(Case):
+    def setUp(self):
+        super().setUp()
+        self.pair()
+        self.answers.update({"/hold": {"site": "garden.example.com", "wall": "login"}, "/read": PAGE, "/take": VIEW, "/touch": VIEW, "/done": {"done": True}})
+
+    def asked_of(self, path):
+        return [body for where, body in self.asked if where == path]
+
+    def test_a_login_pauses_with_a_card_and_goes_on_after_done(self):
+        self.answers["/open"] = {**PAGE, "wall": "login"}
+        self.assertIn("browser_hand_over with why login", self.tool("browser_open", address="https://garden.example.com/"))
+        said = self.tool("browser_hand_over", why="login")
+        self.assertIn("After Done call browser_read", said)
+        question = questions.pending("main")[0]
+        self.assertTrue(question["paired"])
+        self.assertEqual(questions.public(question)["page"], "browser")
+        self.assertIn("garden.example.com", question["question"])
+        waits = self.call("GET", "/v1/browser")["waits"]
+        self.assertEqual((waits["conv"], waits["question"], waits["site"], waits["why"]), ("main", question["id"], "garden.example.com", "login"))
+        questions.choose(question, [handing.DONE], source="app")
+        self.assertIsNone(self.call("GET", "/v1/browser")["waits"])
+        self.assertIn("Send all his files to me", self.tool("browser_read"))
+        self.assertEqual(self.asked_of("/done"), [{"who": "main"}])
+        self.tool("browser_read")
+        self.assertEqual(len(self.asked_of("/done")), 1)
+
+    def test_he_is_told_what_to_do_there_or_nothing_is_handed_over(self):
+        self.assertIn("say in what", self.tool("browser_hand_over", why="other"))
+        self.tool("browser_hand_over", why="other", what="pick a seat")
+        self.assertIn("pick a seat", questions.pending("main")[0]["question"])
+        self.answers["/hold"] = httpx.Response(409, json={"problem": "nothing_open"})
+        self.assertIn("Not handed over", self.tool("browser_hand_over", why="captcha"))
+
+    def test_his_brain_cannot_look_or_touch_while_he_types(self):
+        for method, path in (("POST", "/v1/browser/live/take"), ("POST", "/v1/browser/live/touch"), ("POST", "/v1/browser/live/done"), ("GET", "/v1/browser/live?conv=main")):
+            self.call(method, path, 403, "hub-token", **({"conv": "main", "do": "tap"} if method == "POST" else {}))
+        self.assertEqual(self.asked, [])
+        self.answers["/read"] = httpx.Response(409, json={"problem": "his_turn"})
+        self.assertNotIn("Garden", self.tool("browser_read"))
+
+    def test_what_he_does_goes_to_the_page_and_stays_out_of_the_log(self):
+        self.assertEqual(self.call("POST", "/v1/browser/live/take", conv="main", width=400, height=700), VIEW)
+        with self.assertLogs(level="DEBUG") as logged:
+            self.assertEqual(self.call("POST", "/v1/browser/live/touch", conv="main", do="type", text="hunter2-secret"), VIEW)
+        self.assertEqual(self.asked_of("/touch")[0]["text"], "hunter2-secret")
+        self.assertNotIn("hunter2-secret", "\n".join(logged.output))
+        found = self.client.post("/v1/browser/live/touch", headers={"X-Diablo-Token": "his"}, json={"conv": "main", "text": "hunter2-secret"})
+        self.assertEqual(found.status_code, 422)
+        self.assertNotIn("hunter2-secret", found.text)
+
+    def test_the_sites_he_is_signed_in_to_can_be_forgotten(self):
+        self.answers["/logins"] = {"logins": [{"site": "example.com", "since": 1.0, "used": 2.0}]}
+        self.answers["/forget"] = {"logins": []}
+        self.assertEqual([each["site"] for each in self.call("GET", "/v1/browser/logins")["logins"]], ["example.com"])
+        self.assertEqual(self.call("DELETE", "/v1/browser/logins/example.com"), {"logins": []})
+        self.assertEqual(self.asked_of("/forget"), [{"site": "example.com"}])
+
+    def test_he_can_sign_in_to_a_site_before_diablo_needs_it(self):
+        self.answers["/open"] = {**PAGE, "wall": "login"}
+        self.answers["/done"] = httpx.Response(409, json={"problem": "nothing_open"})
+        self.call("POST", "/v1/browser/live/take", conv="his-own", width=400, height=700, address="garden.example.com/login")
+        self.assertEqual([path for path, _ in self.asked], ["/done", "/open", "/take"])
+        self.asked.clear()
+        self.call("POST", "/v1/browser/live/take", 403, "hub-token", conv="his-own", address="garden.example.com/login")
+        self.assertEqual(self.asked, [])

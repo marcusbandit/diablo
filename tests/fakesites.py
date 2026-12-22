@@ -25,6 +25,11 @@ PAGES = {
     "garden.example.com/windows": ("Windows", "<h1>Windows</h1><script>for (let n = 0; n < 8; n++) window.open('/meetings?n=' + n)</script>"),
     "garden.example.com/stuck": ("Stuck", "<h1>Stuck</h1><script>setTimeout(() => { while (true); }, 3000)</script>"),
     "garden.example.com/freezes": ("Freezes", "<h1>Plants</h1><button onclick=\"setTimeout(() => { while (true); }, 400)\">Show more</button>"),
+    "garden.example.com/login": ("Sign in", """<h1>Sign in</h1><form method=post action=/login style="margin:0"><input name=who aria-label=Name style="position:absolute;left:20px;top:100px;width:200px;height:40px">
+<input type=password name=pw aria-label=Password style="position:absolute;left:20px;top:160px;width:200px;height:40px">
+<button style="position:absolute;left:20px;top:220px;width:200px;height:40px">Go</button></form><div style="height:4000px"></div>"""),
+    "garden.example.com/puzzle": ("Tickets", """<h1>Tickets</h1><iframe src="http://www.recaptcha.net/recaptcha/api2/anchor" width=300 height=80></iframe>"""),
+    "www.recaptcha.net/recaptcha/api2/anchor": ("Box", "<div role=checkbox aria-checked=false>I am not a robot</div>"),
     "garden.example.com/account": ("Account", """<h1>Your plan</h1><p>Fern plan, 45 kr a month</p>
 <form method=post action=/cancel><input type=hidden name=plan value=fern><label>Why <input name=why></label><button>Cancel plan</button></form>
 <button id=follow onclick="fetch('/follow', {method: 'POST'})">Follow</button>
@@ -99,6 +104,8 @@ class Sites:
             return asked.say("", 302, Location="http://127.0.0.1:%d/" % self.port)
         if where == "garden.example.com/sign-in":
             return asked.say(HEAD.format(title="In", body="<h1>Signed in</h1>"), Set_Cookie="visit=until-the-browser-closes; Path=/")
+        if where == "garden.example.com/login" and asked.command == "POST":
+            return asked.say(HEAD.format(title="Welcome", body="<h1>Welcome</h1>"), 200, Set_Cookie="who=alex; Path=/; Max-Age=90000")
         found = PAGES.get(where)
         if found is None:
             return asked.say(HEAD.format(title="Not found", body="<h1>Not here</h1>"), 404)
@@ -111,7 +118,7 @@ class Sites:
             return ["192.168.1.20"]
         if host.replace(".", "").isdigit() or ":" in host:
             return [host]
-        if host.endswith((".example.com", ".example.org")) and not host.startswith("nobody."):
+        if host.endswith((".example.com", ".example.org", ".recaptcha.net")) and not host.startswith("nobody."):
             return ["93.184.215.14"]
         raise OSError("no such name")
 
