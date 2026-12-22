@@ -34,7 +34,8 @@ A tool of a component that is off is not offered. A call that names it anyway ge
 saying which component it belongs to and what it lacks. Its routes all give the same answer: a 404 whose
 `detail` says that line and whose `X-Diablo-Off` header names the component. It takes no part in a turn
 either: its hooks, its plain orders and its replies to a line stay out, all but the hooks that keep what
-is stored right (`KEPT` in hub/parts). Listeners to `question` follow on the next start, as loops do.
+is stored right or watch what still runs (`KEPT` in hub/parts). A card he was shown before stays open and says why its part
+cannot carry it out. A standby answers for a part it lacks itself, since the main hub may have it. Listeners to `question` follow on the next start, as loops do.
 
 | Component | What it is | Needs | Brings |
 |---|---|---|---|
