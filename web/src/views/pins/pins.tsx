@@ -1,5 +1,5 @@
 import type { Message, Pin } from "@diablo/hub";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BlockContext, type BlockCtx } from "../../blocks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
@@ -17,7 +17,12 @@ export function usePins(room: string): Pins {
   const { hub, link } = useHub();
   const toast = useToast();
   const [list, setList] = useState<Pin[] | null>(null);
-  const load = useCallback(() => hub.pins(room).then(setList, () => {}), [hub, room]);
+  const newest = useRef(0);
+  // Two reads may cross on the way: only the last one asked for counts.
+  const load = useCallback(() => {
+    const mine = ++newest.current;
+    return hub.pins(room).then((pins) => mine === newest.current && setList(pins), () => {});
+  }, [hub, room]);
   useEffect(() => {
     if (link === "live") load();
   }, [link, load]);

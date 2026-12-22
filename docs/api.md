@@ -248,7 +248,8 @@ The section only adds a note with its brief to the turn.
   `{"pins": [{"id", "ts", "role", "text", "section", "persona", "pinned"}]}`, `pinned` being when. A
   message an edit withdrew or whose room was deleted is left out (hub/pins.py).
 - `PUT /v1/pins/{id}` and `DELETE /v1/pins/{id}`: pin a message, or take the pin off. Both may be
-  repeated. 404 for a message no room shows. Each change is a `{"kind": "pins", "id", "on"}` event.
+  repeated. 404 for a message no room shows. Each change is a `{"kind": "pins", "id", "on"}` event. A
+  reply given again hands its pin to the new one.
 
 ## Threads
 

@@ -1404,7 +1404,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     heard_place.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
+        pins.replaced([again["id"]], again=reply_id)
     db.supersede(withdrawn, user_id)
+    pins.replaced(withdrawn)
     live.end("failed" if turn.error and not turn.text.strip() else "done", id=reply_id)
     out = {
         "reply": reply,

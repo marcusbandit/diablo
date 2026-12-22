@@ -76,13 +76,12 @@ const pinned: PaletteSource = {
   id: "pinned",
   title: W.group_pinned,
   entries: async ({ hub, go, sections }) =>
-    (await hub.pins()).map((p) => ({
-      id: String(p.id),
-      title: excerpt(p.text, [], 110),
-      icon: "pin",
-      note: sections.find((s) => s.id === p.section)?.name,
-      run: () => go({ view: "section", id: p.section, at: p.id }),
-    })),
+    (await hub.pins()).flatMap((p) => {
+      const room = sections.find((s) => s.id === p.section);
+      // A hidden room cannot be opened.
+      if (!room) return [];
+      return [{ id: String(p.id), title: excerpt(p.text, [], 110), icon: "pin", note: room.name, run: () => go({ view: "section", id: p.section, at: p.id }) }];
+    }),
 };
 
 /** Every group of the palette, in the order it shows them. Add a source here to add a group. */

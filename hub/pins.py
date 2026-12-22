@@ -54,6 +54,21 @@ def pin(message_id, on):
     return True
 
 
+def replaced(message_ids, again=None):
+    """Tells the pages that pinned messages are out of the conversation: an edit withdrew them. The pin of a
+    reply that was given again goes to `again`, the new one."""
+    with _lock:
+        held = marks()
+        gone = [i for i in message_ids if i in held]
+        if gone and again is not None:
+            held[again] = min(held.pop(i) for i in gone)
+            db.set_setting(KEY, json.dumps(held))
+    for i in gone:
+        events.publish({"kind": "pins", "id": i, "on": False})
+    if gone and again is not None:
+        events.publish({"kind": "pins", "id": again, "on": True})
+
+
 def listed(section=""):
     """The pinned messages, the newest pin first."""
     held = marks()
