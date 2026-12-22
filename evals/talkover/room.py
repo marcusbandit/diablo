@@ -134,15 +134,16 @@ class MicPath:
         heard = self.room.step(np.tanh(self.bend * far) / self.bend if self.bend else far) + near + self.floor * self.rng.standard_normal(STEP).astype(np.float32)
         self.late = np.concatenate([self.late, np.clip(heard, -1.0, 1.0)])
         mic, self.late = self.late[:STEP], self.late[STEP:]
-        clean = self.echo.clean(mic, self.now, active=active)
+        done = self.echo.feed(mic, self.now, active=active)
         if self.echo._wake.is_set():
             self.echo._wake.clear()
             self.echo.align()
-        self.pieces.append(clean is not None)
-        self.block.append(self.filter.step(mic if clean is None else clean))
+        for piece, clean, _ in done:
+            self.pieces.append(clean)
+            self.block.append(self.filter.step(piece))
         if len(self.block) < BLOCK // STEP:
             return None
-        block, self.block = np.concatenate(self.block), []
+        block, self.block = np.concatenate(self.block[:BLOCK // STEP]), self.block[BLOCK // STEP:]
         return block, len(self.pieces) == self.pieces.maxlen and all(self.pieces)
 
     def close(self):
