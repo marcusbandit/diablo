@@ -5,11 +5,14 @@ import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
 import { copyText } from "../../lib/copy";
 import { clock, day, fullDate, sameDay } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
+import { newClientId } from "../../lib/messages";
 import { routeHash } from "../../lib/route";
 import type { FrameNews } from "../../lib/sandbox";
 import { useToast } from "../../lib/toast";
 import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
+import { Markdown } from "../../ui/Markdown";
+import { Ask, hasDraft, type Asked } from "./Ask";
 import { Body, drawable } from "./Body";
 import { fileOf } from "./content";
 
@@ -169,6 +172,18 @@ function Title({ found, naming, setNaming, onSave }: { found: Artifact; naming: 
   );
 }
 
+/** The answer to a line the hub may still be at work on from the time before: 409 until it is done. */
+async function whenDone<T>(ask: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await ask();
+    } catch (e) {
+      if (!(e instanceof HubError && e.status === 409)) throw e;
+      await new Promise((done) => setTimeout(done, 3000));
+    }
+  }
+}
+
 function save(found: Artifact) {
   const { name, type } = fileOf(found);
   const url = URL.createObjectURL(new Blob([found.content], { type: `${type};charset=utf-8` }));
@@ -184,6 +199,7 @@ export function Viewer({
   id,
   version,
   ask,
+  section,
   alone = false,
   full = false,
   onFull,
@@ -194,6 +210,8 @@ export function Viewer({
   version: number | null;
   /** Changes when he opens the same one again. */
   ask?: unknown;
+  /** The conversation his words about it go to. */
+  section: string;
   alone?: boolean;
   full?: boolean;
   onFull?: () => void;
@@ -209,13 +227,18 @@ export function Viewer({
   const [link, setLink] = useState("");
   const [trouble, setTrouble] = useState<{ text: string; line: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [marked, setMarked] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState("");
   const shown = found?.shown;
+  const failed = useRef({ what: "", as: "" });
   const box = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
 
   useEffect(() => {
     setLink("");
     setTrouble(null);
+    setMarked("");
   }, [shown]);
   useEffect(() => {
     if (alone && found) document.title = found.title;
@@ -231,13 +254,16 @@ export function Viewer({
     if (inside.current && document.activeElement === document.body) box.current?.querySelector<HTMLElement>("h2 button")?.focus();
   });
 
+  // While he writes about a part it stays, so a page cannot trade it for another one.
+  const mark = useCallback((text: string) => setMarked((had) => (had && hasDraft(id) ? had : text)), [id]);
   // The first error is the one that broke the page; what follows is mostly its echo.
   const onNews = useCallback((news: FrameNews) => {
     if (news.kind === "escape") onEscape?.();
     // The address stays until he is done with it, so the page cannot trade it under his pointer.
     else if (news.kind === "link") setLink((had) => had || news.url);
+    else if (news.kind === "mark") mark(news.text);
     else setTrouble((had) => had ?? news);
-  }, [onEscape]);
+  }, [mark, onEscape]);
 
   const change = async (work: () => Promise<ArtifactHead>, toNewest = false) => {
     const from = wanted.current;
@@ -270,7 +296,37 @@ export function Viewer({
       </div>
     );
 
+  const send = async (text: string, about: Asked = {}): Promise<boolean> => {
+    setAsking(true);
+    setAnswer("");
+    const artifact = { id, version: found.shown, ...about };
+    // The same words again after a failure go under the same id: the hub then answers with what it did the first time.
+    const what = JSON.stringify([text, artifact]);
+    const as = failed.current.what === what ? failed.current.as : newClientId();
+    failed.current = { what, as };
+    try {
+      const out = await whenDone(() => hub.chat(section, text, as, "web", { artifact }));
+      failed.current = { what: "", as: "" };
+      setMarked("");
+      if (alone) setAnswer(out.reply);
+      return true;
+    } catch (e) {
+      toast(e instanceof HubError ? errorText(e) : W.send_failed, "fail");
+      return false;
+    } finally {
+      setAsking(false);
+    }
+  };
+
   const old = found.shown !== found.version;
+  // What he marks in a document, a table or the source. A page in a frame tells its own (lib/sandbox.ts).
+  const markHere = (e: { currentTarget: HTMLElement }) => {
+    const box = e.currentTarget;
+    setTimeout(() => {
+      const now = window.getSelection();
+      if (now && box.contains(now.anchorNode)) mark(now.toString().trim().slice(0, 2000));
+    }, 0);
+  };
   const copy = async () => {
     if (!(await copyText(found.content))) return toast(W.copy_failed, "fail");
     setCopied(true);
@@ -339,7 +395,7 @@ export function Viewer({
               );
               return (
                 <div className="artactions">
-                  {alone ? null : item("open", W.own_window, () => window.open(`${window.location.pathname}${routeHash({ view: "artifact", id, ...(old ? { version: found.shown } : {}) })}`, `artifact-${id}`, "popup,width=1100,height=800"))}
+                  {alone ? null : item("open", W.own_window, () => window.open(`${window.location.pathname}${routeHash({ view: "artifact", id, ...(old ? { version: found.shown } : {}), section })}`, `artifact-${id}`, "popup,width=1100,height=800"))}
                   {item("pencil", W.rename, () => setNaming(true))}
                   {item("pin", found.pinned ? W.unpin : W.pin, () => change(() => hub.changeArtifact(id, { pinned: !found.pinned })))}
                   {found.deleted ? null : item("trash", W.remove, () => change(() => hub.changeArtifact(id, { deleted: true })), true)}
@@ -383,12 +439,33 @@ export function Viewer({
           <span className="arterror">
             {trouble.line ? fill(W.error_line, { n: trouble.line }) : W.error} <b>{trouble.text}</b>
           </span>
+          <button
+            type="button"
+            className="button small"
+            disabled={asking}
+            onClick={() => {
+              const { text, line } = trouble;
+              setTrouble(null);
+              send(W.fix_request, { error: text, ...(line ? { line } : {}) }).then((sent) => !sent && setTrouble(trouble));
+            }}
+          >
+            {W.fix}
+          </button>
           <Tool icon="close" label={W.dismiss} onClick={() => setTrouble(null)} />
         </div>
       ) : null}
-      <div className="artbody">
+      <div className="artbody" onPointerUp={markHere} onKeyUp={markHere}>
         <Body found={found} source={source} onNews={onNews} />
       </div>
+      {answer ? (
+        <div className="artstrip">
+          <div className="artanswer">
+            <Markdown source={answer} />
+          </div>
+          <Tool icon="close" label={W.dismiss} onClick={() => setAnswer("")} />
+        </div>
+      ) : null}
+      {old || found.deleted ? null : <Ask id={id} asking={asking} marked={marked} onForget={() => setMarked("")} onSend={(text) => send(text, marked ? { selection: marked } : {})} />}
     </div>
   );
 }

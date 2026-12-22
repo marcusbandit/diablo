@@ -439,6 +439,119 @@
   display: none;
 }
 
+/* What to change */
+
+.artask {
+  flex: none;
+  margin: 10px 12px 12px;
+  padding: 6px;
+  border-radius: 24px;
+  background: var(--surface);
+}
+
+.artaskline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.artask input,
+.artasking {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 12px;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.artask:focus-within {
+  background: var(--press);
+}
+
+.artask input::placeholder {
+  color: var(--faint);
+}
+
+.artasking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.artsend {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.artsend:disabled {
+  background: var(--press);
+  color: var(--faint);
+  opacity: 1;
+}
+
+.artmark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 4px 12px;
+  color: var(--faint);
+  font-size: var(--fs-small);
+}
+
+.artmark q {
+  flex: 1;
+  min-width: 0;
+  max-height: 6.5em;
+  overflow-y: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.artmark .arttool {
+  width: 28px;
+  height: 28px;
+}
+
+.artanswer {
+  flex: 1;
+  max-height: 30vh;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.artabout {
+  display: grid;
+  justify-items: end;
+  max-width: 100%;
+  margin: 0 4px 4px auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+
+.artabout:hover span {
+  color: var(--ink);
+}
+
+.artabout q {
+  max-width: min(420px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @container (max-width: 600px) {
   .arthead {
     flex-wrap: wrap;

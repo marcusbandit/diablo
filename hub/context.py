@@ -268,6 +268,8 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             linked = meta.get("reply_to")
             if isinstance(linked, dict) and linked.get("id") is not None:
                 turn["replying"] = linked
+            if isinstance(meta.get("about"), dict):
+                turn["about"] = meta["about"]
             found.append(turn)
             if meta.get("answered_by") is not None:
                 joined.append((turn, meta["answered_by"]))
@@ -360,6 +362,8 @@ def _turn_line(turn, full, limits=None, me=None):
     linked = turn.get("replying")
     if linked and turn["said"] is not None:
         parts.append(f"replying to {_quoted_by(linked, me)} \"{_clip(linked.get('excerpt') or '', REPLY_CLIP)}\"")
+    if turn.get("about") and turn["said"] is not None:
+        parts.append(f"beside the artifact {turn['about'].get('id')} \"{_clip(turn['about'].get('title') or '', REPLY_CLIP)}\"")
     if turn["said"] is not None:
         parts.append(f"he said \"{_clip(turn['said'], said_limit)}\"")
     did = turn.get("did") or ""
