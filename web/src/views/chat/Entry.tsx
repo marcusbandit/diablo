@@ -6,9 +6,9 @@ import { blocksOf, stepsOf } from "../../lib/messages";
 import type { Row } from "../../lib/versions";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
+import { filesIn, SentFiles } from "../attach/Sent";
 import { Actions, type OnMessage } from "./Actions";
 import { nameOf, Quote } from "./Quote";
-import { SentFiles } from "./SentFiles";
 import { Steps } from "./Steps";
 import { WORDS } from "./words";
 
@@ -42,7 +42,7 @@ export const Entry = memo(function Entry({ row, busy, on }: { row: Row; busy: bo
           <>
             <Quote meta={message.meta} />
             <div className="you">{message.text}</div>
-            <SentFiles meta={message.meta} />
+            <SentFiles files={filesIn(message.meta)} />
           </>
         ) : role === "assistant" ? (
           <>

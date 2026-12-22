@@ -1,0 +1,236 @@
+/* Files: the ones waiting in the composer, the ones sent, and the picture viewer. */
+
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tray-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+  font-size: 12.5px;
+}
+
+.tray-file:has(img) {
+  padding-left: 4px;
+}
+
+.tray-file img {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.tray-file.uploading img {
+  opacity: 0.5;
+}
+
+.tray-file.failed {
+  border-color: var(--fail);
+}
+
+.tray-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-busy {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: tray-turn 800ms linear infinite;
+}
+
+@keyframes tray-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.chatcol {
+  position: relative;
+}
+
+.dropzone {
+  position: absolute;
+  z-index: 5;
+  inset: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px dashed var(--attention);
+  border-radius: var(--nod-radius-md);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-size: 16px;
+}
+
+.dropzone .icon {
+  pointer-events: none;
+}
+
+.sentpics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sentpic {
+  width: 132px;
+  height: 132px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.sentpic:not(:disabled) {
+  cursor: zoom-in;
+}
+
+.sentpics.one .sentpic {
+  width: min(300px, 100%);
+  height: 200px;
+}
+
+.sentpic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sentfiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 100%;
+}
+
+.sentfile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.sentfile:hover:not(:disabled) {
+  background: var(--line-strong);
+}
+
+.sentfile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sentfile-size {
+  flex: none;
+  color: var(--muted);
+}
+
+.modal.viewer {
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  margin: auto;
+}
+
+.viewer .modal-box,
+.viewer-in {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer-in {
+  flex: 1;
+}
+
+.viewer header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 20px;
+}
+
+.viewer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px 12px;
+}
+
+.viewer-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.viewer-step {
+  position: absolute;
+  top: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+
+.viewer-step.back {
+  left: 16px;
+}
+
+.viewer-step.back svg {
+  transform: rotate(180deg);
+}
+
+.viewer-step.on {
+  right: 16px;
+}

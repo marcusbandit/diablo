@@ -97,6 +97,21 @@ export const WORDS = {
     previous: "Previous match",
     close: "Close",
   },
+  attachments: {
+    drop: "Drop files to attach",
+    uploading: "Uploading",
+    remove: "Remove {name}",
+    retry: "Retry upload",
+    too_big: "{name} is over 20 MB",
+    too_many: "You can attach up to 8 files per message",
+    empty: "{name} is empty",
+    open: "Open {name}",
+    download: "Download",
+    close: "Close",
+    gone: "File no longer available",
+    next: "Next picture",
+    previous: "Previous picture",
+  },
 };
 
 /** Puts values into the {places} of a line. */

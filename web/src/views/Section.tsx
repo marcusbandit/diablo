@@ -5,12 +5,15 @@ import { BlockContext, Blocks, type BlockCtx } from "../blocks";
 import { stopReading } from "../lib/aloud";
 import { loadDraft, saveDraft, type Target } from "../lib/draft";
 import { errorText, useHub } from "../lib/hub";
-import { filesOf, mergeMessages, newClientId } from "../lib/messages";
+import { mergeMessages, newClientId } from "../lib/messages";
 import type { Outgoing } from "../lib/outbox";
 import { useToast } from "../lib/toast";
 import { arrange, standing, type Picks } from "../lib/versions";
 import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
+import { DropZone } from "./attach/DropZone";
+import { filesIn } from "./attach/Sent";
+import { useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
 import { PendingRow } from "./chat/PendingRow";
 import { Rows } from "./chat/Rows";
@@ -51,6 +54,7 @@ export function SectionView({
   const id = section.id;
   const chat = useConversation(id, route.at);
   const { messages, old, loaded, more, older, asks, again, waiting, saying, loadOlder, refresh, retry, drop } = chat;
+  const { add: attach } = useAttachments(id);
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
   const [saved] = useState(() => loadDraft(id));
@@ -177,6 +181,7 @@ export function SectionView({
         <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
           <div className="chatcol">
+            <DropZone onDrop={attach} />
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="streambox">
               {finding ? <FindBar room={id} onFound={find} /> : null}
@@ -209,14 +214,15 @@ export function SectionView({
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={(text, attachments) => {
+              onSend={(text, added) => {
                 const edited = target?.kind === "edit" ? target.message : null;
-                const files = [...(edited ? filesOf(edited) : []), ...(attachments ?? [])];
+                const files = [...(edited ? filesIn(edited.meta) : []), ...added];
                 setDraft(edited ? kept.current : "");
                 setTarget(null);
                 send({
                   text,
-                  attachments: files.length ? files : undefined,
+                  attachments: files.length ? files.map((f) => f.id) : undefined,
+                  files,
                   edits: edited?.id,
                   replyTo: target?.kind === "reply" ? target.message.id : undefined,
                 });

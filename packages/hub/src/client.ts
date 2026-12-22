@@ -317,6 +317,14 @@ export class Hub {
     }
   }
 
+  /** The bytes of a stored file. The hub keeps one for 90 days, then this is a 404. */
+  async fileBytes(id: string): Promise<Blob> {
+    const { uri, headers } = this.file(id);
+    const response = await this.fetchFn(uri, { headers });
+    if (!response.ok) throw new HubError(response.status, `the hub answered ${response.status}`);
+    return response.blob();
+  }
+
   async transcribeAudio(blob: Blob, filename = "clip.webm"): Promise<{ text: string; language?: string; backend?: string }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60_000);

@@ -675,15 +675,6 @@ button:disabled {
   color: var(--faint);
   font-size: var(--fs-small);
 }
-.attachments {
-  margin-top: 4px;
-}
-.attachments .tag {
-  margin: 0 6px 0 0;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
 .msgsteps {
   margin: 6px 0 0;
   font-size: var(--fs-small);

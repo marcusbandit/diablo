@@ -1,12 +1,13 @@
-import type { BrainInfo } from "@diablo/hub";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { BrainInfo, UploadedFile } from "@diablo/hub";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Target } from "../lib/draft";
+import { Tray } from "./attach/Tray";
+import { pasted } from "./attach/files";
+import { useAttachments } from "./attach/useAttachments";
 import { AttachButton } from "./composer/AttachButton";
-import { FilePills } from "./composer/FilePills";
 import { ModelPill } from "./composer/ModelPill";
 import { SendButton } from "./composer/SendButton";
 import { TargetBar } from "./composer/Target";
-import { useFiles } from "./composer/useFiles";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
 
 export function Composer({
@@ -24,7 +25,7 @@ export function Composer({
 }: {
   value: string;
   onChange: (v: string) => void;
-  onSend: (text: string, attachments?: string[]) => void;
+  onSend: (text: string, files: UploadedFile[]) => void;
   running: boolean;
   onStop: () => void;
   placeholder: string;
@@ -35,8 +36,7 @@ export function Composer({
   onClearTarget: () => void;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const files = useFiles();
+  const files = useAttachments(sectionKey);
   const note = useVoiceNote((heard) => {
     onChange(value ? `${value.trimEnd()} ${heard}` : heard);
     area.current?.focus();
@@ -56,36 +56,26 @@ export function Composer({
     if (focusKey) el.setSelectionRange(el.value.length, el.value.length);
   }, [focusKey, sectionKey]);
 
-  const canSend = (value.trim().length > 0 || files.files.length > 0) && !files.uploading && !note.transcribing;
+  const canSend = (value.trim().length > 0 || files.files.length > 0) && files.ready && !note.transcribing;
 
   const submit = () => {
     if (!canSend) return;
-    const ids = files.files.length ? files.files.map((f) => f.id) : undefined;
+    const sent = files.files.flatMap((f) => f.sent ?? []);
     const text = value.trim() || "What do you make of this?";
     files.clear();
-    onSend(text, ids);
+    onSend(text, sent);
   };
 
   return (
     <form
-      className={`composer nod-composer ${canSend ? "typed" : ""} ${dragging ? "dragging" : ""}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragging(false);
-        if (e.dataTransfer.files?.length) files.add(e.dataTransfer.files);
-      }}
+      className={`composer nod-composer ${canSend ? "typed" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
       {target ? <TargetBar target={target} onClear={onClearTarget} /> : null}
-      <FilePills files={files.files} onRemove={files.remove} />
+      <Tray files={files.files} onRetry={files.retry} onRemove={files.remove} />
 
       <textarea
         ref={area}
@@ -93,6 +83,12 @@ export function Composer({
         value={value}
         placeholder={note.transcribing ? "Transcribing voice note" : placeholder}
         onChange={(e) => onChange(e.target.value)}
+        onPaste={(e) => {
+          const found = pasted(e.clipboardData);
+          if (!found.length) return;
+          e.preventDefault();
+          files.add(found);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -107,7 +103,7 @@ export function Composer({
 
       <div className="composer-bar">
         <div className="composer-tools">
-          <AttachButton disabled={files.uploading} onPick={files.add} />
+          <AttachButton onPick={files.add} />
           <MicButton note={note} />
           <ModelPill brain={brain} />
         </div>
