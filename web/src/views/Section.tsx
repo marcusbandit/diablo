@@ -27,6 +27,7 @@ import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
 import { FindBar } from "./find/FindBar";
 import { useJump } from "./find/useJump";
+import { useReading } from "./notify/reading";
 import { closePanel, usePanel as useOpenPanel } from "./palette/store";
 import type { Turn } from "./turns";
 
@@ -34,6 +35,8 @@ import type { Turn } from "./turns";
 export function SectionView({
   section,
   route,
+  mark,
+  onRead,
   turn,
   sections,
   go,
@@ -43,6 +46,9 @@ export function SectionView({
   section: Section;
   /** Where the address points; a new object on every visit. */
   route: { at?: number };
+  /** The newest message he has read here, null until the hub has said. */
+  mark: number | null;
+  onRead: (id: number) => void;
   turn: Turn | undefined;
   sections: Section[];
   go: (sectionId: string) => void;
@@ -66,6 +72,7 @@ export function SectionView({
   const scroll = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
   const { stream, inner, onScroll, follow, hold, away } = scroll;
   const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const { newFrom, clear } = useReading(stream, { messages: useMemo(() => standing(messages), [messages]), newer: chat.newer, mark, onRead });
   const finding = useOpenPanel() === "find";
   useEffect(() => () => closePanel("find"), []);
 
@@ -81,9 +88,10 @@ export function SectionView({
       if (!line.text.trim()) return;
       setPicks({});
       follow();
+      clear();
       sendLine(line);
     },
-    [follow, sendLine],
+    [follow, clear, sendLine],
   );
 
   const write = useCallback((text: string) => {
@@ -189,7 +197,7 @@ export function SectionView({
                 <div className="streaminner" ref={inner}>
                   {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
                   {older ? <div className="streamstart">Reading older messages</div> : null}
-                  <Rows rows={rows} busy={busy} on={on} />
+                  <Rows rows={rows} busy={busy} on={on} newFrom={newFrom} />
                   {ending.waiting.map((p) => (
                     <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
                   ))}

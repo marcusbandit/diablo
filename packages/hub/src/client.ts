@@ -163,6 +163,15 @@ export class Hub {
     return out.messages ?? [];
   }
 
+  /** The newest message he has read in each section, on any device. A section nobody has read is left out. */
+  async readMarks(): Promise<Record<string, number>> {
+    return (await this.request<{ read?: Record<string, number> }>("GET", "/v1/read")).read ?? {};
+  }
+
+  async markRead(section: string, id: number): Promise<void> {
+    await this.request("POST", "/v1/read", { section, id });
+  }
+
   /** Everything said on every channel, one page oldest first; `before` pages back from an id. */
   history(ask: { q?: string; before?: number; limit?: number; channel?: string; persona?: string; section?: string } = {}): Promise<HistoryPage> {
     const q = new URLSearchParams();
