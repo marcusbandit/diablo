@@ -143,6 +143,7 @@ export function SectionView({
   const [spoken, setSpoken] = useState<Spoken[]>([]);
   const [asks, setAsks] = useState<PendingAsk[]>([]);
   const [panel, setPanel] = useState<Block[]>([]);
+  const [panelRead, setPanelRead] = useState(false);
   const [showPanel, setShowPanel] = useState(false);
   const [draft, setDraft] = useState(() => readDraft(id));
   const [focusKey, setFocusKey] = useState(0);
@@ -155,7 +156,8 @@ export function SectionView({
   const lastId = useRef(0);
   current.current = id;
   lastId.current = messages.length ? messages[messages.length - 1].id : 0;
-  const hasPanel = (section.panels?.length ?? 0) > 0;
+  const panelled = (section.panels?.length ?? 0) > 0;
+  const hasPanel = panelled && (panel.length > 0 || !panelRead);
 
   useEffect(() => {
     setMessages([]);
@@ -165,6 +167,7 @@ export function SectionView({
     setLoaded(false);
     setMore(false);
     setPanel([]);
+    setPanelRead(false);
     setShowPanel(false);
     stick.current = true;
     hub.messages(id, { limit: PAGE }).then(
@@ -191,9 +194,16 @@ export function SectionView({
   }, [id, draft]);
 
   const loadPanel = useCallback(() => {
-    if (!hasPanel) return;
-    hub.panel(id).then((blocks) => current.current === id && setPanel(blocks), () => {});
-  }, [hub, id, hasPanel]);
+    if (!panelled) return;
+    hub.panel(id).then(
+      (blocks) => {
+        if (current.current !== id) return;
+        setPanel(blocks);
+        setPanelRead(true);
+      },
+      () => current.current === id && setPanelRead(true),
+    );
+  }, [hub, id, panelled]);
   useEffect(loadPanel, [loadPanel]);
 
   const refreshNew = useCallback(async () => {
