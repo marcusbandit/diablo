@@ -429,7 +429,9 @@ class TestPlayAtDesk(unittest.TestCase):
         self.clip.write_bytes(make_wav(0.2))
 
     def test_is_a_tool(self):
-        tool = next(t for t in self.mcp.EXTRA if t["name"] == "play_at_desk")
+        from hub import tools
+
+        tool = tools.spec("play_at_desk")
         self.assertIn("files", tool["inputSchema"]["properties"])
 
     def test_copies_the_clips_to_the_desk_and_queues_them(self):

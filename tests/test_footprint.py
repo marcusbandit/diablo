@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, charter, footprint, lockguard, mcp_server, modules, personas, tools
+from hub import brains, charter, components, footprint, lockguard, mcp_server, modules, personas, tools
 
 CHARTER_CHARS = 26300
 LOADED_TOOL_CHARS = 15500
@@ -116,7 +116,7 @@ class TestNothingHeNeedsIsGone(unittest.TestCase):
         self.assertEqual(said, set(tools.always_loaded()))
 
     def test_every_tool_the_charter_names_exists(self):
-        with mock.patch.object(modules, "module_enabled", return_value=True, create=True):
+        with mock.patch.object(components, "tool_on", return_value=True):
             names = {tool["name"] for persona in personas.PERSONAS for tool in listed(persona)}
         for name in ("workout_log", "meal_status", "food_delivery_options", "phone_command", "phone_trip", "desk_call",
                      "room_camera", "emit_object", "restart_self", "review_wake_clips", "stage_window", "show_on_screen"):

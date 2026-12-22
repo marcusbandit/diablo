@@ -412,9 +412,9 @@ class TestTool(unittest.TestCase):
             return self.mcp.review_wake_clips(arguments, run=run), calls
 
     def test_both_brains_have_it_and_the_charter_says_when(self):
-        from hub import charter, lockguard, personas
+        from hub import charter, lockguard, personas, tools
 
-        self.assertIn("review_wake_clips", [t["name"] for t in self.mcp.EXTRA])
+        self.assertIn("review_wake_clips", tools.names("session"))
         self.assertFalse(lockguard.allowed("review_wake_clips"))
         for persona in personas.PERSONAS:
             self.assertIn("review_wake_clips", charter.whole(persona))

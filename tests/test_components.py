@@ -152,7 +152,7 @@ class TestStates(Case):
         names = set(tools.BY_NAME)
         for comp in components.COMPONENTS:
             for tool in comp.tools:
-                self.assertIn(tool, names, comp.id)
+                self.assertIn(tool.name, names, comp.id)
             for module in comp.modules:
                 self.assertIn(module, modules.BY_ID, comp.id)
             for pack in comp.packs:
@@ -214,11 +214,11 @@ class TestWhatTheBrainGets(Case):
 
     def test_load_pack_offers_only_the_packs_that_are_on(self):
         components.forget()
-        offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+        offered = tools.spec("load_pack")["inputSchema"]["properties"]["names"]["items"]["enum"]
         self.assertIn("t3", offered)
         self.assertNotIn("phone", offered)
         with mock.patch.object(components, "on", lambda cid: cid != "t3"):
-            offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+            offered = tools.spec("load_pack")["inputSchema"]["properties"]["names"]["items"]["enum"]
         self.assertNotIn("t3", offered)
 
 

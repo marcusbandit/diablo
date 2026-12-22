@@ -566,7 +566,7 @@ class TestBrainWiring(ModuleCase):
         publish.assert_not_called()
 
     def test_the_api_brain_refreshes_after_the_tool_ran(self):
-        with mock.patch.object(modules.events, "publish") as publish:
+        with mock.patch.object(toolcall.events, "publish") as publish:
             toolcall.run("workout_log", {"kind": "set", "exercise": "squats", "did": 5})
             self.assertTrue(list(self.inbox.glob("diablo-*.jsonl")))
             toolcall.run("workout_stats", {})
