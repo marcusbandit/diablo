@@ -55,17 +55,24 @@ def every_component_on(request, monkeypatch):
     yield
 
 
+_left = {"path": None, "module": None}
+
+
 @pytest.fixture(autouse=True)
-def a_database_there():
-    """A test that opens no database of its own reads an empty one, not the deleted file of the test before it."""
+def a_database_there(request):
+    """A test that opens no database of its own reads an empty one, not a deleted file or one another test file left."""
     from hub import db
 
-    if db.path() is not None and os.path.exists(db.path()):
+    here = request.module.__name__
+    foreign = db.path() == _left["path"] and here != _left["module"]
+    if db.path() is not None and os.path.exists(db.path()) and not foreign:
         yield
+        _left.update(path=db.path(), module=here)
         return
     with tempfile.TemporaryDirectory(prefix="diablo-empty-") as folder:
         db.init(os.path.join(folder, "diablo.db"))
         yield
+        _left.update(path=db.path(), module=here)
 
 
 @pytest.fixture(autouse=True)

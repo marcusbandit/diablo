@@ -4,12 +4,13 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.speed import seed
-from hub import db
+from hub import db, questions
 
 
 class Speed(unittest.TestCase):
@@ -24,7 +25,7 @@ class Speed(unittest.TestCase):
         """How SQLite reads the tables for the statements work() runs."""
         asked = []
         work()
-        conns = [db._conn, *db._reading._idle]
+        conns = [db._conn, *(conn for _, conn in db._reading._idle)]
         for conn in conns:
             conn.set_trace_callback(asked.append)
         try:
@@ -58,7 +59,7 @@ class TestMessageIndexes(Speed):
     def test_a_number_json_does_not_know_keeps_the_line_findable(self):
         kept = db.add_message("voice", "user", "odd", {"client_id": "c1", "section": "diablo", "size": [float("nan"), float("inf"), 1.5]})
         self.assertEqual(db.by_client_id("c1", "diablo")[0]["meta"]["size"], [None, None, 1.5])
-        db.set_message_meta(kept, {"client_id": "c2", "section": "diablo", "size": float("-inf")})
+        db.change_message_meta(kept, lambda _: {"client_id": "c2", "section": "diablo", "size": float("-inf")})
         self.assertEqual(db.by_client_id("c2", "diablo")[0]["id"], kept)
 
     def test_a_meta_that_is_no_json_stops_nothing(self):
@@ -106,9 +107,11 @@ class TestReadConnections(Speed):
     def slow_read(self, started, release):
         """A read that stays open until release is set, the way a scan of a big table does."""
         with db._reading() as conn:
-            conn.execute("SELECT 1").fetchone()
+            rows = conn.execute("SELECT id FROM messages")
+            rows.fetchone()
             started.set()
             release.wait(10)
+            rows.close()
 
     def held(self):
         started, release = threading.Event(), threading.Event()
@@ -120,11 +123,12 @@ class TestReadConnections(Speed):
         return reader, release
 
     def test_a_long_read_blocks_neither_writes_nor_other_reads(self):
+        before = [db.add_message("voice", "user", line, None) for line in ("Hello.", "Good evening.")]
         reader, _ = self.held()
         kept = db.add_message("voice", "user", "The lamp, please.", {"section": "diablo"})
         db.set_setting("lamp", "on")
         self.assertEqual(db.get_setting("lamp"), "on")
-        self.assertEqual([m["id"] for m in db.history()], [kept])
+        self.assertEqual([m["id"] for m in db.history()], [kept, *reversed(before)])
         self.assertTrue(reader.is_alive())
 
     def test_a_write_is_read_back_at_once_from_every_thread(self):
@@ -157,6 +161,55 @@ class TestReadConnections(Speed):
         swap.join(10)
         self.assertFalse(swap.is_alive())
         self.assertEqual([m["text"] for m in db.history()], ["old"])
+
+    def test_the_file_is_swapped_while_reads_keep_coming(self):
+        for n in range(300):
+            db.add_message("voice", "user", f"line {n}", None)
+        copy = str(Path(self.tmp.name) / "copy.db")
+        db.snapshot_to(copy)
+        stop = threading.Event()
+
+        def reading():
+            while not stop.is_set():
+                db.history(words=("nothing",))
+        readers = [threading.Thread(target=reading) for _ in range(4)]
+        for reader in readers:
+            reader.start()
+        self.addCleanup(lambda: [reader.join() for reader in readers])
+        self.addCleanup(stop.set)
+        swap = threading.Thread(target=db.swap_in, args=(copy,), daemon=True)
+        swap.start()
+        swap.join(10)
+        self.assertFalse(swap.is_alive())
+        db.set_setting("lamp", "on")
+        self.assertEqual(db.get_setting("lamp"), "on")
+
+    def test_a_card_and_another_change_to_its_message_are_both_kept(self):
+        asked = {"kind": "question", "id": "q1", "text": "Which lamp?"}
+        said = db.add_message("voice", "assistant", "Which lamp?", {"section": "diablo", "objects": [asked]})
+        other = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        other.execute("UPDATE messages SET meta = json_set(meta, '$.aloud', 'heard') WHERE id = ?", (said,))
+        with unittest.mock.patch.object(questions, "public", lambda question: {**asked, "state": question["state"]}):
+            card = threading.Thread(target=questions._patch_message, args=({"id": "q1", "message": said, "state": "answered"},))
+            card.start()
+            card.join(0.2)
+            other.execute("COMMIT")
+            card.join(10)
+        meta = db.get_message(said)["meta"]
+        self.assertEqual((meta["aloud"], meta["objects"][0]["state"]), ("heard", "answered"))
+
+    def test_a_path_put_back_by_hand_reads_its_own_file(self):
+        db.set_setting("who", "first")
+        self.assertEqual(db.get_setting("who"), "first")
+        before = db._conn, db._path
+        db.init(str(Path(self.tmp.name) / "other.db"))
+        db.set_setting("who", "other")
+        self.assertEqual(db.get_setting("who"), "other")
+        db._conn.close()
+        db._conn, db._path = before
+        self.assertEqual(db.get_setting("who"), "first")
 
     def test_a_read_connection_cannot_write_and_a_failed_one_is_let_go(self):
         with self.assertRaises(sqlite3.OperationalError):
