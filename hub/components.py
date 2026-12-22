@@ -190,6 +190,13 @@ def shown(cid):
         return True
 
 
+def main_hub():
+    """Whether this is the main hub, for a part that has nothing else to do with the standby."""
+    from . import standby
+
+    return not standby.is_standby()
+
+
 def showing():
     """The ids with a place in the app. The main hub keeps the list in its database, and a standby
     answers from the copy it mirrors, since a box without himalaya still holds his mail."""

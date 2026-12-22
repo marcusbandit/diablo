@@ -8,6 +8,8 @@ PART = Part(
         program("remind", "DIABLO_REMIND_BIN", "~/.local/bin/remind"),
     ),
     modules=("reminders",),
-    loops=(Loop("due reminders"),),
+    loops=(Loop("due reminders"), Loop("schedules", ".schedules:run")),
+    tables=".tables:TABLES",
+    routes=".routes:router",
     doc="reminders/README.md",
 )
