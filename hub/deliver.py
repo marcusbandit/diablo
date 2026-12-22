@@ -136,6 +136,12 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
     return {"id": message_id, "telegram": sent, "repeat": False}
 
 
+async def card_to_telegram(question):
+    """The card of a question that was asked for on Telegram, sent there."""
+    for send in parts.hooks("card out"):
+        await send(question)
+
+
 def choice(conv, header, question, labels, action, approval=None):
     """A question block whose answer runs action instead of a brain turn. Its own conv, so it never
     replaces a question Diablo asked, and he cannot answer it from a typed reply. approval is the

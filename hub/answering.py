@@ -31,15 +31,17 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 
-from . import answerwindow, jev, owner, personas, questions, settings, waiting
+from . import answerwindow, db, jev, owner, parts, personas, plainyes, questions, sections, settings, waiting
 
 logger = logging.getLogger(__name__)
 
 TIMEOUT_S = 2.5
 DEFER_WORDS = 14
 LINE_CHARS = 600
+CARD_SAID_S = 15 * 60
 
 PICK_SURE = 0.65
 OWN_SURE = 0.6
@@ -306,3 +308,44 @@ def still_open_note(question, verdict):
                 "answers it, carry on from his answer and cancel_question it; otherwise leave it open.]")
     return (f"[question {question['id']} is still open with its options on his screen: this line does not answer it. "
             "Leave the question and its cards up, do not cancel_question it or hide them.]")
+
+
+# Cards whose yes the hub carries out itself (the "own card" hook). Each sits in a conversation of its own, so several can
+# wait and no later question takes the place of one.
+
+def cards(now=None):
+    """The cards that wait for him, newest first."""
+    return [each for each in questions.pending(now=now) if parts.ask("own card", each)]
+
+
+def newer_card(than, to=None):
+    """Whether one of them went up after this question."""
+    return any(questions.stamp(each) > questions.stamp(than) for each in cards() if questions.theirs(each, to))
+
+
+def card_said(text, to=None, now=None):
+    """(the card, the choice) for a short yes or no right after one went up, else (None, None). Once he has said anything
+    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which."""
+    now = time.time() if now is None else now
+    found = [each for each in cards(now) if questions.theirs(each, to)]
+    if len(found) != 1 or now - questions.stamp(found[0]) > CARD_SAID_S:
+        return None, None
+    card = found[0]
+    choices, _ = questions.parse_answer(card, text)
+    choice = choices[0] if choices else {"yes": 0, "no": 1}.get(_short(text))
+    if choice not in (0, 1):
+        return None, None
+    moment = questions.stamp(card)
+    if any(questions.stamp(each) > moment for each in questions.live(None, now)) or _talked_since(moment):
+        return None, None
+    return card, choice
+
+
+def _short(text):
+    """"yes" or "no" for a line that is that and no more. A longer one goes to the brain."""
+    return plainyes.read(text).said if len(plainyes.words(text)) <= 4 else ""
+
+
+def _talked_since(moment):
+    return any(line["role"] == "user" and (line["meta"] or {}).get("section", sections.MAIN_ID) == sections.MAIN_ID
+               for line in db.messages_since(moment))
