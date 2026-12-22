@@ -385,7 +385,7 @@ def seed():
         agent.clean_object({"kind": "flight", "title": "Sometown and back", "airline": "Example Air", "booking": "EXMPL1",
                             "passengers": ["Alex Example"], "status": "on_time", "legs": [
                                 {"flight": "EX 1234", "date": "2030-05-03", "from": {"code": "AAA", "city": "Exampleburg", "terminal": "2", "gate": "B7"},
-                                 "to": {"code": "BBB", "city": "Sometown"}, "depart": "09:10", "depart_tz": "CET", "arrive": "13:05", "arrive_tz": "EET",
+                                 "to": {"code": "BBB", "city": "Sometown"}, "depart": "09:10", "depart_tz": "Europe/Copenhagen", "arrive": "13:05", "arrive_tz": "America/Los_Angeles",
                                  "duration": "2h 55m", "seat": "14C", "status": "on_time"},
                                 {"flight": "EX 1235", "date": "2030-05-10", "arrive_date": "2030-05-11", "from": {"code": "BBB", "city": "Sometown"},
                                  "to": {"code": "AAA", "city": "Exampleburg", "terminal": "2"}, "depart": "22:40", "was_depart": "21:40",
@@ -394,7 +394,7 @@ def seed():
                                 {"label": "Rebook free", "say": "Rebook my flight home for free"},
                                 {"label": "See the booking", "url": "https://example.com/booking"}]}]}),
         {"kind": "artifact", "title": "Sample app", "version": "1.4.0", "facts": ["Signed, 24 MB", "Built in 6 min"]},
-        {"kind": "converter", "title": "", "a": "EUR", "b": "DKK", "rate": "7.46"},
+        {"kind": "converter", "title": "", "a": "US dollars", "b": "Danish kroner", "rate": "6.91"},
     ]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",

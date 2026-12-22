@@ -44,7 +44,7 @@ export function Converter({ block }: BlockProps) {
     );
   const shown = (side: "a" | "b") => (typed.side === side ? typed.text : converted(typed.text, side === "b" ? rate : 1 / rate));
   return (
-    <Card block={block} title={title} right={<span className="mono">{`1 ${a} = ${str(block.rate)} ${b}`}</span>}>
+    <Card block={block} title={title} >
       <div className="converter">
         {(["a", "b"] as const).map((side) => (
           <label key={side}>
@@ -53,6 +53,7 @@ export function Converter({ block }: BlockProps) {
           </label>
         ))}
       </div>
+      <p className="converterrate">{`1 ${a} = ${str(block.rate)} ${b}`}</p>
     </Card>
   );
 }

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { Message, Pending, Section, TaskAsk, TonePhrase } from "@diablo/hub";
 import tokens from "../../design/tokens.json";
 import { barLayout } from "../src/blocks/bars";
 import { knownBlocks } from "../src/blocks";
-import { converted, diffLines, plainRate, sandboxDoc } from "../src/blocks/pure";
+import { converted, diffLines, plainRate, sandboxDoc, tabDoc } from "../src/blocks/pure";
 import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { parseFlight, shortDate } from "../src/lib/flight";
@@ -21,8 +22,10 @@ const room = (id: string, more: Partial<Section> = {}): Section => ({
   id, name: id, icon: "folder", accent: "#112233", brief: "", position: 0, hidden: false, deleted: false, updated: 1, ...more,
 });
 
-// emit_object's kinds in hub/agent.py.
-const EMITTED = ["readout", "code", "table", "places", "git", "artifact", "converter", "diff", "image", "list", "flight", "html"];
+// emit_object's kinds, read out of the tool itself, so a kind added there fails here until it is drawn.
+const EMITTED: string[] = JSON.parse(
+  /"kind": \{"type": "string", "enum": (\["readout"[^\]]*\])/.exec(readFileSync(new URL("../../hub/agent.py", import.meta.url), "utf8"))![1],
+);
 
 describe("rooms", () => {
   const all = [
@@ -176,11 +179,21 @@ describe("blocks", () => {
       expect(doc).toEndWith(page);
     }
   });
+  test("a page in a tab of its own stays in a sandboxed frame", () => {
+    const tab = tabDoc(`<meta http-equiv="refresh" content="0;url=https://example.com">"></iframe><script>1</script>`, `a "b" <c>`);
+    expect(tab.match(/<iframe sandbox="" /g)).toHaveLength(1);
+    expect(tab).not.toContain("<script>");
+    expect(tab).not.toContain('"></iframe><');
+    expect(tab).toContain("<title>a &quot;b&quot; &lt;c></title>");
+  });
   test("a converter turns an amount both ways, and only by a plain rate", () => {
     expect(plainRate("7.46")).toBe(7.46);
     expect(plainRate("7,46")).toBe(7.46);
     expect(plainRate("1 EUR = 7.46 DKK")).toBeNull();
     expect(plainRate("0")).toBeNull();
+    expect(plainRate("17,250")).toBeNull();
+    expect(plainRate("0,134")).toBe(0.134);
+    expect(converted("1,000", 2)).toBe("2000");
     expect(converted("100", 7.46)).toBe("746");
     expect(converted("1", 1 / 7.46)).toBe("0.134");
     expect(converted("2,5", 2)).toBe("5");

@@ -6,10 +6,18 @@
   gap: 10px;
 }
 
+.converterrate {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .converter label {
   flex: 1 1 140px;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   padding: 10px 14px;
@@ -23,8 +31,8 @@
 }
 
 .converter input {
-  flex: 1;
-  width: 0;
+  flex: 1 0 96px;
+  width: 96px;
   min-width: 0;
   border: 0;
   outline: 0;
@@ -181,6 +189,7 @@
 }
 
 .flightends > span {
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -197,6 +206,22 @@
   font-size: 13px;
 }
 
+.flighttime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+.flighttime.end {
+  justify-content: flex-end;
+}
+
+.flighttime small {
+  overflow-wrap: anywhere;
+}
+
 .flighttime b {
   font-family: var(--font-display);
   font-size: 21px;
@@ -210,17 +235,16 @@
 .flighttime s,
 .flighttime small,
 .flighttime sup {
-  margin: 0 5px;
   color: var(--muted);
   font-size: 13px;
 }
 
-.flighttime :first-child {
-  margin-left: 0;
+.flighttime s {
+  margin-right: 5px;
 }
 
-.flighttime :last-child {
-  margin-right: 0;
+.flighttime sup {
+  margin-left: 3px;
 }
 
 .flightfacts {

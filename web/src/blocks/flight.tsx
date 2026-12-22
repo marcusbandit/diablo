@@ -10,9 +10,11 @@ function Time({ time, tz, was, later, end }: { time: string; tz: string; was: st
   if (!time) return null;
   return (
     <span className={`flighttime ${end ? "end" : ""}`}>
-      {was && was !== time ? <s>{was}</s> : null}
-      <b className={was && was !== time ? "moved" : ""}>{time}</b>
-      {later ? <sup>{later > 0 ? `+${later}` : later}</sup> : null}
+      <span>
+        {was && was !== time ? <s>{was}</s> : null}
+        <b className={was && was !== time ? "moved" : ""}>{time}</b>
+        {later ? <sup>{later > 0 ? `+${later}` : later}</sup> : null}
+      </span>
       {tz ? <small>{tz}</small> : null}
     </span>
   );
