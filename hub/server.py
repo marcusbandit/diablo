@@ -60,6 +60,7 @@ app.add_middleware(
 )
 app.include_router(brainroutes.router)
 app.include_router(settingsroutes.router)
+app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
 
 
 @app.middleware("http")

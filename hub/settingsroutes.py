@@ -1,12 +1,19 @@
 """The routes of the settings page: what the settings are (hub/settingsinfo.py) and the keys (hub/keys.py)."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from . import keys, settingsinfo
 from .brainroutes import _told, require_token
 
 router = APIRouter(dependencies=[Depends(require_token)])
+
+
+def refused_body(_: Request, error: RequestValidationError):
+    """A body the hub cannot read, answered without what was in it, since that may be a key."""
+    return JSONResponse({"detail": [{key: each[key] for key in ("type", "loc", "msg") if key in each} for each in error.errors()]}, 422)
 
 
 class ValueIn(BaseModel):

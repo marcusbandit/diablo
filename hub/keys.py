@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import brainlist, components, events, fishaudio, llm, settings, usage
+from . import brainlist, components, events, fishaudio, llm, settings, stt, usage
 from .brainlist import Problem
 
 logger = logging.getLogger(__name__)
@@ -23,13 +23,14 @@ CARTESIA_VERSION = usage.CARTESIA_VERSION
 
 @dataclass(frozen=True)
 class Service:
-    """One key outside the model providers. check(key) raises httpx.HTTPError when the service does not take it."""
+    """One key outside the model providers. check(key, address) raises httpx.HTTPError when the service does not take it."""
     id: str
     name: str
     group: str
     key: str
     page: str
     check: object
+    address: str
     # What else has to be set for the key to be used, as {setting: value}.
     also: tuple = ()
 
@@ -39,59 +40,76 @@ def _get(url, headers, params=None):
     reply.raise_for_status()
 
 
-def _groq(key):
-    _get(str(settings.get("transcription_base_url")).rstrip("/") + "/models", llm.headers(key))
+def _openai(key, address):
+    _get(f"{address}/models", llm.headers(key))
 
 
-def _cartesia(key):
-    _get(f"{usage.CARTESIA}/voices", {"X-API-Key": key, "Cartesia-Version": CARTESIA_VERSION}, {"limit": 1})
+def _cartesia(key, address):
+    _get(f"{address}/voices", {"X-API-Key": key, "Cartesia-Version": CARTESIA_VERSION}, {"limit": 1})
 
 
-def _cartesia_admin(key):
+def _cartesia_admin(key, address):
     start, end = usage.billing_period(usage.time.time(), usage.renews_day())
-    _get(f"{usage.CARTESIA}/usage/credits", {"Authorization": f"Bearer {key}", "Cartesia-Version": CARTESIA_VERSION},
+    _get(f"{address}/usage/credits", {"Authorization": f"Bearer {key}", "Cartesia-Version": CARTESIA_VERSION},
          {"start_ts": usage._stamp(start.astimezone()), "end_ts": usage._stamp(end.astimezone())})
 
 
-def _elevenlabs(key):
+def _elevenlabs(key, address):
     try:
-        _get("https://api.elevenlabs.io/v1/models", {"xi-api-key": key})
+        _get(f"{address}/models", {"xi-api-key": key})
     except httpx.HTTPStatusError as error:
         # A key made for speech to text alone may not list the models. It is a good key all the same.
         if "missing_permissions" not in error.response.text:
             raise
 
 
-SERVICES = (
-    Service("fish", "Fish Audio", "voice", "fish.api_key", "https://fish.audio/app/api-keys/",
-            lambda key: fishaudio.spend(key, TIMEOUT_S)),
-    Service("cartesia", "Cartesia", "voice", "tts_api_key", "https://play.cartesia.ai/keys", _cartesia,
-            also=(("tts_provider", "cartesia"),)),
-    Service("transcription", "Groq", "voice", "transcription_api_key", "https://console.groq.com/keys", _groq),
-    Service("elevenlabs", "ElevenLabs", "voice", "transcription.eleven.api_key",
-            "https://elevenlabs.io/app/settings/api-keys", _elevenlabs),
-    Service("openrouter-usage", "OpenRouter management key", "usage", "usage.openrouter.management_key",
-            "https://openrouter.ai/settings/management-keys",
-            lambda key: _get(f"{usage.OPENROUTER}/credits", llm.headers(key))),
-    Service("cartesia-usage", "Cartesia admin key", "usage", "usage.cartesia.admin_key",
-            "https://play.cartesia.ai/keys/admin", _cartesia_admin),
-)
-BY_ID = {service.id: service for service in SERVICES}
+def _voice():
+    """The voice in tts_api_key: Cartesia, or OpenAI when tts_provider names it."""
+    if str(settings.get("tts_provider")).strip().lower() == "openai":
+        return Service("cartesia", "OpenAI voice", "voice", "tts_api_key", "https://platform.openai.com/api-keys", _openai,
+                       settings.DEFAULTS["provider.openai.base_url"], also=(("tts_provider", "openai"),))
+    return Service("cartesia", "Cartesia", "voice", "tts_api_key", "https://play.cartesia.ai/keys", _cartesia, usage.CARTESIA,
+                   also=(("tts_provider", "cartesia"),))
+
+
+def _transcriber(sid, backend, name, page, check):
+    """A speech to text backend at the address hub/stt.py sends its key to, and with the key it reads."""
+    address = stt.backend(backend)["base_url"]
+    key = f"transcription.{backend}.api_key"
+    if backend == "cloud" and not settings.get(key):
+        key = stt.LEGACY["api_key"]
+    host = urlsplit(address).hostname or ""
+    own = urlsplit(settings.DEFAULTS["transcription_base_url" if backend == "cloud" else f"transcription.{backend}.base_url"]).hostname
+    return Service(sid, name if host == own else host or name, "voice", key, page if host == own else "", check, address)
+
+
+def services():
+    return (
+        Service("fish", "Fish Audio", "voice", "fish.api_key", "https://fish.audio/app/api-keys/",
+                lambda key, _: fishaudio.spend(key, TIMEOUT_S), fishaudio.BASE),
+        _voice(),
+        _transcriber("transcription", "cloud", "Groq", "https://console.groq.com/keys", _openai),
+        _transcriber("elevenlabs", "eleven", "ElevenLabs", "https://elevenlabs.io/app/settings/api-keys", _elevenlabs),
+        Service("openrouter-usage", "OpenRouter management key", "usage", "usage.openrouter.management_key",
+                "https://openrouter.ai/settings/management-keys",
+                lambda key, address: _get(f"{address}/credits", llm.headers(key)), usage.OPENROUTER),
+        Service("cartesia-usage", "Cartesia admin key", "usage", "usage.cartesia.admin_key",
+                "https://play.cartesia.ai/keys/admin", _cartesia_admin, usage.CARTESIA),
+    )
+
+
+def _service(sid):
+    return next((service for service in services() if service.id == sid), None)
+
+
 # The usage card (hub/usage.py) that reads with the key, by the setting that holds it.
 CARDS = {"provider.openrouter.api_key": "openrouter", "usage.openrouter.management_key": "openrouter",
          "llm_api_key": "fireworks", "fish.api_key": "fish", "usage.cartesia.admin_key": "cartesia"}
 
 
-def _name(service):
-    if service.id != "transcription":
-        return service.name
-    host = urlsplit(str(settings.get("transcription_base_url"))).hostname or ""
-    return service.name if host == "api.groq.com" else host or service.name
-
-
 def _service_row(service):
-    return {"id": service.id, "name": _name(service), "group": service.group, "key": service.key,
-            "set": bool(settings.get(service.key)), "keyless": False, "page": service.page, "address": None,
+    return {"id": service.id, "name": service.name, "group": service.group, "key": service.key,
+            "set": bool(settings.get(service.key)), "keyless": False, "page": service.page or None, "address": None,
             "can_move": False, "can_remove": False}
 
 
@@ -104,7 +122,7 @@ def _provider_row(row):
 
 
 def listing():
-    return [_provider_row(row) for row in brainlist.providers()] + [_service_row(service) for service in SERVICES]
+    return [_provider_row(row) for row in brainlist.providers()] + [_service_row(service) for service in services()]
 
 
 def _refused(name, error):
@@ -118,9 +136,12 @@ def _refused(name, error):
 
 def _checked_address(address):
     address = str(address).strip().rstrip("/")
-    parts = urlsplit(address)
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query or parts.fragment \
-            or len(address) > 300:
+    try:
+        parts = urlsplit(address)
+        good = parts.scheme in ("http", "https") and bool(parts.hostname) and (parts.port is None or parts.port > 0)
+    except ValueError:
+        good = False
+    if not good or len(address) > 300 or any(letter in address for letter in "@?#") or any(not 32 < ord(each) < 127 for each in address):
         raise Problem(400, "That is not a web address.")
     return address
 
@@ -138,9 +159,17 @@ def _provider(sid, address):
     found = found or next((row for row in brainlist.PROVIDERS if row.id == sid), None)
     if found is not None:
         return found
-    if not address or not NEW_ID.match(sid) or sid == brainlist.CLAUDE or sid in BY_ID:
+    if not address or not NEW_ID.match(sid) or sid == brainlist.CLAUDE or _service(sid):
         raise Problem(404, "no such service")
     return brainlist.Provider(sid, sid.capitalize(), keyless=True)
+
+
+def _at(address, but):
+    """The name of another provider at this address, or empty."""
+    stored = {match[1] for row in settings.stored() if (match := brainlist.STORED_RE.match(row["key"]))}
+    ids = {llm.DEFAULT_PROVIDER, *(each.id for each in brainlist.PROVIDERS), *stored} - {but}
+    found = next((pid for pid in sorted(ids) if brainlist._address(pid) == address), "")
+    return next((row.name for row in brainlist.providers() if row.id == found), found)
 
 
 def _save_provider(sid, key, address):
@@ -153,6 +182,9 @@ def _save_provider(sid, key, address):
     if not where:
         raise Problem(400, f"{row.name} needs an address.")
     moved = where != before
+    taken = _at(where, sid) if moved else ""
+    if taken:
+        raise Problem(409, f"{taken} already has that address.")
     key = key or ("" if moved else str(settings.get(llm.provider_key(sid, "api_key")) or ""))
     known = brainlist.HOSTS.get(brainlist._host(where))
     if not key and (known or not (row.keyless or moved)):
@@ -162,7 +194,7 @@ def _save_provider(sid, key, address):
     except (httpx.HTTPError, httpx.InvalidURL) as error:
         logger.warning("%s did not take a key: %s", sid, type(error).__name__)
         raise _refused(row.name if not moved else brainlist._host(where), error) from None
-    return {llm.provider_key(sid, "base_url"): where, llm.provider_key(sid, "api_key"): key}
+    return {llm.provider_key(sid, "base_url"): where, llm.provider_key(sid, "api_key"): key}, lambda: brainlist._address(sid) == before
 
 
 def _save_service(service, key, address):
@@ -171,32 +203,46 @@ def _save_service(service, key, address):
     if not key:
         raise Problem(400, "Type the key first.")
     try:
-        service.check(key)
+        service.check(key, service.address)
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:
         logger.warning("%s did not take a key: %s", service.id, type(error).__name__)
-        raise _refused(_name(service), error) from None
-    return {service.key: key, **dict(service.also)}
+        raise _refused(service.name, error) from None
+
+    def same():
+        now = _service(service.id)
+        return (now.address, now.key) == (service.address, service.key)
+
+    return {service.key: key, **dict(service.also)}, same
 
 
 def save(sid, key="", address=""):
     """Checks a key, and an address when one comes with it, against the service and stores them. Answers listing()."""
     key = _checked_key(key)
-    writes = _save_service(BY_ID[sid], key, address) if sid in BY_ID else _save_provider(sid, key, address)
-    _write(writes)
+    service = _service(sid)
+    writes, same = _save_service(service, key, address) if service else _save_provider(sid, key, address)
+    with settings.KEYS_LOCK:
+        if not same():
+            raise Problem(409, "The address changed in the meantime. The key was not saved.")
+        _write(writes)
     return listing()
 
 
 def remove(sid):
     """Forgets a key, and a provider he added himself with it. Refused for what answers him now."""
-    if sid in BY_ID:
-        unused = {key: settings.DEFAULTS.get(key, "") for key, value in BY_ID[sid].also if settings.get(key) == value}
-        _write({BY_ID[sid].key: "", **unused})
+    service = _service(sid)
+    if service:
+        unused = {key: settings.DEFAULTS.get(key, "") for key, value in service.also if settings.get(key) == value}
+        _write({service.key: "", **unused})
         return listing()
     row = brainlist.provider(sid)
     if brainlist.current() == sid:
         raise Problem(409, f"{row.name} answers him now. Pick another interface first.")
     writes = {llm.provider_key(sid, "api_key"): ""}
     if _provider_row(row)["can_remove"]:
+        if any(str(each["value"]).startswith(f"{sid}|") for each in settings.stored()):
+            raise Problem(409, f"{row.name} still answers when Claude cannot. Pick another there first.")
+        if settings.get("brain.api.provider") == sid:
+            writes["brain.api.provider"] = ""
         writes.update({llm.provider_key(sid, "base_url"): "", llm.provider_key(sid, "model"): ""})
     _write(writes)
     return listing()

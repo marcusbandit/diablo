@@ -8,7 +8,7 @@ its default. GET /v1/settings-info, docs/api.md.
 import re
 from dataclasses import dataclass
 
-from . import brainlist, components, events, settings, voices
+from . import brainlist, components, events, settings, stt, voices
 
 SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
 ON = ("1", "on", "true", "yes")
@@ -43,7 +43,6 @@ class Row:
 ROWS = (
     Row("route.max_tier", "auto", "Hardest work Auto may take", CHOICE, tuple(
         (tier, brainlist.BY_ID[f"tier.{tier}"].label) for tier in ("voice", "standard", "chat", "deep"))),
-    Row("speaking_mode", "voice", "Speak and listen at the desk", part="desktop"),
     Row("tts.order", "voice", "Voice", CHOICE, (
         ("fish,cartesia,openai,kokoro,piper", "Fish Audio"), ("cartesia,fish,openai,kokoro,piper", "Cartesia"),
         ("openai,fish,cartesia,kokoro,piper", "OpenAI"), ("kokoro,piper,fish,cartesia,openai", "On your computer"))),
@@ -82,14 +81,17 @@ CHOICES = {
 }
 
 
+def _stt():
+    return {key: value for key, value in settings.get_all().items() if key.startswith("transcription") and key != "transcription.backends"}
+
+
 def _usable(key, value):
     """Whether what a choice puts first is set up, so a page can leave out a voice with no key."""
     first = value.partition(",")[0]
     if key == "tts.order":
-        return voices.configured(first, settings.get)
+        return voices.configured(first, settings.get) and (first not in ("cartesia", "openai") or bool(settings.get("tts_api_key")))
     if key == "transcription.backends":
-        return {"cloud": bool(settings.get("transcription_api_key")),
-                "eleven": bool(settings.get("transcription.eleven.api_key"))}.get(first, True)
+        return first in [each["name"] for each in stt.configured({"transcription.backends": value, **_stt()})]
     return True
 
 

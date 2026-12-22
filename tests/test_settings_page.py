@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brainlist, components, db, devices, keys, llm, server, settings, settingsinfo, usage
+from hub import brainlist, components, db, devices, keys, llm, server, settings, settingsinfo, stt, usage
 
 TOKEN = "test-token"
 KEY = "made-up-key-1"
@@ -77,7 +77,7 @@ class TestKeys(Case):
         self.assertEqual(settings.get("fish.api_key"), "")
 
     def test_every_service_checks_before_it_stores(self):
-        for service in keys.SERVICES:
+        for service in keys.services():
             with self.subTest(service.id):
                 self.call("PUT", f"/v1/keys/{service.id}", 400, key="made-up-key-2")
                 self.assertFalse(settings.get(service.key))
@@ -133,7 +133,8 @@ class TestKeys(Case):
             llm.resolve_brain("openai|example")
 
     def test_addresses_that_are_none(self):
-        for address in ("models.example.com", "file:///etc/hosts", "https://me:secret@example.com", "https://example.com/?a=1"):
+        for address in ("models.example.com", "file:///etc/hosts", "https://me:secret@example.com", "https://example.com/?a=1",
+                        "https://:hush@example.com/v1", "http://[bad", "https://example.com/v1?", "http://example.com:port/v1"):
             with self.subTest(address):
                 self.call("PUT", "/v1/keys/workshop", 400, address=address, key=KEY)
         self.call("PUT", "/v1/keys/openai", 400, address="https://models.example.com/v1", key=KEY)
@@ -146,6 +147,53 @@ class TestKeys(Case):
         settings.set_setting("provider.openai.api_key", KEY)
         self.call("DELETE", "/v1/keys/openai", 409)
         self.assertEqual(settings.get("provider.openai.api_key"), KEY)
+
+    def test_a_body_that_cannot_be_read_is_not_repeated(self):
+        for body in ({"json": {"key": [KEY]}}, {"content": json.dumps({"key": KEY})}):
+            answer = self.client.put("/v1/keys/openai", headers={"X-Diablo-Token": TOKEN, "Content-Type": "text/plain"} if "content" in body
+                                     else {"X-Diablo-Token": TOKEN}, **body)
+            self.assertEqual(answer.status_code, 422)
+            self.assertNotIn(KEY, answer.text)
+
+    def test_a_transcription_key_is_checked_where_it_is_used(self):
+        settings.set_setting("transcription.cloud.base_url", "https://stt.example.com/v1")
+        settings.set_setting("transcription.cloud.api_key", "made-up-key-2")
+        self.call("PUT", "/v1/keys/transcription", key=KEY)
+        self.assertEqual(self.service.asked[-1][0], "https://stt.example.com/v1/models")
+        self.assertEqual(self.key("transcription")["name"], "stt.example.com")
+        self.assertEqual(stt.backend("cloud")["api_key"], KEY)
+
+    def test_a_key_is_not_stored_when_its_address_moved_during_the_check(self):
+        real = self.service.get
+
+        def slow(url, **kwargs):
+            settings.moved_by_device("transcription_base_url", "https://elsewhere.example.com/v1")
+            return real(url, **kwargs)
+
+        with mock.patch.object(httpx, "get", slow):
+            self.call("PUT", "/v1/keys/transcription", 409, key=KEY)
+        self.assertFalse(settings.get("transcription_api_key"))
+
+    def test_the_openai_voice_keeps_its_key_apart_from_cartesia(self):
+        settings.set_setting("tts_provider", "openai")
+        self.call("PUT", "/v1/keys/cartesia", key=KEY)
+        self.assertEqual((self.key("cartesia")["name"], settings.get("tts_provider")), ("OpenAI voice", "openai"))
+        self.assertTrue(self.service.asked[-1][0].startswith("https://api.openai.com/"))
+        self.call("DELETE", "/v1/keys/cartesia")
+        self.assertEqual((self.key("cartesia")["name"], settings.get("tts_provider")), ("Cartesia", "none"))
+
+    def test_two_providers_never_share_an_address(self):
+        self.call("PUT", "/v1/keys/workshop", 409, address=settings.get("llm_base_url"), key=KEY)
+        self.assertFalse(settings.get("provider.workshop.base_url"))
+
+    def test_a_server_something_points_at(self):
+        self.call("PUT", "/v1/keys/workshop", address="http://models.example.com:8000/v1", key=KEY)
+        settings.set_setting("brain.api.provider", "workshop")
+        settings.set_setting("brain.fallback", "workshop|example")
+        self.call("DELETE", "/v1/keys/workshop", 409)
+        settings.set_setting("brain.fallback", "off")
+        self.call("DELETE", "/v1/keys/workshop")
+        self.assertEqual(llm.provider(), llm.DEFAULT_PROVIDER)
 
     def test_only_with_a_token(self):
         for method, path in (("GET", "/v1/keys"), ("PUT", "/v1/keys/fish"), ("DELETE", "/v1/keys/fish"),
@@ -162,7 +210,6 @@ class TestSettings(Case):
         self.assertEqual({row["group"] for row in rows["settings"]}, {group["id"] for group in rows["groups"]})
         self.assertIs(self.row("ears.barge")["value"], True)
         self.assertIs(self.row("autoship.enabled")["value"], True)
-        self.assertIs(self.row("speaking_mode")["value"], False)
         self.assertEqual(self.row("ears.silence_s")["high"], 10)
 
     def test_every_setting_is_described_and_no_key_is_shown(self):
@@ -193,7 +240,12 @@ class TestSettings(Case):
 
     def test_a_voice_with_no_key_is_not_ready(self):
         ready = {option["label"]: option["ready"] for option in self.row("transcription.backends")["options"]}
-        self.assertEqual(ready, {"On your computer": True, "Groq": False, "ElevenLabs": False})
+        self.assertEqual(ready, {"On your computer": False, "Groq": False, "ElevenLabs": False})
+        settings.set_setting("transcription.local.api_key", KEY)
+        settings.set_setting("transcription.local.base_url", "http://models.example.com:9000/v1")
+        settings.set_setting("transcription.cloud.api_key", KEY)
+        ready = {option["label"]: option["ready"] for option in self.row("transcription.backends")["options"]}
+        self.assertEqual(ready, {"On your computer": True, "Groq": True, "ElevenLabs": False})
 
 
 if __name__ == "__main__":
