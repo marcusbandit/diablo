@@ -77,6 +77,7 @@ GET /v1/sections/{section_id}/messages section_messages require_token
 GET /v1/sections/{section_id}/panel section_panel require_token
 GET /v1/settings all_settings require_token
 GET /v1/settings/{key} read_setting require_token
+GET /v1/standby/changes standby_changes require_token
 GET /v1/standby/snapshot standby_snapshot require_token
 GET /v1/standby/status standby_status open
 GET /v1/streamer streamer_view require_token
