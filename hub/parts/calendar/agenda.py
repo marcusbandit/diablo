@@ -39,9 +39,9 @@ def entries(first=None, last=None):
     zone = owner.zone()
     out = []
     for each in between(first or "0001-01-01", last or "9999-12-31"):
-        start = dt.datetime.fromtimestamp(each["start"], zone) if each["start"] is not None else None
+        start, end = (dt.datetime.fromtimestamp(each[name], zone) if each["start"] is not None else None for name in ("start", "end"))
         out.append({"kind": "event", "title": each["title"], "day": each["day"], "until": each["last"] if each["last"] != each["day"] else "",
-                    "at": f"{start:%H:%M}" if start else "", "starts": each["start"], "source": each["in"], "repeats": bool(each["series"]), "color": each["color"],
+                    "at": f"{start:%H:%M}" if start else "", "end": f"{end:%H:%M}" if end and end > start else "", "starts": each["start"], "source": each["in"], "repeats": bool(each["series"]), "color": each["color"],
                     "ref": "", "note": each["place"], "unconfirmed": each["maybe"] or each["answer"] in ("open", "maybe")})
     return out
 

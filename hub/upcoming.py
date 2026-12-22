@@ -199,6 +199,16 @@ def _calendar_rows(first, last):
     return [entry for hook in parts.hooks("calendar") for entry in hook(first.isoformat(), last.isoformat())]
 
 
+def dated(first, last):
+    """What every part keeps for the days from first to last, soonest first. A thing two of them have is there once, his own
+    exam or deadline before the same in one of his calendars."""
+    rows = [entry for entry in _calendar_rows(first, last) if entry["day"] <= last.isoformat() and (entry.get("until") or entry["day"]) >= first.isoformat()]
+    found = {}
+    for entry in sorted(rows, key=lambda entry: (entry["day"], entry.get("at") or "", bool(entry.get("source")))):
+        found.setdefault((entry["day"], entry.get("at") or "", bare(entry["title"])), entry)
+    return list(found.values())
+
+
 def _read_state():
     """How far the parts that read his own calendars got: {google, whole, late} of each."""
     return [hook() for hook in parts.hooks("calendars read")]
