@@ -221,11 +221,15 @@ class TestThreadLinks(Speed):
         seed.fill(db._conn, 300)
         self.as_before()
         db.init(self.path)
-        db._conn.execute("CREATE TEMP TRIGGER stop BEFORE UPDATE ON message_threads_from BEGIN SELECT RAISE(ABORT, 'full'); END")
-        with self.assertRaises(sqlite3.Error):
-            db.link_messages()
-        self.assertFalse(db._conn.in_transaction)
-        self.assertEqual(self.links(), {})
+        marker = "SELECT message FROM message_threads_from"
+        before = db._conn.execute(marker).fetchone()[0]
+        for write in ("UPDATE ON message_threads_from", "INSERT ON message_threads"):
+            db._conn.execute(f"CREATE TEMP TRIGGER stop BEFORE {write} BEGIN SELECT RAISE(ABORT, 'full'); END")
+            with self.assertRaises(sqlite3.Error):
+                db.link_messages()
+            self.assertFalse(db._conn.in_transaction)
+            self.assertEqual((self.links(), db._conn.execute(marker).fetchone()[0]), ({}, before))
+            db._conn.execute("DROP TRIGGER stop")
 
     def test_the_hub_fills_them_to_the_end(self):
         seed.fill(db._conn, 1200)
