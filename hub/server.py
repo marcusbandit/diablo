@@ -2324,8 +2324,7 @@ def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str =
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
     if after <= 0:
-        body["channels"] = db.history_channels(hidden)
-        body["personas"] = db.history_personas(hidden)
+        body["channels"], body["personas"] = db.history_counts(hidden)
     return streamer.scrub_deep(body) if streamer.on() and desk_caller(caller) else body
 
 

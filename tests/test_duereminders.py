@@ -115,6 +115,7 @@ class ParseCase(unittest.TestCase):
 
     def test_only_the_reminder_services_client_ids_count(self):
         self.assertEqual(duereminders.parse_client(CLIENT), (31, int(NOON)))
+        self.assertEqual(duereminders.parse_client(f"{CLIENT}-now"), (31, int(NOON)))
         for other in ("remind-7", "task-31-1-1", "notify-abc", None, ""):
             self.assertIsNone(duereminders.parse_client(other))
 
