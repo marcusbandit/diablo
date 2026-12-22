@@ -340,6 +340,8 @@ class What(Case):
                             ("123456:made-up-bot-token", "key or password"),
                             ("<!--[if !IE]><!--><b>sk-secret</b><b>-key-1</b><!--<![endif]-->", "key or password"), ("<template><b>sk-secret</b><b>-key-1</b></template>", "key or password"),
                             ('<img src="data:image/svg+xml,%3Csvg%3E%3Ctspan%3Esk-secret%3C/tspan%3E%3Ctspan%3E-key-1%3C/tspan%3E%3C/svg%3E">', "key or password"),
+                            ('<p style="background:url(&quot;data:image/svg+xml,<svg><tspan>sk-secret</tspan><tspan>-key-1</tspan></svg>&quot;)">x</p>', "key or password"),
+                            (r'<script>x = "data:image/svg+xml,<svg xmlns=\"a\"><tspan>sk-secret</tspan><tspan>-key-1</tspan></svg>"</script>', "key or password"),
                             ("<script>x = atob('" + packed(" " * 5000 + "sk-secret-key-1") + "')</script>", "key or password"),
                             ("http://hub.example.com:8755/v1", "hub address"), ("http://<b>hub</b>.example.com:8755", "hub address"), (TAILNET, "hub address")):
             with self.subTest(text):
@@ -372,7 +374,7 @@ class What(Case):
     def test_more_ways_to_write_a_place_and_a_phone_number(self):
         for text, kind in (("<script>at = {lat: 55.12345, lng: 12.54321}</script>", "place"), ('<p data-lat="55.12345" data-lng="12.54321">x</p>', "place"), ("55.12345° N, 12.54321° E", "place"),
                            ("(555) 010-1234", "phone"), ("555-010-1234", "phone"), ("12 34 56 78", "phone"), ('<a href="tel:12345678">x</a>', "phone"),
-                           ("+45&nbsp;12&nbsp;34&nbsp;56&nbsp;78", "phone"), ("+45 <b>12 34 56 78</b>", "phone"), ("+1&nbsp;(555)&nbsp;010-1234", "phone"), ("0045 12 34 56 78", "phone"),
+                           ("+45&nbsp;12&nbsp;34&nbsp;56&nbsp;78", "phone"), ("+45 <b>12 34 56 78</b>", "phone"), ("+1&nbsp;(555)&nbsp;010-1234", "phone"), ("0045 12 34 56 78", "phone"), ("<script>x = '0045 12 34 56 78'</script>", "phone"), ("<script>x = 'Examplevej 12'</script>", "street"),
                            ("Examplevej&nbsp;12", "street"), ("Lille Examplevej <b>12</b>", "street"), ("<b>sam</b>@example.com", "mail")):
             with self.subTest(text):
                 page = pages.shown("html", "X", text)
@@ -409,8 +411,16 @@ class What(Case):
         page = pages.shown("html", "X", '<p>Tea</p><iframe srcdoc="<p>Sam Sample is ill</p>"></iframe><div><template shadowrootmode=open><p>Kim Sample is ill</p></template></div><base-card>hi</base-card>')
         self.assertNotRegex(page, r"<iframe|\bshadowrootmode")
         self.assertIn("<base-card>hi", page)
-        self.assertNotRegex(pages.shown("html", "X", "<me<base>ta http-equiv=refresh content='0;url=//example.com'>"), r"<meta http-equiv=refresh")
         self.assertIn("Kim Sample is ill", pages.words(page))
+        self.assertEqual(pages.words("<p>one</p><![CDATA[ a > Sam Sample is ill ]]><p>two</p>").split("\n")[1], "a > Sam Sample is ill ]]>")
+
+    def test_a_script_means_the_same_online(self):
+        page = pages.shown("html", "X", "<script>for(let i=0;i<frame;i++)while(n<base){if(n>2)x='<iframe srcdoc=1>'}</script><script type='text/template'><iframe></script><embed src=x><p>hi</p>")
+        self.assertIn("i<\\u0066rame;i++)while(n<base){if(n>2)x='<\\u0069frame srcdoc=1>'}</script>", page)
+        self.assertIn("<x-iframe></script><wbr hidden  src=x><p>hi", page)
+        # A comment is no script, whatever stands in it: still no tag of a frame.
+        self.assertNotRegex(pages.shown("html", "X", "<!--<script>--><iframe srcdoc='x'></iframe>"), r"<iframe")
+        self.assertNotRegex(pages.shown("html", "X", "<me<base>ta http-equiv=refresh content='0;url=//example.com'>"), r"<meta http-equiv=refresh")
 
     def test_the_card_names_the_sites_a_page_leads_to(self):
         seen = self.call("GET", f"/v1/publish/pages/{self.page('<a href=https://Maps.example.com/x>map</a><script>open(`https://forms.example.org/${a}`)</script><svg xmlns=http://www.w3.org/2000/svg></svg>')}")
@@ -418,9 +428,12 @@ class What(Case):
 
     def test_every_way_to_write_the_address_of_a_site(self):
         for text, site in ((r'<script>x = {"map": "https:\/\/maps.example.com\/x"}</script>', "maps.example.com"), ("<script>open('//maps.example.com')</script>", "maps.example.com"),
-                           ("<a href='https:maps.example.com'>x</a>", "maps.example.com"), ("<a href='https:/maps.example.com'>x</a>", "maps.example.com"), ("<a href='https://b\u00fccher.example/x'>x</a>", "b\u00fccher.example")):
+                           ("<a href='https:maps.example.com'>x</a>", "maps.example.com"), ("<a href='https:/maps.example.com'>x</a>", "maps.example.com"),
+                           ("<a href=' //maps.example.com'>x</a>", "maps.example.com"), (r"<a href='/\maps.example.com'>x</a>", "maps.example.com"), (r"<a href='\\maps.example.com'>x</a>", "maps.example.com"),
+                           ("<a href='http://shelf/x'>x</a>", "shelf"), ("<a href='http://3232235777/'>x</a>", "3232235777"), ("<a href='https://b\u00fccher.example/x'>x</a>", "b\u00fccher.example")):
             self.assertEqual(scan.links(pages.shown("html", "X", text)), [site])
-        self.assertEqual(scan.links(pages.shown("html", "X", "<script>x = 1 // a remark. More of it\n//another</script>")), [])
+        self.assertEqual(scan.links(pages.shown("html", "X", "<script>x = 1 // a remark. More of it\n//another\ny = {http:req.headers}</script>")), [])
+        self.assertEqual(scan.missing("html", pages.shown("html", "X", "<img alt='a < b' src='https://maps.example.com/x.png'>")), ["web"])
 
     def test_a_page_and_a_drawing_stand_in_a_frame_that_goes_nowhere(self):
         away = "<meta http-equiv=refresh content='0;url=https://example.org/'><base href='https://example.org/'>"

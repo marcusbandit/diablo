@@ -16,6 +16,8 @@ SAYS = re.compile(r"<(?:meta|base)(?![\w-])[^<>]*>", re.I)
 # A frame of the page's own would show what neither the card nor the web app does, and a shadow root hides its text from both.
 FRAMES = re.compile(r"<(/?)(iframe|frame|object|embed|portal|fencedframe)(?![\w-])", re.I)
 HIDES = re.compile(r"shadowrootmode", re.I)
+SCRIPT = re.compile(r"(<script(?![\w-])[^<>]*>)(.*?)(?=</script|\Z)", re.I | re.S)
+OTHER = re.compile(r"\stype\s{0,9}=\s{0,9}[\"']?\s{0,9}(?!module|(?:text|application)/(?:javascript|ecmascript|json|ld\+json)|importmap|[\"'])\w", re.I)
 # In a drawing no script runs, so none can look for these and renaming them loses nothing.
 STRANGE = re.compile(r"<(/?)(meta|link|base|iframe|frame|object|embed|portal|fencedframe)(?![\w-])", re.I)
 LINK = re.compile(r"\bhref(?=\s{0,20}=)(?!\s{0,20}=\s{0,20}[\"']?\s{0,20}(?:#|data:))", re.I)
@@ -53,9 +55,35 @@ def drawing(content):
     return MOVES.sub("data-attributeName", LINK.sub("data-href", STRANGE.sub(r"<\1x-\2", content)))
 
 
+def _apart(tag):
+    """The tag of a frame as one that means nothing. These two have no end, so what follows would land inside."""
+    return "<wbr hidden " if not tag[1] and tag[2].lower() in ("embed", "frame") else f"<{tag[1]}x-{tag[2]}"
+
+
+def _markup(text):
+    kept = SAYS.sub(lambda tag: tag[0] if tag[0][1] in "mM" and "http-equiv" not in tag[0].lower() else " ", text)
+    return HIDES.sub("data-shadowroot", FRAMES.sub(_apart, kept))
+
+
+def _spelt(name):
+    return f"\\u{ord(name[0]):04x}{name[1:]}"
+
+
+def _script(found):
+    """In code `i<frame` is no tag, and the same name with its first letter spelled out means the same there and in a text.
+    Where this takes markup for a script, a browser finds no tag in it either."""
+    head, code = _markup(found[1]), found[2]
+    if OTHER.search(found[1]):
+        return head + _markup(code)
+    return head + HIDES.sub(lambda name: _spelt(name[0]), FRAMES.sub(lambda tag: f"<{tag[1]}{_spelt(tag[2])}", code))
+
+
 def page(content):
-    kept = SAYS.sub(lambda tag: tag[0] if tag[0][1] in "mM" and "http-equiv" not in tag[0].lower() else " ", content)
-    return PRELUDE + HIDES.sub("data-shadowroot", FRAMES.sub(r"<\1x-\2", kept))
+    out, at = [], 0
+    for found in SCRIPT.finditer(content):
+        out += _markup(content[at:found.start()]), _script(found)
+        at = found.end()
+    return PRELUDE + "".join(out) + _markup(content[at:])
 
 
 def around(head, title, inside, scripts):

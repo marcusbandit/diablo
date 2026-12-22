@@ -132,6 +132,12 @@ class _Words(HTMLParser):
         whole = next((each for each in ("<!-->", "<!--->") if self.rawdata.startswith(each, i)), "")
         return i + len(whole) if whole else super().parse_comment(i, report)
 
+    def parse_html_declaration(self, i):
+        """A browser ends `<![` at the next sign that closes a tag. In a drawing it reads CDATA as text, so all of that counts."""
+        if not self.rawdata.startswith("<![", i):
+            return super().parse_html_declaration(i)
+        return i + 9 if self.rawdata.startswith("<![CDATA[", i) else self.rawdata.find(">", i) + 1 or -1
+
     def handle_data(self, data):
         if not self.quiet:
             self.parts.append(data)
