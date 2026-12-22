@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 import partmap
 from hub import components, coretools, db, parts, standby, toolcall, tools
-from hub.part import Loop, Part, Tool
+from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
@@ -282,9 +282,11 @@ class TestParts(unittest.TestCase):
                 parts.settings(core)
 
     def test_a_part_that_cannot_load_never_ships(self):
-        broken = Part("autoship", "Broken", loops=(Loop("gone", ".gone:run"),))
-        with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
-            parts.check()
+        for broken in (Part("autoship", "Broken", loops=(Loop("gone", ".gone:run"),)),
+                       Part("autoship", "Broken", packs=(Pack(name="gone", what="", text=".gone:TEXT"),)),
+                       Part("autoship", "Broken", packs=(Pack(name="gone", what="", render=".gone:render"),))):
+            with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
+                parts.check()
 
     def test_every_tool_says_what_it_is_and_who_may_run_it(self):
         self.assertEqual({field.name for field in dataclasses.fields(Tool) if field.default is dataclasses.MISSING},
