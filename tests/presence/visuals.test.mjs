@@ -104,3 +104,14 @@ test("one or two are drawn as they are, of more only the first and the rest are 
     const odd = { kind: "image", src: "https://example.com/100%.png", caption: "" };
     assert.equal(shown.laid([list, odd, list])[1].shown.title, "100%.png", "an address that is not encoded well still gets its name");
 });
+
+test("an artifact he keeps opens as itself, made or updated, and a finished build keeps its card", () => {
+    const made = { kind: "artifact", title: "Tea timer", version: "v1", facts: ["Web page"], artifact: "0123456789ab", n: 1, type: "html" };
+    for (const visual of [made, { ...made, version: "v2", n: 2 }])
+        assert.deepEqual(shown.full(visual, "c-v0"), { id: "c-v0", kind: "visual", title: "Tea timer", big: "", lines: [], page: "artifact:0123456789ab" });
+    assert.deepEqual(shown.compact(made), { shape: "preview", title: "Tea timer", kind: "Web page", detail: "v1" });
+    const build = { kind: "artifact", title: "Example app", version: "1.2.0", facts: ["Signed"] };
+    assert.deepEqual([shown.full(build, "c").big, shown.full(build, "c").page], ["1.2.0", undefined]);
+    assert.equal(shown.compact(build).kind, "Build");
+    assert.equal(shown.full({ ...made, artifact: "../settings" }, "c").page, undefined, "only an id names an artifact");
+});

@@ -128,6 +128,12 @@ def data(media_id):
     return base64.b64decode(found["data"]) if found else None
 
 
+def address(media_id):
+    """One of them written into an address, for a page that may load nothing, or an empty text when it is not kept."""
+    found = row(media_id)
+    return f"data:{found['type']};base64,{found['data']}" if found else ""
+
+
 def spec(content):
     """What a version of a picture or a video says, {} when it is not that."""
     try:

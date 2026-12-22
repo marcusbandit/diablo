@@ -5,9 +5,11 @@ crashes on start), so the page lives in this small GTK process instead.
 
 shell.qml runs it and writes one JSON line per change on stdin:
     {"page": "/path/to/page.html", "x": 0, "y": 0, "w": 300, "h": 200, "monitor": "HDMI-A-1"}
+    {"page": "artifact:0123456789ab", "stamp": 0, ...}   the newest version of an artifact, from the hub
     {"page": ""}                                   hide it
 x and y are in the monitor's own coordinates. The page loads as a string with no base URL, so
-it reaches no local file; scripts and https resources work.
+it reaches no local file; scripts and https resources work. An artifact is fetched here
+(artifactpage.py), again when `stamp` changes, and its page loads nothing.
 
 Needs gtk4, webkitgtk-6.0 and gtk4-layer-shell, which must load before libwayland:
     LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so python3 webcard.py
@@ -19,6 +21,7 @@ import sys
 import threading
 from pathlib import PurePath
 
+import artifactpage
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -63,8 +66,8 @@ def settings():
 
 
 def sealed(path):
-    """A page the brain drew into a chat (voice/visuals.py) never leaves by itself: only his own click opens an address."""
-    return PurePath(path).name.startswith("visual")
+    """An artifact, or a page the brain drew into a chat (voice/visuals.py), never leaves by itself: only his own click opens an address."""
+    return bool(artifactpage.named(path)) or PurePath(path).name.startswith("visual")
 
 
 def read_page(path):
@@ -97,6 +100,8 @@ class Card:
         # mapping on Hyprland. The view's own clear background is enough.
         self.window.set_child(self.view)
         self.page = ""
+        self.stamp = 0
+        self.asked = 0
         self.geometry = None
 
     def decide(self, view, decision, kind):
@@ -106,8 +111,11 @@ class Card:
             if sealed(self.page) and not action.is_user_gesture() and uri.startswith(("http://", "https://")):
                 decision.ignore()
                 return True
-            if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED and uri.startswith("https://"):
+            if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED and uri.startswith(("https://", "http://")):
                 Gtk.UriLauncher.new(uri).launch(None, None, None, None)
+                decision.ignore()
+                return True
+            if sealed(self.page) and uri.startswith(("http://", "https://")):
                 decision.ignore()
                 return True
         if kind == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:
@@ -123,10 +131,27 @@ class Card:
                 return m
         return None
 
+    def load(self, page, stamp):
+        fresh, self.page, self.stamp = page != self.page, page, stamp
+        self.asked += 1
+        artifact, turn = artifactpage.named(page), self.asked
+        if not artifact:
+            self.view.load_html(read_page(page), None)
+            return
+        # A new version takes the place of the one on show once it is here.
+        if fresh:
+            self.view.load_html(artifactpage.note("loading"), None)
+        threading.Thread(target=lambda: GLib.idle_add(self.put, turn, artifactpage.fetched(artifact)), daemon=True).start()
+
+    def put(self, turn, html):
+        if turn == self.asked:
+            self.view.load_html(html, None)
+
     def apply(self, msg):
         page = str(msg.get("page") or "")
         if not page:
             self.page = ""
+            self.asked += 1
             self.window.set_visible(False)
             return
         geometry = tuple(int(round(float(msg.get(k) or 0))) for k in ("x", "y", "w", "h"))
@@ -142,9 +167,9 @@ class Card:
         monitor = self.monitor(str(msg.get("monitor") or ""))
         if monitor is not None:
             Layer.set_monitor(self.window, monitor)
-        if page != self.page:
-            self.page = page
-            self.view.load_html(read_page(page), None)
+        stamp = msg.get("stamp") or 0
+        if page != self.page or stamp != self.stamp:
+            self.load(page, stamp)
         if not self.window.get_visible():
             self.window.present()
 
@@ -191,7 +216,7 @@ def snapshot(page, out):
                 GLib.timeout_add(2500, save)
 
         view.connect("load-changed", loaded)
-        view.load_html(read_page(page), None)
+        view.load_html(artifactpage.fetched(artifactpage.named(page)) if artifactpage.named(page) else read_page(page), None)
         GLib.timeout_add(20000, app.quit)
 
     app = Gtk.Application(application_id="dev.diablo.webcard.snapshot", flags=Gio.ApplicationFlags.NON_UNIQUE)
