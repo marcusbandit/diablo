@@ -13,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import agent, db, devices, duty, events, lockguard, mcp_server, modules, server, settings, toolcall, tools
-from hub.parts.fleetview import fleetview
 from hub.parts.health import health, healthdata
 from hub.parts.health import store as healthstore
 from hub.parts.phone import routes as phone_routes

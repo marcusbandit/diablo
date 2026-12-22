@@ -1,8 +1,9 @@
 import type { PartScreen } from "@diablo/hub";
 import type { ReactElement } from "react";
+import type { Route } from "../../lib/route";
 
 /** How the app draws a page of one of the hub's parts. `wakes` is the hub event that can bring its first content. */
-export type Drawn = { draw: () => ReactElement; wakes?: string };
+export type Drawn = { draw: (route: Route) => ReactElement; wakes?: string };
 
 const files = import.meta.glob<{ screen: Drawn }>("./*.tsx", { eager: true });
 
