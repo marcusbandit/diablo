@@ -16,7 +16,7 @@ import re
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
 import httpx
@@ -67,8 +67,10 @@ PROVIDERS = (
     Provider("mistral", "Mistral", "https://console.mistral.ai/api-keys"),
     Provider("ollama", "Ollama", keyless=True),
 )
-HOSTS = {"api.fireworks.ai": ("Fireworks", "https://app.fireworks.ai/settings/users/api-keys"),
-         "api.anthropic.com": ("Anthropic", "https://platform.claude.com/settings/keys")}
+# Who answers at an address, for a provider kept under another name.
+HOSTS = {"api.fireworks.ai": Provider("", "Fireworks", "https://app.fireworks.ai/settings/users/api-keys"),
+         "api.anthropic.com": Provider("", "Anthropic", "https://platform.claude.com/settings/keys"),
+         **{urlsplit(settings.DEFAULTS[f"provider.{p.id}.base_url"]).hostname: p for p in PROVIDERS if not p.keyless}}
 STORED_RE = re.compile(r"^provider\.([\w-]+)\.base_url$")
 
 _lock = threading.Lock()
@@ -89,17 +91,22 @@ def _key(provider):
     return str(settings.get(llm.provider_key(provider, "api_key")) or "")
 
 
+def _at(pid, name):
+    """A provider stored under pid, as what its address says it is. A server nobody knows may need no key."""
+    known = HOSTS.get(_host(_address(pid)))
+    return replace(known, id=pid) if known else Provider(pid, name, keyless=True)
+
+
 def providers():
     """Every provider the hub knows: the one under llm_base_url, the presets, and any other stored by name."""
-    base = _address(DEFAULT)
-    name, page = HOSTS.get(_host(base), (_host(base) or "Other server", ""))
-    found = [Provider(DEFAULT, name, page, keyless=_host(base) not in HOSTS)] + [p for p in PROVIDERS if _address(p.id) != base]
+    base, used = _address(DEFAULT), llm.provider()
+    found = [_at(DEFAULT, _host(base) or "Other server")]
+    found += [p for p in PROVIDERS if _address(p.id) != base or p.id == used]
     known = {p.id for p in PROVIDERS} | {DEFAULT}
     for row in settings.stored():
         match = STORED_RE.match(row["key"])
-        if match and match[1] not in known and row["value"] and _address(match[1]) != base:
-            name, page = HOSTS.get(_host(row["value"]), (match[1].capitalize(), ""))
-            found.append(Provider(match[1], name, page, keyless=_host(row["value"]) not in HOSTS))
+        if match and match[1] not in known and row["value"] and (_address(match[1]) != base or match[1] == used):
+            found.append(_at(match[1], match[1].capitalize()))
     return found
 
 
@@ -153,8 +160,7 @@ def pretty(model):
 
 def name_of(interface, model):
     """The name the interface itself gives the model when its list is held, else one made from the id."""
-    held = _claude["models"] if interface == CLAUDE else (_listed.get(_slot(interface)) or {}).get("models") or []
-    return next((row["name"] for row in held if row["id"] == model), "") or pretty(model)
+    return next((row["name"] for row in _held(interface) if row["id"] == model), "") or pretty(model)
 
 
 def _row(mid, name, levels, default=None, more=False):
@@ -290,6 +296,8 @@ def api_models(interface, refresh=False):
         return list(held["models"])
     if _problem(row):
         raise Problem(409, f"{row.name} has no key yet." if _problem(row) == "no_key" else f"{row.name} has no address yet.")
+    if row.key_check:
+        fetch(_address(interface), _key(interface), row.key_check, row.name)
     body = fetch(_address(interface), _key(interface), "/models", row.name)
     found = read_listed(body.get("data") if isinstance(body, dict) else body)
     _listed[slot] = {"at": time.time(), "models": found}
@@ -310,9 +318,10 @@ def read():
     """What answers him now, for GET /v1/brain."""
     interface = current()
     model = brains.model_for(CLAUDE) if interface == CLAUDE else llm.model_of(interface)
+    effort = brains.effort() if interface == CLAUDE else llm.effort()
     return {
         "backend": brains.backend(), "interface": interface, "model": model, "name": name_of(interface, model),
-        "effort": brains.effort() if interface == CLAUDE else llm.effort(),
+        "effort": "" if _held_levels(interface, model) == [] else effort,
         "router": interface == CLAUDE and route.enabled(), "describe": brains.describe(),
     }
 
@@ -326,10 +335,23 @@ def _checked_model(interface, model):
     return ALIASES.get(model, model) if interface == CLAUDE else model
 
 
+def _held(interface):
+    return _claude["models"] if interface == CLAUDE else (_listed.get(_slot(interface)) or {}).get("models") or []
+
+
+def _held_levels(interface, model):
+    """The levels the model takes, none for one that takes no level, or None when no list held says."""
+    return next((row["levels"] for row in _held(interface) if row["id"] == model), None)
+
+
 def _levels(interface, model):
-    """The levels the model is known to take, or None when nobody said."""
-    held = _claude["models"] if interface == CLAUDE else (_listed.get(_slot(interface)) or {}).get("models") or []
-    return next((row["levels"] for row in held if row["id"] == model), None)
+    """The same, reading the list first when it is not held."""
+    if not _held(interface):
+        try:
+            claude_models() if interface == CLAUDE else api_models(interface)
+        except Problem as problem:
+            logger.info("the levels of %s are not known: %s", model, problem.detail)
+    return _held_levels(interface, model)
 
 
 def _checked_effort(interface, model, effort):
@@ -337,7 +359,7 @@ def _checked_effort(interface, model, effort):
     if effort not in LEVELS or interface == CLAUDE and effort not in CLAUDE_LEVELS:
         raise Problem(400, "that is not a reasoning level")
     levels = _levels(interface, model)
-    if levels and effort not in levels:
+    if levels is not None and effort not in levels:
         raise Problem(400, f"{name_of(interface, model)} does not take that reasoning level")
     return effort
 
@@ -350,11 +372,16 @@ def _fitting(interface, model, effort):
     return min(levels, key=lambda level: abs(LEVELS.index(level) - LEVELS.index(effort)))
 
 
+# Every turn hands the model tools, so one that refuses them has to fail its trial.
+TRIAL_TOOL = {"type": "function", "function": {"name": "now", "description": "The time.",
+                                               "parameters": {"type": "object", "properties": {}}}}
+
+
 def try_out(interface, model, effort):
     """One real reply from a provider's model before it becomes his brain."""
     try:
-        llm.chat([{"role": "user", "content": "Reply with the word ready."}], brain=llm.resolve_brain(f"{interface}|{model}"),
-                 effort=effort, timeout=60)
+        llm.chat([{"role": "user", "content": "Reply with the word ready."}], tools=[TRIAL_TOOL],
+                 brain=llm.resolve_brain(f"{interface}|{model}"), effort=effort, timeout=60)
     except llm.LLMError as error:
         logger.warning("%s on %s did not answer: %s", model, interface, error)
         raise Problem(502, f"{provider(interface).name} did not answer with {pretty(model)}. Nothing was changed.") from None
@@ -369,6 +396,8 @@ def pick(interface=None, model=None, effort=None, auto=None, backend=None):
         raise Problem(400, "Auto picks the model and the level itself")
     if target == CLAUDE:
         writes = _pick_claude(model, effort, auto)
+    elif backend and not interface and not auto:
+        writes = _switch_api(target, model, effort)
     else:
         if auto:
             raise Problem(400, "Auto works with Claude Code only")
@@ -395,6 +424,16 @@ def _pick_claude(model, effort, auto):
         writes["brain.claude.effort"] = level
     if model or auto is False:
         writes["route.enabled"] = "off"
+    return writes
+
+
+def _switch_api(target, model, effort):
+    """The older switch, backend "api" with no interface: stored as it comes, since he may set it up before the key."""
+    writes = {"brain.backend": "api"}
+    if model:
+        writes[llm.provider_key(target, "model")] = _checked_model(target, model)
+    if effort:
+        writes["brain.api.effort"] = _checked_effort(target, writes.get(llm.provider_key(target, "model")) or llm.model_of(target), effort)
     return writes
 
 

@@ -92,6 +92,8 @@ class TestKeys(Case):
     def test_a_cartesia_key_also_picks_cartesia(self):
         self.call("PUT", "/v1/keys/cartesia", key=KEY)
         self.assertEqual(settings.get("tts_provider"), "cartesia")
+        self.call("DELETE", "/v1/keys/cartesia")
+        self.assertEqual((settings.get("tts_provider"), settings.get("tts_api_key")), ("none", ""))
 
     def test_a_new_address_never_gets_the_old_key(self):
         settings.set_setting("llm_api_key", KEY)

@@ -158,7 +158,7 @@ def _save_provider(sid, key, address):
     if not key and (known or not (row.keyless or moved)):
         raise Problem(400, "Type the key first.")
     try:
-        _get(where + (row.key_check or "/models"), llm.headers(key))
+        _get(where + ((known or row).key_check or "/models"), llm.headers(key))
     except (httpx.HTTPError, httpx.InvalidURL) as error:
         logger.warning("%s did not take a key: %s", sid, type(error).__name__)
         raise _refused(row.name if not moved else brainlist._host(where), error) from None
@@ -189,7 +189,8 @@ def save(sid, key="", address=""):
 def remove(sid):
     """Forgets a key, and a provider he added himself with it. Refused for what answers him now."""
     if sid in BY_ID:
-        _write({BY_ID[sid].key: ""})
+        unused = {key: settings.DEFAULTS.get(key, "") for key, value in BY_ID[sid].also if settings.get(key) == value}
+        _write({BY_ID[sid].key: "", **unused})
         return listing()
     row = brainlist.provider(sid)
     if brainlist.current() == sid:
