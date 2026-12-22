@@ -1,44 +1,53 @@
-import type { Schedule, ScheduleRun } from "@diablo/hub";
+import type { Order, Schedule, ScheduleRun } from "@diablo/hub";
 import { useEffect, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
+import { emptyOrder, orderDraft, type OrderDraft } from "./order";
+import { OrderCard } from "./OrderCard";
+import { OrderForm } from "./OrderForm";
 import { RunRow } from "./Runs";
 import { ScheduleCard } from "./ScheduleCard";
-import { ScheduleForm, sentence } from "./ScheduleForm";
+import { Kinds, ScheduleForm, sentence } from "./ScheduleForm";
 import { useSchedules } from "./useSchedules";
 import { draftOf, draftOfIdea, emptyDraft, repeatsWords, wallNow, type Draft } from "./when";
 import { WORDS } from "./words";
 
 const P = WORDS.page;
-type Tab = "upcoming" | "paused" | "history";
+type Tab = "upcoming" | "orders" | "paused" | "history";
 const PAGE = 50;
 
-/** Everything set to happen later: what comes, what is paused, and what became of it. */
+/** Everything that runs without him: what comes, what starts when something happens, what is paused, and what became of it. */
 export function Schedules() {
-  const { list, error, reload } = useSchedules();
+  const { list, orders, error, reload } = useSchedules();
   const [tab, setTab] = useState<Tab>("upcoming");
   const [form, setForm] = useState<{ row?: Schedule; start: Draft } | null>(null);
+  const [order, setOrder] = useState<{ row?: Order; start: OrderDraft } | null>(null);
 
   const zone = list?.timezone ?? "UTC";
   const writable = list?.writable ?? false;
   const paused = list?.schedules.filter((s) => s.status === "paused") ?? [];
   const upcoming = list?.schedules.filter((s) => s.status !== "paused") ?? [];
-  const shown = tab === "paused" ? paused : upcoming;
+  const shown = tab === "paused" ? paused : tab === "upcoming" ? upcoming : [];
+  const resting = orders?.orders.filter((o) => o.status === "paused") ?? [];
+  const standing = orders?.orders.filter((o) => o.status !== "paused") ?? [];
+  const stood = tab === "paused" ? resting : tab === "orders" ? standing : [];
+  const newOrder = orders?.triggers.length ? () => (setForm(null), setOrder({ start: emptyOrder(orders.triggers[0]!.kind) })) : undefined;
+  const newSchedule = (kind: Draft["kind"] = "task") => (setOrder(null), setForm({ start: { ...emptyDraft(wallNow(zone)), kind, ...(kind === "message" ? { cadence: "none" as const } : {}) } }));
   const trouble = error || (list && !list.writable ? list.error || P.standby : "");
 
   return (
     <div className="page nod-page">
       <div className="pagehead">
         <h1>{P.title}</h1>
-        <button type="button" className="button primary" disabled={!writable} onClick={() => setForm({ start: emptyDraft(wallNow(zone)) })}>
+        <button type="button" className="button primary" disabled={!writable} onClick={() => (tab === "orders" && newOrder ? newOrder() : newSchedule())}>
           <Icon name="add" size={15} /> {P.new}
         </button>
       </div>
 
       <div className="filter-toolbar">
         <div className="pill-tabs" role="tablist">
-          {([["upcoming", P.tab_upcoming, upcoming.length], ["paused", P.tab_paused, paused.length], ["history", P.tab_history, 0]] as const).map(([id, words, count]) => (
+          {([["upcoming", P.tab_upcoming, upcoming.length], ...(orders ? [["orders", P.tab_orders, standing.length] as const] : []), ["paused", P.tab_paused, paused.length + resting.length], ["history", P.tab_history, 0]] as const).map(([id, words, count]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} className={`pill-tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>
               {words}
               {count ? <span className="pill-count">{count}</span> : null}
@@ -59,16 +68,19 @@ export function Schedules() {
         <History latest={list.runs} zone={zone} />
       ) : (
         <>
-          {shown.length ? (
+          {shown.length || stood.length ? (
             <div className="stack-list">
+              {stood.map((row) => (
+                <OrderCard key={`order-${row.id}`} row={row} zone={zone} writable={orders?.writable ?? false} onChanged={reload} onEdit={() => setOrder({ row, start: orderDraft(row) })} />
+              ))}
               {shown.map((row) => (
                 <ScheduleCard key={row.id} row={row} zone={zone} writable={writable} onChanged={reload} onEdit={() => setForm({ row, start: draftOf(row, wallNow(zone)) })} />
               ))}
             </div>
           ) : (
             <div className="empty-card">
-              <Icon name="calendar" size={24} />
-              <strong>{tab === "paused" ? P.empty_paused : P.empty_upcoming}</strong>
+              <Icon name={tab === "orders" ? "bolt" : "calendar"} size={24} />
+              <strong>{tab === "paused" ? P.empty_paused : tab === "orders" ? P.empty_orders : P.empty_upcoming}</strong>
             </div>
           )}
           {tab === "upcoming" && list.ideas.length && writable ? (
@@ -91,7 +103,17 @@ export function Schedules() {
         </>
       )}
 
-      {form ? <ScheduleForm row={form.row} start={form.start} zone={zone} onClose={() => setForm(null)} onSaved={() => void reload()} /> : null}
+      {form ? <ScheduleForm row={form.row} start={form.start} zone={zone} onOrder={newOrder} onClose={() => setForm(null)} onSaved={() => void reload()} /> : null}
+      {order && orders ? (
+        <OrderForm
+          row={order.row}
+          start={order.start}
+          list={orders}
+          kinds={order.row ? null : <Kinds kind="order" onPick={newSchedule} onOrder={() => {}} />}
+          onClose={() => setOrder(null)}
+          onSaved={() => void reload()}
+        />
+      ) : null}
     </div>
   );
 }

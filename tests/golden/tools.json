@@ -80,6 +80,8 @@
    "schedule_work",
    "list_schedules",
    "change_schedule",
+   "order_add",
+   "order_change",
    "mail_recent",
    "mail_search",
    "mail_read",
@@ -221,6 +223,8 @@
    "schedule_work",
    "list_schedules",
    "change_schedule",
+   "order_add",
+   "order_change",
    "mail_recent",
    "mail_search",
    "mail_read",
@@ -371,6 +375,8 @@
    "schedule_work",
    "list_schedules",
    "change_schedule",
+   "order_add",
+   "order_change",
    "mail_recent",
    "mail_search",
    "mail_read",
@@ -3027,6 +3033,151 @@
      "id",
      "action"
     ]
+   }
+  },
+  {
+   "name": "order_add",
+   "description": "Set up a standing order: work you do by yourself each time something happens, for a line such as \"when a parcel mail comes in, put it on my list\". He gets a card and nothing stands until he says yes. Work at a time goes to schedule_work.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "what to do each time, in Alex's own words with every name and detail"
+     },
+     "kind": {
+      "type": "string",
+      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); github.review (from, repo, title); github.issue (from, repo, title); t3.thread (state, title); network.device (device, state); chats.message (from, app)"
+     },
+     "filters": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "narrow it by name: words, an address or domain for who it is from; commas mean any of them"
+     },
+     "only_if": {
+      "type": "string",
+      "description": "a condition no filter can say, such as: it is about a parcel. It costs a model call each time, so filters first"
+     },
+     "may": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "do": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "do"
+       ]
+      },
+      "description": "What Alex's sentence lets it do without asking, nothing more: grocery_add, grocery_mark, add_reminder, cancel_reminder, workspace_todo, calendar_add, brain_log, taste_add, hue_light, mail_acknowledge, send_mail with to as one address or \"sender\", start_work with to as the project or left out for the one it is about. All else it does is asked first. Reading and telling him need nothing."
+     },
+     "cap": {
+      "type": "integer",
+      "description": "most runs a day, 10 by default"
+     },
+     "title": {
+      "type": "string",
+      "description": "two or three words"
+     },
+     "lands": {
+      "type": "string",
+      "enum": [
+       "room",
+       "history"
+      ],
+      "description": "history keeps the line out of the chat"
+     },
+     "notify": {
+      "type": "boolean",
+      "description": "true rings his phone after a run"
+     }
+    },
+    "required": [
+     "text",
+     "kind"
+    ]
+   }
+  },
+  {
+   "name": "order_change",
+   "description": "Alex's standing orders: list them, runs of one or of all, pause, resume, delete, try (runs it now on the newest thing it fits), or edit with only what changes, which goes to him as a card.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "runs",
+       "pause",
+       "resume",
+       "delete",
+       "try",
+       "edit"
+      ]
+     },
+     "id": {
+      "type": "integer"
+     },
+     "text": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "filters": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "only_if": {
+      "type": "string"
+     },
+     "may": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "do": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "do"
+       ]
+      }
+     },
+     "cap": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "lands": {
+      "type": "string",
+      "enum": [
+       "room",
+       "history"
+      ]
+     },
+     "notify": {
+      "type": "boolean"
+     }
+    }
    }
   },
   {

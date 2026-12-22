@@ -23,6 +23,7 @@ import sqlite3
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from email import message_from_string
 
 from ... import questions, standing
 from . import mailbox
@@ -340,8 +341,8 @@ def settle(question, state):
     mailbox.write("UPDATE outbox SET state = ? WHERE question = ?", (state, question["id"]))
 
 
-def send(arguments):
-    """One mail from one of his accounts, new or as an answer to a mail by its id, once he said yes to it."""
+def drafted(arguments):
+    """The mail as it would go out: account, address, subject, text, and the headers of the one it answers. Raises ValueError."""
     text = str(arguments.get("text") or "").strip()
     if not text:
         raise ValueError("the mail needs a text")
@@ -357,8 +358,17 @@ def send(arguments):
         raise ValueError("to is one mail address; send one mail to each person")
     if not subject:
         raise ValueError("the mail needs a subject")
-    raw = mailbox.compose(mailbox.accounts()[account], address, subject, text, headers)
-    question = his_yes(address, account, subject, text)
+    return {"account": account, "address": address, "subject": subject, "text": text, "headers": headers}
+
+
+def send(arguments, yes=None, sent=None):
+    """One mail from one of his accounts, new or as an answer to a mail by its id, once he said yes to it. `yes` is a yes of
+    his from elsewhere, such as a standing order that names this address: {"id"}, and it too is good for one mail. `sent` is
+    told the Message-ID it went out with."""
+    draft = drafted(arguments)
+    account, address, subject, text = (draft[name] for name in ("account", "address", "subject", "text"))
+    raw = mailbox.compose(mailbox.accounts()[account], address, subject, text, draft["headers"])
+    question = yes or his_yes(address, account, subject, text)
     claim(question, account, address, subject)
     try:
         mailbox.send(account, raw)
@@ -370,4 +380,6 @@ def send(arguments):
         raise RuntimeError(f"the {account} account reported a problem: {why(error)}. The mail may still have gone out: look in "
                            "box sent with mail_search first, tell him, and ask him again before another try")
     settle(question, "sent")
+    if sent:
+        sent(message_from_string(raw)["Message-ID"] or "")
     return f"Sent from the {account} account to {address}: {subject}"

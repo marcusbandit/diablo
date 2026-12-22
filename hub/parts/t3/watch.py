@@ -3,7 +3,7 @@ import json
 import logging
 import time
 
-from ... import brains, clock, components, fleet, loops, owner, parts, settings, tasks
+from ... import brains, clock, components, fleet, happened, loops, owner, parts, settings, tasks
 from . import cards, store, t3link, t3settle, threadstate
 
 logger = logging.getLogger(__name__)
@@ -126,6 +126,7 @@ async def check_once(deliver):
             await tell_held(deliver, watch, step)
 
 
+BROKE_OFF = ("failed", "stopped")
 HELD = {
     "ship": "its run ended with a pull request still open",
     "stuck": "it was told several times and its pull request still does not get through",
@@ -187,6 +188,7 @@ async def _check_watches(deliver):
         if state is None:
             out = await asyncio.to_thread(t3settle.stalled, watch, data)
             if out and out.ask:
+                await stopped(watch, data, out.ask, HELD.get(out.reason, "it needs his answer"), "asking")
                 await tell_held(deliver, watch, out)
             continue
         if state == "done" and t3settle.not_begun(watch, data):
@@ -196,6 +198,7 @@ async def _check_watches(deliver):
             followed = t3settle.followed_up(watch)
             out = await asyncio.to_thread(t3settle.advance, watch, data, (task or {}).get("kind"))
             if out.ask:
+                await stopped(watch, data, out.ask, HELD.get(out.reason, "it needs his answer"), "failed" if out.reason in BROKE_OFF else "asking")
                 await tell_held(deliver, watch, out)
                 continue
             if out == "open" or (followed and (task or {}).get("state") == "done"):
@@ -209,12 +212,26 @@ async def _check_watches(deliver):
         if what is None:
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"
+        await stopped(watch, data, (task or {}).get("ask"), what, "asking" if state == "asking" else "failed" if broke_off(task) else "done")
         if not wakes(kind, card):
             logger.info("t3 %s for %s (%s): card only, no turn", card, watch["thread_id"], kind)
             continue
         if card == "done" and broke_off(task):
             card = "stopped"
         await tell(deliver, watch, what, card, (task or {}).get("ask"))
+
+
+async def stopped(watch, data, ask, what, state):
+    """Tells of it as something that happened (hub/happened.py), once for each run of the thread that stopped and once for
+    each thing it asks while one goes."""
+    runs = (data or {}).get("recentRuns") or []
+    latest = runs[0] if runs else {}
+    run = latest.get("runId") or latest.get("completedAt") or watch["created"]
+    if state == "asking":
+        run = f"{run}:{(ask or {}).get('id') or ((data or {}).get('thread') or {}).get('updatedAt') or ''}"
+    await happened.tell(happened.Event(
+        "t3.thread", key=f"{watch['thread_id']}:{run}:{state}", title=f"{watch['title'] or 'A thread'}: {what}",
+        text=f"Thread {watch['thread_id']} on {watch['env']}", fields={"state": state, "title": watch["title"]}, about=watch["thread_id"]))
 
 
 WAKE_KEY = "wake.pending"
