@@ -22,6 +22,7 @@ class News(Tools):
         super().setUp()
         news.forget()
         telling._soon.clear()
+        telling._last.clear()
         self.heard, self.wanted, self.takes = [], True, True
 
         async def tell(event):
@@ -55,8 +56,8 @@ class TestChanges(News):
         self.add(location="Room 4", description="Bring the plan", **SAMS)
         self.assertEqual(self.read(), [("new", "", "Planning")])
         event = self.heard[0]
-        self.assertEqual((event.fields["who"], event.fields["calendar"], event.proven), ("Sam", MAIL, False))
-        for each in ("When: Monday 21 December, 10:00 to 11:00", "Where: Room 4", "With: Sam", "Bring the plan"):
+        self.assertEqual((event.fields["who"], event.fields["calendar"], event.proven), ("Sam <sam@example.com>", MAIL, False))
+        for each in ("When: Monday 21 December, 10:00 to 11:00", "Where: Room 4", "With: Sam <sam@example.com>", "Bring the plan"):
             self.assertIn(each, event.text)
         self.assertEqual(self.read(), [])
 
@@ -131,10 +132,118 @@ class TestChanges(News):
         self.wanted = True
         self.assertEqual(self.read(), [])
 
-    def test_the_same_event_in_two_calendars_is_one(self):
-        event = {**store.events("2026-12-19", "2026-12-19")[0], "uid": "same"}
-        one, two = (telling.event({"change": change, "event": {**event, "key": key, "in": name}, "was": None, "at": 1.0}).key for change, key, name in (("new", "a", "Home"), ("new", "b", "Work")))
-        self.assertEqual(one, two)
+    def test_what_others_do_after_him_is_told(self):
+        event = self.add(**SAMS)
+        for at, day in enumerate(("2026-12-22", "2026-12-29", "2027-01-05")):
+            self.add(key=f"r_{at}", title="Standup", day=day, recurringEventId="r")
+        self.read()
+        self.do("answer", event=self.id("planning"), answer="maybe")
+        self.tap(card=self.card())
+        self.do("move", event=self.id("standup", until="2026-12-23"), time="12:00")
+        self.assertEqual(self.read(), [])
+        event["start"]["dateTime"], event["end"]["dateTime"] = "2026-12-22T14:00:00+01:00", "2026-12-22T15:00:00+01:00"
+        self.mine[-1]["location"] = "Hall 2"
+        self.assertEqual(self.read(), [("changed", "moved", "Planning"), ("changed", "other", "Standup")])
+        self.assertIn("only this one of a repeat", self.heard[1].text)
+
+    def test_what_kept_him_from_writing_is_told(self):
+        event = self.add(etag='"1"')
+        self.read()
+        real = self.google.writes
+
+        def writes(request, calendar, key, asked):
+            if request.method == "PATCH":
+                event.update(etag='"2"', location="Room 9")
+            return real(request, calendar, key, asked)
+
+        with mock.patch.object(self.google, "writes", writes):
+            self.assertIn("Not done", self.do("move", event=self.id("planning"), time="15:00"))
+        self.assertEqual(self.read(), [("changed", "other", "Planning")])
+
+    def test_a_repeat_he_makes_that_began_today_is_none(self):
+        def writes(request, calendar, key, asked):
+            for at, day in enumerate(("2026-12-18", "2026-12-25")):
+                self.add(key=f"w_{at}", title="Water plants", day=day, start="08:00", end="09:00", recurringEventId="w")
+            return httpx.Response(200, json={"id": "w"})
+
+        with mock.patch.object(self.google, "writes", writes), mock.patch.object(accounts, "refresh", return_value=False):
+            self.do("create", title="Water plants", day="2026-12-18", time="08:00", repeats="week")
+        self.assertEqual(self.read(), [])
+
+    def test_new_ids_on_each_read_are_none(self):
+        dentist = self.row("a", "Dentist")
+        many = {f"a{at}": {**dentist, "key": f"a{at}", "uid": f"a{at}", "title": f"Class {at}"} for at in range(3000)}
+        for turn in range(3):
+            self.mine[:] = [timed(f"{turn}-{at}", f"Class {at}", f"2026-12-2{at}T10:00:00+01:00", f"2026-12-2{at}T11:00:00+01:00") for at in range(3)]
+            telling._last.clear()
+            said = self.read()
+        self.assertEqual(said, [])
+        begun = time.perf_counter()
+        self.assertEqual(news.found(many, {f"b{at}": {**each, "key": f"b{at}", "uid": f"b{at}"} for at, each in enumerate(many.values())}, "2028-01-01", "2026-12-18", 0), [])
+        self.assertLess(time.perf_counter() - begun, 2)
+
+    def row(self, key, title, **more):
+        return {**store.events("2026-12-19", "2026-12-19")[0], "key": key, "uid": key, "title": title, **more}
+
+    def test_one_he_said_no_to_hides_no_other(self):
+        rows = [self.row(f"r{at}", "Standup", uid="r", series="r", day=f"2026-12-2{at}", last=f"2026-12-2{at}", start=2e9 + at, answer="no" if at == 0 else "yes") for at in range(3)]
+        now = {each["key"]: each for each in rows}
+        self.assertEqual([(each["change"], each["event"]["key"]) for each in news.found({}, now, "2028-01-01", "2026-12-18", 0)], [("new", "r1")])
+        moved = {key: {**each, "end": 3e9} for key, each in now.items()}
+        self.assertEqual([(each["change"], each["event"]["key"], each["one"]) for each in news.found(now, moved, "2028-01-01", "2026-12-18", 0)], [("moved", "r1", False)])
+
+    def test_one_that_cannot_be_read_keeps_no_other_quiet(self):
+        event, calendar = self.row("a", "Dentist"), store.calendars()[0]
+
+        def said(had, now, was_whole, whole):
+            news.forget()
+            news.seen(calendar, {"before": TODAY.timestamp(), "whole": whole, "was_whole": was_whole, "had": had, "now": now}, 400)
+            return [item["change"] for item in news.taken()]
+
+        self.assertEqual(said({}, {"a": event}, False, False), ["new"])
+        self.assertEqual(said({"a": event}, {}, False, False), [])
+        self.assertEqual(said({"a": event}, {}, True, False) + said({}, {"a": event}, False, True), [])
+
+    def item(self, change, calendar="Home", at=1.0, was=None, **more):
+        return {"change": change, "event": {**self.row("a", "Planning", uid="p"), "in": calendar, **more}, "was": was, "at": at, "one": False}
+
+    def test_from_one_calendar_to_another_is_a_move(self):
+        gone, came = self.item("cancelled"), self.item("new", "Work")
+        self.assertEqual(telling.together([gone, came]), [])
+        later = self.item("new", "Work", start=2e9, day="2026-12-24")
+        self.assertEqual([(each["change"], each["was"]["in"]) for each in telling.together([gone, later])], [("moved", "Home")])
+        self.assertEqual([each["change"] for each in telling.together([gone])], ["cancelled"])
+        dentist = self.item("cancelled", uid="a@google.com")
+        self.assertEqual(telling.together([dentist]), [])
+
+    def tells(self, *items):
+        self.heard.clear()
+        news.back(list(items))
+        asyncio.run(telling.news_out())
+        return [each.fields.get("change") for each in self.heard], [each.key for each in self.heard]
+
+    def test_the_same_change_in_two_calendars_is_told_once_and_again_after_another(self):
+        there, back = self.item("moved", start=2e9), self.item("moved", start=2.1e9, at=2.0)
+        said, keys = self.tells(there, {**there, "event": {**there["event"], "in": "Work", "uid": "", "series": "x"}}, back, {**there, "at": 3.0})
+        self.assertEqual((said, len(set(keys))), (["moved"] * 3, 3))
+
+    def test_who_made_it_is_an_address_or_not_known(self):
+        host = {"name": "Sam", "mail": "sam@example.org"}
+        for each, by in (({"host": host, "his": False}, "Sam <sam@example.org>"), ({"host": {"name": "", "mail": MAIL}, "his": True, "maker": host}, "Sam <sam@example.org>"),
+                         ({"host": {"name": "", "mail": MAIL}, "his": True}, ""), ({"host": None, "his": True}, "not known")):
+            self.assertEqual(telling.maker(each), by)
+
+    def test_one_switched_on_again_starts_over(self):
+        calendar = store.calendars()[0]
+        store.change_calendar(calendar["id"], shown=0)
+        self.add(**SAMS)
+        store.change_calendar(calendar["id"], shown=1)
+        self.assertEqual(self.read(), [])
+
+    def test_a_read_over_midnight_reached_no_further_than_when_it_began(self):
+        calendar = store.calendars()[0]
+        store.replace(calendar["id"], [], True, 5.0)
+        self.assertEqual(store.calendars()[0]["synced"], 5.0)
 
 
 class TestSoon(News):
