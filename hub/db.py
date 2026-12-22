@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import changes, cues, parts, personas
+from . import changes, cues, parts, personas, usagedays
 
 _lock = threading.Lock()
 _conn = None
@@ -522,6 +522,7 @@ def init(db_path):
         _conn = _open(db_path)
         _path = db_path
         _totals.clear()
+        usagedays.forget()
 
 
 def path():
@@ -558,6 +559,7 @@ def swap_in(snapshot):
         os.replace(snapshot, _path)
         _conn = _open(_path)
         _totals.clear()
+        usagedays.forget()
 
 
 def max_ids():
@@ -592,6 +594,7 @@ def take_changes(found):
     with _lock:
         changes.apply(_conn, found, history.SEARCHED)
         _totals.clear()
+        usagedays.forget()
 
 
 def start_messages_at(first_id):
@@ -2207,30 +2210,21 @@ def add_usage(ts, service, model, unit, units, tokens_in, tokens_out, cost, orig
 
 
 def usage_totals(since, until=None):
-    query = (
-        "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
-        " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
-        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced,"
-        " MAX(CASE WHEN ok = 1 AND cost IS NULL THEN ts END) AS unpriced_at FROM usage_calls WHERE ts >= ?"
-    )
-    args = [since]
-    if until is not None:
-        query += " AND ts < ?"
-        args.append(until)
     with _reading() as conn:
-        rows = conn.execute(query + " GROUP BY service", args).fetchall()
-    return {row["service"]: dict(row) for row in rows}
+        found = usagedays.rows(conn, since, until)
+    return {service: {"service": service, **row} for (service,), row in usagedays.merged(found, lambda row: row[1:2]).items()}
 
 
 def usage_days(since):
     with _reading() as conn:
-        rows = conn.execute(
-            "SELECT service, date(ts, 'unixepoch', 'localtime') AS day, COUNT(*) AS calls, SUM(units) AS units,"
-            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
-            " FROM usage_calls WHERE ts >= ? GROUP BY service, day ORDER BY day",
-            (since,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+        found = usagedays.rows(conn, since)
+    return [{"service": service, "day": day, **_usage_row(row)}
+            for (day, service), row in usagedays.merged(found, lambda row: row[:2]).items()]
+
+
+def _usage_row(row):
+    return {"calls": row["calls"], "units": row["units"], "tokens": (row["tokens_in"] or 0) + (row["tokens_out"] or 0),
+            "cost": row["cost"], "unpriced": row["unpriced"]}
 
 
 def usage_hours(start):
@@ -2247,13 +2241,10 @@ def usage_hours(start):
 
 def usage_models(since):
     with _reading() as conn:
-        rows = conn.execute(
-            "SELECT service, model, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) + SUM(tokens_out) AS tokens,"
-            " SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
-            " FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC",
-            (since,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+        found = usagedays.rows(conn, since)
+    rows = [{"service": service, "model": model, **_usage_row(row)}
+            for (service, model), row in usagedays.merged(found, lambda row: row[1:3]).items()]
+    return sorted(rows, key=lambda row: -row["calls"])
 
 
 def prune_usage(before, carry=None):
@@ -2274,6 +2265,7 @@ def prune_usage(before, carry=None):
                 )
             _conn.execute("DELETE FROM usage_calls WHERE ts < ?", (before,))
             _conn.commit()
+            usagedays.forget()
         except Exception:
             _conn.rollback()
             raise
