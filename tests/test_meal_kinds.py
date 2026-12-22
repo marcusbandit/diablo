@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, checkins, db, mailbox, modules, personas, proactive, questions, settings
+from hub import charter, checkins, db, mailbox, modules, personas, proactive, questions, settings, toolcall, tools
 from hub.modules import meals
 
 from tests.test_checkins import CFG, ClockBase, said_at
@@ -107,12 +107,12 @@ class KindCase(StoreBase):
         self.estimated("snack", 140, "Two rice balls")
         small = meals.log("two rice balls", now=at(9, 13))
         with mock.patch.object(meals.time, "time", return_value=at(9, 14)):
-            said = modules.call("meal_kind", {"kind": "meal"})
+            said = toolcall.run("meal_kind", {"kind": "meal"})
         self.assertEqual(said, "Two rice balls is a meal now. Last real meal: Two rice balls, 1h 0m ago.")
         self.assertEqual(meals.last()["id"], small["id"])
         self.assertEqual(meals.reestimate(small["id"])["kind"], "meal")
         self.assertEqual(meals.edit(small["id"], [{"name": "Salted peanuts", "grams": 10}])["kind"], "meal")
-        modules.call("meal_kind", {"kind": "snack", "id": small["id"]})
+        toolcall.run("meal_kind", {"kind": "snack", "id": small["id"]})
         self.assertEqual(meals.last()["id"], dinner["id"])
         self.assertEqual(modules.act("meals", "kind", {"id": small["id"], "kind": "drink"}), "Two rice balls, drink.")
 
@@ -124,19 +124,19 @@ class KindCase(StoreBase):
         self.assertEqual(meals.set_kind("meal")["id"], roll["id"])
 
     def test_a_bad_correction_is_refused(self):
-        self.assertTrue(modules.call("meal_kind", {"kind": "meal"}).startswith("not done"))
+        self.assertTrue(toolcall.run("meal_kind", {"kind": "meal"}).startswith("not done"))
         meals.log("toast", now=at(8, 9))
-        self.assertTrue(modules.call("meal_kind", {"kind": "feast"}).startswith("not done"))
-        self.assertTrue(modules.call("meal_kind", {"kind": "meal", "id": 99}).startswith("not done"))
-        self.assertTrue(modules.call("meal_kind", {}).startswith("not done"))
+        self.assertTrue(toolcall.run("meal_kind", {"kind": "feast"}).startswith("not done"))
+        self.assertTrue(toolcall.run("meal_kind", {"kind": "meal", "id": 99}).startswith("not done"))
+        self.assertTrue(toolcall.run("meal_kind", {}).startswith("not done"))
 
     def test_he_may_say_which_it_was_when_he_logs_it(self):
         self.estimated("meal", 500, "Cheese sandwich")
         with mock.patch.object(meals.time, "time", return_value=at(8, 12)):
-            modules.call("meal_log", {"text": "a cheese sandwich", "kind": "snack"})
-            self.assertTrue(modules.call("meal_log", {"text": "soup", "kind": "feast"}).startswith("not done"))
+            toolcall.run("meal_log", {"text": "a cheese sandwich", "kind": "snack"})
+            self.assertTrue(toolcall.run("meal_log", {"text": "soup", "kind": "feast"}).startswith("not done"))
         self.assertEqual(kinds(), ["snack"])
-        self.assertEqual(modules.writer("meal_kind"), "meals")
+        self.assertEqual(tools.refreshes("meal_kind"), "meals")
 
 
 class SortCase(StoreBase):

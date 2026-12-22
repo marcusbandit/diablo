@@ -8,7 +8,6 @@ from .common import ActFailed
 
 ID = "selftest"
 TITLE = "Self-test"
-WRITES = ()
 CACHES = ()
 TOOLS = owner.fill_all([{
     "name": "self_test",

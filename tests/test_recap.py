@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, route, server, standby
+from hub import brains, context, db, devices, route, server, standby, tools
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -243,8 +243,8 @@ class TestDimMeansDim(unittest.TestCase):
 
     def test_the_brain_tool_says_dim_is_never_off(self):
         from hub import agent
-        tool = next(t for t in agent.TOOLS if t["function"]["name"] == "hue_light")
-        self.assertIn("dim is never off or toggle", tool["function"]["description"])
+        tool = tools.spec("hue_light")
+        self.assertIn("dim is never off or toggle", tool["description"])
 
     def test_a_light_step_shows_its_brightness(self):
         self.assertEqual(brains.step_label("mcp__diablo__hue_light", {"action": "on", "target": "all", "brightness": 25}),

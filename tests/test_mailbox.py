@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, lockguard, mailack, mailbox, mailcodes, questions, settings, standing
+from hub import brains, db, lockguard, mailack, mailbox, mailcodes, questions, settings, standing, tools
 from hub.modules import jorbis, mail
 
 PEER = "robin@example.com"
@@ -1107,7 +1107,7 @@ class TestApprovals(MailCase):
 
     def test_the_brain_has_no_tool_that_decides(self):
         self.assertEqual([tool["name"] for tool in mail.TOOLS], ["mail_recent", "mail_search", "mail_read", "mail_send", "mail_agent", "mail_acknowledge", "mail_approvals"])
-        self.assertEqual(mail.WRITES, ())
+        self.assertFalse([tool["name"] for tool in mail.TOOLS if tools.refreshes(tool["name"])])
 
 
 

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3settle, t3threads, tasks, watch
+from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3settle, t3threads, tasks, tools, watch
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -584,7 +584,7 @@ class TestMcpTools(DbCase):
 
     def test_update_task_is_listed_and_in_agent_tools(self):
         self.assertIn("update_task", [t["name"] for t in mcp_server.tools()])
-        self.assertIn("update_task", [t["function"]["name"] for t in agent.TOOLS])
+        self.assertIn("update_task", tools.names("api"))
         kind = [t for t in mcp_server.tools() if t["name"] == "watch_t3_thread"][0]["inputSchema"]["properties"]["kind"]
         self.assertEqual(kind["enum"], ["self_improvement", "partner"])
 
@@ -607,7 +607,7 @@ class TestMcpTools(DbCase):
         mcp_server.httpx.post.assert_not_called()
 
     def test_update_task_is_allowed_while_locked(self):
-        self.assertIn("update_task", lockguard.SAFE_HOUSE)
+        self.assertTrue(lockguard.allowed("update_task"))
 
 
 class TestApi(DbCase):
