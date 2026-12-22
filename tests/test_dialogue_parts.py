@@ -39,7 +39,9 @@ def test_the_voice_says_sentences_as_they_come_and_starts_anew_when_it_was_forgo
             listening = asyncio.create_task(heard(utterance))
             await utterance.say("Hej med dig.")
             await utterance.say("Jeg ringer om et bord.")
-            await asyncio.sleep(0.3)
+            async with asyncio.timeout(10):
+                while utterance.context:
+                    await asyncio.sleep(0.02)
             await utterance.say("Er der plads?")
             await utterance.end()
             pcm = await asyncio.wait_for(listening, 5)
