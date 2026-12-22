@@ -104,7 +104,7 @@ async def talk_to_him(others, meeting, live):
         at = len(meeting.pcm)
         while fakemeeting.begins(bytes(meeting.pcm[at:])) is None and time.time() < ends + 15:
             await asyncio.sleep(0.02)
-        waits.append(time.time() - ends)
+        waits.append(None if fakemeeting.begins(bytes(meeting.pcm[at:])) is None else time.time() - ends)
         while any(talk.speech or talk.thought for talk in live.values()) or fakemeeting.begins(bytes(meeting.pcm[-8000:])) is not None:
             await asyncio.sleep(0.2)
         await asyncio.sleep(0.5)
@@ -167,7 +167,7 @@ async def trial(model):
         print(f"  {line['name'] or line['who']}: {line['text']}")
     print(f"\nWhat the others heard of him\n  {await asyncio.to_thread(read, bytes(meeting.pcm))}")
     print(f"\nWhat Alex is told\n  {row['result']}\n\n{artifacts.get(row['artifact'])['content'] if row['artifact'] else 'No notes.'}")
-    print(f"\nFrom the last word to his first sound, in the ears of the others: {', '.join(f'{wait:.2f} s' for wait in waits)}, median {statistics.median(waits):.2f} s. This machine's Whisper took {reading:.2f} s a reading")
+    print(f"\nFrom the last word to his first sound, in the ears of the others: {', '.join('no answer' if wait is None else f'{wait:.2f} s' for wait in waits)}. This machine's Whisper took {reading:.2f} s a reading")
 
 
 def main():
