@@ -105,7 +105,7 @@ class Player:
 
 
 def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, make=talkover.Watch, seed=0, wary=False, floor_db=-67.0,
-         stop_at_cut=False, warm_s=3.0, reply_s=REPLY_S, bend=0.0):
+         stop_at_cut=False, reply_s=REPLY_S, bend=0.0):
     """Replays it. near is the room's own sound, media what else the speakers play. A reply is as many lines as fill
     reply_s. Each gets a watch of its own as in the ears, off its guard as after a quiet minute, or on it with wary, and
     listens on for AFTER_S once it is over. Returns the events, each (seconds, what, why) with ANSWER for a line taken
@@ -113,6 +113,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
     after."""
     clock = Clock()
     player, path = Player(clock, replies), MicPath(ir, floor_db=floor_db, seed=seed, bend=bend)
+    path.learn(replies[0]["audio"])
     looks = Looks(delay, read)
     events, leads, heard, spoke = [], [], {"over": 0.0, "off_guard": 0.0, "after": 0.0}, -1.0
     device = np.zeros(int(DEVICE_S * RATE), dtype=np.float32)
@@ -142,7 +143,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             player.next_at = over + talkover.OPEN_S + BETWEEN_S
         if over is not None and stamp > over and (watch is None or talking or not watch.open(stamp - over)):
             watch = over = None
-        if talking and watch is None and stamp >= warm_s:
+        if talking and watch is None:
             looks.take(float("inf"))
             watch, since, watches = make(vad, voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}), stamp, watches + 1
         if watch is None:

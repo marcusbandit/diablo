@@ -117,6 +117,16 @@ class MicPath:
         self.late = np.zeros(int(LATE_S * RATE), dtype=np.float32)
         self.now, self.block, self.pieces = 0.0, [], collections.deque(maxlen=BLOCK // STEP + 1)
 
+    def learn(self, audio, most_s=15.0):
+        """An earlier reply in a quiet room, until the canceller is lined up and a second more: at the desk it keeps both
+        from one reply to the next."""
+        quiet, left, at = np.zeros(STEP, dtype=np.float32), RATE, 0
+        while left > 0 and at < most_s * RATE:
+            self.step(np.take(audio, range(at, at + STEP), mode="wrap"), quiet)
+            at += STEP
+            left -= STEP if self.echo.offset is not None else 0
+        self.block = []
+
     def step(self, far, near, active=True):
         """One 20 ms step, active while he is heard. A block of 80 ms and whether all of it was cleaned, or None."""
         self.now += STEP / RATE
