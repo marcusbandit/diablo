@@ -1,4 +1,8 @@
 {
+  "0.83.0": [
+    "When a site wants a sign in or a captcha, you do it on the page itself, right in the app",
+    "A device you did not pair yourself waits until you allow it"
+  ],
   "0.82.0": [
     "Meals shows the day's creatine: powder, food and total",
     "Creatine is counted in ml and estimated grams"

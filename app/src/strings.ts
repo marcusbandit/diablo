@@ -625,7 +625,7 @@ export const S = {
     yes: "OK",
     no: "Cancel",
     write: "Text for this field",
-    put: "Type it",
+    put: "Type",
     enter: "Enter",
   },
 
