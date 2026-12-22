@@ -12,7 +12,7 @@ import datetime as dt
 import time
 
 from hub import brains, db, duty, lockguard, questions, settings, standing, think, tools, turnnotes
-from hub.parts.mail import mailack, mailbox
+from hub.parts.mail import mailack, mailbox, mailstore, mailwords
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
 from hub.parts.peer import jorbis
@@ -334,7 +334,7 @@ class TestTelling(MailCase):
         self.assertFalse(card["unread"])
         self.assertIn("rfc822msgid", card["url"])
         self.assertTrue(card["account"])
-        self.assertEqual(mailbox.mail_line(card), f"{card['from']}: Intro lines, needs you. Due Fri 4 Jan 17:00.")
+        self.assertEqual(mailwords.mail_line(card), f"{card['from']}: Intro lines, needs you. Due Fri 4 Jan 17:00.")
 
     def test_the_reminder_card_says_still_unread(self):
         self.baseline()
@@ -344,7 +344,7 @@ class TestTelling(MailCase):
         card = self.cards[-1]
         self.assertTrue(card["unread"])
         self.assertNotIn("note", card)
-        self.assertTrue(mailbox.mail_line(card).startswith("Still unread. "))
+        self.assertTrue(mailwords.mail_line(card).startswith("Still unread. "))
 
     def test_unread_important_mail_pings_once_more_and_read_mail_does_not(self):
         self.baseline()
@@ -870,7 +870,7 @@ class TestFingerprint(unittest.TestCase):
 class TestReplyFrom(MailCase):
     def test_new_mail_goes_from_the_first_account_wherever_the_accounts_are_set(self):
         self.assertEqual(mailbox.setting("mail.reply_from"), "home")
-        with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": "", "mail.reply_from": ""}):
+        with mock.patch.dict(mailstore.DEFAULTS, {"mail.accounts": "", "mail.reply_from": ""}):
             settings.set_setting("mail.accounts", "school=alex@school.example,home=alex@example.com")
             self.assertEqual(mailbox.setting("mail.reply_from"), "school")
             settings.set_setting("mail.reply_from", "home")

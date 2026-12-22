@@ -4,9 +4,9 @@ from .tools import TOOLS
 
 
 def accounts():
-    from . import mailbox
+    from . import mailstore
 
-    return bool(mailbox.accounts())
+    return bool(mailstore.accounts())
 
 
 PART = Part(

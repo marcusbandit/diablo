@@ -220,7 +220,7 @@ for that window: how full it is and when it resets, in his time zone. A new wind
 
 ## Settings
 
-Hub settings, defaults in `mailbox.DEFAULTS`: `mail.enabled`, `mail.accounts`, `mail.reply_from` (by default the
+Hub settings, defaults in `DEFAULTS` in `hub/parts/mail/mailstore.py`: `mail.enabled`, `mail.accounts`, `mail.reply_from` (by default the
 first account in `DIABLO_MAIL_ACCOUNTS`),
 `mail.priority`, `mail.autoreply`, `mail.names`, `mail.codes.poll_seconds`, `mail.codes.max_age_min`, `components.mailcodes`, `mail.model.*` and `mail.effort.*` (`default`,
 `priority`, `reply`), `mail.spam`, `mail.nudge_hours`, `mail.quiet_hours`, `mail.poll_seconds`, `mail.always_after`, `mail.check_seconds`, `mail.max_replies`, `mail.limit_warn`, `mail.hints`, `mail.announce`, `mail.announce_spoken`

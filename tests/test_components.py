@@ -17,7 +17,7 @@ import asyncio
 
 from hub import agent, charter, components, db, devices, fleet, lockguard, mcp_server, modules, packs, parts, sections, server, settings, skillbook, toolcall, tools
 from hub.parts.t3 import watch
-from hub.parts.mail import mailbox
+from hub.parts.mail import mailstore
 from hub.parts import mail as mail_part, peer as peer_part
 from hub.parts.fleet import remote
 from hub.parts.t3 import charter as t3_charter
@@ -170,7 +170,7 @@ class TestStates(Case):
         self.assertTrue(components.tool_on("add_reminder", lambda cid: True))
 
     def test_mail_follows_the_accounts_its_code_reads(self):
-        with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": ""}):
+        with mock.patch.dict(mailstore.DEFAULTS, {"mail.accounts": ""}):
             self.assertFalse(mail_part.accounts())
             settings.set_setting("mail.accounts", "home=you@example.com")
             self.assertTrue(mail_part.accounts())
