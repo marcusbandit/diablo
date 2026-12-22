@@ -6,16 +6,26 @@ const W = WORDS.notifications;
 const KEY = "diablo.notifications";
 const listeners = new Set<() => void>();
 
+const choiceIn = (saved: string | null) => (saved === "on" ? true : saved === "off" ? false : null);
+
 /** What he chose in this browser; null until he has. */
 let chosen: boolean | null = null;
 try {
-  const saved = localStorage.getItem(KEY);
-  chosen = saved === "on" ? true : saved === "off" ? false : null;
+  chosen = choiceIn(localStorage.getItem(KEY));
 } catch {
   // private windows may refuse storage; the choice then lasts as long as the page
 }
 
 export const notifyChoice = () => chosen;
+
+// Switched in another tab: it holds for this one too.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    chosen = choiceIn(e.newValue);
+    for (const l of listeners) l();
+  });
+}
 
 function choose(on: boolean): void {
   chosen = on;
@@ -28,7 +38,21 @@ function choose(on: boolean): void {
 }
 
 /** Whether the browser itself can show one. Chrome refuses on plain http, so alerts then stay in the page. */
-export const systemAlerts = () => window.isSecureContext && "Notification" in window && Notification.permission === "granted";
+export const systemAlerts = () => works && window.isSecureContext && "Notification" in window && Notification.permission === "granted";
+
+/** Chrome on Android grants the permission and then throws: it only shows those of a service worker. */
+let works = true;
+
+/** Shows one through the browser, or null where it cannot. */
+export function raise(title: string, options: NotificationOptions): Notification | null {
+  if (!systemAlerts()) return null;
+  try {
+    return new Notification(title, options);
+  } catch {
+    works = false;
+    return null;
+  }
+}
 
 export function useNotifications() {
   const toast = useToast();
